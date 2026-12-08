@@ -11,7 +11,6 @@ internal sealed class StubAccessPlanningService : IAccessPlanningService
 {
     public Func<string, string, string, Task<AdminConfirmPlanResult>>? OnConfirmPlan { get; init; }
     public Func<AdminApplyAccessRequest, string, TenantId, ClaimsPrincipal?, Task<AdminApplyAccessResult>>? OnApplyAccess { get; init; }
-    public Func<AdminSetDatasetStateRequest, string, string?, TenantId?, Task<AdminSetDatasetStateResult>>? OnSetDatasetState { get; init; }
 
     public Task<AdminPlanAccessResult> PlanAccessAsync(
         AdminPlanAccessRequest request,
@@ -61,14 +60,6 @@ internal sealed class StubAccessPlanningService : IAccessPlanningService
         bool isClusterAdmin = false,
         CancellationToken ct = default)
         => throw new NotSupportedException();
-
-    public Task<AdminSetDatasetStateResult> SetDatasetStateAsync(
-        AdminSetDatasetStateRequest request,
-        string adminSid,
-        string? tenantId = null,
-        TenantId? restrictToTenant = null,
-        CancellationToken ct = default)
-        => OnSetDatasetState is not null ? OnSetDatasetState(request, adminSid, tenantId, restrictToTenant) : throw new NotSupportedException();
 
     public Task<AdminResolvePrincipalResult> ResolvePrincipalAsync(
         AdminResolvePrincipalRequest request,

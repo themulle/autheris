@@ -5,44 +5,8 @@
   "version": "1"
  },
  "paths": {
-  "/api/v1/catalog/datasets/{id}/keys": {
-   "put": {
-    "requestBody": {
-     "required": false,
-     "content": {
-      "application/json": {
-       "schema": {
-        "type": "object",
-        "additionalProperties": true
-       }
-      }
-     }
-    },
-    "responses": {
-     "200": {
-      "description": "OK"
-     },
-     "default": {
-      "description": "Any governed error"
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "minLength": 1,
-       "maxLength": 64,
-       "pattern": "^[A-Za-z0-9-]+$"
-      }
-     }
-    ]
-   }
-  },
-  "/api/v1/catalog/datasets/{id}/required-filters": {
-   "put": {
+  "/api/v1/catalog/datasets/{id}/catalog-settings": {
+   "patch": {
     "requestBody": {
      "required": false,
      "content": {

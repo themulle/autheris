@@ -5,8 +5,10 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Issue #111 ( C-2): one edit of the admin-managed catalog settings of a dataset. A null member is "unchanged", never a reset;
-/// an empty <see cref="ReplaceTags"/> list replaces the admin tags with none.
+/// Issue #111 ( C-2): one edit of the admin-managed settings of a dataset. A null member is "unchanged", never a reset;
+/// an empty <see cref="ReplaceTags"/> list replaces the admin tags with none. <see cref="State"/>, <see cref="Keys"/> and <see cref="RequiredFilters"/>
+/// are structural and need governance capacity; an empty (non-null) <see cref="RequiredFilters"/> clears the filters. All present members are applied
+/// in one transaction or none of them.
 /// </summary>
 public sealed record DatasetCatalogEdit(
     IReadOnlyList<string>? ReplaceTags,
@@ -16,8 +18,18 @@ public sealed record DatasetCatalogEdit(
     bool? NonPersonal = null,
     bool? DiscoveryHidden = null,
     IReadOnlyList<string>? HiddenColumns = null,
-    bool? SamplesDisabled = null)
+    bool? SamplesDisabled = null,
+    string? State = null,
+    string? StateReason = null,
+    DatasetKeyEdit? Keys = null,
+    DatasetRequiredFilters? RequiredFilters = null)
 {
+    /// <summary>The parsed <c>If-Match</c> entity tags; null means unconditional.</summary>
+    public IReadOnlyList<string>? IfMatch { get; init; }
+
+    /// <summary>An <c>If-Match</c> header that could not be parsed; answered as <see cref="DatasetCatalogOutcome.PreconditionFailed"/> after authorization.</summary>
+    public bool IfMatchMalformed { get; init; }
+
     /// <summary>A request body that could not be bound (missing or wrong shape); answered as <see cref="DatasetCatalogOutcome.InvalidRequest"/> after authorization.</summary>
     public bool Malformed { get; init; }
 }
@@ -36,7 +48,9 @@ public enum DatasetCatalogOutcome
     TagLimitExceeded,
     InvalidColumns,
     InvalidRequest,
-    Unavailable
+    Unavailable,
+    PreconditionFailed,
+    InvalidKeyDefinition
 }
 
 /// <summary>Outcome plus, on success, the resolved dataset and its settings after the edit.</summary>
@@ -44,8 +58,17 @@ public sealed record DatasetCatalogResult(
     DatasetCatalogOutcome Outcome,
     TableIdentifier? Table = null,
     DatasetCatalogSettings? Settings = null,
-    string? Warning = null)
+    string? Warning = null,
+    string? RequiredPolicy = null,
+    DatasetSettingsSnapshot? Snapshot = null,
+    string? ETag = null)
 {
+    /// <summary>
+    /// True when the caller holds governance capacity, so the structural members of <see cref="Snapshot"/> (state, keys, required filters) may be
+    /// returned to it. Channels redact them otherwise.
+    /// </summary>
+    public bool StructuralVisible { get; init; }
+
     public bool IsSuccess => Outcome is DatasetCatalogOutcome.Applied or DatasetCatalogOutcome.Unchanged;
 }
 

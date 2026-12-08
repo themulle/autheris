@@ -59,7 +59,7 @@ public static class McpToolGroups
         // Ungrouped: only Mcp:DisabledTools can switch these off (admin tools are limited to the cluster admin anyway).
         Add(McpToolGroup.None,
             Autheris.Application.Mcp.Tools.McpAdminTools.PlanAccess, Autheris.Application.Mcp.Tools.McpAdminTools.ApplyAccess,
-            Autheris.Application.Mcp.Tools.McpAdminTools.RegisterDatasource, Autheris.Application.Mcp.Tools.McpAdminTools.SetDatasetState,
+            Autheris.Application.Mcp.Tools.McpAdminTools.RegisterDatasource,
             Autheris.Application.Mcp.Tools.McpAdminTools.ResolvePrincipal, Autheris.Application.Mcp.Tools.McpAdminTools.SetDatasetCatalog,
             McpDocTools.SearchDocs, McpDocTools.LookupErrorCode, McpDocTools.GetProcedure,
             McpDocTools.ListDocTopics, McpDocTools.ListApplications, McpDocTools.DepositDocumentation, McpDocTools.ReadDocument);

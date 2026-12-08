@@ -28,20 +28,19 @@ public sealed class DatasetCatalogPrivacyEditTests
     private readonly ITableMetadataRepository _tables = Substitute.For<ITableMetadataRepository>();
     private readonly IContainerOwnership _owners = Substitute.For<IContainerOwnership>();
     private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
-    private DatasetCatalogSettings _state = new([], MinGroupSize: null, NonPersonal: null);
+    private readonly DatasetSettingsFakeStore _store = new(Orders);
+
+    private DatasetCatalogSettings _state
+    {
+        get => _store.Catalog;
+        set => _store.Catalog = value;
+    }
 
     public DatasetCatalogPrivacyEditTests()
     {
         _tables.GetActiveTableIdentifierAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(ci => ci.Arg<TableIdentifier>().Equals(Orders) ? Orders : (TableIdentifier?)null);
-        _tables.GetDatasetCatalogSettingsAsync(Orders, true, Arg.Any<CancellationToken>()).Returns(_ => _state);
-        _tables.SetDatasetPrivacyAsync(Orders, Arg.Any<int?>(), Arg.Any<bool?>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                var before = _state;
-                _state = before with { MinGroupSize = ci.ArgAt<int?>(1), NonPersonal = ci.ArgAt<bool?>(2) };
-                return new DatasetCatalogChange(Orders, before, _state);
-            });
+        _store.Install(_tables);
     }
 
     private DatasetCatalogAdminService Create()
@@ -109,7 +108,7 @@ public sealed class DatasetCatalogPrivacyEditTests
         var result = await svc.ApplyAsync(Stranger(), "sales.dbo.orders", edit, "admin", CancellationToken.None);
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
-        await _tables.DidNotReceiveWithAnyArgs().SetDatasetPrivacyAsync(default, default, default, default, default);
+        _store.Writes.ShouldBeEmpty();
         await _audit.DidNotReceiveWithAnyArgs().RecordRequiredAsync(default!, default);
     }
 

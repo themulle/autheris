@@ -30,7 +30,7 @@ public sealed class GovernanceCapabilityArchitectureTests
     };
 
     private static readonly Regex ClassificationOrPolicyWritePattern = new(
-        @"\b(AssignColumnClassificationAsync|RemoveColumnClassificationAsync|UpsertMaskOverrideAsync|DeleteMaskOverrideAsync|UpsertClassificationAsync|UpsertMaskRuleAsync|ClassifyTableAsync|ClassifyColumnAsync|SaveFilterAsync|ApproveFilterAsync|DeleteFilterAsync|SaveProfileAsync|ApproveProfileAsync|DeleteProfileAsync|ApplyManifestAsync|CreateConsentAsync|RevokeConsentAsync|UpdateDataOwnerAsync|SetDatasetRequiredFiltersHandler|UpsertWriteRule)\b",
+        @"\b(AssignColumnClassificationAsync|RemoveColumnClassificationAsync|UpsertMaskOverrideAsync|DeleteMaskOverrideAsync|UpsertClassificationAsync|UpsertMaskRuleAsync|ClassifyTableAsync|ClassifyColumnAsync|SaveFilterAsync|ApproveFilterAsync|DeleteFilterAsync|SaveProfileAsync|ApproveProfileAsync|DeleteProfileAsync|ApplyManifestAsync|CreateConsentAsync|RevokeConsentAsync|UpdateDataOwnerAsync|UpsertWriteRule)\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     [Fact]

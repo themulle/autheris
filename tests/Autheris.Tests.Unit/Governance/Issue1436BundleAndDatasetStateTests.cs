@@ -126,62 +126,56 @@ public sealed class Issue1436BundleAndDatasetStateTests
     // Finding #12: Distinct dataset lifecycle states (deprecated / quarantined)
     // ------------------------------------------------------------------
 
+    private static (string Previous, string New) SetState(InMemoryTableMetadataRepository tables, TableIdentifier id, string state)
+    {
+        var existing = tables.Peek(id)!;
+        var previous = DatasetLifecycle.Resolve(existing.Table);
+        tables.UpsertTableMetadataAsync(existing with { Table = DatasetLifecycle.Apply(existing.Table, state) }).GetAwaiter().GetResult();
+        return (previous, state);
+    }
+
     [Fact]
     public async Task SetDatasetState_Deprecated_KeepsQueryable_AndReportsAccuratePreviousStateAcrossTransitions()
     {
         var initial = MakeTable(OrdersId, isActive: true);
         var tables = new InMemoryTableMetadataRepository(initial);
-        var svc = new AccessPlanningService(
-            new InMemoryAuditWriter(),
-            tableMetadataRepository: tables,
-            timeProvider: new FakeTimeProvider(Now));
 
-        var dep = await svc.SetDatasetStateAsync(new AdminSetDatasetStateRequest(OrdersId.ToString(), "deprecated", "Scheduled retirement"), "user:admin", TenantA.Value);
-        dep.Success.ShouldBeTrue();
-        dep.PreviousState.ShouldBe("active");
-        dep.NewState.ShouldBe("deprecated");
+        var dep = SetState(tables, OrdersId, "deprecated");
+        dep.Previous.ShouldBe("active");
+        dep.New.ShouldBe("deprecated");
 
         var afterDep = (await tables.GetTableMetadataAsync(OrdersId))!;
         afterDep.ShouldNotBeNull("deprecated datasets remain queryable until disabled/retired");
         afterDep.Table.IsActive.ShouldBeTrue();
         CatalogTenantOwnership.IsEligibleTargetInTenant(afterDep, TenantA, allowDiscoveryHidden: true).ShouldBeTrue();
 
-        var quar = await svc.SetDatasetStateAsync(new AdminSetDatasetStateRequest(OrdersId.ToString(), "quarantined", "PII leak detected"), "user:admin", TenantA.Value);
-        quar.Success.ShouldBeTrue();
-        quar.PreviousState.ShouldBe("deprecated");
-        quar.NewState.ShouldBe("quarantined");
+        var quar = SetState(tables, OrdersId, "quarantined");
+        quar.Previous.ShouldBe("deprecated");
         tables.Peek(OrdersId)!.Table.IsActive.ShouldBeFalse();
 
-        var reactivate = await svc.SetDatasetStateAsync(new AdminSetDatasetStateRequest(OrdersId.ToString(), "active", "Issue resolved"), "user:admin", TenantA.Value);
-        reactivate.Success.ShouldBeTrue();
-        reactivate.PreviousState.ShouldBe("quarantined");
-        reactivate.NewState.ShouldBe("active");
+        var reactivate = SetState(tables, OrdersId, "active");
+        reactivate.Previous.ShouldBe("quarantined");
         tables.Peek(OrdersId)!.Table.IsActive.ShouldBeTrue();
     }
 
     [Fact]
-    public async Task SetDatasetState_DistinguishesQuarantinedVsInactive_AndCatalogRatchetPreservesMarker()
+    public void SetDatasetState_DistinguishesQuarantinedVsInactive_AndCatalogRatchetPreservesMarker()
     {
         var t1 = MakeTable(OrdersId, isActive: true);
         var t2 = MakeTable(ItemsId, isActive: true);
         var tables = new InMemoryTableMetadataRepository(t1, t2);
-        var svc = new AccessPlanningService(new InMemoryAuditWriter(), tableMetadataRepository: tables, timeProvider: new FakeTimeProvider(Now));
 
-        await svc.SetDatasetStateAsync(new AdminSetDatasetStateRequest(OrdersId.ToString(), "quarantined"), "user:admin", TenantA.Value);
-        await svc.SetDatasetStateAsync(new AdminSetDatasetStateRequest(ItemsId.ToString(), "inactive"), "user:admin", TenantA.Value);
+        SetState(tables, OrdersId, "quarantined");
+        SetState(tables, ItemsId, "inactive");
 
-        var nextQuar = await svc.SetDatasetStateAsync(new AdminSetDatasetStateRequest(OrdersId.ToString(), "inactive"), "user:admin", TenantA.Value);
-        nextQuar.PreviousState.ShouldBe("quarantined");
-
-        var backActive = await svc.SetDatasetStateAsync(new AdminSetDatasetStateRequest(ItemsId.ToString(), "active"), "user:admin", TenantA.Value);
-        backActive.PreviousState.ShouldBe("inactive");
+        SetState(tables, OrdersId, "inactive").Previous.ShouldBe("quarantined");
+        SetState(tables, ItemsId, "active").Previous.ShouldBe("inactive");
 
         // Verify unsupported state is rejected explicitly.
-        await Should.ThrowAsync<ArgumentException>(() =>
-            svc.SetDatasetStateAsync(new AdminSetDatasetStateRequest(OrdersId.ToString(), "archived"), "user:admin", TenantA.Value));
+        DatasetLifecycle.TryNormalize("archived", out _).ShouldBeFalse();
 
         // CatalogGovernanceRatchet preserves lifecycle state marker across metadata sync.
-        await svc.SetDatasetStateAsync(new AdminSetDatasetStateRequest(OrdersId.ToString(), "deprecated"), "user:admin", TenantA.Value);
+        SetState(tables, OrdersId, "deprecated");
         var existingDep = tables.Peek(OrdersId)!;
         var incomingRefresh = MakeTable(OrdersId, isActive: true) with
         {

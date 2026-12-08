@@ -5,7 +5,7 @@ using Autheris.Domain.Common;
 
 /// <summary>
 /// Resolves an active dataset by table id (strict "D" GUID) or by the canonical <c>domain.schema.table</c> (see <see cref="DatasetId"/>) without loading the whole catalog.
-/// Shared by <c>PUT /datasets/{id}/keys</c>(issue #94) and the row filter strategy endpoints (issue #107, 14a), so both use
+/// Shared by <c>PATCH /datasets/{id}/catalog-settings</c> (issue #94) and the row filter strategy endpoints (issue #107, 14a), so both use
 /// the same resolution. Unknown and inactive datasets are indistinguishable.
 /// </summary>
 public static class DatasetIdResolver

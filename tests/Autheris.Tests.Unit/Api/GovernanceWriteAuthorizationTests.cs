@@ -144,9 +144,9 @@ public sealed class GovernanceWriteAuthorizationTests
         {
             nameof(ITableMetadataRepository.GetActiveTableIdentifierAsync) =>
                 Task.FromResult<TableIdentifier?>(((TableIdentifier)args![0]!).Equals(Orders) ? Orders : null),
-            nameof(ITableMetadataRepository.GetDatasetCatalogSettingsAsync) =>
-                Task.FromResult<DatasetCatalogSettings?>(new DatasetCatalogSettings([])),
-            nameof(ITableMetadataRepository.ReplaceDatasetTagsAsync) => CountWrite(writes),
+            nameof(ITableMetadataRepository.GetDatasetSettingsAsync) =>
+                Task.FromResult<DatasetSettingsSnapshot?>(new DatasetSettingsSnapshot("active", new TableKeyDefinition([], []), DatasetRequiredFilters.None, new DatasetCatalogSettings([]))),
+            nameof(ITableMetadataRepository.ApplyDatasetSettingsAsync) => CountWrite(writes),
             _ => NullFake.UseDefault
         });
         return new DatasetCatalogAdminService(
@@ -155,10 +155,10 @@ public sealed class GovernanceWriteAuthorizationTests
             capabilities: caps);
     }
 
-    private static Task<DatasetCatalogChange?> CountWrite(Writes writes)
+    private static Task<DatasetSettingsChange?> CountWrite(Writes writes)
     {
         writes.TagWrites++;
-        return Task.FromResult<DatasetCatalogChange?>(null);
+        return Task.FromResult<DatasetSettingsChange?>(null);
     }
 
     [Fact]

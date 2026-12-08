@@ -37,37 +37,13 @@ public sealed class CatalogSettingsPatchEndpointTests
     private readonly InMemoryAuditWriter _audit = new();
     private readonly CountingBus _bus = new();
     private readonly Capabilities _caps = new();
-    private DatasetCatalogSettings _state = new([new DatasetTag("sales", DatasetTagSource.Dbt), new DatasetTag("pii", DatasetTagSource.Admin)]);
+    private readonly DatasetSettingsFakeStore _store = new(Orders, new DatasetCatalogSettings([new DatasetTag("sales", DatasetTagSource.Dbt), new DatasetTag("pii", DatasetTagSource.Admin)]));
 
     public CatalogSettingsPatchEndpointTests()
     {
         _tables.GetActiveTableIdentifierAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(ci => ci.Arg<TableIdentifier>().Equals(Orders) ? Orders : (TableIdentifier?)null);
-        _tables.GetDatasetCatalogSettingsAsync(Orders, true, Arg.Any<CancellationToken>()).Returns(_ => _state);
-        _tables.ReplaceDatasetTagsAsync(Orders, Arg.Any<IReadOnlyList<string>>(), DatasetTagSource.Admin, Arg.Any<Sid>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                var before = _state;
-                _state = before with
-                {
-                    Tags = [.. ci.Arg<IReadOnlyList<string>>().Select(t => new DatasetTag(t, DatasetTagSource.Admin)), .. before.Tags.Where(t => t.Source == DatasetTagSource.Dbt)]
-                };
-                return new DatasetCatalogChange(Orders, before, _state);
-            });
-        _tables.SetDatasetDiscoveryAsync(Orders, Arg.Any<bool?>(), Arg.Any<bool?>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                var before = _state;
-                _state = before with { DiscoveryHidden = ci.ArgAt<bool?>(1) ?? before.DiscoveryHidden };
-                return new DatasetCatalogChange(Orders, before, _state);
-            });
-        _tables.SetDatasetPrivacyAsync(Orders, Arg.Any<int?>(), Arg.Any<bool?>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                var before = _state;
-                _state = before with { MinGroupSize = ci.ArgAt<int?>(1), NonPersonal = ci.ArgAt<bool?>(2) };
-                return new DatasetCatalogChange(Orders, before, _state);
-            });
+        _store.Install(_tables);
         _tables.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>())
             .Returns(new TableMetadata
             {
@@ -119,12 +95,16 @@ public sealed class CatalogSettingsPatchEndpointTests
     private static DatasetCatalogResult Ok() =>
         new(DatasetCatalogOutcome.Applied, Orders, new DatasetCatalogSettings([new DatasetTag("pii", DatasetTagSource.Admin)]));
 
+    private DatasetCatalogSettings _state
+    {
+        get => _store.Catalog;
+        set => _store.Catalog = value;
+    }
+
     private async Task AssertNoWritesAsync()
     {
-        await _tables.DidNotReceiveWithAnyArgs().ReplaceDatasetTagsAsync(default, default!, default, default, default);
-        await _tables.DidNotReceiveWithAnyArgs().ChangeDatasetTagsAsync(default, default!, default!, default, default);
-        await _tables.DidNotReceiveWithAnyArgs().SetDatasetDiscoveryAsync(default, default, default, default, default, default);
-        await _tables.DidNotReceiveWithAnyArgs().SetDatasetPrivacyAsync(default, default, default, default, default);
+        _store.Commits.ShouldBe(0);
+        await Task.CompletedTask;
     }
 
     [Fact]
@@ -396,6 +376,118 @@ public sealed class CatalogSettingsPatchEndpointTests
         using var doc = System.Text.Json.JsonDocument.Parse(body);
         doc.RootElement.GetProperty("code").GetString().ShouldBe(code);
         doc.RootElement.TryGetProperty("error", out _).ShouldBeFalse();
+    }
+
+    private readonly DatasetSettingsHarness _h = new();
+
+    private async Task<(int Status, string Body, DefaultHttpContext Ctx)> PatchStructural(ClaimsPrincipal user, string json, string? ifMatch = null)
+    {
+        var ctx = Context(user, json);
+        if (ifMatch is not null)
+        {
+            ctx.Request.Headers.IfMatch = ifMatch;
+        }
+
+        var result = await CatalogApiEndpoints.PatchDatasetCatalogSettingsHandler(Dataset, ctx, _h.Service(), default);
+        var (status, body) = await Execute(result);
+        return (status, body, ctx);
+    }
+
+    [Fact]
+    public async Task Patch_StateKeysFilters_Returns200_WithETag()
+    {
+        var (status, body, ctx) = await PatchStructural(
+            DatasetSettingsHarness.Root(),
+            """{"state":"deprecated","stateReason":"retire","keys":{"primaryKey":["id"]},"requiredFilters":{"requiredFilterColumns":["region"]}}""");
+
+        status.ShouldBe(200);
+        ctx.Response.Headers.ETag.ToString().ShouldBe($"\"{_h.Store.ETag}\"");
+        using var doc = System.Text.Json.JsonDocument.Parse(body);
+        doc.RootElement.GetProperty("state").GetString().ShouldBe("deprecated");
+        doc.RootElement.GetProperty("keys").GetProperty("primaryKey")[0].GetString().ShouldBe("id");
+        doc.RootElement.GetProperty("requiredFilterColumns")[0].GetString().ShouldBe("region");
+        _h.Store.Commits.ShouldBe(1);
+        _h.Store.Writes.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Patch_StaleIfMatch_412()
+    {
+        var (status, _, _) = await PatchStructural(DatasetSettingsHarness.Root(), """{"state":"deprecated"}""", "\"stale\"");
+
+        status.ShouldBe(412);
+        _h.Store.Commits.ShouldBe(0);
+        _h.Store.State.State.ShouldBe("active");
+    }
+
+    [Fact]
+    public async Task Patch_CurrentIfMatch_Applies()
+    {
+        var (status, _, _) = await PatchStructural(DatasetSettingsHarness.Root(), """{"state":"deprecated"}""", $"\"{_h.Store.ETag}\"");
+
+        status.ShouldBe(200);
+        _h.Store.State.State.ShouldBe("deprecated");
+    }
+
+    [Fact]
+    public async Task Patch_Forbidden_HasRequiredPolicy()
+    {
+        var (status, body, _) = await PatchStructural(DatasetSettingsHarness.NotGovernance(), """{"state":"quarantined"}""");
+
+        status.ShouldBe(403);
+        using var doc = System.Text.Json.JsonDocument.Parse(body);
+        doc.RootElement.GetProperty("requiredPolicy").GetString().ShouldBe("GovernanceAdmin");
+        _h.Store.Commits.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Patch_UnknownNestedKeysMember_400()
+    {
+        var (status, _, _) = await PatchStructural(DatasetSettingsHarness.Root(), """{"keys":{"primaryKey":["id"],"bogus":1}}""");
+
+        status.ShouldBe(400);
+        _h.Store.Commits.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Patch_StateReasonWithoutState_400()
+    {
+        var (status, _, _) = await PatchStructural(DatasetSettingsHarness.Root(), """{"stateReason":"why","hidden":true}""");
+
+        status.ShouldBe(400);
+        _h.Store.Commits.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Patch_InvalidDirection_400_GenericBody()
+    {
+        var (status, body, _) = await PatchStructural(DatasetSettingsHarness.Root(), """{"keys":{"primaryKey":["id"],"primaryKeyDirections":["SIDEWAYS"]}}""");
+
+        status.ShouldBe(400);
+        body.ShouldNotContain("SIDEWAYS");
+        _h.Store.Commits.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Get_ReturnsETag_AndStateKeysFilters()
+    {
+        _h.Store.State = _h.Store.State with
+        {
+            State = "deprecated",
+            Keys = new TableKeyDefinition(["id"], []),
+            RequiredFilters = new DatasetRequiredFilters(["region"], [["id", "email"]])
+        };
+        var ctx = Context(DatasetSettingsHarness.Root(), null);
+
+        var (status, body) = await Execute(await CatalogApiEndpoints.GetDatasetCatalogSettingsHandler(Dataset, _h.Service(), ctx, default));
+
+        status.ShouldBe(200);
+        ctx.Response.Headers.ETag.ToString().ShouldBe($"\"{_h.Store.ETag}\"");
+        using var doc = System.Text.Json.JsonDocument.Parse(body);
+        doc.RootElement.GetProperty("state").GetString().ShouldBe("deprecated");
+        doc.RootElement.GetProperty("keys").GetProperty("primaryKey")[0].GetString().ShouldBe("id");
+        doc.RootElement.GetProperty("requiredFilterColumns")[0].GetString().ShouldBe("region");
+        doc.RootElement.GetProperty("requiredFilterColumnGroups")[0][1].GetString().ShouldBe("email");
     }
 
     [Trait("Category", "Security")]

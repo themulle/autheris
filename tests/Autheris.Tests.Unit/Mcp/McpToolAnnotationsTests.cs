@@ -27,7 +27,7 @@ public sealed class McpToolAnnotationsTests
 {
     private static readonly string[] OverwritingTools =
     [
-        McpAdminTools.ApplyAccess, McpAdminTools.SetDatasetState,
+        McpAdminTools.ApplyAccess,
         McpAdminTools.SetDatasetCatalog, McpDocTools.DepositDocumentation,
     ];
 

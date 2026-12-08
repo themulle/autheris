@@ -75,6 +75,7 @@ public static class AuditEventTypes
     public const string CatalogTagsChanged = "CATALOG_TAGS_CHANGED";
     public const string CatalogMinGroupSizeChanged = "CATALOG_MIN_GROUP_SIZE_CHANGED";
     public const string CatalogSettingsChanged = "CATALOG_SETTINGS_CHANGED";
+    public const string CatalogRequiredFiltersChanged = "CATALOG_REQUIRED_FILTERS_CHANGED";
 
     // Issue #111 (A-9): aggregated count of probe attempts on datasets the caller cannot manage (one entry per principal and window).
     public const string CatalogProbeSuppressed = "CATALOG_PROBE_SUPPRESSED";
