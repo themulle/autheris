@@ -69,7 +69,7 @@ public sealed class SelfGrantIntegrationTests : IClassFixture<SelfGrantIntegrati
         var body = "{\"domain\":\"sales\",\"schema\":\"dbo\",\"tableName\":\"" + name + "\",\"kind\":\"data\"," +
                    "\"validTo\":\"" + DateTimeOffset.UtcNow.AddDays(30).ToString("O") + "\",\"justification\":\"Incident 4711 needs access.\"}";
 
-        var response = await client.PostAsync("/api/v1/consent/self-grants", new StringContent(body, Encoding.UTF8, "application/json"));
+        var response = await client.PostAsync("/api/v1/consents/self-grants", new StringContent(body, Encoding.UTF8, "application/json"));
 
         response.StatusCode.ShouldNotBe(HttpStatusCode.OK);
         var audit = _factory.Services.GetRequiredService<IAuditLogRepository>();

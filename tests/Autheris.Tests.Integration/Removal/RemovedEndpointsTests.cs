@@ -169,7 +169,7 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
 
         registered.ShouldNotContain("POST /api/v1/admin/consent/grant-records:verify");
         registered.ShouldContain("PATCH /api/v1/catalog/datasets/{id}/catalog-settings");
-        registered.ShouldContain("POST /api/v1/consent/grant-records/verify");
+        registered.ShouldContain("POST /api/v1/consents/grant-records/verify");
     }
 
     public sealed class Fixture : IDisposable

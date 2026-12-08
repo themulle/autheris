@@ -26,7 +26,7 @@ Synonyms that must not appear as a property or path parameter of the external co
 
 ## Action routes
 
-An action on a resource is a sub-path verb of the resource: `POST /api/v1/consent/grants/{id}/revoke`. Do not use a `:verb` suffix and do not build verb-compound paths for new routes.
+An action on a resource is a sub-path verb of the resource: `POST /api/v1/consents/grants/{id}/revoke`. Do not use a `:verb` suffix and do not build verb-compound paths for new routes.
 
 ## The `{domain}` path segment
 

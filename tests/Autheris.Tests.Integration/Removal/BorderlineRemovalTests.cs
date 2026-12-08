@@ -111,7 +111,7 @@ public sealed class BorderlineRemovalTests : IClassFixture<BorderlineRemovalTest
     public async Task TrustedDocument_admin_routes_still_require_admin()
     {
         using var anon = CreateAnonymousClient();
-        var resAnon = await anon.GetAsync("/api/admin/trusted-documents/shop");
+        var resAnon = await anon.GetAsync("/api/v1/admin/trusted-documents/shop");
         resAnon.StatusCode.ShouldBeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
     }
 

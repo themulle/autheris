@@ -40,7 +40,7 @@ public sealed class GovernanceWriteAuthorizationTests
     {
         yield return ["PUT /api/v1/governance/classifications/{code}", GatewayPolicies.GovernanceAdmin];
         yield return ["PUT /api/v1/governance/classifications/{code}/mask-rule", GatewayPolicies.GovernanceAdmin];
-        yield return ["POST /api/governance/classification/classify-table", GatewayPolicies.GovernanceAdmin];
+        yield return ["POST /api/v1/governance/classification/classify-table", GatewayPolicies.GovernanceAdmin];
         // Access-profile assignments and profile deletion are declarative grants: governance capacity only.
         yield return ["POST /api/v1/consents/bulk", GatewayPolicies.ProfileAdmin];
         yield return ["DELETE /api/v1/governance/access-profiles/{id}", GatewayPolicies.ProfileAdmin];
@@ -53,7 +53,7 @@ public sealed class GovernanceWriteAuthorizationTests
     public static IEnumerable<object[]> ExplicitlyItAllowedWriteRoutes()
     {
         yield return ["POST /api/governance/sunsetting/rules", GatewayPolicies.ClusterAdmin, "ClusterAdmin"];
-        yield return ["POST /api/governance/catalog/ingest-openapi", GatewayPolicies.OpenApiPublish, "TenantAdmin"];
+        yield return ["POST /api/v1/governance/catalog/ingest-openapi", GatewayPolicies.OpenApiPublish, "TenantAdmin"];
     }
 
     public static IEnumerable<object[]> CapabilityGuardedWriteRoutes()

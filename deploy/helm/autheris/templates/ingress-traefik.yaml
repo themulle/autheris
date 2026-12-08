@@ -51,15 +51,18 @@ spec:
       http:
         paths:
           {{- if $denyAdmin }}
-          # Deny rule: the admin API is cluster-internal only. The longer prefix wins over "/" and lands on a
-          # selector-less Service without endpoints, so the controller answers 503 instead of forwarding.
-          - path: /api/admin
+          # Deny rules: the token revocation, tenant registry and trusted document administration APIs are cluster-internal
+          # only. The longer prefix wins over "/" and lands on a selector-less Service without endpoints, so the controller
+          # answers 503 instead of forwarding. The other admin routes under /api/v1/admin keep their existing exposure.
+          {{- range $denied := list "/api/v1/admin/trusted-documents" "/api/v1/admin/tokens" "/api/v1/admin/tenant-registry" }}
+          - path: {{ $denied }}
             pathType: Prefix
             backend:
               service:
                 name: {{ include "autheris.fullname" $ }}-admin-blocked
                 port:
                   number: {{ $.Values.service.port }}
+          {{- end }}
           {{- end }}
           {{- range .paths }}
           - path: {{ .path }}

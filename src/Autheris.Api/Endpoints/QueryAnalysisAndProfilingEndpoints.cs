@@ -31,7 +31,7 @@ public sealed record AnalyzeQueriesHttpRequest(
     string? TargetScope = null);
 
 /// <summary>
-/// HTTP request payload for <c>POST /api/v1/governance/consents/bundle</c> (Issue #79).
+/// HTTP request payload for <c>POST /api/v1/consents/bundle</c> (Issue #79).
 /// </summary>
 public sealed record SubmitBundledConsentHttpRequest(
     IReadOnlyList<RequestableConsentItem> Items,
@@ -66,7 +66,7 @@ public static class QueryAnalysisAndProfilingEndpoints
                 .WithAudit(AuditLevel.Summarized, AuditEventTypes.QueryAnalysisEvaluated);
         }
 
-        app.MapPost("/api/v1/governance/consents/bundle", HandleSubmitBundledConsentAsync)
+        app.MapPost("/api/v1/consents/bundle", HandleSubmitBundledConsentAsync)
             .WithName("SubmitBundledConsentRequest")
             .RequireAuthorization()
             .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRequested);

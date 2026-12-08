@@ -6,7 +6,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace Autheris.Api.Configuration;
 
-/// <summary>What <see cref="DevConfiguration"/> did to the configuration (for the banner and <c>/api/dev/info</c>).</summary>
+/// <summary>What <see cref="DevConfiguration"/> did to the configuration (for the banner and <c>/api/v1/dev/info</c>).</summary>
 public sealed record DevConfigurationReport(
     string Preset,
     IReadOnlyList<string> Notes,

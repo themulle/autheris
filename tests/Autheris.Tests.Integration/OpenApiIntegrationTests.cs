@@ -128,7 +128,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         client.DefaultRequestHeaders.Add("X-Test-Roles", "StandardUser");
 
         var content = new System.Net.Http.StringContent("openapi: 3.0.0\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}", System.Text.Encoding.UTF8, "application/yaml");
-        var response = await client.PostAsync("/api/governance/catalog/ingest-openapi", content);
+        var response = await client.PostAsync("/api/v1/governance/catalog/ingest-openapi", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
@@ -152,7 +152,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         """;
         var content = new System.Net.Http.StringContent(spec, System.Text.Encoding.UTF8, "application/json");
         // Tenant-alpha publisher attempting to ingest into foreign domain tenant-bravo must be forbidden
-        var response = await client.PostAsync("/api/governance/catalog/ingest-openapi?domain=tenant-bravo", content);
+        var response = await client.PostAsync("/api/v1/governance/catalog/ingest-openapi?domain=tenant-bravo", content);
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
@@ -175,7 +175,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         """;
         var content = new System.Net.Http.StringContent(spec, System.Text.Encoding.UTF8, "application/json");
         // Tenant-alpha publisher ingesting into own domain tenant-alpha succeeds
-        var response = await client.PostAsync("/api/governance/catalog/ingest-openapi?domain=tenant-alpha", content);
+        var response = await client.PostAsync("/api/v1/governance/catalog/ingest-openapi?domain=tenant-alpha", content);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
@@ -291,7 +291,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         response.Headers.CacheControl!.Private.ShouldBeTrue();
 
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        doc.RootElement.GetProperty("paths").EnumerateObject().ShouldNotContain(p => p.Name.StartsWith("/api/dev", System.StringComparison.Ordinal));
+        doc.RootElement.GetProperty("paths").EnumerateObject().ShouldNotContain(p => p.Name.StartsWith("/api/v1/dev", System.StringComparison.Ordinal));
 
         var revalidate = new HttpRequestMessage(HttpMethod.Get, "/api/v1/openapi/admin.json");
         revalidate.Headers.TryAddWithoutValidation("If-None-Match", tag);
@@ -334,8 +334,8 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var paths = doc.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToList();
-        paths.ShouldNotContain(p => p.StartsWith("/api/admin/trusted-documents", System.StringComparison.Ordinal));
-        paths.ShouldNotContain(p => p.StartsWith("/api/dev", System.StringComparison.Ordinal));
+        paths.ShouldNotContain(p => p.StartsWith("/api/v1/admin/trusted-documents", System.StringComparison.Ordinal));
+        paths.ShouldNotContain(p => p.StartsWith("/api/v1/dev", System.StringComparison.Ordinal));
 
         var index = await client.GetStringAsync("/api/v1/openapi");
         index.ShouldNotContain("$openapi");

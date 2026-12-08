@@ -22,7 +22,7 @@ public static class GovernancePlanEndpoints
     public static IEndpointRouteBuilder MapGovernancePlanEndpoints(this IEndpointRouteBuilder app)
     {
         // 1. Plan Access: generates preview diffs and warnings without mutating state (R-60)
-        app.MapPost("/api/governance/plans", async (
+        app.MapPost("/api/v1/governance/plans", async (
             AdminPlanAccessRequest? request,
             HttpContext context,
             IAccessPlanningService planningService,
@@ -44,13 +44,13 @@ public static class GovernancePlanEndpoints
         }).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRequested).WithIdempotencyKey();
 
         // 2. Get Plan by ID
-        app.MapGet("/api/governance/plans/{planId}", HandleGetAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Summarized, AuditEventTypes.AccessPlanRead);
+        app.MapGet("/api/v1/governance/plans/{planId}", HandleGetAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Summarized, AuditEventTypes.AccessPlanRead);
 
         // 3. Confirm Plan with TOTP 2FA: issues HMAC-signed confirmation token (ADR-03, ADR-05, R-62)
-        app.MapPost("/api/governance/plans/{planId}/confirm", HandleConfirmAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
+        app.MapPost("/api/v1/governance/plans/{planId}/confirm", HandleConfirmAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
 
         // 4. Apply Access Plan: requires valid confirmation token
-        app.MapPost("/api/governance/plans/{planId}/apply", HandleApplyAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
+        app.MapPost("/api/v1/governance/plans/{planId}/apply", HandleApplyAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
 
         return app;
     }

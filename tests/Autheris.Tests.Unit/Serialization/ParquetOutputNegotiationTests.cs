@@ -679,7 +679,7 @@ public sealed class ParquetOutputNegotiationTests
     [Theory]
     [InlineData("/mcp")]
     [InlineData("/mcp/sse")]
-    [InlineData("/api/webhooks/jira")]
+    [InlineData("/api/v1/webhooks/jira")]
     [InlineData("/health/ready")]
     public async Task PARQ_ExcludedRoutes_AreNeverConvertedOrRejected(string path)
     {

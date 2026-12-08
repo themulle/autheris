@@ -66,9 +66,9 @@ public sealed class ReleaseSurfaceTests : IClassFixture<ReleaseSurfaceTests.Host
     }
 
     [Theory]
-    [InlineData("GET", "/api/dev/info")]
-    [InlineData("GET", "/api/dev/personas")]
-    [InlineData("GET", "/api/dev/login/admin")]
+    [InlineData("GET", "/api/v1/dev/info")]
+    [InlineData("GET", "/api/v1/dev/personas")]
+    [InlineData("GET", "/api/v1/dev/login/admin")]
     public async Task Dev_endpoints_absent_outside_development(string method, string path)
     {
         using var client = _factory.CreateClient();
@@ -81,11 +81,13 @@ public sealed class ReleaseSurfaceTests : IClassFixture<ReleaseSurfaceTests.Host
     {
         using var client = _factory.CreateClient();
         var dataSource = _factory.Services.GetRequiredService<EndpointDataSource>();
-        var devEndpoints = dataSource.Endpoints
-            .OfType<RouteEndpoint>()
-            .Where(e => (e.RoutePattern.RawText ?? "").StartsWith("/api/dev", StringComparison.OrdinalIgnoreCase))
+        var routes = dataSource.Endpoints.OfType<RouteEndpoint>().ToList();
+        routes.Count.ShouldBeGreaterThan(100, "The production host must map its routes, otherwise the dev prefix filter proves nothing.");
+        routes.ShouldContain(e => (e.RoutePattern.RawText ?? "").StartsWith(Autheris.Domain.Common.ApiRoutes.V1 + "/", StringComparison.OrdinalIgnoreCase));
+        var devEndpoints = routes
+            .Where(e => (e.RoutePattern.RawText ?? "").StartsWith(Autheris.Domain.Common.ApiRoutes.Dev, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
-        devEndpoints.ShouldBeEmpty("No /api/dev/* routes should be mapped in Production");
+        devEndpoints.ShouldBeEmpty("No /api/v1/dev/* routes should be mapped in Production");
     }
 }

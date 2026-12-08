@@ -173,7 +173,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
         await harness.Store.SaveProposalAsync(proposalB);
 
         // Route-level authorization metadata must not have bare RequireAuthorization() and must reject anonymous / unauthorized roles.
-        var getByIdEndpoint = harness.FindEndpoint("GET", "/api/governance/classification/proposals/{proposalId:guid}");
+        var getByIdEndpoint = harness.FindEndpoint("GET", "/api/v1/governance/classification/proposals/{proposalId:guid}");
         var authData = getByIdEndpoint.Metadata.GetOrderedMetadata<IAuthorizeData>();
         authData.ShouldNotBeEmpty();
         authData.ShouldAllBe(a => !string.IsNullOrWhiteSpace(a.Policy));
@@ -192,12 +192,12 @@ public sealed class GovernanceClassificationTenantIsolationTests
         // Tenant-B Consumer gets 404 on Tenant-A proposal, identical to an unknown GUID.
         var consumerBGetA = await harness.InvokeAsync(
             "GET",
-            "/api/governance/classification/proposals/{proposalId:guid}",
+            "/api/v1/governance/classification/proposals/{proposalId:guid}",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             BuildPrincipal(ConsumerBSid, TenantB, ["Consumer"]));
         var consumerBUnknown = await harness.InvokeAsync(
             "GET",
-            "/api/governance/classification/proposals/{proposalId:guid}",
+            "/api/v1/governance/classification/proposals/{proposalId:guid}",
             new() { ["proposalId"] = Guid.NewGuid().ToString() },
             BuildPrincipal(ConsumerBSid, TenantB, ["Consumer"]));
 
@@ -210,7 +210,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
         // Tenant-B GovernanceAdmin also gets 404 on Tenant-A proposal.
         var adminBGetA = await harness.InvokeAsync(
             "GET",
-            "/api/governance/classification/proposals/{proposalId:guid}",
+            "/api/v1/governance/classification/proposals/{proposalId:guid}",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             BuildPrincipal(AdminBSid, TenantB, ["GovernanceAdmin"]));
         adminBGetA.Status.ShouldBe(StatusCodes.Status404NotFound);
@@ -218,7 +218,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
         // Tenant-A Consumer without reviewer capability gets 403 Forbidden on Tenant-A proposal.
         var consumerAGetA = await harness.InvokeAsync(
             "GET",
-            "/api/governance/classification/proposals/{proposalId:guid}",
+            "/api/v1/governance/classification/proposals/{proposalId:guid}",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             BuildPrincipal(ConsumerASid, TenantA, ["Consumer"]));
         consumerAGetA.Status.ShouldBe(StatusCodes.Status403Forbidden);
@@ -226,14 +226,14 @@ public sealed class GovernanceClassificationTenantIsolationTests
         // Tenant-A GovernanceAdmin and verified Tenant-A Data Owner get 200 OK.
         var adminAGetA = await harness.InvokeAsync(
             "GET",
-            "/api/governance/classification/proposals/{proposalId:guid}",
+            "/api/v1/governance/classification/proposals/{proposalId:guid}",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             BuildPrincipal(AdminASid, TenantA, ["GovernanceAdmin"]));
         adminAGetA.Status.ShouldBe(StatusCodes.Status200OK);
 
         var ownerAGetA = await harness.InvokeAsync(
             "GET",
-            "/api/governance/classification/proposals/{proposalId:guid}",
+            "/api/v1/governance/classification/proposals/{proposalId:guid}",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             BuildPrincipal(OwnerASid, TenantA, ["Consumer"], new HashSet<Sid> { OwnerGroupASid }));
         ownerAGetA.Status.ShouldBe(StatusCodes.Status200OK);
@@ -254,7 +254,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
         // Cross-tenant approve returns 404.
         var approveByAdminB = await harness.InvokeAsync(
             "POST",
-            "/api/governance/classification/proposals/{proposalId:guid}/decision",
+            "/api/v1/governance/classification/proposals/{proposalId:guid}/decision",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             adminB,
             """{"action":"APPROVE","columnDecisions":[]}""");
@@ -262,7 +262,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
 
         var approveByConsumerB = await harness.InvokeAsync(
             "POST",
-            "/api/governance/classification/proposals/{proposalId:guid}/decision",
+            "/api/v1/governance/classification/proposals/{proposalId:guid}/decision",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             consumerB,
             """{"action":"APPROVE","columnDecisions":[]}""");
@@ -271,7 +271,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
         // Cross-tenant reject returns 404.
         var rejectByAdminB = await harness.InvokeAsync(
             "POST",
-            "/api/governance/classification/proposals/{proposalId:guid}/decision",
+            "/api/v1/governance/classification/proposals/{proposalId:guid}/decision",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             adminB,
             """{"action":"REJECT","reason":"nope"}""");
@@ -289,7 +289,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
             TenantId: TenantB));
         var classifyResp = await harness.InvokeAsync(
             "POST",
-            "/api/governance/classification/classify-table",
+            "/api/v1/governance/classification/classify-table",
             new(),
             BuildPrincipal(AdminASid, TenantA, ["GovernanceAdmin"]),
             spoofedContext);
@@ -302,7 +302,7 @@ public sealed class GovernanceClassificationTenantIsolationTests
         // Same-tenant GovernanceAdmin can approve.
         var approveByAdminA = await harness.InvokeAsync(
             "POST",
-            "/api/governance/classification/proposals/{proposalId:guid}/decision",
+            "/api/v1/governance/classification/proposals/{proposalId:guid}/decision",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             BuildPrincipal(AdminASid, TenantA, ["GovernanceAdmin"]),
             """{"action":"APPROVE","columnDecisions":[]}""");

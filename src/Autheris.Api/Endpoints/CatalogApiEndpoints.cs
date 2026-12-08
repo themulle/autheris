@@ -133,8 +133,8 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization()
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        // R-61: GET /api/governance/principals?q=
-        app.MapGet("/api/governance/principals", async (
+        // R-61: GET /api/v1/governance/principals?q=
+        app.MapGet("/api/v1/governance/principals", async (
             string? q,
             IPrincipalResolverService resolverService,
             HttpContext httpContext,

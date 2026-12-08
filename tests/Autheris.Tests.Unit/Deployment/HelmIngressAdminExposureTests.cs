@@ -5,7 +5,7 @@ using Xunit;
 namespace Autheris.Tests.Unit.Deployment;
 
 /// <summary>
-/// SEC-281-6 (conditions C1..C6): the Helm ingress denies <c>/api/admin</c> by default (<c>ingress.exposeAdmin: false</c>), adds
+/// SEC-281-6 (conditions C1..C6): the Helm ingress denies the <c>/api/v1/admin</c> trusted-documents, tokens and tenant-registry prefixes by default (<c>ingress.exposeAdmin: false</c>), adds
 /// nginx <c>use-regex</c> so the deny is case-insensitive, and never emits snippet annotations. Chart sources are checked as text;
 /// when <c>helm</c> is installed the rendered manifests are verified as well (CI job <c>helm-render</c> runs
 /// <c>deploy/scripts/verify-hardening.sh</c> with the same assertions).
@@ -14,6 +14,27 @@ namespace Autheris.Tests.Unit.Deployment;
 public sealed class HelmIngressAdminExposureTests
 {
     private const string BaseSet = " --set gateway.allowedHosts[0]=gw.example";
+
+    private static readonly string[] DeniedPaths =
+    [
+        "/api/v1/admin/trusted-documents", "/api/v1/admin/tokens", "/api/v1/admin/tenant-registry",
+    ];
+
+    private static void AssertAllDenyPaths(string output)
+    {
+        foreach (var path in DeniedPaths)
+        {
+            output.ShouldContain("path: " + path + "\n", Case.Sensitive, path);
+        }
+    }
+
+    private static void AssertNoDenyPath(string output)
+    {
+        foreach (var path in DeniedPaths)
+        {
+            output.ShouldNotContain(path, Case.Sensitive, path);
+        }
+    }
 
     private static string RepoRoot()
     {
@@ -98,7 +119,7 @@ public sealed class HelmIngressAdminExposureTests
     }
 
     [Fact]
-    public void Helm_DefaultIngress_DoesNotRoute_ApiAdmin()
+    public void Helm_DefaultIngress_DoesNotRoute_MovedAdminPrefixes()
     {
         if (!HelmAvailable())
         {
@@ -107,11 +128,15 @@ public sealed class HelmIngressAdminExposureTests
 
         var ingress = IngressDocument(Render());
 
-        ingress.ShouldContain("path: /api/admin");
-        var denyBlock = ingress[ingress.IndexOf("path: /api/admin", StringComparison.Ordinal)..];
-        denyBlock = denyBlock[..denyBlock.IndexOf("- path:", 10, StringComparison.Ordinal)];
-        denyBlock.ShouldContain("-admin-blocked");
-        denyBlock.ShouldNotContain("name: rel-autheris\n");
+        AssertAllDenyPaths(ingress);
+        foreach (var path in DeniedPaths)
+        {
+            var denyBlock = ingress[ingress.IndexOf("path: " + path, StringComparison.Ordinal)..];
+            denyBlock = denyBlock[..denyBlock.IndexOf("- path:", 10, StringComparison.Ordinal)];
+            denyBlock.ShouldContain("-admin-blocked");
+            denyBlock.ShouldNotContain("name: rel-autheris\n");
+        }
+
         Render().ShouldContain("-admin-blocked");
     }
 
@@ -125,7 +150,7 @@ public sealed class HelmIngressAdminExposureTests
 
         var output = Render("--set ingress.exposeAdmin=true");
 
-        output.ShouldNotContain("/api/admin");
+        AssertNoDenyPath(output);
         output.ShouldNotContain("-admin-blocked");
     }
 
@@ -142,7 +167,7 @@ public sealed class HelmIngressAdminExposureTests
 
         var output = Render(setting);
 
-        output.ShouldContain("path: /api/admin");
+        AssertAllDenyPaths(output);
         output.ShouldContain("-admin-blocked");
     }
 
@@ -157,7 +182,7 @@ public sealed class HelmIngressAdminExposureTests
         var output = Render("--set ingress.className=nginx");
 
         output.ShouldContain("nginx.ingress.kubernetes.io/use-regex: \"true\"");
-        output.ShouldContain("path: /api/admin");
+        AssertAllDenyPaths(output);
         output.ShouldNotContain("snippet", Case.Insensitive);
     }
 
@@ -171,7 +196,7 @@ public sealed class HelmIngressAdminExposureTests
 
         var output = Render();
 
-        output.ShouldContain("path: /api/admin");
+        AssertAllDenyPaths(output);
         output.ShouldNotContain("nginx.ingress.kubernetes.io");
     }
 
@@ -185,7 +210,7 @@ public sealed class HelmIngressAdminExposureTests
 
         var output = Render("--set ingress.className=nginx --set ingress.nginxCaseInsensitiveAdminDeny=false");
 
-        output.ShouldContain("path: /api/admin");
+        AssertAllDenyPaths(output);
         output.ShouldContain("-admin-blocked");
         output.ShouldNotContain("use-regex");
     }
@@ -230,6 +255,76 @@ public sealed class HelmIngressAdminExposureTests
 
         exit.ShouldNotBe(0);
         error.ShouldContain("regex");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Default_DeniesThreeV1AdminPrefixes()
+    {
+        // SEC-1624-04: one Prefix deny rule per moved admin area, rendered from the template list; no blanket deny of /api/v1/admin.
+        var ingress = Read("templates/ingress-traefik.yaml");
+        foreach (var path in DeniedPaths)
+        {
+            ingress.ShouldContain("\"" + path + "\"");
+        }
+
+        ingress.ShouldNotContain("\"/api/v1/admin\"");
+        if (!HelmAvailable())
+        {
+            return;
+        }
+
+        var rendered = IngressDocument(Render());
+        AssertAllDenyPaths(rendered);
+        rendered.ShouldNotContain("path: /api/v1/admin\n");
+        rendered.Split("-admin-blocked").Length.ShouldBe(DeniedPaths.Length + 1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ExposeAdminTrue_RemovesRules()
+    {
+        // SEC-1624-04
+        Read("templates/ingress-traefik.yaml").ShouldContain("if $denyAdmin");
+        if (!HelmAvailable())
+        {
+            return;
+        }
+
+        var output = Render("--set ingress.exposeAdmin=true");
+        AssertNoDenyPath(output);
+        output.ShouldNotContain("-admin-blocked");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void StringExposeAdmin_KeepsRules()
+    {
+        // SEC-1624-04: only the boolean true opens the paths.
+        Read("templates/_helpers.tpl").ShouldContain("kindIs \"bool\" .Values.ingress.exposeAdmin");
+        if (!HelmAvailable())
+        {
+            return;
+        }
+
+        AssertAllDenyPaths(Render("--set-string ingress.exposeAdmin=true"));
+        AssertAllDenyPaths(Render("--set-string ingress.exposeAdmin=false"));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void NginxRegex_CoversThreePrefixes()
+    {
+        // SEC-1624-04: nginx use-regex makes the deny case-insensitive for every deny path.
+        Read("templates/ingress-traefik.yaml").ShouldContain("nginx.ingress.kubernetes.io/use-regex");
+        if (!HelmAvailable())
+        {
+            return;
+        }
+
+        var output = Render("--set ingress.className=nginx");
+        output.ShouldContain("nginx.ingress.kubernetes.io/use-regex: \"true\"");
+        AssertAllDenyPaths(output);
     }
 
     private static string IngressDocument(string rendered) =>

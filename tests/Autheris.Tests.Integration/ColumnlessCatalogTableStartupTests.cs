@@ -98,7 +98,7 @@ public sealed class ColumnlessCatalogTableStartupTests : IDisposable
 
     private static async Task<(HttpStatusCode Status, string Body)> HealthAsync(HttpClient client)
     {
-        var response = await client.GetAsync("/api/governance/system/health");
+        var response = await client.GetAsync("/api/v1/governance/system/health");
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 

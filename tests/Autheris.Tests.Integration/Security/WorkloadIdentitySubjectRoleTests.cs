@@ -131,7 +131,7 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
     private async Task<HttpStatusCode> PostGovernanceAsync(string token)
     {
         using var client = _fixture.Factory.CreateClient();
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/modules/dbt/governance?dryRun=true")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/integrations/dbt/governance?dryRun=true")
         {
             Content = new StringContent("{}", Encoding.UTF8, "application/json")
         };
@@ -228,7 +228,7 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
         client.DefaultRequestHeaders.Add("X-Forwarded-Secret", forwardSecret);
         client.DefaultRequestHeaders.Add("X-Forwarded-Roles", "Consumer,TenantAdmin,ClusterAdmin");
 
-        var login = await client.GetAsync("/api/auth/login");
+        var login = await client.GetAsync("/api/v1/auth/login");
         login.StatusCode.ShouldBe(HttpStatusCode.OK);
         var loginJson = await login.Content.ReadFromJsonAsync<JsonElement>();
         var roles = loginJson.GetProperty("roles").EnumerateArray().Select(r => r.GetString()).ToList();

@@ -9,7 +9,7 @@ public sealed class AdminOpenApiScopeTests
     [Theory]
     [InlineData("api/v1/governance/classifications")]
     [InlineData("api/v1/admin/consent/routes")]
-    [InlineData("api/admin/trusted-documents")]
+    [InlineData("api/v1/admin/trusted-documents")]
     [InlineData("api/governance/foo")]
     [InlineData("api/v1/tenants/{id}")]
     public void Includes_AllowlistedPrefixes(string path) => AdminOpenApiScope.Includes(path).ShouldBeTrue();
@@ -38,8 +38,8 @@ public sealed class AdminOpenApiScopeTests
         // SEC-1626-9
         foreach (var path in new[]
         {
-            "api/dev/login/{u}", "api/dev/seed", "api/v1/admin/diagnostics/state", "api/admin/test-auth/token",
-            "api/v1/admin/dev/x", "api/v1/governance/health/probe", "api/admin/testauth",
+            "api/v1/dev/login/{u}", "api/v1/dev/seed", "api/dev/login/{u}", "api/v1/admin/diagnostics/state", "api/v1/admin/test-auth/token", "api/admin/trusted-documents",
+            "api/v1/admin/dev/x", "api/v1/governance/health/probe", "api/v1/admin/testauth",
         })
         {
             AdminOpenApiScope.Includes(path).ShouldBeFalse(path);

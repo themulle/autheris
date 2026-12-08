@@ -113,7 +113,7 @@ internal sealed class HitLInboxSource : IApprovalInboxSource
                     ticket.CreatedAt,
                     key,
                     null,
-                    $"/api/governance/hitl/tickets/{Uri.EscapeDataString(ticket.ApprovalId)}/decision")
+                    $"{ApiRoutes.Governance}/hitl/tickets/{Uri.EscapeDataString(ticket.ApprovalId)}/decision")
                 : null;
         }, ct).ConfigureAwait(false);
     }
@@ -166,8 +166,8 @@ internal sealed class ClassificationInboxSource : IApprovalInboxSource
                 id,
                 proposal.CreatedAtUtc,
                 proposal.TableIdentifier.ToString(),
-                $"/api/governance/classification/proposals/{id}",
-                $"/api/governance/classification/proposals/{id}/decision");
+                $"{ApiRoutes.Governance}/classification/proposals/{id}",
+                $"{ApiRoutes.Governance}/classification/proposals/{id}/decision");
         }, ct).ConfigureAwait(false);
     }
 }
@@ -194,8 +194,8 @@ internal sealed class ManifestInboxSource : IApprovalInboxSource
                     id,
                     p.SubmittedAt,
                     p.ScopeName,
-                    $"/api/v1/governance/consents/proposals/{id}",
-                    $"/api/v1/governance/consents/proposals/{id}/decision");
+                    $"{ApiRoutes.ConsentManifests}/proposals/{id}",
+                    $"{ApiRoutes.ConsentManifests}/proposals/{id}/decision");
             })
             .ToList();
 
@@ -231,7 +231,7 @@ internal sealed class DbtInboxSource : IApprovalInboxSource
                 proposal.CreatedAt,
                 proposal.Table.ToString(),
                 null,
-                $"/modules/dbt/proposals/{id}/decision"));
+                $"{ApiRoutes.DbtIntegration}/proposals/{id}/decision"));
         }, ct).ConfigureAwait(false);
     }
 }
@@ -274,8 +274,8 @@ internal sealed class ConsentInboxSource : IApprovalInboxSource
                     id,
                     request.RequestedAt,
                     request.TableId != Guid.Empty ? request.TableIdentifier.ToString() : null,
-                    $"/api/v1/consent/requests/{id}",
-                    $"/api/v1/consent/requests/{id}/decision"));
+                    $"{ApiRoutes.Consents}/requests/{id}",
+                    $"{ApiRoutes.Consents}/requests/{id}/decision"));
             }
 
             cursor = page.NextCursor;

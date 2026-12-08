@@ -277,8 +277,17 @@ public sealed class UsageQuotaSecurityTests
         ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
     }
 
-    [Fact]
-    public async Task Usage_me_exempt_from_quota()
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/api/v1/me/usage", true)]
+    [InlineData("/api/v1/me/usage/", true)]
+    [InlineData("/api/v1/me/2fa/enroll", false)]
+    [InlineData("/api/v1/me/inbox", false)]
+    [InlineData("/api/v1/me/limits", false)]
+    [InlineData("/api/v1/me/usage/x", false)]
+    [InlineData("/api/v1/usage/me", false)]
+    [InlineData("/api/v1/usage/report", false)]
+    public async Task QuotaExemption_OnlyMeUsage(string path, bool exempt)
     {
         var clock = new MutableTimeProvider(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
         var options = Options.Create(new UsageAccountingOptions
@@ -315,7 +324,7 @@ public sealed class UsageQuotaSecurityTests
             facts: []);
 
         var body = new MemoryStream();
-        var ctx = CreateHttpContext("/api/v1/usage/me", TenantA, UserAlice, new HashSet<Sid>(), body);
+        var ctx = CreateHttpContext(path, TenantA, UserAlice, new HashSet<Sid>(), body);
         bool nextCalled = false;
         var middleware = new UsageMeteringMiddleware(c =>
         {
@@ -326,8 +335,8 @@ public sealed class UsageQuotaSecurityTests
 
         await middleware.InvokeAsync(ctx, aggregator, quotaService: quotaService);
 
-        nextCalled.ShouldBeTrue();
-        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        nextCalled.ShouldBe(exempt);
+        ctx.Response.StatusCode.ShouldBe(exempt ? StatusCodes.Status200OK : StatusCodes.Status429TooManyRequests);
     }
 
     [Fact]

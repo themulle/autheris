@@ -73,13 +73,13 @@ In Development the gateway prints a banner with the useful links (hub, GraphQL, 
 **Browser:** open the persona login link from the banner. It sets the session cookie and redirects to Nitro (Banana Cake Pop):
 
 ```
-https://localhost:7214/api/dev/login/owner?redirect=/graphql
+https://localhost:7214/api/v1/dev/login/owner?redirect=/graphql
 ```
 
 **curl:** log in once, then use the cookie only:
 
 ```bash
-curl -u owner:dev -c ~/.autheris.jar https://localhost:7214/api/auth/session
+curl -u owner:dev -c ~/.autheris.jar https://localhost:7214/api/v1/me/session
 curl -b ~/.autheris.jar -H 'GraphQL-Preflight: 1' -H 'Content-Type: application/json' \
      -d '{"query":"{ catalog { domain schemaName tableName displayName } }"}' \
      https://localhost:7214/graphql
@@ -88,7 +88,7 @@ curl -b ~/.autheris.jar -H 'GraphQL-Preflight: 1' -H 'Content-Type: application/
 **Which instance am I talking to?**
 
 ```bash
-curl -s https://localhost:7214/api/dev/info | jq .dev   # preset, features, active bypasses; no secrets
+curl -s https://localhost:7214/api/v1/dev/info | jq .dev   # preset, features, active bypasses; no secrets
 ```
 
 ### 2.5 Reset local state
@@ -135,7 +135,7 @@ Environment variables work as usual, for example `Gateway__Dev__Preset=Standard`
 | `Quickstart` | `Standard` plus `Insecure.warn_allow_all_cors_origins`, `warn_enable_introspection` and `warn_auto_approve_access_requests`. For a first look without setting up consents. The former `Gateway:Profile` key was removed and fails startup. |
 | `Strict` | Like `Standard`, but no test auth and no introspection. Use it to reproduce production-like access. |
 
-A preset is a set of concrete values, not hidden logic. What it applied is visible in `/api/dev/info`, in the banner and in the active bypass list.
+A preset is a set of concrete values, not hidden logic. What it applied is visible in `/api/v1/dev/info`, in the banner and in the active bypass list.
 
 ### 3.3 Options
 
@@ -143,8 +143,8 @@ A preset is a set of concrete values, not hidden logic. What it applied is visib
 |---|---|---|---|
 | `Banner` | `true` | A | Startup banner with links and personas. |
 | `VerboseErrors` | `true` | A | A 403 from a role policy names the required and the actual roles. An empty 403 from endpoint code gets a `problem+json` with the caller identity. Unhandled exceptions return `problem+json` with a `traceId`. |
-| `PersonaLogin` | `true` | A | `GET /api/dev/personas` (users, SIDs, roles, login links; never passwords) and `GET /api/dev/login/{persona}?redirect=/graphql` (one-click login; only same-site paths are followed). |
-| `Info` | `true` | A | `GET /api/dev/info`: preset, resolved features, class B switches, auth schemes, session state, database provider, rate limits, GraphQL flags, active bypasses. No connection strings or passwords. |
+| `PersonaLogin` | `true` | A | `GET /api/v1/dev/personas` (users, SIDs, roles, login links; never passwords) and `GET /api/v1/dev/login/{persona}?redirect=/graphql` (one-click login; only same-site paths are followed). |
+| `Info` | `true` | A | `GET /api/v1/dev/info`: preset, resolved features, class B switches, auth schemes, session state, database provider, rate limits, GraphQL flags, active bypasses. No connection strings or passwords. |
 | `DemoData` | preset | A | Seeds the demo catalog (idempotent). Alias of `GovernanceDb.SeedDemoData`. |
 | `TestAuthHandler` | preset | B | Header-based test identities (section 4.1). Alias of `Authentication.EnableTestAuthHandler`. |
 | `Tooling:BananaCakePop` | preset | A | Nitro IDE at `/graphql`. Alias of `GraphQL.EnableBananaCakePop` in Development. |
@@ -162,7 +162,7 @@ Do not set `EnableTestAuthHandler`, `EnableBananaCakePop`, `EnableIntrospection`
 1. Does it weaken a protection? Add it to `Gateway:Insecure` with the `warn_` or `danger_` prefix, list it in `GetAllActiveBypasses` and add a test. Never add a domain-local duplicate; an architecture test (`DevSwitchTests`) fails on any `warn_`/`danger_` property outside `InsecureGettingStartedOptions`.
 2. Development-only but changes authentication or exposure? Class B: `Gateway:Dev`, listed in `DevFeatures.DevSecurity`.
 3. Otherwise class A: `Gateway:Dev`, default `true` in Development.
-4. No switch reads `IsDevelopment()` directly. Every dev switch needs a policy in `DevOptionsValidator` and must show up in `/api/dev/info`.
+4. No switch reads `IsDevelopment()` directly. Every dev switch needs a policy in `DevOptionsValidator` and must show up in `/api/v1/dev/info`.
 
 Full option reference: [configuration guide, section 2.14a](configuration-guide.md#214a-dev-development-only-switches).
 
@@ -203,9 +203,9 @@ curl -X POST https://localhost:7214/graphql \
 Basic users are configured under `Gateway:Authentication:BasicAuth:Users`. With `BasicAuth.Session.Enabled=true` (on in `appsettings.Development.json`), one successful Basic login issues an encrypted `__Host-` cookie, so browsers, cookie jars, WebSockets and EventSource stay logged in without re-sending the password.
 
 ```bash
-curl -u owner:dev https://localhost:7214/api/auth/login          # verify credentials
-curl -u owner:dev -c jar https://localhost:7214/api/auth/session # who am I, session id, expiry
-curl -b jar -c jar -X POST -H 'X-Requested-With: curl' https://localhost:7214/api/auth/logout
+curl -u owner:dev https://localhost:7214/api/v1/auth/login          # verify credentials
+curl -u owner:dev -c jar https://localhost:7214/api/v1/me/session # who am I, session id, expiry
+curl -b jar -c jar -X POST -H 'X-Requested-With: curl' https://localhost:7214/api/v1/auth/logout
 ```
 
 Send `X-No-Session: 1` to stay stateless. The session is refused in `Production`. Full behaviour, security properties and limitations: [F-AUTH-DX](features/f-auth-dx-basic-auth-session.md).
@@ -235,7 +235,7 @@ Hash:      $pbkdf2$600000$W5/aW44Aq8D4BkSIvYCymA==$CVQyS8iYh0rWXBseQxp84+If0jatt
 
 ## 5. Insecure Modes (Security Relaxations)
 
-During early development or when onboarding third-party webhooks (e.g. ServiceNow/Jira tunnels), relax individual protections with `Gateway:Insecure` (ADR-012). Every flag defaults to `false` (fail-closed), and engaged flags are reported loudly (`X-Gateway-Insecure-Mode`, `/api/dev/info`, startup log).
+During early development or when onboarding third-party webhooks (e.g. ServiceNow/Jira tunnels), relax individual protections with `Gateway:Insecure` (ADR-012). Every flag defaults to `false` (fail-closed), and engaged flags are reported loudly (`X-Gateway-Insecure-Mode`, `/api/v1/dev/info`, startup log).
 
 ```json
 "Insecure": {

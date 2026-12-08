@@ -214,7 +214,7 @@ public sealed class OpenMetadataWebhookEndpointTests
         var endpoint = builder.DataSources
             .SelectMany(ds => ds.Endpoints)
             .OfType<RouteEndpoint>()
-            .Single(e => string.Equals(e.RoutePattern.RawText, "/api/webhooks/openmetadata", StringComparison.Ordinal));
+            .Single(e => string.Equals(e.RoutePattern.RawText, "/api/v1/webhooks/openmetadata", StringComparison.Ordinal));
 
         endpoint.Metadata.GetMetadata<IAllowAnonymous>().ShouldNotBeNull();
         endpoint.Metadata.GetOrderedMetadata<IRequestSizeLimitMetadata>().LastOrDefault()?.MaxRequestBodySize
@@ -236,6 +236,51 @@ public sealed class OpenMetadataWebhookEndpointTests
         status.ShouldBe(StatusCodes.Status400BadRequest);
         body.ShouldContain("Failed to process webhook.");
         h.Handler.Calls.ShouldBe(1);
+    }
+
+    private static async Task<int> InvokeMappedV1RouteAsync(Harness h)
+    {
+        using var builder = new TestEndpointRouteBuilder();
+        WebhookEndpoints.MapWebhookEndpoints(builder, new GatewayOptions());
+        var routes = builder.DataSources.SelectMany(ds => ds.Endpoints).OfType<RouteEndpoint>().ToList();
+        routes.ShouldNotContain(e => string.Equals(e.RoutePattern.RawText, "/api/webhooks/openmetadata", StringComparison.Ordinal));
+        var endpoint = routes.Single(e => string.Equals(e.RoutePattern.RawText, "/api/v1/webhooks/openmetadata", StringComparison.Ordinal));
+        endpoint.Metadata.GetMetadata<IAllowAnonymous>().ShouldNotBeNull();
+
+        h.Context.Request.Method = HttpMethods.Post;
+        h.Context.Request.Path = "/api/v1/webhooks/openmetadata";
+        await endpoint.RequestDelegate!(h.Context);
+        return h.Context.Response.StatusCode;
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task V1Path_MissingSignature_Returns401()
+    {
+        // SEC-1624-09
+        var h = Create();
+
+        var status = await InvokeMappedV1RouteAsync(h);
+
+        status.ShouldBe(StatusCodes.Status401Unauthorized);
+        h.Body.WasRead.ShouldBeFalse();
+        h.Handler.Calls.ShouldBe(0);
+        h.HandlerResolutions().ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task V1Path_InvalidSignature_Rejected()
+    {
+        // SEC-1624-09
+        var h = Create();
+        h.Context.Request.Headers["X-OpenMetadata-Signature"] = Hex(Payload, "wrong-secret");
+
+        var status = await InvokeMappedV1RouteAsync(h);
+
+        status.ShouldBe(StatusCodes.Status401Unauthorized);
+        h.Handler.Calls.ShouldBe(0);
+        h.HandlerResolutions().ShouldBe(0);
     }
 
     private sealed class RecordingHandler(OpenMetadataWebhookOutcome outcome) : IOpenMetadataWebhookHandler

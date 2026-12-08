@@ -73,10 +73,10 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         ["POST /api/v1/products/sync/webhook/{tenant}"] =
             "ProductSyncWebhookService writes the PRODUCT_SYNC_WEBHOOK_RECEIVED record fail-closed on accepted deliveries with the route-bound tenant; " +
             "rejections, failures and exceptions are finalized by AccessAuditMiddleware.",
-        ["POST /api/admin/tokens/revoke"] =
+        ["POST /api/v1/admin/tokens/revoke"] =
             "TokenRevocationEndpoints writes the TOKEN_REVOKED record itself after revocation; " +
             "403/401/errors are finalized by AccessAuditMiddleware.",
-        ["POST /api/admin/tenant-registry/{tenantId}/resolve-collision"] =
+        ["POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision"] =
             "TenantRegistryAdminEndpoints writes the TENANT_COLLISION_RESOLVED record itself after the resolution; " +
             "403/401/errors are finalized by AccessAuditMiddleware.",
         ["GET /api/v1/authz/subjects/{subject}/effective-access"] =

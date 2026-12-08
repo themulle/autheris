@@ -172,7 +172,7 @@ public sealed class ReadPathSwitchesMetricsAndAnalyzeTests
             .ToList();
 
         endpoints.ShouldNotContain("/api/v1/governance/queries/analyze");
-        endpoints.ShouldContain("/api/v1/governance/consents/bundle");
+        endpoints.ShouldContain("/api/v1/consents/bundle");
         endpoints.ShouldContain("/api/v1/catalog/datasets/{dataset}/sample-rows");
     }
 
@@ -189,7 +189,7 @@ public sealed class ReadPathSwitchesMetricsAndAnalyzeTests
             .ToList();
 
         endpoints.ShouldContain("/api/v1/governance/queries/analyze");
-        endpoints.ShouldContain("/api/v1/governance/consents/bundle");
+        endpoints.ShouldContain("/api/v1/consents/bundle");
         endpoints.ShouldNotContain("/api/v1/catalog/datasets/{dataset}/sample-rows");
     }
 

@@ -6,7 +6,7 @@ using Xunit;
 namespace Autheris.Tests.Architecture;
 
 /// <summary>
-/// Issue #447 (SEC-ATR-04, SEC-ATR-13): <c>/modules/events/v1/cdc/events</c> and <c>/modules/events/v1/cdc/streams/{id}/resync</c> read no source:
+/// Issue #447 (SEC-ATR-04, SEC-ATR-13): <c>/api/v1/cdc/events</c> and <c>/api/v1/cdc/streams/{id}/resync</c> read no source:
 /// the events module routes are stamped by the module registrar, and an event is pushed by the caller, a resync restarts a stream consumer. This proves the claim
 /// structurally: the services behind both routes (and the route classes, now in the events module assembly) depend on no choke-point or source-reader type, so adding one
 /// (which would read rows or row-derived data) fails here and the route must then be stamped and gated instead.

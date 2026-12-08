@@ -171,4 +171,41 @@ public sealed class SecurityContextResolutionMiddlewareTests
         h.NextCalled().ShouldBeFalse();
         h.Audit.Entries.ShouldBeEmpty();
     }
+
+    [Theory]
+    [InlineData(true, "POST", true)]
+    [InlineData(true, "post", true)]
+    [InlineData(false, "POST", false)]
+    [InlineData(true, "GET", false)]
+    [InlineData(true, "PUT", false)]
+    [InlineData(true, "DELETE", false)]
+    public void CollisionGateBypass_OnlyClusterAdminPostOnV1ResolveCollision(bool clusterAdmin, string method, bool expected)
+    {
+        // SEC-1624-03
+        const string path = "/api/v1/admin/tenant-registry/tenant-a/resolve-collision";
+
+        SecurityContextResolutionMiddleware.AllowsCollisionGateBypass(clusterAdmin, method, path).ShouldBe(expected);
+        SecurityContextResolutionMiddleware.IsTenantRegistryResolveCollisionPath(path).ShouldBeTrue();
+        SecurityContextResolutionMiddleware.IsTenantRegistryResolveCollisionPath("/API/V1/ADMIN/TENANT-REGISTRY/Tenant-A/RESOLVE-COLLISION").ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("/api/admin/tenant-registry/tenant-a/resolve-collision")]
+    [InlineData("/api/v1/admin/tenant-registry/a/b/resolve-collision")]
+    [InlineData("/api/v1/admin/tenant-registry//resolve-collision")]
+    [InlineData("/api/v1/admin/tenant-registry/resolve-collision")]
+    [InlineData("/api/v1/admin/tenant-registry/tenant-a/resolve-collision/")]
+    [InlineData("/api/v1/admin/tenant-registry/tenant-a/resolve-collision/extra")]
+    [InlineData("/api/v1/admin/tenant-registry/tenant-a")]
+    [InlineData("/api/v1/admin/tenant-registryx/tenant-a/resolve-collision")]
+    [InlineData("/api/v1/admin/tokens/tenant-a/resolve-collision")]
+    [InlineData("/api/v1/admin/tenant-registry/a\\b/resolve-collision")]
+    [InlineData("/api/v1/admin/tenant-registry/../tokens/resolve-collision")]
+    [InlineData("")]
+    public void CollisionGateBypass_DeniedOnOldPrefixAndExtraSegments(string path)
+    {
+        // SEC-1624-03: the retired prefix and every other shape never bypass the gate, not even for a ClusterAdmin POST.
+        SecurityContextResolutionMiddleware.IsTenantRegistryResolveCollisionPath(path).ShouldBeFalse();
+        SecurityContextResolutionMiddleware.AllowsCollisionGateBypass(true, "POST", path).ShouldBeFalse();
+    }
 }

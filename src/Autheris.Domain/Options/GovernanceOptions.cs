@@ -66,7 +66,7 @@ public sealed class QueryAnalysisSettings
 }
 
 /// <summary>
-/// Configuration settings for the canonical <c>/api/v1/consent</c> REST endpoints.
+/// Configuration settings for the canonical <c>/api/v1/consents</c> REST endpoints.
 /// </summary>
 public sealed class ExternalApiSettings
 {

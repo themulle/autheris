@@ -1,3 +1,4 @@
+using Autheris.Domain.Common;
 using System;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Middleware;
@@ -61,7 +62,7 @@ public static class GatewayEndpointMetadata
 
     public static bool IsCsrfLoginExempt(HttpContext context) =>
         context.GetEndpoint()?.Metadata.GetMetadata<CsrfLoginExemptMetadata>() is not null ||
-        context.Request.Path.Equals("/api/auth/login", StringComparison.OrdinalIgnoreCase);
+        context.Request.Path.Equals(ApiRoutes.AuthLogin, StringComparison.OrdinalIgnoreCase);
 
     public static bool IsPublicDocument(HttpContext context) =>
         context.GetEndpoint()?.Metadata.GetMetadata<IPublicDocumentMetadata>() is not null;

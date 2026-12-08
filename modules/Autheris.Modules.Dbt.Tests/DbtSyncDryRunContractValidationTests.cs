@@ -21,7 +21,7 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>The contract check of <c>POST /modules/dbt/sync?dryRun=true</c> (replaces the former validate-contract route).</summary>
+/// <summary>The contract check of <c>POST /api/v1/integrations/dbt/sync?dryRun=true</c> (replaces the former validate-contract route).</summary>
 public sealed class DbtSyncDryRunContractValidationTests
 {
     private const string SampleDbtManifestJson = """

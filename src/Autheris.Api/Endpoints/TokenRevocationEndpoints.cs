@@ -30,7 +30,7 @@ public static class TokenRevocationEndpoints
 
     public static IEndpointRouteBuilder MapTokenRevocationEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/admin/tokens/revoke", (
+        app.MapPost("/api/v1/admin/tokens/revoke", (
             RevokeTokenRequest request,
             HttpContext context,
             ITokenRevocationService revocationService,

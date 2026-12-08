@@ -25,7 +25,7 @@ public sealed class OnboardingDocRoutesTests
             "/api/v1/catalog/datasets/shop.main.orders/definition",
             "/api/v1/governance/domains",
             "/tables",
-            "/api/v1/consent/requests",
+            "/api/v1/consents/requests",
             "/decision",
             "/api/v1/data/shop/main/orders"
         ];

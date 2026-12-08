@@ -23,7 +23,7 @@ public static class TenantRegistryAdminEndpoints
 {
     public static IEndpointRouteBuilder MapTenantRegistryAdminEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/admin/tenant-registry/{tenantId}/resolve-collision", (
+        app.MapPost("/api/v1/admin/tenant-registry/{tenantId}/resolve-collision", (
             string tenantId,
             HttpContext context,
             ITenantRegistry registry,

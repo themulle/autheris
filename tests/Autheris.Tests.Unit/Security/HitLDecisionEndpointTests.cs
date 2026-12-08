@@ -254,10 +254,10 @@ public sealed class HitLDecisionEndpointTests
 
         var routes = builder.DataSources.SelectMany(ds => ds.Endpoints).OfType<RouteEndpoint>().Select(e => e.RoutePattern.RawText).ToList();
 
-        routes.ShouldContain("/api/governance/hitl/tickets/{ticketId}/decision");
-        routes.ShouldNotContain("/api/governance/hitl/approve");
-        routes.ShouldNotContain("/api/governance/hitl/reject");
-        routes.ShouldNotContain("/api/governance/hitl/tickets/{ticketId}/approve");
+        routes.ShouldContain("/api/v1/governance/hitl/tickets/{ticketId}/decision");
+        routes.ShouldNotContain("/api/v1/governance/hitl/approve");
+        routes.ShouldNotContain("/api/v1/governance/hitl/reject");
+        routes.ShouldNotContain("/api/v1/governance/hitl/tickets/{ticketId}/approve");
     }
 
     private sealed class FakeOwnership : IContainerOwnership

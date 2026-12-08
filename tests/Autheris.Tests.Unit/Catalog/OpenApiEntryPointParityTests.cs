@@ -189,7 +189,7 @@ public sealed class OpenApiEntryPointParityTests
     [Fact]
     public async Task AllThreeEntryPoints_ResolveDtoPaths_SkipNestedAndEnums_AndHandleCollisionsIdentically()
     {
-        // 1. POST /api/governance/catalog/ingest-openapi
+        // 1. POST /api/v1/governance/catalog/ingest-openapi
         var repo1 = new InMemoryTableMetadataRepository();
         var audit1 = AuditWriterTestServices.Over(new InMemoryAuditLogRepository());
         var ingestion1 = new OpenApiIngestionService(repo1, NullLogger<OpenApiIngestionService>.Instance);

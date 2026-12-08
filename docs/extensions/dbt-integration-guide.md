@@ -10,7 +10,7 @@ The module connects dbt projects to Autheris governance:
 
 1. **Streaming manifest ingestion.** `manifest.json` models, seeds and sources (top-level `sources`), column types, tags and dependencies flow into the governance catalog and the lineage graph ([`ILineageGraphStore`](../../src/Autheris.Application/Lineage/ILineageGraphStore.cs)).
 2. **Proposal workflow.** Detected PII and GDPR attributes do not become active unchecked. They create [`DbtMetadataProposal`](../../src/Autheris.Domain/Model/DbtMetadataModels.cs) entries (`PendingReview`). When a proposal is approved, masking rules are written to the table metadata and the policy epoch of the table is incremented.
-3. **Contract check.** [`DbtContractComparer`](../../modules/Autheris.Modules.Dbt/DbtContractComparer.cs) compares a manifest against the active table schemas and reports breaking changes for models with `contract.enforced: true`. The result is the `contractValidation` field of `POST /modules/dbt/sync?dryRun=true`.
+3. **Contract check.** [`DbtContractComparer`](../../modules/Autheris.Modules.Dbt/DbtContractComparer.cs) compares a manifest against the active table schemas and reports breaking changes for models with `contract.enforced: true`. The result is the `contractValidation` field of `POST /api/v1/integrations/dbt/sync?dryRun=true`.
 4. **Exposures.** [`DbtExposurePublisher`](../../modules/Autheris.Modules.Dbt/DbtExposurePublisher.cs) renders an `exposures.yaml` for dbt.
 
 Runtime health of dbt-backed tables is tracked by `DbtHealthCircuitBreaker` and enforced for GraphQL by `DbtHealthExecutionMiddleware`.
@@ -27,17 +27,17 @@ sequenceDiagram
     participant Ingest as DbtMetadataIngestionService
     actor Steward as Data steward
 
-    CI->>GW: POST /modules/dbt/sync?dryRun=true (manifest.json)
+    CI->>GW: POST /api/v1/integrations/dbt/sync?dryRun=true (manifest.json)
     GW->>Ingest: IngestManifestStreamAsync (dry run)
     Ingest-->>GW: DbtSyncResult with contractValidation
     GW-->>CI: 200 OK (contractValidation.isCompatible=false lists breaking changes)
 
-    CI->>GW: POST /modules/dbt/sync (manifest.json)
+    CI->>GW: POST /api/v1/integrations/dbt/sync (manifest.json)
     GW->>Ingest: IngestManifestStreamAsync
     Ingest-->>GW: sync result (models, pending proposals)
 
-    Steward->>GW: GET /modules/dbt/proposals
-    Steward->>GW: POST /modules/dbt/proposals/{id}/decision (action APPROVE)
+    Steward->>GW: GET /api/v1/integrations/dbt/proposals
+    Steward->>GW: POST /api/v1/integrations/dbt/proposals/{id}/decision (action APPROVE)
     GW->>Ingest: approve, upsert masking rules, increment table epoch
 ```
 
@@ -45,19 +45,19 @@ sequenceDiagram
 
 ## 3. REST endpoints
 
-Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route answers `404`, and `Gateway:Dbt` without the module fails startup. All endpoints under `/modules/dbt/` require authentication. The dbt Cloud webhook is a core route: the HMAC-SHA256 signature is verified in core before the module sees the payload, against `Gateway:Dbt:WebhookSecret` only (no environment fallback). Accepted headers are `X-Dbt-Signature`, `X-Hub-Signature-256` (optional `sha256=` prefix) and `Authorization` carrying the bare 64-character hex digest.
+Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route answers `404`, and `Gateway:Dbt` without the module fails startup. All endpoints under `/api/v1/integrations/dbt/` require authentication. The dbt Cloud webhook is a core route: the HMAC-SHA256 signature is verified in core before the module sees the payload, against `Gateway:Dbt:WebhookSecret` only (no environment fallback). Accepted headers are `X-Dbt-Signature`, `X-Hub-Signature-256` (optional `sha256=` prefix) and `Authorization` carrying the bare 64-character hex digest.
 
 | Endpoint | Method | Description |
 | :--- | :---: | :--- |
-| `/modules/dbt/sync` | `POST` | Ingests a dbt `manifest.json`; `?dryRun=true` (only `true` or `false`; anything else is a 400) plans without writing and adds `contractValidation`, which checks enforced model contracts against the active table schemas of the caller tenant (`isCompatible=false` lists the breaking changes). Size limit `Gateway:Dbt:MaxManifestBytes` (default 100 MB). |
-| `/modules/dbt/governance` | `POST` | Governance ingestion endpoint with the same size limit. |
-| `/modules/dbt/proposals` | `GET` | Lists pending proposals. |
-| `/modules/dbt/proposals/{id}/decision` | `POST` | Decides a proposal. Body `{ "action": "APPROVE" \| "REJECT" }`; only the canonical ClusterAdmin may decide. |
-| `/modules/dbt/exposures` | `GET` | Generates `exposures.yaml`. |
-| `/modules/dbt/run-results` | `POST` | Receives dbt run results. |
-| `/modules/dbt/health`, `/modules/dbt/health/reset` | `GET`, `POST` | Reads and resets the dbt health state. |
-| `/modules/dbt/semantic-manifest` | `POST` | Imports a dbt semantic manifest. |
-| `/api/webhooks/dbt-cloud` | `POST` | Core route, anonymous but HMAC-signed (see above). Body limit 2 MB; `404` without the module. |
+| `/api/v1/integrations/dbt/sync` | `POST` | Ingests a dbt `manifest.json`; `?dryRun=true` (only `true` or `false`; anything else is a 400) plans without writing and adds `contractValidation`, which checks enforced model contracts against the active table schemas of the caller tenant (`isCompatible=false` lists the breaking changes). Size limit `Gateway:Dbt:MaxManifestBytes` (default 100 MB). |
+| `/api/v1/integrations/dbt/governance` | `POST` | Governance ingestion endpoint with the same size limit. |
+| `/api/v1/integrations/dbt/proposals` | `GET` | Lists pending proposals. |
+| `/api/v1/integrations/dbt/proposals/{id}/decision` | `POST` | Decides a proposal. Body `{ "action": "APPROVE" \| "REJECT" }`; only the canonical ClusterAdmin may decide. |
+| `/api/v1/integrations/dbt/exposures` | `GET` | Generates `exposures.yaml`. |
+| `/api/v1/integrations/dbt/run-results` | `POST` | Receives dbt run results. |
+| `/api/v1/integrations/dbt/health`, `/api/v1/integrations/dbt/health/reset` | `GET`, `POST` | Reads and resets the dbt health state. |
+| `/api/v1/integrations/dbt/semantic-manifest` | `POST` | Imports a dbt semantic manifest. |
+| `/api/v1/webhooks/dbt-cloud` | `POST` | Core route, anonymous but HMAC-signed (see above). Body limit 2 MB; `404` without the module. |
 
 Further limits in `Gateway:Dbt`: `MaxRelationsPerManifest` (default 10000) and `MaxPendingDependsOn` (default 500000).
 

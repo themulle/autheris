@@ -27,7 +27,7 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
     private const string CatalogDefinitionRoute = "/api/v1/catalog/datasets/shop.main.orders/definition";
     private const string DomainsRoute = "/api/v1/governance/domains";
     private const string DomainTablesSuffix = "/tables";
-    private const string ConsentRequestsRoute = "/api/v1/consent/requests";
+    private const string ConsentRequestsRoute = "/api/v1/consents/requests";
     private const string DecisionSuffix = "/decision";
     private const string DataRoute = "/api/v1/data/shop/main/orders";
 

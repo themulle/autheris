@@ -114,7 +114,7 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
 
         using var requesterClient = CreateClient("S-1-5-21-WRITE-REQ-" + Guid.NewGuid().ToString("N")[..6]);
         var createResponse = await requesterClient.PostAsJsonAsync(
-            "/api/v1/consent/requests",
+            "/api/v1/consents/requests",
             new
             {
                 objectId = tableIdentifier.ToString(),
@@ -155,7 +155,7 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
             roles: "GovernanceAdmin",
             idempotencyKey: "write-rules-decide-" + Guid.NewGuid().ToString("N"));
         var decideResponse = await approverClient.PostAsJsonAsync(
-            $"/api/v1/consent/requests/{requestId:D}/decision",
+            $"/api/v1/consents/requests/{requestId:D}/decision",
             new { action = "APPROVE", expectedVersion });
 
         var decideBody = await decideResponse.Content.ReadAsStringAsync();

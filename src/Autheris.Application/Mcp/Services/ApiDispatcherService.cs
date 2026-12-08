@@ -240,8 +240,8 @@ public sealed class ApiDispatcherService : IApiDispatcherService
             return JsonSerializer.Serialize(sqlResult, JsonOpts);
         }
 
-        // 7. Governance access: /api/v1/governance/me/access
-        if (normEndpoint.Equals("/api/v1/governance/me/access", StringComparison.OrdinalIgnoreCase))
+        // 7. Caller access overview (pseudo route, no REST counterpart)
+        if (normEndpoint.Equals(ApiRoutes.MeAccess, StringComparison.OrdinalIgnoreCase))
         {
             if (!AccessBranchAllowed) return UnknownEndpoint(endpoint, method);
             McpResultMasking.Report(false);
@@ -325,7 +325,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         {
             sections.Add("""
                 Governance & Access Self-Service
-                - **GET /api/v1/governance/me/access**: Transparent view of current identity, roles, and access boundaries.
+                - **GET /api/v1/me/access**: Transparent view of current identity, roles, and access boundaries.
                 """);
         }
 

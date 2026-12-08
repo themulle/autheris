@@ -256,7 +256,7 @@ public static partial class ConsentApiEndpoints
 
             var created = result.Request;
             context.Response.Headers.ETag = FormatRequestETag(created.Version);
-            return Results.Created($"/api/v1/consent/requests/{created.Id:D}", ToRequestDto(created));
+            return Results.Created($"{ApiRoutes.Consents}/requests/{created.Id:D}", ToRequestDto(created));
         }
         catch (ConsentRequestException ex)
         {

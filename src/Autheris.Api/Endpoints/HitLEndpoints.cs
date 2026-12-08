@@ -53,7 +53,7 @@ public static class HitLEndpoints
     public static IEndpointRouteBuilder MapHitLEndpoints(this IEndpointRouteBuilder app)
     {
         // One decision sub-resource per ticket: the action is part of the body, the gate is shared by both outcomes.
-        app.MapPost("/api/governance/hitl/tickets/{ticketId}/decision", DecideTicketAsync)
+        app.MapPost("/api/v1/governance/hitl/tickets/{ticketId}/decision", DecideTicketAsync)
             .RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
 
         return app;

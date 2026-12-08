@@ -237,7 +237,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
         approverClient.DefaultRequestHeaders.Add("Idempotency-Key", "key-appr-001");
 
         var apprResponse = await approverClient.PostAsJsonAsync(
-            $"/api/v1/consent/requests/{requestId}/decision",
+            $"/api/v1/consents/requests/{requestId}/decision",
             new { action = "APPROVE", expectedVersion = 1 });
         apprResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var apprBody = await apprResponse.Content.ReadAsStringAsync();
@@ -461,7 +461,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
         var credentials = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("testadmin:Password123!"));
         client.DefaultRequestHeaders.Add("Authorization", $"Basic {credentials}");
 
-        var response = await client.PostAsync("/api/auth/login", null);
+        var response = await client.PostAsync("/api/v1/auth/login", null);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -484,7 +484,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
         var credentials = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("testadmin:WrongPassword"));
         client.DefaultRequestHeaders.Add("Authorization", $"Basic {credentials}");
 
-        var response = await client.GetAsync("/api/auth/login");
+        var response = await client.GetAsync("/api/v1/auth/login");
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
@@ -511,7 +511,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
         client.DefaultRequestHeaders.Add("X-Forwarded-Roles", "FinanceReader");
         client.DefaultRequestHeaders.Add("X-Forwarded-Groups", "S-1-5-21-TRAEFIK-GRP");
 
-        var response = await client.GetAsync("/api/auth/login");
+        var response = await client.GetAsync("/api/v1/auth/login");
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();

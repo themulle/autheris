@@ -1,22 +1,22 @@
 # Runtime GET/HEAD RouteEndpoint allowlist for read-only token surface (SEC-OI-489-4).
 # Format: <ROUTE_PATTERN>|<METHODS>|no side effect: <rationale>
 # Every non-exempt entry MUST state "no side effect". A side-effecting GET/HEAD endpoint is a defect to fix, never an entry.
-/api/admin/trusted-documents/{appId}|GET|no side effect: reads app-scoped trusted document allowlist
+/api/v1/admin/trusted-documents/{appId}|GET|no side effect: reads app-scoped trusted document allowlist
 /.well-known/{doc:regex(^(oauth-authorization-server|openid-configuration)$)}|GET|no side effect: static RFC 8414 / OIDC discovery 404 stub
-/api/auth/login|GET|no side effect: returns authenticated principal claims snapshot
-/api/auth/session|GET|no side effect: returns effective request session identity
-/api/dev/info|GET|no side effect: reads Development diagnostic configuration summary
-/api/dev/personas|GET|no side effect: lists Development login personas without signing in
-/api/governance/classification/config-hash|GET|no side effect: reads classification config hash
-/api/governance/classification/proposals/{proposalId:guid}|GET|no side effect: reads single classification proposal
+/api/v1/auth/login|GET|no side effect: returns authenticated principal claims snapshot
+/api/v1/me/session|GET|no side effect: returns effective request session identity
+/api/v1/dev/info|GET|no side effect: reads Development diagnostic configuration summary
+/api/v1/dev/personas|GET|no side effect: lists Development login personas without signing in
+/api/v1/governance/classification/config-hash|GET|no side effect: reads classification config hash
+/api/v1/governance/classification/proposals/{proposalId:guid}|GET|no side effect: reads single classification proposal
 /api/governance/eu-ai-act/article-10-certificate|GET|no side effect: generates read-only Article 10 compliance export
 /api/governance/gdpr/export-pdf|GET|no side effect: generates read-only GDPR compliance PDF export
-/api/governance/plans/{planId}|GET|no side effect: reads governance execution plan status
-/api/governance/principals|GET|no side effect: lists governance principals
+/api/v1/governance/plans/{planId}|GET|no side effect: reads governance execution plan status
+/api/v1/governance/principals|GET|no side effect: lists governance principals
 /api/governance/sunsetting/rules|GET|no side effect: lists dataset sunsetting rules
-/api/governance/system/health|GET|no side effect: reads system governance health
-/api/governance/system/metrics|GET|no side effect: reads system governance metrics
-/api/governance/system/resource-groups|GET|no side effect: lists governance resource groups
+/api/v1/governance/system/health|GET|no side effect: reads system governance health
+/api/v1/governance/system/metrics|GET|no side effect: reads system governance metrics
+/api/v1/governance/system/resource-groups|GET|no side effect: lists governance resource groups
 /api/sql/statements/{statementId}|GET|no side effect: reads WebSQL statement status and results
 /api/v1/admin/authz/migration-report|GET|no side effect: reads authorization migration report
 /api/v1/admin/consent/external-systems/{id:guid}|GET|no side effect: reads registered external workflow system configuration
@@ -44,16 +44,16 @@
 /api/v1/catalog/search|GET|no side effect: searches catalog metadata
 /api/v1/me/inbox|GET|no side effect: lists the pending items the caller may decide
 /api/v1/me/limits|GET|no side effect: reads the effective query limits of the calling token
-/modules/events/v1/cdc/streams|GET|no side effect: lists CDC streams
-/modules/events/v1/cdc/subscriptions|GET|no side effect: lists CDC webhook subscriptions
-/api/v1/consent/events|GET|no side effect: reads tenant consent event feed page
-/api/v1/consent/grant-records/keys|GET|no side effect: returns ECDSA P-256 public verification keys as JWKS
-/api/v1/consent/grant-records/proof|GET|no side effect: evaluates cryptographic grant proof chain state
-/api/v1/consent/grant-records/{seq:long}|GET|no side effect: reads signed grant record by sequence number
-/api/v1/consent/grants/{id:guid}|GET|no side effect: reads consent grant by id
-/api/v1/consent/grants|GET|no side effect: lists tenant consent grants
-/api/v1/consent/requests/{id:guid}|GET|no side effect: reads consent request by id with ETag
-/api/v1/consent/requests|GET|no side effect: lists tenant consent requests
+/api/v1/cdc/streams|GET|no side effect: lists CDC streams
+/api/v1/cdc/subscriptions|GET|no side effect: lists CDC webhook subscriptions
+/api/v1/consents/events|GET|no side effect: reads tenant consent event feed page
+/api/v1/consents/grant-records/keys|GET|no side effect: returns ECDSA P-256 public verification keys as JWKS
+/api/v1/consents/grant-records/proof|GET|no side effect: evaluates cryptographic grant proof chain state
+/api/v1/consents/grant-records/{seq:long}|GET|no side effect: reads signed grant record by sequence number
+/api/v1/consents/grants/{id:guid}|GET|no side effect: reads consent grant by id
+/api/v1/consents/grants|GET|no side effect: lists tenant consent grants
+/api/v1/consents/requests/{id:guid}|GET|no side effect: reads consent request by id with ETag
+/api/v1/consents/requests|GET|no side effect: lists tenant consent requests
 /api/v1/data/{datasetId}|GET|no side effect: executes governed read query on dataset
 /api/v1/data/{domain}/{schema}/{table}/change-token|GET|no side effect: computes governed change-detection token
 /api/v1/data/{domain}/{schema}/{table}/{id}|GET|no side effect: reads single governed row by id
@@ -79,7 +79,7 @@
 /api/v1/governance/domains/{id:guid}|GET|no side effect: reads single governance domain
 /api/v1/governance/effective-filters|GET|no side effect: reads effective row filters
 /api/v1/governance/grants|GET|no side effect: lists governance grants
-/api/v1/governance/consents/proposals/{id:guid}|GET|no side effect: reads one manifest proposal of the caller tenant (an elapsed proposal is shown as expired, never written)
+/api/v1/governance/consent-manifests/proposals/{id:guid}|GET|no side effect: reads one manifest proposal of the caller tenant (an elapsed proposal is shown as expired, never written)
 /api/v1/governance/policy|GET|no side effect: reads deployment-clamped tenant access policy settings
 /api/v1/governance/virtual-filters|GET|no side effect: lists virtual filters
 /api/v1/jobs/{jobId}/result|GET|no side effect: streams completed async query job result
@@ -107,7 +107,7 @@
 /api/v1/usage/applications|GET|no side effect: reports tenant usage grouped by application or client id
 /api/v1/usage/grants/{grantId}|GET|no side effect: reports usage attributed to a single consent grant
 /api/v1/usage/groups|GET|no side effect: reports tenant usage grouped by group SID or billing group
-/api/v1/usage/me|GET|no side effect: reports authenticated caller's own usage
+/api/v1/me/usage|GET|no side effect: reports authenticated caller's own usage
 /api/v1/usage/sources|GET|no side effect: reports tenant usage grouped by data source
 /api/v1/usage/tables/{datasetId}|GET|no side effect: reports usage for a governed table
 /api/v1/usage/tariffs/{dataSource}/versions|GET|no side effect: lists tariff version history for a data source
@@ -118,9 +118,9 @@
 /health/live|GET|no side effect: liveness probe
 /health/ready|GET|no side effect: readiness probe
 /metrics|ANY|no side effect: Prometheus metrics scrape endpoint
-/modules/dbt/exposures|GET|no side effect: lists dbt exposures metadata
-/modules/dbt/health|GET|no side effect: reads dbt extension health status
-/modules/dbt/proposals|GET|no side effect: lists dbt governance proposals
+/api/v1/integrations/dbt/exposures|GET|no side effect: lists dbt exposures metadata
+/api/v1/integrations/dbt/health|GET|no side effect: reads dbt extension health status
+/api/v1/integrations/dbt/proposals|GET|no side effect: lists dbt governance proposals
 /modules/lakehouse/iceberg/v1/{prefix}/namespaces/{namespace}/tables/{table}|GET|no side effect: reads Iceberg table metadata
 /modules/lakehouse/iceberg/v1/{prefix}/namespaces/{namespace}/tables|GET|no side effect: lists Iceberg namespace tables
 /modules/lakehouse/iceberg/v1/{prefix}/namespaces|GET|no side effect: lists Iceberg catalog namespaces
@@ -147,7 +147,7 @@
 /ui/bcp/{**slug}|ANY|no side effect: serves embedded Banana Cake Pop static UI assets
 /v1/statement/executing/{statementId}/{token:long:min(0)}|GET|no side effect: polls executing Trino protocol statement page
 /v1/statement/queued/{statementId}/{token:long:min(0)}|GET|no side effect: polls queued Trino protocol statement page
-/api/admin/trusted-documents/|GET|no side effect: lists the app-scoped trusted document apps with hash counts, never hashes
+/api/v1/admin/trusted-documents/|GET|no side effect: lists the app-scoped trusted document apps with hash counts, never hashes
 /api/v1/admin/consent/routes|GET|no side effect: lists the consent workflow routes of the caller tenant
 /api/v1/governance/classifications|GET|no side effect: lists classification definitions of the caller scope
 /api/v1/governance/filter-profiles/{name}|GET|no side effect: reads one virtual filter access profile of the caller tenant

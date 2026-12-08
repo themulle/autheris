@@ -208,7 +208,7 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
                 Task.FromResult<IReadOnlyList<string>>(key == UserOid ? [GraphGroupSid, CloudGroupObjectId] : []);
 
             var hasGroupsJwt = SignedJwt(new Claim("hasgroups", "true"), new Claim("groups", OtherGroupSid));
-            using (var loginReq = new HttpRequestMessage(HttpMethod.Get, "/api/auth/login"))
+            using (var loginReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/login"))
             {
                 loginReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", hasGroupsJwt);
                 using var loginResp = await client.SendAsync(loginReq);
@@ -276,11 +276,11 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
                 capUserResp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
             }
 
-            // 4. Graph failure (429 throttle) denies fail-closed and yields empty groups on /api/auth/login.
+            // 4. Graph failure (429 throttle) denies fail-closed and yields empty groups on /api/v1/auth/login.
             _fixture.GraphAdapter.TransitiveMemberOf = (_, _) =>
                 throw new GraphThrottledException(TimeSpan.FromSeconds(10), "429 Too Many Requests");
 
-            using (var failLoginReq = new HttpRequestMessage(HttpMethod.Get, "/api/auth/login"))
+            using (var failLoginReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/login"))
             {
                 failLoginReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", overageWithGrantedPartialJwt);
                 using var failLoginResp = await client.SendAsync(failLoginReq);

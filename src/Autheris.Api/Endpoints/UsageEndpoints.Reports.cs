@@ -34,7 +34,7 @@ public static partial class UsageEndpoints
     private static void MapReportEndpoints(IEndpointRouteBuilder app)
     {
         ConfigureReportEndpoint(
-            app.MapGet("/api/v1/usage/me", (
+            app.MapGet("/api/v1/me/usage", (
                 HttpContext httpContext,
                 [FromServices] IUsageReportService reportService,
                 string? from = null,

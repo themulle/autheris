@@ -6,6 +6,7 @@ using Autheris.Api.Configuration;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Domain.Audit;
+using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -28,7 +29,7 @@ public static class DevEndpoints
         var features = DevFeatures.Resolve(options, env.IsDevelopment());
         var report = app.ServiceProvider.GetService<DevConfigurationReport>();
 
-        var group = app.MapGroup("/api/dev").AllowAnonymous();
+        var group = app.MapGroup("/api/v1/dev").AllowAnonymous();
         if (features.Info)
         {
             group.MapGet("/info", () => Results.Ok(BuildInfo(options, env, report)))
@@ -54,7 +55,7 @@ public static class DevEndpoints
                 BasicAuthPrincipalFactory.ResolveSid(u),
                 BasicAuthPrincipalFactory.ResolveTenant(u),
                 u.Roles.ToList(),
-                $"/api/dev/login/{Uri.EscapeDataString(u.Username)}"))
+                $"{ApiRoutes.Dev}/login/{Uri.EscapeDataString(u.Username)}"))
             .ToList();
 
     internal static async Task<IResult> LoginAsync(

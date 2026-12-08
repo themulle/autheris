@@ -30,7 +30,7 @@ public sealed class OpenMetadataModuleSecurityTests(OpenMetadataModuleSecurityTe
         using var client = fixture.CreateClient();
         using var content = new StringContent("{\"eventType\":\"entityUpdated\",\"entityType\":\"table\"}", Encoding.UTF8, "application/json");
 
-        var response = await client.PostAsync("/api/webhooks/openmetadata", content);
+        var response = await client.PostAsync("/api/v1/webhooks/openmetadata", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
@@ -75,7 +75,7 @@ public sealed class OpenMetadataModuleSecurityTests(OpenMetadataModuleSecurityTe
         using var client = fixture.CreateClient();
         var payload = BuildPayload(Guid.NewGuid(), "service.db.schema.customers");
 
-        using var missingReq = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/openmetadata")
+        using var missingReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/webhooks/openmetadata")
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };
@@ -127,7 +127,7 @@ public sealed class OpenMetadataModuleSecurityTests(OpenMetadataModuleSecurityTe
 
     private static HttpRequestMessage CreateSignedRequest(string payload, string signatureHeader)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/openmetadata")
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/webhooks/openmetadata")
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };

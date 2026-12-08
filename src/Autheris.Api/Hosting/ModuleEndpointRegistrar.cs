@@ -249,7 +249,8 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
     private void ValidateRoutePrefix(string? prefix) => ValidateRoutePrefix(_moduleId, prefix);
 
     /// <summary>
-    /// A module route must live under <c>/modules/{moduleId}</c> (module id lowercase, ordinal comparison) and must not contain
+    /// A module route must live under the one prefix the host assigns to the module (see <see cref="ModuleRoutePrefixes"/>:
+    /// a fixed map for the built-in modules, <c>/modules/{moduleId}</c> for every other id) and must not contain
     /// dot segments, empty segments or encoded dots and slashes. Checked on the raw pattern and on its decoded form.
     /// </summary>
     internal static void ValidateRoutePrefix(string moduleId, string? prefix)
@@ -259,7 +260,7 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
             throw new ModuleLoadException(moduleId, $"Module endpoint group prefix '{prefix}' must start with '/'.");
         }
 
-        var ownPrefix = "/modules/" + moduleId.ToLowerInvariant();
+        var ownPrefix = ModuleRoutePrefixes.For(moduleId);
         foreach (var candidate in RouteCandidates(prefix))
         {
             if (candidate.Contains("//", StringComparison.Ordinal) ||
