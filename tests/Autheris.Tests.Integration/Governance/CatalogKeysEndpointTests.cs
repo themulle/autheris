@@ -216,8 +216,9 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         var inactiveId = (string)Scalar("SELECT id FROM TABLES WHERE table_name = 'inactive'")!;
         var dto = new SetDatasetKeysDto(PrimaryKey: ["a"]);
 
+        // A well-formed dotted name that is unknown or inactive is one indistinguishable 404.
         var bodies = new List<(int, string)>();
-        foreach (var id in new[] { "sales.dbo.nothere", Guid.NewGuid().ToString("D"), "sales.dbo.inactive", inactiveId, "not an id", "{" + Guid.NewGuid() + "}", new string('x', 5000) })
+        foreach (var id in new[] { "sales.dbo.nothere", "sales.dbo.inactive" })
         {
             bodies.Add(await Run(await Put(id, dto)));
         }
@@ -226,6 +227,17 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         bodies.Select(b => b.Item2).Distinct().Count().ShouldBe(1);
         bodies[0].Item2.ShouldNotContain("nothere");
         bodies[0].Item2.ShouldNotContain("inactive");
+
+        // The table GUID is internal and no longer an address: a GUID (also an existing table's), a malformed name or an oversized one is a 400 that never echoes the input.
+        var malformed = new List<(int, string)>();
+        foreach (var id in new[] { Guid.NewGuid().ToString("D"), inactiveId, "not an id", "{" + Guid.NewGuid() + "}", new string('x', 5000) })
+        {
+            malformed.Add(await Run(await Put(id, dto)));
+        }
+
+        malformed.Select(b => b.Item1).ShouldAllBe(s => s == 400);
+        malformed.Select(b => b.Item2).Distinct().Count().ShouldBe(1);
+        malformed[0].Item2.ShouldNotContain("not an id");
     }
 
     [Fact]
@@ -238,12 +250,11 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         await Should.ThrowAsync<TableMetadataUnavailableException>(() => _repo.GetTableMetadataAsync(broken));
         var guid = (string)Scalar("SELECT id FROM TABLES WHERE table_name = 'broken'")!;
 
-        foreach (var id in new[] { "sales.dbo.broken", guid })
-        {
-            var (status, body) = await Run(await Put(id, new SetDatasetKeysDto(PrimaryKey: ["a"])));
-            status.ShouldBe(200);
-            body.ShouldContain("\"a\"");
-        }
+        // The table GUID is not an address any more: only the dotted name repairs the definition.
+        (await Run(await Put(guid, new SetDatasetKeysDto(PrimaryKey: ["a"])))).Status.ShouldBe(400);
+        var (status, body) = await Run(await Put("sales.dbo.broken", new SetDatasetKeysDto(PrimaryKey: ["a"])));
+        status.ShouldBe(200);
+        body.ShouldContain("\"a\"");
 
         _repo.InvalidateMetadataCacheForTesting();
         (await _repo.GetTableMetadataAsync(broken))!.PrimaryKeyColumns.ShouldBe(["a"]);
@@ -287,7 +298,9 @@ public sealed class CatalogKeysEndpointTests : IDisposable
 
         var (status, body) = await Run(await Put("sales.dbo.orders", new SetDatasetKeysDto(Indexes: [new DatasetIndexDto("ux1", ["a"], IsUnique: true, Unique: false)])));
         status.ShouldBe(400);
-        AssertInvalidDefinition(body);
+        using var doc = JsonDocument.Parse(body);
+        doc.RootElement.GetProperty("code").GetString().ShouldBe("BAD_REQUEST");
+        doc.RootElement.GetProperty("detail").GetString().ShouldBe("The request is invalid.", "a payload that contradicts itself is a malformed member");
     }
 
     [Fact]
@@ -313,6 +326,9 @@ public sealed class CatalogKeysEndpointTests : IDisposable
     [Fact]
     public async Task NullPayload_400()
     {
+        await _repo.UpsertTableMetadataAsync(Meta(Orders));
+
+        // A malformed body is answered after the dataset is resolved and authorized, so the dataset must exist here.
         (await Run(await Put("sales.dbo.orders", null))).Status.ShouldBe(400);
     }
 

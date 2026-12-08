@@ -31,6 +31,8 @@ public sealed class IngressExemptionTests : IClassFixture<IngressExemptionTests.
             builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
             builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
             builder.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("IngressExemptionTests"));
+            // The reviewed route exemptions include the MCP discovery stubs, which are mapped only while MCP is enabled.
+            builder.UseSetting("Gateway:Mcp:Enabled", "true");
         }
     }
 

@@ -114,6 +114,10 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
 
             await ConsentAsync(repo, OrdersA, Alice, TenantA);
             await ConsentAsync(repo, OrdersA, Bob, TenantA);
+            // Catalog visibility follows consents and owner-group membership, not the ownership stub of this fixture: the owner holds a
+            // grant on both tables of their tenant so that both are visible to them and only the ownership view differs.
+            await ConsentAsync(repo, OrdersA, Owner, TenantA);
+            await ConsentAsync(repo, SecondA, Owner, TenantA);
             await ConsentAsync(repo, InvoicesB, "S-1-5-21-GRANTS-B", TenantB);
             _fixture.Seeded = true;
         }
@@ -216,7 +220,7 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
         GranteeIds(owned.Body).ShouldContain(Bob);
 
         // Ownership of one table never widens the answer for another visible table: the owner resolves to the
-        // self view there and sees only their own grants (none are seeded).
+        // self view there and sees only their own grants.
         other.Status.ShouldBe(HttpStatusCode.OK);
         GranteeIds(other.Body).ShouldAllBe(id => id == Owner);
         foreign.Status.ShouldBe(HttpStatusCode.NotFound);

@@ -33,6 +33,8 @@ public sealed class IngressTransportCoverageTests : IClassFixture<IngressTranspo
             builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
             builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
             builder.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("IngressTransportCoverageTests"));
+            // The reviewed route exemptions include the MCP discovery stubs, which are mapped only while MCP is enabled.
+            builder.UseSetting("Gateway:Mcp:Enabled", "true");
         }
     }
 

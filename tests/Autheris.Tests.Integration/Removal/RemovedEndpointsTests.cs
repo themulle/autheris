@@ -74,8 +74,6 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
     [InlineData("GET", "/api/v1/profiles/profile-1")]
     [InlineData("DELETE", "/api/v1/profiles/profile-1")]
     [InlineData("POST", "/api/v1/profiles/profile-1/assignments/approve")]
-    [InlineData("GET", "/odata/v4/finance/openapi.json")]
-    [InlineData("GET", "/odata/v4/finance/openapi.yaml")]
     [InlineData("GET", "/odata/v4/$openapi/schemas/finance/dbo/finance_table_1")]
     [InlineData("PUT", "/api/v1/catalog/columns/3f6c4b0e-5a37-4d6b-9d1e-0a1b2c3d4e5f/classifications/PII")]
     [InlineData("DELETE", "/api/v1/catalog/columns/3f6c4b0e-5a37-4d6b-9d1e-0a1b2c3d4e5f/classifications/PII")]
@@ -104,6 +102,27 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
         }
         var resAnon = await anon.SendAsync(reqAnon);
         resAnon.StatusCode.ShouldBe(HttpStatusCode.NotFound, $"Anonymous calling {method} {route} should 404");
+    }
+
+    /// <summary>
+    /// The per-domain OData documents are gone. Their paths still fit the authenticated entity-set pattern (<c>/odata/{domain}/{schema}/{tableName}</c>
+    /// reads <c>v4</c> as the domain), so an anonymous caller is challenged like for any unknown OData name, and a caller that is signed in gets a
+    /// plain not-found: a segment that can never name a table is never a server error.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/odata/v4/finance/openapi.json")]
+    [InlineData("/odata/v4/finance/openapi.yaml")]
+    public async Task Removed_odata_domain_documents_are_not_served(string route)
+    {
+        using var admin = CreateAdminClient();
+        using var anon = CreateAnonymousClient();
+
+        using var resAdmin = await admin.GetAsync(route);
+        using var resAnon = await anon.GetAsync(route);
+
+        resAdmin.StatusCode.ShouldBe(HttpStatusCode.NotFound, $"Admin calling GET {route}");
+        ((int)resAnon.StatusCode).ShouldBeOneOf(401, 403, 404);
     }
 
     [Fact]

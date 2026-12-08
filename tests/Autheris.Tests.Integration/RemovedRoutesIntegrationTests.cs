@@ -40,9 +40,6 @@ public sealed class RemovedRoutesIntegrationTests : IClassFixture<RemovedRoutesI
     [InlineData("PUT", "/api/catalog/datasets/sales.dbo.orders/keys")]
     [InlineData("PUT", "/api/catalog/datasets/sales.dbo.orders/required-filters")]
     [InlineData("PUT", "/api/catalog/datasets/sales.dbo.orders/tags")]
-    [InlineData("PUT", "/api/v1/catalog/datasets/sales.dbo.orders/state")]
-    [InlineData("PUT", "/api/v1/catalog/datasets/sales.dbo.orders/keys")]
-    [InlineData("PUT", "/api/v1/catalog/datasets/sales.dbo.orders/required-filters")]
     [InlineData("POST", "/api/governance/consents/apply")]
     [InlineData("GET", "/swagger")]
     [InlineData("GET", "/api/v1/governance/virtual-filters/sync/status")]
@@ -59,6 +56,29 @@ public sealed class RemovedRoutesIntegrationTests : IClassFixture<RemovedRoutesI
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound, $"{method} {path}");
         response.Headers.Contains("WWW-Authenticate").ShouldBeFalse($"{method} {path}");
+    }
+
+    /// <summary>
+    /// The removed dataset write routes sit under the authenticated dataset-detail route (<c>GET /api/v1/catalog/datasets/{*datasetId}</c>), so a
+    /// write verb on them is a method mismatch of an authenticated route: an anonymous caller is challenged exactly as for any other unknown
+    /// sub-path of a dataset, which reveals neither that the route existed nor that it was removed.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/api/v1/catalog/datasets/sales.dbo.orders/state")]
+    [InlineData("/api/v1/catalog/datasets/sales.dbo.orders/keys")]
+    [InlineData("/api/v1/catalog/datasets/sales.dbo.orders/required-filters")]
+    public async Task RemovedDatasetWriteRoutes_Anonymous_AreIndistinguishableFromUnknownDatasetSubPaths(string removedPath)
+    {
+        var client = _factory.CreateClient();
+        const string controlPath = "/api/v1/catalog/datasets/sales.dbo.orders/never-existed";
+
+        using var removed = await client.SendAsync(new HttpRequestMessage(HttpMethod.Put, removedPath));
+        using var control = await client.SendAsync(new HttpRequestMessage(HttpMethod.Put, controlPath));
+
+        removed.StatusCode.ShouldBe(control.StatusCode, removedPath);
+        ((int)removed.StatusCode).ShouldBeGreaterThanOrEqualTo(400, removedPath);
+        removed.Headers.WwwAuthenticate.Count.ShouldBe(control.Headers.WwwAuthenticate.Count, removedPath);
     }
 
     /// <summary>

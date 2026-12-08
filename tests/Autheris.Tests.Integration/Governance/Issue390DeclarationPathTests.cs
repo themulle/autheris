@@ -394,7 +394,8 @@ public sealed class Issue390DeclarationPathTests : IDisposable
         using (var problem = System.Text.Json.JsonDocument.Parse(body))
         {
             problem.RootElement.GetProperty("code").GetString().ShouldBe("BAD_REQUEST");
-            problem.RootElement.GetProperty("detail").GetString().ShouldBe("The table key or index definition is invalid.");
+            // A direction outside ASC/DESC is a malformed member, answered after authorization with the generic bad-request detail.
+            problem.RootElement.GetProperty("detail").GetString().ShouldBe("The request is invalid.");
         }
 
         if (!string.IsNullOrEmpty(invalid))

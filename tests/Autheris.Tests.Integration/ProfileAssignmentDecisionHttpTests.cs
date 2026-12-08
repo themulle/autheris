@@ -78,11 +78,14 @@ public sealed class ProfileAssignmentDecisionHttpTests : IClassFixture<ProfileAs
 
         ((int)approve.StatusCode).ShouldBe(404);
         ((int)reject.StatusCode).ShouldBe(404);
-        (await approve.Content.ReadAsStringAsync()).ShouldBe(await reject.Content.ReadAsStringAsync());
+        WithoutRequestIdentity(await approve.Content.ReadAsStringAsync()).ShouldBe(WithoutRequestIdentity(await reject.Content.ReadAsStringAsync()));
         using var scope = _factory.Services.CreateScope();
         var stored = (await scope.ServiceProvider.GetRequiredService<IAccessProfileRepository>().GetProfileAsync(TenantA, profileId))!;
         stored.Assignments.Single().Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
     }
+
+    private static string WithoutRequestIdentity(string problemJson) =>
+        System.Text.RegularExpressions.Regex.Replace(problemJson, "\"(traceId|correlationId)\"\\s*:\\s*\"[^\"]*\"", "\"$1\":\"-\"");
 
     [RequiresContainerRuntimeFact]
     public async Task Decide_ConcurrentApproveReject_Http_OneAuditRecord()

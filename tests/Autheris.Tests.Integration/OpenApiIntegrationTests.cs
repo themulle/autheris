@@ -305,7 +305,20 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         // SEC-1626-7, SEC-1626-8
         var anonymous = _factory.CreateClient();
         var governanceAdmin = Client("GovernanceAdmin");
-        foreach (var path in new[] { "/api/v1/openapi/admin.json", "/api/v1/openapi/admin.json/", "/api/v1/openapi/ADMIN.JSON", "/api/v1/openapi/admin.json%00", "/api/v1/openapi/..%2fadmin.json", "/api/v1/openapi//admin.json" })
+
+        // The in-memory test server refuses an encoded NUL while it builds the request path (Kestrel answers 400); either way it never serves the document.
+        var nulPath = "/api/v1/openapi/admin.json%00";
+        try
+        {
+            using var nulResponse = await anonymous.GetAsync(nulPath);
+            ((int)nulResponse.StatusCode).ShouldBeOneOf(400, 401, 403, 404);
+        }
+        catch (System.InvalidOperationException)
+        {
+            // Rejected before the pipeline: nothing was served.
+        }
+
+        foreach (var path in new[] { "/api/v1/openapi/admin.json", "/api/v1/openapi/admin.json/", "/api/v1/openapi/ADMIN.JSON", "/api/v1/openapi/..%2fadmin.json", "/api/v1/openapi//admin.json" })
         {
             ((int)(await anonymous.GetAsync(path)).StatusCode).ShouldBeOneOf(401, 403, 404);
             (await anonymous.GetAsync(path)).StatusCode.ShouldNotBe(HttpStatusCode.OK, path);

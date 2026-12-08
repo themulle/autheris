@@ -232,7 +232,7 @@ public sealed class GrantListGraphQlParityTests : IClassFixture<GrantListGraphQl
 
         var (status, rest) = await RestAsync(client, "&objectId=" + missing);
         rest.Dispose();
-        using var graph = await GraphAsync(client, "(table: \"" + missing + "\")", "items { id }");
+        using var graph = await GraphAsync(client, "(first: 1, table: \"" + missing + "\")", "items { id }");
 
         status.ShouldBe(HttpStatusCode.NotFound);
         ErrorCode(graph).ShouldBe("NOT_FOUND");

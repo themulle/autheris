@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Text.Json;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
@@ -106,7 +105,8 @@ public sealed class RequiredFilterColumnsCatalogTests : IDisposable
             GovernanceDb = new GovernanceDbOptions { Provider = "PostgreSql", ConnectionString = _cs }
         });
         using var freshRepo = GovernanceStoreFactory.CreatePostgreSql(Substitute.For<IEpochValidationService>(), freshOptions);
-        await Should.ThrowAsync<JsonException>(() => freshRepo.GetTableMetadataAsync(Orders));
+        // A stored definition that cannot be read makes the table unavailable (fail closed, no parse detail to the caller).
+        await Should.ThrowAsync<TableMetadataUnavailableException>(() => freshRepo.GetTableMetadataAsync(Orders));
     }
 
     [Fact]
