@@ -29,8 +29,8 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetService<TimeProvider>(),
             sp.GetService<IProcedureRegistry>()));
         services.AddScoped<IProductReadAccess, ProductReadAccess>();
-        // the listing cursor is encrypted, never plaintext: Data Protection is registered here as well, so the cursor can never be served without it
-        services.AddDataProtection().SetApplicationName("Autheris.Gateway");
+        // the listing cursor is encrypted, never plaintext: Data Protection comes from AddAutherisGovernance, the only caller of this method,
+        // and the protector cannot be built without it
         services.AddSingleton<IProductCursorProtector, Autheris.Api.Security.DataProtectionProductCursorProtector>();
         // refresh times come from the stage 1 loader when the table cache is enabled; without it no product has a result
         services.AddScoped(sp => new ProductDiscoveryService(
