@@ -205,16 +205,7 @@ public sealed partial class TransportGateCoverageTests
     private static HashSet<string> Keys(string kind) => Entries().Where(e => e.Kind == kind).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
 
     private static List<(string Kind, string Key, string Reason)> Entries() =>
-        RepositoryScan.ReadBaseline(BaselineFile)
-            .Select(l =>
-            {
-                var bar = l.IndexOf('|', StringComparison.Ordinal);
-                var head = (bar < 0 ? l : l[..bar]).Trim();
-                var reason = bar < 0 ? string.Empty : l[(bar + 1)..].Trim();
-                var space = head.IndexOf(' ', StringComparison.Ordinal);
-                return space < 0 ? (head, string.Empty, reason) : (head[..space], head[(space + 1)..].Trim(), reason);
-            })
-            .ToList();
+        IngressExemptions.Read(RepositoryScan.RepoRoot).Select(e => (e.Kind, e.Key, e.Reason)).ToList();
 
     private static IEnumerable<RepositoryScan.SourceFile> AllRepositoryCs() =>
         RepositoryScan.EnumerateFiles("", "*.cs")

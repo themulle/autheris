@@ -92,21 +92,13 @@ public sealed class ApiRouteContractTests
     public void Every_route_has_ingress_metadata_or_reviewed_exemption()
     {
         using var inventory = RuntimeEndpointInventory.Build();
-        var exemptions = RepositoryScan.ReadBaseline("ingress-exemptions.txt")
-            .Where(l => l.StartsWith("route ", StringComparison.Ordinal))
-            .Select(l => l["route ".Length..].Split('|')[0].Trim())
-            .ToList();
-
-        static bool Matches(string pattern, string route) =>
-            pattern.EndsWith('*')
-                ? route.StartsWith(pattern[..^1], StringComparison.OrdinalIgnoreCase)
-                : string.Equals(pattern, route, StringComparison.OrdinalIgnoreCase);
+        var exemptions = IngressExemptions.RouteKeys();
 
         var unstamped = inventory.Routes
             .Where(e => e.Metadata.GetMetadata<Autheris.Api.Endpoints.IngressTransportMetadata>() is null)
             .Select(e => e.RoutePattern.RawText ?? string.Empty)
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(route => !exemptions.Any(x => Matches(x, route)))
+            .Where(route => !exemptions.Any(x => IngressExemptions.Matches(x, route)))
             .OrderBy(r => r, StringComparer.Ordinal)
             .ToList();
 
