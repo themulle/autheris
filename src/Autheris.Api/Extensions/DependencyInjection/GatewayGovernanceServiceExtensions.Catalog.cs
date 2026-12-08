@@ -57,7 +57,8 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetService<TimeProvider>(),
             sp.GetService<Autheris.Application.Common.Interfaces.IEventBus>(),
             sp.GetService<Autheris.Application.Common.Interfaces.IGovernanceCapabilities>(),
-            sp.GetService<Autheris.Application.Events.IGatewayEventBus>()));
+            sp.GetService<Autheris.Application.Events.IGatewayEventBus>(),
+            sp.GetService<Autheris.Application.Governance.Domains.GovernanceDomainService>()));
         services.AddSingleton<Autheris.Application.Audit.AuditGroupCommitOptions>();
         services.AddSingleton<Autheris.Application.Audit.AuditGroupCommitSink>();
     }

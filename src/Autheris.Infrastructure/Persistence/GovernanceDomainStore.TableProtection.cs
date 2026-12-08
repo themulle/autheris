@@ -45,6 +45,20 @@ public sealed partial class GovernanceDomainStore
         return applied.Result;
     }
 
+    /// <summary>
+    /// Runs the table protection statements on a transaction the caller owns (the combined dataset settings write). The caller commits or
+    /// rolls back and publishes the returned epoch after the commit; nothing is committed or notified here.
+    /// </summary>
+    internal async Task<(TableProtectionWriteResult Result, long? Epoch)> ApplyTableProtectionInOpenTxAsync(
+        DbConnection conn, DbTransaction tx, TableProtectionWrite write, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        var v = ValidateTableWrite(write);
+        var outcome = await WithBoundedLockWaitAsync(
+            conn, tx, () => ApplyLockedTableWriteAsync(conn, tx, v, write.At.ToUniversalTime(), ct), ct).ConfigureAwait(false);
+        return (outcome.Result, outcome.Publish ? outcome.Epoch : null);
+    }
+
     private async Task<TableApply> ApplyLockedTableWriteAsync(DbConnection conn, DbTransaction tx, ValidatedTableWrite v, DateTimeOffset now, CancellationToken ct)
     {
         await using (var lockCmd = TableCmd(conn, tx, v, now, IsSqlServer ? ColumnClassificationSql.LockTableSsSql : ColumnClassificationSql.LockTablePgSql))

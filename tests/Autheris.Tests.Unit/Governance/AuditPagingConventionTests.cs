@@ -16,7 +16,6 @@ using Autheris.Tests.Common.Fakes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -153,10 +152,21 @@ public sealed class AuditPagingConventionTests
     [InlineData("since", "5")]
     public async Task Owner_Scope_Caller_Without_Owned_Objects_Gets_403_Before_400_And_No_Audit_Read(string name, string value)
     {
-        var repo = Substitute.For<IAuditLogRepository>();
-        var domains = Substitute.For<IGovernanceDomainRepository>();
-        domains.ListAsync(Arg.Any<TenantId>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
-        var reader = new AuditReadService(repo, Substitute.For<ITableMetadataRepository>(), domains, Substitute.For<IGovernanceCapabilities>());
+        var reads = 0;
+        var repo = Autheris.Tests.Unit.Security.NullFake.Create<IAuditLogRepository>((_, _) =>
+        {
+            reads++;
+            return Autheris.Tests.Unit.Security.NullFake.UseDefault;
+        });
+        var domains = Autheris.Tests.Unit.Security.NullFake.Create<IGovernanceDomainRepository>((m, _) =>
+            m.Name == nameof(IGovernanceDomainRepository.ListAsync)
+                ? Task.FromResult<IReadOnlyList<GovernanceDomain>>([])
+                : Autheris.Tests.Unit.Security.NullFake.UseDefault);
+        var reader = new AuditReadService(
+            repo,
+            Autheris.Tests.Unit.Security.NullFake.Create<ITableMetadataRepository>(),
+            domains,
+            Autheris.Tests.Unit.Security.NullFake.Create<IGovernanceCapabilities>());
         var ctx = Ctx("DataConsumer", "t1", (name, value));
         ctx.RequestServices = new ServiceCollection().AddLogging().AddSingleton<IListCursorCodec>(Codec).AddSingleton(reader).BuildServiceProvider();
 
@@ -164,7 +174,7 @@ public sealed class AuditPagingConventionTests
         var (status, _) = await RunAsync(ctx, result);
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
-        await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
+        reads.ShouldBe(0);
     }
 
     [Theory]

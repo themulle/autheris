@@ -133,6 +133,29 @@ public sealed class CatalogSettingsPatchEndpointTests
     }
 
     [Fact]
+    public async Task Patch_ProtectionMember_IsMappedToTheEdit()
+    {
+        var (status, _) = await Patch(_service, Admin(), """{"protection":{"protectionClass":"INTERNAL","maskCategory":"PII_EMAIL"}}""");
+
+        status.ShouldBe(200);
+        var e = _service.Calls.Single().Edit;
+        e.Malformed.ShouldBeFalse();
+        e.Protection.ShouldBe(new DatasetProtectionEdit(Autheris.Domain.Security.ProtectionClass.Internal, "PII_EMAIL"));
+    }
+
+    [Theory]
+    [InlineData("""{"protection":{"protectionClass":"NOT_A_CLASS"}}""")]
+    [InlineData("""{"protection":{"protectionClass":"INTERNAL","other":1}}""")]
+    [InlineData("""{"protection":"INTERNAL"}""")]
+    public async Task Patch_ProtectionMember_UnknownClassOrMember_IsRefused(string json)
+    {
+        var (status, _) = await Patch(_service, Admin(), json);
+
+        status.ShouldBe(400);
+        _service.Calls.Single().Edit.Malformed.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Patch_AddAndRemoveTags_AreMappedWithoutReplace()
     {
         await Patch(_service, Admin(), """{"addTags":["a"],"removeTags":["b"]}""");

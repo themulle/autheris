@@ -239,6 +239,17 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
     Task<DatasetSettingsChange?> ApplyDatasetSettingsAsync(DatasetSettingsWrite write, CancellationToken ct = default)
         => throw new NotSupportedException($"{GetType().Name} does not implement atomic dataset settings.");
 
+    /// <summary>
+    /// <see cref="ApplyDatasetSettingsAsync"/> plus one rank-aware table protection write in the SAME transaction: the table row lock, the settings
+    /// writes, the protection upsert with its redundant column cleanup and epoch bump, and the required protection audit all commit together
+    /// or not at all. A refused settings precondition or a rejected protection write leaves nothing written.
+    /// </summary>
+    Task<Autheris.Application.Governance.Classification.DatasetSettingsProtectionResult> ApplyDatasetSettingsWithProtectionAsync(
+        DatasetSettingsWrite write,
+        Autheris.Application.Governance.Classification.DatasetProtectionPart protection,
+        CancellationToken ct = default)
+        => throw new NotSupportedException($"{GetType().Name} does not implement atomic dataset settings with table protection.");
+
     /// <summary>Gets discovery artifacts for a table.</summary>
     Task<DiscoveryArtifacts?> GetDiscoveryArtifactsAsync(Guid tableId, CancellationToken ct = default)
         => throw new NotSupportedException($"{GetType().Name} does not implement discovery artifacts.");

@@ -337,7 +337,11 @@ public sealed record PatchDatasetCatalogSettingsDto(
     string? State = null,
     string? StateReason = null,
     Autheris.Application.Governance.Interfaces.SetDatasetKeysDto? Keys = null,
-    Autheris.Application.Governance.Interfaces.SetDatasetRequiredFiltersDto? RequiredFilters = null);
+    Autheris.Application.Governance.Interfaces.SetDatasetRequiredFiltersDto? RequiredFilters = null,
+    PatchDatasetProtectionDto? Protection = null);
+
+/// <summary>The table protection member of the catalog settings PATCH: a missing class or mask clears that part of the table row.</summary>
+public sealed record PatchDatasetProtectionDto(string? ProtectionClass = null, string? MaskCategory = null);
 
 public sealed record DatasetTagDto(string Tag, string Source);
 

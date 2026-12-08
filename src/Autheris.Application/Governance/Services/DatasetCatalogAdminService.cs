@@ -45,6 +45,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
     private readonly IEventBus? _eventBus;
     private readonly IGovernanceCapabilities? _capabilities;
     private readonly IGatewayEventBus? _gatewayEvents;
+    private readonly Autheris.Application.Governance.Domains.GovernanceDomainService? _protection;
     // Probe throttle state: bounded (hard cap, then one shared overflow bucket), swept at most once per window under the lock.
     private readonly Dictionary<string, ProbeWindowState> _probes = new(StringComparer.Ordinal);
     private readonly object _probeLock = new();
@@ -64,8 +65,10 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         TimeProvider? time = null,
         IEventBus? eventBus = null,
         IGovernanceCapabilities? capabilities = null,
-        IGatewayEventBus? gatewayEvents = null)
+        IGatewayEventBus? gatewayEvents = null,
+        Autheris.Application.Governance.Domains.GovernanceDomainService? protection = null)
     {
+        _protection = protection;
         _tables = tables ?? throw new ArgumentNullException(nameof(tables));
         _owners = owners;
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
@@ -120,6 +123,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         var hasKeys = edit.Keys is not null;
         var hasFilters = edit.RequiredFilters is not null;
         var structural = hasState || hasKeys || hasFilters;
+        var hasProtection = edit.Protection is not null;
         var hasCatalog = edit.ReplaceTags is not null || edit.AddTags is not null || edit.RemoveTags is not null || edit.MinGroupSize is not null ||
             edit.NonPersonal.HasValue || edit.DiscoveryHidden.HasValue || edit.HiddenColumns is not null || edit.SamplesDisabled.HasValue;
 
@@ -149,7 +153,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         }
 
         // Tenant rule of structural changes: a table outside the request tenant answers like an unknown one, also for a mixed body and on a dry run.
-        if (structural && !MayMutate(caller, before, actor.Tenant))
+        if ((structural || hasProtection) && !MayMutate(caller, before, actor.Tenant))
         {
             return await NotFoundWithProbeAsync(new DatasetCatalogResult(DatasetCatalogOutcome.NotFound), actor, dryRun, ct).ConfigureAwait(false);
         }
@@ -161,13 +165,13 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden, RequiredPolicy: GovernancePolicy);
         }
 
-        if ((hasCatalog || !structural) && await IsItOnlyWriterAsync(caller, actor, table, ct).ConfigureAwait(false))
+        if ((hasCatalog || (!structural && !hasProtection)) && await IsItOnlyWriterAsync(caller, actor, table, ct).ConfigureAwait(false))
         {
             return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden);
         }
 
         // Validation of the whole body, only after the caller is known to manage the dataset and to hold every capability.
-        if (edit.Malformed || (!structural && !hasCatalog))
+        if (edit.Malformed || (!structural && !hasCatalog && !hasProtection))
         {
             return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidRequest);
         }
@@ -245,6 +249,39 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             return new DatasetCatalogResult(DatasetCatalogOutcome.PreconditionFailed);
         }
 
+        // Authorization, validation and the Secret rules of the protection member are decided here, before the first store call.
+        Autheris.Application.Governance.Domains.GovernanceDomainService.TableProtectionPlan? protectionPlan = null;
+        if (hasProtection)
+        {
+            if (_protection is null)
+            {
+                return new DatasetCatalogResult(DatasetCatalogOutcome.Unavailable);
+            }
+
+            var context = edit.CallerContext ?? SecurityPrincipalContext.FromPrincipal(caller!, actor.Tenant);
+            var planned = await _protection.PlanTableProtectionAsync(
+                Autheris.Application.Governance.Classification.ColumnClassificationCaller.Manual(
+                    context, Autheris.Application.Policy.Classification.ClassificationAdminScope.Tenant),
+                actor.Tenant,
+                DatasetId.Format(table),
+                edit.Protection!.Class,
+                edit.Protection.MaskCategory,
+                dryRun,
+                ct).ConfigureAwait(false);
+            switch (planned.Status)
+            {
+                case Autheris.Application.Governance.Domains.DomainServiceStatus.Ok:
+                    protectionPlan = planned.Value;
+                    break;
+                case Autheris.Application.Governance.Domains.DomainServiceStatus.Forbidden:
+                    return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden);
+                case Autheris.Application.Governance.Domains.DomainServiceStatus.NotFound:
+                    return await NotFoundWithProbeAsync(new DatasetCatalogResult(DatasetCatalogOutcome.NotFound), actor, dryRun, ct).ConfigureAwait(false);
+                default:
+                    return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidRequest);
+            }
+        }
+
         var write = new DatasetSettingsWrite(
             table,
             actor.Sid,
@@ -270,9 +307,32 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         };
 
         DatasetSettingsChange? change;
+        Autheris.Application.Governance.Classification.TableProtectionWriteResult? protectionResult = null;
         try
         {
-            change = await _tables.ApplyDatasetSettingsAsync(write, ct).ConfigureAwait(false);
+            if (protectionPlan is null)
+            {
+                change = await _tables.ApplyDatasetSettingsAsync(write, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                var plan = protectionPlan;
+                var combined = await _tables.ApplyDatasetSettingsWithProtectionAsync(
+                    write,
+                    new Autheris.Application.Governance.Classification.DatasetProtectionPart(
+                        plan.Write, (written, innerCt) => _protection!.AuditTableProtectionAppliedAsync(plan, written, innerCt)),
+                    ct).ConfigureAwait(false);
+                if (combined.ProtectionRejected)
+                {
+                    // Nothing was written: an unknown table part answers like an unknown dataset, a skipped one is refused.
+                    return combined.Protection?.Outcome == Autheris.Application.Governance.Classification.ColumnWriteOutcome.ColumnNotFound
+                        ? new DatasetCatalogResult(DatasetCatalogOutcome.NotFound)
+                        : new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden);
+                }
+
+                change = combined.Settings;
+                protectionResult = combined.Protection;
+            }
         }
         catch (TableDefinitionException)
         {
@@ -312,12 +372,23 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             }
         }
 
-        var outcome = change.Changed ? DatasetCatalogOutcome.Applied : DatasetCatalogOutcome.Unchanged;
+        var protectionApplied = protectionResult?.Outcome == Autheris.Application.Governance.Classification.ColumnWriteOutcome.Applied;
+        var outcome = change.Changed || protectionApplied ? DatasetCatalogOutcome.Applied : DatasetCatalogOutcome.Unchanged;
         var result = new DatasetCatalogResult(outcome, table, after.Catalog, warning, Snapshot: after, ETag: change.AfterETag)
         {
             StructuralVisible = HoldsGovernance(caller, actor.Tenant)
         };
-        if (dryRun || !change.Changed)
+        if (dryRun)
+        {
+            return result;
+        }
+
+        if (protectionApplied)
+        {
+            await _protection!.InvalidateAfterProtectionAsync(actor.Tenant, ct).ConfigureAwait(false);
+        }
+
+        if (!change.Changed)
         {
             return result;
         }

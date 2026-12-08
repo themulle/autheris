@@ -7,6 +7,7 @@ using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Tests.Common;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Autheris.Tests.Integration.Governance.Contract;
@@ -465,6 +466,78 @@ public abstract class CatalogContract : GovernanceContractBase
 
     private async Task<DatasetSettingsSnapshot> SettingsOfAsync(TableIdentifier id, bool includeInactive = false) =>
         (await Store.TableMetadata.GetDatasetSettingsAsync(id, includeInactive))!;
+
+    private async Task<(TableIdentifier Id, Guid TableId)> SeedProtectedTableAsync(string name)
+    {
+        var table = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable(name));
+        return (table.Identifier, table.Table.Id);
+    }
+
+    private Autheris.Application.Governance.Classification.DatasetProtectionPart ProtectionPart(Guid tableId, Autheris.Domain.Security.ProtectionClass cls,
+        Func<Autheris.Application.Governance.Classification.TableProtectionWriteResult, System.Threading.CancellationToken, Task>? applied = null) =>
+        new(new Autheris.Application.Governance.Classification.TableProtectionWrite(
+                Store.TenantA, tableId, new ObjectProtection(cls), cls, "ADMIN", AdminSid.Value,
+                OwnSourceRemovalsOnly: false, DryRun: false, At: DateTimeOffset.UtcNow),
+            applied);
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Dataset_settings_with_protection_commit_together_and_run_the_audit_callback_in_the_transaction()
+    {
+        if (!Store.IsAvailable) return;
+        var (id, tableId) = await SeedProtectedTableAsync("settings_with_protection");
+        var epochBefore = await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync(Store.TenantA);
+        var audited = 0;
+
+        var result = await Store.TableMetadata.ApplyDatasetSettingsWithProtectionAsync(
+            SettingsWrite(id, addTags: ["fold"]),
+            ProtectionPart(tableId, Autheris.Domain.Security.ProtectionClass.Internal, (_, _) => { audited++; return Task.CompletedTask; }));
+
+        result.Settings.Should().NotBeNull();
+        result.Protection!.Outcome.Should().Be(Autheris.Application.Governance.Classification.ColumnWriteOutcome.Applied);
+        audited.Should().Be(1);
+        (await SettingsOfAsync(id)).Catalog.Tags.Select(t => t.Tag).Should().Contain("fold");
+        var (table, _) = await Store.GovernanceDomains.GetProtectionAsync(Store.TenantA, tableId);
+        table!.Class.Should().Be(Autheris.Domain.Security.ProtectionClass.Internal);
+        table.Source.Should().Be("ADMIN");
+        (await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync(Store.TenantA)).Should().BeGreaterThan(epochBefore);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Dataset_settings_with_protection_roll_back_both_parts_when_the_audit_callback_fails()
+    {
+        if (!Store.IsAvailable) return;
+        var (id, tableId) = await SeedProtectedTableAsync("settings_with_protection_rollback");
+        var epochBefore = await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync(Store.TenantA);
+
+        var act = () => Store.TableMetadata.ApplyDatasetSettingsWithProtectionAsync(
+            SettingsWrite(id, addTags: ["fold"]),
+            ProtectionPart(tableId, Autheris.Domain.Security.ProtectionClass.Internal, (_, _) => throw new InvalidOperationException("audit unavailable")));
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        (await SettingsOfAsync(id)).Catalog.Tags.Should().BeEmpty();
+        var (table, _) = await Store.GovernanceDomains.GetProtectionAsync(Store.TenantA, tableId);
+        table.Should().BeNull();
+        (await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync(Store.TenantA)).Should().Be(epochBefore);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Dataset_settings_with_protection_refused_settings_write_leaves_the_protection_untouched()
+    {
+        if (!Store.IsAvailable) return;
+        var (id, tableId) = await SeedProtectedTableAsync("settings_with_protection_refused");
+
+        var result = await Store.TableMetadata.ApplyDatasetSettingsWithProtectionAsync(
+            SettingsWrite(id, addTags: ["fold"]) with { ExpectedETags = ["\"stale\""] },
+            ProtectionPart(tableId, Autheris.Domain.Security.ProtectionClass.Internal));
+
+        result.Settings!.Status.Should().Be(DatasetSettingsWriteStatus.PreconditionFailed);
+        result.Protection.Should().BeNull();
+        var (table, _) = await Store.GovernanceDomains.GetProtectionAsync(Store.TenantA, tableId);
+        table.Should().BeNull();
+    }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]

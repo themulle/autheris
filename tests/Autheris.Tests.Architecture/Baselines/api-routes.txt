@@ -287,7 +287,6 @@ PUT /api/v1/governance/domains/{id:guid}
 PUT /api/v1/governance/domains/{id:guid}/owner-group
 PUT /api/v1/governance/domains/{id:guid}/tables
 PUT /api/v1/governance/filter-profiles/{name}
-PUT /api/v1/governance/objects/{datasetId}/protection
 PUT /api/v1/governance/policy
 PUT /api/v1/governance/virtual-filters/{name}
 PUT /api/v1/products/{productId}
