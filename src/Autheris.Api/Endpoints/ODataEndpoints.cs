@@ -126,7 +126,9 @@ public static partial class ODataEndpoints
                     return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "domain, schema and table must be given together.", context);
                 }
 
-                var json = await generator.GenerateEntitySchemaJsonAsync(new TableIdentifier(domain, schema, table), context.RequestAborted);
+                var json = TableIdentifier.TryCreate(domain, schema, table, out var entityTable)
+                    ? await generator.GenerateEntitySchemaJsonAsync(entityTable, context.RequestAborted)
+                    : null;
                 if (json == null)
                 {
                     // OData v4 error object (protocol allowlist, NL-SC-29): fixed message, no table-name echo.

@@ -390,6 +390,22 @@ public sealed class ODataHardeningTests
         ODataEndpoints.RequiresMetadataChallenge(new GatewayOptions(), env, anonymous).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData("v4", "finance", "openapi.json")]
+    [InlineData("sales", "db.o", "invoices")]
+    [InlineData("sales", "dbo", "in\nvoices")]
+    public async Task EntitySetAndCount_SegmentThatCanNeverNameATable_IsNotFoundAndNeverReachesTheHandler(string domain, string schema, string tableName)
+    {
+        // The handler is never touched: a null reference would fail the test if it were.
+        var context = new DefaultHttpContext();
+
+        var entitySet = await ODataEndpoints.HandleEntitySetRequestAsync(domain, schema, tableName, null!, context);
+        var count = await ODataEndpoints.HandleCountRequestAsync(domain, schema, tableName, null!, new DefaultHttpContext());
+
+        entitySet.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
+        count.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
+    }
+
     [Fact]
     public async Task Befund_1_2_UnsupportedAcceptHeader_Returns406NotAcceptable()
     {
