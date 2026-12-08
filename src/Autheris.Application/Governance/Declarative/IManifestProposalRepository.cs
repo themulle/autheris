@@ -40,9 +40,11 @@ public interface IManifestProposalRepository
 
     /// <summary>
     /// Summary rows of the pending, unexpired proposals of <paramref name="tenantId"/>, newest submission first (then id), at most
-    /// <paramref name="max"/> (clamped to 1..501). The manifest and the diff are never read.
+    /// <paramref name="max"/> (clamped to 1..501). With <paramref name="after"/> only the rows strictly after that position of the same order are returned.
+    /// The manifest and the diff are never read.
     /// </summary>
-    Task<IReadOnlyList<ManifestProposalSummary>> ListPendingAsync(TenantId tenantId, DateTimeOffset now, int max, CancellationToken ct = default);
+    Task<IReadOnlyList<ManifestProposalSummary>> ListPendingAsync(
+        TenantId tenantId, DateTimeOffset now, int max, (DateTimeOffset SubmittedAt, Guid Id)? after = null, CancellationToken ct = default);
 }
 
 /// <summary>Listing columns of a pending manifest proposal; carries no manifest and no diff content.</summary>

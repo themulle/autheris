@@ -1,5 +1,6 @@
 namespace Autheris.Domain.Interfaces;
 
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -33,8 +34,18 @@ public interface IAccessProfileRepository
     /// </summary>
     Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default);
 
-    /// <summary>records the approval of an assignment (the second person; never the grantee, and for<c>Unmasked</c> and break-glass never the requester).</summary>
-    Task<AccessProfileAssignment> ApproveAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, string approvedBy, CancellationToken ct = default);
+    /// <summary>
+    /// decides a PENDING assignment of an <c>Unmasked</c> profile by its id: approve (the approver rules apply) or reject. The first decision wins; any other state throws
+    /// <see cref="AccessProfileAssignmentRejectedException"/> with <see cref="AccessProfileAssignmentRules.NotPending"/>. An unknown or foreign-tenant id throws <see cref="KeyNotFoundException"/>.
+    /// <paramref name="decisionAudit"/> is written atomically with the status change: when the write fails, an <c>AuditUnavailableException</c> is thrown and nothing changes. A lost race writes no audit.
+    /// </summary>
+    Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default);
+
+    /// <summary>
+    /// the pending assignments that need an approver (at most <paramref name="max"/>, newest first, then by id). With <paramref name="after"/> the page holds the rows strictly after that
+    /// position of the same order. A store failure throws; there is no partial page.
+    /// </summary>
+    Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after = null, CancellationToken ct = default);
 
     /// <summary>renews an assignment with a new approval (never by the grantee), restarts its grant period and increments its renewal count. Break-glass is not renewable.</summary>
     Task<AccessProfileAssignment> RenewAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default);

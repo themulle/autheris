@@ -884,14 +884,13 @@ public sealed class AccessProfileTests
         var cache = new StubAccessProfileCache();
         var context = CreateEndpointContext(callerSid: "adm2", callerName: "adm2", auditRepo: auditRepo, profileCache: cache);
 
-        var result = await GovernanceEndpoints.ApproveProfileAssignmentAsync("prof-map", new ApproveProfileAssignmentRequest { Subject = "AUT-Unmask", SubjectType = "Group" }, context, repo, CancellationToken.None);
-        var (status, _) = await ExecuteResultAsync(result, context);
+        var (status, _) = await ProfileAssignmentDecisionCalls.DecideAsync(context, repo, TenantLiebherr, "prof-map", "APPROVE");
 
         status.ShouldBe(StatusCodes.Status200OK);
         var stored = (await repo.GetProfileAsync(TenantLiebherr, "prof-map"))!.Assignments.Single();
         stored.ApprovedBy.ShouldBe("adm2");
         stored.ApprovedAt.ShouldNotBeNull();
-        auditRepo.Entries.ShouldContain(e => e.EventType == Autheris.Domain.Audit.AuditEventTypes.ConsentApproved);
+        context.Features.Get<Autheris.Domain.Audit.AuditContext>()!.EventType.ShouldBe(Autheris.Domain.Audit.AuditEventTypes.ConsentApproved);
         cache.InvalidatedTenants.ShouldBe([TenantLiebherr]);
     }
 
@@ -902,8 +901,7 @@ public sealed class AccessProfileTests
         var cache = new StubAccessProfileCache();
         var context = CreateEndpointContext(callerSid: "adm1", callerName: "adm1", profileCache: cache);
 
-        var result = await GovernanceEndpoints.ApproveProfileAssignmentAsync("prof-map", new ApproveProfileAssignmentRequest { Subject = "AUT-Unmask", SubjectType = "Group" }, context, repo, CancellationToken.None);
-        var (status, _) = await ExecuteResultAsync(result, context);
+        var (status, _) = await ProfileAssignmentDecisionCalls.DecideAsync(context, repo, TenantLiebherr, "prof-map", "APPROVE");
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
         (await repo.GetProfileAsync(TenantLiebherr, "prof-map"))!.Assignments.Single().ApprovedBy.ShouldBeNull();
@@ -916,8 +914,7 @@ public sealed class AccessProfileTests
         var repo = await RepoWithPendingMappingAsync(MaskingPolicyMode.Default, "adm1");
         var context = CreateEndpointContext(callerSid: "adm2", callerName: "adm2", roles: "Analyst");
 
-        var result = await GovernanceEndpoints.ApproveProfileAssignmentAsync("prof-map", new ApproveProfileAssignmentRequest { Subject = "AUT-Unmask", SubjectType = "Group" }, context, repo, CancellationToken.None);
-        var (status, _) = await ExecuteResultAsync(result, context);
+        var (status, _) = await ProfileAssignmentDecisionCalls.DecideAsync(context, repo, TenantLiebherr, "prof-map", "APPROVE");
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
     }

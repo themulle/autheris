@@ -204,9 +204,9 @@ public sealed class ErrorBodyMigrationEndpointTests
     }
 
     [Fact]
-    public async Task Bare_Error_Migration_Preserves_Status_And_Code_Per_Group_ApproveAssignment_SubjectRequired()
+    public async Task Bare_Error_Migration_Preserves_Status_And_Code_Per_Group_DecideAssignment_BodyRequired()
     {
-        var r = await ExecAsync(await GovernanceEndpoints.ApproveProfileAssignmentAsync(Canary, new ApproveProfileAssignmentRequest(), AdminContext(), new Autheris.Infrastructure.Persistence.InMemoryAccessProfileRepository(), default));
+        var r = await ExecAsync(await GovernanceEndpoints.DecideProfileAssignmentAsync(AdminContext(), Canary, Guid.NewGuid(), new Autheris.Infrastructure.Persistence.InMemoryAccessProfileRepository(), default));
 
         AssertGovernedProblem(r, 400, "BAD_REQUEST");
     }
