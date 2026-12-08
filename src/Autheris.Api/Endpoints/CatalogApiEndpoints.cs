@@ -315,7 +315,8 @@ public static partial class CatalogApiEndpoints
                     snapshot?.RequiredFilters.Columns,
                     snapshot?.RequiredFilters.Groups,
                     snapshot?.State,
-                    snapshot is null ? null : Autheris.Application.Governance.Interfaces.DatasetSettingsView.Keys(snapshot.Keys)));
+                    snapshot is null ? null : Autheris.Application.Governance.Interfaces.DatasetSettingsView.Keys(snapshot.Keys),
+                    result.Protection is { } protection ? GovernanceDomainEndpoints.ToProtectionDto(protection) : null));
             case Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Forbidden:
                 return result.RequiredPolicy is { } policy
                     ? ApiProblems.Problem(

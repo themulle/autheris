@@ -46,6 +46,26 @@ public sealed partial class GovernanceDomainStore
     }
 
     /// <summary>
+    /// The stored table protection row (class, mask, source) for the entity tag of the dataset settings; read on the caller's connection and
+    /// transaction. For a table shared by several tenants the row of the first tenant by identifier is returned.
+    /// </summary>
+    internal static async Task<ObjectProtection?> ReadTableProtectionRowAsync(DbConnection conn, DbTransaction? tx, Guid tableId, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = ColumnClassificationSql.ReadTableProtectionAnyTenantSql;
+        cmd.AddBound("@tableId", tableId.ToString("D"));
+        cmd.AddBound("@col", string.Empty);
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await reader.ReadAsync(ct).ConfigureAwait(false)
+            ? new ObjectProtection(
+                reader.IsDBNull(0) ? null : ProtectionClassExtensions.ParseOrConfidential(reader.GetString(0)),
+                reader.IsDBNull(1) ? null : reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2))
+            : null;
+    }
+
+    /// <summary>
     /// Runs the table protection statements on a transaction the caller owns (the combined dataset settings write). The caller commits or
     /// rolls back and publishes the returned epoch after the commit; nothing is committed or notified here.
     /// </summary>

@@ -58,7 +58,10 @@ public sealed class DatasetSettingsETagTests
             ["samples"] = Base() with { Catalog = Base().Catalog with { SamplesDisabled = true } },
             ["hidden columns"] = Base() with { Catalog = Base().Catalog with { HiddenColumns = ["email"] } },
             ["keys unavailable"] = Base() with { KeysUnavailable = true },
-            ["filters unavailable"] = Base() with { RequiredFiltersUnavailable = true }
+            ["filters unavailable"] = Base() with { RequiredFiltersUnavailable = true },
+            ["protection class"] = Base() with { Protection = new ObjectProtection(Autheris.Domain.Security.ProtectionClass.Internal, null, "ADMIN") },
+            ["protection mask"] = Base() with { Protection = new ObjectProtection(Autheris.Domain.Security.ProtectionClass.Internal, "PII_EMAIL", "ADMIN") },
+            ["protection source"] = Base() with { Protection = new ObjectProtection(Autheris.Domain.Security.ProtectionClass.Internal, null, "OWNER") }
         };
 
         foreach (var (field, snapshot) in variants)
@@ -67,6 +70,19 @@ public sealed class DatasetSettingsETagTests
         }
 
         variants.Values.Select(DatasetSettingsETag.Compute).Distinct().Count().ShouldBe(variants.Count);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Compute_CoversTheTableProtectionRow_SoAProtectionOnlyChangeRefusesAStaleIfMatch()
+    {
+        var before = Base() with { Protection = new ObjectProtection(Autheris.Domain.Security.ProtectionClass.Internal, null, "ADMIN") };
+        var after = before with { Protection = new ObjectProtection(Autheris.Domain.Security.ProtectionClass.Secret, null, "ADMIN") };
+        var staleTag = DatasetSettingsETag.Compute(before);
+
+        DatasetSettingsETag.Compute(after).ShouldNotBe(staleTag);
+        EntityTagMatch.Matches([staleTag], DatasetSettingsETag.Compute(after)).ShouldBeFalse();
+        EntityTagMatch.Matches([staleTag], DatasetSettingsETag.Compute(before with { })).ShouldBeTrue();
     }
 
     [Fact]

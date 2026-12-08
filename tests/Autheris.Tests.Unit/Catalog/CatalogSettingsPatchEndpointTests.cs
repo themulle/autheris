@@ -156,6 +156,34 @@ public sealed class CatalogSettingsPatchEndpointTests
     }
 
     [Fact]
+    public async Task Patch_Response_CarriesTheProtectionOutcome_OnlyWhenTheRequestHadProtection()
+    {
+        var snapshot = new DatasetSettingsSnapshot("active", new TableKeyDefinition([], []), DatasetRequiredFilters.None, new DatasetCatalogSettings([]));
+        var effective = new EffectiveProtection(
+            new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), null, Autheris.Domain.Security.ProtectionClass.Internal,
+            Autheris.Domain.Security.ProtectionClass.Internal, null,
+            new Dictionary<string, ColumnProtection>(), CatalogVisibilityMode.OnRequest);
+        var with = new RecordingService
+        {
+            Fixed = new DatasetCatalogResult(DatasetCatalogOutcome.Applied, Orders, snapshot.Catalog, Snapshot: snapshot, ETag: "x")
+            {
+                Protection = new Autheris.Application.Governance.Domains.ProtectionWriteOutcome(Dataset, Guid.NewGuid(), null, effective, LooserThanContainer: true, KeptColumns: ["email"])
+            }
+        };
+        var without = new RecordingService { Fixed = new DatasetCatalogResult(DatasetCatalogOutcome.Applied, Orders, snapshot.Catalog, Snapshot: snapshot, ETag: "x") };
+
+        var (_, bodyWith) = await Patch(with, Admin(), """{"protection":{"protectionClass":"INTERNAL"}}""");
+        var (_, bodyWithout) = await Patch(without, Admin(), """{"hidden":true}""");
+
+        using var doc = System.Text.Json.JsonDocument.Parse(bodyWith);
+        var protection = doc.RootElement.GetProperty("protection");
+        protection.GetProperty("tableClass").GetString().ShouldBe("INTERNAL");
+        protection.GetProperty("looserThanContainer").GetBoolean().ShouldBeTrue();
+        protection.GetProperty("keptColumns")[0].GetString().ShouldBe("email");
+        System.Text.Json.JsonDocument.Parse(bodyWithout).RootElement.TryGetProperty("protection", out _).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Patch_AddAndRemoveTags_AreMappedWithoutReplace()
     {
         await Patch(_service, Admin(), """{"addTags":["a"],"removeTags":["b"]}""");

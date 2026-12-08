@@ -48,7 +48,7 @@ public partial class GovernanceRepository
 
     private GovernanceDomainStore? _protectionStore;
 
-    // The protection statements live in the domain store; it is used here only to run them on this transaction (never to open its own).
+    // The protection statements live in the domain store; it only runs them on the transaction of this write and never opens or commits one.
     private GovernanceDomainStore ProtectionStore => _protectionStore ??= new GovernanceDomainStore(_dialect, writeInvalidator: _writeInvalidator);
 
     private async Task<DatasetSettingsProtectionResult> ApplyDatasetSettingsCoreAsync(DatasetSettingsWrite write, DatasetProtectionPart? protection, CancellationToken ct)
@@ -125,6 +125,10 @@ public partial class GovernanceRepository
                         // The required audit entry: a failure rolls the settings and the protection part back together.
                         await onApplied(result, ct).ConfigureAwait(false);
                     }
+
+                    // The protection row is part of the entity tag: the returned after tag covers the protection write too.
+                    var afterProtection = await DatasetSettingsStore.ReadSnapshotAsync(conn, tx, KeyDialect, afterRow, ct).ConfigureAwait(false);
+                    change = new DatasetSettingsChange(write.Table, before, afterProtection, beforeETag, DatasetSettingsETag.Compute(afterProtection));
                 }
 
                 if (write.DryRun)

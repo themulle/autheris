@@ -481,6 +481,8 @@ public static class GovernanceDomainEndpoints
         visibility = o.Effective.Visibility.ToCanonicalName(),
         coveringGrantsCount = o.CoveringGrantsCount,
         looserThanContainer = o.LooserThanContainer,
+        outcome = o.Outcome.ToString(),
+        keptColumns = o.KeptColumns,
         columns = o.Effective.Columns.ToDictionary(
             kvp => kvp.Key,
             kvp => new

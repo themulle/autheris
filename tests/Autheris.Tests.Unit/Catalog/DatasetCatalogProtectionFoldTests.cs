@@ -146,7 +146,13 @@ public sealed class DatasetCatalogProtectionFoldTests
             _parts.Add(part);
             var change = _store.Apply(write);
             var result = new TableProtectionWriteResult(outcome, new ObjectProtection(ProtectionClass.Secret, null, "ADMIN"), "ADMIN", [], []);
-            if (!protectionRejected && outcome == ColumnWriteOutcome.Applied && part.Applied is { } applied)
+            if (change is { Status: not DatasetSettingsWriteStatus.Written })
+            {
+                // a refused settings write leaves the protection part unevaluated, like the store
+                return new DatasetSettingsProtectionResult(change, null);
+            }
+
+            if (!protectionRejected && outcome == ColumnWriteOutcome.Applied && !part.Write.DryRun && part.Applied is { } applied)
             {
                 await applied(result, default);
             }
@@ -216,5 +222,48 @@ public sealed class DatasetCatalogProtectionFoldTests
         var result = await _service.ApplyAsync(principal, "sales.dbo.orders", LowerSecret(context), "admin", default);
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.Unavailable);
+    }
+
+    [Fact]
+    public async Task Administrator_May_Lower_Secret_And_The_Write_Is_Stamped_Admin()
+    {
+        var http = GovernanceDomainEndpointsAuthorizationTests.HttpFor("S-1-5-21-1001-10", "GovernanceAdmin");
+        CombinedWriteRuns(ColumnWriteOutcome.Applied);
+
+        var result = await _service.ApplyAsync(http.User, "sales.dbo.orders", LowerSecret(http.GetSecurityContext()), "admin", default);
+
+        result.Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        _parts.ShouldHaveSingleItem().Write.Source.ShouldBe("ADMIN");
+        result.Protection.ShouldNotBeNull().Effective.TableClass.ShouldBe(ProtectionClass.Internal);
+    }
+
+    [Fact]
+    public async Task DryRun_With_Protection_Writes_Nothing_Audits_Nothing_And_Reports_The_Outcome()
+    {
+        var (principal, context) = Caller("S-1-5-21-1001-30", ownerGroup: true);
+        CombinedWriteRuns(ColumnWriteOutcome.Applied);
+
+        var result = await _service.ApplyAsync(principal, "sales.dbo.orders", LowerSecret(context), "admin", default, dryRun: true);
+
+        result.Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        result.Protection.ShouldNotBeNull();
+        var part = _parts.ShouldHaveSingleItem();
+        part.Write.DryRun.ShouldBeTrue();
+        _store.Writes.ShouldAllBe(w => w.DryRun);
+        _protectionAudit.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task StaleIfMatch_Is_Refused_And_Neither_Part_Is_Written()
+    {
+        var (principal, context) = Caller("S-1-5-21-1001-30", ownerGroup: true);
+        CombinedWriteRuns(ColumnWriteOutcome.Applied);
+
+        var stale = await _service.ApplyAsync(principal, "sales.dbo.orders", LowerSecret(context) with { IfMatch = ["stale"] }, "admin", default);
+        var current = await _service.ApplyAsync(principal, "sales.dbo.orders", LowerSecret(context) with { IfMatch = [_store.ETag] }, "admin", default);
+
+        stale.Outcome.ShouldBe(DatasetCatalogOutcome.PreconditionFailed);
+        current.Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        _protectionAudit.Entries.Count(e => e.EventType == AuditEventTypes.ProtectionClassChanged).ShouldBe(1);
     }
 }
