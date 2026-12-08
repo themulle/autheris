@@ -150,6 +150,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
     public override async Task Unique_violation_maps_to_conflict_exception()
     {
         if (!Store.IsAvailable) return;
+        // The store serializes racing writers under a column row lock, so no unique violation can surface.
         var (col, _, _) = await SeedColumnAsync();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         async Task<ColumnClassificationWriteResult> Run()
@@ -164,6 +165,14 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         await Task.WhenAll(first, second);
 
         (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ShouldBe(["PII"], "racing inserts of the same row never surface a raw unique violation");
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task Adding_and_removing_the_same_code_in_one_write_is_rejected()
+    {
+        if (!Store.IsAvailable) return;
+        var (col, _, _) = await SeedColumnAsync();
+
         await Should.ThrowAsync<ArgumentException>(() => Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["PII"], remove: ["PII"])));
     }
 
