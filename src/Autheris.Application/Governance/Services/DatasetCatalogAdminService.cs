@@ -396,16 +396,12 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         var outcome = change.Changed || protectionApplied ? DatasetCatalogOutcome.Applied : DatasetCatalogOutcome.Unchanged;
         var result = new DatasetCatalogResult(outcome, table, after.Catalog, warning, Snapshot: after, ETag: change.AfterETag)
         {
-            StructuralVisible = HoldsGovernance(caller, actor.Tenant)
+            StructuralVisible = HoldsGovernance(caller, actor.Tenant),
+            Protection = protectionPlan is not null && protectionResult is not null ? _protection!.ToProtectionOutcome(protectionPlan, protectionResult) : null
         };
         if (dryRun)
         {
             return result;
-        }
-
-        if (protectionApplied)
-        {
-            await _protection!.InvalidateAfterProtectionAsync(actor.Tenant, ct).ConfigureAwait(false);
         }
 
         if (!change.Changed)

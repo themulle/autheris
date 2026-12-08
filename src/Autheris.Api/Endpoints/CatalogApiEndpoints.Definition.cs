@@ -358,6 +358,8 @@ public sealed record DatasetCatalogSettingsDto(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? State = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    System.Collections.Generic.IReadOnlyDictionary<string, object>? Keys = null);
+    System.Collections.Generic.IReadOnlyDictionary<string, object>? Keys = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    object? Protection = null);
 
 public sealed record SetRelationCrossDataSourceDto(bool AllowCrossDataSource);

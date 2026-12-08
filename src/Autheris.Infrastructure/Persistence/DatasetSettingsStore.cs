@@ -100,9 +100,12 @@ internal static class DatasetSettingsStore
         }
 
         var catalog = await DatasetCatalogStore.ReadStrictAsync(conn, tx, dialect, row.Id, ct).ConfigureAwait(false);
+        var protection = await GovernanceDomainStore.ReadTableProtectionRowAsync(conn, tx, row.Id, ct).ConfigureAwait(false);
+
         return new DatasetSettingsSnapshot(DatasetLifecycle.Resolve(row.Table), keys, filters, catalog, keysUnavailable, filtersUnavailable)
         {
-            Target = new TableMetadata { Identifier = identifier, Table = row.Table }
+            Target = new TableMetadata { Identifier = identifier, Table = row.Table },
+            Protection = protection
         };
     }
 

@@ -428,6 +428,43 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
+    public async Task DatasetSettings_EntityTag_CoversTheTableProtectionRow()
+    {
+        if (!Store.IsAvailable) return;
+        var (tableId, _) = await SeedTableAsync("email");
+        var id = (await Store.TableMetadata.GetTableMetadataAsync(
+            (await Store.TableMetadata.GetAllTablesAsync()).Single(t => t.Table.Id == tableId).Identifier))!.Identifier;
+        var before = Autheris.Application.Governance.Services.DatasetSettingsETag.Compute((await Store.TableMetadata.GetDatasetSettingsAsync(id, false))!);
+
+        (await Columns.ApplyTableProtectionAsync(TableWrite(tableId, ClassificationSource.Admin, ProtectionClass.Internal))).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
+
+        var after = Autheris.Application.Governance.Services.DatasetSettingsETag.Compute((await Store.TableMetadata.GetDatasetSettingsAsync(id, false))!);
+        after.ShouldNotBe(before, "a protection-only change must refuse a stale If-Match");
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task DatasetSettingsWithProtection_DryRun_WritesNothingAndPublishesNoEpoch()
+    {
+        if (!Store.IsAvailable) return;
+        var (tableId, _) = await SeedTableAsync("email");
+        var id = (await Store.TableMetadata.GetAllTablesAsync()).Single(t => t.Table.Id == tableId).Identifier;
+        var epochs = Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>();
+        var epoch = await epochs.GetEpochAsync(Store.TenantA);
+        var audited = 0;
+
+        var result = await Store.TableMetadata.ApplyDatasetSettingsWithProtectionAsync(
+            new DatasetSettingsWrite(id, new Sid("S-1-5-21-1001-10"), AddTags: ["dry"]) { DryRun = true, AllowUnhide = true },
+            new DatasetProtectionPart(TableWrite(tableId, ClassificationSource.Admin, ProtectionClass.Internal, dryRun: true), (_, _) => { audited++; return Task.CompletedTask; }));
+
+        result.Protection!.Outcome.ShouldBe(ColumnWriteOutcome.Applied);
+        audited.ShouldBe(0);
+        (await StoredTableAsync(tableId)).ShouldBeNull();
+        (await epochs.GetEpochAsync(Store.TenantA)).ShouldBe(epoch);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
     public async Task TableWrite_ClearsOnlyRowsAtOrBelowWriterRank()
     {
         if (!Store.IsAvailable) return;

@@ -529,6 +529,18 @@ public static class McpAdminTools
             response["etag"] = $"\"{result.ETag}\"";
         }
 
+        if (result.Protection is { } protectionOutcome)
+        {
+            response["protection"] = new
+            {
+                outcome = protectionOutcome.Outcome.ToString(),
+                tableClass = protectionOutcome.Effective.TableClass.ToCanonicalName(),
+                tableMaskCategory = protectionOutcome.Effective.TableMaskCategory,
+                looserThanContainer = protectionOutcome.LooserThanContainer,
+                keptColumns = protectionOutcome.KeptColumns
+            };
+        }
+
         if (snapshot is not null)
         {
             response["state"] = snapshot.State;

@@ -106,9 +106,6 @@ public sealed partial class GovernanceDomainService
         AuditTableProtectionChangeAsync(
             plan.Tenant, plan.Caller.Actor, plan.Meta, plan.Container, plan.BeforeEffective, AfterEffective(plan, result), plan.Change, plan.Caller.Source, result, ct);
 
-    /// <summary>Drops the caches the protection change made stale (after the write committed).</summary>
-    internal Task InvalidateAfterProtectionAsync(TenantId tenant, CancellationToken ct) => _writeInvalidator.InvalidateWideAsync(tenant, ct: ct);
-
     /// <summary>
     /// Resolves, authorizes and validates one table protection change without writing anything: the caller kind rules, classify authority,
     /// delegated-mode rules and the Secret-leave guard for ingestion. Every refusal is decided here, before the first store call.

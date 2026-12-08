@@ -116,6 +116,12 @@ public sealed record DatasetSettingsSnapshot(
     /// does not supply it.
     /// </summary>
     public TableMetadata? Target { get; init; }
+
+    /// <summary>
+    /// The stored table protection row (class, mask and writer source; null when none is stored). Part of the entity tag, so a protection-only
+    /// change alters it. For a table shared by several tenants the row of the first tenant by identifier is read.
+    /// </summary>
+    public ObjectProtection? Protection { get; init; }
 }
 
 public enum DatasetSettingsWriteStatus

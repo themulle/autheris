@@ -82,6 +82,9 @@ public sealed record DatasetCatalogResult(
     /// </summary>
     public bool StructuralVisible { get; init; }
 
+    /// <summary>The protection write result; present only when the edit carried a protection member that was applied or evaluated.</summary>
+    public Autheris.Application.Governance.Domains.ProtectionWriteOutcome? Protection { get; init; }
+
     public bool IsSuccess => Outcome is DatasetCatalogOutcome.Applied or DatasetCatalogOutcome.Unchanged;
 }
 
