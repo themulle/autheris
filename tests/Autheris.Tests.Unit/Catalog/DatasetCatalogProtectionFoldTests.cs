@@ -39,6 +39,7 @@ public sealed class DatasetCatalogProtectionFoldTests
     private readonly ITableMetadataRepository _tables;
     private readonly List<string> _tableCalls = [];
     private Func<DatasetSettingsWrite, DatasetProtectionPart, Task<DatasetSettingsProtectionResult>>? _combined;
+    private readonly Dictionary<TenantId, ObjectProtection> _protectionByTenant = [];
     private readonly IContainerOwnership _owners = NullFake.Create<IContainerOwnership>((m, _) =>
         m.Name == nameof(IContainerOwnership.IsAuthorizedApproverForTableAsync) ? Task.FromResult(true) : NullFake.UseDefault);
     private readonly InMemoryAuditWriter _audit = new();
@@ -86,6 +87,8 @@ public sealed class DatasetCatalogProtectionFoldTests
             {
                 nameof(ITableMetadataRepository.GetActiveTableIdentifierAsync) =>
                     Task.FromResult(((TableIdentifier)args![0]!).Equals(Orders) ? Orders : (TableIdentifier?)null),
+                nameof(ITableMetadataRepository.GetTableProtectionAsync) =>
+                    Task.FromResult(_protectionByTenant.TryGetValue((TenantId)args![0]!, out var row) ? row : null),
                 nameof(ITableMetadataRepository.GetTableMetadataAsync) => Task.FromResult<TableMetadata?>(metadata),
                 nameof(ITableMetadataRepository.GetDatasetSettingsAsync) =>
                     Task.FromResult(_store.Read((TableIdentifier)args![0]!, (bool)args[1]!)),
@@ -265,5 +268,23 @@ public sealed class DatasetCatalogProtectionFoldTests
         stale.Outcome.ShouldBe(DatasetCatalogOutcome.PreconditionFailed);
         current.Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
         _protectionAudit.Entries.Count(e => e.EventType == AuditEventTypes.ProtectionClassChanged).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task EntityTag_And_Response_Use_Only_The_Callers_Tenant_Protection_Row()
+    {
+        var (principal, _) = Caller("S-1-5-21-1001-30", ownerGroup: true);
+        var tenantB = new TenantId("tenant-b");
+
+        var initial = await _service.GetAsync(principal, "sales.dbo.orders", default);
+        _protectionByTenant[tenantB] = new ObjectProtection(ProtectionClass.Secret, null, "ADMIN");
+        var afterOtherTenant = await _service.GetAsync(principal, "sales.dbo.orders", default);
+        _protectionByTenant[TenantA] = new ObjectProtection(ProtectionClass.Internal, null, "OWNER");
+        var afterOwnTenant = await _service.GetAsync(principal, "sales.dbo.orders", default);
+
+        afterOtherTenant.ETag.ShouldBe(initial.ETag, "another tenant's protection must not change this tenant's tag");
+        afterOtherTenant.Snapshot!.Protection.ShouldBeNull();
+        afterOwnTenant.ETag.ShouldNotBe(initial.ETag);
+        afterOwnTenant.Snapshot!.Protection!.Class.ShouldBe(ProtectionClass.Internal);
     }
 }

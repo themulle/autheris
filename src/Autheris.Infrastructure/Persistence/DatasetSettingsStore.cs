@@ -70,7 +70,7 @@ internal static class DatasetSettingsStore
 
     /// <summary>The settings of a row as one snapshot. An unreadable key or filter definition is flagged, never thrown and never read as empty silently.</summary>
     internal static async Task<DatasetSettingsSnapshot> ReadSnapshotAsync(
-        DbConnection conn, DbTransaction? tx, KeyDefinitionDialect dialect, TableRow row, CancellationToken ct)
+        DbConnection conn, DbTransaction? tx, KeyDefinitionDialect dialect, TableRow row, TenantId? tenant, CancellationToken ct)
     {
         var identifier = new TableIdentifier(row.Table.SourceName, row.Table.SchemaName, row.Table.TableName);
 
@@ -100,7 +100,9 @@ internal static class DatasetSettingsStore
         }
 
         var catalog = await DatasetCatalogStore.ReadStrictAsync(conn, tx, dialect, row.Id, ct).ConfigureAwait(false);
-        var protection = await GovernanceDomainStore.ReadTableProtectionRowAsync(conn, tx, row.Id, ct).ConfigureAwait(false);
+        var protection = tenant is { } protectionTenant
+            ? await GovernanceDomainStore.ReadTableProtectionRowAsync(conn, tx, protectionTenant, row.Id, ct).ConfigureAwait(false)
+            : null;
 
         return new DatasetSettingsSnapshot(DatasetLifecycle.Resolve(row.Table), keys, filters, catalog, keysUnavailable, filtersUnavailable)
         {
