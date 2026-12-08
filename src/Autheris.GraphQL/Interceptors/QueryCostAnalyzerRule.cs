@@ -218,10 +218,9 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
     }
 
     /// <summary>The page payload whose <c>items</c> list is bounded by the <c>first</c> argument of the field that returns it.</summary>
-    private static readonly string[] ItemsPagePayloadTypeNames = ["MyActiveConsentsPage", "ConsentRequestsPage"];
-
     private static bool IsItemsPagePayloadType(string name) =>
-        Array.IndexOf(ItemsPagePayloadTypeNames, name) >= 0;
+        string.Equals(name, "MyActiveConsentsPage", StringComparison.Ordinal) ||
+        string.Equals(name, "ConsentRequestsPage", StringComparison.Ordinal);
 
     private static bool IsItemsPagePayloadField(IOutputFieldDefinition fieldDef) =>
         UnwrapType(fieldDef.Type) is INameProvider np && IsItemsPagePayloadType(np.Name);

@@ -89,4 +89,26 @@ public sealed class DatasetIdChannelParityTests
         body.ShouldNotContain("dbo");
         discovery.ReceivedCalls().ShouldBeEmpty();
     }
+
+    [Theory]
+    [MemberData(nameof(Malformed))]
+    public async Task GraphQl_Table_Arguments_Refuse_What_Rest_Refuses_Without_Echo(string raw)
+    {
+        var accessor = Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.AccessorFor("S-USER-1");
+        var explanation = Substitute.For<Autheris.Application.Governance.Interfaces.IEffectiveAccessExplanationService>();
+        var grantList = Substitute.For<Autheris.Application.Governance.Grants.IGrantListService>();
+        var query = new Autheris.GraphQL.Types.Query();
+
+        var mine = await Should.ThrowAsync<HotChocolate.GraphQLException>(() => query.MyAccessAsync(raw, explanation, accessor));
+        var active = await Should.ThrowAsync<HotChocolate.GraphQLException>(() => query.MyActiveConsentsAsync(
+            raw, null, null, grantList, Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.Codec, null!, accessor));
+
+        foreach (var ex in new[] { mine, active })
+        {
+            ex.Errors[0].Message.ShouldNotContain("dbo");
+        }
+
+        explanation.ReceivedCalls().ShouldBeEmpty();
+        grantList.ReceivedCalls().ShouldBeEmpty();
+    }
 }

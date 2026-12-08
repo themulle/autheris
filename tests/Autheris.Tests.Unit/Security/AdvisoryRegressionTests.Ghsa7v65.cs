@@ -374,10 +374,13 @@ public sealed partial class AdvisoryRegressionTests
         mine.Items[0].TableIdentifier.ShouldBe("db.s.t1");
         repo.LastRequesterTenant.ShouldBe(TenantA);
 
-        // the inbox of a caller without any decider capacity stays empty and never reads another tenant
+        // an eligible approver of tenant A sees the tenant-A row and never the tenant-B row
+        var ownerGroup = new Sid("group:S-1-5-21-SALES-OWNERS");
+        var approverAccessor = Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.AccessorFor("user:owner", [ownerGroup]);
         var inbox = new Autheris.Tests.Unit.Governance.Requests.PermissionInboxServiceTests.InboxFixture(repo.Requests).Service;
-        var pending = await query.PendingApprovalsForMeAsync(null, null, inbox, codec, tenantAAccessor, null, ct: CancellationToken.None);
-        pending.Items.ShouldBeEmpty();
+        var pending = await query.PendingApprovalsForMeAsync(null, null, inbox, codec, approverAccessor, null, ct: CancellationToken.None);
+        pending.Items.Count.ShouldBe(1);
+        pending.Items[0].TableIdentifier.ShouldBe("db.s.t1");
 
         var noTenantAccessor = new HttpContextAccessor
         {

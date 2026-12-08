@@ -39,14 +39,15 @@ public sealed class ConsentRequestPagesGraphQlTests
         }),
         new TestHostEnvironment("Production"));
 
-    public static IHttpContextAccessor AccessorFor(string sid, IReadOnlyCollection<Sid>? groups = null, string tenant = "tenant-a")
+    public static IHttpContextAccessor AccessorFor(string sid, IReadOnlyCollection<Sid>? groups = null, string tenant = "tenant-a", bool application = false)
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim("tenant_id", tenant),
             GroupResolutionClaims.CreateMarker(),
-            GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
+            GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete),
+            .. application ? new[] { new Claim("idtyp", "app") } : []
         ], "TestAuth"));
         var context = new SecurityPrincipalContext
         {
@@ -64,7 +65,7 @@ public sealed class ConsentRequestPagesGraphQlTests
         return new HttpContextAccessor { HttpContext = http };
     }
 
-    private static ConsentRequest Request(int index, string requester = "S-USER-1", TableIdentifier? table = null) => new()
+    private static ConsentRequest Request(int index, string requester = "S-USER-1", TableIdentifier? table = null, string tenant = "tenant-a") => new()
     {
         Id = new Guid(index, 0, 0, [0, 0, 0, 0, 0, 0, 0, 1]),
         TableId = Guid.NewGuid(),
@@ -77,7 +78,7 @@ public sealed class ConsentRequestPagesGraphQlTests
         RequestedAt = DateTimeOffset.UnixEpoch.AddMinutes(index),
         UpdatedAt = DateTimeOffset.UnixEpoch.AddMinutes(index),
         RequestedValidTo = DateTimeOffset.UnixEpoch.AddDays(30),
-        TenantId = TenantA,
+        TenantId = new TenantId(tenant),
         Version = 1
     };
 
@@ -215,6 +216,42 @@ public sealed class ConsentRequestPagesGraphQlTests
 
         // a caller who may decide nothing sees nothing
         (await query.PendingApprovalsForMeAsync(2, null, fixture.Service, Codec, AccessorFor("user:mallory"))).Items.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task PendingApprovalsForMe_Is_Empty_For_An_Application_Identity()
+    {
+        var fixture = new PermissionInboxServiceTests.InboxFixture([Request(1, "user:bob", OrdersTable)]);
+        var app = AccessorFor("user:owner", [SalesOwners], application: true);
+
+        var page = await new Query().PendingApprovalsForMeAsync(10, null, fixture.Service, Codec, app);
+
+        page.Items.ShouldBeEmpty();
+        page.NextCursor.ShouldBeNull();
+        fixture.RequestPageQueries.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Tenant_Isolation_Positive_Case_And_Cursor_Cannot_Cross_Tenants()
+    {
+        var own = Enumerable.Range(1, 3).Select(i => Request(i, "user:bob", OrdersTable)).ToList();
+        var foreign = Request(7, "user:bob", OrdersTable, tenant: "tenant-b");
+        var fixture = new PermissionInboxServiceTests.InboxFixture([.. own, foreign]);
+        var query = new Query();
+        var owner = AccessorFor("user:owner", [SalesOwners]);
+
+        var page = await query.PendingApprovalsForMeAsync(2, null, fixture.Service, Codec, owner);
+        var rest = await query.PendingApprovalsForMeAsync(2, page.NextCursor, fixture.Service, Codec, owner);
+
+        page.Items.Concat(rest.Items).Select(i => i.Id).Order().ShouldBe(own.Select(r => r.Id).Order());
+        page.Items.Concat(rest.Items).ShouldNotContain(i => i.Id == foreign.Id);
+
+        // the same caller in tenant-b cannot continue the tenant-a cursor
+        var otherTenant = AccessorFor("user:owner", [SalesOwners], tenant: "tenant-b");
+        (await CaptureAsync(() => query.PendingApprovalsForMeAsync(2, page.NextCursor, fixture.Service, Codec, otherTenant)))
+            .Errors[0].Code.ShouldBe("INVALID_CURSOR");
     }
 
     [Fact]

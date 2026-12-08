@@ -237,7 +237,7 @@ public sealed partial class Mutation
         }
 
         var tenantId = ResolveRowWriteTenantId(httpContextAccessor, principal, resolverContext);
-        if (!TableIdentifier.TryParse(dataset?.Trim(), out var table))
+        if (!Autheris.Domain.Common.DatasetId.TryParse(dataset, out var table))
         {
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("VALIDATION_ERROR")
