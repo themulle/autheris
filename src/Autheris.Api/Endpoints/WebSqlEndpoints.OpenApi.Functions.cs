@@ -35,9 +35,13 @@ public static partial class WebSqlEndpoints
                     ("Cache-Control", Obj(("schema", Prim("string", "private, no-cache")))))),
                 ("content", Obj(("application/json", Obj(("schema", Ref("WebSqlFunctions")))))))),
             ("304", Obj(("description", "The If-None-Match value matches the current set (no body)."))),
+            ("400", ProblemResponse("The request was rejected before or while resolving the set: a malformed query string or header (BAD_REQUEST), or an invalid-query failure. The host may answer a malformed header with an empty 400.")),
             ("401", Obj(("description", "Not authenticated"))),
             ("403", ProblemResponse("SQL_POLICY_DENIED for an unknown, invisible or malformed source, or SQL_ENDPOINT_DISABLED.")),
-            ("429", ProblemResponse("Rate limit exceeded (RATE_LIMIT_EXCEEDED).", ("Retry-After", Prim("integer")))))),
+            ("429", ProblemResponse("Rate limit exceeded (RATE_LIMIT_EXCEEDED).", ("Retry-After", Prim("integer")))),
+            ("500", ProblemResponse("The function set could not be resolved (INTERNAL_ERROR).")),
+            ("503", ProblemResponse("Temporarily unavailable (a source or the function reference cannot be reached right now).")),
+            ("504", ProblemResponse("Resolution time limit exceeded (SQL_TIMEOUT).")))),
         ("security", new[] { Obj(("basicAuth", Array.Empty<string>())) }));
 
     private static void AddFunctionSchemas(Dictionary<string, object> schemas)
