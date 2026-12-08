@@ -85,6 +85,9 @@ internal sealed class ColumnClassificationFixture
     public static readonly Guid UnknownColumnId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     public static readonly Sid OwnerGroupSid = new("S-1-5-21-1001-512");
     public static readonly TableIdentifier Orders = new("crm", "public", "orders");
+
+    /// <summary>The dotted address of the seeded column (what the routes take).</summary>
+    public static readonly string ColumnDottedId = "crm.public.orders.email";
     public static readonly DateTimeOffset T0 = new(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
 
     private int _commits;

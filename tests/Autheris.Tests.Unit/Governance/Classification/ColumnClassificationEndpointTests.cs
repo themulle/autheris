@@ -11,9 +11,9 @@ using static ColumnClassificationFixture;
 
 public sealed class ColumnClassificationEndpointTests
 {
-    private static Task<IResult> Patch(ColumnClassificationFixture f, HttpContext http, Guid? columnId = null) =>
+    private static Task<IResult> Patch(ColumnClassificationFixture f, HttpContext http, string? address = null) =>
         ClassificationAdminEndpoints.PatchColumnClassificationAsync(
-            (columnId ?? ColumnId).ToString(), http.Request.Query["scope"], http, f.Service, CancellationToken.None);
+            address ?? ColumnDottedId, http.Request.Query["scope"], http, f.Service, f.Tables, CancellationToken.None);
 
     private static int Status(IResult result) => ((IStatusCodeHttpResult)result).StatusCode ?? 0;
 
@@ -32,7 +32,7 @@ public sealed class ColumnClassificationEndpointTests
         var body = Body(result);
         body.GetProperty("dryRun").GetBoolean().ShouldBeTrue();
         body.GetProperty("outcome").GetString().ShouldBe("Applied");
-        body.GetProperty("columnId").GetString().ShouldBe(ColumnId.ToString());
+        body.GetProperty("columnId").GetString().ShouldBe(ColumnDottedId);
         body.GetProperty("codes")[0].GetProperty("source").GetString().ShouldBe("ADMIN");
     }
 
@@ -94,7 +94,7 @@ public sealed class ColumnClassificationEndpointTests
         var f = Create();
 
         Status(await Patch(f, Http(GovernanceAdmin(), body: """{"source":"ADMIN","codes":{"add":["PII"]}}"""))).ShouldBe(StatusCodes.Status422UnprocessableEntity);
-        Status(await Patch(f, Http(Stranger(), body: """{"source":"ADMIN"}"""))).ShouldBe(StatusCodes.Status403Forbidden);
+        Status(await Patch(f, Http(Stranger(), body: """{"source":"ADMIN"}"""))).ShouldBe(StatusCodes.Status404NotFound);
         Status(await Patch(f, Http(GovernanceAdmin(), body: "not json"))).ShouldBe(StatusCodes.Status422UnprocessableEntity);
         Status(await Patch(f, Http(GovernanceAdmin(), "?scope=galaxy", """{"codes":{"add":["PII"]}}"""))).ShouldBe(StatusCodes.Status400BadRequest);
         f.Store.Writes.ShouldBeEmpty();
