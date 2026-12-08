@@ -130,7 +130,7 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     /// <summary>
     /// The GraphQL schema follows the catalog asynchronously (debounced change signal, then a rebuild that HotChocolate swaps in), so a query sent
     /// right after seeding can still hit a schema that lacks a product field and fail validation. Raise the catalog change and wait until the
-    /// served schema holds the fields the GraphQL cells read. Nothing is retried per request.
+    /// served schema holds the fields the GraphQL cells read. The wait is driven by executor-created events (no sleep, no per-request retry).
     /// </summary>
     private async Task AwaitGraphQlSchemaAsync()
     {
@@ -138,6 +138,11 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
             .Where(k => _products.ContainsKey(k) && !_failures.ContainsKey(k))
             .Select(k => _products[k].GraphQlField)
             .ToArray();
+        var events = Services.GetRequiredService<IRequestExecutorEvents>();
+        var created = new SemaphoreSlim(0);
+
+        // Subscribe before raising the change so no Created event is missed.
+        using var subscription = events.Subscribe(new CreatedObserver(created));
         await Services.GetRequiredService<IEventBus>().PublishAsync<object>(Autheris.Application.Catalog.ICatalogVersionProvider.CatalogChangedEventChannel, 0);
         var provider = Services.GetRequiredService<IRequestExecutorProvider>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
@@ -163,13 +168,28 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
 
             try
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(250), cts.Token);
+                await created.WaitAsync(cts.Token);
             }
             catch (OperationCanceledException)
             {
                 throw new TimeoutException($"The GraphQL schema did not contain the product fields [{string.Join(", ", missing)}] within 90 s.");
             }
         }
+    }
+
+    private sealed class CreatedObserver(SemaphoreSlim created) : IObserver<RequestExecutorEvent>
+    {
+        public void OnNext(RequestExecutorEvent value)
+        {
+            if (value.Type == RequestExecutorEventType.Created)
+            {
+                created.Release();
+            }
+        }
+
+        public void OnError(Exception error) { }
+
+        public void OnCompleted() { }
     }
 
     public async Task DisposeAsync()

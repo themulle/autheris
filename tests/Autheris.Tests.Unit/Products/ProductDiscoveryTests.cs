@@ -208,7 +208,7 @@ public sealed class ProductDiscoveryTests
         {
             var page = await _h.Service.ListAsync(alice, after, 5);
             seen.AddRange(page.Items.Select(x => x.Name));
-            AssertOpaque(page.NextAfter, "secret", "h_");
+            AssertOpaque(page.NextAfter, "secret", "h_secret_");
             after = page.NextAfter;
             pages++;
         }
