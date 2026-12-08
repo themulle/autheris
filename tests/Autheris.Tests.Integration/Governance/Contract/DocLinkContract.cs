@@ -151,7 +151,7 @@ public sealed class PostgreSqlDocLinkContractTests(GovernancePostgresFixture fix
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "doc_link_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer2Collection.Name)]
 public sealed class SqlServerDocLinkContractTests(GovernanceSqlServerFixture fixture) : DocLinkContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

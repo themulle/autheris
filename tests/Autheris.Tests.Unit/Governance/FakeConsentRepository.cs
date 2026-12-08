@@ -20,7 +20,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
 
     public List<AuditLogEntry> ReplaceAuditEntries { get; } = [];
 
-    public IReadOnlyList<Consent> Active(DateTimeOffset at) => _consents.Where(c => c.IsActive(at)).ToList();
+    public IReadOnlyList<Consent> Active(DateTimeOffset at) => _consents.Where(c => c.IsActive(at, IndividualGrantLimits.Unbounded)).ToList();
 
     public Task<Autheris.Application.Governance.Paging.ConsentPage> GetConsentPageAsync(Autheris.Application.Governance.Paging.ConsentPageQuery query, CancellationToken ct = default) =>
         throw new NotImplementedException();
@@ -106,7 +106,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
     {
         var set = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // Like GovernanceRepository, the read also returns the subjects' pattern grants of the whole domain (data source) of the table.
-        IReadOnlyList<Consent> r = _consents.Where(c => c.IsActive(atTime)
+        IReadOnlyList<Consent> r = _consents.Where(c => c.IsActive(atTime, IndividualGrantLimits.Unbounded)
             && (c.TableIdentifier.Equals(table) || (c.IsPatternGrant && string.Equals(c.DataSource, table.Domain, StringComparison.OrdinalIgnoreCase)))
             && c.GranteeSid is { } g && set.Contains(g.Value) && (tenantId is null || c.TenantId == tenantId.Value)).ToList();
         return Task.FromResult(r);
@@ -126,7 +126,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
         }
 
         var set = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        IReadOnlyList<Consent> r = _consents.Where(c => c.GrantKind == PermissionGrantKind.Unmask && c.IsActive(atTime)
+        IReadOnlyList<Consent> r = _consents.Where(c => c.GrantKind == PermissionGrantKind.Unmask && c.IsActive(atTime, IndividualGrantLimits.Unbounded)
             && c.TableIdentifier.Equals(table) && c.TenantId == tenantId
             && c.GranteeSid is { } g && set.Contains(g.Value)).ToList();
         return Task.FromResult(r);
@@ -136,7 +136,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
     {
         var at = atTime ?? DateTimeOffset.UtcNow;
         var sids = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        IReadOnlyList<Consent> r = _consents.Where(c => c.IsActive(at) && (tenantId is null || c.TenantId == tenantId.Value)
+        IReadOnlyList<Consent> r = _consents.Where(c => c.IsActive(at, IndividualGrantLimits.Unbounded) && (tenantId is null || c.TenantId == tenantId.Value)
             && c.GranteeSid is { } g && sids.Contains(g.Value)).ToList();
         return Task.FromResult(r);
     }

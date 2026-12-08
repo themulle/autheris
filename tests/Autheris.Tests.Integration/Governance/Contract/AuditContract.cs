@@ -367,7 +367,7 @@ public sealed class PostgreSqlAuditContractTests(GovernancePostgresFixture fixtu
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "audit_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerAuditContractTests(GovernanceSqlServerFixture fixture) : AuditContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

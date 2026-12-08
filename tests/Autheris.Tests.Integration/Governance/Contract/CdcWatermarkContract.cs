@@ -224,7 +224,7 @@ public sealed class PostgreSqlCdcWatermarkContractTests(GovernancePostgresFixtur
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "cdc_watermark_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer2Collection.Name)]
 public sealed class SqlServerCdcWatermarkContractTests(GovernanceSqlServerFixture fixture) : CdcWatermarkContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

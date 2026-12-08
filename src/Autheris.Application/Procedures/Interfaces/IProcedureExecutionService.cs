@@ -34,6 +34,13 @@ public interface IProcedureExecutionService
     /// Shared seam for the list, the OpenAPI document and later callers.
     /// </summary>
     Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default);
+
+    /// <summary>
+    /// For a name the caller may not learn about (unknown in the registry, another tenant's, filtered out): runs the visibility stage
+    /// against a placeholder that is never visible, so the answer costs what an invisible procedure costs (no existence timing oracle).
+    /// Grants nothing, writes no audit or usage row; any evaluation failure except cancellation is swallowed.
+    /// </summary>
+    Task EvaluateUnknownAsync(ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -44,6 +51,13 @@ internal interface ISnapshotAwareProcedureExecutionService
 {
     Task<bool> IsVisibleAsync(
         RegisteredProcedure procedure,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables,
+        CancellationToken ct = default);
+
+    /// <summary><see cref="IProcedureExecutionService.EvaluateUnknownAsync"/> in snapshot mode (no repository read, as for a snapshot hit).</summary>
+    Task EvaluateUnknownAsync(
         ClaimsPrincipal user,
         TenantId tenantId,
         IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables,

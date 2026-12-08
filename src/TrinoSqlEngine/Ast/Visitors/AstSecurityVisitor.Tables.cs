@@ -22,6 +22,12 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     /// <summary>True once a table of the statement received a tenant predicate or a row policy; see <see cref="Security.RowPolicyErrorGuard"/>.</summary>
     public bool RowPolicyApplied { get; private set; }
 
+    /// <summary>
+    /// The catalog columns the statement can reach (#1681). Null (the default): every governed derived table projects every catalog
+    /// column. The compiler sets it for read statements whose column use is fully spelled out as identifiers.
+    /// </summary>
+    internal ProjectionDemand? ProjectionDemand { get; init; }
+
     public override SqlNode VisitNamedTableSource(NamedTableSource node)
     {
         string scopeKey = SqlIdentifierHelper.FoldIdentifierForScope(node.Name.Parts[^1]);
@@ -103,9 +109,12 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         }
 
         var plain = CatalogProjectionNodes.For(entry);
-        var projections = new List<SelectItem>(entry.Columns.Length);
-        for (int i = 0; i < entry.Columns.Length; i++)
+        var projected = ProjectedColumns(node, entry, column => typed.Masks.HasMask(tid, column));
+        int width = projected?.Count ?? entry.Columns.Length;
+        var projections = new List<SelectItem>(width);
+        for (int k = 0; k < width; k++)
         {
+            int i = projected?[k] ?? k;
             var column = entry.Columns[i];
             var nodes = plain[i];
             if (typed.Masks.HasMask(tid, column.Name))
@@ -130,6 +139,46 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         {
             EvaluationFence = !IsDmlCompile && _sqlServerRecursiveMemberDepth == 0 && typed.Capabilities.HasEvaluationFence && conjuncts.Count > 0
         };
+    }
+
+    /// <summary>
+    /// The catalog ordinals the governed derived table of <paramref name="node"/> projects, in catalog order. Null (every column) unless
+    /// the statement's <see cref="ProjectionDemand"/> covers this reference on a read; then only the columns the statement can reach. A
+    /// derived table needs at least one column: when the statement reaches none (<c>SELECT COUNT(*) FROM t</c>), the first column
+    /// without a mask or per-cell rule is projected, else the first column (with its mask), so an unreferenced mask is emitted only
+    /// when every column carries one.
+    /// </summary>
+    private List<int>? ProjectedColumns(NamedTableSource node, TableCatalogEntry entry, Func<string, bool> isGoverned)
+    {
+        if (ProjectionDemand is not { } demand || IsDmlCompile || !demand.Covers(node))
+        {
+            return null;
+        }
+
+        int count = entry.Columns.Length;
+        var ordinals = new List<int>(count);
+
+        for (int i = 0; i < count; i++)
+        {
+            if (demand.Needs(entry.Columns[i].Name)) ordinals.Add(i);
+        }
+
+        if (ordinals.Count == 0 && count > 0)
+        {
+            int fallback = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (!isGoverned(entry.Columns[i].Name))
+                {
+                    fallback = i;
+                    break;
+                }
+            }
+
+            ordinals.Add(fallback);
+        }
+
+        return ordinals;
     }
 
     private SubqueryTableSource SecureTypedPerCell(
@@ -191,11 +240,14 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         }
 
         var plain = CatalogProjectionNodes.For(entry);
-        var projections = new List<SelectItem>(entry.Columns.Length);
+        var projected = ProjectedColumns(node, entry, column => decomposed.Columns.ContainsKey(column) || typed.Masks.HasMask(tid, column));
+        int width = projected?.Count ?? entry.Columns.Length;
+        var projections = new List<SelectItem>(width);
         var branchPredicateId = new SecurityPredicateId(tid.ToString(), 2);
 
-        for (int i = 0; i < entry.Columns.Length; i++)
+        for (int k = 0; k < width; k++)
         {
+            int i = projected?[k] ?? k;
             var column = entry.Columns[i];
             var nodes = plain[i];
             if (decomposed.Columns.TryGetValue(column.Name, out var branches))

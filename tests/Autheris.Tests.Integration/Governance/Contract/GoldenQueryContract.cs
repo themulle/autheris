@@ -182,7 +182,7 @@ public sealed class PostgreSqlGoldenQueryContractTests(GovernancePostgresFixture
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "golden_query_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer2Collection.Name)]
 public sealed class SqlServerGoldenQueryContractTests(GovernanceSqlServerFixture fixture) : GoldenQueryContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

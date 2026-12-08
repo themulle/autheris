@@ -440,7 +440,7 @@ public sealed class PostgreSqlIdentityStoreContractTests(GovernancePostgresFixtu
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "identity_store_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer2Collection.Name)]
 public sealed class SqlServerIdentityStoreContractTests(GovernanceSqlServerFixture fixture) : IdentityStoreContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

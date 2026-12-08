@@ -116,11 +116,12 @@ public sealed class RequiredConstructorCompositionTests
             NullMandatoryRowFilterResolver.Instance,
             DisabledCallerAttributeResolver.Instance,
             TimeProvider.System,
-            AllowAllTransportGate.Instance
+            AllowAllTransportGate.Instance,
+            Autheris.Domain.Model.IndividualGrantLimits.Unbounded
         ];
 
         var parameters = ctor.GetParameters();
-        parameters.Length.ShouldBe(14);
+        parameters.Length.ShouldBe(15);
 
         for (var i = 0; i < parameters.Length; i++)
         {

@@ -230,7 +230,7 @@ public sealed class PostgreSqlSemanticManifestContractTests(GovernancePostgresFi
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "semantic_manifest_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer2Collection.Name)]
 public sealed class SqlServerSemanticManifestContractTests(GovernanceSqlServerFixture fixture) : SemanticManifestContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

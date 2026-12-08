@@ -156,7 +156,7 @@ public sealed class PostgreSqlManifestProposalContractTests(GovernancePostgresFi
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "manifest_proposal_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer2Collection.Name)]
 public sealed class SqlServerManifestProposalContractTests(GovernanceSqlServerFixture fixture) : ManifestProposalContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

@@ -187,9 +187,16 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             return new DatasetCatalogResult(DatasetCatalogOutcome.Unavailable);
         }
 
-        // Only an administrator may lift a discovery hide; a dataset owner may hide but never unhide.
-        if (!actor.IsAdmin && requestedDiscoveryHidden == false && before.DiscoveryHidden)
+        // Every loosening of a discovery protection (unhide, re-enable samples, remove a hidden column) is administrator-only; a dataset owner
+        // may only tighten. The refusal is audited; an administrator's loosening is named in the visibility change entry.
+        var loosened = LooseningsOf(before, requestedDiscoveryHidden, requestedSamplesDisabled, requestedHiddenColumns);
+        if (!actor.IsAdmin && loosened.Length > 0)
         {
+            if (!dryRun)
+            {
+                await AuditLooseningDeniedAsync(actor, table, source, loosened, ct).ConfigureAwait(false);
+            }
+
             return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden);
         }
 
@@ -264,7 +271,10 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
 
             if (discoverySpecified)
             {
-                discoveryChange = await _tables.SetDatasetDiscoveryAsync(table, requestedDiscoveryHidden, requestedSamplesDisabled, requestedHiddenColumns, actorSid, ct).ConfigureAwait(false);
+                // A non-administrator's write is applied tighten-only against the locked before-state, so a protection an administrator adds
+                // between the check above and this transaction cannot be lifted by the owner's replacement list or explicit false flags.
+                discoveryChange = await _tables.SetDatasetDiscoveryAsync(
+                    table, requestedDiscoveryHidden, requestedSamplesDisabled, requestedHiddenColumns, actorSid, tightenOnly: !actor.IsAdmin, ct).ConfigureAwait(false);
                 if (discoveryChange is null)
                 {
                     return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
@@ -291,7 +301,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
 
         if (discoveryChanged)
         {
-            await AuditChangeAsync(AuditEventTypes.CatalogVisibilityChanged, actor, table, source, discoveryChange!.Before, discoveryChange.After).ConfigureAwait(false);
+            await AuditChangeAsync(AuditEventTypes.CatalogVisibilityChanged, actor, table, source, discoveryChange!.Before, discoveryChange.After, loosened).ConfigureAwait(false);
         }
 
         if (discoveryChanged && _eventBus != null)
@@ -568,7 +578,8 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         hiddenColumns = (s.HiddenColumns ?? []).OrderBy(c => c, StringComparer.Ordinal).ToArray()
     };
 
-    private Task AuditChangeAsync(string eventType, Caller actor, TableIdentifier table, string source, DatasetCatalogSettings before, DatasetCatalogSettings after)
+    private Task AuditChangeAsync(
+        string eventType, Caller actor, TableIdentifier table, string source, DatasetCatalogSettings before, DatasetCatalogSettings after, string[]? loosened = null)
         => _audit.RecordRequiredAsync(new AuditLogEntry
         {
             TenantId = actor.Tenant,
@@ -576,8 +587,61 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             ActorSid = actor.Sid,
             TargetTable = table.ToString(),
             Decision = "ALLOW",
-            DetailsJson = JsonSerializer.Serialize(new { before = View(before), after = View(after), source, authType = actor.AuthType, tenant = actor.Tenant.Value })
+            DetailsJson = loosened is { Length: > 0 }
+                ? JsonSerializer.Serialize(new { before = View(before), after = View(after), loosened, source, authType = actor.AuthType, tenant = actor.Tenant.Value })
+                : JsonSerializer.Serialize(new { before = View(before), after = View(after), source, authType = actor.AuthType, tenant = actor.Tenant.Value })
         }, CancellationToken.None);
+
+    /// <summary>
+    /// The discovery protections the edit would loosen against the strict before-state: <c>discoveryHidden</c> true to false,
+    /// <c>samplesDisabled</c> true to false, and <c>hiddenColumns</c> when the replacement list drops a currently hidden column (column names
+    /// compare case-insensitively, like the column validation). An unspecified member never loosens.
+    /// </summary>
+    internal static string[] LooseningsOf(DatasetCatalogSettings before, bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns)
+    {
+        var unhide = discoveryHidden == false && before.DiscoveryHidden;
+        var samples = samplesDisabled == false && before.SamplesDisabled;
+        var columns = false;
+        if (hiddenColumns is not null && before.HiddenColumns is { Count: > 0 } current)
+        {
+            var requested = new HashSet<string>(hiddenColumns, StringComparer.OrdinalIgnoreCase);
+            columns = current.Any(c => !requested.Contains(c));
+        }
+
+        if (!unhide && !samples && !columns)
+        {
+            return [];
+        }
+
+        var result = new List<string>(3);
+        if (unhide)
+        {
+            result.Add("discoveryHidden");
+        }
+
+        if (samples)
+        {
+            result.Add("samplesDisabled");
+        }
+
+        if (columns)
+        {
+            result.Add("hiddenColumns");
+        }
+
+        return [.. result];
+    }
+
+    private Task AuditLooseningDeniedAsync(Caller actor, TableIdentifier table, string source, string[] loosened, CancellationToken ct)
+        => _audit.RecordBestEffortAsync(new AuditLogEntry
+        {
+            TenantId = actor.Tenant,
+            EventType = AuditEventTypes.CatalogVisibilityChanged,
+            ActorSid = actor.Sid,
+            TargetTable = table.ToString(),
+            Decision = "DENY",
+            DetailsJson = JsonSerializer.Serialize(new { reason = "loosening_requires_admin", loosened, source, authType = actor.AuthType, tenant = actor.Tenant.Value })
+        }, ct);
 
     /// <summary>
     /// Probe signal for a caller who cannot manage the dataset (unknown, inactive and foreign datasets all end here, so the response and the work

@@ -32,37 +32,34 @@ public sealed class AccessProfile
     /// never later than <see cref="ValidTo"/>. The loaded profile is cached, so every assignment expiry (individual cap, 24 h break-glass approval window,
     /// 90-day recertification of an <c>Unmasked</c> mapping) is re-checked at use. A legacy profile without assignments is bounded by its creation date.
     /// </summary>
-    public DateTimeOffset? EffectiveValidTo
+    public DateTimeOffset? EffectiveValidTo(IIndividualGrantLimits limits)
     {
-        get
+        if (Assignments.Count == 0)
         {
-            if (Assignments.Count == 0)
-            {
-                return IndividualGrantLimits.EffectiveProfileValidTo(MaskingMode, CreatedAt, ValidTo);
-            }
-
-            DateTimeOffset? latest = DateTimeOffset.MinValue;
-            foreach (var a in Assignments)
-            {
-                if (AccessProfileAssignmentRules.EffectiveUntil(this, a) is not { } until)
-                {
-                    latest = null;
-                    break;
-                }
-
-                if (until > latest)
-                {
-                    latest = until;
-                }
-            }
-
-            return latest is { } l && ValidTo is { } v && v < l ? v : latest ?? ValidTo;
+            return limits.EffectiveProfileValidTo(MaskingMode, CreatedAt, ValidTo);
         }
+
+        DateTimeOffset? latest = DateTimeOffset.MinValue;
+        foreach (var a in Assignments)
+        {
+            if (AccessProfileAssignmentRules.EffectiveUntil(this, a, limits) is not { } until)
+            {
+                latest = null;
+                break;
+            }
+
+            if (until > latest)
+            {
+                latest = until;
+            }
+        }
+
+        return latest is { } l && ValidTo is { } v && v < l ? v : latest ?? ValidTo;
     }
 
-    public bool IsActive(DateTimeOffset at)
+    public bool IsActive(DateTimeOffset at, IIndividualGrantLimits limits)
     {
-        var effective = EffectiveValidTo;
+        var effective = EffectiveValidTo(limits);
         return effective == null || effective.Value > at;
     }
 

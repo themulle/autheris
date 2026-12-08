@@ -650,7 +650,7 @@ public sealed class WriteGrantEvaluatorTests
             IReadOnlyList<Consent> result = _consents
                 .Where(c => c.TableIdentifier.Equals(table) &&
                             (tenantId == null || c.TenantId == tenantId.Value) &&
-                            c.IsActive(atTime) &&
+                            c.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
                             c.GranteeSid.HasValue && subjectSet.Contains(c.GranteeSid.Value))
                 .ToList();
             return Task.FromResult(result);

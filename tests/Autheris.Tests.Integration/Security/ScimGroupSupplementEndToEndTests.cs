@@ -590,8 +590,7 @@ public sealed class ScimRecursiveCtePostgreSqlTests(GovernancePostgresFixture fi
 }
 
 [Trait("Category", "Security")]
-[Collection(GovernanceSqlServerCollection.Name)]
-public sealed class ScimRecursiveCteSqlServerTests(GovernanceSqlServerFixture fixture)
+public sealed class ScimRecursiveCteSqlServerTests(GovernanceSqlServerFixture fixture) : IClassFixture<GovernanceSqlServerFixture>
 {
     [Fact]
     public async Task Recursive_cte_matches_on_both_engines()

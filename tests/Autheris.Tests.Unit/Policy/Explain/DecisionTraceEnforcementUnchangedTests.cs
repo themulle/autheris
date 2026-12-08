@@ -70,13 +70,14 @@ public sealed class DecisionTraceEnforcementUnchangedTests
     }
 
     [Theory]
-    [InlineData(true, "none")]
-    [InlineData(true, "restricted")]
-    [InlineData(true, "plain")]
-    [InlineData(false, "none")]
-    [InlineData(false, "restricted")]
-    [InlineData(false, "plain")]
-    public async Task HitLEnforceAsync_Matches_Applicability_ForRestrictedScopeMatrix(bool requireRestrictedScope, string caller)
+    [Trait("Category", "Security")]
+    [InlineData("http:sql", "none")]
+    [InlineData("http:sql", "restricted")]
+    [InlineData("http:sql", "plain")]
+    [InlineData("query_sql", "none")]
+    [InlineData("query_sql", "restricted")]
+    [InlineData("query_sql", "plain")]
+    public async Task HitLEnforceAsync_Matches_Applicability_ForRestrictedScopeMatrix(string surface, string caller)
     {
         System.Security.Claims.ClaimsPrincipal? principal = caller switch
         {
@@ -88,12 +89,13 @@ public sealed class DecisionTraceEnforcementUnchangedTests
         var applicable = new StepUpFixture();
         var enforcing = new StepUpFixture();
 
-        var applies = await applicable.Enforcer.AppliesAsync(target, principal, requireRestrictedScope, "tenant-a", CancellationToken.None);
+        var applies = await applicable.Enforcer.AppliesAsync(target, principal, "tenant-a", CancellationToken.None);
         var outcome = await enforcing.Enforcer.EnforceAsync(
-            new HitLStepUpRequest("http:sql", principal, "tenant-a", "sid-1", [target], RequireRestrictedScope: requireRestrictedScope, ThrowOnDeny: false),
+            new HitLStepUpRequest(surface, principal, "tenant-a", "sid-1", [target], ThrowOnDeny: false),
             CancellationToken.None);
 
-        applies.ShouldBe(!outcome.Allowed);
+        applies.ShouldBeTrue();
+        outcome.Allowed.ShouldBeFalse();
     }
 
     [Fact]

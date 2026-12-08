@@ -14,6 +14,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>WP-SC-01 on SQL Server: result parity of the indexed consent query, chunking and baseline indexes.</summary>
+[Collection(SerialIntegrationCollection.Name)]
 public sealed class SqlServerConsentQueryContractTests : ConsentQueryContractTestsBase
 {
     private SqlServerTestDatabase? _db;
@@ -35,7 +36,7 @@ public sealed class SqlServerConsentQueryContractTests : ConsentQueryContractTes
                 Provider = "SqlServer", ConnectionString = _db.ConnectionString, SeedDemoData = false
             }
         });
-        _repo = GovernanceStoreFactory.CreateSqlServer(Substitute.For<IEpochValidationService>(), options, env);
+        _repo = GovernanceStoreFactory.CreateSqlServer(Substitute.For<IEpochValidationService>(), options, env, individualGrantLimits: GrantLimits);
         return _repo;
     }
 

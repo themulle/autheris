@@ -169,7 +169,7 @@ public sealed class PostgreSqlProcedureDefinitionRepositoryContractTests(Governa
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "procedure_definition_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerProcedureDefinitionRepositoryContractTests(GovernanceSqlServerFixture fixture) : ProcedureDefinitionRepositoryContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

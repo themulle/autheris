@@ -8,8 +8,9 @@ using Autheris.Application.Security;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Reports whether a human approval step applies. It asks the same applicability rule enforcement uses, per transport as
-/// enforced today, and never touches a ticket. A registered enforcer without the applicability rule fails the trace (fail closed).
+/// Reports whether a human approval step applies. It asks the same applicability rule enforcement uses, which is the same on every
+/// channel (no token scope exempts a caller), and never touches a ticket. A registered enforcer without the applicability rule fails the
+/// trace (fail closed).
 /// </summary>
 [TracesMechanism(DecisionTraceMechanism.HitLStepUp)]
 public sealed class HitLStepUpTraceContributor(IHitLStepUpEnforcer? enforcer = null) : IDecisionTraceContributor
@@ -30,7 +31,7 @@ public sealed class HitLStepUpTraceContributor(IHitLStepUpEnforcer? enforcer = n
 
         var target = new HitLStepUpTableTarget(context.Object.Identifier, context.Decision, context.Object);
         var applies = await applicability
-            .AppliesAsync(target, context.Subject.Principal, HitLStepUpApplicability.RequiresRestrictedScope(context.Transport), context.Subject.TenantId.Value, ct)
+            .AppliesAsync(target, context.Subject.Principal, context.Subject.TenantId.Value, ct)
             .ConfigureAwait(false);
         return applies
             ? new DecisionTraceEntry(0, Mechanism, DecisionTraceEffect.RequiresApproval, DecisionTraceSummaries.HitLStepUp)

@@ -1,6 +1,6 @@
 # Channel Coverage Matrix
 
-All data-plane channels authorize through one decision point (`IAccessDecisionPoint`), and the SQL they produce is compiled by the same AST engine, which injects tenant, row-filter, virtual-filter and masking expressions. Masking, row rules, virtual filters and HitL step-up enforcement apply on every channel. Other capabilities and governance controls differ per channel. This page lists the differences.
+All data-plane channels authorize through one decision point (`IAccessDecisionPoint`), and the SQL they produce is compiled by the same AST engine, which injects tenant, row-filter, virtual-filter and masking expressions. Masking, row rules, virtual filters and HitL step-up enforcement apply on every channel; step-up applies to every caller on a step-up table, whatever the token scope. Other capabilities and governance controls differ per channel. This page lists the differences.
 
 Keep this page current: a change that adds, removes or changes a capability or governance control on a channel updates the matrix in the same pull request. The matrix was derived from the channel parity analysis in GitHub issue #1556; the gaps it lists are tracked there.
 

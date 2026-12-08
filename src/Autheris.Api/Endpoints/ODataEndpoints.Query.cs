@@ -54,6 +54,13 @@ public static partial class ODataEndpoints
         var table = await odataHandler.ResolveEntitySetAsync(context.User, entitySetName, context.RequestAborted).ConfigureAwait(false);
         if (table is not { } tableId)
         {
+            // A visible table always wins; otherwise a prefixed name may be one of the caller's metric sets. Anything else, including a
+            // metric the caller cannot see, gets the same answer as an unknown table below.
+            if (await TryHandleMetricEntitySetRequestAsync(entitySetName, odataHandler, context).ConfigureAwait(false) is { } metricResult)
+            {
+                return metricResult;
+            }
+
             var env = context.RequestServices?.GetService<IHostEnvironment>();
             if (env != null && !env.IsDevelopment())
             {
@@ -171,19 +178,37 @@ public static partial class ODataEndpoints
 
         var headers = context.Request.Headers.ToDictionary(h => h.Key, h => h.Value.Select(v => v ?? string.Empty).ToArray());
 
-        var result = await odataHandler.ExecuteEntitySetQueryAsync(
-            principal: context.User,
-            serviceRootUrl: serviceRoot,
-            table: tableId,
-            top: top,
-            skip: skip,
-            select: select,
-            includeCount: includeCount,
-            headers: headers,
-            orderBy: orderBy,
-            filter: filter,
-            ct: context.RequestAborted
-        );
+        var extensions = new ODataQueryExtensions(
+            SkipToken: context.Request.Query.TryGetValue("$skiptoken", out var skipTokenVal) ? skipTokenVal.ToString() : null,
+            Expand: context.Request.Query.TryGetValue("$expand", out var expandVal) ? expandVal.ToString() : null,
+            Apply: context.Request.Query.TryGetValue("$apply", out var applyVal) ? applyVal.ToString() : null);
+
+        var result = extensions.IsEmpty
+            ? await odataHandler.ExecuteEntitySetQueryAsync(
+                principal: context.User,
+                serviceRootUrl: serviceRoot,
+                table: tableId,
+                top: top,
+                skip: skip,
+                select: select,
+                includeCount: includeCount,
+                headers: headers,
+                orderBy: orderBy,
+                filter: filter,
+                ct: context.RequestAborted)
+            : await odataHandler.ExecuteEntitySetQueryAsync(
+                context.User,
+                serviceRoot,
+                tableId,
+                top,
+                skip,
+                select,
+                includeCount,
+                headers,
+                orderBy,
+                filter,
+                extensions,
+                context.RequestAborted);
 
         if (result.RetryAfterSeconds is int retryAfter)
         {
@@ -194,6 +219,12 @@ public static partial class ODataEndpoints
         if (result.Truncated)
         {
             context.Response.Headers["X-Autheris-Truncated"] = "true";
+        }
+
+        // $apply: groups below the minimum group size were suppressed or merged (header only, no counts).
+        if (result.GroupsSuppressed)
+        {
+            context.Response.Headers[ODataHandler.GroupsSuppressedHeader] = "true";
         }
 
         if (parquetRequested && parquetService != null && result.StatusCode == StatusCodes.Status200OK)
@@ -257,11 +288,11 @@ public static partial class ODataEndpoints
 
     /// <summary>System query options the entity set endpoint implements.</summary>
     private static readonly FrozenSet<string> SupportedSystemQueryOptions =
-        new[] { "$top", "$skip", "$select", "$count", "$inlinecount", "$orderby", "$filter", "$format" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        new[] { "$top", "$skip", "$select", "$count", "$inlinecount", "$orderby", "$filter", "$format", "$skiptoken", "$expand", "$apply" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>OData v4 system query options that exist but are not implemented yet (answered with 501, never ignored).</summary>
     private static readonly FrozenSet<string> NotImplementedSystemQueryOptions =
-        new[] { "$expand", "$search", "$apply", "$compute", "$skiptoken", "$deltatoken", "$levels", "$index", "$schemaversion", "$id" }
+        new[] { "$search", "$compute", "$deltatoken", "$levels", "$index", "$schemaversion", "$id" }
             .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>

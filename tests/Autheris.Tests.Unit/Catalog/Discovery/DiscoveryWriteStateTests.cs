@@ -157,8 +157,8 @@ public sealed class DiscoveryWriteStateTests
         var withDelete = await deleteDiscovery.GetAsync(orders.Identifier, caller);
         withDelete!.Write!.CanDelete.ShouldBeTrue();
 
-        // Non-WebSql/non-Discovery transports remain rejected fail-closed by PDP
-        var restWrite = await pdp.DecideAsync(new AccessRequest(subject, orders, AccessOperation.Insert, AccessTransport.Rest));
+        // Transports without a wired write path remain rejected fail-closed by PDP
+        var restWrite = await pdp.DecideAsync(new AccessRequest(subject, orders, AccessOperation.Insert, AccessTransport.OData));
         restWrite.IsAllowed.ShouldBeFalse();
         restWrite.Reasons.ShouldContain(r => string.Equals(r.Code, "WRITE_TRANSPORT_NOT_WIRED", StringComparison.Ordinal));
     }
@@ -425,7 +425,7 @@ public sealed class DiscoveryWriteStateTests
                 .Where(c => c.TableIdentifier.Equals(table) &&
                             c.GranteeSid.HasValue &&
                             subjectSet.Contains(c.GranteeSid.Value) &&
-                            c.IsActive(atTime) &&
+                            c.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
                             (!tenantId.HasValue || c.TenantId == tenantId.Value))
                 .ToList());
         }

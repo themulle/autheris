@@ -34,6 +34,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 /// </summary>
 public sealed partial class SemanticMetricQueryService : ISemanticMetricQueryService
 {
+    private readonly IIndividualGrantLimits _grantLimits;
     /// <summary>Fixed caller-facing message for a denied or missing backing table; carries no table, metric or reason text.</summary>
     internal const string DeniedMessage = "Access denied.";
 
@@ -76,8 +77,10 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IDataSourceTransportGate? transportGate = null,
         IProtectionSnapshotProvider? protectionProvider = null,
         TimeProvider? timeProvider = null,
-        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         ArgumentNullException.ThrowIfNull(auditLogRepository);
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _gatewayOptions = gatewayOptions?.Value;
@@ -117,8 +120,10 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IDataSourceTransportGate? transportGate = null,
         IProtectionSnapshotProvider? protectionProvider = null,
         TimeProvider? timeProvider = null,
-        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _gatewayOptions = gatewayOptions?.Value;
         _gatewayOptionsMonitor = gatewayOptionsMonitor;

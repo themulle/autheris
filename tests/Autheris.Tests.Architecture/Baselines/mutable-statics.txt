@@ -1,0 +1,13 @@
+# Issue #1703: reassignable statics (non-readonly static fields, static properties with a setter) in Autheris.Domain,
+# Autheris.Application, Autheris.GraphQL and Autheris.Api. The list may only shrink; inject per-host state instead.
+# Regenerate locally with AUTHERIS_UPDATE_BASELINES=1.
+Autheris.Api.Middleware.AccessAuditMiddleware._unroutedLogSequence
+Autheris.Api.Security.BasicAuthenticationHandler._hashSemaphore
+Autheris.Api.Security.BasicAuthenticationHandler._lastConfiguredMaxConcurrency
+Autheris.Application.Catalog.External.ExternalCatalogReader.t_hashBuffer
+Autheris.Application.DataSources.TransportGateFallback.Current
+Autheris.Application.Governance.Provisioning.UcProvisioningMetrics._overdueRevokes
+Autheris.Application.Mcp.Services.McpResultJson._emptyCheckDepth
+Autheris.Application.Observability.Telemetry.DataSourceLoggers._current
+Autheris.Application.Observability.Telemetry.SourceCommandTelemetry._current
+Autheris.Application.Policy.Pdp.AccessDecisionPointFallback.AllowInlineCreation

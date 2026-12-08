@@ -1,19 +1,38 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# WP-SIMPL-35: Self-test for benchmarks/scripts/check-budgets.sh
+# Self-test for benchmarks/scripts/check-budgets.sh
 # ==============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 CHECK_SCRIPT="$SCRIPT_DIR/check-budgets.sh"
-BUDGETS_FILE="$ROOT/benchmarks/budgets.json"
 
 TMP_DIR="$(mktemp -d)"
 cleanup() {
   rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT
+
+# Own fixture budgets so the cases do not depend on the live benchmarks/budgets.json.
+BUDGETS_FILE="$TMP_DIR/budgets.json"
+cat > "$BUDGETS_FILE" <<'EOF'
+{
+  "schemaVersion": 1,
+  "tolerancePercent": 10,
+  "metrics": {
+    "coreImageUncompressedMB": { "budget": 325, "unit": "MB", "source": "footprint" },
+    "coldStartP50Seconds": { "budget": 3.0, "unit": "s", "source": "footprint" },
+    "warmP99Milliseconds": { "budget": 3.47, "unit": "ms", "source": "footprint" },
+    "ciPrWallClockMedianMinutes": {
+      "budget": 30,
+      "unit": "min",
+      "source": "ci-duration",
+      "tolerancePercent": 0,
+      "comparison": "lessThan"
+    }
+  }
+}
+EOF
 
 assert_exit() {
   local expected="$1"
@@ -85,5 +104,16 @@ cat > "$TMP_DIR/missing.json" <<'EOF'
 }
 EOF
 assert_exit 1 "missing metric fails closed" bash "$CHECK_SCRIPT" "$BUDGETS_FILE" "$TMP_DIR/missing.json"
+
+# 6. Null CI metric (empty sample) -> exit 1
+cat > "$TMP_DIR/null-ci.json" <<'EOF'
+{
+  "coreImageUncompressedMB": 340,
+  "coldStartP50Seconds": 3.0,
+  "warmP99Milliseconds": 3.47,
+  "ciPrWallClockMedianMinutes": null
+}
+EOF
+assert_exit 1 "null CI metric fails closed" bash "$CHECK_SCRIPT" "$BUDGETS_FILE" "$TMP_DIR/null-ci.json"
 
 echo "All check-budgets.sh self-tests passed."

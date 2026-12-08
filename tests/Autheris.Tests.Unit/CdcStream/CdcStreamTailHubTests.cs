@@ -8,6 +8,8 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Tests.Common;
+using Autheris.Tests.Unit.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -24,7 +26,7 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
     private static readonly TableIdentifier Table = new("finance", "dbo", "invoices");
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(20);
 
-    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 10, 15, 12, 0, 0, TimeSpan.Zero));
+    private readonly TrackingTimeProvider _time = new(new DateTimeOffset(2026, 10, 15, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeStreamStore _store = new(Id, Table);
     private readonly FakeKeyStore _keys = new();
     private readonly FakeKekProvider _keks = new FakeKekProvider().Add("k1");
@@ -418,12 +420,19 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
             new CdcProtectedBlob(blob.DekId, tampered), _time.GetUtcNow()));
     }
 
+    // The clock only moves while the hub is parked on a fake timer, so busy-thread-pool time never burns fake time.
+    // The catch-up path holds exactly one timer (its retry delay), so each attempt overshoots by at most 1 s:
+    // 10 attempts need 1+2+4+8+16+30*5 = 181 s of retry delay, plus at most 10 s of overshoot and 30 s for the
+    // release step, i.e. <= 222 s against the 300 s resume window.
     private async Task AdvanceUntilAsync(Func<bool> condition)
     {
         for (var i = 0; i < 200_000 && !condition(); i++)
         {
-            _time.Advance(TimeSpan.FromMilliseconds(1000));
-            await Task.Yield();
+            await WaitHelper.WaitUntil(() => condition() || _time.PendingTimers > 0, WaitHelper.HangGuard, "hub must be parked on a timer or done");
+            if (!condition())
+            {
+                _time.Advance(TimeSpan.FromMilliseconds(1000));
+            }
         }
 
         condition().ShouldBeTrue();

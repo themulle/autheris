@@ -79,7 +79,7 @@ public sealed partial class GovernedDataQueryService
     /// The stream key (the key the cursor encoder validates) when every column is Clear for the caller and it equals the caller's default read
     /// ordering (same columns, same declared directions). Otherwise null: the page order of existing callers never changes for keyset paging.
     /// </summary>
-    private static BulkStreamKey? ResolveKeysetKey(TableMetadata metadata, TableAccessDecision decision)
+    internal static BulkStreamKey? ResolveKeysetKey(TableMetadata metadata, TableAccessDecision decision)
     {
         var key = BulkStreamKey.TryResolve(metadata);
         if (key is null || key.Columns.Count == 0)
@@ -115,7 +115,7 @@ public sealed partial class GovernedDataQueryService
     /// The seek past the cursor row in key order: <c>k1 &gt; @cursor_0 OR (k1 = @cursor_0 AND k2 &gt; @cursor_1) ...</c>, with <c>&lt;</c>
     /// for a descending column. Values travel as parameters. The seek constrains no column for the required-filter rule.
     /// </summary>
-    private static TableFilterClause BuildSeek(TableMetadata metadata, BulkStreamKey key, IReadOnlyDictionary<string, object?> values)
+    internal static TableFilterClause BuildSeek(TableMetadata metadata, BulkStreamKey key, IReadOnlyDictionary<string, object?> values)
     {
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
         var quoted = new string[key.Columns.Count];
@@ -155,7 +155,7 @@ public sealed partial class GovernedDataQueryService
     }
 
     /// <summary>The client filter AND the seek. Only the client filter's constrained columns count for required filters.</summary>
-    private static TableFilterClause CombineWithSeek(TableFilterClause? filter, TableFilterClause seek)
+    internal static TableFilterClause CombineWithSeek(TableFilterClause? filter, TableFilterClause seek)
     {
         if (filter is null)
         {

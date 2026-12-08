@@ -556,7 +556,7 @@ public sealed class CatalogAccessViewCacheTests
 
             var now = f.Time.GetUtcNow();
             var granted = f.Consents.Active.Any(c =>
-                c.Effect == ConsentEffect.Allow && c.TableIdentifier == table.Identifier && c.TenantId == subject.TenantId && c.IsActive(now) &&
+                c.Effect == ConsentEffect.Allow && c.TableIdentifier == table.Identifier && c.TenantId == subject.TenantId && c.IsActive(now, IndividualGrantLimits.Unbounded) &&
                 c.GranteeSid is { } g && (g == subject.UserSid || subject.GroupSids.Contains(g)));
             var denied = Deny.Contains(index) || (DenyFrom.TryGetValue(index, out var from) && now >= from);
             return granted && !denied
@@ -696,7 +696,7 @@ public sealed class CatalogAccessViewHeapEstimateTests
             .ToArray();
         var repo = new TestInMemoryConsentRepository(consents, filterWindow: false);
 
-        var candidates = ReadGrantCandidates.LoadAsync(repo, [new Sid(Caller)], Now, new TenantId("tenant-a"), CancellationToken.None)
+        var candidates = ReadGrantCandidates.LoadAsync(repo, [new Sid(Caller)], Now, new TenantId("tenant-a"), IndividualGrantLimits.Unbounded, CancellationToken.None)
             .GetAwaiter().GetResult();
         var allowed = populateAllowed ? ids.ToFrozenDictionary(static k => k, static _ => true) : FrozenDictionary<TableIdentifier, bool>.Empty;
         return new AccessViewEntry(candidates, allowed, stamp, Now.AddMinutes(5));

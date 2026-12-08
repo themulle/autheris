@@ -160,6 +160,7 @@ public sealed partial class CallerAttributeArchitectureTests
             ["src/Autheris.Application/VirtualFilters/MandatoryRowFilterResolver.cs"] = "producer: marks CallerAttributesTextConstant",
             ["src/Autheris.Domain/Interfaces/TableAccessDecision.cs"] = "the decision itself",
             ["src/Autheris.Application/Governance/Services/RowFilterDisclosure.cs"] = "row-filter disclosure helper: presence check only to exclude virtual/mandatory filters from caller-visible row-filter notice; never evaluates predicate text",
+            ["src/Autheris.Application/Policy/Explain/Contributors/VirtualFilterTraceContributor.cs"] = "decision trace: presence check only to report that a virtual filter applies; never evaluates predicate text",
             ["src/Autheris.Application/Policy/Pdp/AccessDecisionPoint.cs"] = "mandatory row filter presence check for Iceberg/data source access decisions"
         };
 

@@ -77,6 +77,8 @@ public sealed class DbtSqlEndpointAutoSyncTests : IDisposable
         var repo = Substitute.For<ITableMetadataRepository>();
         repo.UpsertTableMetadataAsync(Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult(call.Arg<TableMetadata>()));
+        repo.QueryTablesAsync(Arg.Any<Autheris.Application.Catalog.CatalogTableQuery>(), Arg.Any<CancellationToken>())
+            .Returns(new Autheris.Application.Catalog.CatalogTablePage([], null));
         var log = new CountingLogger();
         var service = new DbtMetadataIngestionService(
             proposalRepository: new InMemoryDbtProposalRepository(),

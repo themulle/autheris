@@ -21,6 +21,7 @@ using Xunit;
 /// lock, append-only protection, seeding). They need a SQL Server: either <c>AUTHERIS_TEST_MSSQL</c> (a connection string
 /// to a server where the login may create databases) or Docker (Testcontainers). Without both, each test returns early.
 /// </summary>
+[Collection("Parallel.SqlServerGovernanceContractTests")]
 public sealed class SqlServerGovernanceContractTests : IAsyncLifetime
 {
     private SqlServerTestDatabase? _db;

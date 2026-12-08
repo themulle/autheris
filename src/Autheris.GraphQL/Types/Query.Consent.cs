@@ -173,6 +173,7 @@ public sealed partial class Query
         [Service] IOptions<GovernanceTextOptions>? textOptions = null,
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
         [Service] IOptions<GatewayOptions>? gatewayOptions = null,
+        [Service] IIndividualGrantLimits? grantLimits = null,
         CancellationToken ct = default)
     {
         var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
@@ -213,8 +214,9 @@ public sealed partial class Query
         }
 
         var descriptionMax = (textOptions?.Value ?? new GovernanceTextOptions()).ConsentDescriptionMaxLength;
+        var limits = grantLimits ?? IndividualGrantLimits.Unbounded;
         var pagedConsents = consents
-            .Where(c => c.IsActive(now) && c.TenantId == tenantId)
+            .Where(c => c.IsActive(now, limits) && c.TenantId == tenantId)
             .Skip(effectiveAfter)
             .Take(effectiveFirst)
             .ToList();

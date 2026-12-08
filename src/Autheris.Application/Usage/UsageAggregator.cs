@@ -41,7 +41,6 @@ public sealed class UsageAggregator : IUsageAggregator
         _prioritizedGroupSids = BuildPrioritizedGroupSids(_options);
         int maxSeries = _options.MaxSeries > 0 ? _options.MaxSeries : UsageAccountingOptions.DefaultMaxSeries;
         _currentGeneration = new UsageGeneration(maxSeries);
-        UsageRequestScope.DefaultAggregator ??= this;
     }
 
     private static HashSet<Sid>? BuildPrioritizedGroupSids(UsageAccountingOptions options)

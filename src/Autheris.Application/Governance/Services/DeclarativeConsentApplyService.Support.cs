@@ -8,7 +8,10 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.ConsentRequests;
+using Autheris.Application.Governance.Validation;
 using Autheris.Application.Security;
+using Autheris.Application.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
@@ -227,6 +230,47 @@ public sealed partial class DeclarativeConsentApplyService
         // The create path writes every manifest filter into group 0 as a simple column predicate.
         public static RowFilterKey Of(DeclarativeRowFilter filter) => new(
             0, RowFilterType.SimpleColumnPredicate, filter.ColumnName, filter.Operator, filter.ValueType, filter.ValueJson, filter.ValueSource ?? DefaultValueSource, filter.UserAttribute);
+    }
+
+    /// <summary>
+    /// The save-time shape rules of consent row filters plus, for a literal filter, the shared operator and value shape rules and an operator the
+    /// decision path renders. Checked for every policy before anything is read or written, so plan, proposal and apply refuse alike.
+    /// </summary>
+    private static bool IsValidRowFilter(DeclarativeRowFilter filter)
+    {
+        if (!SqlIdentifierGuard.IsValidIdentifier(filter.ColumnName, maxLength: null) || string.IsNullOrWhiteSpace(filter.Operator))
+        {
+            return false;
+        }
+
+        var stored = new ConsentRowFilter
+        {
+            ColumnName = filter.ColumnName,
+            Operator = filter.Operator,
+            ValueType = filter.ValueType,
+            ValueJson = filter.ValueJson,
+            ValueSource = filter.ValueSource ?? ConsentRowFilterShape.LiteralSource,
+            UserAttribute = filter.UserAttribute,
+            FilterType = RowFilterType.SimpleColumnPredicate,
+        };
+
+        try
+        {
+            ConsentRowFilterShape.Validate([stored]);
+            if (string.Equals(stored.ValueSource, ConsentRowFilterShape.UserAttributeSource, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // Values reach SQL only as bound parameters or escaped typed literals, so text with quotes or SQL words is a valid value.
+            RowFilterAstValidator.ValidateOperatorAndValue(filter.Operator, filter.ValueJson, rejectSqlPatternsInValue: false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ConsentRequestException)
+        {
+            return false;
+        }
+
+        return RowFilterSqlBuilder.IsEvaluatedOperator(filter.Operator);
     }
 
     private void AuthorizeCaller(ClaimsPrincipal caller, DeclarativeConsentManifest manifest, out Sid actorSid, out TenantId tenantId)

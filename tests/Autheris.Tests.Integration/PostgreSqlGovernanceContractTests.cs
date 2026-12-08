@@ -20,6 +20,7 @@ using Xunit;
 /// Review PG-15: contract tests that execute the real PostgreSQL SQL of the governance provider (audit hash chain,
 /// advisory lock, append-only triggers). They need Docker; without it each test returns early (logged by the fixture).
 /// </summary>
+[Collection("Parallel.PostgreSqlGovernanceContractTests")]
 public sealed class PostgreSqlGovernanceContractTests : IAsyncLifetime
 {
     private PostgreSqlTestDatabase? _db;

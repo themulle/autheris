@@ -134,7 +134,7 @@ public sealed class BreakGlassRemovalTests
         };
 
         // At runtime, an unknown assignment kind ('BreakGlass') fails closed and grants nothing.
-        AccessProfileAssignmentRules.IsEffective(profile, legacyBreakGlassAssignment, now).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, legacyBreakGlassAssignment, now, IndividualGrantLimits.Unbounded).ShouldBeFalse();
     }
 
     [Fact]

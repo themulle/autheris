@@ -155,6 +155,9 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         public DateTimeOffset? CompletedAt { get; set; }
         public bool Consumed { get; set; }
 
+        // Set when another claimant won the cluster marker. Sticky and never serialized; only a caller holding the marker may proceed.
+        public bool ConsumedElsewhere { get; set; }
+
         public TicketEntry(HitLApprovalTicket ticket) => Ticket = ticket;
     }
 

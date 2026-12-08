@@ -65,7 +65,27 @@ GET /api/v1/data/sales/dbo/orders?limit=100&after=v2%7C...
 #### Cross-Source Transport:
 REST reads of federated sources use the transport name `Rest`. Federation is only permitted for transports listed in `WebSql.CrossSource.AllowedTransports` (default: `WebSql`, `Trino`); `Rest` must be added explicitly to enable REST federation. A request without a transport is rejected. Policy denials are returned as a generic `403` that does not disclose the federation policy or the table.
 
-### 2.2 System Virtual Tables
+### 2.2 Row Writes
+
+```http
+POST   /api/v1/data/{domain}/{schema}/{table}            insert (with ?upsert=true: upsert)
+PATCH  /api/v1/data/{domain}/{schema}/{table}/{key}      update by primary key
+DELETE /api/v1/data/{domain}/{schema}/{table}/{key}      delete by primary key
+Content-Type: application/json
+Idempotency-Key: <client key, at most 256 characters>
+```
+
+The row routes are the REST form of the GraphQL row mutations (`insertDatasetRow`, `upsertDatasetRow`, `updateDatasetRowByPk`, `deleteDatasetRowByPk`) and run through the same bounded row write service: active table write policy, write grants and write rules, column checks, server-stamped and tenant columns, the caller's SELECT row policy (checked before execution for inserts and upserts, part of the `WHERE` clause for updates, upserts and deletes), the data source transport allowlist, the dedicated `WriteConnectionString`, write budgets, idempotency and the fail-closed DML audit (`WEBSQL_DML_EXECUTED` with `transport: "REST"`). The access decision point evaluates them with the `Rest` transport; like GraphQL, a REST write is denied unless the table has an explicit table write policy.
+
+- **Availability:** the routes are mapped only when `Gateway:WebSql:AllowDml` is `true` and the REST data family (`Gateway:RestApi:DataEndpoint:Enabled`) is on. With the defaults (`AllowDml = false`) they do not exist.
+- **Body:** a flat JSON object of column names and scalar values (`POST`: the row, `PATCH`: the changed columns). Strings, integers (64-bit), other numbers (double), booleans and `null` map to the same values as the GraphQL `RowFieldInput`. Nested objects or arrays, a column named twice (case-insensitive) and a body that is not an object are rejected with `400 VALIDATION_ERROR`. `Content-Type` must be `application/json` (`415` otherwise, so HTML forms and `text/plain` cross-site requests never reach a write); the body is limited to 256 KiB (`413`).
+- **Key:** `{key}` addresses a table with a single-column primary key (integer column types are parsed as 64-bit integers, all others are passed as text). Tables with a composite key are written through the GraphQL `updateDatasetRowByPk` / `deleteDatasetRowByPk` mutations. A key of a row the caller may not write (another tenant, outside the row policy) changes nothing and is answered like a missing row (`affectedRows: 0`).
+- **Idempotency:** `Idempotency-Key` is required (`400 IDEMPOTENCY_KEY_REQUIRED`). The key is scoped to tenant, caller, table and operation and kept for 24 hours; a repeated request with the same payload returns the stored result with `replayed: true` without a second write, a different payload under the same key is answered with `409 IDEMPOTENCY_CONFLICT`. GraphQL row mutations and REST routes share the key space.
+- **Response:** `200 {"dataset", "operation", "affectedRows", "replayed", "idempotencyKey"}` (the GraphQL `RowWritePayload`).
+- **Errors** (problem details with a fixed text per code, never the internal reason): `401 UNAUTHORIZED`; `403 READ_ONLY_TOKEN`, `ACCESS_DENIED`, `TARGET_NOT_WRITABLE`, `REQUIRED_ROW_FILTER_MISSING`, `ROW_CHECK_VIOLATION`, `ROW_POLICY_EXPRESSION_NOT_ALLOWED`, `DML_WRITE_CONNECTION_MISSING`, `INVALID_TENANT`, `TRANSPORT_NOT_ALLOWED`; `404 TARGET_NOT_FOUND`; `400 VALIDATION_ERROR`, `INVALID_COLUMNS`, `PRIMARY_KEY_REQUIRED`, `SERVER_STAMPED_COLUMN_REJECTED`, `IDEMPOTENCY_KEY_REQUIRED`, `WRITE_POLICY_INVALID`; `409 IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_IN_PROGRESS`; `429 WRITE_BUDGET_EXHAUSTED` (`Retry-After: 60`); `501 NOT_IMPLEMENTED`; `503 UNAVAILABLE`.
+- **Callers:** read-only tokens (including read-only agent tokens) are refused. Browser callers with ambient credentials must send a custom header (`X-Requested-With` or `X-CSRF-Token`) from a trusted origin, as for every state-changing REST request. The MCP `invoke_api` tool stays read-only on `/api/v1/data`.
+
+### 2.3 System Virtual Tables
 
 Virtual system tables are mapped under `domain = "governance"`, providing metadata introspection:
 - `governance.system.consents`: Active, expired, and revoked consent grants and delegations.
@@ -75,4 +95,4 @@ Virtual system tables are mapped under `domain = "governance"`, providing metada
 
 - **Service:** `GovernedDataQueryService` in `src/Autheris.Application/DataSources/Services/GovernedDataQueryService.cs`
 - **Hosted Registry:** `VirtualSystemTablesHostedService` registers system tables into `ITableMetadataRepository` during application startup.
-- **Endpoints:** Registered in `src/Autheris.Api/Endpoints/DatasetDataEndpoints.cs`.
+- **Endpoints:** Registered in `src/Autheris.Api/Endpoints/DatasetDataEndpoints.cs` (reads) and `src/Autheris.Api/Endpoints/DatasetRowWriteEndpoints.cs` (row writes over `BoundedRowWriteService` in `src/Autheris.Application/Governance/Writes/`).

@@ -29,6 +29,9 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
             ], "test")));
 
     protected IGovernanceRepository Repo { get; private set; } = null!;
+
+    /// <summary>The individual grant limits the repository under test reads with (none unless a test sets them; per test instance, #1703).</summary>
+    protected Autheris.Tests.Common.Fakes.SwitchableIndividualGrantLimits GrantLimits { get; } = new();
     protected bool Available { get; private set; }
 
     protected abstract Task<IGovernanceRepository?> CreateRepositoryAsync();
@@ -324,7 +327,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
     public async Task SEC_SC_20_LegacyPermanentDeny_StaysActive_WhileALegacyAllowIsClamped()
     {
         // The read-time clamp exists only for an operator-configured limit (no compiled-in ceiling).
-        Autheris.Domain.Model.IndividualGrantLimits.Configure(TimeSpan.FromDays(180), null, null);
+        GrantLimits.Inner = Autheris.Domain.Model.IndividualGrantLimits.Create(TimeSpan.FromDays(180), null);
         try
         {
             if (!Available) return;
@@ -340,7 +343,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
         }
         finally
         {
-            Autheris.Domain.Model.IndividualGrantLimits.Reset();
+            GrantLimits.Inner = Autheris.Domain.Model.IndividualGrantLimits.Unbounded;
         }
     }
     [Fact]

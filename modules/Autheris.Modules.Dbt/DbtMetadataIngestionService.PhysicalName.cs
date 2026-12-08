@@ -192,7 +192,7 @@ public sealed partial class DbtMetadataIngestionService
             })
         };
 
-        await WriteRebindAuditEntryAsync(entry, ct).ConfigureAwait(false);
+        await WriteRequiredSyncAuditEntryAsync(entry, ct).ConfigureAwait(false);
     }
 
     private async Task RecordReboundAuditEventsAsync(
@@ -223,11 +223,11 @@ public sealed partial class DbtMetadataIngestionService
                 })
             };
 
-            await WriteRebindAuditEntryAsync(entry, ct).ConfigureAwait(false);
+            await WriteRequiredSyncAuditEntryAsync(entry, ct).ConfigureAwait(false);
         }
     }
 
-    private async Task WriteRebindAuditEntryAsync(AuditLogEntry entry, CancellationToken ct)
+    private async Task WriteRequiredSyncAuditEntryAsync(AuditLogEntry entry, CancellationToken ct)
     {
         if (_auditWriter != null)
         {
@@ -239,7 +239,7 @@ public sealed partial class DbtMetadataIngestionService
         }
         else
         {
-            throw new InvalidOperationException("Audit writer is required to record dbt unique ID rebind events (fail-closed).");
+            throw new InvalidOperationException("Audit writer is required to record dbt unique ID rebind and orphan deactivation events (fail-closed).");
         }
     }
 

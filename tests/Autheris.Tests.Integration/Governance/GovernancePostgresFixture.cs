@@ -16,7 +16,7 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
 
-[CollectionDefinition(Name)]
+[CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class GovernancePostgresCollection : ICollectionFixture<GovernancePostgresFixture>
 {
     public const string Name = "GovernancePostgres";

@@ -36,8 +36,10 @@ internal sealed class AccessProfileStore(
     Func<bool, CancellationToken, Task<AccessProfileStoreScope>> open,
     TimeProvider? timeProvider = null,
     ILogger? logger = null,
-    IGovernanceWriteInvalidator? writeInvalidator = null)
+    IGovernanceWriteInvalidator? writeInvalidator = null,
+    IIndividualGrantLimits? grantLimits = null)
 {
+    private readonly IIndividualGrantLimits _grantLimits = grantLimits ?? IndividualGrantLimits.Unbounded;
     private const int MaxTermsPerStatement = 900;
     private const AccessProfileAssignmentKind UnknownAssignmentKind = (AccessProfileAssignmentKind)(-1);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
@@ -154,7 +156,7 @@ internal sealed class AccessProfileStore(
                     built[profileId] = profile;
                 }
 
-                if (!AccessProfileAssignmentRules.IsEffective(profile, assignment, now))
+                if (!AccessProfileAssignmentRules.IsEffective(profile, assignment, now, _grantLimits))
                 {
                     continue;
                 }
@@ -288,7 +290,7 @@ internal sealed class AccessProfileStore(
         foreach (var explicitAssignment in profile.Assignments)
         {
             var a = explicitAssignment with { AssignedAt = now, ApprovedAt = explicitAssignment.ApprovedBy is null ? null : explicitAssignment.ApprovedAt ?? now };
-            AccessProfileAssignmentRules.ValidateForAssignment(profile, a, now);
+            AccessProfileAssignmentRules.ValidateForAssignment(profile, a, now, _grantLimits);
             desired[(a.SubjectType, ConsentSubjectFilter.Normalize(a.Subject.Trim()))] = a;
         }
 
@@ -350,7 +352,7 @@ internal sealed class AccessProfileStore(
             AssignedAt = now, Subject = assignment.Subject.Trim(), RenewalCount = existing?.RenewalCount ?? 0,
             ApprovedAt = assignment.ApprovedBy is null ? null : assignment.ApprovedAt ?? now
         };
-        AccessProfileAssignmentRules.ValidateForAssignment(profile, stored, now);
+        AccessProfileAssignmentRules.ValidateForAssignment(profile, stored, now, _grantLimits);
         await UpsertAssignmentAsync(scope.Connection, tx, tenantId, profileId, stored, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         await InvalidateAsync(tenantId, ct).ConfigureAwait(false);
@@ -399,7 +401,7 @@ internal sealed class AccessProfileStore(
         {
             AssignedAt = now, ExpiresAt = newExpiresAt, ApprovedBy = approvedBy.Trim(), ApprovedAt = now, RenewalCount = existing.RenewalCount + 1
         };
-        AccessProfileAssignmentRules.ValidateForAssignment(profile, renewed, now);
+        AccessProfileAssignmentRules.ValidateForAssignment(profile, renewed, now, _grantLimits);
         await UpsertAssignmentAsync(scope.Connection, tx, tenantId, profileId, renewed, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         await InvalidateAsync(tenantId, ct).ConfigureAwait(false);

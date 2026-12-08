@@ -47,11 +47,11 @@ public sealed partial class AdvisoryRegressionTests
                 Enum.IsDefined(store.ReadKind("")).ShouldBeFalse();
                 break;
             case "case_04":
-                AccessProfileAssignmentRules.IsEffective(profile, WithKind(store.ReadKind("BreakGlass")), now).ShouldBeFalse();
+                AccessProfileAssignmentRules.IsEffective(profile, WithKind(store.ReadKind("BreakGlass")), now, IndividualGrantLimits.Unbounded).ShouldBeFalse();
                 break;
             case "case_05":
                 Should.Throw<AccessProfileAssignmentRejectedException>(() =>
-                    AccessProfileAssignmentRules.ValidateForAssignment(profile, WithKind(store.ReadKind("BreakGlass")), now));
+                    AccessProfileAssignmentRules.ValidateForAssignment(profile, WithKind(store.ReadKind("BreakGlass")), now, IndividualGrantLimits.Unbounded));
                 break;
             case "case_06":
                 store.ReadKind("standard").ShouldBe(AccessProfileAssignmentKind.Standard);

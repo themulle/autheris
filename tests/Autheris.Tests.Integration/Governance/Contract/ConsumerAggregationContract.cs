@@ -333,8 +333,7 @@ public sealed class PostgreSqlConsumerAggregationContractTests(GovernancePostgre
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "consumer_aggregation_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
-public sealed class SqlServerConsumerAggregationContractTests(GovernanceSqlServerFixture fixture) : ConsumerAggregationContract
+public sealed class SqlServerConsumerAggregationContractTests(GovernanceSqlServerFixture fixture) : ConsumerAggregationContract, IClassFixture<GovernanceSqlServerFixture>
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>
         GovernanceTestStore.CreateSqlServerAsync(fixture, "consumer_aggregation_contract");

@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# WP-SIMPL-10 / WP-SIMPL-35: CI Duration Measurement Script
-# Computes the median wall-clock duration (in minutes) across recent completed
-# ci.yml pull_request and push runs via the GitHub Actions API, plus the nearest-rank
-# p90 (the #523 closure gate is p90 < 30 min over 10 PR runs and 10 main runs).
+# CI Duration Measurement Script
+# Measures the ACTIVE RUN TIME (minutes) of recent successful ci.yml pull_request and
+# push runs: the length of the union of the job execution intervals
+# [started_at, completed_at] from the GitHub Actions jobs API. Runner queue time and
+# idle gaps between stages are excluded (see ci-duration.jq). Reports the median and
+# nearest-rank p90 per event type; the classic wall clock (updatedAt - createdAt) is
+# recorded as informational values only.
+#
+# Fail closed: an empty sample yields JSON null (never 0.0), which check-budgets.sh
+# reports as a missing metric.
 #
 # Usage: ci-duration.sh [--since YYYY-MM-DD] [--runs N]
 #   --since  only count runs created on or after this UTC date (default: no lower bound)
 #   --runs   keep at most N most recent runs per event type (default: 20, range 1..200)
+# Env: CI_DURATION_OUT_DIR overrides the output directory (default benchmarks/results).
 # ==============================================================================
 set -euo pipefail
 
@@ -45,7 +52,7 @@ cd "$ROOT"
 
 DATE="$(date -u +%Y-%m-%d)"
 SHA="$(git rev-parse --short=7 HEAD)"
-OUT_DIR="$ROOT/benchmarks/results"
+OUT_DIR="${CI_DURATION_OUT_DIR:-$ROOT/benchmarks/results}"
 OUT_FILE="$OUT_DIR/ci-duration-$DATE-$SHA.json"
 mkdir -p "$OUT_DIR"
 
@@ -53,7 +60,7 @@ calc_median() {
   local arr=("$@")
   local n="${#arr[@]}"
   if [ "$n" -eq 0 ]; then
-    echo "0.0"
+    echo "null"
     return
   fi
   local sorted
@@ -70,7 +77,7 @@ calc_p90() {
   local arr=("$@")
   local n="${#arr[@]}"
   if [ "$n" -eq 0 ]; then
-    echo "0.0"
+    echo "null"
     return
   fi
   local sorted
@@ -85,25 +92,42 @@ calc_p90() {
 
 PR_DURATIONS=()
 MAIN_DURATIONS=()
+PR_WALL=()
+MAIN_WALL=()
+JQ_FILE="$ROOT/benchmarks/scripts/ci-duration.jq"
 
 if command -v gh >/dev/null 2>&1 && [ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ]; then
   export GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
-  RUNS_JSON="$(gh run list --workflow ci.yml --status success --limit 200 --json event,createdAt,startedAt,updatedAt 2>/dev/null || echo "[]")"
+  RUNS_JSON="$(gh run list --workflow ci.yml --status success --limit 200 --json databaseId,event,createdAt,updatedAt 2>/dev/null || echo "[]")"
   # gh lists newest first, so the first RUNS rows per event type are the most recent ones.
-  while IFS=$'\t' read -r event mins; do
+  while IFS=$'\t' read -r event id wall; do
     [ -z "$event" ] && continue
-    if [ "$event" = "pull_request" ] && [ "${#PR_DURATIONS[@]}" -lt "$RUNS" ]; then
-      PR_DURATIONS+=("$mins")
-    elif [ "$event" = "push" ] && [ "${#MAIN_DURATIONS[@]}" -lt "$RUNS" ]; then
-      MAIN_DURATIONS+=("$mins")
+    if [ "$event" = "pull_request" ]; then
+      [ "${#PR_DURATIONS[@]}" -lt "$RUNS" ] || continue
+    elif [ "$event" = "push" ]; then
+      [ "${#MAIN_DURATIONS[@]}" -lt "$RUNS" ] || continue
+    else
+      continue
     fi
-  done < <(echo "$RUNS_JSON" | jq -r --arg since "$SINCE" '.[] | select((.startedAt // .createdAt) != null and .updatedAt != null) | select($since == "" or (.createdAt[0:10] >= $since)) | [ .event, (((.updatedAt | fromdateiso8601) - ((.startedAt // .createdAt) | fromdateiso8601)) / 60.0 | .*100 | round / 100) ] | @tsv')
+    JOBS_JSON="$(gh api "repos/{owner}/{repo}/actions/runs/$id/jobs?per_page=100" --paginate 2>/dev/null | jq -s '{jobs: (map(.jobs) | add)}' 2>/dev/null)" || continue
+    active="$(printf '%s' "$JOBS_JSON" | jq -f "$JQ_FILE" 2>/dev/null)" || continue
+    { [ -n "$active" ] && [ "$active" != "null" ]; } || continue
+    if [ "$event" = "pull_request" ]; then
+      PR_DURATIONS+=("$active")
+      PR_WALL+=("$wall")
+    else
+      MAIN_DURATIONS+=("$active")
+      MAIN_WALL+=("$wall")
+    fi
+  done < <(echo "$RUNS_JSON" | jq -r --arg since "$SINCE" '.[] | select(.createdAt != null and .updatedAt != null) | select($since == "" or (.createdAt[0:10] >= $since)) | [ .event, .databaseId, (((.updatedAt | fromdateiso8601) - (.createdAt | fromdateiso8601)) / 60.0 | .*100 | round / 100) ] | @tsv')
 fi
 
 PR_MEDIAN="$(calc_median "${PR_DURATIONS[@]}")"
 MAIN_MEDIAN="$(calc_median "${MAIN_DURATIONS[@]}")"
 PR_P90="$(calc_p90 "${PR_DURATIONS[@]}")"
 MAIN_P90="$(calc_p90 "${MAIN_DURATIONS[@]}")"
+PR_WALL_MEDIAN="$(calc_median "${PR_WALL[@]}")"
+MAIN_WALL_MEDIAN="$(calc_median "${MAIN_WALL[@]}")"
 PR_RUN_COUNT="${#PR_DURATIONS[@]}"
 MAIN_RUN_COUNT="${#MAIN_DURATIONS[@]}"
 
@@ -127,6 +151,8 @@ jq -n \
   --argjson main_median "$MAIN_MEDIAN" \
   --argjson pr_p90 "$PR_P90" \
   --argjson main_p90 "$MAIN_P90" \
+  --argjson pr_wall "$PR_WALL_MEDIAN" \
+  --argjson main_wall "$MAIN_WALL_MEDIAN" \
   --argjson pr_runs "$PR_RUN_COUNT" \
   --argjson main_runs "$MAIN_RUN_COUNT" \
   --arg since "$SINCE" \
@@ -146,7 +172,9 @@ jq -n \
       pr_median_minutes: $pr_median,
       main_median_minutes: $main_median,
       pr_p90_minutes: $pr_p90,
-      main_p90_minutes: $main_p90
+      main_p90_minutes: $main_p90,
+      pr_wall_clock_median_minutes: $pr_wall,
+      main_wall_clock_median_minutes: $main_wall
     },
     sample: {
       since: (if $since == "" then null else $since end),

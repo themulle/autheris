@@ -44,12 +44,10 @@ public sealed class QueryCostAnalyzerMultiplicityTests : IDisposable
 
     public QueryCostAnalyzerMultiplicityTests()
     {
-        CatalogRelationRegistry.Clear();
     }
 
     public void Dispose()
     {
-        CatalogRelationRegistry.Clear();
     }
 
     [Fact]
@@ -87,8 +85,9 @@ public sealed class QueryCostAnalyzerMultiplicityTests : IDisposable
         // Register relations:
         // Order.customer is ManyToOne
         // Customer.address is OneToOne
-        CatalogRelationRegistry.Register("Order", "customer", RelationCardinality.ManyToOne);
-        CatalogRelationRegistry.Register("Customer", "address", RelationCardinality.OneToOne);
+        var registry = new DefaultCatalogRelationRegistry();
+        registry.Register("Order", "customer", RelationCardinality.ManyToOne);
+        registry.Register("Customer", "address", RelationCardinality.OneToOne);
 
         var doc = Utf8GraphQLParser.Parse(@"
             query {
@@ -114,7 +113,8 @@ public sealed class QueryCostAnalyzerMultiplicityTests : IDisposable
             schema,
             defaultListMultiplier: 10,
             maxResponseRows: 1000,
-            costOptions: costOptions);
+            costOptions: costOptions,
+            relationRegistry: registry);
 
         // Without multiplicity awareness:
         // orders (10) * customer (10) * address (10) would be ~1000+
@@ -130,8 +130,9 @@ public sealed class QueryCostAnalyzerMultiplicityTests : IDisposable
         var (_, schema) = await CreateTestSchemaAsync();
 
         // Register ONLY customer as ManyToOne
-        CatalogRelationRegistry.Register("Order", "customer", RelationCardinality.ManyToOne);
-        CatalogRelationRegistry.Register("Customer", "address", RelationCardinality.OneToOne);
+        var registry = new DefaultCatalogRelationRegistry();
+        registry.Register("Order", "customer", RelationCardinality.ManyToOne);
+        registry.Register("Customer", "address", RelationCardinality.OneToOne);
         // Do NOT register Order.uncatalogedCustomer
 
         var docVerified = Utf8GraphQLParser.Parse(@"
@@ -152,8 +153,8 @@ public sealed class QueryCostAnalyzerMultiplicityTests : IDisposable
                 }
             }");
 
-        int costVerified = QueryCostAnalyzerRule.CalculateCost(docVerified, schema);
-        int costUnverified = QueryCostAnalyzerRule.CalculateCost(docUnverified, schema);
+        int costVerified = QueryCostAnalyzerRule.CalculateCost(docVerified, schema, relationRegistry: registry);
+        int costUnverified = QueryCostAnalyzerRule.CalculateCost(docUnverified, schema, relationRegistry: registry);
 
         // Unverified field must fail closed and incur higher cost (DefaultListMultiplier = 10 vs 1)
         costUnverified.ShouldBeGreaterThan(costVerified);
@@ -164,8 +165,9 @@ public sealed class QueryCostAnalyzerMultiplicityTests : IDisposable
     {
         var (provider, schema) = await CreateTestSchemaAsync();
 
-        CatalogRelationRegistry.Register("Order", "customer", RelationCardinality.ManyToOne);
-        CatalogRelationRegistry.Register("Customer", "address", RelationCardinality.OneToOne);
+        var registry = new DefaultCatalogRelationRegistry();
+        registry.Register("Order", "customer", RelationCardinality.ManyToOne);
+        registry.Register("Customer", "address", RelationCardinality.OneToOne);
 
         var doc = Utf8GraphQLParser.Parse(@"
             query {
@@ -180,10 +182,10 @@ public sealed class QueryCostAnalyzerMultiplicityTests : IDisposable
             }");
 
         var gatewayOptions = new GatewayOptions();
-        var engine = new HotChocolateGraphQlCostAnalysisEngine(provider, Options.Create(gatewayOptions));
+        var engine = new HotChocolateGraphQlCostAnalysisEngine(provider, Options.Create(gatewayOptions), registry);
 
         var engineResult = await engine.CalculateCostAsync(doc);
-        var ruleCost = QueryCostAnalyzerRule.CalculateCost(doc, schema, costOptions: gatewayOptions.QueryCost);
+        var ruleCost = QueryCostAnalyzerRule.CalculateCost(doc, schema, costOptions: gatewayOptions.QueryCost, relationRegistry: registry);
 
         engineResult.TotalCost.ShouldBe(ruleCost);
     }

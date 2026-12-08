@@ -67,9 +67,8 @@ public sealed partial class QueryCostAnalyzerRule
             }
         }
 
-        // 2. CatalogRelationRegistry check
-        var reg = _relationRegistry ?? CatalogRelationRegistry.Current;
-        if (!string.IsNullOrEmpty(typeName) && reg.TryGetCardinality(typeName, fieldName, out var registryCard))
+        // 2. The host's relation registry (injected; without one a relation is priced as a list, the conservative default)
+        if (_relationRegistry is { } reg && !string.IsNullOrEmpty(typeName) && reg.TryGetCardinality(typeName, fieldName, out var registryCard))
         {
             if (registryCard is RelationCardinality.OneToOne or RelationCardinality.ManyToOne)
             {

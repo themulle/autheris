@@ -89,6 +89,7 @@ public sealed partial class HitLStepUpApprovalService
                 ExpireIfPastDue(entry, now);
                 var ticket = entry.Ticket;
                 if (!entry.Consumed &&
+                    !entry.ConsumedElsewhere &&
                     ticket.Status == HitLApprovalStatus.Pending &&
                     ticket.ExpiresAt > now &&
                     MatchesChallengeBinding(ticket, toolName, tenantId, requesterSid, targetTable, justification) &&
@@ -118,6 +119,7 @@ public sealed partial class HitLStepUpApprovalService
                 ExpireIfPastDue(entry, now);
                 var ticket = entry.Ticket;
                 if (!entry.Consumed &&
+                    !entry.ConsumedElsewhere &&
                     ticket.Status == HitLApprovalStatus.Approved &&
                     ticket.ExpiresAt > now &&
                     MatchesChallengeBinding(ticket, toolName, tenantId, requesterSid, targetTable, justification) &&
@@ -176,14 +178,16 @@ public sealed partial class HitLStepUpApprovalService
             }
         }
 
-        var (claimed, alreadyConsumedInCluster) = await TryClaimClusterConsumedAsync(entry.Ticket.ApprovalId, ct).ConfigureAwait(false);
+        var (claimed, alreadyConsumedInCluster, markerWritten) = await TryClaimClusterConsumedCoreAsync(entry.Ticket.ApprovalId, ct).ConfigureAwait(false);
         if (!claimed)
         {
             if (alreadyConsumedInCluster)
             {
+                // Another claimant owns the marker. A same-node winner may still be between its marker write and its
+                // recheck, so only record the observation here and never touch the local consumed flag.
                 lock (entry.Lock)
                 {
-                    entry.Consumed = true;
+                    entry.ConsumedElsewhere = true;
                     entry.CompletedAt ??= _timeProvider.GetUtcNow();
                 }
             }
@@ -194,7 +198,7 @@ public sealed partial class HitLStepUpApprovalService
         var consumeNow = _timeProvider.GetUtcNow();
         lock (entry.Lock)
         {
-            if (!CanConsumeLocked(entry, consumeNow, toolName, tenantId, requesterSid, targetTable, justification))
+            if (!CanConsumeLocked(entry, consumeNow, toolName, tenantId, requesterSid, targetTable, justification, holdsClusterMarker: markerWritten))
             {
                 return false;
             }
@@ -203,14 +207,6 @@ public sealed partial class HitLStepUpApprovalService
             entry.CompletedAt ??= consumeNow;
             return true;
         }
-    }
-
-    internal async Task<(bool Claimed, bool AlreadyConsumedInCluster)> TryClaimClusterConsumedAsync(
-        string approvalId,
-        CancellationToken ct = default)
-    {
-        var (claimed, alreadyConsumedInCluster, _) = await TryClaimClusterConsumedCoreAsync(approvalId, ct).ConfigureAwait(false);
-        return (claimed, alreadyConsumedInCluster);
     }
 
     /// <summary>
@@ -252,11 +248,13 @@ public sealed partial class HitLStepUpApprovalService
         string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
-        string? justification)
+        string? justification,
+        bool holdsClusterMarker = false)
     {
         ExpireIfPastDue(entry, now);
         var ticket = entry.Ticket;
         return !entry.Consumed &&
+               (holdsClusterMarker || !entry.ConsumedElsewhere) &&
                ticket.Status == HitLApprovalStatus.Approved &&
                ticket.ExpiresAt > now &&
                MatchesChallengeBinding(ticket, toolName, tenantId, requesterSid, targetTable, justification) &&

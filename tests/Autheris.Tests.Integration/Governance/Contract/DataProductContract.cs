@@ -251,7 +251,7 @@ public sealed class PostgreSqlDataProductContractTests(GovernancePostgresFixture
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "data_product_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerDataProductContractTests(GovernanceSqlServerFixture fixture) : DataProductContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

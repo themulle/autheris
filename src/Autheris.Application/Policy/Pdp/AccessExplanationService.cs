@@ -110,10 +110,13 @@ public sealed class AccessExplanationService(
     IExplainSubjectResolver subjectResolver,
     IAuditWriter audit,
     TimeProvider? timeProvider = null,
+    IIndividualGrantLimits? individualGrantLimits = null,
     IDecisionTraceBuilder? traceBuilder = null,
     IDecisionTraceAudienceResolver? audienceResolver = null,
     ILogger<AccessExplanationService>? logger = null) : IAccessExplanationService
 {
+    private readonly IIndividualGrantLimits _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
+
     private const int MaxGrantPages = 10;
     private const int MaxSubjectLength = 256;
     private static readonly Regex SubjectIdFormat = new(@"^[A-Za-z0-9._:@\-]+$", RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
@@ -269,7 +272,7 @@ public sealed class AccessExplanationService(
             for (var page = 0; page < MaxGrantPages; page++)
             {
                 var result = await consents.GetConsentPageAsync(new ConsentPageQuery(caller.TenantId, metadata.Identifier, AfterId: after, GrantKind: null), ct).ConfigureAwait(false);
-                views.AddRange(result.Items.Where(c => c.IsActive(now)).Select(ToView));
+                views.AddRange(result.Items.Where(c => c.IsActive(now, _grantLimits)).Select(ToView));
                 if (result.NextAfterId is not { } next)
                 {
                     break;
@@ -336,7 +339,7 @@ public sealed class AccessExplanationService(
            || caller.HasRole(GatewayRole.SecurityAuditor)
            || await owners.IsAuthorizedApproverForTableInTenantAsync(table, caller.UserSid, caller.TenantId, ct).ConfigureAwait(false);
 
-    private static GrantRecordView ToView(Consent c)
+    private GrantRecordView ToView(Consent c)
     {
         var operations = new List<string>();
         if (c.GrantKind == PermissionGrantKind.Unmask)
@@ -362,7 +365,7 @@ public sealed class AccessExplanationService(
             c.ColumnRules.Select(r => new ColumnStateExplanation(r.ColumnName, r.AccessLevel)).ToList(),
             c.RowFilters.Select(f => f.Id).ToList(),
             c.ValidFrom,
-            c.EffectiveValidTo,
+            c.EffectiveValidTo(_grantLimits),
             c.CreatedBySid?.Value,
             c.GrantKind.ToString(),
             c.TargetColumns);

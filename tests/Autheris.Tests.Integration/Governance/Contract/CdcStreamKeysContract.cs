@@ -305,7 +305,7 @@ public sealed class PostgreSqlCdcStreamKeysContractTests(GovernancePostgresFixtu
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "cdc_stream_keys_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerCdcStreamKeysContractTests(GovernanceSqlServerFixture fixture) : CdcStreamKeysContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

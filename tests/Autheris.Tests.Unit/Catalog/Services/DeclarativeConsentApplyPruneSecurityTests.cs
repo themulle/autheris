@@ -92,7 +92,7 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
         {
             var set = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
             IReadOnlyList<Consent> match = Consents.Where(c =>
-                c.IsActive(atTime) &&
+                c.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
                 c.TableIdentifier.Equals(table) &&
                 c.GranteeSid is { } g &&
                 set.Contains(g.Value) &&
@@ -110,7 +110,7 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
             var at = atTime ?? DateTimeOffset.UtcNow;
             var sids = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
             return Consents.Where(c =>
-                c.IsActive(at) &&
+                c.IsActive(at, IndividualGrantLimits.Unbounded) &&
                 (tenantId is null || c.TenantId == tenantId.Value) &&
                 c.GranteeSid is { } g &&
                 sids.Contains(g.Value)).ToList();

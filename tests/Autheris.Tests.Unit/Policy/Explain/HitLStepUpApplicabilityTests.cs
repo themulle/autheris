@@ -15,20 +15,19 @@ public sealed class HitLStepUpApplicabilityTests
         var fixture = new StepUpFixture();
 
         var applies = await fixture.Enforcer.AppliesAsync(
-            StepUpFixture.Target(StepUpFixture.Sensitive()), StepUpFixture.Principal("Agent.Read"), true, Tenant, CancellationToken.None);
+            StepUpFixture.Target(StepUpFixture.Sensitive()), StepUpFixture.Principal("Agent.Read"), Tenant, CancellationToken.None);
 
         applies.ShouldBeTrue();
     }
 
     [Fact]
-    public async Task AppliesAsync_SensitiveTable_NoRestrictedScope_ReturnsFalseOverHttpAndTrueOverMcp()
+    [Trait("Category", "Security")]
+    public async Task AppliesAsync_SensitiveTable_NoRestrictedScope_StillApplies()
     {
         var fixture = new StepUpFixture();
-        var target = StepUpFixture.Target(StepUpFixture.Sensitive());
-        var plain = StepUpFixture.Principal("Apps.Read");
 
-        (await fixture.Enforcer.AppliesAsync(target, plain, true, Tenant, CancellationToken.None)).ShouldBeFalse();
-        (await fixture.Enforcer.AppliesAsync(target, plain, false, Tenant, CancellationToken.None)).ShouldBeTrue();
+        (await fixture.Enforcer.AppliesAsync(
+            StepUpFixture.Target(StepUpFixture.Sensitive()), StepUpFixture.Principal("Apps.Read"), Tenant, CancellationToken.None)).ShouldBeTrue();
     }
 
     [Fact]
@@ -37,7 +36,7 @@ public sealed class HitLStepUpApplicabilityTests
         var fixture = new StepUpFixture();
 
         (await fixture.Enforcer.AppliesAsync(
-            StepUpFixture.Target(StepUpFixture.Sensitive()), null, true, Tenant, CancellationToken.None)).ShouldBeTrue();
+            StepUpFixture.Target(StepUpFixture.Sensitive()), null, Tenant, CancellationToken.None)).ShouldBeTrue();
     }
 
     [Fact]
@@ -46,7 +45,7 @@ public sealed class HitLStepUpApplicabilityTests
         var fixture = new StepUpFixture();
 
         (await fixture.Enforcer.AppliesAsync(
-            StepUpFixture.Target(TraceFixtures.Table("id", "name")), StepUpFixture.Principal("Agent.Read"), true, Tenant, CancellationToken.None))
+            StepUpFixture.Target(TraceFixtures.Table("id", "name")), StepUpFixture.Principal("Agent.Read"), Tenant, CancellationToken.None))
             .ShouldBeFalse();
     }
 
@@ -56,7 +55,7 @@ public sealed class HitLStepUpApplicabilityTests
         var fixture = new StepUpFixture(enabled: false);
 
         (await fixture.Enforcer.AppliesAsync(
-            StepUpFixture.Target(StepUpFixture.Sensitive()), StepUpFixture.Principal("Agent.Read"), true, Tenant, CancellationToken.None))
+            StepUpFixture.Target(StepUpFixture.Sensitive()), StepUpFixture.Principal("Agent.Read"), Tenant, CancellationToken.None))
             .ShouldBeFalse();
     }
 
@@ -66,7 +65,7 @@ public sealed class HitLStepUpApplicabilityTests
         var fixture = new StepUpFixture();
 
         await fixture.Enforcer.AppliesAsync(
-            StepUpFixture.Target(StepUpFixture.Sensitive()), StepUpFixture.Principal("Agent.Read"), true, Tenant, CancellationToken.None);
+            StepUpFixture.Target(StepUpFixture.Sensitive()), StepUpFixture.Principal("Agent.Read"), Tenant, CancellationToken.None);
 
         fixture.Approvals.GetPendingTickets(Tenant).ShouldBeEmpty();
         fixture.Approvals.GetPendingTickets().ShouldBeEmpty();

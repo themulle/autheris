@@ -42,14 +42,19 @@ public sealed class StatementPhaseServiceTraceContributorTests
         entry.Summary.ShouldBe(DecisionTraceSummaries.HitLStepUp);
     }
 
-    [Fact]
-    public async Task HitL_NoRestrictedScopeOverHttp_IsAbsent_ButPresentOverMcp()
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(AccessTransport.Rest)]
+    [InlineData(AccessTransport.GraphQl)]
+    [InlineData(AccessTransport.OData)]
+    [InlineData(AccessTransport.WebSql)]
+    [InlineData(AccessTransport.Mcp)]
+    public async Task HitL_NoRestrictedScope_ReportsOnEveryChannel(AccessTransport transport)
     {
         var contributor = new HitLStepUpTraceContributor(new StepUpFixture().Enforcer);
         var plain = StepUpFixture.Principal("Apps.Read");
 
-        (await Run(contributor, Context(StepUpFixture.Sensitive(), AccessTransport.Rest, principal: plain))).ShouldBeNull();
-        (await Run(contributor, Context(StepUpFixture.Sensitive(), AccessTransport.Mcp, principal: plain))).ShouldNotBeNull();
+        (await Run(contributor, Context(StepUpFixture.Sensitive(), transport, principal: plain))).ShouldNotBeNull();
     }
 
     [Fact]

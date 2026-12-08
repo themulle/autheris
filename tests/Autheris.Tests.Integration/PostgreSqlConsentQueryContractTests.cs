@@ -14,6 +14,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>WP-SC-01 on PostgreSQL: result parity of the indexed consent query and index usage.</summary>
+[Collection(SerialIntegrationCollection.Name)]
 public sealed class PostgreSqlConsentQueryContractTests : ConsentQueryContractTestsBase
 {
     private PostgreSqlTestDatabase? _db;
@@ -35,7 +36,7 @@ public sealed class PostgreSqlConsentQueryContractTests : ConsentQueryContractTe
                 Provider = "PostgreSql", ConnectionString = _db.ConnectionString, SeedDemoData = false
             }
         });
-        _repo = GovernanceStoreFactory.CreatePostgreSql(Substitute.For<IEpochValidationService>(), options, env);
+        _repo = GovernanceStoreFactory.CreatePostgreSql(Substitute.For<IEpochValidationService>(), options, env, individualGrantLimits: GrantLimits);
         return _repo;
     }
 

@@ -163,7 +163,7 @@ public sealed class PostgreSqlCatalogVisibilityGrantContractTests(GovernancePost
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "catalog_visibility_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerCatalogVisibilityGrantContractTests(GovernanceSqlServerFixture fixture) : CatalogVisibilityGrantContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

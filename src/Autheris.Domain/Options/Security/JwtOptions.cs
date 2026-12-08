@@ -420,8 +420,8 @@ public sealed class HitLStepUpOptions
 {
     /// <summary>
     /// Enables HitL step-up approval enforcement for high-sensitivity operations. When enabled, the gate covers MCP
-    /// and every HTTP read path (WebSQL, REST data, procedures, GraphQL, OData and analytics) for restricted-scope
-    /// tokens reading step-up tables. Default <c>true</c>.
+    /// and every HTTP read path (WebSQL, REST data, procedures, GraphQL, OData and analytics) for every caller reading
+    /// step-up tables, whatever the token scope. Default <c>true</c>.
     /// </summary>
     public bool Enabled { get; init; } = true;
 

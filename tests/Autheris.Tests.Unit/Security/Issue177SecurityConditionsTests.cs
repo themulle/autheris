@@ -79,7 +79,6 @@ public sealed class Issue177SecurityConditionsTests : IDisposable
         SecurityTestQuery.ResolverExecuted = false;
         SecurityTestQuery.ThrowException = false;
         SecurityTestQuery.RowsToReport = 0;
-        CatalogRelationRegistry.Clear();
     }
 
     public void Dispose()
@@ -87,7 +86,6 @@ public sealed class Issue177SecurityConditionsTests : IDisposable
         SecurityTestQuery.ResolverExecuted = false;
         SecurityTestQuery.ThrowException = false;
         SecurityTestQuery.RowsToReport = 0;
-        CatalogRelationRegistry.Clear();
     }
 
     private static IRequestExecutor CreateExecutor(
@@ -286,15 +284,16 @@ public sealed class Issue177SecurityConditionsTests : IDisposable
             .BuildRequestExecutorAsync()).Schema;
 
         // Register ONLY customer as ManyToOne
-        CatalogRelationRegistry.Register("Order", "customer", RelationCardinality.ManyToOne);
-        CatalogRelationRegistry.Register("Customer", "address", RelationCardinality.OneToOne);
+        var registry = new DefaultCatalogRelationRegistry();
+        registry.Register("Order", "customer", RelationCardinality.ManyToOne);
+        registry.Register("Customer", "address", RelationCardinality.OneToOne);
         // Order.uncatalogedCustomer is NOT registered
 
         var docVerified = Utf8GraphQLParser.Parse("{ orders(first: 10) { customer { id } } }");
         var docUncataloged = Utf8GraphQLParser.Parse("{ orders(first: 10) { uncatalogedCustomer { id } } }");
 
-        int costVerified = QueryCostAnalyzerRule.CalculateCost(docVerified, schema);
-        int costUncataloged = QueryCostAnalyzerRule.CalculateCost(docUncataloged, schema);
+        int costVerified = QueryCostAnalyzerRule.CalculateCost(docVerified, schema, relationRegistry: registry);
+        int costUncataloged = QueryCostAnalyzerRule.CalculateCost(docUncataloged, schema, relationRegistry: registry);
 
         // Uncataloged field must fail closed and incur higher cost
         costUncataloged.ShouldBeGreaterThan(costVerified);

@@ -11,7 +11,7 @@ using Xunit;
 using Autheris.Tests.Integration.Governance;
 
 /// <summary>All Oracle integration classes share one container (WP-X0z): the Oracle Free image is heavy.</summary>
-[CollectionDefinition(Name)]
+[CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class OracleCollection : ICollectionFixture<AstCompilerOracleFixture>
 {
     public const string Name = "Oracle Free";

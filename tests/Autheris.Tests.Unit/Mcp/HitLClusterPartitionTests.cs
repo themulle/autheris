@@ -12,6 +12,7 @@ using Autheris.Application.State;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Tests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -342,10 +343,196 @@ public sealed class HitLClusterPartitionTests
             openChallenge.ApprovalId, "query_sql", "tenant-a", "S-1-5-21-REQ", table, justification)).ShouldBeFalse();
     }
 
+    private static readonly TableIdentifier RaceTable = new("hr", "dbo", "salaries");
+    private const string RaceJustification = "stepup:v1:race";
+    private const string RaceRequester = "S-1-5-21-REQ";
+    private const string ConsumedKeyPrefix = "hitl:consumed:";
+
+    private static async Task<string> CreateApprovedAsync(HitLStepUpApprovalService node, string justification = RaceJustification)
+    {
+        var challenge = await node.CreateChallengeAsync("query_sql", "tenant-a", RaceRequester, RaceTable, justification);
+        var approval = await node.ApproveStepUpRequestAsync(
+            challenge.ApprovalId,
+            new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"], "tenant-a"));
+        approval.IsApproved.ShouldBeTrue();
+        return challenge.ApprovalId;
+    }
+
+    private static Task<bool> ConsumeAsync(HitLStepUpApprovalService node, string id) =>
+        node.TryConsumeApprovedTicketAsync(id, "query_sql", "tenant-a", RaceRequester, RaceTable, RaceJustification);
+
+    private static Task<bool> ConsumeBatchAsync(HitLStepUpApprovalService node, params string[] ids) =>
+        node.TryConsumeApprovedTicketsAsync(
+            ids.Select(static id => new HitLTicketConsumeRequest(id, "query_sql", "tenant-a", RaceRequester, RaceTable, RaceJustification)).ToList());
+
+    private static ClusterStateUnavailableException Unavailable() =>
+        new("set_if_not_exists", "k", new InvalidOperationException("redis down"));
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Same_node_loser_cannot_burn_ticket_claimed_by_concurrent_winner()
+    {
+        var calls = 0;
+        var winnerGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new Autheris.Tests.Common.Fakes.StubClusterStateProvider
+        {
+            OnSetIfNotExists = (k, _, _, _) =>
+                k.StartsWith(ConsumedKeyPrefix, StringComparison.Ordinal)
+                    ? (Interlocked.Increment(ref calls) == 1 ? new ValueTask<bool>(winnerGate.Task) : ValueTask.FromResult(false))
+                    : ValueTask.FromResult(true)
+        };
+        var node = CreateNodeService(stub, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        var id = await CreateApprovedAsync(node);
+
+        var winner = ConsumeAsync(node, id);
+        await WaitHelper.WaitUntil(() => Volatile.Read(ref calls) == 1, WaitHelper.HangGuard);
+
+        (await ConsumeAsync(node, id)).ShouldBeFalse();
+        winnerGate.SetResult(true);
+
+        (await winner.WaitAsync(WaitHelper.HangGuard)).ShouldBeTrue();
+        (await ConsumeAsync(node, id)).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Same_node_single_loser_cannot_burn_batch_claim()
+    {
+        var calls = 0;
+        var winnerGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        string firstKey = string.Empty;
+        var stub = new Autheris.Tests.Common.Fakes.StubClusterStateProvider
+        {
+            OnSetIfNotExists = (k, _, _, _) =>
+                k == Volatile.Read(ref firstKey)
+                    ? (Interlocked.Increment(ref calls) == 1 ? new ValueTask<bool>(winnerGate.Task) : ValueTask.FromResult(false))
+                    : ValueTask.FromResult(true)
+        };
+        var node = CreateNodeService(stub, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        var a = await CreateApprovedAsync(node, RaceJustification);
+        var b = await CreateApprovedAsync(node, RaceJustification);
+        var first = new[] { a, b }.OrderBy(static x => x, StringComparer.OrdinalIgnoreCase).First();
+        Volatile.Write(ref firstKey, ConsumedKeyPrefix + first);
+
+        var winner = ConsumeBatchAsync(node, a, b);
+        await WaitHelper.WaitUntil(() => Volatile.Read(ref calls) == 1, WaitHelper.HangGuard);
+
+        (await ConsumeAsync(node, first)).ShouldBeFalse();
+        winnerGate.SetResult(true);
+
+        (await winner.WaitAsync(WaitHelper.HangGuard)).ShouldBeTrue();
+        (await ConsumeBatchAsync(node, a, b)).ShouldBeFalse();
+        (await ConsumeAsync(node, first)).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Ticket_consumed_on_other_node_is_not_consumable_or_found_locally_afterwards()
+    {
+        var stub = new Autheris.Tests.Common.Fakes.StubClusterStateProvider();
+        var node = CreateNodeService(stub, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        var id = await CreateApprovedAsync(node);
+        (await stub.SetIfNotExistsAsync(ConsumedKeyPrefix + id, true, TimeSpan.FromMinutes(5))).ShouldBeTrue();
+
+        (await ConsumeAsync(node, id)).ShouldBeFalse();
+        (await node.FindApprovedTicketAsync("query_sql", "tenant-a", RaceRequester, RaceTable, RaceJustification)).ShouldBeNull();
+        (await ConsumeAsync(node, id)).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Cluster_store_exception_with_fail_closed_does_not_consume_and_does_not_flag_elsewhere()
+    {
+        var calls = 0;
+        var stub = new Autheris.Tests.Common.Fakes.StubClusterStateProvider
+        {
+            OnSetIfNotExists = (_, _, _, _) =>
+                Interlocked.Increment(ref calls) == 1
+                    ? ValueTask.FromException<bool>(Unavailable())
+                    : ValueTask.FromResult(true)
+        };
+        var node = CreateNodeService(stub, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32), failClosedOnPartition: true);
+        var id = await CreateApprovedAsync(node);
+
+        (await ConsumeAsync(node, id)).ShouldBeFalse();
+        (await node.FindApprovedTicketAsync("query_sql", "tenant-a", RaceRequester, RaceTable, RaceJustification)).ShouldNotBeNull();
+
+        (await ConsumeAsync(node, id)).ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Fail_open_partition_without_marker_still_blocked_by_ConsumedElsewhere()
+    {
+        var calls = 0;
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new Autheris.Tests.Common.Fakes.StubClusterStateProvider
+        {
+            OnSetIfNotExists = (_, _, _, _) =>
+                Interlocked.Increment(ref calls) == 1 ? new ValueTask<bool>(gate.Task) : ValueTask.FromResult(false)
+        };
+        var node = CreateNodeService(stub, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32), failClosedOnPartition: false);
+        var id = await CreateApprovedAsync(node);
+
+        var failOpenCaller = ConsumeAsync(node, id);
+        await WaitHelper.WaitUntil(() => Volatile.Read(ref calls) == 1, WaitHelper.HangGuard);
+
+        // A definite marker loss is recorded while the first caller is in its partitioned store call.
+        (await ConsumeAsync(node, id)).ShouldBeFalse();
+        gate.SetException(Unavailable());
+
+        (await failOpenCaller.WaitAsync(WaitHelper.HangGuard)).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Batch_holder_with_one_item_marker_lost_does_not_commit_and_releases_only_own_markers()
+    {
+        var stub = new Autheris.Tests.Common.Fakes.StubClusterStateProvider();
+        var node = CreateNodeService(stub, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        var a = await CreateApprovedAsync(node);
+        var b = await CreateApprovedAsync(node);
+        var ordered = new[] { a, b }.OrderBy(static x => x, StringComparer.OrdinalIgnoreCase).ToArray();
+        var own = ordered[0];
+        var foreign = ordered[1];
+        (await stub.SetIfNotExistsAsync(ConsumedKeyPrefix + foreign, true, TimeSpan.FromMinutes(5))).ShouldBeTrue();
+
+        (await ConsumeBatchAsync(node, a, b)).ShouldBeFalse();
+
+        (await stub.GetAsync<object>(ConsumedKeyPrefix + own)).ShouldBeNull();
+        (await stub.GetAsync<object>(ConsumedKeyPrefix + foreign)).ShouldNotBeNull();
+        (await ConsumeAsync(node, own)).ShouldBeTrue();
+        (await ConsumeAsync(node, foreign)).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Revoked_or_expired_ticket_after_marker_win_is_denied()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        var calls = 0;
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new Autheris.Tests.Common.Fakes.StubClusterStateProvider
+        {
+            OnSetIfNotExists = (_, _, _, _) =>
+                Interlocked.Increment(ref calls) == 1 ? new ValueTask<bool>(gate.Task) : ValueTask.FromResult(false)
+        };
+        var node = CreateNodeService(stub, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32), timeProvider: time);
+        var id = await CreateApprovedAsync(node);
+
+        var holder = ConsumeAsync(node, id);
+        await WaitHelper.WaitUntil(() => Volatile.Read(ref calls) == 1, WaitHelper.HangGuard);
+        time.Advance(TimeSpan.FromHours(1));
+        gate.SetResult(true);
+
+        (await holder.WaitAsync(WaitHelper.HangGuard)).ShouldBeFalse();
+    }
+
     private static HitLStepUpApprovalService CreateNodeService(
         IDistributedClusterStateProvider clusterState,
         byte[] hmacSecret,
-        bool failClosedOnPartition = true)
+        bool failClosedOnPartition = true,
+        TimeProvider? timeProvider = null)
     {
         var options = Options.Create(new GatewayOptions
         {
@@ -363,7 +550,8 @@ public sealed class HitLClusterPartitionTests
             options,
             NullLogger<HitLStepUpApprovalService>.Instance,
             clusterState: clusterState,
-            secretProvider: new StaticKeyVaultSecretProvider(hmacSecret));
+            secretProvider: new StaticKeyVaultSecretProvider(hmacSecret),
+            timeProvider: timeProvider);
     }
 
     // Helper types placed after all [Fact] methods so SecurityTestInventoryTests records outer class FQN cleanly.

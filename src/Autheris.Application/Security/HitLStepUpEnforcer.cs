@@ -40,7 +40,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
 
     private readonly IOptions<GatewayOptions> _options;
     private readonly IHitLStepUpApprovalService? _approvalService;
-    private readonly IRestrictedScopePolicy _restrictedScopePolicy;
     private readonly IProtectionSnapshotProvider? _protectionProvider;
     private readonly ITableMetadataRepository? _tableMetadataRepository;
     private readonly IHitLStepUpTicketContext? _ticketContext;
@@ -51,7 +50,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
     public HitLStepUpEnforcer(
         IOptions<GatewayOptions>? options = null,
         IHitLStepUpApprovalService? approvalService = null,
-        IRestrictedScopePolicy? restrictedScopePolicy = null,
         IProtectionSnapshotProvider? protectionProvider = null,
         ITableMetadataRepository? tableMetadataRepository = null,
         IHitLStepUpTicketContext? ticketContext = null,
@@ -60,7 +58,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
     {
         _options = options ?? Options.Create(new GatewayOptions());
         _approvalService = approvalService;
-        _restrictedScopePolicy = restrictedScopePolicy ?? RestrictedScopePolicy.Default;
         _protectionProvider = protectionProvider;
         _tableMetadataRepository = tableMetadataRepository;
         _ticketContext = ticketContext;
@@ -143,20 +140,14 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         return false;
     }
 
-    /// <summary>False when the caller is cleared by the restricted-scope gate; a missing principal never clears.</summary>
-    private bool PassesRestrictedScopeGate(ClaimsPrincipal? principal, bool requireRestrictedScope) =>
-        !(requireRestrictedScope && principal is not null &&
-          _restrictedScopePolicy.HeldBy(TokenAccessScope.GetScopeSet(principal.Claims)).Count == 0);
-
     public async ValueTask<bool> AppliesAsync(
         HitLStepUpTableTarget target,
         ClaimsPrincipal? principal,
-        bool requireRestrictedScope,
         string? tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (!_options.Value.HitLStepUp.Enabled || !PassesRestrictedScopeGate(principal, requireRestrictedScope))
+        if (!_options.Value.HitLStepUp.Enabled)
         {
             return false;
         }
@@ -174,15 +165,8 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
             return HitLStepUpOutcome.Allow;
         }
 
-        // A missing principal is never a bypass: without claims the restricted-scope check cannot clear the caller,
-        // so enforcement continues and restricted tables still require an approved ticket.
-        if (!PassesRestrictedScopeGate(request.Principal, request.RequireRestrictedScope))
-        {
-            return HitLStepUpOutcome.Allow;
-        }
-
-        var deferConsumption = !request.ConsumeWhenRestrictedScopeHeld && request.Principal is not null &&
-            _restrictedScopePolicy.HeldBy(TokenAccessScope.GetScopeSet(request.Principal.Claims)).Count > 0;
+        // Step-up applies to every caller on every channel: no token scope exempts a caller from it.
+        var deferConsumption = !request.ConsumeTickets;
 
         var tenantId = !string.IsNullOrWhiteSpace(request.TenantId)
             ? request.TenantId.Trim()
@@ -329,7 +313,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
 
         if (deferConsumption)
         {
-            // Every table is approved; the statement's execution consumes the tickets (see HitLStepUpRequest.ConsumeWhenRestrictedScopeHeld).
+            // Every table is approved; the statement's execution consumes the tickets (see HitLStepUpRequest.ConsumeTickets).
             return HitLStepUpOutcome.Allow;
         }
 

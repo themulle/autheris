@@ -57,6 +57,7 @@ public interface IUnmaskGrantResolver
 /// </summary>
 public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCacheInvalidator, IDisposable
 {
+    private readonly IIndividualGrantLimits _grantLimits;
     private const int DefaultCapacity = 4096;
 
     private readonly record struct CacheKey(string TenantId, TableIdentifier Table, string SubjectKey, long GovernanceEpoch);
@@ -80,8 +81,10 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
         GovernanceEpochProvider epochProvider,
         IOptions<GovernanceCacheSettings>? cacheSettings = null,
         IGovernanceChangeNotifier? changeNotifier = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _consents = consents ?? throw new ArgumentNullException(nameof(consents));
         _epochProvider = epochProvider ?? throw new ArgumentNullException(nameof(epochProvider));
 
@@ -217,7 +220,7 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
         {
             if (grant.GrantKind != PermissionGrantKind.Unmask
                 || grant.Effect != ConsentEffect.Allow
-                || !grant.IsActive(now)
+                || !grant.IsActive(now, _grantLimits)
                 || !string.Equals(grant.TenantId.Value, tenant.Value, StringComparison.Ordinal))
             {
                 continue;
