@@ -31,4 +31,24 @@ public sealed class ClassificationSourceRankTests
         ClassificationSource.Rank(source).ShouldBe(ClassificationSource.ManualRank);
         ClassificationSource.IsKnown(source).ShouldBeFalse();
     }
+
+    [Theory]
+    [InlineData(null, "INGESTION")]
+    [InlineData("", "INGESTION")]
+    [InlineData("  ", "INGESTION")]
+    [InlineData("INGEST", "INGESTION")]
+    [InlineData("SEED", "INGESTION")]
+    [InlineData("INGESTION", "INGESTION")]
+    [InlineData("proposal", "PROPOSAL")]
+    [InlineData("OWNER", "OWNER")]
+    [InlineData("ADMIN", "ADMIN")]
+    [InlineData("MANUAL", "ADMIN")]
+    [InlineData("legacy-import", "ADMIN")]
+    public void ForIngestionWrite_AlwaysYieldsAPersistedValue_AndUnknownLabelsFailClosedToManual(string? source, string expected)
+    {
+        var result = ClassificationSource.ForIngestionWrite(source);
+
+        result.ShouldBe(expected);
+        ClassificationSource.IsKnown(result).ShouldBeTrue();
+    }
 }
