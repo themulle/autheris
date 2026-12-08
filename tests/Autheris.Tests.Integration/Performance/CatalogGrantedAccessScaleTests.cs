@@ -294,7 +294,7 @@ public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrante
                         // the other half classify a third of their columns.
                         if (i % 2 == 1 && c % 3 == 0)
                         {
-                            classifications[name] = [new ColumnClassification { Scope = ClassificationScopes.Global, TableColumnId = columnId.ToString(), Code = ClassificationScopes.PiiCode, Source = "test", AssignedBy = "test", AssignedAt = DateTimeOffset.UtcNow }];
+                            classifications[name] = [new ColumnClassification { Scope = ClassificationScopes.Global, TableColumnId = columnId.ToString(), Code = ClassificationScopes.PiiCode, Source = "ADMIN", AssignedBy = "test", AssignedAt = DateTimeOffset.UtcNow }];
                         }
                     }
 

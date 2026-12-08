@@ -207,15 +207,10 @@ public abstract class ClassificationContract : GovernanceContractBase
 
         (await Classifications.IsClassificationReferencedAsync(ClassificationScopes.Global, "REF_TAG")).Should().BeFalse();
 
-        await Classifications.AssignColumnClassificationAsync(new ColumnClassification
-        {
-            Scope = Store.TenantA.Value,
-            TableColumnId = columnId,
-            Code = "REF_TAG",
-            Source = "ADMIN",
-            AssignedBy = "admin-a",
-            AssignedAt = FixedTime
-        });
+        await Store.Services.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>().ApplyAsync(
+            new Autheris.Application.Governance.Classification.ColumnClassificationWrite(
+                null, Store.TenantA.Value!, columnId, ClassificationSource.Admin, "admin-a", null, ["REF_TAG"], [], null,
+                OwnSourceRemovalsOnly: false, DryRun: false, FixedTime));
 
         (await Classifications.IsClassificationReferencedAsync(Store.TenantA.Value, "REF_TAG")).Should().BeTrue();
         (await Classifications.IsClassificationReferencedAsync(ClassificationScopes.Global, "REF_TAG")).Should().BeTrue();

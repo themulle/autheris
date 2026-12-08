@@ -12,11 +12,12 @@ using Autheris.Infrastructure.Persistence.Dialects;
 namespace Autheris.Infrastructure.Persistence;
 
 /// <summary>Dialect-neutral persistence store for governance domains, table assignments, object protection metadata, and tenant governance epochs.</summary>
-public sealed class GovernanceDomainStore(
+public sealed partial class GovernanceDomainStore(
     IGovernanceSqlDialect dialect,
     TimeProvider? timeProvider = null,
     IGovernanceChangeNotifier? changeNotifier = null,
-    IGovernanceWriteInvalidator? writeInvalidator = null) : IGovernanceDomainRepository, IAtomicGovernanceDomainRepository, IGovernanceEpochStore
+    IGovernanceWriteInvalidator? writeInvalidator = null,
+    IColumnCatalogVersionWriter? columnCatalogWriter = null) : IGovernanceDomainRepository, IAtomicGovernanceDomainRepository, IGovernanceEpochStore
 {
     private const string UnassignedName = "Unassigned";
     private const string UnassignedCreatedBy = "system:governance-domain-store";
@@ -35,15 +36,15 @@ public sealed class GovernanceDomainStore(
     internal const string EnsureUnassignedSsSql = "INSERT INTO GOVERNANCE_DOMAINS (tenant_id, id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_by, created_at, updated_at) SELECT @tenantId, @id, @name, NULL, NULL, NULL, @defaultClass, @visibility, @isSystem, 1, @createdBy, @createdAt, @updatedAt WHERE NOT EXISTS (SELECT 1 FROM GOVERNANCE_DOMAINS WHERE tenant_id = @tenantId AND id = @id)";
     internal const string UpsertDomainTablePgSql = "INSERT INTO GOVERNANCE_DOMAIN_TABLES (tenant_id, table_id, domain_id, assigned_by, assigned_at) VALUES (@tenantId, @tableId, @domainId, @assignedBy, @assignedAt) ON CONFLICT (tenant_id, table_id) DO UPDATE SET domain_id = EXCLUDED.domain_id, assigned_by = EXCLUDED.assigned_by, assigned_at = EXCLUDED.assigned_at";
     internal const string UpsertDomainTableSsSql = "MERGE GOVERNANCE_DOMAIN_TABLES WITH (HOLDLOCK) AS target USING (VALUES (@tenantId, @tableId)) AS source (tenant_id, table_id) ON target.tenant_id = source.tenant_id AND target.table_id = source.table_id WHEN MATCHED THEN UPDATE SET domain_id = @domainId, assigned_by = @assignedBy, assigned_at = @assignedAt WHEN NOT MATCHED THEN INSERT (tenant_id, table_id, domain_id, assigned_by, assigned_at) VALUES (@tenantId, @tableId, @domainId, @assignedBy, @assignedAt);";
-    internal const string GetProtectionSql = "SELECT column_name, protection_class, mask_category FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId ORDER BY column_name";
-    internal const string UpsertProtectionPgSql = "INSERT INTO OBJECT_PROTECTION (tenant_id, table_id, column_name, protection_class, mask_category, updated_by, updated_at) VALUES (@tenantId, @tableId, @columnName, @protectionClass, @maskCategory, @updatedBy, @updatedAt) ON CONFLICT (tenant_id, table_id, column_name) DO UPDATE SET protection_class = EXCLUDED.protection_class, mask_category = EXCLUDED.mask_category, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at";
-    internal const string UpsertProtectionSsSql = "MERGE OBJECT_PROTECTION WITH (HOLDLOCK) AS target USING (VALUES (@tenantId, @tableId, @columnName)) AS source (tenant_id, table_id, column_name) ON target.tenant_id = source.tenant_id AND target.table_id = source.table_id AND target.column_name = source.column_name WHEN MATCHED THEN UPDATE SET protection_class = @protectionClass, mask_category = @maskCategory, updated_by = @updatedBy, updated_at = @updatedAt WHEN NOT MATCHED THEN INSERT (tenant_id, table_id, column_name, protection_class, mask_category, updated_by, updated_at) VALUES (@tenantId, @tableId, @columnName, @protectionClass, @maskCategory, @updatedBy, @updatedAt);";
+    internal const string GetProtectionSql = "SELECT column_name, protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId ORDER BY column_name";
+    internal const string UpsertProtectionPgSql = "INSERT INTO OBJECT_PROTECTION (tenant_id, table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) VALUES (@tenantId, @tableId, @columnName, @protectionClass, @maskCategory, @source, @updatedBy, @updatedAt) ON CONFLICT (tenant_id, table_id, column_name) DO UPDATE SET protection_class = EXCLUDED.protection_class, mask_category = EXCLUDED.mask_category, source = EXCLUDED.source, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at";
+    internal const string UpsertProtectionSsSql = "MERGE OBJECT_PROTECTION WITH (HOLDLOCK) AS target USING (VALUES (@tenantId, @tableId, @columnName)) AS source (tenant_id, table_id, column_name) ON target.tenant_id = source.tenant_id AND target.table_id = source.table_id AND target.column_name = source.column_name WHEN MATCHED THEN UPDATE SET protection_class = @protectionClass, mask_category = @maskCategory, source = @source, updated_by = @updatedBy, updated_at = @updatedAt WHEN NOT MATCHED THEN INSERT (tenant_id, table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) VALUES (@tenantId, @tableId, @columnName, @protectionClass, @maskCategory, @source, @updatedBy, @updatedAt);";
     internal const string MaskCategoryReferencedSql = "SELECT COUNT(*) FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND UPPER(mask_category) = @category";
     internal const string MaskCategoryReferencedAnyTenantSql = "SELECT COUNT(*) FROM OBJECT_PROTECTION WHERE UPPER(mask_category) = @category";
     internal const string DeleteProtectionSql = "DELETE FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND column_name = @columnName";
     internal const string ClearColumnClassSql = "UPDATE OBJECT_PROTECTION SET protection_class = NULL, updated_by = @updatedBy, updated_at = @updatedAt WHERE tenant_id = @tenantId AND table_id = @tableId AND LOWER(column_name) = LOWER(@columnName) AND mask_category IS NOT NULL";
     internal const string DeleteEmptyColumnProtectionSql = "DELETE FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND LOWER(column_name) = LOWER(@columnName) AND mask_category IS NULL";
-    internal const string GetProtectionBatchSqlPrefix = "SELECT table_id, column_name, protection_class, mask_category FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id IN (";
+    internal const string GetProtectionBatchSqlPrefix = "SELECT table_id, column_name, protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id IN (";
     internal const string GetProtectionBatchSqlSuffix = ") ORDER BY table_id, column_name";
     internal const string GetContainersForTablesSqlPrefix = "SELECT dt.table_id, d.id, d.owner_group_sid, d.default_class, d.visibility FROM GOVERNANCE_DOMAIN_TABLES dt LEFT JOIN GOVERNANCE_DOMAINS d ON d.tenant_id = dt.tenant_id AND d.id = dt.domain_id WHERE dt.tenant_id = @tenantId AND dt.table_id IN (";
     internal const string GetContainersForTablesSqlSuffix = ")";
@@ -72,6 +73,7 @@ public sealed class GovernanceDomainStore(
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly IGovernanceWriteInvalidator _writeInvalidator = writeInvalidator ?? new GovernanceWriteInvalidator(changeNotifier: changeNotifier, timeProvider: timeProvider);
+    private readonly IColumnCatalogVersionWriter? _columnCatalogWriter = columnCatalogWriter;
     private readonly AsyncLocal<AmbientTxState?> _ambientTx = new();
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
 
@@ -81,6 +83,7 @@ public sealed class GovernanceDomainStore(
         public DbTransaction Tx { get; } = tx;
         public bool RollbackRequested { get; set; }
         public List<(string TenantId, long Epoch, Guid? TableId, DateTimeOffset OccurredAtUtc)> Notifications { get; } = [];
+        public List<Func<Task>> AfterCommit { get; } = [];
     }
 
     public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken ct = default)
@@ -97,6 +100,7 @@ public sealed class GovernanceDomainStore(
         var state = new AmbientTxState(conn, tx);
         _ambientTx.Value = state;
         List<(string TenantId, long Epoch, Guid? TableId, DateTimeOffset OccurredAtUtc)>? pendingNotifications = null;
+        List<Func<Task>>? pendingAfterCommit = null;
         try
         {
             await action(ct).ConfigureAwait(false);
@@ -108,6 +112,7 @@ public sealed class GovernanceDomainStore(
             {
                 await tx.CommitAsync(ct).ConfigureAwait(false);
                 pendingNotifications = state.Notifications;
+                pendingAfterCommit = state.AfterCommit;
             }
         }
         catch
@@ -125,6 +130,14 @@ public sealed class GovernanceDomainStore(
             foreach (var n in pendingNotifications)
             {
                 await BroadcastChangeAsync(n.TenantId, n.Epoch, n.TableId, n.OccurredAtUtc).ConfigureAwait(false);
+            }
+        }
+
+        if (pendingAfterCommit is { Count: > 0 })
+        {
+            foreach (var afterCommit in pendingAfterCommit)
+            {
+                await afterCommit().ConfigureAwait(false);
             }
         }
     }
@@ -368,20 +381,6 @@ public sealed class GovernanceDomainStore(
         return accumulators.ToDictionary(static kv => kv.Key, static kv => kv.Value.Result());
     }
 
-    public async Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
-    {
-        var (tenantId, normCol, normProt, actorValue) = ValidateProtectionWrite(tenant, tableId, column, protection, actor);
-        var now = _time.GetUtcNow().ToUniversalTime();
-        var epoch = await RunInTxAsync(async (conn, tx) =>
-        {
-            await WriteProtectionAsync(conn, tx, tenantId, tableId, normCol, normProt, actorValue, now, ct).ConfigureAwait(false);
-            var bumped = await BumpEpochInTxAsync(conn, tx, tenantId, now, ct).ConfigureAwait(false);
-            return (true, bumped);
-        }, ct).ConfigureAwait(false);
-
-        await NotifyChangedAsync(tenantId, epoch, tableId, now).ConfigureAwait(false);
-    }
-
     public async Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
     {
         var (tenantId, _, normProt, actorValue) = ValidateProtectionWrite(tenant, tableId, string.Empty, protection, actor);
@@ -534,7 +533,8 @@ public sealed class GovernanceDomainStore(
             var mask = reader.IsDBNull(o + 2) || string.IsNullOrWhiteSpace(reader.GetString(o + 2)) || string.Equals(reader.GetString(o + 2).Trim(), "PUBLIC", StringComparison.OrdinalIgnoreCase)
                 ? null
                 : reader.GetString(o + 2).Trim();
-            var prot = new ObjectProtection(cls, mask);
+            var source = reader.FieldCount > o + 3 && !reader.IsDBNull(o + 3) ? reader.GetString(o + 3) : null;
+            var prot = new ObjectProtection(cls, mask, source);
             if (col.Length == 0)
             {
                 _table = prot;
@@ -542,10 +542,13 @@ public sealed class GovernanceDomainStore(
             else
             {
                 _columns[col] = _columns.TryGetValue(col, out var ex)
-                    ? new(ex.Class is { } a && cls is { } b ? ProtectionClassExtensions.Max(a, b) : ex.Class ?? cls, ex.MaskCategory ?? mask)
+                    ? new(ex.Class is { } a && cls is { } b ? ProtectionClassExtensions.Max(a, b) : ex.Class ?? cls, ex.MaskCategory ?? mask, HigherRanked(ex.Source, source))
                     : prot;
             }
         }
+
+        private static string? HigherRanked(string? a, string? b) =>
+            ClassificationSource.Rank(a) >= ClassificationSource.Rank(b) ? a : b;
 
         public (ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns) Result() => (_table, _columns.AsReadOnly());
     }
@@ -767,7 +770,7 @@ public sealed class GovernanceDomainStore(
         await using var cmd = Cmd(conn, tx, IsSqlServer ? UpsertProtectionSsSql : UpsertProtectionPgSql, tenantId,
             ("@tableId", tableId.ToString("D"), null), ("@columnName", col, null),
             ("@protectionClass", (object?)p.Class?.ToCanonicalName() ?? DBNull.Value, DbType.String),
-            ("@maskCategory", (object?)p.MaskCategory ?? DBNull.Value, DbType.String), ("@updatedBy", actor, null), ("@updatedAt", now, DbType.DateTimeOffset));
+            ("@maskCategory", (object?)p.MaskCategory ?? DBNull.Value, DbType.String), ("@source", ClassificationSource.Admin, null), ("@updatedBy", actor, null), ("@updatedAt", now, DbType.DateTimeOffset));
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 

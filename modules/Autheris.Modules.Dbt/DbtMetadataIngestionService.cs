@@ -255,6 +255,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         var suppressedRelaxations = new List<DbtSuppressedRelaxation>();
         var removedColumnMetaKeys = new List<DbtRemovedColumnMetaKey>();
         var removedColumnClassifications = new List<DbtRemovedColumnClassification>();
+        var columnRun = new ColumnSyncRun();
         IReadOnlyList<DbtModelDefinition> allModels;
         IReadOnlyList<DbtRelationshipDefinition> relationships;
         IReadOnlyDictionary<string, IReadOnlyList<string>> testToModels = ImmutableDictionary<string, IReadOnlyList<string>>.Empty;
@@ -929,21 +930,9 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             caller.IsClusterAdmin,
             codeRanks,
             deprecationCollector,
+            columnRun,
             ct).ConfigureAwait(false);
         pendingModelUpdates.Clear();
-        if (dryRun && dryRunClassificationBatch.Count > 0)
-        {
-            await SyncColumnClassificationsAsync(
-                dryRunClassificationBatch,
-                warnings,
-                removedColumnClassifications,
-                suppressedRelaxations,
-                caller.IsClusterAdmin,
-                codeRanks,
-                dryRun: true,
-                    ct).ConfigureAwait(false);
-            dryRunClassificationBatch.Clear();
-        }
         if (dryRun && dryRunProtectionBatch.Count > 0)
         {
             await SyncProtectionClassesAsync(
@@ -951,9 +940,25 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 caller.Tenant,
                 warnings,
                 dryRun: true,
-                    deprecationCollector,
+                deprecationCollector,
+                columnRun,
                 ct).ConfigureAwait(false);
             dryRunProtectionBatch.Clear();
+        }
+        if (dryRun && (dryRunClassificationBatch.Count > 0 || columnRun.Protections.Count > 0))
+        {
+            await SyncColumnClassificationsAsync(
+                dryRunClassificationBatch,
+                caller.Tenant,
+                warnings,
+                removedColumnClassifications,
+                suppressedRelaxations,
+                caller.IsClusterAdmin,
+                codeRanks,
+                columnRun,
+                dryRun: true,
+                ct).ConfigureAwait(false);
+            dryRunClassificationBatch.Clear();
         }
         deprecationCollector.FlushLogsAndWarnings(_logger, warnings);
         await SyncGoldenQueriesAsync(pendingGoldenQueries, warnings, ct).ConfigureAwait(false);
@@ -1035,6 +1040,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             MaxPendingDependsOn = dryRun ? _maxPendingDependsOn : null,
             RemovedColumnMetaKeys = removedColumnMetaKeys,
             RemovedColumnClassifications = removedColumnClassifications,
+            SkippedByPrecedenceCount = columnRun.SkippedByPrecedence,
             ReboundCount = creation.ReboundTotal,
             Rebound = creation.Rebound,
             ReboundTruncated = creation.ReboundTotal > creation.Rebound.Count,

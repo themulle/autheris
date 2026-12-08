@@ -301,13 +301,11 @@ public sealed partial class GovernanceDomainStoreSqlTests
         foreach (var badMask in new[] { "PUBLIC", "public", " Public ", new string('X', 65), "bad\nmask" })
         {
             await Should.ThrowAsync<ArgumentException>(() =>
-                store.SetProtectionAsync(TenantA, tableId, "", new ObjectProtection(ProtectionClass.Confidential, badMask), Actor));
+                store.SetTableProtectionAsync(TenantA, tableId, new ObjectProtection(ProtectionClass.Confidential, badMask), null, Actor));
         }
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            store.SetProtectionAsync(TenantA, tableId, "   ", new ObjectProtection(ProtectionClass.Confidential), Actor));
-        await Should.ThrowAsync<ArgumentException>(() =>
-            store.SetProtectionAsync(TenantA, Guid.Empty, "", new ObjectProtection(ProtectionClass.Confidential), Actor));
+            store.SetTableProtectionAsync(TenantA, Guid.Empty, new ObjectProtection(ProtectionClass.Confidential), null, Actor));
         conn.Commands.Count(c => !c.CommandText.StartsWith("SET QUOTED_IDENTIFIER", StringComparison.Ordinal)).ShouldBe(0);
     }
 
@@ -379,12 +377,28 @@ public sealed partial class GovernanceDomainStoreSqlTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
+    public async Task UpsertProtection_WritesSourceExplicitly(string dialectName)
+    {
+        var (store, conn) = CreateStore(dialectName);
+        var sql = dialectName == "SqlServer" ? GovernanceDomainStore.UpsertProtectionSsSql : GovernanceDomainStore.UpsertProtectionPgSql;
+
+        await store.SetTableProtectionAsync(TenantA, Guid.NewGuid(), new ObjectProtection(ProtectionClass.Internal), null, Actor);
+
+        sql.ShouldContain("source, updated_by", Case.Sensitive);
+        sql.ShouldContain("@source, @updatedBy", Case.Sensitive);
+        sql.ShouldContain("source = ", Case.Sensitive);
+        var upsert = conn.Commands.First(c => c.CommandText == sql);
+        upsert.Parameters.ShouldContain(p => p.Name == "@source" && Equals(p.Value, "ADMIN"), "the legacy writer is manual and never relies on the column default");
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
     public async Task SetProtectionAsync_NormalizesOutOfRangeEnumToConfidential_AndDeletesWhenCleared(string dialectName)
     {
         var (store, conn) = CreateStore(dialectName);
         var tableId = Guid.NewGuid();
 
-        await store.SetProtectionAsync(TenantA, tableId, "", new ObjectProtection((ProtectionClass)99, "  PII_HR  "), Actor);
+        await store.SetTableProtectionAsync(TenantA, tableId, new ObjectProtection((ProtectionClass)99, "  PII_HR  "), null, Actor);
         var expectedUpsertSql = dialectName == "SqlServer"
             ? GovernanceDomainStore.UpsertProtectionSsSql
             : GovernanceDomainStore.UpsertProtectionPgSql;
@@ -393,7 +407,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         upsertCmd.Parameters.ShouldContain(p => p.Name == "@maskCategory" && Equals(p.Value, "PII_HR"));
         conn.Commands.ShouldContain(c => c.CommandText == BumpSql(dialectName));
 
-        await store.SetProtectionAsync(TenantA, tableId, "", new ObjectProtection(null, null), Actor);
+        await store.SetTableProtectionAsync(TenantA, tableId, new ObjectProtection(null, null), null, Actor);
         conn.Commands.ShouldContain(c => c.CommandText == GovernanceDomainStore.DeleteProtectionSql);
     }
 
@@ -427,7 +441,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
 
         var tableId = Guid.NewGuid();
         conn.NonQueryResult = 1;
-        await store.SetProtectionAsync(TenantA, tableId, "", new ObjectProtection(ProtectionClass.Secret), Actor);
+        await store.SetTableProtectionAsync(TenantA, tableId, new ObjectProtection(ProtectionClass.Secret), null, Actor);
         notifier.Events.Count.ShouldBe(2);
         notifier.Events[1].TenantId.ShouldBe(TenantA.Value);
         notifier.Events[1].Epoch.ShouldBe(1L);

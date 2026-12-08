@@ -218,6 +218,12 @@ public static class GovernanceClassificationEndpoints
                 Caller: httpContext.User);
 
         var result = await stateMachine.TransitionAsync(proposal, request, ct).ConfigureAwait(false);
+        if (result.SkippedColumns.Count > 0)
+        {
+            httpContext.Features.Get<AuditContext>()?.AdditionalDetails["skipped_columns"] =
+                result.SkippedColumns.Select(static c => new { column = c.Column, reason = c.Reason }).ToArray();
+        }
+
         return result.Success ? Results.Ok(result) : Results.BadRequest(result);
     }
 

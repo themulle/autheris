@@ -1,3 +1,4 @@
+using Autheris.Tests.Unit.TestSupport;
 using System.Security.Claims;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
@@ -48,7 +49,7 @@ public sealed class GovernanceDomainServiceTests
         var consents = Substitute.For<IConsentRepository>();
         var audit = new InMemoryAuditWriter();
         var caps = new GovernanceCapabilities(domainRepository: domains);
-        var service = new GovernanceDomainService(domains, tables, consents, audit, caps, timeProvider: new FakeTimeProvider(T0));
+        var service = new GovernanceDomainService(domains, tables, consents, audit, caps, timeProvider: new FakeTimeProvider(T0), columnStore: new LegacyRepositoryTableStore(domains));
         return (service, domains, tables);
     }
 
@@ -149,16 +150,13 @@ public sealed class GovernanceDomainServiceTests
         });
 
         var itCaller = MakeCaller(new Sid("S-1-5-21-999"), "TenantAdmin");
-        var itResult = await service.SetTableProtectionAsync(itCaller, TenantA, tableIdRef.ToString(), ProtectionClass.Internal, null);
+        var itResult = await service.SetTableProtectionAsync(TableCallers.Manual(itCaller), TenantA, tableIdRef.ToString(), ProtectionClass.Internal, null);
         itResult.Status.ShouldBe(DomainServiceStatus.Forbidden);
 
         var ownerCaller = MakeCaller(OwnerSid, "Consumer", new HashSet<Sid> { OwnerGroupSid });
-        var ownerResult = await service.SetTableProtectionAsync(ownerCaller, TenantA, tableIdRef.ToString(), ProtectionClass.Internal, null);
+        var ownerResult = await service.SetTableProtectionAsync(TableCallers.Manual(ownerCaller), TenantA, tableIdRef.ToString(), ProtectionClass.Internal, null);
         ownerResult.Status.ShouldBe(DomainServiceStatus.Ok);
         ownerResult.Value!.Effective.TableClass.ShouldBe(ProtectionClass.Internal);
-
-        var unknownCol = await service.SetColumnProtectionAsync(ownerCaller, TenantA, tableIdRef.ToString(), "non_existent", ProtectionClass.Secret, null);
-        unknownCol.Status.ShouldBe(DomainServiceStatus.NotFound);
     }
 
     [Fact]

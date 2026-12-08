@@ -99,6 +99,14 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetRequiredService<Autheris.Application.Governance.Requests.IPermissionRequestEngine>(),
                 sp.GetService<Autheris.Application.Common.Interfaces.IIdentitySubjectResolver>()));
         services.AddSingleton<Autheris.Application.Policy.Classification.IClassificationAdminService, Autheris.Application.Policy.Classification.ClassificationAdminService>();
+        services.AddSingleton<Autheris.Application.Governance.Classification.IColumnClassificationService>(sp =>
+            new Autheris.Application.Governance.Classification.ColumnClassificationService(
+                sp.GetRequiredService<Autheris.Application.Governance.Domains.GovernanceDomainService>(),
+                sp.GetRequiredService<Autheris.Application.Common.Interfaces.ITableMetadataRepository>(),
+                sp.GetRequiredService<Autheris.Application.Common.Interfaces.IClassificationRepository>(),
+                sp.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>(),
+                sp.GetRequiredService<Autheris.Application.Common.Interfaces.IGovernanceCapabilities>(),
+                sp.GetService<TimeProvider>()));
         services.AddSingleton<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileGrantMaterializer, Autheris.Application.ConsentRequests.ProfileAssignments.ProfileGrantMaterializer>();
         services.AddScoped<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentMaintenanceService, Autheris.Application.ConsentRequests.ProfileAssignments.ProfileAssignmentMaintenanceService>();
         services.AddSingleton<Autheris.Infrastructure.Persistence.PermissionRequestStore>(sp =>

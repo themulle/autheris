@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Classification;
 using Autheris.Application.Governance.Domains;
+using Autheris.Application.Policy.Classification;
 using Autheris.Application.Governance.Policy;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
@@ -65,6 +67,7 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
         if (!store.IsAvailable) return;
 
         var tableId = Guid.NewGuid();
+        var emailColumnId = Guid.NewGuid();
         var tableRef = new TableIdentifier("crm", "public", "customers");
         await store.TableMetadata.UpsertTableMetadataAsync(new TableMetadata
         {
@@ -80,7 +83,7 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
             },
             Columns =
             [
-                new TableColumn { TableId = tableId, ColumnName = "email", DataType = "varchar" }
+                new TableColumn { Id = emailColumnId, TableId = tableId, ColumnName = "email", DataType = "varchar" }
             ]
         });
 
@@ -129,14 +132,19 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
             CancellationToken.None) as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
         var ownerHttp = BuildHttp(store.TenantA, OwnerSid, "Consumer", new HashSet<Sid> { OwnerGroupSid });
-        var ownerClassify = await GovernanceDomainEndpoints.SetColumnProtectionAsync(
-            ownerHttp,
-            tableRef.ToString(),
-            "email",
-            new GovernanceDomainEndpoints.SetProtectionRequest("SECRET", "PII_EMAIL"),
+        var columnService = new ColumnClassificationService(
             domainService,
-            CancellationToken.None);
-        (ownerClassify as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status200OK);
+            store.TableMetadata,
+            store.Services.GetRequiredService<IClassificationRepository>(),
+            store.Services.GetRequiredService<IColumnClassificationStore>(),
+            caps);
+        var ownerClassify = await columnService.ApplyAsync(
+            ColumnClassificationCaller.Manual(
+                (SecurityPrincipalContext)ownerHttp.Items[SecurityPrincipalContext.ItemKey]!, ClassificationAdminScope.Tenant),
+            ColumnRef.ById(emailColumnId.ToString()),
+            new ColumnClassificationEdit(null, null, null, new ProtectionEdit(ProtectionClass.Secret, "PII_EMAIL")),
+            dryRun: false);
+        ownerClassify.Status.ShouldBe(DomainServiceStatus.Ok);
 
         var (tableProt, colProts) = await store.GovernanceDomains.GetProtectionAsync(store.TenantA, tableId);
         tableProt.ShouldBeNull();

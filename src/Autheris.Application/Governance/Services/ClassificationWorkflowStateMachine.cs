@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.ConsentRequests;
+using Autheris.Application.Governance.Classification;
 using Autheris.Application.Governance.Domains;
 using Autheris.Application.Governance.ConsentRequests;
 using Autheris.Application.Governance.Interfaces;
@@ -43,6 +44,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
     private readonly IGovernanceDomainRepository? _domainRepository;
     private readonly ITableMetadataRepository? _tableMetadataRepository;
     private readonly IProtectionSnapshotProvider? _protectionProvider;
+    private readonly IColumnClassificationService? _columnClassification;
     private readonly ILogger<ClassificationWorkflowStateMachine> _logger;
 
     public ClassificationWorkflowStateMachine(
@@ -56,7 +58,8 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         IGovernanceCapabilities? capabilities = null,
         IGovernanceDomainRepository? domainRepository = null,
         ITableMetadataRepository? tableMetadataRepository = null,
-        IProtectionSnapshotProvider? protectionProvider = null)
+        IProtectionSnapshotProvider? protectionProvider = null,
+        IColumnClassificationService? columnClassification = null)
     {
         _gatewayOptions = gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -69,6 +72,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         _domainRepository = domainRepository;
         _tableMetadataRepository = tableMetadataRepository;
         _protectionProvider = protectionProvider;
+        _columnClassification = columnClassification;
     }
 
     public bool CanZeroTouchAutoApprove(TableClassificationProposal proposal)
@@ -372,10 +376,15 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
             _governanceDomainService is not null)
         {
             var writtenPlanForSave = ResolveWrittenProtection(proposal, request, options);
-            var writeFailure = await WriteEffectiveProtectionAsync(proposal, request, writtenPlanForSave, ct).ConfigureAwait(false);
+            var skippedColumns = new List<SkippedClassificationColumn>();
+            var writeFailure = await WriteEffectiveProtectionAsync(proposal, request, writtenPlanForSave, skippedColumns, ct).ConfigureAwait(false);
             if (writeFailure is not null)
             {
                 result = writeFailure;
+            }
+            else if (skippedColumns.Count > 0)
+            {
+                result = result with { SkippedColumns = skippedColumns };
             }
         }
 
@@ -804,6 +813,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         TableClassificationProposal proposal,
         TableClassificationApprovalRequest request,
         WrittenProtectionPlan writtenPlan,
+        List<SkippedClassificationColumn> skipped,
         CancellationToken ct)
     {
         if (_governanceDomainService is null || request.TenantId is not { } tenant)
@@ -829,12 +839,13 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
 
         var datasetId = proposal.TableIdentifier.ToString();
         var atomic = _domainRepository as IAtomicGovernanceDomainRepository ?? _governanceDomainService!.AtomicRepository;
-        if (atomic is null) return await WriteProtectionBatchAsync(proposal, request, callerCtx, tenant, datasetId, baselineClass, resolvedColumns, ct).ConfigureAwait(false);
+        if (atomic is null) return await WriteProtectionBatchAsync(proposal, request, callerCtx, tenant, datasetId, baselineClass, resolvedColumns, skipped, ct).ConfigureAwait(false);
         try
         {
             await atomic.ExecuteInTransactionAsync(async innerCt =>
             {
-                if (await WriteProtectionBatchAsync(proposal, request, callerCtx, tenant, datasetId, baselineClass, resolvedColumns, innerCt).ConfigureAwait(false) is { } f)
+                skipped.Clear();
+                if (await WriteProtectionBatchAsync(proposal, request, callerCtx, tenant, datasetId, baselineClass, resolvedColumns, skipped, innerCt).ConfigureAwait(false) is { } f)
                     throw new ProtectionBatchRollbackException(f);
             }, ct).ConfigureAwait(false);
             return null;
@@ -850,22 +861,50 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         string datasetId,
         ProtectionClass baselineClass,
         List<(string ColumnName, ProtectionClass Class, string? MaskCategory)> resolvedColumns,
+        List<SkippedClassificationColumn> skipped,
         CancellationToken ct)
     {
-        var tableOutcome = await _governanceDomainService!.SetTableProtectionAsync(callerCtx, tenant, datasetId, baselineClass, requestedMaskCategory: null, ct).ConfigureAwait(false);
+        var tableOutcome = await _governanceDomainService!.SetTableProtectionAsync(
+            ColumnClassificationCaller.ApprovedProposal(callerCtx), tenant, datasetId, baselineClass, requestedMaskCategory: null, ct: ct).ConfigureAwait(false);
         if (tableOutcome.Status == DomainServiceStatus.NotFound) return null;
         if (tableOutcome.Status != DomainServiceStatus.Ok)
             return Fail(proposal, request, tableOutcome.ErrorCode ?? "PROTECTION_WRITE_FAILED", tableOutcome.ErrorMessage ?? "Failed to write table protection.");
+        if (tableOutcome.Value is { Outcome: ColumnWriteOutcome.SkippedByPrecedence })
+            skipped.Add(new SkippedClassificationColumn(SkippedClassificationColumn.TableMarker, SkippedClassificationColumn.PrecedenceReason));
 
-        foreach (var (colName, colClass, colMask) in resolvedColumns)
+        TableMetadata? tableMeta = _tableMetadataRepository is null
+            ? null
+            : await _tableMetadataRepository.GetTableMetadataAsync(proposal.TableIdentifier, ct).ConfigureAwait(false);
+        foreach (var (colName, colClass, colMask) in OrderForWrite(resolvedColumns, tableMeta))
         {
             if (colClass == baselineClass && colMask is null) continue;
-            var colOutcome = await _governanceDomainService!.SetColumnProtectionAsync(callerCtx, tenant, datasetId, colName, colClass, colMask, ct).ConfigureAwait(false);
+            if (_columnClassification is null)
+                return Fail(proposal, request, "PROTECTION_WRITE_FAILED", "Column classification writes are not available.");
+            var colOutcome = await _columnClassification.ApplyAsync(
+                ColumnClassificationCaller.ApprovedProposal(callerCtx),
+                ColumnRef.ByName(datasetId, colName),
+                new ColumnClassificationEdit(null, null, null, new ProtectionEdit(colClass, colMask)),
+                dryRun: false,
+                ct).ConfigureAwait(false);
             if (colOutcome.Status != DomainServiceStatus.Ok && colOutcome.Status != DomainServiceStatus.NotFound)
                 return Fail(proposal, request, colOutcome.ErrorCode ?? "PROTECTION_WRITE_FAILED", colOutcome.ErrorMessage ?? $"Failed to write column protection for '{colName}'.");
+            if (colOutcome.Value is { Outcome: ColumnWriteOutcome.SkippedByPrecedence })
+                skipped.Add(new SkippedClassificationColumn(colName, SkippedClassificationColumn.PrecedenceReason));
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Column writes lock the column row; two approvals touching the same columns would deadlock if they locked in opposite orders. The
+    /// batch therefore writes in ascending column id order (column name when the catalog has no id for the column).
+    /// </summary>
+    internal static IReadOnlyList<(string ColumnName, ProtectionClass Class, string? MaskCategory)> OrderForWrite(
+        List<(string ColumnName, ProtectionClass Class, string? MaskCategory)> columns, TableMetadata? table)
+    {
+        var ids = table?.Columns.ToDictionary(static c => c.ColumnName, static c => c.Id.ToString("D"), StringComparer.OrdinalIgnoreCase);
+        string KeyOf(string name) => ids is not null && ids.TryGetValue(name, out var id) ? id : string.Empty;
+        return columns.OrderBy(c => KeyOf(c.ColumnName), StringComparer.Ordinal).ThenBy(static c => c.ColumnName, StringComparer.Ordinal).ToList();
     }
 
     private sealed class ProtectionBatchRollbackException(TableClassificationApprovalResult failure) : Exception { public TableClassificationApprovalResult Failure { get; } = failure; }

@@ -24,6 +24,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Autheris.Infrastructure.Persistence;
+using Autheris.Tests.Unit.Governance.Classification;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -39,7 +40,7 @@ public sealed class DbtSyncSkipUnchangedTests
         public Dictionary<string, List<DatasetTag>> TagStore { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<Guid, DiscoveryArtifacts> ArtifactStoreData { get; } = new();
         public Dictionary<string, List<GoldenQueryStoreRecord>> GoldenQueries { get; } = new(StringComparer.Ordinal);
-        public Dictionary<string, List<ColumnClassification>> Classifications { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<ColumnClassification> ClassificationRows { get; } = [];
 
         public int UpsertCalls { get; private set; }
         public int UpsertedTableCount { get; private set; }
@@ -47,7 +48,7 @@ public sealed class DbtSyncSkipUnchangedTests
         public int ArtifactUpsertCalls { get; private set; }
         public int AuditRecordCalls { get; private set; }
         public int GoldenQueryReplaceCalls { get; private set; }
-        public int ClassificationAssignCalls { get; private set; }
+        public int ClassificationAssignCalls => ColumnService.Calls.Count;
         public int CatalogVersionBumps { get; private set; }
         public int TableEpochBumps { get; private set; }
         public int CatalogChangedEvents { get; private set; }
@@ -57,6 +58,7 @@ public sealed class DbtSyncSkipUnchangedTests
         public IAuditWriter AuditWriter { get; } = Substitute.For<IAuditWriter>();
         public IGoldenQueryRepository GoldenQueryRepo { get; } = Substitute.For<IGoldenQueryRepository>();
         public IClassificationRepository ClassificationRepo { get; } = Substitute.For<IClassificationRepository>();
+        public InMemoryColumnClassificationService ColumnService { get; }
         public ICatalogVersionFlusher VersionFlusher { get; } = Substitute.For<ICatalogVersionFlusher>();
         public ICatalogDirtyFlag DirtyFlag { get; } = Substitute.For<ICatalogDirtyFlag>();
         public DbtMetadataIngestionService Service { get; }
@@ -69,6 +71,9 @@ public sealed class DbtSyncSkipUnchangedTests
                 Tenancy = new TenancyOptions { DefaultTenantId = "warehouse" }
             };
             options.DataSources.Connections["warehouse"] = new DataSourceConnectionOptions { Provider = "PostgreSql" };
+            ColumnService = new InMemoryColumnClassificationService(
+                ClassificationRows,
+                InMemoryColumnClassificationService.ResolverOf(() => Store.Values.ToList()));
 
             Repo.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
@@ -226,22 +231,7 @@ public sealed class DbtSyncSkipUnchangedTests
                 .Returns(call =>
                 {
                     var colId = call.ArgAt<string>(0);
-                    return Task.FromResult<IReadOnlyList<ColumnClassification>>(
-                        Classifications.TryGetValue(colId, out var list) ? list : Array.Empty<ColumnClassification>());
-                });
-            ClassificationRepo.AssignColumnClassificationAsync(Arg.Any<ColumnClassification>(), Arg.Any<CancellationToken>())
-                .Returns(call =>
-                {
-                    ClassificationAssignCalls++;
-                    var c = call.Arg<ColumnClassification>();
-                    if (!Classifications.TryGetValue(c.TableColumnId, out var list))
-                    {
-                        list = [];
-                        Classifications[c.TableColumnId] = list;
-                    }
-
-                    list.Add(c);
-                    return Task.CompletedTask;
+                    return Task.FromResult<IReadOnlyList<ColumnClassification>>(ClassificationRows.Where(r => r.TableColumnId == colId).ToList());
                 });
 
             VersionFlusher.FlushCatalogVersionAsync(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
@@ -274,7 +264,8 @@ public sealed class DbtSyncSkipUnchangedTests
                 goldenQueryRepository: withExtras ? GoldenQueryRepo : null,
                 auditWriter: withExtras ? AuditWriter : null,
                 classificationRepository: withExtras ? ClassificationRepo : null,
-                catalogWriteScopeFactory: scopeFactory);
+                catalogWriteScopeFactory: scopeFactory,
+                columnClassification: withExtras ? ColumnService : null);
         }
 
         public void ResetCounters()
@@ -285,7 +276,7 @@ public sealed class DbtSyncSkipUnchangedTests
             ArtifactUpsertCalls = 0;
             AuditRecordCalls = 0;
             GoldenQueryReplaceCalls = 0;
-            ClassificationAssignCalls = 0;
+            ColumnService.Calls.Clear();
             CatalogVersionBumps = 0;
             TableEpochBumps = 0;
             CatalogChangedEvents = 0;

@@ -24,7 +24,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<IProductCatalogObjectWriter>(sp => new Autheris.Infrastructure.Persistence.Products.ProductCatalogObjectWriter(sp.GetRequiredService<Autheris.Infrastructure.Persistence.GovernanceRepository>()));
         services.AddSingleton<IProductCatalogStore>(sp => new ProductCatalogStore(
             sp.GetRequiredService<IProductCatalogObjectWriter>(),
-            sp.GetRequiredService<IClassificationRepository>(),
+            sp.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationService>(),
             sp.GetService<TimeProvider>(),
             sp.GetService<IProcedureRegistry>()));
         services.AddScoped<IProductReadAccess, ProductReadAccess>();

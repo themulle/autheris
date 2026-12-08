@@ -77,6 +77,9 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
     [InlineData("GET", "/odata/v4/finance/openapi.json")]
     [InlineData("GET", "/odata/v4/finance/openapi.yaml")]
     [InlineData("GET", "/odata/v4/$openapi/schemas/finance/dbo/finance_table_1")]
+    [InlineData("PUT", "/api/v1/catalog/columns/3f6c4b0e-5a37-4d6b-9d1e-0a1b2c3d4e5f/classifications/PII")]
+    [InlineData("DELETE", "/api/v1/catalog/columns/3f6c4b0e-5a37-4d6b-9d1e-0a1b2c3d4e5f/classifications/PII")]
+    [InlineData("PUT", "/api/v1/governance/objects/crm.public.orders/columns/email/protection")]
     public async Task Removed_routes_return_404_for_admin_and_anonymous(string method, string route)
     {
         using var admin = CreateAdminClient();

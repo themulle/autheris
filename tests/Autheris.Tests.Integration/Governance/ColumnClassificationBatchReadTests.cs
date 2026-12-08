@@ -114,10 +114,11 @@ public sealed class ColumnClassificationBatchReadTests : IClassFixture<ColumnCla
                 var ids = stored!.Columns.Select(static c => c.Id.ToString()).ToList();
                 var now = DateTimeOffset.UtcNow;
 
-                async Task Classify(string columnId, string scope, string code) => await repo.AssignColumnClassificationAsync(new ColumnClassification
-                {
-                    Scope = scope, TableColumnId = columnId, Code = code, Source = "test", AssignedBy = "test", AssignedAt = now
-                });
+                var columnStore = services.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>();
+                async Task Classify(string columnId, string scope, string code) => await columnStore.ApplyAsync(
+                    new Autheris.Application.Governance.Classification.ColumnClassificationWrite(
+                        null, scope, columnId, ClassificationSource.Admin, "test", null, [code], [], null,
+                        OwnSourceRemovalsOnly: false, DryRun: false, now));
 
                 async Task Override(string columnId, string scope, string? code, MaskFunction function) => await repo.UpsertColumnMaskOverrideAsync(new ColumnMaskOverride
                 {

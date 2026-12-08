@@ -4,6 +4,7 @@ using Autheris.Application.Audit;
 using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
+using Autheris.Application.Governance.Classification;
 using Autheris.Application.Governance.Grants;
 using Autheris.Application.Governance.Paging;
 using Autheris.Application.Governance.Policy;
@@ -59,7 +60,9 @@ public sealed record ProtectionWriteOutcome(
     string? Column,
     EffectiveProtection Effective,
     int CoveringGrantsCount = 0,
-    bool LooserThanContainer = false);
+    bool LooserThanContainer = false,
+    ColumnWriteOutcome Outcome = ColumnWriteOutcome.Applied,
+    IReadOnlyList<string>? KeptColumns = null);
 
 /// <summary>
 /// Authoritative application service for governance domains, owner groups, domain table assignments,
@@ -76,7 +79,8 @@ public sealed partial class GovernanceDomainService(
     TimeProvider? timeProvider = null,
     IDataProductRepository? products = null,
     IOptions<GatewayOptions>? gatewayOptions = null,
-    IGovernanceWriteInvalidator? writeInvalidator = null)
+    IGovernanceWriteInvalidator? writeInvalidator = null,
+    IColumnClassificationStore? columnStore = null)
 {
     private static readonly string[] SafeContactSchemes = ["https", "http", "mailto"];
     private static readonly string[] DangerousContactPrefixes = ["javascript:", "vbscript:", "data:", "file:"];
@@ -94,10 +98,13 @@ public sealed partial class GovernanceDomainService(
     private readonly OwnerGrantSynchronizer _ownerGrants = new(consents, tables, timeProvider: timeProvider);
     private readonly IDataProductRepository? _products = products;
     private readonly GatewayOptions? _gatewayOptions = gatewayOptions?.Value;
+    private readonly IColumnClassificationStore? _columnStore = columnStore ?? domains as IColumnClassificationStore;
+
+    internal Task InvalidateWideAsync(TenantId tenant, CancellationToken ct) => _writeInvalidator.InvalidateWideAsync(tenant, ct: ct);
 
     internal IAtomicGovernanceDomainRepository? AtomicRepository => _domains as IAtomicGovernanceDomainRepository;
 
-    private Task RunAtomicAsync(Func<CancellationToken, Task> action, CancellationToken ct) =>
+    internal Task RunAtomicAsync(Func<CancellationToken, Task> action, CancellationToken ct) =>
         _domains is IAtomicGovernanceDomainRepository atomic ? atomic.ExecuteInTransactionAsync(action, ct) : action(ct);
 
     private async Task<DomainServiceResult<T>> RunAtomicWriteAsync<T>(
@@ -640,7 +647,7 @@ public sealed partial class GovernanceDomainService(
             tableIds
         }, ct);
 
-    private Task RecordAuditAsync(
+    internal Task RecordAuditAsync(
         TenantId tenant,
         Sid actor,
         string eventType,

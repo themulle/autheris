@@ -95,12 +95,13 @@ public abstract class CacheCoherenceClusterTests : IAsyncLifetime
         initial2.TableClass.ShouldBe(ProtectionClass.Internal);
 
         // Tighten protection on Node 1 without direct invalidation of Node 2.
-        await Store.GovernanceDomains.SetProtectionAsync(
-            Store.TenantA,
-            tableId,
-            "salary",
-            new ObjectProtection(ProtectionClass.Secret, "PII_SALARY"),
-            Actor);
+        var salary = storedMeta.Columns.Single(c => c.ColumnName == "salary");
+        var columnWrite = await Store.Services.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>().ApplyAsync(
+            new Autheris.Application.Governance.Classification.ColumnClassificationWrite(
+                Store.TenantA, Store.TenantA.Value!, salary.Id.ToString(), ClassificationSource.Admin, Actor.Value, null, [], [],
+                new Autheris.Application.Governance.Classification.ProtectionEdit(ProtectionClass.Secret, "PII_SALARY"),
+                OwnSourceRemovalsOnly: false, DryRun: false, DateTimeOffset.UtcNow));
+        columnWrite.Outcome.ShouldBe(Autheris.Application.Governance.Classification.ColumnWriteOutcome.Applied);
 
         var immediate1 = await sp1.GetAsync(Store.TenantA, tableIdent);
         immediate1.TableClass.ShouldBe(ProtectionClass.Secret);

@@ -5,11 +5,17 @@ using System;
 using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading.Tasks;
+using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Classification;
+using Autheris.Application.Governance.Domains;
 using Autheris.Application.Governance.Services;
+using Autheris.Tests.Unit.Governance.Classification;
+using NSubstitute;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -195,5 +201,123 @@ public sealed class ClassificationWorkflowStateMachineTests
             DateTimeOffset.UtcNow);
 
         stateMachine.CanZeroTouchAutoApprove(disputedTable).ShouldBeFalse();
+    }
+
+    private static readonly Sid ProposerSid = new("S-1-5-21-100-200-300-11");
+    private static readonly Sid ReviewerSid = new("S-1-5-21-100-200-300-22");
+
+    private static (ClassificationWorkflowStateMachine Machine, TableClassificationProposal Proposal, TableClassificationApprovalRequest Request) ApprovalOver(
+        ColumnClassificationFixture f, IColumnClassificationService service)
+    {
+        var options = new GatewayOptions { Classification = new ClassificationOptions() };
+        var machine = new ClassificationWorkflowStateMachine(
+            new StaticOptionsMonitor<GatewayOptions>(options),
+            NullLogger<ClassificationWorkflowStateMachine>.Instance,
+            governanceDomainService: f.Domain,
+            capabilities: f.Capabilities,
+            domainRepository: f.Domains,
+            tableMetadataRepository: f.Tables,
+            columnClassification: service);
+        var proposal = new TableClassificationProposal(
+            Guid.NewGuid(),
+            ColumnClassificationFixture.Orders,
+            ProposerSid.Value,
+            "PENDING_OWNER_REVIEW",
+            [
+                new("email", "varchar", "L3_CONFIDENTIAL", 3, "EMAIL", "MASK", 0.95, false, Reasoning: null, ProposedProtectionClass: ProtectionClass.Confidential, ProposedMaskCategory: ClassificationScopes.PiiCode)
+            ],
+            ColumnClassificationFixture.T0,
+            ProposedBySid: ProposerSid.Value,
+            TenantId: TenantA);
+        var request = new TableClassificationApprovalRequest(
+            proposal.ProposalId,
+            proposal.TableIdentifier,
+            ReviewerSid,
+            "DATA_GOVERNANCE_REVIEWER",
+            "APPROVE",
+            [],
+            TenantId: TenantA,
+            Caller: GovAdminPrincipal(ReviewerSid.Value));
+        return (machine, proposal, request);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Approve_ManualColumn_SkippedAndReported()
+    {
+        var f = ColumnClassificationFixture.Create();
+        f.Store.Respond = write => new ColumnClassificationWriteResult(
+            ColumnWriteOutcome.SkippedByPrecedence,
+            new ColumnClassificationState([], new ObjectProtection(ProtectionClass.Secret, null, "ADMIN")),
+            new ColumnClassificationState([], new ObjectProtection(ProtectionClass.Secret, null, "ADMIN")));
+        var (machine, proposal, request) = ApprovalOver(f, f.Service);
+
+        var result = await machine.TransitionAsync(proposal, request);
+
+        result.Success.ShouldBeTrue(result.Message);
+        result.NewStatus.ShouldBe("CLASSIFIED");
+        var skipped = result.SkippedColumns.ShouldHaveSingleItem();
+        skipped.Column.ShouldBe("email");
+        skipped.Reason.ShouldBe("PRECEDENCE");
+        var write = f.Store.Writes.ShouldHaveSingleItem();
+        write.Source.ShouldBe(ClassificationSource.Proposal);
+    }
+
+    [Fact]
+    public async Task Approve_IngestionColumn_Applied()
+    {
+        var f = ColumnClassificationFixture.Create();
+        var (machine, proposal, request) = ApprovalOver(f, f.Service);
+
+        var result = await machine.TransitionAsync(proposal, request);
+
+        result.Success.ShouldBeTrue(result.Message);
+        result.SkippedColumns.ShouldBeEmpty();
+        var write = f.Store.Writes.ShouldHaveSingleItem();
+        write.Source.ShouldBe(ClassificationSource.Proposal);
+        write.Protection.ShouldBe(new ProtectionEdit(ProtectionClass.Confidential, ClassificationScopes.PiiCode));
+        write.Scope.ShouldBe("tenant-a");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Approve_ManualColumn_StillRunsCanClassifyPerColumn()
+    {
+        var f = ColumnClassificationFixture.Create();
+        var denying = Substitute.For<IGovernanceCapabilities>();
+        denying.CanClassifyAsync(Arg.Any<SecurityPrincipalContext>(), Arg.Any<ContainerRef>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns(false);
+        var service = new ColumnClassificationService(f.Domain, f.Tables, f.Classifications, f.Store, denying, f.Time);
+        var (machine, proposal, request) = ApprovalOver(f, service);
+
+        var result = await machine.TransitionAsync(proposal, request);
+
+        result.Success.ShouldBeFalse();
+        result.ErrorCode.ShouldBe(ColumnClassificationService.AuthorityRequiredCode);
+        f.Store.Writes.ShouldBeEmpty();
+        await denying.Received().CanClassifyAsync(Arg.Any<SecurityPrincipalContext>(), Arg.Any<ContainerRef>(), TenantA, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void ProposalBatch_WritesColumnsInAscendingColumnIdOrder()
+    {
+        var tableId = Guid.NewGuid();
+        var table = new TableMetadata
+        {
+            Identifier = new TableIdentifier("crm", "public", "orders"),
+            Table = new Table { Id = tableId, SourceName = "crm", SchemaName = "public", TableName = "orders" },
+            Columns =
+            [
+                new TableColumn { Id = Guid.Parse("00000000-0000-0000-0000-000000000009"), TableId = tableId, ColumnName = "alpha" },
+                new TableColumn { Id = Guid.Parse("00000000-0000-0000-0000-000000000002"), TableId = tableId, ColumnName = "zulu" },
+                new TableColumn { Id = Guid.Parse("00000000-0000-0000-0000-000000000005"), TableId = tableId, ColumnName = "mike" }
+            ]
+        };
+        var requested = new List<(string ColumnName, ProtectionClass Class, string? MaskCategory)>
+        {
+            ("alpha", ProtectionClass.Secret, null), ("zulu", ProtectionClass.Secret, null), ("mike", ProtectionClass.Secret, null)
+        };
+
+        ClassificationWorkflowStateMachine.OrderForWrite(requested, table).Select(static c => c.ColumnName).ShouldBe(["zulu", "mike", "alpha"]);
+        ClassificationWorkflowStateMachine.OrderForWrite(requested, null).Select(static c => c.ColumnName).ShouldBe(["alpha", "mike", "zulu"]);
     }
 }

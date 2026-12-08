@@ -1,4 +1,6 @@
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Classification;
+using Autheris.Tests.Unit.Governance.Classification;
 using Autheris.Application.Products;
 using NSubstitute;
 using Shouldly;
@@ -12,7 +14,7 @@ public sealed class ProductCatalogPersistenceTests
     private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_view");
 
     private readonly ProductHarness _h = new();
-    private readonly IClassificationRepository _classifications = Substitute.For<IClassificationRepository>();
+    private readonly RecordingColumnClassificationService _classifications = new();
 
     [Fact]
     public async Task ProductCatalogStore_PersistsValidProductIdentity()
@@ -102,11 +104,13 @@ public sealed class ProductCatalogPersistenceTests
         written.Table.IsActive.ShouldBeTrue();
         var email = written.Columns.Single(c => c.ColumnName == "email");
         var segment = written.Columns.Single(c => c.ColumnName == "segment");
-        await classifications.Received(1).AssignColumnClassificationAsync(
-            Arg.Is<ColumnClassification>(a => a.TableColumnId == email.Id.ToString() && a.Code == ClassificationScopes.PiiCode && a.Scope == ClassificationScopes.Global), Arg.Any<CancellationToken>());
-        await classifications.DidNotReceive().AssignColumnClassificationAsync(
-            Arg.Is<ColumnClassification>(a => a.TableColumnId == segment.Id.ToString()), Arg.Any<CancellationToken>());
-        await classifications.Received(1).RemoveColumnClassificationAsync(ClassificationScopes.Global, segment.Id.ToString(), ClassificationScopes.PiiCode, Arg.Any<CancellationToken>());
+        var emailCall = classifications.Calls.Single(c => c.Column.ColumnId == email.Id.ToString());
+        emailCall.Edit.AddCodes.ShouldBe([ClassificationScopes.PiiCode]);
+        emailCall.Edit.RemoveCodes.ShouldBeNull();
+        var segmentCall = classifications.Calls.Single(c => c.Column.ColumnId == segment.Id.ToString());
+        segmentCall.Edit.RemoveCodes.ShouldBe([ClassificationScopes.PiiCode]);
+        segmentCall.Edit.AddCodes.ShouldBeNull();
+        classifications.Calls.ShouldAllBe(c => c.Caller.Kind == ColumnWriterKind.Product && !c.DryRun);
     }
 
     [Fact]

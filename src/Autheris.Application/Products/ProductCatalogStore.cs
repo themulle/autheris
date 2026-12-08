@@ -4,6 +4,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Classification;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
@@ -44,12 +45,12 @@ public interface IProductCatalogObjectWriter
 /// </summary>
 public sealed class ProductCatalogStore(
     IProductCatalogObjectWriter metadata,
-    IClassificationRepository classifications,
+    IColumnClassificationService columnClassifications,
     TimeProvider? timeProvider = null,
     Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedures = null) : IProductCatalogStore
 {
     private readonly IProductCatalogObjectWriter _metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));
-    private readonly IClassificationRepository _classifications = classifications ?? throw new ArgumentNullException(nameof(classifications));
+    private readonly IColumnClassificationService _columnClassifications = columnClassifications ?? throw new ArgumentNullException(nameof(columnClassifications));
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedures = procedures;
 
@@ -75,6 +76,6 @@ public sealed class ProductCatalogStore(
 
         var projected = ProductCatalogProjector.Project(product, loadedAt, now, procDef);
         var stored = await _metadata.UpsertAsync(product.Tenant, projected, ct).ConfigureAwait(false);
-        await ProductColumnClassifications.SyncAsync(_classifications, product, stored, now, ct).ConfigureAwait(false);
+        await ProductColumnClassifications.SyncAsync(_columnClassifications, product, stored, ct).ConfigureAwait(false);
     }
 }
