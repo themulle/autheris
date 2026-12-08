@@ -55,6 +55,14 @@ public static partial class CatalogApiEndpoints
         // An unparsable If-Match is only flagged here: the service answers it after authorization, so it never reveals whether the dataset exists.
         var ifMatchValid = IfMatchPrecondition.TryRead(httpContext, required: false, out var expected, out _);
         edit = ifMatchValid ? edit with { IfMatch = expected } : edit with { IfMatchMalformed = true };
+        try
+        {
+            edit = edit with { CallerContext = httpContext.GetSecurityContext() };
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // The service derives the context from the principal when none is supplied.
+        }
 
         if (dryRun && dryRunValid)
         {
@@ -76,6 +84,25 @@ public static partial class CatalogApiEndpoints
         // A key payload with a bad direction keeps an empty placeholder, so the capability for the member is still decided before the 400.
         DatasetKeyEdit? keys = null;
         var malformed = false;
+        Autheris.Application.Governance.Interfaces.DatasetProtectionEdit? protection = null;
+        if (dto.Protection is not null)
+        {
+            if (string.IsNullOrWhiteSpace(dto.Protection.ProtectionClass))
+            {
+                protection = new Autheris.Application.Governance.Interfaces.DatasetProtectionEdit(null, dto.Protection.MaskCategory);
+            }
+            else if (Autheris.Domain.Security.ProtectionClassExtensions.TryParse(dto.Protection.ProtectionClass, out var parsedClass))
+            {
+                protection = new Autheris.Application.Governance.Interfaces.DatasetProtectionEdit(parsedClass, dto.Protection.MaskCategory);
+            }
+            else
+            {
+                // An unknown class keeps a placeholder so the capability for the member is still decided before the 400.
+                protection = new Autheris.Application.Governance.Interfaces.DatasetProtectionEdit(null, null);
+                malformed = true;
+            }
+        }
+
         if (dto.Keys is not null && !dto.Keys.TryToEdit(out keys))
         {
             keys = new DatasetKeyEdit([], []);
@@ -94,7 +121,8 @@ public static partial class CatalogApiEndpoints
             dto.State,
             dto.StateReason,
             keys,
-            dto.RequiredFilters?.ToDomain())
+            dto.RequiredFilters?.ToDomain(),
+            protection)
         {
             Malformed = malformed
         };
@@ -174,6 +202,7 @@ public static partial class CatalogApiEndpoints
             string? minGroupSize = null, state = null, stateReason = null;
             SetDatasetKeysDto? keys = null;
             SetDatasetRequiredFiltersDto? requiredFilters = null;
+            PatchDatasetProtectionDto? protection = null;
             bool? nonPersonal = null, hidden = null, samplesDisabled = null;
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var member in doc.RootElement.EnumerateObject())
@@ -198,6 +227,7 @@ public static partial class CatalogApiEndpoints
                     "statereason" => TryString(value, out stateReason),
                     "keys" => TryNested(value, out keys),
                     "requiredfilters" => TryNested(value, out requiredFilters),
+                    "protection" => TryNested(value, out protection),
                     _ => false,
                 };
                 if (!ok)
@@ -208,13 +238,13 @@ public static partial class CatalogApiEndpoints
 
             var any = tags is not null || addTags is not null || removeTags is not null || hiddenColumns is not null
                 || minGroupSize is not null || nonPersonal.HasValue || hidden.HasValue || samplesDisabled.HasValue
-                || state is not null || keys is not null || requiredFilters is not null;
+                || state is not null || keys is not null || requiredFilters is not null || protection is not null;
             if (!any || (stateReason is not null && state is null) || (tags is not null && (addTags is not null || removeTags is not null)))
             {
                 return null;
             }
 
-            return new PatchDatasetCatalogSettingsDto(tags, addTags, removeTags, minGroupSize, nonPersonal, hidden, hiddenColumns, samplesDisabled, state, stateReason, keys, requiredFilters);
+            return new PatchDatasetCatalogSettingsDto(tags, addTags, removeTags, minGroupSize, nonPersonal, hidden, hiddenColumns, samplesDisabled, state, stateReason, keys, requiredFilters, protection);
         }
         catch (JsonException)
         {

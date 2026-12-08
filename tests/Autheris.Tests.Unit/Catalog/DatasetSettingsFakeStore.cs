@@ -71,7 +71,7 @@ internal sealed class DatasetSettingsFakeStore
         repository.GetDatasetSettingsAsync(Arg.Any<TableIdentifier>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).ThrowsAsync(exception);
     }
 
-    private DatasetSettingsSnapshot? Read(TableIdentifier table, bool includeInactive)
+    internal DatasetSettingsSnapshot? Read(TableIdentifier table, bool includeInactive)
     {
         if (!table.Equals(_table) || (!Active && !includeInactive))
         {
@@ -95,7 +95,7 @@ internal sealed class DatasetSettingsFakeStore
         }
     };
 
-    private DatasetSettingsChange? Apply(DatasetSettingsWrite write)
+    internal DatasetSettingsChange? Apply(DatasetSettingsWrite write)
     {
         Writes.Add(write);
         if (!write.Table.Equals(_table) || (!Active && !write.IncludeInactive))

@@ -189,6 +189,15 @@ public static class McpAdminTools
                     "requiredFilterColumnGroups": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } }
                   }
                 },
+                "protection": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Declared table protection, written in the same transaction as the other members. A missing class or mask clears that part. Owners of the dataset container and Data Governance may use it; an owner may also lower a Secret table.",
+                  "properties": {
+                    "protectionClass": { "type": "string", "description": "PUBLIC, INTERNAL, CONFIDENTIAL or SECRET." },
+                    "maskCategory": { "type": "string" }
+                  }
+                },
                 "ifMatch": { "type": "string", "description": "ETag of the settings the change is based on (as returned by this tool or GET catalog-settings); a stale value is refused." },
                 "dryRun": { "type": "boolean", "description": "Validates and reports the result without writing anything or asking for confirmation." },
                 "planId": { "type": "string", "description": "Plan identifier returned by the first (planning) call." },
@@ -369,6 +378,8 @@ public static class McpAdminTools
     private static string ArgumentsDigest(string operation, string canonicalArguments) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(operation + "\n" + canonicalArguments)));
 
+    private sealed record McpProtectionArguments(string? ProtectionClass = null, string? MaskCategory = null);
+
     // The wire members of REST PATCH catalog-settings plus ifMatch/dryRun and the confirmation properties. Unknown members are refused.
     private sealed record SetDatasetCatalogArguments(
         string? Dataset,
@@ -384,6 +395,7 @@ public static class McpAdminTools
         string? StateReason = null,
         SetDatasetKeysDto? Keys = null,
         SetDatasetRequiredFiltersDto? RequiredFilters = null,
+        McpProtectionArguments? Protection = null,
         string? IfMatch = null,
         bool? DryRun = null,
         string? PlanId = null,
@@ -409,7 +421,7 @@ public static class McpAdminTools
             ?? throw new ArgumentException("Invalid arguments for admin_set_dataset_catalog.");
         var anyField = req.Tags is not null || req.AddTags is not null || req.RemoveTags is not null || req.MinGroupSize is not null ||
             req.NonPersonal is not null || req.Hidden is not null || req.HiddenColumns is not null || req.SamplesDisabled is not null ||
-            req.State is not null || req.Keys is not null || req.RequiredFilters is not null;
+            req.State is not null || req.Keys is not null || req.RequiredFilters is not null || req.Protection is not null;
         if (!DatasetId.TryParse(req.Dataset, out _))
         {
             throw new ArgumentException("admin_set_dataset_catalog 'dataset' must be domain.schema.table.");
@@ -454,9 +466,28 @@ public static class McpAdminTools
             malformed = true;
         }
 
+        Autheris.Application.Governance.Interfaces.DatasetProtectionEdit? protection = null;
+        if (req.Protection is not null)
+        {
+            if (string.IsNullOrWhiteSpace(req.Protection.ProtectionClass))
+            {
+                protection = new Autheris.Application.Governance.Interfaces.DatasetProtectionEdit(null, req.Protection.MaskCategory);
+            }
+            else if (Autheris.Domain.Security.ProtectionClassExtensions.TryParse(req.Protection.ProtectionClass, out var parsedClass))
+            {
+                protection = new Autheris.Application.Governance.Interfaces.DatasetProtectionEdit(parsedClass, req.Protection.MaskCategory);
+            }
+            else
+            {
+                // An unknown class keeps a placeholder so the capability for the member is still decided before the refusal.
+                protection = new Autheris.Application.Governance.Interfaces.DatasetProtectionEdit(null, null);
+                malformed = true;
+            }
+        }
+
         var edit = new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(
             req.Tags, req.AddTags, req.RemoveTags, req.MinGroupSize, req.NonPersonal, req.Hidden, req.HiddenColumns, req.SamplesDisabled,
-            req.State, req.StateReason, keys, req.RequiredFilters?.ToDomain())
+            req.State, req.StateReason, keys, req.RequiredFilters?.ToDomain(), protection)
         {
             IfMatch = expected,
             IfMatchMalformed = !ifMatchValid,

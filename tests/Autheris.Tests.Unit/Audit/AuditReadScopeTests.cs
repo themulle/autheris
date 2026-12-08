@@ -12,7 +12,6 @@ using Autheris.Domain.Security;
 using Autheris.Tests.Common;
 using Autheris.Tests.Common.Fakes;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -122,7 +121,12 @@ public sealed class AuditReadScopeTests
     [Fact]
     public async Task CanReadAsync_checks_only_the_owner_scope_without_reading_audit_rows()
     {
-        var repo = Substitute.For<IAuditLogRepository>();
+        var reads = 0;
+        var repo = Autheris.Tests.Unit.Security.NullFake.Create<IAuditLogRepository>((m, _) =>
+        {
+            reads++;
+            return Autheris.Tests.Unit.Security.NullFake.UseDefault;
+        });
         var service = new AuditReadService(
             repo,
             new Tables("default.sales.orders", "default.hr.salaries"),
@@ -134,7 +138,7 @@ public sealed class AuditReadScopeTests
         (await service.CanReadAsync(Request(tenantWide: false, table: "default.sales.orders"))).ShouldBeTrue();
         (await service.CanReadAsync(Request(tenantWide: false, table: "default.hr.salaries"))).ShouldBeFalse();
 
-        await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
+        reads.ShouldBe(0);
     }
 
     [Fact]

@@ -70,6 +70,15 @@ public sealed record TableProtectionWriteResult(
 }
 
 /// <summary>
+/// The table protection part of one combined dataset settings write. <see cref="Applied"/> runs inside the transaction after the protection
+/// statements and before the commit (the required audit entry): a failure there rolls the whole write back.
+/// </summary>
+public sealed record DatasetProtectionPart(TableProtectionWrite Write, Func<TableProtectionWriteResult, CancellationToken, Task>? Applied = null);
+
+/// <summary>Result of a combined dataset settings and table protection write. <see cref="ProtectionRejected"/> means nothing was written.</summary>
+public sealed record DatasetSettingsProtectionResult(DatasetSettingsChange? Settings, TableProtectionWriteResult? Protection, bool ProtectionRejected = false);
+
+/// <summary>
 /// The only write path for column classification codes and column protection. The precedence decision (manual over proposal over ingestion)
 /// is taken atomically inside the write statements; a skipped write touches no row of either table.
 /// </summary>

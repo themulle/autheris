@@ -24,7 +24,6 @@ public static class GovernanceDomainEndpoints
     public const string DomainByIdRoute = "/api/v1/governance/domains/{id:guid}";
     public const string DomainOwnerGroupRoute = "/api/v1/governance/domains/{id:guid}/owner-group";
     public const string DomainTablesRoute = "/api/v1/governance/domains/{id:guid}/tables";
-    public const string ObjectProtectionRoute = "/api/v1/governance/objects/{datasetId}/protection";
     public const string ImportSamplesRoute = "/api/v1/governance/objects/{datasetId}/import-samples";
 
     public static IEndpointRouteBuilder MapGovernanceDomainEndpoints(this IEndpointRouteBuilder app)
@@ -69,12 +68,6 @@ public static class GovernanceDomainEndpoints
         app.MapPut(DomainTablesRoute, AssignTablesAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
             .WithAudit(AuditLevel.Full, AuditEventTypes.GovernanceDomainChanged)
-            .WithIngressTransport(DataSourceTransportFlags.Rest)
-            .WithTags("Governance");
-
-        app.MapPut(ObjectProtectionRoute, SetTableProtectionAsync)
-            .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithAudit(AuditLevel.Full, AuditEventTypes.ProtectionClassChanged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");
 
@@ -351,43 +344,6 @@ public static class GovernanceDomainEndpoints
         return ToResult(result, http, count => Results.Ok(new { domainId = id, assignedCount = count }));
     }
 
-    internal static async Task<IResult> SetTableProtectionAsync(
-        HttpContext http,
-        string datasetId,
-        [FromBody] SetProtectionRequest? request,
-        [FromServices] GovernanceDomainService service,
-        CancellationToken ct)
-    {
-        var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
-        {
-            return ApiProblems.Unauthorized(httpContext: http);
-        }
-
-        if (request is null)
-        {
-            return ApiProblems.Unprocessable("INVALID_PROTECTION_CLASS", "Protection payload is required.", http);
-        }
-
-        if (!TryParseOptionalClass(request.ProtectionClass, out var parsedClass, out var err))
-        {
-            return ApiProblems.Unprocessable("INVALID_PROTECTION_CLASS", err ?? "Protection payload is required.", http);
-        }
-
-        if (!DatasetId.TryParse(datasetId, out var parsedDataset))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", http);
-        }
-
-        var canonicalDataset = DatasetId.Format(parsedDataset);
-        var result = await service.SetTableProtectionAsync(
-            Autheris.Application.Governance.Classification.ColumnClassificationCaller.Manual(
-                sec, Autheris.Application.Policy.Classification.ClassificationAdminScope.Tenant),
-            sec.TenantId, canonicalDataset, parsedClass, request.MaskCategory, ct: ct).ConfigureAwait(false);
-
-        return ToResult(result, http, o => Results.Ok(ToProtectionDto(o)));
-    }
-
     internal static async Task<IResult> PurgeImportSamplesAsync(
         HttpContext http,
         string datasetId,
@@ -552,5 +508,4 @@ public static class GovernanceDomainEndpoints
 
     public sealed record AssignOwnerGroupRequest(string? OwnerGroupSid = null);
     public sealed record AssignTablesRequest(IReadOnlyList<string>? DatasetIds = null);
-    public sealed record SetProtectionRequest(string? ProtectionClass = null, string? MaskCategory = null);
 }

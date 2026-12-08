@@ -7,7 +7,7 @@ using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Mcp.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using NSubstitute;
+using Autheris.Tests.Unit.Security;
 using Shouldly;
 using Xunit;
 
@@ -62,23 +62,24 @@ public sealed class DatasetIdChannelParityTests
     [MemberData(nameof(Malformed))]
     public async Task Sample_Rows_Returns_400_Before_Any_Lookup_Without_Echo(string raw)
     {
-        var catalog = Substitute.For<IMcpDatasetCatalog>();
-        var gate = Substitute.For<IDataSourceTransportGate>();
+        var calls = 0;
+        var catalog = NullFake.Create<IMcpDatasetCatalog>((_, _) => { calls++; return NullFake.UseDefault; });
+        var gate = NullFake.Create<IDataSourceTransportGate>((_, _) => { calls++; return NullFake.UseDefault; });
         var ctx = Ctx();
 
         var (status, body) = await RunAsync(ctx, await QueryAnalysisAndProfilingEndpoints.HandleSampleRowsAsync(raw, null, ctx, catalog, gate, default));
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         body.ShouldNotContain("dbo");
-        catalog.ReceivedCalls().ShouldBeEmpty();
-        gate.ReceivedCalls().ShouldBeEmpty();
+        calls.ShouldBe(0);
     }
 
     [Theory]
     [MemberData(nameof(Malformed))]
     public async Task Dataset_Detail_Returns_400_Before_Any_Lookup_Without_Echo(string raw)
     {
-        var discovery = Substitute.For<ICatalogDiscoveryService>();
+        var calls = 0;
+        var discovery = NullFake.Create<ICatalogDiscoveryService>((_, _) => { calls++; return NullFake.UseDefault; });
         var ctx = Ctx();
 
         var result = await CatalogDiscoveryApiHelpers.GetDatasetDetailAsync(
@@ -87,7 +88,7 @@ public sealed class DatasetIdChannelParityTests
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         body.ShouldNotContain("dbo");
-        discovery.ReceivedCalls().ShouldBeEmpty();
+        calls.ShouldBe(0);
     }
 
     [Theory]
@@ -95,8 +96,9 @@ public sealed class DatasetIdChannelParityTests
     public async Task GraphQl_Table_Arguments_Refuse_What_Rest_Refuses_Without_Echo(string raw)
     {
         var accessor = Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.AccessorFor("S-USER-1");
-        var explanation = Substitute.For<Autheris.Application.Governance.Interfaces.IEffectiveAccessExplanationService>();
-        var grantList = Substitute.For<Autheris.Application.Governance.Grants.IGrantListService>();
+        var calls = 0;
+        var explanation = NullFake.Create<Autheris.Application.Governance.Interfaces.IEffectiveAccessExplanationService>((_, _) => { calls++; return NullFake.UseDefault; });
+        var grantList = NullFake.Create<Autheris.Application.Governance.Grants.IGrantListService>((_, _) => { calls++; return NullFake.UseDefault; });
         var query = new Autheris.GraphQL.Types.Query();
 
         var mine = await Should.ThrowAsync<HotChocolate.GraphQLException>(() => query.MyAccessAsync(raw, explanation, accessor));
@@ -108,7 +110,6 @@ public sealed class DatasetIdChannelParityTests
             ex.Errors[0].Message.ShouldNotContain("dbo");
         }
 
-        explanation.ReceivedCalls().ShouldBeEmpty();
-        grantList.ReceivedCalls().ShouldBeEmpty();
+        calls.ShouldBe(0);
     }
 }
