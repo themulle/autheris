@@ -183,7 +183,7 @@ public sealed class ProductDiscoveryTests
         foreach (var (who, cursor) in new[]
                  {
                      (otherPrincipal, issued), (otherTenant, issued), (bob, tampered), (bob, truncated), (bob, "sales/a_visible"),
-                     (bob, "!!not-a-cursor!!"), (bob, Convert.ToBase64String(Encoding.UTF8.GetBytes("sales/a_visible")))
+                     (bob, "!!not-a-cursor!!"), (bob, "CfDJ8abc"), (bob, "AAAAA"), (bob, Convert.ToBase64String(Encoding.UTF8.GetBytes("sales/a_visible")))
                  })
         {
             bad.Add(await Should.ThrowAsync<InvalidCursorException>(() =>

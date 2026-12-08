@@ -36,12 +36,10 @@ public sealed class DataProtectionProductCursorProtector : IProductCursorProtect
             payload = _protector.Unprotect(cursor);
             return true;
         }
-        catch (System.Security.Cryptography.CryptographicException)
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or FormatException or ArgumentException
+                                       or InvalidOperationException)
         {
-            return false;
-        }
-        catch (FormatException)
-        {
+            // every refusal looks the same to the caller: a cursor that cannot be opened is simply not a valid cursor
             return false;
         }
     }
