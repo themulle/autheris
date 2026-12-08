@@ -256,4 +256,24 @@ internal static class EndpointSecurity
 
         return null;
     }
+
+    /// <summary>
+    /// Validates a bucket scope query value (not a tenant selector). Returns null when it is allowed: 403 for a caller who is not a canonical
+    /// ClusterAdmin, then 400 for any value other than the exact one or one combined with a tenant override.
+    /// </summary>
+    public static IResult? ValidateBucketScope(HttpContext context, string scope, string supportedScope, string forbiddenDetail)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (!IsCanonicalClusterAdmin(context.User))
+        {
+            return ApiProblems.Forbidden(ApiErrorCodes.CrossTenantAccessForbidden, forbiddenDetail, context);
+        }
+
+        if (!string.Equals(scope, supportedScope, StringComparison.Ordinal) || IsTenantOverride(context))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, $"Supported scope: {supportedScope} (not combinable with a tenant override).", context);
+        }
+
+        return null;
+    }
 }
