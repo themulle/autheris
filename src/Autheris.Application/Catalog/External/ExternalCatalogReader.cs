@@ -232,17 +232,12 @@ public sealed partial class ExternalCatalogReader(
     private async Task<ExternalCatalogResult<ExternalCatalogObjectDto>> GetObjectWithoutRelationsAsync(
         ClaimsPrincipal user,
         TenantId tenantId,
-        string rawId,
+        TableIdentifier objectId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
 
-        if (string.IsNullOrWhiteSpace(rawId))
-        {
-            return ExternalCatalogResult.Fail<ExternalCatalogObjectDto>(404, "OBJECT_NOT_FOUND", "Catalog object was not found.");
-        }
-
-        var (matchedTable, versions, visibility) = await LoadSingleContextAsync(user, tenantId, rawId, ct).ConfigureAwait(false);
+        var (matchedTable, versions, visibility) = await LoadSingleContextAsync(user, tenantId, objectId, ct).ConfigureAwait(false);
         if (matchedTable is null)
         {
             return ExternalCatalogResult.Fail<ExternalCatalogObjectDto>(404, "OBJECT_NOT_FOUND", "Catalog object was not found.");
@@ -293,17 +288,17 @@ public sealed partial class ExternalCatalogReader(
         _visibilityEvaluator.LoadActiveTablesAsync(_metadataRepository, snapshotProvider, ct: ct);
 
     /// <summary>
-    /// Issue #1050: the context of one object. With the catalog snapshot the id is resolved in O(1) (by identifier or table id, active
+    /// Issue #1050: the context of one object. With the catalog snapshot the id is resolved in O(1) (by identifier, active
     /// tables only, as the full read) and the caller's hidden-object visibility is resolved for that table only; an unknown id returns
     /// before any further read. Without a snapshot it falls back to the explicit metadata fallback.
     /// </summary>
     private async Task<(TableMetadata? Table, IReadOnlyDictionary<string, CatalogObjectVersionRow> Versions, CallerVisibility Visibility)>
-        LoadSingleContextAsync(ClaimsPrincipal user, TenantId tenantId, string rawId, CancellationToken ct)
+        LoadSingleContextAsync(ClaimsPrincipal user, TenantId tenantId, TableIdentifier objectId, CancellationToken ct)
     {
         if (snapshotProvider is null)
         {
             var allTables = await LoadActiveTablesAsync(ct).ConfigureAwait(false);
-            var matched = FindMatchingTable(allTables, rawId);
+            var matched = FindMatchingTable(allTables, objectId);
             if (matched is null)
             {
                 return (null, new Dictionary<string, CatalogObjectVersionRow>(), new CallerVisibility(false, false, new HashSet<TableIdentifier>()));
@@ -315,7 +310,7 @@ public sealed partial class ExternalCatalogReader(
         }
 
         var snapshot = await snapshotProvider.GetSnapshotAsync(ct).ConfigureAwait(false);
-        var table = FindInSnapshot(snapshot, rawId);
+        var table = FindInSnapshot(snapshot, objectId);
         if (table is null)
         {
             return (null, new Dictionary<string, CatalogObjectVersionRow>(), new CallerVisibility(false, false, new HashSet<TableIdentifier>()));
@@ -326,16 +321,8 @@ public sealed partial class ExternalCatalogReader(
         return (table, versions, visibility);
     }
 
-    private static TableMetadata? FindInSnapshot(CatalogSnapshot snapshot, string rawId)
-    {
-        var trimmed = rawId.Trim();
-        var parts = trimmed.Split('.', 3, StringSplitOptions.TrimEntries);
-        int ordinal;
-        var found = parts.Length == 3 && TableIdentifier.TryCreate(parts[0], parts[1], parts[2], out var parsedId)
-            ? snapshot.OrdinalByIdentifier.TryGetValue(parsedId, out ordinal)
-            : Guid.TryParse(trimmed, out var guidId) & snapshot.OrdinalById.TryGetValue(guidId, out ordinal);
-        return found && snapshot.Tables[ordinal] is { Table.IsActive: true } table ? table : null;
-    }
+    private static TableMetadata? FindInSnapshot(CatalogSnapshot snapshot, TableIdentifier identifier) =>
+        snapshot.OrdinalByIdentifier.TryGetValue(identifier, out var ordinal) && snapshot.Tables[ordinal] is { Table.IsActive: true } table ? table : null;
 
     private async Task<CallerVisibility> ResolveCallerVisibilityAsync(
         ClaimsPrincipal user,
@@ -563,7 +550,6 @@ public sealed partial class ExternalCatalogReader(
             CallerState: null,
             Columns: cols,
             ChangeSeq: changeSeq,
-            DatasetId: table.Table.Id == Guid.Empty ? null : table.Table.Id,
             Container: protection is null ? null : new ExternalCatalogContainerDto(protection.Container.Kind.ToString(), protection.Container.Id),
             Parameters: ProcedureProductMetadataResolver.ToExternalParameters(baseObj.Parameters),
             Outputs: ProcedureProductMetadataResolver.ToExternalOutputs(baseObj.Outputs),
@@ -613,7 +599,6 @@ public sealed partial class ExternalCatalogReader(
             CallerState: callerState,
             Columns: cols,
             ChangeSeq: changeSeq,
-            DatasetId: table.Table.Id == Guid.Empty ? null : table.Table.Id,
             Container: protection is null ? null : new ExternalCatalogContainerDto(protection.Container.Kind.ToString(), protection.Container.Id),
             Parameters: ProcedureProductMetadataResolver.ToExternalParameters(obj.Parameters),
             Outputs: ProcedureProductMetadataResolver.ToExternalOutputs(obj.Outputs),
@@ -750,22 +735,8 @@ public sealed partial class ExternalCatalogReader(
     private Task<bool> IsTableInTenantScopeAsync(TableMetadata table, TenantId tenantId, CancellationToken ct) =>
         _visibilityEvaluator.IsInScopeAsync(table, tenantId, _consentRepository, ct).AsTask();
 
-    private static TableMetadata? FindMatchingTable(IReadOnlyList<TableMetadata> allTables, string rawId)
-    {
-        var trimmed = rawId.Trim();
-        var parts = trimmed.Split('.', 3, StringSplitOptions.TrimEntries);
-        if (parts.Length == 3 && TableIdentifier.TryCreate(parts[0], parts[1], parts[2], out var parsedId))
-        {
-            return allTables.FirstOrDefault(t => t.Identifier.Equals(parsedId));
-        }
-
-        if (Guid.TryParse(trimmed, out var guidId))
-        {
-            return allTables.FirstOrDefault(t => t.Table.Id == guidId);
-        }
-
-        return null;
-    }
+    private static TableMetadata? FindMatchingTable(IReadOnlyList<TableMetadata> allTables, TableIdentifier identifier) =>
+        allTables.FirstOrDefault(t => t.Identifier.Equals(identifier));
 
     private static bool CanViewHiddenTable(TableMetadata table, CallerVisibility visibility) =>
         !table.Table.DiscoveryHidden

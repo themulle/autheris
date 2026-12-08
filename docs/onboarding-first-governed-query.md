@@ -67,7 +67,7 @@ Expected: HTTP 201. Note the `id` of the response as `$DOMAIN_ID`.
 ```bash
 curl -X PUT "$AUTHERIS/api/v1/governance/domains/$DOMAIN_ID/tables" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  -d '{"datasets":["shop.main.orders"]}'
+  -d '{"datasetIds":["shop.main.orders"]}'
 ```
 
 Expected: HTTP 200 with `"assignedCount":1`.

@@ -89,9 +89,9 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         ["DELETE /api/v1/usage/users/{userSid}"] =
             "UsageReportService writes the USAGE_DATA_ERASED record for the erasure; " +
             "denials, failures and exceptions are finalized by AccessAuditMiddleware.",
-        ["PUT /api/v1/catalog/datasets/{id}/discovery-artifacts"] = DiscoveryArtifactJustification,
-        ["DELETE /api/v1/catalog/datasets/{id}/discovery-artifacts"] = DiscoveryArtifactJustification,
-        ["GET /api/v1/catalog/datasets/{id}/samples"] =
+        ["PUT /api/v1/catalog/datasets/{datasetId}/discovery-artifacts"] = DiscoveryArtifactJustification,
+        ["DELETE /api/v1/catalog/datasets/{datasetId}/discovery-artifacts"] = DiscoveryArtifactJustification,
+        ["GET /api/v1/catalog/datasets/{datasetId}/samples"] =
             "DiscoveryArtifactService writes the METADATA_SAMPLE_READ record when samples are served; " +
             "denials, failures and exceptions are finalized by AccessAuditMiddleware.",
         ["ANY /graphql/{**slug}"] =

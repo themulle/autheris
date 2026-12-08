@@ -45,11 +45,11 @@ public static class ExternalCatalogApiEndpoints
             .RequireAuthorization(GatewayPolicies.CatalogRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        catalogGroup.MapGet("/objects/{id}", GetObjectByIdAsync)
+        catalogGroup.MapGet("/objects/{objectId}", GetObjectByIdAsync)
             .RequireAuthorization(GatewayPolicies.CatalogRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        catalogGroup.MapGet("/objects/{id}/relations", ListRelationsAsync)
+        catalogGroup.MapGet("/objects/{objectId}/relations", ListRelationsAsync)
             .RequireAuthorization(GatewayPolicies.CatalogRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
@@ -153,7 +153,7 @@ public static class ExternalCatalogApiEndpoints
     }
 
     internal static async Task<IResult> GetObjectByIdAsync(
-        string id,
+        string objectId,
         HttpContext context,
         ExternalCatalogReader reader,
         CancellationToken ct = default)
@@ -163,12 +163,12 @@ public static class ExternalCatalogApiEndpoints
             return denied!;
         }
 
-        var result = await reader.GetObjectAsync(context.User, tenantId, id, ct).ConfigureAwait(false);
+        var result = await reader.GetObjectAsync(context.User, tenantId, objectId, ct).ConfigureAwait(false);
         return ToJsonOrProblemResult(context, result);
     }
 
     internal static async Task<IResult> ListRelationsAsync(
-        string id,
+        string objectId,
         HttpContext context,
         ExternalCatalogReader reader,
         string? direction = null,
@@ -187,7 +187,7 @@ public static class ExternalCatalogApiEndpoints
         }
 
         var query = new ExternalCatalogRelationQuery(direction, q, page.Cursor, page.Limit, groupBy);
-        var result = await reader.ListRelationsAsync(context.User, tenantId, id, query, ct).ConfigureAwait(false);
+        var result = await reader.ListRelationsAsync(context.User, tenantId, objectId, query, ct).ConfigureAwait(false);
         return ToJsonOrProblemResult(context, result);
     }
 

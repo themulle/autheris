@@ -103,12 +103,12 @@ public sealed class RouteCleanupSecurityTests
 
         foreach (var suffix in new[] { "state", "keys", "required-filters" })
         {
-            Find(endpoints, "PUT", $"/api/v1/catalog/datasets/{{id}}/{suffix}").ShouldBeNull($"PUT .../{suffix} must stay removed.");
-            endpoints.ShouldNotContain(e => (e.RoutePattern.RawText ?? string.Empty).EndsWith($"/datasets/{{id}}/{suffix}", StringComparison.Ordinal));
+            Find(endpoints, "PUT", $"/api/v1/catalog/datasets/{{datasetId}}/{suffix}").ShouldBeNull($"PUT .../{suffix} must stay removed.");
+            endpoints.ShouldNotContain(e => (e.RoutePattern.RawText ?? string.Empty).EndsWith($"/datasets/{{datasetId}}/{suffix}", StringComparison.Ordinal));
         }
 
-        Require(endpoints, "PATCH", "/api/v1/catalog/datasets/{id}/catalog-settings").ShouldNotBeNull();
-        Require(endpoints, "PUT", "/api/v1/catalog/datasets/{id}/definition").ShouldNotBeNull();
+        Require(endpoints, "PATCH", "/api/v1/catalog/datasets/{datasetId}/catalog-settings").ShouldNotBeNull();
+        Require(endpoints, "PUT", "/api/v1/catalog/datasets/{datasetId}/definition").ShouldNotBeNull();
     }
 
     [Fact]

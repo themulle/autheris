@@ -41,7 +41,7 @@ public sealed record UsageReportRowDto(
     string? GroupName,
     string? BillingGroup,
     string? DataSource,
-    string? TableId,
+    string? DatasetId,
     string? Transport,
     string? Application,
     string? ClientId,

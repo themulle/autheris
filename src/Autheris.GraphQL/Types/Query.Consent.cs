@@ -81,7 +81,6 @@ public sealed partial class Query
             .Select(r => new ConsentRequestDto
             {
                 Id = r.Id,
-                TableId = r.TableId,
                 TableIdentifier = r.TableIdentifier.ToString(),
                 RequesterSid = r.RequesterSid.Value,
                 RequestedGranteeType = r.RequestedGranteeType.ToString(),
@@ -136,7 +135,6 @@ public sealed partial class Query
             dtos.Add(new ConsentRequestDto
             {
                 Id = r.Id,
-                TableId = r.TableId,
                 TableIdentifier = r.TableIdentifier.ToString(),
                 RequesterSid = r.RequesterSid.Value,
                 RequestedGranteeType = r.RequestedGranteeType.ToString(),

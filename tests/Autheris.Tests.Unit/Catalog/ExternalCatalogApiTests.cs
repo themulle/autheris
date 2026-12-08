@@ -34,7 +34,7 @@ public sealed class ExternalCatalogApiTests
         items.Should().ContainSingle();
         items[0].GetProperty("objectId").GetString().Should().Be(visible.Identifier.ToString());
 
-        var byId = await harness.GetObjectByIdAsync(person, visible.Table.Id.ToString());
+        var byId = await harness.GetObjectByIdAsync(person, visible.Identifier.ToString());
         byId.StatusCode.Should().Be(StatusCodes.Status200OK);
     }
 
@@ -68,7 +68,7 @@ public sealed class ExternalCatalogApiTests
         viewOnly.Should().ContainSingle();
         viewOnly[0].GetProperty("objectId").GetString().Should().Be(view.Identifier.ToString());
 
-        var byId = await harness.GetObjectByIdAsync(person, view.Table.Id.ToString());
+        var byId = await harness.GetObjectByIdAsync(person, view.Identifier.ToString());
         byId.StatusCode.Should().Be(StatusCodes.Status200OK);
         byId.ReadJson().GetProperty("kind").GetString().Should().Be("view");
     }
@@ -131,7 +131,7 @@ public sealed class ExternalCatalogApiTests
 
         var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Apps.Read");
 
-        (await harness.GetObjectByIdAsync(person, hidden.Table.Id.ToString())).StatusCode.Should().Be(StatusCodes.Status404NotFound);
+        (await harness.GetObjectByIdAsync(person, hidden.Identifier.ToString())).StatusCode.Should().Be(StatusCodes.Status404NotFound);
         (await harness.GetObjectByIdAsync(person, hidden.Identifier.ToString())).StatusCode.Should().Be(StatusCodes.Status404NotFound);
     }
 
@@ -193,7 +193,7 @@ public sealed class ExternalCatalogApiTests
         var cols = items[0].GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString()).ToList();
         Assert.Equal(["id"], cols);
 
-        var hiddenById = await harness.GetObjectByIdAsync(appCaller, hiddenTable.Table.Id.ToString());
+        var hiddenById = await harness.GetObjectByIdAsync(appCaller, hiddenTable.Identifier.ToString());
         hiddenById.StatusCode.Should().Be(StatusCodes.Status404NotFound);
     }
 
@@ -274,7 +274,7 @@ public sealed class ExternalCatalogApiTests
         ids.Should().HaveCount(1);
         ids.Should().NotContain(hidden.Identifier.ToString());
 
-        var byIdResp = await harness.GetObjectByIdAsync(delegatedAdminScopeUser, hidden.Table.Id.ToString());
+        var byIdResp = await harness.GetObjectByIdAsync(delegatedAdminScopeUser, hidden.Identifier.ToString());
         byIdResp.StatusCode.Should().Be(StatusCodes.Status404NotFound);
     }
 
@@ -317,7 +317,7 @@ public sealed class ExternalCatalogApiTests
         items[0].GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString())
             .Should().NotContain("secret_col");
 
-        var otherResp = await harness.GetObjectByIdAsync(ownerCaller, otherHidden.Table.Id.ToString());
+        var otherResp = await harness.GetObjectByIdAsync(ownerCaller, otherHidden.Identifier.ToString());
         otherResp.StatusCode.Should().Be(StatusCodes.Status404NotFound);
     }
 
@@ -349,18 +349,18 @@ public sealed class ExternalCatalogApiTests
         listStaleTag.StatusCode.Should().Be(StatusCodes.Status200OK);
 
         // 2. Get by id ETag -> 304 on match; caller-specific ETag differs per user
-        var byIdFirst = await harness.GetObjectByIdAsync(appCaller, table.Table.Id.ToString());
+        var byIdFirst = await harness.GetObjectByIdAsync(appCaller, table.Identifier.ToString());
         byIdFirst.StatusCode.Should().Be(StatusCodes.Status200OK);
         var byIdEtag = byIdFirst.Headers.ETag.ToString();
 
-        var byIdNotModified = await harness.GetObjectByIdAsync(appCaller, table.Table.Id.ToString(), ifNoneMatch: byIdEtag);
+        var byIdNotModified = await harness.GetObjectByIdAsync(appCaller, table.Identifier.ToString(), ifNoneMatch: byIdEtag);
         byIdNotModified.StatusCode.Should().Be(StatusCodes.Status304NotModified);
 
         var userCaller = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(
             "tenant-a",
             "S-1-5-21-USER-ETAG",
             scopes: ExternalApiPermissions.CatalogRead);
-        var userById = await harness.GetObjectByIdAsync(userCaller, table.Table.Id.ToString(), ifNoneMatch: byIdEtag);
+        var userById = await harness.GetObjectByIdAsync(userCaller, table.Identifier.ToString(), ifNoneMatch: byIdEtag);
         userById.StatusCode.Should().Be(StatusCodes.Status200OK);
         userById.Headers.ETag.ToString().Should().NotBe(byIdEtag);
 
@@ -672,7 +672,7 @@ public sealed class ExternalCatalogApiTests
             "sync-a",
             ExternalApiPermissions.CatalogReadAdmin);
 
-        var byIdB = await harness.GetObjectByIdAsync(tenantACaller, tenantBTable.Table.Id.ToString());
+        var byIdB = await harness.GetObjectByIdAsync(tenantACaller, tenantBTable.Identifier.ToString());
         byIdB.StatusCode.Should().Be(StatusCodes.Status404NotFound);
 
         var listA = await harness.ListObjectsAsync(tenantACaller);

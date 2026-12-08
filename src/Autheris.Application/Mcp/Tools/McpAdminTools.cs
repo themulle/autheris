@@ -144,7 +144,7 @@ public static class McpAdminTools
               "additionalProperties": false,
               "required": ["dataset"],
               "properties": {
-                "dataset": { "type": "string", "description": "Dataset identifier (domain.schema.table or table id)." },
+                "dataset": { "type": "string", "description": "Dataset identifier (domain.schema.table)." },
                 "tags": { "type": "array", "items": { "type": "string" }, "description": "Replaces the admin tags (empty list removes them). Omit to leave unchanged. Not combinable with addTags/removeTags." },
                 "addTags": { "type": "array", "items": { "type": "string" }, "description": "Admin tags to add." },
                 "removeTags": { "type": "array", "items": { "type": "string" }, "description": "Admin tags to remove." },
@@ -410,6 +410,11 @@ public static class McpAdminTools
         var anyField = req.Tags is not null || req.AddTags is not null || req.RemoveTags is not null || req.MinGroupSize is not null ||
             req.NonPersonal is not null || req.Hidden is not null || req.HiddenColumns is not null || req.SamplesDisabled is not null ||
             req.State is not null || req.Keys is not null || req.RequiredFilters is not null;
+        if (!DatasetId.TryParse(req.Dataset, out _))
+        {
+            throw new ArgumentException("admin_set_dataset_catalog 'dataset' must be domain.schema.table.");
+        }
+
         if (string.IsNullOrWhiteSpace(req.Dataset) || !anyField ||
             (req.StateReason is not null && req.State is null) ||
             (req.Tags is not null && (req.AddTags is not null || req.RemoveTags is not null)))

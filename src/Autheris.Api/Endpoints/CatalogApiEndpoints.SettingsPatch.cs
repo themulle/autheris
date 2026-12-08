@@ -38,11 +38,16 @@ public static partial class CatalogApiEndpoints
     /// malformed edit so that it is answered only after authorization.
     /// </summary>
     internal static async Task<IResult> PatchDatasetCatalogSettingsHandler(
-        string id,
+        string datasetId,
         HttpContext httpContext,
         [FromServices] IDatasetCatalogAdminService service,
         CancellationToken ct)
     {
+        if (!TryParseDatasetRoute(datasetId, httpContext, out var dataset, out var invalid))
+        {
+            return invalid!;
+        }
+
         var dryRunValid = TryReadStrictDryRun(httpContext.Request, out var dryRun);
         var dto = await TryReadPatchBodyAsync(httpContext.Request, ct).ConfigureAwait(false);
         var edit = BuildEdit(dto, dryRunValid);
@@ -58,7 +63,7 @@ public static partial class CatalogApiEndpoints
             ApprovalDecisionRequest.SetAuditType(httpContext, AuditEventTypes.CatalogRead);
         }
 
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct, dryRun && dryRunValid).ConfigureAwait(false), httpContext);
+        return MapCatalogResult(await service.ApplyAsync(httpContext.User, dataset, edit, "admin", ct, dryRun && dryRunValid).ConfigureAwait(false), httpContext);
     }
 
     private static DatasetCatalogEdit BuildEdit(PatchDatasetCatalogSettingsDto? dto, bool dryRunValid)

@@ -78,12 +78,12 @@
         }
       }
     },
-    "/api/v1/catalog/objects/{id}": {
+    "/api/v1/catalog/objects/{objectId}": {
       "get": {
         "operationId": "getCatalogObjectById",
-        "summary": "Get a single catalog object by domain.schema.table or GUID",
+        "summary": "Get a single catalog object by domain.schema.table",
         "parameters": [
-          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "objectId", "in": "path", "required": true, "description": "Qualified domain.schema.name.", "schema": { "type": "string" } },
           { "name": "If-None-Match", "in": "header", "schema": { "type": "string" } }
         ],
         "responses": {
@@ -99,13 +99,13 @@
         }
       }
     },
-    "/api/v1/catalog/objects/{id}/relations": {
+    "/api/v1/catalog/objects/{objectId}/relations": {
       "get": {
         "operationId": "listCatalogObjectRelations",
         "summary": "Page the table relations of a catalog object that the caller can see",
         "description": "Lists relations of a table or view in one direction. A relation is returned only when the other table and every key column on both sides are visible to the caller; totalCount counts only those. When relations cannot be resolved the page is empty and totalCount is 0. An unknown or invisible id answers exactly like getCatalogObjectById.",
         "parameters": [
-          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "objectId", "in": "path", "required": true, "description": "Qualified domain.schema.name.", "schema": { "type": "string" } },
           { "name": "direction", "in": "query", "schema": { "type": "string", "enum": ["outgoing", "incoming"], "default": "outgoing" } },
           { "name": "q", "in": "query", "schema": { "type": "string" }, "description": "Case-insensitive substring of the target name, target display name or a key column." },
           { "name": "groupBy", "in": "query", "schema": { "type": "string", "enum": ["target"] }, "description": "One row per target table; keySets lists every key set." },
@@ -764,7 +764,6 @@
           "callerState": { "$ref": "#/components/schemas/ExternalCatalogCallerStateDto", "nullable": true },
           "columns": { "type": "array", "items": { "$ref": "#/components/schemas/ExternalCatalogColumnDto" } },
           "changeSeq": { "type": "integer", "format": "int64", "nullable": true },
-          "datasetId": { "type": "string", "format": "uuid", "nullable": true },
           "container": {
             "type": "object",
             "nullable": true,

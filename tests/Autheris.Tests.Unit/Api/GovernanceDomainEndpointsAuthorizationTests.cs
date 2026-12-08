@@ -30,14 +30,14 @@ namespace Autheris.Tests.Unit.Api;
 [Trait("Category", "Security")]
 public sealed class GovernanceDomainEndpointsAuthorizationTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly Sid GovSid = new("S-1-5-21-1001-10");
+    internal static readonly TenantId TenantA = new("tenant-a");
+    internal static readonly Sid GovSid = new("S-1-5-21-1001-10");
     private static readonly Sid ItSid = new("S-1-5-21-1001-20");
     private static readonly Sid OwnerSid = new("S-1-5-21-1001-30");
     private static readonly Sid OwnerGroupSid = new("S-1-5-21-1001-512");
     private static readonly DateTimeOffset T0 = new(2026, 11, 22, 10, 0, 0, TimeSpan.Zero);
 
-    private static HttpContext HttpFor(string sid, string role, IReadOnlySet<Sid>? groups = null, string? ifMatch = null)
+    internal static HttpContext HttpFor(string sid, string role, IReadOnlySet<Sid>? groups = null, string? ifMatch = null)
     {
         var claims = new List<Claim>
         {
@@ -72,7 +72,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             throw new NotSupportedException();
     }
 
-    private static (GovernanceDomainService Service, IGovernanceDomainRepository Domains, InMemoryTableMetadataRepository Tables) BuildService(
+    internal static (GovernanceDomainService Service, IGovernanceDomainRepository Domains, InMemoryTableMetadataRepository Tables) BuildService(
         int maxTablesPerAssignment = 1000)
     {
         var domains = Substitute.For<IGovernanceDomainRepository>();
@@ -98,7 +98,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
         domains.GetAsync(TenantA, domainId, Arg.Any<CancellationToken>())
             .Returns(new GovernanceDomain(domainId, TenantA, "Sales", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
 
-        var overCap = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToList();
+        var overCap = Enumerable.Range(0, 4).Select(i => $"crm.public.t{i}").ToList();
         var res = await GovernanceDomainEndpoints.AssignTablesAsync(
             HttpFor(GovSid.Value, "GovernanceAdmin"),
             domainId,

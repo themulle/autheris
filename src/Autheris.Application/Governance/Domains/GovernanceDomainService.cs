@@ -498,7 +498,7 @@ public sealed partial class GovernanceDomainService(
 
         if (tableIds is null && datasets is null)
         {
-            return Invalid<int>("INVALID_TABLE", "TableIds or datasets list is required.");
+            return Invalid<int>("INVALID_TABLE", "The datasetIds list is required.");
         }
 
         var rawIds = tableIds ?? [];
@@ -518,7 +518,7 @@ public sealed partial class GovernanceDomainService(
         var parsedDatasets = new List<TableIdentifier>(rawDatasets.Count);
         foreach (var rawDataset in rawDatasets)
         {
-            if (string.IsNullOrWhiteSpace(rawDataset) || !TableIdentifier.TryParse(rawDataset.Trim(), out var parsedId))
+            if (!DatasetId.TryParse(rawDataset, out var parsedId))
             {
                 return Invalid<int>("INVALID_TABLE", "Dataset identifiers must use 'domain.schema.table' format.");
             }

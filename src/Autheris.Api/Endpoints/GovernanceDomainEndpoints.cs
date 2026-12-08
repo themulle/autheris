@@ -336,7 +336,18 @@ public static class GovernanceDomainEndpoints
             return ApiProblems.Unauthorized(httpContext: http);
         }
 
-        var result = await service.AssignTablesAsync(sec, sec.TenantId, id, request?.TableIds, request?.Datasets, ct).ConfigureAwait(false);
+        if (request?.DatasetIds is not { } datasetIds)
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.InvalidTable, "The datasetIds list is required.", http);
+        }
+
+        // The service applies the per-request cap, the governance authorization and then the strict parse of every entry.
+        var result = await service.AssignTablesAsync(sec, sec.TenantId, id, tableIds: null, datasetIds, ct).ConfigureAwait(false);
+        if (result is { Status: DomainServiceStatus.Invalid, ErrorCode: ApiErrorCodes.InvalidTable })
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.InvalidTable, result.ErrorMessage ?? "Dataset identifiers must use 'domain.schema.table' format.", http);
+        }
+
         return ToResult(result, http, count => Results.Ok(new { domainId = id, assignedCount = count }));
     }
 
@@ -498,10 +509,9 @@ public static class GovernanceDomainEndpoints
         tablesTruncated
     };
 
-    private static object ToProtectionDto(ProtectionWriteOutcome o) => new
+    internal static object ToProtectionDto(ProtectionWriteOutcome o) => new
     {
         datasetId = o.DatasetId,
-        tableId = o.TableId,
         column = o.Column,
         container = new
         {
@@ -541,6 +551,6 @@ public static class GovernanceDomainEndpoints
         string? Visibility = null);
 
     public sealed record AssignOwnerGroupRequest(string? OwnerGroupSid = null);
-    public sealed record AssignTablesRequest(IReadOnlyList<Guid>? TableIds = null, IReadOnlyList<string>? Datasets = null);
+    public sealed record AssignTablesRequest(IReadOnlyList<string>? DatasetIds = null);
     public sealed record SetProtectionRequest(string? ProtectionClass = null, string? MaskCategory = null);
 }

@@ -127,7 +127,7 @@ public sealed class OpenApiContractTests
         var expectedMax = new Dictionary<string, int>(StringComparer.Ordinal)
         {
             ["/api/v1/catalog/objects"] = PagingLimits.Standard.Max,
-            ["/api/v1/catalog/objects/{id}/relations"] = PagingLimits.Standard.Max,
+            ["/api/v1/catalog/objects/{objectId}/relations"] = PagingLimits.Standard.Max,
             ["/api/v1/catalog/changes"] = PagingLimits.Feed.Max,
             ["/api/v1/consents/requests"] = PagingLimits.Standard.Max,
             ["/api/v1/consents/events"] = PagingLimits.Feed.Max,

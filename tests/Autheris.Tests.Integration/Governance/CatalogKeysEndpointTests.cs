@@ -29,7 +29,7 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>Issue #94 (SD-5, SEC-94-05, -06, -15), Issue #160 (SEC-160-01, -02): keys through PATCH /api/v1/catalog/datasets/{id}/catalog-settings.</summary>
+/// <summary>Issue #94 (SD-5, SEC-94-05, -06, -15), Issue #160 (SEC-160-01, -02): keys through PATCH /api/v1/catalog/datasets/{datasetId}/catalog-settings.</summary>
 public sealed class CatalogKeysEndpointTests : IDisposable
 {
     private static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
@@ -334,11 +334,11 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         app.MapCatalogEndpoints();
 
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
-        var endpoint = endpoints.Single(e => e.RoutePattern.RawText == "/api/v1/catalog/datasets/{id}/catalog-settings" && e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("PATCH"));
+        var endpoint = endpoints.Single(e => e.RoutePattern.RawText == "/api/v1/catalog/datasets/{datasetId}/catalog-settings" && e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("PATCH"));
 
         endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().ShouldNotBeEmpty();
         endpoint.Metadata.GetMetadata<IAllowAnonymous>().ShouldBeNull();
-        endpoints.ShouldNotContain(e => e.RoutePattern.RawText == "/api/v1/catalog/datasets/{id}/keys");
+        endpoints.ShouldNotContain(e => e.RoutePattern.RawText == "/api/v1/catalog/datasets/{datasetId}/keys");
     }
 
     private void Exec(string sql)

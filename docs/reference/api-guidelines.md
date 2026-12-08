@@ -11,7 +11,7 @@ One concept has one name in the external contract (`autheris-external-v1.openapi
 | Grantee of a grant or request | `granteeRef` | An object `{ "type": "USER", "id": "<sid or principal id>" }`. `type` is `USER`, `GROUP` or `SERVICE_PRINCIPAL`. It replaces the former `granteeType` plus `granteeSid`, `grantee` and string `granteeRef`, in responses and in request bodies. |
 | A table, addressed by its qualified name | `objectId` | The string `domain.schema.name`, the same format the catalog uses. It replaces `table` in consent requests, grants and request targets. |
 | The bare table name | `tableName` | Only next to `domain` and `schema`. |
-| The catalog identifier of a dataset | `datasetId` | A uuid. It replaces `tableId`. |
+| The key of a dataset | `datasetId` | The string `domain.schema.table`, the same format as `objectId`. Parsed strictly: no `%`, `/`, `\`, `?`, `#`, control characters or outer whitespace; two parts mean `default.schema.table`; at most 512 characters. The table uuid is internal and is never accepted or emitted. It replaces `tableId`. |
 
 Synonyms that must not appear as a property or path parameter of the external contract: `granteeSid`, `grantee`, `granteeId`, `tableId`, `table`, `targetTable`. `ExternalContractVocabularyTests` enforces this on the OpenAPI document. The rule applies to properties and path parameters. The `table` and `grantee` query parameters of the list endpoints are renamed in a later change. A removed synonym is not accepted on input: an unknown property is ignored and is never mapped to a grantee or a table.
 

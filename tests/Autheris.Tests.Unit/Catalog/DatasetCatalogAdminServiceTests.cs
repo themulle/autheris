@@ -282,12 +282,13 @@ public sealed class DatasetCatalogAdminServiceTests
     }
 
     [Fact]
-    public async Task GuidDatasetId_IsResolvedThroughTheRepository()
+    public async Task GuidDatasetId_IsNotFoundWithoutRepositoryLookup()
     {
         var id = Guid.NewGuid();
-        _tables.GetActiveTableIdentifierByIdAsync(id, Arg.Any<CancellationToken>()).Returns(Orders);
 
-        (await Create().ApplyAsync(Admin(), id.ToString("D"), Vis("Summary"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        (await Create().ApplyAsync(Admin(), id.ToString("D"), Vis("Summary"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
+        await _tables.DidNotReceiveWithAnyArgs().GetActiveTableIdentifierByIdAsync(default, default);
+        await _tables.DidNotReceiveWithAnyArgs().GetActiveTableIdentifierAsync(default, default);
     }
 
     [Trait("Category", "Security")]
@@ -324,15 +325,15 @@ public sealed class DatasetCatalogAdminServiceTests
 
     [Trait("Category", "Security")]
     [Fact]
-    public async Task SEC_111_08_GuidPath_StoreFault_IsUnavailable_AndOwnershipStoreDown_Is503Too()
+    public async Task SEC_111_08_StoreFault_IsUnavailable_AndOwnershipStoreDown_Is503Too()
     {
-        var id = Guid.NewGuid().ToString("D");
-        _tables.GetActiveTableIdentifierByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("db"));
+        const string id = "sales.dbo.orders";
+        _tables.GetActiveTableIdentifierAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("db"));
 
         (await Create().ApplyAsync(Admin(), id, Vis("Summary"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Unavailable);
         (await Create().ApplyAsync(Stranger(), id, Vis("Summary"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Unavailable);
 
-        _tables.GetActiveTableIdentifierByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((TableIdentifier?)null);
+        _tables.GetActiveTableIdentifierAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns((TableIdentifier?)null);
         _owners.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("db"));
         (await Create().ApplyAsync(Stranger(), id, Vis("Summary"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Unavailable);

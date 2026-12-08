@@ -497,7 +497,7 @@ public sealed class CatalogSettingsPatchEndpointTests
         // SEC-1622-1
         foreach (var prefix in new[] { "/api/v1/catalog" })
         {
-            var endpoint = Endpoints().Single(e => e.RoutePattern.RawText == $"{prefix}/datasets/{{id}}/catalog-settings" && Methods(e).Contains("PATCH"));
+            var endpoint = Endpoints().Single(e => e.RoutePattern.RawText == $"{prefix}/datasets/{{datasetId}}/catalog-settings" && Methods(e).Contains("PATCH"));
 
             endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().ShouldNotBeEmpty();
             endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().ShouldAllBe(a => string.IsNullOrEmpty(a.Policy));
@@ -516,11 +516,11 @@ public sealed class CatalogSettingsPatchEndpointTests
 
         foreach (var prefix in new[] { "/api/v1/catalog" })
         {
-            registered.ShouldNotContain($"PUT {prefix}/datasets/{{id}}/tags");
-            registered.ShouldNotContain($"POST {prefix}/datasets/{{id}}/tags");
-            registered.ShouldNotContain($"PUT {prefix}/datasets/{{id}}/discovery");
-            registered.ShouldNotContain($"PUT {prefix}/datasets/{{id}}/privacy");
-            registered.ShouldContain($"GET {prefix}/datasets/{{id}}/catalog-settings");
+            registered.ShouldNotContain($"PUT {prefix}/datasets/{{datasetId}}/tags");
+            registered.ShouldNotContain($"POST {prefix}/datasets/{{datasetId}}/tags");
+            registered.ShouldNotContain($"PUT {prefix}/datasets/{{datasetId}}/discovery");
+            registered.ShouldNotContain($"PUT {prefix}/datasets/{{datasetId}}/privacy");
+            registered.ShouldContain($"GET {prefix}/datasets/{{datasetId}}/catalog-settings");
         }
     }
 

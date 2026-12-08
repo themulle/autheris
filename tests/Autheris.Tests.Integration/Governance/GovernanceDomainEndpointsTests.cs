@@ -112,7 +112,7 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
         await GovernanceDomainEndpoints.AssignTablesAsync(
             govHttp,
             created.Id,
-            new GovernanceDomainEndpoints.AssignTablesRequest([tableId]),
+            new GovernanceDomainEndpoints.AssignTablesRequest([tableRef.ToString()]),
             domainService,
             CancellationToken.None);
 

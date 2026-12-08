@@ -29,7 +29,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// WP-SIMPL-44 / SEC-SIMPL-143: PUT /api/v1/catalog/datasets/{id}/definition uploads declared catalog metadata.
+/// WP-SIMPL-44 / SEC-SIMPL-143: PUT /api/v1/catalog/datasets/{datasetId}/definition uploads declared catalog metadata.
 /// </summary>
 public sealed class CatalogDatasetDefinitionEndpointTests
 {
@@ -136,7 +136,7 @@ public sealed class CatalogDatasetDefinitionEndpointTests
             .SelectMany(d => d.Endpoints)
             .OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText != null &&
-                        e.RoutePattern.RawText.EndsWith("/datasets/{id}/definition", StringComparison.Ordinal) &&
+                        e.RoutePattern.RawText.EndsWith("/datasets/{datasetId}/definition", StringComparison.Ordinal) &&
                         e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("PUT"))
             .ToList();
 

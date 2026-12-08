@@ -57,7 +57,7 @@ public sealed class CatalogSettingsPatchSecurityTests
         var routes = new TestEndpointRouteBuilder(services => services.AddSingleton(_h.Service()), permissiveServices: true);
         routes.MapCatalogEndpoints();
         var endpoint = routes.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
-            .Single(e => e.RoutePattern.RawText == "/api/v1/catalog/datasets/{id}/catalog-settings" && (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("PATCH") ?? false));
+            .Single(e => e.RoutePattern.RawText == "/api/v1/catalog/datasets/{datasetId}/catalog-settings" && (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("PATCH") ?? false));
 
         // An authorization requirement without a policy rejects an anonymous caller with 401; the capability is decided by the service alone.
         endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().ShouldNotBeEmpty();

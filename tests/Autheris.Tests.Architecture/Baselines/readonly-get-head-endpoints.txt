@@ -31,15 +31,15 @@
 /api/v1/catalog/datasets/{dataset}/sample-rows|GET|no side effect: reads governed sample rows for dataset
 /api/v1/catalog/containers/{kind}/{id:guid}|GET|no side effect: reads one container tile with the caller access state
 /api/v1/catalog/containers|GET|no side effect: lists container tiles with the caller access state
-/api/v1/catalog/datasets/{id}/catalog-settings|GET|no side effect: reads dataset catalog settings
-/api/v1/catalog/datasets/{id}/samples|GET|no side effect: reads uploaded non-sensitive discovery sample rows
+/api/v1/catalog/datasets/{datasetId}/catalog-settings|GET|no side effect: reads dataset catalog settings
+/api/v1/catalog/datasets/{datasetId}/samples|GET|no side effect: reads uploaded non-sensitive discovery sample rows
 /api/v1/catalog/datasets|GET|no side effect: lists catalog datasets
 /api/v1/catalog/datasources|GET|no side effect: lists catalog datasources
 /api/v1/catalog/graphql-schema-status|GET|no side effect: reads the GraphQL schema freshness state
 /api/v1/catalog/objects|GET|no side effect: lists external catalog objects with visibility filtering
 /api/v1/catalog/objects/facets|GET|no side effect: counts caller-visible catalog objects per domain and schema
-/api/v1/catalog/objects/{id}|GET|no side effect: reads external catalog object metadata by id or identifier
-/api/v1/catalog/objects/{id}/relations|GET|no side effect: lists caller-visible table relations of a catalog object
+/api/v1/catalog/objects/{objectId}|GET|no side effect: reads external catalog object metadata by objectId
+/api/v1/catalog/objects/{objectId}/relations|GET|no side effect: lists caller-visible table relations of a catalog object
 /api/v1/catalog/search|GET|no side effect: searches catalog metadata
 /api/v1/grants|GET|no side effect: lists grants in the caller's projection
 /api/v1/me/inbox|GET|no side effect: lists the pending items the caller may decide

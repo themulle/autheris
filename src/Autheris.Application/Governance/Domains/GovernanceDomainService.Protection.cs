@@ -240,14 +240,6 @@ public sealed partial class GovernanceDomainService
         {
             meta = await _tables.GetTableMetadataAsync(tableIdentifier, ct).ConfigureAwait(false);
         }
-        else if (Guid.TryParse(datasetId.Trim(), out var tableGuid) && tableGuid != Guid.Empty)
-        {
-            meta = await CatalogTablePageReader.FindFirstAsync(
-                _tables,
-                new CatalogTableQuery(IncludeInactive: false),
-                t => t.Table.Id == tableGuid,
-                ct: ct).ConfigureAwait(false);
-        }
 
         return meta is not null && IsVisibleInTenant(meta, tenant) ? meta : null;
     }

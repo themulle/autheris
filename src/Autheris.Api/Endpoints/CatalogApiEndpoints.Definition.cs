@@ -28,7 +28,7 @@ public static partial class CatalogApiEndpoints
     private static partial System.Text.RegularExpressions.Regex DefinitionNativeTypeRegex();
 
     internal static async Task<IResult> PutDatasetDefinitionHandler(
-        string id,
+        string datasetId,
         CatalogDatasetDefinitionRequest? request,
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Common.Interfaces.ITableMetadataRepository metadataRepository,
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Audit.IAuditWriter auditWriter,
@@ -38,9 +38,9 @@ public static partial class CatalogApiEndpoints
     {
         httpContext.Request.ApplyMaxRequestBodySize(1024 * 1024);
 
-        if (!DatasetId.TryParse(id, out var tableId))
+        if (!TryParseDatasetRoute(datasetId, httpContext, out var tableId, out _, out var invalidDataset))
         {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
+            return invalidDataset!;
         }
 
         if (request == null)

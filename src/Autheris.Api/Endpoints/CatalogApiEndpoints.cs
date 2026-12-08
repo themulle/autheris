@@ -183,23 +183,23 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Delegated, AuditEventTypes.DatasourceTested);
 
-        // PUT /api/v1/catalog/datasets/{id}/definition
-        group.MapPut("/datasets/{id}/definition", PutDatasetDefinitionHandler)
+        // PUT /api/v1/catalog/datasets/{datasetId}/definition
+        group.MapPut("/datasets/{datasetId}/definition", PutDatasetDefinitionHandler)
         .WithRequestBodyLimit(1024 * 1024)
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged);
 
         // Discovery Artifacts (samples + column/table statistics)
-        group.MapPut("/datasets/{id}/discovery-artifacts", PutDiscoveryArtifactsHandler)
+        group.MapPut("/datasets/{datasetId}/discovery-artifacts", PutDiscoveryArtifactsHandler)
         .WithRequestBodyLimit(Autheris.Application.Catalog.Services.CatalogDiscoverySettings.HardMaxArtifactBytes)
         .RequireAuthorization()
         .WithAudit(AuditLevel.Delegated, AuditEventTypes.CatalogDiscoveryArtifactsChanged);
 
-        group.MapDelete("/datasets/{id}/discovery-artifacts", DeleteDiscoveryArtifactsHandler)
+        group.MapDelete("/datasets/{datasetId}/discovery-artifacts", DeleteDiscoveryArtifactsHandler)
         .RequireAuthorization()
         .WithAudit(AuditLevel.Delegated, AuditEventTypes.CatalogDiscoveryArtifactsChanged);
 
-        group.MapGet("/datasets/{id}/samples", GetDiscoverySamplesHandler)
+        group.MapGet("/datasets/{datasetId}/samples", GetDiscoverySamplesHandler)
         .RequireAuthorization()
         .WithAudit(AuditLevel.Delegated, AuditEventTypes.MetadataSampleRead);
 
@@ -236,23 +236,57 @@ public static partial class CatalogApiEndpoints
 
     private static void MapDatasetCatalogRoutes(IEndpointRouteBuilder group)
     {
-        group.MapGet("/datasets/{id}/catalog-settings", GetDatasetCatalogSettingsHandler)
+        group.MapGet("/datasets/{datasetId}/catalog-settings", GetDatasetCatalogSettingsHandler)
         .RequireAuthorization()
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        group.MapPatch("/datasets/{id}/catalog-settings", PatchDatasetCatalogSettingsHandler)
+        group.MapPatch("/datasets/{datasetId}/catalog-settings", PatchDatasetCatalogSettingsHandler)
         .WithRequestBodyLimit(PatchBodyLimitBytes)
         .RequireAuthorization()
         .WithIfMatch()
         .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogSettingsChanged);
     }
 
+    /// <summary>
+    /// The one strict parse of a routed dataset address. A malformed value (a table GUID included) answers a fixed 400 that never echoes the input,
+    /// and the audit target is a fixed literal; a valid value sets the canonical form as the audit target.
+    /// </summary>
+    internal static bool TryParseDatasetRoute(string? datasetId, HttpContext httpContext, out string canonical, out IResult? problem) =>
+        TryParseDatasetRoute(datasetId, httpContext, out _, out canonical, out problem);
+
+    /// <summary>The same strict parse, also returning the parsed identifier.</summary>
+    internal static bool TryParseDatasetRoute(string? datasetId, HttpContext httpContext, out TableIdentifier parsed, out string canonical, out IResult? problem)
+    {
+        var audit = httpContext.Features.Get<AuditContext>();
+        if (!DatasetId.TryParse(datasetId, out parsed))
+        {
+            audit?.Describe(InvalidIdentifierAuditTarget);
+            canonical = string.Empty;
+            problem = ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
+            return false;
+        }
+
+        canonical = DatasetId.Format(parsed);
+        audit?.Describe(canonical);
+        problem = null;
+        return true;
+    }
+
+    internal const string InvalidIdentifierAuditTarget = "invalid-identifier";
+
     internal static async Task<IResult> GetDatasetCatalogSettingsHandler(
-        string id,
+        string datasetId,
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
         HttpContext httpContext,
         CancellationToken ct)
-        => MapCatalogResult(await service.GetAsync(httpContext.User, id, ct).ConfigureAwait(false), httpContext);
+    {
+        if (!TryParseDatasetRoute(datasetId, httpContext, out var dataset, out var invalid))
+        {
+            return invalid!;
+        }
+
+        return MapCatalogResult(await service.GetAsync(httpContext.User, dataset, ct).ConfigureAwait(false), httpContext);
+    }
 
     /// <summary>
     /// One mapping for GET and PATCH catalog-settings; NotFound has one fixed body so unknown, inactive and non-manageable datasets cannot be told
@@ -342,12 +376,17 @@ public static partial class CatalogApiEndpoints
     }
 
     internal static async Task<IResult> PutDiscoveryArtifactsHandler(
-        string id,
+        string datasetId,
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Catalog.Discovery.IDiscoveryArtifactService artifactService,
         [Microsoft.AspNetCore.Mvc.FromServices] Microsoft.Extensions.Options.IOptions<Autheris.Application.Catalog.Services.CatalogDiscoveryOptions>? discoveryOptions,
         HttpContext httpContext,
         CancellationToken ct)
     {
+        if (!TryParseDatasetRoute(datasetId, httpContext, out var dataset, out var invalid))
+        {
+            return invalid!;
+        }
+
         var configuredMax = discoveryOptions?.Value.Discovery.MaxArtifactBytes ?? Autheris.Application.Catalog.Services.CatalogDiscoverySettings.HardMaxArtifactBytes;
         var hardCap = Math.Clamp(configuredMax, 1L, Autheris.Application.Catalog.Services.CatalogDiscoverySettings.HardMaxArtifactBytes);
         var (rawBytes, limitExceeded) = await ReadBoundedBodyAsync(httpContext.Request.Body, hardCap, ct).ConfigureAwait(false);
@@ -360,30 +399,40 @@ public static partial class CatalogApiEndpoints
                 new Dictionary<string, object?> { ["violation"] = "BODY_TOO_LARGE" });
         }
 
-        var result = await artifactService.UpsertAsync(httpContext.User, id, rawBytes, source: "rest", ct).ConfigureAwait(false);
+        var result = await artifactService.UpsertAsync(httpContext.User, dataset, rawBytes, source: "rest", ct).ConfigureAwait(false);
         return MapArtifactWriteResult(result, httpContext);
     }
 
     internal static async Task<IResult> DeleteDiscoveryArtifactsHandler(
-        string id,
+        string datasetId,
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Catalog.Discovery.IDiscoveryArtifactService artifactService,
         HttpContext httpContext,
         CancellationToken ct)
     {
-        var result = await artifactService.DeleteAsync(httpContext.User, id, source: "rest", ct).ConfigureAwait(false);
+        if (!TryParseDatasetRoute(datasetId, httpContext, out var dataset, out var invalid))
+        {
+            return invalid!;
+        }
+
+        var result = await artifactService.DeleteAsync(httpContext.User, dataset, source: "rest", ct).ConfigureAwait(false);
         return MapArtifactWriteResult(result, httpContext);
     }
 
     internal static async Task<IResult> GetDiscoverySamplesHandler(
-        string id,
+        string datasetId,
         [Microsoft.AspNetCore.Mvc.FromQuery] int? limit,
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Catalog.Discovery.IDiscoveryArtifactService artifactService,
         HttpContext httpContext,
         CancellationToken ct)
     {
+        if (!TryParseDatasetRoute(datasetId, httpContext, out var dataset, out var invalid))
+        {
+            return invalid!;
+        }
+
         var result = await artifactService.GetSamplesAsync(
             httpContext.User,
-            id,
+            dataset,
             limit,
             Autheris.Application.Catalog.Discovery.DiscoverySurface.Rest,
             ct).ConfigureAwait(false);

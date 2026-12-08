@@ -617,15 +617,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         var sid = principal.GetUserSid() ?? new Sid(principal.Identity?.Name ?? "ANONYMOUS");
         var caller = new Caller(sid, scope is CallerScope.Global or CallerScope.CatalogOwner, TenantOf(resolution, principal), principal.Identity?.AuthenticationType ?? string.Empty);
 
-        TableIdentifier? parsed;
-        try
-        {
-            parsed = await ParseAsync(datasetId, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return new Gate(new DatasetCatalogResult(DatasetCatalogOutcome.Unavailable), caller.IsAdmin ? null : caller, default);
-        }
+        var parsed = Parse(datasetId);
 
         var isOwner = false;
         if (!caller.IsAdmin)
@@ -683,20 +675,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         return new Gate(null, caller, table, includeInactive);
     }
 
-    private async Task<TableIdentifier?> ParseAsync(string? id, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(id) || id.Length > DatasetId.MaxLength)
-        {
-            return null;
-        }
-
-        if (Guid.TryParseExact(id, "D", out var guid))
-        {
-            return await _tables.GetActiveTableIdentifierByIdAsync(guid, ct).ConfigureAwait(false);
-        }
-
-        return DatasetId.TryParse(id, out var identifier) ? identifier : null;
-    }
+    private static TableIdentifier? Parse(string? id) => DatasetId.TryParse(id, out var identifier) ? identifier : null;
 
     // The scope is not None here, so the resolution usually carries the tenant; a ClusterAdmin without a resolved tenant is audited under its claim,
     // and under the platform bucket (TenantId.Platform) when the claim is absent; an invalid claim is rethrown (and denied earlier by CallerScopeResolver). The platform bucket is audit-only, never a request tenant.

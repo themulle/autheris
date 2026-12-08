@@ -288,7 +288,7 @@ public sealed class UsageReportService : IUsageReportService
             GroupName: groupName,
             BillingGroup: groupBy == UsageGroupBy.BillingGroup ? dimensionKey : null,
             DataSource: groupBy == UsageGroupBy.DataSource ? dimensionKey : null,
-            TableId: groupBy == UsageGroupBy.Table ? dimensionKey : null,
+            DatasetId: groupBy == UsageGroupBy.Table ? dimensionKey : null,
             Transport: groupBy == UsageGroupBy.Transport ? transport : null,
             Application: groupBy == UsageGroupBy.Application ? dimensionKey : null,
             ClientId: groupBy == UsageGroupBy.ClientId ? dimensionKey : null,

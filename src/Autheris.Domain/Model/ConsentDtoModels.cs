@@ -18,7 +18,6 @@ public sealed record ApprovalEffectPreviewDto(
 public sealed class ConsentRequestDto
 {
     public Guid Id { get; init; }
-    public Guid TableId { get; init; }
     public string TableIdentifier { get; init; } = string.Empty;
     public string RequesterSid { get; init; } = string.Empty;
     public string RequestedGranteeType { get; init; } = string.Empty;

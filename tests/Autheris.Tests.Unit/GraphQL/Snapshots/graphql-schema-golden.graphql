@@ -171,7 +171,6 @@ type ConsentDto {
 
 type ConsentRequestDto {
   id: UUID!
-  tableId: UUID!
   tableIdentifier: String!
   requesterSid: String!
   requestedGranteeType: String!

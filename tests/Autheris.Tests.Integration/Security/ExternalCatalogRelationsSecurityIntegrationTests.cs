@@ -22,7 +22,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// The relations of <c>GET /api/v1/catalog/objects/{id}</c> and <c>/relations</c> are filtered by the caller's own view: a table of
+/// The relations of <c>GET /api/v1/catalog/objects/{objectId}</c> and <c>/relations</c> are filtered by the caller's own view: a table of
 /// another tenant and a column the caller is denied never show up, and an unknown or hidden id answers like the object detail,
 /// over the real pipeline.
 /// </summary>

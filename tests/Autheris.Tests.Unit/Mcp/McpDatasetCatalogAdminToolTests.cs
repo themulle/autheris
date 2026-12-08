@@ -123,6 +123,20 @@ public sealed class McpDatasetCatalogAdminToolTests
         _datasets.ReceivedCalls().ShouldBeEmpty();
     }
 
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData("3f2504e0-4f89-11d3-9a0c-0305e82c3301")]
+    [InlineData("a.b.c.d")]
+    [InlineData("sales.dbo.orders%2F")]
+    public async Task SetDatasetCatalog_GuidDataset_IsRejectedBeforeService(string dataset)
+    {
+        var result = await Run($$"""{"dataset":"{{dataset}}","tags":["x"],"planId":"plan_1","confirmationToken":"tok"}""");
+
+        result.IsSuccess.ShouldBeFalse();
+        _datasets.ReceivedCalls().ShouldBeEmpty();
+        _planning.ReceivedCalls().ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task NoServiceConfigured_IsAToolError_NothingIsAttempted()
     {
