@@ -160,14 +160,6 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    private static string WithoutRequestIdentity(string problemJson)
-    {
-        using var doc = JsonDocument.Parse(problemJson);
-        return string.Join("|", doc.RootElement.EnumerateObject()
-            .Where(p => p.Name is not ("instance" or "correlationId" or "traceId"))
-            .Select(p => p.Name + "=" + p.Value));
-    }
-
     private static List<string> GranteeIds(string body)
     {
         using var doc = JsonDocument.Parse(body);
@@ -201,7 +193,7 @@ public sealed class GrantListIntegrationTests : IClassFixture<GrantListIntegrati
 
         foreign.Status.ShouldBe(HttpStatusCode.NotFound);
         missing.Status.ShouldBe(foreign.Status);
-        WithoutRequestIdentity(missing.Body).ShouldBe(WithoutRequestIdentity(foreign.Body));
+        ProblemBodyNormalizer.WithoutRequestIdentity(missing.Body).ShouldBe(ProblemBodyNormalizer.WithoutRequestIdentity(foreign.Body));
         foreign.Body.ShouldNotContain("invoices_b");
     }
 

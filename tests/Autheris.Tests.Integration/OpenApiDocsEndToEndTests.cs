@@ -119,7 +119,8 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
 
     /// <summary>Macht aus absoluten oder relativen Links einen Pfad fuer den In-Memory-Client.</summary>
     private static string ToRelative(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var abs) ? abs.PathAndQuery : url;
+        // A rooted path such as "/odata/v4/$openapi?domain=x" parses as an absolute file URI on Unix and loses its query string.
+        !url.StartsWith('/') && Uri.TryCreate(url, UriKind.Absolute, out var abs) ? abs.PathAndQuery : url;
 
     private static IEnumerable<string> CollectRefs(JsonNode? node)
     {

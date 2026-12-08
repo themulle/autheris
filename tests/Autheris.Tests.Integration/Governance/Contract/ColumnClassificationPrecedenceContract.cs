@@ -312,6 +312,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
 
         result.Outcome.ShouldBe(ColumnWriteOutcome.SkippedByPrecedence);
         (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ShouldBe(["PII"], "the tenant row is untouched and no global row was added");
+        (await Classifications.GetColumnClassificationsAsync(col)).ShouldBeEmpty("the global read stays empty");
     }
 
     [RequiresContainerRuntimeFact]

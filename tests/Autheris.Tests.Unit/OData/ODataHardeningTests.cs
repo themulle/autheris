@@ -19,6 +19,7 @@ using Autheris.Domain.Options;
 using Autheris.Application.OData;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -433,6 +434,39 @@ public sealed class ODataHardeningTests
 
         var result = ODataEndpoints.ValidateSystemQueryOptions(query);
         result.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("v4", "finance", "openapi.json")]
+    [InlineData("sales", "db.o", "invoices")]
+    [Trait("Category", "Security")]
+    public async Task EntitySetAndCount_SegmentThatCanNeverNameATable_OutsideDevelopment_IsAccessDeniedWithTheFixedBody(string domain, string schema, string tableName)
+    {
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
+            .AddSingleton<Microsoft.Extensions.Logging.ILoggerFactory>(NullLoggerFactory.Instance)
+            .AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>))
+            .AddSingleton<Microsoft.Extensions.Hosting.IHostEnvironment>(new ProdWebEnv())
+            .BuildServiceProvider();
+
+        async Task<(int Status, string Body)> ExecuteAsync(IResult result)
+        {
+            var context = new DefaultHttpContext { RequestServices = services };
+            context.Response.Body = new System.IO.MemoryStream();
+            await result.ExecuteAsync(context);
+            context.Response.Body.Position = 0;
+            return (context.Response.StatusCode, await new System.IO.StreamReader(context.Response.Body).ReadToEndAsync());
+        }
+
+        var entitySet = await ODataEndpoints.HandleEntitySetRequestAsync(domain, schema, tableName, null!, new DefaultHttpContext { RequestServices = services });
+        var count = await ODataEndpoints.HandleCountRequestAsync(domain, schema, tableName, null!, new DefaultHttpContext { RequestServices = services });
+
+        foreach (var result in new[] { entitySet, count })
+        {
+            var (status, body) = await ExecuteAsync(result);
+            status.ShouldBe(StatusCodes.Status403Forbidden);
+            body.ShouldContain("ACCESS_DENIED");
+            body.ShouldNotContain(tableName);
+        }
     }
 
     [Fact]

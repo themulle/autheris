@@ -51,10 +51,6 @@ public sealed class ColumnAddressTenantIsolationIntegrationTests : IClassFixture
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    // The request identity (trace ids and the echoed request path, which differs by the column asked for) is not part of the comparison.
-    private static string NormalizeIds(string body) =>
-        System.Text.RegularExpressions.Regex.Replace(body, "\"(traceId|correlationId|instance)\"\\s*:\\s*\"[^\"]*\"", "\"$1\":\"-\"");
-
     [Fact]
     public async Task Patch_CallerWithoutClassifyAuthority_Returns404()
     {
@@ -68,7 +64,7 @@ public sealed class ColumnAddressTenantIsolationIntegrationTests : IClassFixture
         denied.Status.ShouldBe(HttpStatusCode.NotFound, denied.Body);
         unknown.Status.ShouldBe(HttpStatusCode.NotFound);
         denied.Body.ShouldContain("CLASSIFICATION_COLUMN_NOT_FOUND");
-        NormalizeIds(denied.Body).ShouldBe(NormalizeIds(unknown.Body));
+        ProblemBodyNormalizer.WithoutRequestIdentity(denied.Body).ShouldBe(ProblemBodyNormalizer.WithoutRequestIdentity(unknown.Body));
     }
 
     [Fact]

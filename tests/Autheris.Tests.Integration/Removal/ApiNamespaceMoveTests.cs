@@ -249,6 +249,7 @@ public sealed class ApiNamespaceMoveTests : IClassFixture<ApiNamespaceMoveTests.
                 builder.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("ApiNamespaceMove"));
                 // The trusted-document administration routes exist only while the feature is enabled.
                 builder.UseSetting("Gateway:GraphQL:AppScopedTrustedDocuments:Enabled", "true");
+                builder.UseSetting("Gateway:GraphQL:PersistedQueriesOnly", "true");
             });
         }
 

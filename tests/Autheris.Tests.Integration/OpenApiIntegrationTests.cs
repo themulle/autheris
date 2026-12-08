@@ -312,6 +312,8 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         {
             using var nulResponse = await anonymous.GetAsync(nulPath);
             ((int)nulResponse.StatusCode).ShouldBeOneOf(400, 401, 403, 404);
+            using var adminNulResponse = await governanceAdmin.GetAsync(nulPath);
+            adminNulResponse.StatusCode.ShouldNotBe(HttpStatusCode.OK);
         }
         catch (System.InvalidOperationException)
         {

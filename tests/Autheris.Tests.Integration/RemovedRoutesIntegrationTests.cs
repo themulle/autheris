@@ -76,8 +76,8 @@ public sealed class RemovedRoutesIntegrationTests : IClassFixture<RemovedRoutesI
         using var removed = await client.SendAsync(new HttpRequestMessage(HttpMethod.Put, removedPath));
         using var control = await client.SendAsync(new HttpRequestMessage(HttpMethod.Put, controlPath));
 
+        ((int)control.StatusCode).ShouldBeOneOf(401, 403, 404, 405);
         removed.StatusCode.ShouldBe(control.StatusCode, removedPath);
-        ((int)removed.StatusCode).ShouldBeGreaterThanOrEqualTo(400, removedPath);
         removed.Headers.WwwAuthenticate.Count.ShouldBe(control.Headers.WwwAuthenticate.Count, removedPath);
     }
 
