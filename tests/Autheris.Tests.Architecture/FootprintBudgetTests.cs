@@ -28,6 +28,8 @@ public sealed class FootprintBudgetTests
             "ciPrWallClockMedianMinutes",
             "coldStartP50Seconds",
             "coreImageUncompressedMB",
+            "governedQueryWarmP50Milliseconds",
+            "governedQueryWarmP99Milliseconds",
             "warmP99Milliseconds"
         ]);
 
@@ -42,6 +44,17 @@ public sealed class FootprintBudgetTests
         metrics.GetProperty("coreImageUncompressedMB").GetProperty("budget").GetDouble().ShouldBe(430.0); // interim for v1.9.0 (owner decision 2026-11-19); target 325 (OD-37)
         metrics.GetProperty("coldStartP50Seconds").GetProperty("budget").GetDouble().ShouldBe(5.0); // interim; target 3.0 (OD-37)
         metrics.GetProperty("warmP99Milliseconds").GetProperty("budget").GetDouble().ShouldBe(3.47);
+
+        // Provisional values until the three calibration runs are recorded (budget = max of 3 runs x 1.25, see protocol section 6).
+        foreach (var key in new[] { "governedQueryWarmP50Milliseconds", "governedQueryWarmP99Milliseconds" })
+        {
+            metrics.GetProperty(key).GetProperty("source").GetString().ShouldBe("governed-query");
+            metrics.GetProperty(key).GetProperty("unit").GetString().ShouldBe("ms");
+            metrics.GetProperty(key).TryGetProperty("tolerancePercent", out _).ShouldBeFalse($"{key} uses the global tolerance.");
+        }
+
+        metrics.GetProperty("governedQueryWarmP50Milliseconds").GetProperty("budget").GetDouble().ShouldBe(50.0);
+        metrics.GetProperty("governedQueryWarmP99Milliseconds").GetProperty("budget").GetDouble().ShouldBe(200.0);
 
         var ciMetric = metrics.GetProperty("ciPrWallClockMedianMinutes");
         ciMetric.GetProperty("budget").GetDouble().ShouldBe(240.0); // interim for v2.6.1 (owner decision 2026-12-06, #1686); revert to 120, target 30 (#523)
@@ -93,14 +106,51 @@ public sealed class FootprintBudgetTests
     }
 
     [Fact]
+    public void Governed_query_workflow_runs_on_dispatch_and_nightly_only()
+    {
+        var workflows = ParityIsolationArchitectureTests.ReadWorkflows(ParityIsolationArchitectureTests.FindRepoRoot());
+        workflows.ShouldContainKey("governed-query-budget.yml");
+
+        var governed = workflows["governed-query-budget.yml"];
+        ParityIsolationArchitectureTests.TriggerKeys(governed).ShouldBe(["workflow_call", "workflow_dispatch"], ignoreOrder: true);
+        governed.ShouldContain("governed-query.sh");
+        governed.ShouldContain("governed-query.test.sh");
+        governed.ShouldContain("check-budgets.test.sh");
+        governed.ShouldContain("--source governed-query");
+
+        workflows["footprint-budget-nightly.yml"].ShouldContain("uses: ./.github/workflows/governed-query-budget.yml");
+
+        var footprint = workflows["footprint-budget.yml"];
+        footprint.ShouldContain("--source footprint");
+        footprint.ShouldContain("--source ci-duration");
+
+        workflows["release.yml"].ShouldNotContain("governed-query-budget.yml");
+    }
+
+    [Fact]
     [Trait("Category", "Security")]
     public void Workflow_permissions_are_read_only()
     {
-        var workflowPath = Path.Combine(RepositoryScan.RepoRoot, ".github", "workflows", "footprint-budget.yml");
-        File.Exists(workflowPath).ShouldBeTrue(".github/workflows/footprint-budget.yml must exist.");
-        var workflowText = File.ReadAllText(workflowPath);
+        foreach (var name in new[] { "footprint-budget.yml", "governed-query-budget.yml" })
+        {
+            var workflowPath = Path.Combine(RepositoryScan.RepoRoot, ".github", "workflows", name);
+            File.Exists(workflowPath).ShouldBeTrue($".github/workflows/{name} must exist.");
+            var workflowText = File.ReadAllText(workflowPath);
 
-        workflowText.ShouldContain("contents: read");
-        workflowText.ShouldNotContain("write", Case.Insensitive);
+            workflowText.ShouldContain("contents: read");
+            workflowText.ShouldNotContain("write", Case.Insensitive);
+        }
+
+        var governedText = File.ReadAllText(Path.Combine(RepositoryScan.RepoRoot, ".github", "workflows", "governed-query-budget.yml"));
+        governedText.ShouldNotContain("pull_request");
+        governedText.ShouldNotContain("push:");
+        governedText.ShouldNotContain("schedule");
+        governedText.ShouldNotContain("secrets.");
+        governedText.ShouldNotContain("secrets:");
+        governedText.ShouldNotContain("${{ inputs.");
+        governedText.ShouldNotContain("${{ github.event.");
+        governedText.ShouldNotContain("${{ github.head_ref");
+        governedText.ShouldContain("timeout-minutes:");
+        governedText.ShouldContain("persist-credentials: false");
     }
 }

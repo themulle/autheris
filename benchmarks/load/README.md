@@ -56,7 +56,7 @@ benchmarks/load/
     cold-start.sh, measure-r2r-impact.sh, run_autheris_ramp10k.sh   Additional measurement scripts
   results/                      JSON results and reports
   run_single_host.sh, run_multi_host.sh, run_multi_host.ps1
-  run_audit_lock.sh             Audit-chain lock load test for 1..3 replicas (see benchmarks/protocol/README.md, section 4.4)
+  run_audit_lock.sh             Audit-chain lock load test for 1..3 replicas (see benchmarks/protocol/README.md, section 4.5)
 ```
 
 ---

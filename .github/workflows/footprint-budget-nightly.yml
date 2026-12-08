@@ -19,10 +19,16 @@ jobs:
       actions: read
     uses: ./.github/workflows/footprint-budget.yml
 
+  governed-query-budget:
+    name: Measure Governed-Query Latency & Enforce Budget
+    permissions:
+      contents: read
+    uses: ./.github/workflows/governed-query-budget.yml
+
   # Opens or updates one issue per workflow when a scheduled run fails (only the run URL and failed job ids are posted).
   report-failure:
     name: Report scheduled failure
-    needs: [footprint-budget]
+    needs: [footprint-budget, governed-query-budget]
     if: failure() && github.event_name == 'schedule' && github.event.repository.fork == false
     runs-on: ubuntu-latest
     timeout-minutes: 5
