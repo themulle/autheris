@@ -1194,18 +1194,11 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
             ? procedureId
             : DatasetId(hit.TableIdentifier);
 
-    /// <summary>Parses a <c>domain.schema.table</c> dataset id.</summary>
+    /// <summary>Parses a <c>domain.schema.table</c> dataset id with <see cref="Autheris.Domain.Common.DatasetId.TryParse"/> (strict, same as REST).</summary>
     public static bool TryParseDatasetId(string? dataset, out TableIdentifier id)
     {
-        id = default;
-        var parts = (dataset ?? string.Empty).Trim().Split('.');
-        if (parts.Length != 3 || parts.Any(string.IsNullOrWhiteSpace))
-        {
-            return false;
-        }
-
-        // TryCreate answers false for control characters and newlines instead of throwing.
-        return TableIdentifier.TryCreate(parts[0], parts[1], parts[2], out id);
+        // The one strict parser of every channel: no trimming, no slash form, no percent decoding.
+        return Autheris.Domain.Common.DatasetId.TryParse(dataset, out id);
     }
 
     private bool IsBypassed => options?.Value.IsMcpAuthBypassed == true;

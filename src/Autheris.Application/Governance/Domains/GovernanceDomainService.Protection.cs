@@ -229,18 +229,13 @@ public sealed partial class GovernanceDomainService
 
     internal async Task<TableMetadata?> ResolveTenantTableAsync(TenantId tenant, string datasetId, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(datasetId))
+        // One strict parser: malformed input (padding, slash form, extra parts) never reaches a lookup.
+        if (!DatasetId.TryParse(datasetId, out var tableIdentifier))
         {
             return null;
         }
 
-        var normalized = datasetId.Trim().Replace('/', '.');
-        TableMetadata? meta = null;
-        if (TableIdentifier.TryParse(normalized, out var tableIdentifier))
-        {
-            meta = await _tables.GetTableMetadataAsync(tableIdentifier, ct).ConfigureAwait(false);
-        }
-
+        var meta = await _tables.GetTableMetadataAsync(tableIdentifier, ct).ConfigureAwait(false);
         return meta is not null && IsVisibleInTenant(meta, tenant) ? meta : null;
     }
 

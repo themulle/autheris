@@ -17,7 +17,7 @@ public static class DatasetId
 
     /// <summary>
     /// Parses an already-routed identifier. Any <c>%</c> (including an encoded slash), literal slash, control character, backslash, <c>?</c> or <c>#</c>
-    /// is rejected: nothing is decoded. Two parts mean <c>default.schema.table</c>.
+    /// is rejected: nothing is decoded. Exactly three parts are required.
     /// </summary>
     public static bool TryParse(string? raw, out TableIdentifier id)
     {
@@ -41,6 +41,7 @@ public static class DatasetId
             return false;
         }
 
+        // Exactly three parts: there is no two-part shortcut on any channel.
         var span = raw.AsSpan();
         var first = span.IndexOf('.');
         if (first < 0)
@@ -50,27 +51,20 @@ public static class DatasetId
 
         var restAfterFirst = span[(first + 1)..];
         var second = restAfterFirst.IndexOf('.');
-        string domain;
-        string schema;
-        string table;
         if (second < 0)
         {
-            domain = "default";
-            schema = span[..first].ToString();
-            table = restAfterFirst.ToString();
+            return false;
         }
-        else
-        {
-            var tail = restAfterFirst[(second + 1)..];
-            if (tail.IndexOf('.') >= 0)
-            {
-                return false;
-            }
 
-            domain = span[..first].ToString();
-            schema = restAfterFirst[..second].ToString();
-            table = tail.ToString();
+        var tail = restAfterFirst[(second + 1)..];
+        if (tail.IndexOf('.') >= 0)
+        {
+            return false;
         }
+
+        var domain = span[..first].ToString();
+        var schema = restAfterFirst[..second].ToString();
+        var table = tail.ToString();
 
         if (!IsExactPart(domain) || !IsExactPart(schema) || !IsExactPart(table))
         {

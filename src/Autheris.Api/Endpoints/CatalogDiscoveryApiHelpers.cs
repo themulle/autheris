@@ -42,7 +42,7 @@ internal static class CatalogDiscoveryApiHelpers
         Func<HttpContext, string?, RequestContext> createContext,
         CancellationToken ct)
     {
-        if (!TableIdentifier.TryParse(datasetId.Replace('/', '.'), out var tableId))
+        if (!Autheris.Domain.Common.DatasetId.TryParse(datasetId, out var tableId))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
         }

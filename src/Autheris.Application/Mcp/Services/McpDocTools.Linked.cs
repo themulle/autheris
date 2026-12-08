@@ -142,7 +142,7 @@ public static partial class McpDocTools
     {
         if (linkReader is null || sessionContext is null || string.IsNullOrWhiteSpace(sessionContext.TenantId) ||
             McpProtocolHandler.BuildPrincipalFromSession(sessionContext) is not { } principal ||
-            !TableIdentifier.TryParse(dataset.Trim(), out var tableId))
+            !Autheris.Domain.Common.DatasetId.TryParse(dataset, out var tableId))
         {
             return [];
         }
