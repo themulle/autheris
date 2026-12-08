@@ -30,9 +30,16 @@ public static class ClassificationSource
     public static bool IsKnown(string? source) => source is Admin or Owner or Proposal or Ingestion;
 
     /// <summary>
-    /// Normalises the provenance carried by a catalog or ingestion write to one of the four persisted values. A missing value or a
-    /// legacy automated label (INGEST, SEED) is ingestion; a known value is kept; any other label is treated as a manual decision
-    /// (fail closed), matching the backfill of the provenance migration.
+    /// Ingestion-path label for product projections. <see cref="ForIngestionWrite"/> persists it as <see cref="Owner"/>: a product
+    /// projection is an owner declaration.
+    /// </summary>
+    public const string Product = "PRODUCT";
+
+    /// <summary>
+    /// Normalises the provenance carried by a catalog or ingestion write to a persisted value. An ingestion-path writer can never
+    /// claim <see cref="Admin"/>: the product label is an owner declaration (<see cref="Owner"/>), PROPOSAL and INGESTION are kept,
+    /// and every other label (blank, INGEST, SEED, OPENAPI, DATACATALOG, MANUAL, ADMIN, OWNER, any unknown value) is ingestion, so
+    /// an automated sync never writes a manual-ranked row that would block proposals and later ingestion.
     /// </summary>
     public static string ForIngestionWrite(string? source)
     {
@@ -42,21 +49,11 @@ public static class ClassificationSource
         }
 
         var trimmed = source.Trim();
-        if (trimmed.Equals("INGEST", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("SEED", StringComparison.OrdinalIgnoreCase))
+        if (trimmed.Equals(Product, StringComparison.OrdinalIgnoreCase))
         {
-            return Ingestion;
+            return Owner;
         }
 
-        foreach (var known in KnownValues)
-        {
-            if (trimmed.Equals(known, StringComparison.OrdinalIgnoreCase))
-            {
-                return known;
-            }
-        }
-
-        return Admin;
+        return trimmed.Equals(Proposal, StringComparison.OrdinalIgnoreCase) ? Proposal : Ingestion;
     }
-
-    private static readonly string[] KnownValues = [Admin, Owner, Proposal, Ingestion];
 }

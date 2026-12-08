@@ -72,7 +72,7 @@ public sealed partial class GovernedProcedureExecutionService
             Identifier = objectId,
             Columns = columns,
             ColumnClassifications = ClassificationMetadata.AssignPii(
-                columns.Where(c => classes[c.ColumnName] != ProductColumnClass.NonPii), "PRODUCT")
+                columns.Where(c => classes[c.ColumnName] != ProductColumnClass.NonPii), Autheris.Domain.Model.ClassificationSource.Product)
         };
 
         var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, tenantId, clientIp: ResolveClientIp(user));

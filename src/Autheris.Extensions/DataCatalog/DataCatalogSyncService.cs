@@ -222,7 +222,7 @@ public sealed class DataCatalogSyncService : IDataCatalogSyncService
                 },
                 Columns = tableColumns,
                 ColumnMaskingRules = maskingRules,
-                ColumnClassifications = ClassificationMetadata.AssignPii(flaggedColumns, "DATACATALOG")
+                ColumnClassifications = ClassificationMetadata.AssignPii(flaggedColumns, Autheris.Domain.Model.ClassificationSource.Ingestion)
             };
 
             // Issue #94 (D-8): a declared primary key / indexes of the asset, else the IsPrimaryKey column flags (column order),

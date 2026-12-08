@@ -418,7 +418,7 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                     },
                     Columns = effectiveColumns,
                     ColumnClassifications = ClassificationMetadata.AssignPii(
-                        flaggedColumns.Where(effectiveColSet.Contains), "OPENAPI")
+                        flaggedColumns.Where(effectiveColSet.Contains), Autheris.Domain.Model.ClassificationSource.Ingestion)
                 };
 
                 // Issue #94 (D-8): keys come only from x-autheris-primary-key / x-autheris-indexes; nothing is guessed.
