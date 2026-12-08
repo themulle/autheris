@@ -58,8 +58,10 @@ public sealed partial class DataProductService(
     IAccessPolicySettingsProvider? policyProvider = null,
     IGovernanceCacheInvalidator? cacheInvalidator = null,
     IGovernanceWriteInvalidator? writeInvalidator = null,
-    OwnerGrantSynchronizer? ownerGrants = null)
+    OwnerGrantSynchronizer? ownerGrants = null,
+    IProductCursorProtector? cursors = null)
 {
+    private readonly IProductCursorProtector? _cursors = cursors;
     private readonly IProductCatalogStore? _catalogStore = catalogStore;
     private readonly ViewDowngradeGuard? _downgradeGuard = downgradeGuard;
     private readonly IAccessPolicySettingsProvider? _policyProvider = policyProvider;
@@ -83,11 +85,14 @@ public sealed partial class DataProductService(
         return product is not null && CanView(caller, product) ? product : throw new ProductException(ProductFailure.NotFound, ProductErrorCodes.NotFound);
     }
 
-    public async Task<IReadOnlyList<DataProduct>> ListAsync(ProductCaller caller, string? afterKey, int limit, CancellationToken ct = default)
-    {
-        var page = await _products.ListProductsAsync(caller.Tenant, afterKey, Math.Clamp(limit, 1, 200), ct).ConfigureAwait(false);
-        return page.Where(p => CanView(caller, p)).ToList();
-    }
+    /// <summary>
+    /// One page of the products the caller may view. The returned cursor is opaque, bound to the tenant and the caller, and marks the scan
+    /// position; a page may hold fewer than <paramref name="limit"/> items, or none, while the cursor is set. The listing is complete once it is null.
+    /// </summary>
+    /// <exception cref="InvalidCursorException"><paramref name="afterCursor"/> is not a cursor issued to this caller.</exception>
+    public async Task<ProductListPage<DataProduct>> ListAsync(ProductCaller caller, string? afterCursor, int limit, CancellationToken ct = default) =>
+        await ProductListScan.ScanAsync(_products, _cursors, caller, afterCursor, limit,
+            (product, _) => ValueTask.FromResult(CanView(caller, product) ? product : null), ct).ConfigureAwait(false);
 
     /// <summary>Creates the product or changes its definition; the caller needs creation authority over every old and new base object.</summary>
     public async Task<DataProduct> PutAsync(ProductPutRequest command, CancellationToken ct = default)
