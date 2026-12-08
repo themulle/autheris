@@ -188,47 +188,26 @@ public sealed class EffectPreviewTests
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = Requester.Value,
             TableId = Guid.NewGuid(),
-            TableIdentifier = new TableIdentifier("pg", "public", "orders"),
+            TableIdentifier = new TableIdentifier("sales", "dbo", "orders"),
             Status = "PENDING",
+            RequestedAt = DateTimeOffset.UnixEpoch,
             RequestedValidTo = ConsentApiTestHarness.FixedNow.AddDays(10)
         };
 
-        await using var harness = ConsentApiTestHarness.Create();
-        var repo = new PendingApprovalRepo(req);
-        var accessor = new HttpContextAccessor
-        {
-            HttpContext = new DefaultHttpContext
-            {
-                User = new ClaimsPrincipal(new ClaimsIdentity(
-                    [new Claim("tid", "tenant-a"), new Claim(ClaimTypes.PrimarySid, Approver.Value)], "test"))
-            }
-        };
+        var inbox = new Autheris.Tests.Unit.Governance.Requests.PermissionInboxServiceTests.InboxFixture([req]).Service;
+        var accessor = Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.AccessorFor(
+            Approver.Value, [new Sid("group:S-1-5-21-SALES-OWNERS")]);
         var fakePreview = new StubGrantEffectPreview(new GrantEffectPreviewResult(
             1, false, [], true, ["pg.public.orders"]));
 
         var query = new Autheris.GraphQL.Types.Query();
-        var list = await query.PendingApprovalsForMeAsync(null, null, repo, accessor, fakePreview);
+        var page = await query.PendingApprovalsForMeAsync(
+            null, null, inbox, Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.Codec, accessor, fakePreview);
 
-        list.Count.ShouldBe(1);
-        list[0].EffectPreview.ShouldNotBeNull();
-        list[0].EffectPreview!.EmptyHardIntersection.ShouldBeTrue();
-        list[0].EffectPreview!.Flags.ShouldContain("EMPTY_HARD_INTERSECTION");
-    }
-
-    private sealed class PendingApprovalRepo(ConsentRequest pending) : IConsentApprovalRepository
-    {
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ConsentRequest>>([pending]);
-        public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.FromResult<ConsentRequest?>(pending);
-        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
-        public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task UpdateRequestStatusAsync(Guid requestId, string status, CancellationToken ct = default) => Task.CompletedTask;
-        public Task UpdateRequestStatusAsync(Guid requestId, string status, string? itsmTicketId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<ConsentRequest>> GetExpiredPendingRequestsAsync(DateTimeOffset beforeTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
-        public Task<IReadOnlyList<ConsentRequest>> GetTimedOutRequestsAsync(DateTimeOffset olderThan, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
-        public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
+        page.Items.Count.ShouldBe(1);
+        page.Items[0].EffectPreview.ShouldNotBeNull();
+        page.Items[0].EffectPreview!.EmptyHardIntersection.ShouldBeTrue();
+        page.Items[0].EffectPreview!.Flags.ShouldContain("EMPTY_HARD_INTERSECTION");
     }
 
     private sealed class StubGrantEffectPreview(GrantEffectPreviewResult result) : IGrantEffectPreview

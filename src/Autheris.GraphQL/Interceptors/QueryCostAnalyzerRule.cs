@@ -218,10 +218,13 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
     }
 
     /// <summary>The page payload whose <c>items</c> list is bounded by the <c>first</c> argument of the field that returns it.</summary>
-    private const string ItemsPagePayloadTypeName = "MyActiveConsentsPage";
+    private static readonly string[] ItemsPagePayloadTypeNames = ["MyActiveConsentsPage", "ConsentRequestsPage"];
+
+    private static bool IsItemsPagePayloadType(string name) =>
+        Array.IndexOf(ItemsPagePayloadTypeNames, name) >= 0;
 
     private static bool IsItemsPagePayloadField(IOutputFieldDefinition fieldDef) =>
-        UnwrapType(fieldDef.Type) is INameProvider np && string.Equals(np.Name, ItemsPagePayloadTypeName, StringComparison.Ordinal);
+        UnwrapType(fieldDef.Type) is INameProvider np && IsItemsPagePayloadType(np.Name);
 
     private static bool IsRowLimitArgument(string name) =>
         string.Equals(name, "first", StringComparison.OrdinalIgnoreCase) ||
@@ -426,7 +429,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                     ((currentType.Name.EndsWith("Connection", StringComparison.Ordinal) &&
                       (field.Name.Value == "edges" || field.Name.Value == "nodes" || field.Name.Value == "pageInfo")) ||
                      (currentType.Name.EndsWith("Edge", StringComparison.Ordinal) && field.Name.Value == "node") ||
-                     (string.Equals(currentType.Name, ItemsPagePayloadTypeName, StringComparison.Ordinal) && field.Name.Value == "items"));
+                     (IsItemsPagePayloadType(currentType.Name) && field.Name.Value == "items"));
 
                 if (isSyntheticConnectionContainer)
                 {
