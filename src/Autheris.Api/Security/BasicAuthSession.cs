@@ -113,11 +113,11 @@ public static class BasicAuthSession
             errors.Add("Security violation: BasicAuth.Session cannot be combined with warn_allow_all_cors_origins / TrustedOrigins '*' (CSRF).");
         }
 
-        // Without a shared key ring every replica would reject the cookies issued by the others.
+        // Without a shared key ring every replica would reject the cookies issued by the others. Either key names the ring.
         if ((options.HighAvailability.MultiNodeClusterMode || options.HighAvailability.Replicas > 1) &&
-            string.IsNullOrWhiteSpace(session.KeyDirectory))
+            DataProtectionKeyRing.ResolveKeyDirectory(options) is null)
         {
-            errors.Add("BasicAuth.Session with multiple replicas requires BasicAuth.Session.KeyDirectory on a shared volume.");
+            errors.Add("BasicAuth.Session with multiple replicas requires Gateway:DataProtection:KeyDirectory (or BasicAuth.Session.KeyDirectory) on a shared volume.");
         }
 
         return errors;
