@@ -46,6 +46,24 @@ public sealed class TableProtectionPrecedenceServiceTests
     }
 
     [Fact]
+    public async Task Ingestion_lowering_a_manual_Secret_table_is_refused_not_skipped()
+    {
+        // The Secret guard runs before the store's source-precedence skip on purpose: an ingestion write that precedence would
+        // have skipped on a manual Secret table is still refused (fail closed, same as the column path).
+        var f = ColumnClassificationFixture.Create(tableClass: ProtectionClass.Secret);
+
+        foreach (var dryRun in new[] { false, true })
+        {
+            var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(TenantA), TenantA, Dataset, ProtectionClass.Confidential, null, dryRun: dryRun);
+
+            result.Status.ShouldBe(DomainServiceStatus.Invalid);
+            result.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
+        }
+
+        f.Store.TableWrites.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Ingestion_cannot_lower_a_Secret_column_through_a_table_write()
     {
         // The column email has no override: it is Secret only because the table is. Lowering the table would drop it below Secret.

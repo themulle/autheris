@@ -145,13 +145,16 @@ public sealed class ColumnClassificationServiceTests
         var f = Create(columnOverride: ProtectionClass.Secret);
         var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync", TenantA);
 
-        foreach (var edit in new[] { new ProtectionEdit(ProtectionClass.Confidential, null), new ProtectionEdit(null, null) })
+        foreach (var dryRun in new[] { false, true })
         {
-            var result = await f.Service.ApplyAsync(caller, ColumnRef.ById(ColumnId.ToString()), new ColumnClassificationEdit(null, null, null, edit), dryRun: false);
+            foreach (var edit in new[] { new ProtectionEdit(ProtectionClass.Confidential, null), new ProtectionEdit(null, null) })
+            {
+                var result = await f.Service.ApplyAsync(caller, ColumnRef.ById(ColumnId.ToString()), new ColumnClassificationEdit(null, null, null, edit), dryRun: dryRun);
 
-            result.Status.ShouldBe(DomainServiceStatus.Invalid);
-            result.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
-            result.ErrorMessage.ShouldBe("An automated sync cannot lower Secret protection.");
+                result.Status.ShouldBe(DomainServiceStatus.Invalid);
+                result.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
+                result.ErrorMessage.ShouldBe("An automated sync cannot lower Secret protection.");
+            }
         }
 
         f.Store.Writes.ShouldBeEmpty();
