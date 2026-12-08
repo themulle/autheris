@@ -1,9 +1,8 @@
 # Runtime GET/HEAD RouteEndpoint allowlist for read-only token surface (SEC-OI-489-4).
 # Format: <ROUTE_PATTERN>|<METHODS>|no side effect: <rationale>
 # Every non-exempt entry MUST state "no side effect". A side-effecting GET/HEAD endpoint is a defect to fix, never an entry.
-/.well-known/oauth-authorization-server|GET|no side effect: static RFC 8414 discovery 404 stub
-/.well-known/openid-configuration|GET|no side effect: static OIDC discovery 404 stub
 /api/admin/trusted-documents/{appId}|GET|no side effect: reads app-scoped trusted document allowlist
+/.well-known/{doc:regex(^(oauth-authorization-server|openid-configuration)$)}|GET|no side effect: static RFC 8414 / OIDC discovery 404 stub
 /api/auth/login|GET|no side effect: returns authenticated principal claims snapshot
 /api/auth/session|GET|no side effect: returns effective request session identity
 /api/dev/info|GET|no side effect: reads Development diagnostic configuration summary
@@ -73,7 +72,6 @@
 /api/v1/governance/audit|GET|no side effect: queries governance audit log entries
 /api/v1/governance/caller-attributes/service-sets|GET|no side effect: lists caller attribute service sets
 /api/v1/governance/caller-attributes/|GET|no side effect: lists caller attribute definitions
-/api/v1/governance/classifications/{code}/mask-rule|GET|no side effect: reads one classification mask rule of the caller scope
 /api/v1/governance/classifications/{code}|GET|no side effect: reads one classification definition of the caller scope
 /api/v1/governance/config-sync/status|GET|no side effect: reads virtual filter config sync status
 /api/v1/governance/contracts|GET|no side effect: lists data contracts
@@ -87,7 +85,6 @@
 /api/v1/jobs/{jobId}/result|GET|no side effect: streams completed async query job result
 /api/v1/jobs/{jobId}/status|GET|no side effect: reads async query job status
 /api/v1/openapi/external.json|GET|no side effect: serves external API OpenAPI v1 specification JSON
-/api/v1/openapi/index|GET|no side effect: serves OpenAPI index JSON
 /api/v1/procedures/openapi.json|GET|no side effect: serves stored procedure endpoints OpenAPI spec
 /api/v1/procedures/{name}|GET|no side effect: executes read-only governed stored procedure
 /api/v1/procedures/|GET|no side effect: lists configured stored procedure endpoints
@@ -96,8 +93,8 @@
 /api/v1/products/{schema}/{name}/usage|GET|no side effect: reads the usage counters of one data product the caller may see
 /api/v1/products/{schema}/{name}|GET|no side effect: reads one data product of the caller's tenant
 /api/v1/products/|GET|no side effect: lists data products of the caller's tenant
-/api/v1/profiles/{id}|GET|no side effect: reads governance profile by id
-/api/v1/profiles|GET|no side effect: lists governance profiles
+/api/v1/governance/access-profiles/{id}|GET|no side effect: reads governance profile by id
+/api/v1/governance/access-profiles|GET|no side effect: lists governance profiles
 /api/v1/queries/openapi.json|GET|no side effect: serves declarative SQL queries OpenAPI spec
 /api/v1/queries/{name}|GET|no side effect: executes read-only declarative SQL query
 /api/v1/queries/|GET|no side effect: lists declarative SQL query endpoints
@@ -131,10 +128,7 @@
 /odata/$metadata|GET|no side effect: serves OData v4 EDMX metadata document
 /odata/v4/$batch|GET|no side effect: rejects OData v4 $batch requests with 405 Method Not Allowed
 /odata/v4/$metadata|GET|no side effect: serves OData v4 EDMX metadata document
-/odata/v4/$openapi/schemas/{domain}/{schema}/{tableName}|GET|no side effect: serves OData table OpenAPI schema
 /odata/v4/$openapi|GET|no side effect: serves OData OpenAPI spec
-/odata/v4/{domain}/openapi.json|GET|no side effect: serves domain OData OpenAPI JSON
-/odata/v4/{domain}/openapi.yaml|GET|no side effect: serves domain OData OpenAPI YAML
 /odata/v4/{domain}/{schema}/{tableName}/$count|GET|no side effect: counts governed rows via OData v4
 /odata/v4/{domain}/{schema}/{tableName}|GET|no side effect: queries governed table rows via OData v4
 /odata/v4/{entitySetName}|GET|no side effect: queries governed entity set via OData v4
@@ -151,7 +145,11 @@
 /scim/v2/{realmId}/Users/{id}|GET|no side effect: reads SCIM user resource
 /scim/v2/{realmId}/Users/|GET|no side effect: lists SCIM user resources
 /ui/bcp/{**slug}|ANY|no side effect: serves embedded Banana Cake Pop static UI assets
-/ui/swagger/assets/{file}|GET|no side effect: serves Swagger UI static assets
-/ui/swagger|GET|no side effect: serves Swagger UI page
 /v1/statement/executing/{statementId}/{token:long:min(0)}|GET|no side effect: polls executing Trino protocol statement page
 /v1/statement/queued/{statementId}/{token:long:min(0)}|GET|no side effect: polls queued Trino protocol statement page
+/api/admin/trusted-documents/|GET|no side effect: lists the app-scoped trusted document apps with hash counts, never hashes
+/api/v1/admin/consent/routes|GET|no side effect: lists the consent workflow routes of the caller tenant
+/api/v1/governance/classifications|GET|no side effect: lists classification definitions of the caller scope
+/api/v1/governance/filter-profiles/{name}|GET|no side effect: reads one virtual filter access profile of the caller tenant
+/ui/swagger/{**path}|GET|no side effect: serves Swagger UI page or one allowlisted static asset
+/api/v1/openapi/{document?}|GET|no side effect: serves OpenAPI index or generated admin document

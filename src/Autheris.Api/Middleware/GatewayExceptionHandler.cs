@@ -166,7 +166,6 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
         new("/api/v1/tenants"),
         new("/api/v1/domains"),
         new("/api/v1/products"),
-        new("/api/v1/profiles"),
         new("/api/v1/access-profiles"),
         new("/api/governance"),
         new("/api/admin"),

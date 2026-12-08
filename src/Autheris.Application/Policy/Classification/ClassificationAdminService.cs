@@ -90,6 +90,10 @@ public interface IClassificationAdminService
     Task<ClassificationAdminResult<DataClassification>> GetClassificationAsync(
         ClassificationAdminCaller caller, string code, ClassificationAdminScope scope, CancellationToken ct = default);
 
+    /// <summary>Lists the classifications the caller may read singly: the caller's tenant scope (with global rows) or the global scope.</summary>
+    Task<ClassificationAdminResult<IReadOnlyList<DataClassification>>> ListClassificationsAsync(
+        ClassificationAdminCaller caller, ClassificationAdminScope scope, CancellationToken ct = default);
+
     Task<ClassificationAdminResult<DataClassification>> UpsertClassificationAsync(
         ClassificationAdminCaller caller, string code, ClassificationDefinitionInput input, ClassificationAdminScope scope, CancellationToken ct = default);
 
@@ -153,6 +157,19 @@ public sealed class ClassificationAdminService(
         return row is null
             ? NotFound<DataClassification>()
             : ClassificationAdminResults.Ok(row);
+    }
+
+    public async Task<ClassificationAdminResult<IReadOnlyList<DataClassification>>> ListClassificationsAsync(
+        ClassificationAdminCaller caller, ClassificationAdminScope scope, CancellationToken ct = default)
+    {
+        var resolved = ResolveVocabularyScope<IReadOnlyList<DataClassification>>(caller, scope, write: false);
+        if (resolved.Failure is { } failure)
+        {
+            return failure;
+        }
+
+        var rows = await _repository.GetClassificationsAsync(resolved.Scope!, includeInactive: true, ct).ConfigureAwait(false);
+        return ClassificationAdminResults.Ok(rows);
     }
 
     public async Task<ClassificationAdminResult<DataClassification>> UpsertClassificationAsync(

@@ -40,6 +40,7 @@ public sealed class RouteCleanupSecurityTests
         builder.MapGovernanceEndpoints();
         builder.MapVirtualFilterEndpoints();
         builder.MapODataEndpoints(new GatewayOptions());
+        builder.MapOpenApiDocumentEndpoints();
         builder.MapConsentWorkflowAdminEndpoints();
         builder.MapProductEndpoints();
         return builder.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
@@ -74,6 +75,13 @@ public sealed class RouteCleanupSecurityTests
             ("GET", "/docs"),
             ("GET", "/swagger"),
             ("GET", "/odata/v4/$openapi/index"),
+            ("GET", "/api/v1/openapi/index"),
+            ("GET", "/odata/v4/{domain}/openapi.json"),
+            ("GET", "/odata/v4/{domain}/openapi.yaml"),
+            ("GET", "/odata/v4/$openapi/schemas/{domain}/{schema}/{tableName}"),
+            ("GET", "/ui/swagger/assets/{file}"),
+            ("GET", "/.well-known/oauth-authorization-server"),
+            ("GET", "/.well-known/openid-configuration"),
             ("GET", "/api/v1/governance/virtual-filters/sync/status"),
             ("POST", "/api/webhooks/config-sync"),
             ("GET", "/api/v1/catalog/domains"),
@@ -100,7 +108,7 @@ public sealed class RouteCleanupSecurityTests
             ("PUT", "/api/v1/catalog/datasets/{id}/required-filters", GatewayPolicies.GovernanceAdmin, AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
             ("POST", "/api/v1/governance/consents/apply", GatewayPolicies.AdminOnly, AuditLevel.Full, AuditEventTypes.ConsentApplied),
             ("GET", "/api/v1/governance/config-sync/status", GatewayPolicies.VirtualFilterRead, AuditLevel.Summarized, AuditEventTypes.CatalogRead),
-            ("GET", "/api/v1/openapi/index", null, AuditLevel.Summarized, AuditEventTypes.CatalogRead),
+            ("GET", "/api/v1/openapi/{document?}", null, AuditLevel.Summarized, AuditEventTypes.CatalogRead),
         ];
 
         foreach (var (method, pattern, policy, level, eventType) in kept)

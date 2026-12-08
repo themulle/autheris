@@ -172,7 +172,7 @@ public sealed class TrustedDocumentAdminEndpointsTests
     public void Admin_Unauthenticated_401_RoutesRequireClusterAdmin_NeverAnonymous()
     {
         var endpoints = Mapped(enabled: true);
-        endpoints.Count.ShouldBe(3);
+        endpoints.Count.ShouldBe(4);
         foreach (var endpoint in endpoints)
         {
             endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().ShouldContain(a => a.Policy == GatewayPolicies.ClusterAdmin);
