@@ -1,4 +1,5 @@
 using Autheris.Api.Endpoints;
+using Autheris.Tests.Architecture;
 using Autheris.Tests.Common.Hosting;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -41,7 +42,7 @@ public sealed class IngressTransportCoverageTests : IClassFixture<IngressTranspo
     [Fact]
     public void SEC_ATR_12_SEC_ATR_13_AllEndpoints_HaveIngressMetadataOrReviewedExemption()
     {
-        var exemptions = ReadRouteExemptions();
+        var exemptions = IngressExemptions.RouteKeys();
 
         // Creating a client starts the host so that all endpoint data sources are registered.
         using var client = _factory.CreateClient();
@@ -52,7 +53,7 @@ public sealed class IngressTransportCoverageTests : IClassFixture<IngressTranspo
             .Where(e => e.Metadata.GetMetadata<IngressTransportMetadata>() is null)
             .Select(e => e.RoutePattern.RawText ?? string.Empty)
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(route => !exemptions.Any(x => Matches(x, route)))
+            .Where(route => !exemptions.Any(x => IngressExemptions.Matches(x, route)))
             .Order(StringComparer.Ordinal)
             .ToList();
 
@@ -62,30 +63,8 @@ public sealed class IngressTransportCoverageTests : IClassFixture<IngressTranspo
 
         // No dead exemption: every exemption pattern still matches a mapped unstamped route (keeps the list honest).
         var staleExemptions = exemptions
-            .Where(x => !endpoints.Any(e => e.Metadata.GetMetadata<IngressTransportMetadata>() is null && Matches(x, e.RoutePattern.RawText ?? string.Empty)))
+            .Where(x => !endpoints.Any(e => e.Metadata.GetMetadata<IngressTransportMetadata>() is null && IngressExemptions.Matches(x, e.RoutePattern.RawText ?? string.Empty)))
             .ToList();
         staleExemptions.ShouldBeEmpty("Remove exemptions that no longer match an unstamped route:\n" + string.Join("\n", staleExemptions));
-    }
-
-    private static bool Matches(string pattern, string route) =>
-        pattern.EndsWith('*')
-            ? route.StartsWith(pattern[..^1], StringComparison.OrdinalIgnoreCase)
-            : string.Equals(pattern, route, StringComparison.OrdinalIgnoreCase);
-
-    private static List<string> ReadRouteExemptions()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Autheris.sln")))
-        {
-            dir = dir.Parent;
-        }
-
-        dir.ShouldNotBeNull("Repository root (Autheris.sln) not found.");
-        var path = Path.Combine(dir.FullName, "tests", "Autheris.Tests.Architecture", "Baselines", "ingress-exemptions.txt");
-        return File.ReadAllLines(path)
-            .Select(l => l.Trim())
-            .Where(l => l.StartsWith("route ", StringComparison.Ordinal))
-            .Select(l => l["route ".Length..].Split('|')[0].Trim())
-            .ToList();
     }
 }
