@@ -10,6 +10,7 @@ TenantCollisions
 WebhookSubscriptions
 QueryCostOptions
 RecursiveCteWarning
+DataProtectionKeyRing
 Egress
 ReverseProxy
 DevelopmentInContainer

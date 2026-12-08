@@ -60,6 +60,7 @@ public static partial class GatewayGovernanceServiceExtensions
         AddTriageAndContracts(services);
         AddIdentityAndAccessGovernance(services);
         AddDataProducts(services);
+        services.AddAutherisDataProtection(gatewayOptions);
         AddAccessPolicyAndDomainServices(services);
         AddGovernanceProtectionCaching(services);
 
@@ -77,7 +78,6 @@ public static partial class GatewayGovernanceServiceExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<AccessPolicyOptions>, Autheris.Application.Governance.Policy.AccessPolicyOptionsValidator>();
-        services.AddDataProtection().SetApplicationName("Autheris.Gateway");
         services.AddSingleton<Autheris.Application.Governance.Notifications.INotificationWebhookUrlProtector, DataProtectionNotificationWebhookUrlProtector>();
         services.AddSingleton<Autheris.Application.Governance.Notifications.AdaptiveCardPayloadFormatter>();
         services.AddSingleton<Autheris.Application.Governance.Policy.AccessPolicySettingsProvider>();

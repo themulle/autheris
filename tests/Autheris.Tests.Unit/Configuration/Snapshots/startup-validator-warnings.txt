@@ -36,13 +36,22 @@ log: Warning: Gateway:Dbt:DatabaseMappings maps database 'sales' to a connection
 log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 ## Warnings_ProductionDefault [Production]
 outcome: OK
+log: Warning: Data Protection keys are per process; protected values (list cursors, webhook URLs, TOTP secrets) do not survive a restart or work across replicas. Set Gateway:DataProtection:KeyDirectory to a shared directory.
+log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
+## Warnings_ProductionDataProtectionKeyDirectoryConfigured [Production]
+outcome: OK
+log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
+## Warnings_DevelopmentNoDataProtectionWarning [Development]
+outcome: OK
 log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 ## Warnings_ProductionWarnFlags [Production]
 outcome: OK
+log: Warning: Data Protection keys are per process; protected values (list cursors, webhook URLs, TOTP secrets) do not survive a restart or work across replicas. Set Gateway:DataProtection:KeyDirectory to a shared directory.
 log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 console: [Autheris] WARNING: security-relevant settings are active (permitted, review regularly):
 console:   - WARN:warn_allow_all_cors_origins
 ## Warnings_ProductionTenantCollisionLoggedCritical [Production]
 outcome: OK
 log: Critical: Security (B-1): tenant ids that differ only in case are configured (ACME / Acme). Requests of these tenants are denied with 403 TENANT_ID_COLLISION until an operator renames one of them.
+log: Warning: Data Protection keys are per process; protected values (list cursors, webhook URLs, TOTP secrets) do not survive a restart or work across replicas. Set Gateway:DataProtection:KeyDirectory to a shared directory.
 log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
