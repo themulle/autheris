@@ -195,11 +195,18 @@ public sealed partial class EndpointMetadataPreservationTests
         foreach (var (oldKey, newPattern) in ApiNamespaceMoves.Moves)
         {
             var newKey = $"{oldKey[..oldKey.IndexOf(' ')]} {newPattern}";
+            if (ApiNamespaceMoves.RemovedAfterMove.Contains(oldKey, StringComparer.Ordinal))
+            {
+                after.ShouldNotContainKey(newKey, "A move target removed by a later issue is mapped again: " + newKey);
+                continue;
+            }
+
             after.ShouldContainKey(newKey, "Moved route is not mapped: " + newKey);
             normalized[oldKey] = after[newKey];
         }
 
         var differing = before
+            .Where(e => normalized.ContainsKey(e.Key))
             .Where(e => !e.Value.SequenceEqual(normalized[e.Key], StringComparer.Ordinal))
             .Select(e => e.Key + "\n  before: " + string.Join(" | ", e.Value.Except(normalized[e.Key])) + "\n  after:  " + string.Join(" | ", normalized[e.Key].Except(e.Value)))
             .ToList();
@@ -233,5 +240,6 @@ public sealed partial class EndpointMetadataPreservationTests
         ApiNamespaceMoves.Moves.Count(m => m.Old.Contains(" /api/v1/usage/me", StringComparison.Ordinal)).ShouldBe(1);
         ApiNamespaceMoves.Moves.Count(m => m.Old.Contains(" /api/v1/governance/2fa/", StringComparison.Ordinal)).ShouldBe(2);
         ApiNamespaceMoves.TemporaryUnmovedRoutes.Length.ShouldBe(5);
+        ApiNamespaceMoves.RemovedAfterMove.ShouldAllBe(removed => ApiNamespaceMoves.Moves.Any(m => m.Old == removed));
     }
 }

@@ -19,7 +19,6 @@ using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
-using Autheris.Application.Common.Paging;
 using Autheris.Tests.Common;
 using Microsoft.Extensions.Primitives;
 using Autheris.Application.Common.Interfaces;

@@ -26,6 +26,15 @@ internal static class ApiNamespaceMoves
         "GET /api/governance/gdpr/export-pdf",
     ];
 
+    /// <summary>
+    /// Moves whose target route a later issue removed: the consent grant list moved to <c>/api/v1/consents/grants</c> (#1624) and was then
+    /// replaced by the one grant listing <c>GET /api/v1/grants</c> (#1691). Neither the old nor the new pattern may be mapped.
+    /// </summary>
+    internal static readonly string[] RemovedAfterMove =
+    [
+        "GET /api/v1/consent/grants",
+    ];
+
     internal static readonly IReadOnlyList<(string Old, string New)> Moves =
     [
         ("GET /api/governance/principals", "/api/v1/governance/principals"),

@@ -6,7 +6,6 @@ ANY /ui/bcp/{**slug}
 DELETE /api/sql/statements/{statementId}
 DELETE /api/v1/admin/consent/routes/{scopeKind}/{scopeRef}
 DELETE /api/v1/admin/trusted-documents/{appId}/{version}
-DELETE /api/v1/catalog/columns/{columnId}/classifications/{code}
 DELETE /api/v1/catalog/columns/{columnId}/mask-overrides/{code}
 DELETE /api/v1/catalog/datasets/{id}/discovery-artifacts
 DELETE /api/v1/cdc/subscriptions/{id}
@@ -45,7 +44,6 @@ GET /api/v1/admin/trusted-documents/
 GET /api/v1/admin/trusted-documents/{appId}
 GET /api/v1/analytics/metrics
 GET /api/v1/auth/login
-GET /api/v1/authz/objects/{datasetId}/grants
 GET /api/v1/authz/subjects/{subject}/effective-access
 GET /api/v1/catalog/changes
 GET /api/v1/catalog/containers
@@ -68,7 +66,6 @@ GET /api/v1/consents/events
 GET /api/v1/consents/grant-records/keys
 GET /api/v1/consents/grant-records/proof
 GET /api/v1/consents/grant-records/{seq:long}
-GET /api/v1/consents/grants
 GET /api/v1/consents/grants/{id:guid}
 GET /api/v1/consents/requests
 GET /api/v1/consents/requests/{id:guid}
@@ -106,7 +103,6 @@ GET /api/v1/governance/domains
 GET /api/v1/governance/domains/{id:guid}
 GET /api/v1/governance/effective-filters
 GET /api/v1/governance/filter-profiles/{name}
-GET /api/v1/governance/grants
 GET /api/v1/governance/plans/{planId}
 GET /api/v1/governance/policy
 GET /api/v1/governance/principals
@@ -115,6 +111,7 @@ GET /api/v1/governance/system/health
 GET /api/v1/governance/system/metrics
 GET /api/v1/governance/system/resource-groups
 GET /api/v1/governance/virtual-filters
+GET /api/v1/grants
 GET /api/v1/integrations/dbt/exposures
 GET /api/v1/integrations/dbt/health
 GET /api/v1/integrations/dbt/proposals
@@ -181,6 +178,7 @@ GET /v1/statement/executing/{statementId}/{token:long:min(0)}
 GET /v1/statement/queued/{statementId}/{token:long:min(0)}
 HEAD /api/v1/envoy/check/{**originalPath}
 OPTIONS /api/v1/envoy/check/{**originalPath}
+PATCH /api/v1/catalog/columns/{columnId}/classification
 PATCH /api/v1/catalog/datasets/{id}/catalog-settings
 PATCH /api/v1/envoy/check/{**originalPath}
 PATCH /scim/v2/{realmId}/Groups/{id}
@@ -222,7 +220,7 @@ POST /api/v1/docs/apps/{appId}/bundle
 POST /api/v1/docs/sync
 POST /api/v1/envoy/check/{**originalPath}
 POST /api/v1/export/arrow
-POST /api/v1/governance/access-profiles/{id}/assignments/approve
+POST /api/v1/governance/access-profiles/{id}/assignments/{assignmentId:guid}/decision
 POST /api/v1/governance/caller-attributes/simulate
 POST /api/v1/governance/catalog/ingest-openapi
 POST /api/v1/governance/classification/classify-table
@@ -270,13 +268,9 @@ POST /v1/statement
 PUT /api/v1/admin/consent/external-systems/{id:guid}
 PUT /api/v1/admin/consent/routes/{scopeKind}/{scopeRef}
 PUT /api/v1/admin/trusted-documents/{appId}/{version}
-PUT /api/v1/catalog/columns/{columnId}/classifications/{code}
 PUT /api/v1/catalog/columns/{columnId}/mask-overrides/{code}
 PUT /api/v1/catalog/datasets/{id}/definition
 PUT /api/v1/catalog/datasets/{id}/discovery-artifacts
-PUT /api/v1/catalog/datasets/{id}/keys
-PUT /api/v1/catalog/datasets/{id}/required-filters
-PUT /api/v1/catalog/datasets/{id}/state
 PUT /api/v1/catalog/relations/{relationId:guid}/cross-data-source
 PUT /api/v1/docs/apps/{appId}/documents/{category}/{docId}
 PUT /api/v1/docs/apps/{appId}/documents/{category}/{docId}/discovery
@@ -293,7 +287,6 @@ PUT /api/v1/governance/domains/{id:guid}
 PUT /api/v1/governance/domains/{id:guid}/owner-group
 PUT /api/v1/governance/domains/{id:guid}/tables
 PUT /api/v1/governance/filter-profiles/{name}
-PUT /api/v1/governance/objects/{datasetId}/columns/{column}/protection
 PUT /api/v1/governance/objects/{datasetId}/protection
 PUT /api/v1/governance/policy
 PUT /api/v1/governance/virtual-filters/{name}

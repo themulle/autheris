@@ -66,7 +66,6 @@ public sealed class ApiNamespaceMoveTests : IClassFixture<ApiNamespaceMoveTests.
         ("GET", "/api/v1/consent/grant-records/keys", "/api/v1/consents/grant-records/keys"),
         ("GET", "/api/v1/consent/grant-records/proof", "/api/v1/consents/grant-records/proof"),
         ("GET", "/api/v1/consent/grant-records/1", "/api/v1/consents/grant-records/{seq:long}"),
-        ("GET", "/api/v1/consent/grants", "/api/v1/consents/grants"),
         ("GET", "/api/v1/consent/grants/00000000-0000-0000-0000-000000000001", "/api/v1/consents/grants/{id:guid}"),
         ("GET", "/api/v1/consent/requests", "/api/v1/consents/requests"),
         ("GET", "/api/v1/consent/requests/00000000-0000-0000-0000-000000000001", "/api/v1/consents/requests/{id:guid}"),

@@ -104,7 +104,7 @@ public sealed class GovernanceAuditSecurityTests
     {
         var repo = Repo(_ => { }, out _);
 
-        var forbidden = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, null, null, "platform");
+        var forbidden = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, "platform");
         var forbiddenCtx = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         forbiddenCtx.Response.Body = new System.IO.MemoryStream();
         await forbidden.ExecuteAsync(forbiddenCtx);
@@ -114,7 +114,7 @@ public sealed class GovernanceAuditSecurityTests
         forbiddenBody.ShouldContain("CROSS_TENANT_ACCESS_FORBIDDEN");
         forbiddenBody.ShouldContain("The caller may not read the audit log of another tenant.");
 
-        var bad = await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "tenant");
+        var bad = await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "tenant");
         var badCtx = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         badCtx.Response.Body = new System.IO.MemoryStream();
         await bad.ExecuteAsync(badCtx);

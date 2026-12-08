@@ -3,6 +3,7 @@ namespace Autheris.Tests.Unit.Governance;
 using System.Security.Claims;
 using System.Text.Json;
 using Autheris.Api.Endpoints;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Application.Common.Paging;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
