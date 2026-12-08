@@ -1806,6 +1806,9 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         return await _proposalRepository.UpdateProposalStatusAsync(proposalId, DbtProposalStatus.Rejected, reviewedBy, ct).ConfigureAwait(false);
     }
 
+    public Task<IReadOnlyList<DbtMetadataProposal>> GetPendingProposalsAsync(TableIdentifier? table, int maxRows, CancellationToken ct) =>
+        _proposalRepository.GetPendingProposalsAsync(table, maxRows, ct);
+
     public Task<IReadOnlyList<DbtMetadataProposal>> GetPendingProposalsAsync(TableIdentifier? table = null, CancellationToken ct = default)
     {
         return _proposalRepository.GetPendingProposalsAsync(table, ct);

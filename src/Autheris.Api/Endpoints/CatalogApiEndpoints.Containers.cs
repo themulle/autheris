@@ -4,19 +4,22 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Application.Catalog.Visibility;
+using Autheris.Application.Common.Paging;
 using Autheris.Domain.Model;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 public static partial class CatalogApiEndpoints
 {
+    internal const string ContainersRouteId = "catalog.containers.list";
+
     internal static async Task<IResult> ListContainersAsync(
         HttpContext http,
         string? kind,
-        int? limit,
         [FromServices] IContainerCatalogService? service,
         CancellationToken ct)
     {
@@ -31,7 +34,34 @@ public static partial class CatalogApiEndpoints
             filter = parsed;
         }
 
-        return await ListTilesAsync(http, filter, limit, service, static tiles => new { items = tiles }, ct).ConfigureAwait(false);
+        var sec = http.GetSecurityContext();
+        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (!PageRequestBinder.TryBind(http.Request, PagingLimits.Standard, out var page, out var pageProblem))
+        {
+            return pageProblem!;
+        }
+
+        if (!http.TryCreateBinding(ContainersRouteId, out var binding, out var bindingProblem))
+        {
+            return bindingProblem!;
+        }
+
+        if (!http.TryUnwrapCursor(page.Cursor, binding, out var after, out var cursorProblem))
+        {
+            return cursorProblem!;
+        }
+
+        if (service is null)
+        {
+            return Results.Ok(new Page<ContainerTile>([], null, 0));
+        }
+
+        var result = await service.ListPageAsync(sec.TenantId, http.User, filter, after, page.Limit, ct).ConfigureAwait(false);
+        return Results.Ok(new Page<ContainerTile>(result.Items, http.WrapNextCursor(result.NextKey, binding), result.TotalCount));
     }
 
     internal static async Task<IResult> GetContainerAsync(
@@ -57,29 +87,6 @@ public static partial class CatalogApiEndpoints
         return tile is null
             ? ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Requested container was not found.", http)
             : Results.Ok(tile);
-    }
-
-    private static async Task<IResult> ListTilesAsync(
-        HttpContext http,
-        ContainerKind? kind,
-        int? limit,
-        IContainerCatalogService? service,
-        Func<System.Collections.Generic.IReadOnlyList<ContainerTile>, object> shape,
-        CancellationToken ct)
-    {
-        var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
-        {
-            return Results.Unauthorized();
-        }
-
-        if (service is null)
-        {
-            return Results.Ok(shape([]));
-        }
-
-        var tiles = await service.ListAsync(sec.TenantId, http.User, kind, limit, ct).ConfigureAwait(false);
-        return Results.Ok(shape(tiles));
     }
 
     private static bool TryParseContainerKind(string? value, out ContainerKind kind)

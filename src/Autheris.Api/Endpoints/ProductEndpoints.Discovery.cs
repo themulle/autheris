@@ -2,8 +2,11 @@ namespace Autheris.Api.Endpoints;
 
 using System.Linq;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
+using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.Products;
 using Autheris.Domain.Audit;
 using Microsoft.AspNetCore.Builder;
@@ -26,12 +29,33 @@ public static partial class ProductEndpoints
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
     }
 
-    private static Task<IResult> DiscoverAsync(HttpContext context, ProductDiscoveryService service) =>
+    internal const string DiscoveryRouteId = "products.discovery";
+
+    internal static Task<IResult> DiscoverAsync(HttpContext context, ProductDiscoveryService service) =>
         RunAsync(context, async caller =>
         {
-            var limit = int.TryParse(context.Request.Query["limit"], out var parsed) ? parsed : 50;
-            var page = await service.ListAsync(EndpointSecurity.GetSecurityContext(context), caller, context.Request.Query["after"], limit, context.RequestAborted).ConfigureAwait(false);
-            return Results.Ok(new { items = page.Items, next_after = page.NextAfter });
+            if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var page, out var pageProblem))
+            {
+                return pageProblem!;
+            }
+
+            if (!context.TryCreateBinding(DiscoveryRouteId, out var binding, out var bindingProblem))
+            {
+                return bindingProblem!;
+            }
+
+            if (!context.TryUnwrapCursor(page.Cursor, binding, out var after, out var cursorProblem))
+            {
+                return cursorProblem!;
+            }
+
+            var result = await service.ListAsync(EndpointSecurity.GetSecurityContext(context), caller, after, page.Limit, context.RequestAborted).ConfigureAwait(false);
+            if (result.ScanLimitReached)
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "The list is too large to page.", context);
+            }
+
+            return Results.Ok(new Page<ProductDiscoveryItem>(result.Items, context.WrapNextCursor(result.NextAfter, binding)));
         });
 
     private static Task<IResult> ExplainProductAsync(string schema, string name, HttpContext context, ProductDiscoveryService service) =>

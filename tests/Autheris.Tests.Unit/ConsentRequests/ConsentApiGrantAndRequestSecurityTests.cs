@@ -63,13 +63,13 @@ public sealed class ConsentApiGrantAndRequestSecurityTests
         harness.Store.AddEvent("tenant-a", 10, ConsentEventTypes.RequestCreated, "S-1-5-21-USER-1", "{\"event\":\"created\"}", ConsentApiTestHarness.FixedNow, harness.RegisteredSystemId);
 
         var readerClient = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentRead);
-        var expiredResp = await harness.GetEventsAsync(readerClient, since: 1);
+        var expiredResp = await harness.GetEventsAsync(readerClient, sinceSeq: 1);
         expiredResp.StatusCode.ShouldBe(StatusCodes.Status410Gone);
         expiredResp.Body.ShouldContain("CURSOR_EXPIRED");
 
-        var validResp = await harness.GetEventsAsync(readerClient, since: 9);
+        var validResp = await harness.GetEventsAsync(readerClient, sinceSeq: 9);
         validResp.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        validResp.ReadJson().GetProperty("events").GetArrayLength().ShouldBe(1);
+        validResp.ReadJson().GetProperty("items").GetArrayLength().ShouldBe(1);
     }
 
     [Fact]

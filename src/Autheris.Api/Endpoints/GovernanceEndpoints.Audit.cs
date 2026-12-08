@@ -7,6 +7,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Middleware;
@@ -16,6 +17,7 @@ using Autheris.Application.Governance;
 using Autheris.Application.Governance.Interfaces;
 using Autheris.Application.Governance.Paging;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.Compliance;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -62,6 +64,8 @@ public static partial class GovernanceEndpoints
     /// (<c>decisions</c>, <c>self-grants</c>, <c>decisions-by-service-principals</c>). A malformed or foreign cursor is a 400, never a silent restart.
     /// </summary>
     private const string PlatformScope = "platform";
+    internal const string AuditRouteId = "governance.audit";
+    internal const string GrantsRouteId = "governance.grants";
 
     internal static async Task<IResult> GetArticle10CertificateAsync(IEuAiActAuditExporter exporter, HttpContext context)
     {
@@ -84,13 +88,12 @@ public static partial class GovernanceEndpoints
     internal static async Task<IResult> ListAuditPageAsync(
         HttpContext context,
         IAuditLogRepository auditRepository,
-        string? cursor,
-        int? pageSize,
         string? targetTable,
         string? actor,
-        DateTimeOffset? since,
+        string? updatedAfter,
         string? scope,
-        string? view = null)
+        string? view = null,
+        TimeProvider? timeProvider = null)
     {
         var effectiveTenant = ResolveRequestTenant(context);
         var tenantWide = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]);
@@ -128,8 +131,46 @@ public static partial class GovernanceEndpoints
         // without the registered service only the tenant-wide path works; an owner scope then fails closed (403)
         var reader = context.RequestServices.GetService<AuditReadService>() ?? new AuditReadService(auditRepository);
 
+        // Paging and filter validation run after the authorization gates: a caller who may not read the log never learns from a 400.
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem, "since"))
+        {
+            return await RefuseUnlessForbiddenAsync(pageProblem!).ConfigureAwait(false);
+        }
+
+        if (!ListFilterParsing.TryParseUpdatedAfter(context, updatedAfter, (timeProvider ?? TimeProvider.System).GetUtcNow(), out var since, out var filterProblem))
+        {
+            return await RefuseUnlessForbiddenAsync(filterProblem!).ConfigureAwait(false);
+        }
+
+        async Task<IResult> RefuseUnlessForbiddenAsync(IResult problem)
+        {
+            if (tenantWide)
+            {
+                return problem;
+            }
+
+            // An owner scope is authorized by the reader (owned objects); ask it without paging input before answering a 400.
+            var probe = await reader.ReadAsync(
+                new AuditReadRequest(caller, effectiveTenant, false, targetTable, actor, null, view, null, null),
+                context.RequestAborted).ConfigureAwait(false);
+            return probe.Outcome == AuditReadOutcome.Forbidden ? ApiProblems.Forbidden(httpContext: context) : problem;
+        }
+
+        // The cursor is bound to the effective tenant (the platform bucket or a tenant override included), the caller, the route
+        // and every filter, so it can neither move to another scope nor widen it. The reader still checks its own scope tag.
+        if (!context.TryCreateBinding(AuditRouteId, out var binding, out var bindingProblem))
+        {
+            return bindingProblem!;
+        }
+
+        binding = binding with { TenantId = effectiveTenant.Value };
+        if (!context.TryUnwrapCursor(pageRequest.Cursor, binding, out var position, out var cursorProblem))
+        {
+            return cursorProblem!;
+        }
+
         var result = await reader.ReadAsync(
-            new AuditReadRequest(caller, effectiveTenant, tenantWide, targetTable, actor, since, view, cursor, pageSize),
+            new AuditReadRequest(caller, effectiveTenant, tenantWide, targetTable, actor, since, view, position, pageRequest.Limit),
             context.RequestAborted).ConfigureAwait(false);
 
         switch (result.Outcome)
@@ -160,8 +201,7 @@ public static partial class GovernanceEndpoints
                 traceId = e.TraceId,
                 tenantId = e.TenantId.Value
             }),
-            nextCursor = result.NextCursor,
-            pageSize = result.PageSize,
+            nextCursor = context.WrapNextCursor(result.NextCursor, binding),
             scopeTruncated = result.ScopeTruncated
         });
     }
@@ -174,8 +214,6 @@ public static partial class GovernanceEndpoints
         HttpContext context,
         IConsentRepository consentRepository,
         TimeProvider? timeProvider,
-        string? cursor,
-        int? pageSize,
         string? table,
         string? granteeType,
         string? grantee,
@@ -186,6 +224,11 @@ public static partial class GovernanceEndpoints
         if (!await IsAuthorizedForSimulationAsync(context, table).ConfigureAwait(false))
         {
             return ApiProblems.Forbidden(httpContext: context);
+        }
+
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem))
+        {
+            return pageProblem!;
         }
 
         if (!ConsentApiEndpoints.TryParseGrantKindFilter(kind, out var kindFilter))
@@ -215,12 +258,24 @@ public static partial class GovernanceEndpoints
             typeFilter = parsedType;
         }
 
-        Guid? after = null;
-        if (cursor != null)
+        if (!context.TryCreateBinding(GrantsRouteId, out var binding, out var bindingProblem))
         {
-            if (!PageCursor.TryDecode(cursor, out var raw) || !Guid.TryParse(raw, out var afterId))
+            return bindingProblem!;
+        }
+
+        binding = binding with { TenantId = ResolveRequestTenant(context).Value };
+
+        if (!context.TryUnwrapCursor(pageRequest.Cursor, binding, out var position, out var cursorProblem))
+        {
+            return cursorProblem!;
+        }
+
+        Guid? after = null;
+        if (position != null)
+        {
+            if (!Guid.TryParse(position, out var afterId))
             {
-                return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is malformed.", context);
+                return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is invalid.", context);
             }
 
             after = afterId;
@@ -236,7 +291,7 @@ public static partial class GovernanceEndpoints
                 string.IsNullOrWhiteSpace(grantee) ? null : grantee,
                 includeInactive == true,
                 after,
-                pageSize ?? ConsentPageQuery.DefaultPageSize,
+                pageRequest.Limit,
                 GrantKind: kindFilter),
             clamped == true,
             now,
@@ -267,8 +322,7 @@ public static partial class GovernanceEndpoints
                     ? $"individual grant without expiry/over limit, treated as expiring at {c.EffectiveValidTo:O}"
                     : null
             }),
-            nextCursor = page.NextAfterId is { } next ? PageCursor.Encode(next.ToString("D")) : null,
-            pageSize = Math.Clamp(pageSize ?? ConsentPageQuery.DefaultPageSize, 1, ConsentPageQuery.MaxPageSize)
+            nextCursor = context.WrapNextCursor(page.NextAfterId?.ToString("D"), binding)
         });
     }
 

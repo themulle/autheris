@@ -146,7 +146,7 @@ exposures:
 
         # 7. dbt: Proposals Endpoint
         if path == "/api/v1/integrations/dbt/proposals":
-            self.send_json(200, DBT_PROPOSALS)
+            self.send_json(200, {"items": DBT_PROPOSALS, "nextCursor": None})
             return
 
         # 8. Azure Blob Storage Mock Emulation

@@ -225,17 +225,26 @@ public sealed class AuditReadScopeIntegrationTests : IClassFixture<AuditReadScop
         (await BodyAsync(decisions)).GetProperty("items").EnumerateArray()
             .ShouldAllBe(i => i.GetProperty("targetTable").GetString() == OwnTable);
 
-        var firstPage = await BodyAsync(await owner.GetAsync("/api/v1/governance/audit?pageSize=1"));
+        var firstPage = await BodyAsync(await owner.GetAsync("/api/v1/governance/audit?limit=1"));
         var cursor = firstPage.GetProperty("nextCursor").GetString();
         cursor.ShouldNotBeNull();
 
         // a cursor minted for the owner scope is not accepted under another view
-        (await owner.GetAsync($"/api/v1/governance/audit?pageSize=1&view=self-grants&cursor={Uri.EscapeDataString(cursor)}"))
+        (await owner.GetAsync($"/api/v1/governance/audit?limit=1&view=self-grants&cursor={Uri.EscapeDataString(cursor)}"))
             .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
         // nor by another caller
         using var other = Client("S-1-5-21-9001-2003", OwnerGroup);
-        (await other.GetAsync($"/api/v1/governance/audit?pageSize=1&cursor={Uri.EscapeDataString(cursor)}"))
+        (await other.GetAsync($"/api/v1/governance/audit?limit=1&cursor={Uri.EscapeDataString(cursor)}"))
             .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        // nor by the same caller identity in another tenant
+        using var otherTenant = _factory.CreateClient();
+        otherTenant.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-9001-2001");
+        otherTenant.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-other");
+        otherTenant.DefaultRequestHeaders.Add("X-Test-Group-Sids", OwnerGroup);
+        var crossTenant = await otherTenant.GetAsync($"/api/v1/governance/audit?limit=1&cursor={Uri.EscapeDataString(cursor)}");
+        crossTenant.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await crossTenant.Content.ReadAsStringAsync()).ShouldContain("INVALID_CURSOR");
     }
 }

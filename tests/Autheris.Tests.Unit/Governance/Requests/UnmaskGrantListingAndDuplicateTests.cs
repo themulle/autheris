@@ -158,7 +158,7 @@ public sealed class UnmaskGrantListingAndDuplicateTests
         // Unfiltered returns both Data and Unmask
         var ctxAll = BuildContext();
         var resAll = await GovernanceEndpoints.ListGrantsPageAsync(
-            ctxAll, repo, clock, cursor: null, pageSize: 50, table: null, granteeType: null, grantee: null, includeInactive: false, clamped: false, kind: null);
+            ctxAll, repo, clock, table: null, granteeType: null, grantee: null, includeInactive: false, clamped: false, kind: null);
         await resAll.ExecuteAsync(ctxAll);
         ctxAll.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         ctxAll.Response.Body.Position = 0;
@@ -172,7 +172,7 @@ public sealed class UnmaskGrantListingAndDuplicateTests
         // Filtered ?kind=unmask returns only unmask grant
         var ctxUnmask = BuildContext();
         var resUnmask = await GovernanceEndpoints.ListGrantsPageAsync(
-            ctxUnmask, repo, clock, cursor: null, pageSize: 50, table: null, granteeType: null, grantee: null, includeInactive: false, clamped: false, kind: "unmask");
+            ctxUnmask, repo, clock, table: null, granteeType: null, grantee: null, includeInactive: false, clamped: false, kind: "unmask");
         await resUnmask.ExecuteAsync(ctxUnmask);
         ctxUnmask.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         ctxUnmask.Response.Body.Position = 0;
@@ -183,7 +183,7 @@ public sealed class UnmaskGrantListingAndDuplicateTests
         // Invalid kind returns 400
         var ctxInvalid = BuildContext();
         var resInvalid = await GovernanceEndpoints.ListGrantsPageAsync(
-            ctxInvalid, repo, clock, cursor: null, pageSize: 50, table: null, granteeType: null, grantee: null, includeInactive: false, clamped: false, kind: "unknown");
+            ctxInvalid, repo, clock, table: null, granteeType: null, grantee: null, includeInactive: false, clamped: false, kind: "unknown");
         await resInvalid.ExecuteAsync(ctxInvalid);
         ctxInvalid.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
     }

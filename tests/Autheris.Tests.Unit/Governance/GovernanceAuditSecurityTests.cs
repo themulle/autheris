@@ -56,7 +56,7 @@ public sealed class GovernanceAuditSecurityTests
         // SEC-1625-08
         var repo = Repo(_ => { }, out var proxy);
 
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, null, null, "platform")).ShouldBe(403);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, "platform")).ShouldBe(403);
 
         Queried(proxy).ShouldBeFalse();
     }
@@ -68,7 +68,7 @@ public sealed class GovernanceAuditSecurityTests
         AuditLogPageQuery? seen = null;
         var repo = Repo(q => seen = q, out _);
 
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "platform")).ShouldBe(200);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "platform")).ShouldBe(200);
 
         seen!.Tenant.ShouldBe(TenantId.Platform);
     }
@@ -83,7 +83,7 @@ public sealed class GovernanceAuditSecurityTests
         // SEC-1625-08
         var repo = Repo(_ => { }, out var proxy);
 
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, scope)).ShouldBe(400);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, scope)).ShouldBe(400);
 
         Queried(proxy).ShouldBeFalse();
     }
@@ -94,7 +94,7 @@ public sealed class GovernanceAuditSecurityTests
         // SEC-1625-08: ambiguous, and a header tenant never reads the platform bucket
         var repo = Repo(_ => { }, out var proxy);
 
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin", header: "t2"), repo, null, null, null, null, null, "platform")).ShouldBe(400);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin", header: "t2"), repo, null, null, null, "platform")).ShouldBe(400);
 
         Queried(proxy).ShouldBeFalse();
     }

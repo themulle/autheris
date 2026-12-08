@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -14,6 +15,8 @@ using Microsoft.AspNetCore.Http;
 
 public static partial class VirtualFilterEndpoints
 {
+    internal const string ListRouteId = "governance.virtual-filters.list";
+
     internal static async Task<IResult> ListAsync(HttpContext context, VirtualFilterAdministrationService service)
     {
         var security = EndpointSecurity.GetSecurityContext(context);
@@ -22,14 +25,26 @@ public static partial class VirtualFilterEndpoints
             return Forbidden();
         }
 
+        if (!InMemoryListPaging.TryRead(context, ListRouteId, out var paging, out var pagingProblem))
+        {
+            return pagingProblem!;
+        }
+
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
         bool all = security.IsClusterAdmin;
-        return Results.Ok(new
+
+        // Authorization first: only the rows of the caller's tenants are ever counted, ordered or sliced.
+        var filters = snapshot.Filters.Where(f => all || f.TenantId == security.TenantId).ToList();
+        var profiles = snapshot.Profiles.Where(p => all || p.TenantId == security.TenantId).ToList();
+        if (InMemoryListPaging.CheckCeiling(context, Math.Max(filters.Count, profiles.Count)) is { } tooLarge)
         {
-            generation = snapshot.Generation,
-            filters = snapshot.Filters.Where(f => all || f.TenantId == security.TenantId).Select(FilterView),
-            profiles = snapshot.Profiles.Where(p => all || p.TenantId == security.TenantId).Select(ProfileView)
-        });
+            return tooLarge;
+        }
+
+        var page = paging!.Slice(filters, static f => f.TenantId.Value + "\u001f" + f.Name, FilterView, withTotal: true);
+        var firstPage = paging.Position is null;
+        return Results.Ok(new VirtualFilterListPage(
+            page.Items, page.NextCursor, page.TotalCount, snapshot.Generation, firstPage ? [.. profiles.Select(ProfileView)] : null));
     }
 
     internal static async Task<IResult> GetProfileAsync(string name, HttpContext context, VirtualFilterAdministrationService service)

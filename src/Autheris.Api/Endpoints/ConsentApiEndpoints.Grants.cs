@@ -6,12 +6,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Endpoints.Support;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.ConsentRequests;
 using Autheris.Application.ConsentRequests.ProfileAssignments;
 using Autheris.Application.Governance.ConsentRequests;
@@ -75,8 +77,6 @@ public static partial class ConsentApiEndpoints
         TimeProvider? timeProvider = null,
         string? table = null,
         string? grantee = null,
-        string? cursor = null,
-        int? pageSize = null,
         bool? includeInactive = null,
         bool? clamped = null,
         string? kind = null,
@@ -88,6 +88,11 @@ public static partial class ConsentApiEndpoints
         if (await EnforceRateLimitAsync(context, rateLimiter, governanceOptions, ConsentApiRateLimitBucket.Reads, ct).ConfigureAwait(false) is { } limited)
         {
             return limited;
+        }
+
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem))
+        {
+            return pageProblem!;
         }
 
         if (!TryParseGrantKindFilter(kind, out var kindFilter))
@@ -106,12 +111,22 @@ public static partial class ConsentApiEndpoints
             tableFilter = parsedTable;
         }
 
-        Guid? after = null;
-        if (cursor is not null)
+        if (!context.TryCreateBinding(GrantsRouteId, out var binding, out var bindingProblem))
         {
-            if (!PageCursor.TryDecode(cursor, out var raw) || !Guid.TryParse(raw, out var afterId))
+            return bindingProblem!;
+        }
+
+        if (!context.TryUnwrapCursor(pageRequest.Cursor, binding, out var position, out var cursorProblem))
+        {
+            return cursorProblem!;
+        }
+
+        Guid? after = null;
+        if (position is not null)
+        {
+            if (!Guid.TryParse(position, out var afterId))
             {
-                return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is malformed.", context);
+                return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is invalid.", context);
             }
 
             after = afterId;
@@ -125,7 +140,7 @@ public static partial class ConsentApiEndpoints
         {
             if (!userSid.HasValue)
             {
-                return Results.Ok(new { items = Array.Empty<ConsentGrantDto>(), nextCursor = (string?)null, totalCount = 0, groupsTruncated = false });
+                return Results.Ok(new ConsentGrantPage([], null, false));
             }
 
             if (includeGroups == true)
@@ -173,7 +188,7 @@ public static partial class ConsentApiEndpoints
                 effectiveGrantee,
                 includeInactive == true,
                 after,
-                pageSize ?? ConsentPageQuery.DefaultPageSize,
+                pageRequest.Limit,
                 GrantKind: kindFilter,
                 Grantees: effectiveGrantees),
             clamped == true,
@@ -183,13 +198,10 @@ public static partial class ConsentApiEndpoints
         var provisioning = gatewayOptions is null
             ? new Dictionary<Guid, GrantProvisioningDto>()
             : await ProvisioningEndpoints.LookupAsync(page.Items.ToList(), gatewayOptions.CurrentValue, provisioningStore, ct).ConfigureAwait(false);
-        return Results.Ok(new
-        {
-            items = page.Items.Select(g => ToGrantDto(g) with { Provisioning = provisioning.GetValueOrDefault(g.Id) }).ToArray(),
-            nextCursor = page.NextAfterId is { } nextId ? PageCursor.Encode(nextId.ToString()) : null,
-            totalCount = page.Items.Count,
-            groupsTruncated
-        });
+        return Results.Ok(new ConsentGrantPage(
+            page.Items.Select(g => ToGrantDto(g) with { Provisioning = provisioning.GetValueOrDefault(g.Id) }).ToArray(),
+            context.WrapNextCursor(page.NextAfterId?.ToString("D"), binding),
+            groupsTruncated));
     }
 
     internal static bool TryParseGrantKindFilter(string? raw, out PermissionGrantKind? kind)

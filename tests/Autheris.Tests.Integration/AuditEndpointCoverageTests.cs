@@ -234,7 +234,7 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin");
         client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
 
-        var response = await client.GetAsync("/api/v1/governance/audit?pageSize=200");
+        var response = await client.GetAsync("/api/v1/governance/audit?limit=200");
         response.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK);
         var items = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("items").EnumerateArray().ToList();
         items.ShouldNotBeEmpty();

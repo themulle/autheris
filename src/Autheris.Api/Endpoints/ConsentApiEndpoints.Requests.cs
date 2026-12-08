@@ -6,11 +6,13 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.ConsentRequests;
 using Autheris.Application.ConsentRequests.Events;
 using Autheris.Application.Governance.Requests;
@@ -31,6 +33,10 @@ using Microsoft.Extensions.Options;
 
 public static partial class ConsentApiEndpoints
 {
+    internal const string RequestsRouteId = "consent.requests";
+    internal const string GrantsRouteId = "consent.grants";
+    internal const string ContainerGrantsRouteId = "governance.containers.grants";
+
     private static void MapConsentRequestEndpoints(RouteGroupBuilder group)
     {
         group.MapGet("/requests", ListRequestsAsync)
@@ -64,11 +70,10 @@ public static partial class ConsentApiEndpoints
         IConsentWorkflowConfigRepository workflowConfigRepo,
         IRateLimiterService? rateLimiter = null,
         IOptions<GovernanceOptions>? governanceOptions = null,
+        TimeProvider? timeProvider = null,
         string? status = null,
         Guid? externalSystemId = null,
-        DateTimeOffset? updatedSince = null,
-        string? cursor = null,
-        int limit = 50,
+        string? updatedAfter = null,
         string? domain = null,
         string? schema = null,
         string? table = null,
@@ -78,6 +83,26 @@ public static partial class ConsentApiEndpoints
         if (await EnforceRateLimitAsync(context, rateLimiter, governanceOptions, ConsentApiRateLimitBucket.Reads, ct).ConfigureAwait(false) is { } limited)
         {
             return limited;
+        }
+
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem, "updatedSince"))
+        {
+            return pageProblem!;
+        }
+
+        if (!ListFilterParsing.TryParseUpdatedAfter(context, updatedAfter, (timeProvider ?? TimeProvider.System).GetUtcNow(), out var updatedAfterFilter, out var filterProblem))
+        {
+            return filterProblem!;
+        }
+
+        if (!context.TryCreateBinding(RequestsRouteId, out var binding, out var bindingProblem))
+        {
+            return bindingProblem!;
+        }
+
+        if (!context.TryUnwrapCursor(pageRequest.Cursor, binding, out var position, out var cursorProblem))
+        {
+            return cursorProblem!;
         }
 
         var (tenantId, userSid, clientId, isServicePrincipal, _, isPrivReader) = ResolveCaller(context);
@@ -92,12 +117,12 @@ public static partial class ConsentApiEndpoints
                 // Issue #1161: an authorized observer lists every request of its tenant (the externalSystemId filter is honoured).
                 if (!IsAuthorizedObserver(callerSystem, context.User))
                 {
-                    return Results.Ok(new { items = Array.Empty<ConsentRequestDto>(), nextCursor = (string?)null });
+                    return Results.Ok(Page<ConsentRequestDto>.Empty);
                 }
             }
             else if (callerSystem is null || (externalSystemId.HasValue && externalSystemId.Value != callerSystem.Id))
             {
-                return Results.Ok(new { items = Array.Empty<ConsentRequestDto>(), nextCursor = (string?)null });
+                return Results.Ok(Page<ConsentRequestDto>.Empty);
             }
             else
             {
@@ -108,7 +133,7 @@ public static partial class ConsentApiEndpoints
         {
             if (!userSid.HasValue)
             {
-                return Results.Ok(new { items = Array.Empty<ConsentRequestDto>(), nextCursor = (string?)null });
+                return Results.Ok(Page<ConsentRequestDto>.Empty);
             }
 
             effectiveRequester = userSid.Value.Value;
@@ -119,20 +144,18 @@ public static partial class ConsentApiEndpoints
                 tenantId,
                 status,
                 effectiveExternalSystemId,
-                updatedSince,
-                cursor,
-                Math.Clamp(limit, 1, 200),
+                updatedAfterFilter,
+                position,
+                pageRequest.Limit,
                 domain,
                 schema,
                 table,
                 effectiveRequester),
             ct).ConfigureAwait(false);
 
-        return Results.Ok(new
-        {
-            items = page.Items.Select(ToRequestDto).ToArray(),
-            nextCursor = page.NextCursor
-        });
+        return Results.Ok(new Page<ConsentRequestDto>(
+            page.Items.Select(ToRequestDto).ToArray(),
+            context.WrapNextCursor(page.NextCursor, binding)));
     }
 
     internal static async Task<IResult> GetRequestByIdAsync(
@@ -521,13 +544,23 @@ public static partial class ConsentApiEndpoints
         IRateLimiterService? rateLimiter = null,
         IOptions<GovernanceOptions>? governanceOptions = null,
         TimeProvider? timeProvider = null,
-        long since = 0,
-        int limit = 100,
+        string? sinceSeq = null,
         CancellationToken ct = default)
     {
         if (await EnforceRateLimitAsync(context, rateLimiter, governanceOptions, ConsentApiRateLimitBucket.Reads, ct).ConfigureAwait(false) is { } limited)
         {
             return limited;
+        }
+
+        // The feed is a checkpoint stream, not a cursor list: it takes the Feed limits and a plain sinceSeq checkpoint.
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Feed, out var pageRequest, out var pageProblem, "since", "cursor"))
+        {
+            return pageProblem!;
+        }
+
+        if (!ListFilterParsing.TryParseSinceSeq(context, sinceSeq, out var sinceCheckpoint, out var sinceProblem))
+        {
+            return sinceProblem!;
         }
 
         // Issue #1284: the feed belongs to registered external systems. A person (delegated or interactive, any role) has no
@@ -549,8 +582,8 @@ public static partial class ConsentApiEndpoints
 
         var feed = await eventOutbox.ReadFeedAsync(
             tenantId,
-            Math.Max(0L, since),
-            Math.Clamp(limit, 1, 500),
+            sinceCheckpoint,
+            pageRequest.Limit,
             system.Id,
             retentionCutoff,
             ct).ConfigureAwait(false);
@@ -565,19 +598,9 @@ public static partial class ConsentApiEndpoints
                 title: "Gone");
         }
 
-        return Results.Ok(new
-        {
-            events = feed.Events.Select(e => new
-            {
-                e.Seq,
-                e.Id,
-                e.Type,
-                e.SubjectId,
-                e.PayloadJson,
-                e.CreatedAt
-            }).ToArray(),
-            nextSince = feed.NextSince
-        });
+        return Results.Ok(new ConsentEventFeedResponse(
+            feed.Events.Select(e => new ConsentEventDto(e.Seq, e.Id, e.Type, e.SubjectId, e.PayloadJson, e.CreatedAt)).ToArray(),
+            feed.NextSince));
     }
 
     private static bool TryParseRequestKind(string? raw, out ConsentRequestKind kind)
@@ -803,3 +826,9 @@ public sealed record ConsentDecisionApiResponse(
     ConsentRequestDto Request,
     ConsentDecisionGrantDto? ActivatedGrant,
     IReadOnlyList<ConsentDecisionGrantDto> Grants);
+
+/// <summary>One event of the consent event feed.</summary>
+public sealed record ConsentEventDto(long Seq, Guid Id, string Type, string SubjectId, string PayloadJson, DateTimeOffset CreatedAt);
+
+/// <summary>The consent event feed: the authorized events after <c>sinceSeq</c> and the checkpoint to resume from.</summary>
+public sealed record ConsentEventFeedResponse(IReadOnlyList<ConsentEventDto> Items, long NextSinceSeq);

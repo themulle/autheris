@@ -14,6 +14,9 @@ using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
+using Autheris.Application.Common.Paging;
+using Autheris.Tests.Common;
+using Microsoft.Extensions.Primitives;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.ConsentRequests;
 using Autheris.Application.ConsentRequests.Events;
@@ -93,6 +96,12 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         services.AddHttpContextAccessor();
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton<IIdempotencyStore, InMemoryTestIdempotencyStore>();
+        services.AddSingleton<IListCursorCodec>(new ListCursorCodec(
+            Options.Create(new GatewayOptions
+            {
+                RestApi = new RestApiOptions { BulkStream = new BulkStreamOptions { SigningKey = "consent-api-harness-cursor-key-0123456789" } },
+            }),
+            new TestHostEnvironment("Production")));
         services.AddSingleton<IRateLimiterService>(new InMemoryRateLimiterService(timeProvider: clock));
         services.AddSingleton(Options.Create(new GovernanceOptions
         {
@@ -290,14 +299,14 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         return await ExecuteResultAsync(ctx, result);
     }
 
-    public async Task<ExecutedEndpointResponse> ListRequestsAsync(ClaimsPrincipal caller)
+    public async Task<ExecutedEndpointResponse> ListRequestsAsync(ClaimsPrincipal caller, params (string Name, string Value)[] query)
     {
         if (!(await AuthorizeAsync(caller, GatewayPolicies.ConsentRead)).Succeeded)
         {
             return ForbiddenResponse();
         }
 
-        var ctx = CreateHttpContext(caller);
+        var ctx = CreateHttpContext(caller, query);
         await using var scope = _services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var result = await ConsentApiEndpoints.ListRequestsAsync(
@@ -305,7 +314,10 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
             sp.GetRequiredService<IConsentApprovalRepository>(),
             sp.GetRequiredService<IConsentWorkflowConfigRepository>(),
             sp.GetService<IRateLimiterService>(),
-            sp.GetService<IOptions<GovernanceOptions>>());
+            sp.GetService<IOptions<GovernanceOptions>>(),
+            sp.GetService<TimeProvider>(),
+            status: QueryValue(query, "status"),
+            updatedAfter: QueryValue(query, "updatedAfter"));
         return await ExecuteResultAsync(ctx, result);
     }
 
@@ -315,14 +327,15 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         string? grantee = null,
         bool? includeInactive = null,
         string? kind = null,
-        bool? includeGroups = null)
+        bool? includeGroups = null,
+        params (string Name, string Value)[] query)
     {
         if (!(await AuthorizeAsync(caller, GatewayPolicies.ConsentRead)).Succeeded)
         {
             return ForbiddenResponse();
         }
 
-        var ctx = CreateHttpContext(caller);
+        var ctx = CreateHttpContext(caller, query);
         await using var scope = _services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var result = await ConsentApiEndpoints.ListGrantsAsync(
@@ -400,14 +413,17 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         return await ExecuteResultAsync(ctx, result);
     }
 
-    public async Task<ExecutedEndpointResponse> GetEventsAsync(ClaimsPrincipal caller, long since = 0, int limit = 100)
+    public Task<ExecutedEndpointResponse> GetEventsAsync(ClaimsPrincipal caller, long sinceSeq, int limit = 100) =>
+        GetEventsAsync(caller, ("sinceSeq", sinceSeq.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("limit", limit.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    public async Task<ExecutedEndpointResponse> GetEventsAsync(ClaimsPrincipal caller, params (string Name, string Value)[] query)
     {
         if (!(await AuthorizeAsync(caller, GatewayPolicies.ConsentRead)).Succeeded)
         {
             return ForbiddenResponse();
         }
 
-        var ctx = CreateHttpContext(caller);
+        var ctx = CreateHttpContext(caller, query);
         await using var scope = _services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var result = await ConsentApiEndpoints.GetEventsAsync(
@@ -418,8 +434,7 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
             sp.GetService<IRateLimiterService>(),
             sp.GetService<IOptions<GovernanceOptions>>(),
             sp.GetService<TimeProvider>(),
-            since,
-            limit);
+            QueryValue(query, "sinceSeq"));
         return await ExecuteResultAsync(ctx, result);
     }
 
@@ -543,13 +558,26 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _services.DisposeAsync();
 
-    private DefaultHttpContext CreateHttpContext(ClaimsPrincipal principal) =>
-        new()
+    private DefaultHttpContext CreateHttpContext(ClaimsPrincipal principal, params (string Name, string Value)[] query)
+    {
+        var ctx = new DefaultHttpContext
         {
             RequestServices = _services,
             User = principal,
             Response = { Body = new MemoryStream() }
         };
+        if (query.Length > 0)
+        {
+            ctx.Request.Query = new QueryCollection(query
+                .GroupBy(static q => q.Name, StringComparer.Ordinal)
+                .ToDictionary(static g => g.Key, static g => new StringValues(g.Select(static q => q.Value).ToArray())));
+        }
+
+        return ctx;
+    }
+
+    private static string? QueryValue((string Name, string Value)[] query, string name) =>
+        query.Where(q => string.Equals(q.Name, name, StringComparison.Ordinal)).Select(static q => q.Value).FirstOrDefault();
 
     private static ExecutedEndpointResponse ForbiddenResponse() =>
         new(StatusCodes.Status403Forbidden, new HeaderDictionary(), string.Empty);

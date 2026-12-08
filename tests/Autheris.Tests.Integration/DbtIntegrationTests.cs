@@ -182,7 +182,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         proposalsJson.ShouldContain("MASK_EMAIL");
 
         using var doc = System.Text.Json.JsonDocument.Parse(proposalsJson);
-        var firstProposal = doc.RootElement.EnumerateArray().First();
+        var firstProposal = doc.RootElement.GetProperty("items").EnumerateArray().First();
         var proposalId = firstProposal.GetProperty("id").GetString();
 
         // 3. R-EXT-1: approving a proposal for a table that is not in the catalog has no effect -> 409, still pending

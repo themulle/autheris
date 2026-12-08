@@ -26,6 +26,6 @@ public sealed partial class VirtualFilterEndpointsTests
         get.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         get.Response.Body.Position = 0;
         using var doc = await JsonDocument.ParseAsync(get.Response.Body);
-        doc.RootElement.GetProperty("filters")[0].GetProperty("key_set_max_keys").GetInt32().ShouldBe(250);
+        doc.RootElement.GetProperty("items")[0].GetProperty("key_set_max_keys").GetInt32().ShouldBe(250);
     }
 }

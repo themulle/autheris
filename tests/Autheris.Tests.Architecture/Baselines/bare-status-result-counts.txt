@@ -1,6 +1,6 @@
 # Bare 4xx results and code-less Results.Problem( per endpoint file. Format: path|count. Counts may only fall; no wildcards.
 modules/Autheris.Modules.Dbt/Endpoints/DbtEndpoints.Health.cs|5
-modules/Autheris.Modules.Dbt/Endpoints/DbtEndpoints.cs|19
+modules/Autheris.Modules.Dbt/Endpoints/DbtEndpoints.cs|15
 modules/Autheris.Modules.Events/Endpoints/CdcStreamAdminEndpoints.cs|9
 modules/Autheris.Modules.Events/Endpoints/StreamingCdcEndpoints.cs|9
 modules/Autheris.Modules.Lineage/Endpoints/LineageEndpoints.cs|4
