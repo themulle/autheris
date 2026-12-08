@@ -215,7 +215,7 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
             var body = await response.Content.ReadAsStringAsync();
             body.ShouldNotBeNullOrWhiteSpace($"leere Antwort: {url}");
 
-            if (url.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
+            if (url.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) || url.Contains("format=yaml", StringComparison.OrdinalIgnoreCase))
             {
                 body.ShouldContain("openapi:", customMessage: $"YAML ohne openapi-Kopf: {url}");
                 body.ShouldContain("paths:", customMessage: $"YAML ohne paths: {url}");
