@@ -39,7 +39,9 @@ public static partial class WebSqlEndpoints
             ("401", Obj(("description", "Not authenticated"))),
             ("403", ProblemResponse("SQL_POLICY_DENIED for an unknown, invisible or malformed source, or SQL_ENDPOINT_DISABLED.")),
             ("429", ProblemResponse("Rate limit exceeded (RATE_LIMIT_EXCEEDED).", ("Retry-After", Prim("integer")))),
+            ("499", Obj(("description", "The client closed the request before the answer was written."))),
             ("500", ProblemResponse("The function set could not be resolved (INTERNAL_ERROR).")),
+            ("501", ProblemResponse("Not implemented (a function reference the gateway cannot provide).")),
             ("503", ProblemResponse("Temporarily unavailable (a source or the function reference cannot be reached right now).")),
             ("504", ProblemResponse("Resolution time limit exceeded (SQL_TIMEOUT).")))),
         ("security", new[] { Obj(("basicAuth", Array.Empty<string>())) }));

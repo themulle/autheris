@@ -7,6 +7,7 @@ using Autheris.Tests.Common;
 using Autheris.Tests.Parity.Dialects;
 using Autheris.Tests.Parity.Infrastructure;
 using Autheris.Tests.Parity.Seed;
+using HotChocolate.Execution;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -138,12 +139,21 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
             .Select(k => _products[k].GraphQlField)
             .ToArray();
         await Services.GetRequiredService<IEventBus>().PublishAsync<object>(Autheris.Application.Catalog.ICatalogVersionProvider.CatalogChangedEventChannel, 0);
-        var provider = Services.GetRequiredService<HotChocolate.Execution.IRequestExecutorProvider>();
+        var provider = Services.GetRequiredService<IRequestExecutorProvider>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         string[] missing = required;
         while (true)
         {
-            var executor = await provider.GetExecutorAsync(null, cts.Token);
+            IRequestExecutor executor;
+            try
+            {
+                executor = await provider.GetExecutorAsync(null, cts.Token);
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                throw new TimeoutException($"The GraphQL executor was not built within 90 s (missing product fields [{string.Join(", ", missing)}]).");
+            }
+
             var fields = executor.Schema.QueryType.Fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
             missing = required.Where(f => !fields.Contains(f)).ToArray();
             if (missing.Length == 0)
