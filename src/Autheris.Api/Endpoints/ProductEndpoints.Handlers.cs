@@ -12,12 +12,17 @@ using Microsoft.AspNetCore.Http;
 
 public static partial class ProductEndpoints
 {
+    /// <summary>
+    /// Pages the products the caller may view. <c>next_after</c> is an opaque cursor for the scan position: a page may hold fewer than
+    /// <c>limit</c> items, or none, while <c>next_after</c> is set, and the listing is complete only when it is null. A cursor that was
+    /// not issued to this caller answers 400 INVALID_CURSOR.
+    /// </summary>
     internal static Task<IResult> ListAsync(HttpContext context, DataProductService service) =>
         RunAsync(context, async caller =>
         {
             int limit = int.TryParse(context.Request.Query["limit"], out var parsed) ? parsed : 50;
-            var items = await service.ListAsync(caller, context.Request.Query["after"], limit, context.RequestAborted).ConfigureAwait(false);
-            return Results.Ok(new { items = items.Select(View), next_after = items.Count == 0 ? null : $"{items[^1].Schema}/{items[^1].Name}" });
+            var page = await service.ListAsync(caller, context.Request.Query["after"], limit, context.RequestAborted).ConfigureAwait(false);
+            return Results.Ok(new { items = page.Items.Select(View), next_after = page.NextAfter });
         });
 
     internal static Task<IResult> GetAsync(string schema, string name, HttpContext context, DataProductService service) =>

@@ -26,6 +26,11 @@ public static partial class ProductEndpoints
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
     }
 
+    /// <summary>
+    /// Pages the products the caller may see. <c>next_after</c> is an opaque cursor for the scan position: a page may hold fewer than
+    /// <c>limit</c> items, or none, while <c>next_after</c> is set, and the listing is complete only when it is null. A cursor that was
+    /// not issued to this caller answers 400 INVALID_CURSOR.
+    /// </summary>
     private static Task<IResult> DiscoverAsync(HttpContext context, ProductDiscoveryService service) =>
         RunAsync(context, async caller =>
         {

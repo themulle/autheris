@@ -103,69 +103,41 @@ public sealed class ProductDiscoveryService(
     IDataProductRepository products,
     IProductReadAccess access,
     IProductRefreshTimes refreshTimes,
+    IProductCursorProtector cursors,
     TimeProvider? timeProvider = null,
     ProductUsageTracker? usage = null)
 {
-    private const int MaxScanPages = 20;
-
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
+    /// <summary>
+    /// One page of the products the caller may see. The returned cursor is opaque, bound to the tenant and the caller, and marks the scan
+    /// position rather than the last visible item. A page may therefore hold fewer than <paramref name="limit"/> items, or none, while
+    /// the cursor is set; the listing is complete once the cursor is null.
+    /// </summary>
+    /// <exception cref="Autheris.Domain.Model.InvalidCursorException"><paramref name="afterCursor"/> is not a cursor issued to this caller.</exception>
     public async Task<ProductDiscoveryPage> ListAsync(
-        SecurityPrincipalContext security, ProductCaller caller, string? afterKey, int limit, CancellationToken ct = default)
+        SecurityPrincipalContext security, ProductCaller caller, string? afterCursor, int limit, CancellationToken ct = default)
     {
-        var size = Math.Clamp(limit, 1, 200);
-        var items = new List<ProductDiscoveryItem>(size);
-        string? lastVisibleKey = null;
-        var scanAfter = afterKey;
-        var truncated = false;
-
-        // Visibility is decided before the page is cut and before any cursor exists: the cursor is the key of the last
-        // product the caller may see, never the key of a row that was filtered out. The scan is bounded and fails closed.
-        for (var scans = 0; items.Count < size; scans++)
+        var page = await ProductListScan.ScanAsync(products, cursors, caller, afterCursor, limit, async (product, token) =>
         {
-            if (scans >= MaxScanPages)
+            var privileged = IsPrivileged(caller, product);
+            if (product.Tenant != caller.Tenant || (!privileged && product.Status is DataProductStatus.Retired or DataProductStatus.Invalid))
             {
-                truncated = true;
-                break;
+                return null;
             }
 
-            var page = await products.ListProductsAsync(caller.Tenant, scanAfter, size, ct).ConfigureAwait(false);
-            foreach (var product in page)
+            var view = await access.ViewAsync(security, product, token).ConfigureAwait(false);
+            if (!view.Granted && !privileged)
             {
-                scanAfter = $"{product.Schema}/{product.Name}";
-                var privileged = IsPrivileged(caller, product);
-                if (product.Tenant != caller.Tenant || (!privileged && product.Status is DataProductStatus.Retired or DataProductStatus.Invalid))
-                {
-                    continue;
-                }
-
-                var view = await access.ViewAsync(security, product, ct).ConfigureAwait(false);
-                if (!view.Granted && !privileged)
-                {
-                    continue;
-                }
-
-                items.Add(new ProductDiscoveryItem(
-                    product.Schema, product.Name, product.Kind.ToString(), product.Status.ToString(), product.Load.Mode.ToString(), product.Description,
-                    product.OwnerGroupSid?.Value, refreshTimes.LoadedAt(product),
-                    [.. product.Columns.Select(c => new ProductDiscoveryColumn(c.Name, c.DataType, c.Class.ToString(), StateOf(view, c.Name)))]));
-                lastVisibleKey = scanAfter;
-                if (items.Count == size)
-                {
-                    break;
-                }
+                return null;
             }
 
-            if (page.Count < size)
-            {
-                break;
-            }
-        }
-
-        // A full page of visible rows may have a successor, so its last visible key continues the listing. When the bounded scan
-        // ends without a visible row there is no safe key, so the listing ends instead of exposing a filtered row.
-        var next = lastVisibleKey is not null && (items.Count == size || truncated) ? lastVisibleKey : null;
-        return new ProductDiscoveryPage(items, next);
+            return new ProductDiscoveryItem(
+                product.Schema, product.Name, product.Kind.ToString(), product.Status.ToString(), product.Load.Mode.ToString(), product.Description,
+                product.OwnerGroupSid?.Value, refreshTimes.LoadedAt(product),
+                [.. product.Columns.Select(c => new ProductDiscoveryColumn(c.Name, c.DataType, c.Class.ToString(), StateOf(view, c.Name)))]);
+        }, ct).ConfigureAwait(false);
+        return new ProductDiscoveryPage(page.Items, page.NextAfter);
     }
 
     /// <summary>The usage counters of a product the caller may see (same visibility and not-found answer as explain).</summary>
