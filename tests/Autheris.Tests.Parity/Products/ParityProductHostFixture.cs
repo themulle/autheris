@@ -33,6 +33,9 @@ public sealed record ParityProduct(string Schema, string Name, string TenantSche
 
     public string ObjectName => $"{ProductSource.Name}.{TenantSchema}.{Table}";
 
+    /// <summary>The root query field of the product in the GraphQL schema.</summary>
+    public string GraphQlField => $"{ProductSource.Name}_{TenantSchema}_{Table}";
+
     public TableIdentifier Identifier => new(ProductSource.Name, TenantSchema, Table);
 }
 
@@ -120,6 +123,43 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
         _factory = NewHost(connectionString);
         _ = _factory.Server;
         await SeedProductsAsync();
+        await AwaitGraphQlSchemaAsync();
+    }
+
+    /// <summary>
+    /// The GraphQL schema follows the catalog asynchronously (debounced change signal, then a rebuild that HotChocolate swaps in), so a query sent
+    /// right after seeding can still hit a schema that lacks a product field and fail validation. Raise the catalog change and wait until the
+    /// served schema holds the fields the GraphQL cells read. Nothing is retried per request.
+    /// </summary>
+    private async Task AwaitGraphQlSchemaAsync()
+    {
+        var required = new[] { "p1", "p4", "p5", "p6", "p7" }
+            .Where(k => _products.ContainsKey(k) && !_failures.ContainsKey(k))
+            .Select(k => _products[k].GraphQlField)
+            .ToArray();
+        await Services.GetRequiredService<IEventBus>().PublishAsync<object>(Autheris.Application.Catalog.ICatalogVersionProvider.CatalogChangedEventChannel, 0);
+        var provider = Services.GetRequiredService<HotChocolate.Execution.IRequestExecutorProvider>();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        string[] missing = required;
+        while (true)
+        {
+            var executor = await provider.GetExecutorAsync(null, cts.Token);
+            var fields = executor.Schema.QueryType.Fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+            missing = required.Where(f => !fields.Contains(f)).ToArray();
+            if (missing.Length == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250), cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw new TimeoutException($"The GraphQL schema did not contain the product fields [{string.Join(", ", missing)}] within 90 s.");
+            }
+        }
     }
 
     public async Task DisposeAsync()
