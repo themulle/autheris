@@ -311,7 +311,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         var result = await Columns.ApplyAsync(Write(col, ClassificationSource.Ingestion, add: ["FINANCIAL"], scope: ClassificationScopes.Global, tenantless: true));
 
         result.Outcome.ShouldBe(ColumnWriteOutcome.SkippedByPrecedence);
-        (await Classifications.GetColumnClassificationsAsync(col)).Select(r => r.Code).ShouldBe(["PII"]);
+        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ShouldBe(["PII"], "the tenant row is untouched and no global row was added");
     }
 
     [RequiresContainerRuntimeFact]
@@ -597,7 +597,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         var (col, _, table) = await SeedColumnAsync();
         var snapshots = Store.Services.GetRequiredService<IProtectionSnapshotProvider>();
         var primed = await snapshots.GetAsync(Store.TenantA, table);
-        primed.Columns.ContainsKey("email").ShouldBeFalse();
+        primed.Columns["email"].EffectiveClass.ShouldNotBe(ProtectionClass.Secret, "before the write the column carries the container default");
 
         (await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, protection: Prot(ProtectionClass.Secret, "PII_EMAIL")))).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
 

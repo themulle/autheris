@@ -29,6 +29,13 @@ public sealed class PostgreSqlGovernanceRebaselineEquivalenceTests : GovernanceR
     protected override Task ApplyAsync(string connectionString) =>
         GovernanceSchemaTestSupport.RunPostgreSqlAsync(connectionString, GovernanceMigrationMode.Apply);
 
+    protected override async Task ApplyBaseOnlyAsync(string connectionString)
+    {
+        await using var conn = new NpgsqlConnection(connectionString);
+        await conn.OpenAsync();
+        await GovernanceBaseSqlApplier.ApplyAsync(conn, Engine);
+    }
+
     protected override async Task ExecAsync(string connectionString, string sql)
     {
         await using var conn = new NpgsqlConnection(connectionString);

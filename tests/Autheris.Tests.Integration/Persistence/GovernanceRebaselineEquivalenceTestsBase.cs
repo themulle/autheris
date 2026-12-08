@@ -28,6 +28,9 @@ public abstract class GovernanceRebaselineEquivalenceTestsBase
 
     protected abstract Task<TestDb?> NewDbAsync();
     protected abstract Task ApplyAsync(string connectionString);
+
+    /// <summary>Applies only the shipped base SQL (no history row, no forward step), i.e. exactly what the retired base plus its steps folded into.</summary>
+    protected abstract Task ApplyBaseOnlyAsync(string connectionString);
     protected abstract Task ExecAsync(string connectionString, string sql);
     protected abstract Task<long> CountAsync(string connectionString, string sql);
 
@@ -58,7 +61,8 @@ public abstract class GovernanceRebaselineEquivalenceTestsBase
 
     private async Task<string[]> DumpOfFreshNewBaseAsync(TestDb db)
     {
-        await ApplyAsync(db.ConnectionString);
+        // The legacy chain ends where the folded base starts; forward steps added after the re-baseline are covered by their own migration tests.
+        await ApplyBaseOnlyAsync(db.ConnectionString);
         return await GovernanceCatalogDump.DumpAsync(Engine, db.ConnectionString);
     }
 

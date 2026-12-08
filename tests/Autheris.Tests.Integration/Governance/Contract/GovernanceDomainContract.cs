@@ -128,7 +128,7 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
         await Repo.SetTableProtectionAsync(Store.TenantA, tableId, prot, null, Alice);
         await Repo.SetTableProtectionAsync(Store.TenantA, tableId, prot, null, Bob);
         var (loadedTable, _) = await Repo.GetProtectionAsync(Store.TenantA, tableId);
-        loadedTable.ShouldBe(prot);
+        loadedTable.ShouldBe(prot with { Source = ClassificationSource.Admin }, "a write without a source is stored as an administrator decision");
 
         var updated = await Repo.UpsertAsync(domain with { Description = "v2" }, expectedVersion: 1, Alice);
         updated.Status.ShouldBe(GovernanceDomainWriteStatus.Updated);

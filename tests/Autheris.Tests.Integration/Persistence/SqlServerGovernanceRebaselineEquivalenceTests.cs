@@ -29,6 +29,13 @@ public sealed class SqlServerGovernanceRebaselineEquivalenceTests : GovernanceRe
     protected override Task ApplyAsync(string connectionString) =>
         GovernanceSchemaTestSupport.RunSqlServerAsync(connectionString, GovernanceMigrationMode.Apply);
 
+    protected override async Task ApplyBaseOnlyAsync(string connectionString)
+    {
+        await using var conn = new SqlConnection(connectionString);
+        await conn.OpenAsync();
+        await GovernanceBaseSqlApplier.ApplyAsync(conn, Engine);
+    }
+
     protected override async Task ExecAsync(string connectionString, string sql)
     {
         await using var conn = new SqlConnection(connectionString);

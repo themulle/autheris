@@ -155,8 +155,9 @@ public abstract class SchemaContract : GovernanceContractBase
             runMigrations: true,
             initializeStore: false);
 
+        // A tampered base row beside later steps is rejected as an unsupported base; a tampered forward step is a checksum mismatch.
         await migrated.ExecuteNonQueryAsync(
-            "UPDATE autheris_schema_migrations SET checksum = 'TAMPERED_CHECKSUM' WHERE version = 1");
+            "UPDATE autheris_schema_migrations SET checksum = 'TAMPERED_CHECKSUM' WHERE version = (SELECT MAX(version) FROM autheris_schema_migrations)");
 
         var verifyAct = () => migrated.MigrationRunner.VerifyAsync();
         var ex = await verifyAct.Should().ThrowAsync<GovernanceSchemaDriftException>();
