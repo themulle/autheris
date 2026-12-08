@@ -21,10 +21,8 @@ public sealed class SingleTenantOverrideArchitectureTests
         "src/Autheris.Api/Endpoints/DocIngestionEndpoints.cs",
         // POST /api/v1/products/sync/webhook/{tenant}: anonymous HMAC webhook, the tenant names the secret.
         "src/Autheris.Api/Endpoints/ProductEndpoints.Sync.cs",
-        // POST /api/admin/tenant-registry/{tenantId}/resolve-collision: the tenant spelling is the resource.
+        // POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision: the tenant spelling is the resource.
         "src/Autheris.Api/Endpoints/TenantRegistryAdminEndpoints.cs",
-        // Tariff scope (tenant or the '*' wildcard) of the tariff routes; the selector is removed together with the other tariff scope forms in #1694.
-        "src/Autheris.Api/Endpoints/UsageEndpoints.Tariffs.cs",
         // Internal helper (TableStreamEndpoints.cs ~:803) with a TenantId parameter; not route-bound, the caller passes the request tenant.
         "src/Autheris.Api/Endpoints/TableStreamEndpoints.cs",
         // Internal status helper with a tenant parameter; not route-bound, the caller passes the request tenant.

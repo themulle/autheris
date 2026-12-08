@@ -153,6 +153,21 @@ public sealed class PagingTests : IDisposable
     }
 
     [Fact]
+    public async Task Inactive_only_skips_active_rows()
+    {
+        var active = C(1);
+        var expired = C(2, validFrom: Now.AddDays(-40), validTo: Now.AddDays(-30));
+        var repo = new ConsentPages([active, expired]);
+        var q = new ConsentPageQuery(new TenantId("t1"), IncludeInactive: true);
+
+        var inactive = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: false, Now, inactiveOnly: true);
+        var all = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: false, Now);
+
+        inactive.Items.Select(c => c.Id).ShouldBe([expired.Id]);
+        all.Items.Select(c => c.Id).OrderBy(i => i).ShouldBe([active.Id, expired.Id]);
+    }
+
+    [Fact]
     public async Task SEC_SC_16_FilteredScan_IsBounded()
     {
         var all = Enumerable.Range(1, 400).Select(i => C(i)).ToList(); // nothing is clamped
@@ -167,15 +182,30 @@ public sealed class PagingTests : IDisposable
 
     // ---- endpoints -------------------------------------------------------------------------------------------------------------
 
-    private static DefaultHttpContext Ctx(string role, string tenant = "t1", IContainerOwnership? owners = null)
+    private static DefaultHttpContext Ctx(string role, string tenant = "t1", IContainerOwnership? owners = null, params (string Name, string Value)[] query)
     {
         var services = new ServiceCollection();
         if (owners != null) services.AddSingleton(owners);
+        services.AddLogging();
+        services.AddSingleton<Autheris.Application.Common.Paging.IListCursorCodec>(CursorCodec);
         var ctx = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
-        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME")], "test"));
+        if (query.Length > 0)
+        {
+            ctx.Request.Query = new Microsoft.AspNetCore.Http.QueryCollection(
+                query.ToDictionary(static q => q.Name, static q => new Microsoft.Extensions.Primitives.StringValues(q.Value)));
+        }
+
+        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME"), new Claim("tenant_id", tenant)], "test"));
         ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(tenant);
         return ctx;
     }
+
+    private static readonly Autheris.Application.Common.Paging.ListCursorCodec CursorCodec = new(
+        Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions
+        {
+            RestApi = new Autheris.Domain.Options.RestApiOptions { BulkStream = new Autheris.Domain.Options.BulkStreamOptions { SigningKey = "governance-paging-test-key-0123456789abcdef" } },
+        }),
+        new Autheris.Tests.Common.TestHostEnvironment("Production"));
 
     private static AuditLogEntry Entry(long seq) => new()
     {
@@ -196,15 +226,15 @@ public sealed class PagingTests : IDisposable
         repo.QueryAuditLogPageAsync(Arg.Do<AuditLogPageQuery>(q => seen = q), Arg.Any<CancellationToken>())
             .Returns(new AuditLogPage([Entry(10), Entry(9)], 9));
 
-        var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, 2, null, null, null, null);
+        var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin", query: [("limit", "2")]), repo, null, null, null, null);
 
         seen!.Tenant.ShouldBe(new TenantId("t1"));
         seen.PageSize.ShouldBe(2);
         seen.BeforeSequence.ShouldBeNull();
         var body = await Body(result);
         var next = System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("nextCursor").GetString();
-        PageCursor.TryDecode(next, out var position).ShouldBeTrue();
-        position.ShouldStartWith("9.");
+        next.ShouldNotBeNull();
+        next.ShouldStartWith("l1.");
     }
 
     [Fact]
@@ -215,16 +245,16 @@ public sealed class PagingTests : IDisposable
         repo.QueryAuditLogPageAsync(Arg.Do<AuditLogPageQuery>(q => seen = q), Arg.Any<CancellationToken>())
             .Returns(new AuditLogPage([Entry(10), Entry(9)], 9), new AuditLogPage([], null));
 
-        var firstBody = await Body(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, 2, null, null, null, null));
-        var cursor = System.Text.Json.JsonDocument.Parse(firstBody).RootElement.GetProperty("nextCursor").GetString();
-        await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, cursor, 2, null, null, null, null);
+        var firstBody = await Body(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin", query: [("limit", "2")]), repo, null, null, null, null));
+        var cursor = System.Text.Json.JsonDocument.Parse(firstBody).RootElement.GetProperty("nextCursor").GetString()!;
+        await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin", query: [("limit", "2"), ("cursor", cursor)]), repo, null, null, null, null);
         seen!.BeforeSequence.ShouldBe(9);
 
         // a cursor of another scope (other view) is refused
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, cursor, 2, null, null, null, null, "decisions")).ShouldBe(StatusCodes.Status400BadRequest);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin", query: [("limit", "2"), ("cursor", cursor), ("view", "decisions")]), repo, null, null, null, null, "decisions")).ShouldBe(StatusCodes.Status400BadRequest);
 
         repo.ClearReceivedCalls();
-        var bad = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, "nope", null, null, null, null, null);
+        var bad = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin", query: [("cursor", "nope")]), repo, null, null, null, null);
         StatusOf(bad).ShouldBe(StatusCodes.Status400BadRequest);
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
     }
@@ -236,14 +266,14 @@ public sealed class PagingTests : IDisposable
         var owners = Substitute.For<IContainerOwnership>();
         owners.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>()).Returns(false);
 
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("Consumer"), repo, null, null, null, null, null, null)).ShouldBe(403);
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("DataOwner", owners: owners), repo, null, null, null, null, null, null)).ShouldBe(403);
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("DataOwner", owners: owners), repo, null, null, "default.sales.orders", null, null, null)).ShouldBe(403);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("Consumer"), repo, null, null, null, null)).ShouldBe(403);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("DataOwner", owners: owners), repo, null, null, null, null)).ShouldBe(403);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("DataOwner", owners: owners), repo, "default.sales.orders", null, null, null)).ShouldBe(403);
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
 
         // the legacy per-table data-owner path is gone: only an owner-group member of the object's container reads (see AuditReadScopeTests)
         owners.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>()).Returns(true);
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("DataOwner", owners: owners), repo, null, null, "default.sales.orders", null, null, null)).ShouldBe(403);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("DataOwner", owners: owners), repo, "default.sales.orders", null, null, null)).ShouldBe(403);
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
     }
 
@@ -262,7 +292,7 @@ public sealed class PagingTests : IDisposable
         var admin = Ctx("ClusterAdmin");
         admin.Request.Headers["X-Tenant-ID"] = "t2";
         admin.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(admin);
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(admin, repo, null, null, null, null, null, null)).ShouldBe(200);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(admin, repo, null, null, null, null)).ShouldBe(200);
         seen!.Tenant.ShouldBe(new TenantId("t2"));
     }
 
@@ -275,44 +305,17 @@ public sealed class PagingTests : IDisposable
         repo.QueryAuditLogPageAsync(Arg.Do<AuditLogPageQuery>(q => seen = q), Arg.Any<CancellationToken>()).Returns(new AuditLogPage([], null));
 
         // a tenant administrator can never reach the platform bucket.
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, null, null, "platform")).ShouldBe(403);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, "platform")).ShouldBe(403);
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
 
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "platform")).ShouldBe(200);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "platform")).ShouldBe(200);
         seen!.Tenant.ShouldBe(TenantId.Platform);
 
         // any other scope value stays rejected, also for ClusterAdmin
         repo.ClearReceivedCalls();
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "_platform")).ShouldBe(400);
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "PLATFORM")).ShouldBe(400);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "_platform")).ShouldBe(400);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "PLATFORM")).ShouldBe(400);
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task SEC_SC_16_GrantsPage_IsTenantBound_AndMarksClampedGrants()
-    {
-        var legacy = C(1, validFrom: Now.AddDays(-10), validTo: DateTimeOffset.MaxValue);
-        var repo = new ConsentPages([legacy, C(2, tenant: "t2")]);
-        var clock = Substitute.For<TimeProvider>();
-        clock.GetUtcNow().Returns(Now);
-
-        var result = await GovernanceEndpoints.ListGrantsPageAsync(Ctx("GovernanceAdmin"), repo, clock, null, null, null, null, null, null, true);
-
-        var body = await Body(result);
-        body.ShouldContain("\"clamped\":true");
-        body.ShouldContain("treated as expiring at");
-        body.ShouldNotContain("S-1-5-21-2");
-    }
-
-    [Fact]
-    public async Task SEC_SC_16_GrantsPage_RejectsBadFilters_AndUnauthorizedCallers()
-    {
-        var repo = new ConsentPages([]);
-        StatusOf(await GovernanceEndpoints.ListGrantsPageAsync(Ctx("Consumer"), repo, null, null, null, null, null, null, null, null)).ShouldBe(403);
-        StatusOf(await GovernanceEndpoints.ListGrantsPageAsync(Ctx("GovernanceAdmin"), repo, null, "bad", null, null, null, null, null, null)).ShouldBe(400);
-        StatusOf(await GovernanceEndpoints.ListGrantsPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, null, "Wizard", null, null, null)).ShouldBe(400);
-        StatusOf(await GovernanceEndpoints.ListGrantsPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, "nope", null, null, null, null)).ShouldBe(400);
-        repo.PageCalls.ShouldBe(0);
     }
 
     private static int StatusOf(IResult result) => result switch

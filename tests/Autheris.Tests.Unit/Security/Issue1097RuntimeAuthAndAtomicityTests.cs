@@ -426,15 +426,21 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         var govSecCtx = SecurityPrincipalContext.FromPrincipal(govAdmin, TenantA) with { GroupResolutionStatus = GroupResolutionStatus.Complete };
 
         await Should.ThrowAsync<AuditUnavailableException>(() =>
-            domainSvcFailingAudit.SetTableProtectionAsync(govSecCtx, TenantA, ordersId.ToString(), ProtectionClass.Confidential, null));
+            domainSvcFailingAudit.SetTableProtectionAsync(TableCallers.Manual(govSecCtx), TenantA, ordersId.ToString(), ProtectionClass.Confidential, null));
 
         conn.CommittedCount.ShouldBe(0, "DB protection mutation must NOT commit when required WORM audit fails");
         conn.RolledBackCount.ShouldBeGreaterThanOrEqualTo(1);
 
         // Multi-step classification workflow: failing the second column mutation rolls back the entire protection batch.
         conn.ResetCounters();
-        conn.ThrowOnNonQueryMatch = "OBJECT_PROTECTION";
-        conn.ThrowAfterMatchingNonQueries = 2; // table + 1st column write succeed; 2nd column write throws
+        // The table write runs on the tracked connection and the 1st column write succeeds; the 2nd column write throws.
+        var columnCalls = 0;
+        var columnService = new Autheris.Tests.Unit.Governance.Classification.RecordingColumnClassificationService
+        {
+            Respond = (_, column, _) => ++columnCalls == 2
+                ? throw new InvalidOperationException("second column write failed")
+                : Autheris.Tests.Unit.Governance.Classification.RecordingColumnClassificationService.Applied(column)
+        };
 
         var proposal = new TableClassificationProposal(
             Guid.NewGuid(),
@@ -475,7 +481,8 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             governanceDomainService: domainSvcOk,
             capabilities: new GovernanceCapabilities(domainRepository: store),
             domainRepository: store,
-            tableMetadataRepository: tables);
+            tableMetadataRepository: tables,
+            columnClassification: columnService);
 
         var approvalCmd = new TableClassificationApprovalRequest(
             proposal.ProposalId,
@@ -661,7 +668,8 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
                 return 1;
             }
 
-            protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => new EmptyReader();
+            protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) =>
+                new EmptyReader(CommandText.Contains("FROM TABLES ", StringComparison.Ordinal) ? 1 : 0);
         }
 
         private sealed class Param : DbParameter
@@ -701,8 +709,10 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             protected override void SetParameter(string parameterName, DbParameter value) => _items[IndexOf(parameterName)] = value;
         }
 
-        private sealed class EmptyReader : DbDataReader
+        private sealed class EmptyReader(int rows = 0) : DbDataReader
         {
+            private int _rows = rows;
+
             public override int FieldCount => 0;
             public override bool HasRows => false;
             public override bool IsClosed => false;
@@ -710,8 +720,8 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             public override int Depth => 0;
             public override object this[int ordinal] => DBNull.Value;
             public override object this[string name] => DBNull.Value;
-            public override bool Read() => false;
-            public override Task<bool> ReadAsync(CancellationToken cancellationToken) => Task.FromResult(false);
+            public override bool Read() => _rows-- > 0;
+            public override Task<bool> ReadAsync(CancellationToken cancellationToken) => Task.FromResult(_rows-- > 0);
             public override bool NextResult() => false;
             public override bool IsDBNull(int ordinal) => true;
             public override string GetString(int ordinal) => string.Empty;

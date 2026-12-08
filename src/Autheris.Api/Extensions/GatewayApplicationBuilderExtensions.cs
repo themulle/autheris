@@ -240,6 +240,7 @@ public static class GatewayApplicationBuilderExtensions
         app.MapAccessPolicyEndpoints();
         app.MapGovernanceDomainEndpoints();
         app.MapAuthorizationExplainEndpoints();
+        app.MapGrantListEndpoints();
         app.MapEffectiveAccessEndpoints();
         app.MapCallerLimitsEndpoints();
         app.MapApprovalInboxEndpoints();
@@ -251,6 +252,7 @@ public static class GatewayApplicationBuilderExtensions
         app.MapCatalogEndpoints();
         app.MapExternalCatalogApiEndpoints();
         app.MapSystemEndpoints();
+        app.MapOpenApiDocumentEndpoints();
         if (gatewayOptions.OData.Enabled)
         {
             app.MapODataEndpoints(gatewayOptions);

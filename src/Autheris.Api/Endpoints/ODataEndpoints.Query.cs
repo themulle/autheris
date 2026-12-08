@@ -38,6 +38,22 @@ public static partial class ODataEndpoints
         return ODataError(StatusCodes.Status405MethodNotAllowed, "MethodNotAllowed", "OData $batch requests are not permitted. The gateway OData surface is strictly read-only.");
     }
 
+    /// <summary>The answer for an entity set that cannot be resolved: denied outside Development (no existence oracle), not found in Development.</summary>
+    private static IResult UnknownEntitySet(HttpContext context)
+    {
+        var env = context.RequestServices?.GetService<IHostEnvironment>();
+        if (env != null && !env.IsDevelopment())
+        {
+            return Results.Json(
+                new { error = new { code = "ACCESS_DENIED", message = "Access to the table is denied or the table does not exist." } },
+                statusCode: StatusCodes.Status403Forbidden,
+                contentType: "application/json;odata.metadata=minimal;charset=utf-8"
+            );
+        }
+
+        return Results.NotFound(new { error = new { code = "ResourceNotFound", message = "The requested entity set was not found." } });
+    }
+
     internal static async Task<IResult> HandleFlatEntitySetRequestAsync(
         string entitySetName,
         IODataHandler odataHandler,
@@ -54,17 +70,7 @@ public static partial class ODataEndpoints
         var table = await odataHandler.ResolveEntitySetAsync(context.User, entitySetName, context.RequestAborted).ConfigureAwait(false);
         if (table is not { } tableId)
         {
-            var env = context.RequestServices?.GetService<IHostEnvironment>();
-            if (env != null && !env.IsDevelopment())
-            {
-                return Results.Json(
-                    new { error = new { code = "ACCESS_DENIED", message = "Access to the table is denied or the table does not exist." } },
-                    statusCode: StatusCodes.Status403Forbidden,
-                    contentType: "application/json;odata.metadata=minimal;charset=utf-8"
-                );
-            }
-
-            return Results.NotFound(new { error = new { code = "ResourceNotFound", message = "The requested entity set was not found." } });
+            return UnknownEntitySet(context);
         }
 
         return await HandleEntitySetRequestAsync(
@@ -84,8 +90,13 @@ public static partial class ODataEndpoints
     {
         context.Response.Headers["OData-Version"] = "4.0";
 
+        // A segment that can never name a table (a dot, a control character) is answered like an unknown entity set, never as a server error.
+        if (!TableIdentifier.TryCreate(domain, schema, tableName, out var tableId))
+        {
+            return UnknownEntitySet(context);
+        }
+
         var serviceRoot = ResolveServiceRoot(context);
-        var tableId = new TableIdentifier(domain, schema, tableName);
 
         var optionError = ValidateSystemQueryOptions(context.Request.Query);
         if (optionError != null)
@@ -226,12 +237,17 @@ public static partial class ODataEndpoints
             }
         }
 
+        if (!TableIdentifier.TryCreate(domain, schema, tableName, out var countTable))
+        {
+            return UnknownEntitySet(context);
+        }
+
         var serviceRoot = ResolveServiceRoot(context);
         var headers = context.Request.Headers.ToDictionary(h => h.Key, h => h.Value.Select(v => v ?? string.Empty).ToArray());
         var result = await odataHandler.ExecuteEntitySetQueryAsync(
             principal: context.User,
             serviceRootUrl: serviceRoot,
-            table: new TableIdentifier(domain, schema, tableName),
+            table: countTable,
             top: 1,
             skip: null,
             select: null,

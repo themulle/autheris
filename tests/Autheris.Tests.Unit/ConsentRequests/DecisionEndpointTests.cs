@@ -40,7 +40,15 @@ public sealed class DecisionEndpointTests
     private static readonly Sid OwnerGroup = new("group:S-1-5-21-SALES-OWNERS");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
 
-    private static readonly IServiceProvider Services = new ServiceCollection().AddLogging().BuildServiceProvider();
+    private static readonly IServiceProvider Services = new ServiceCollection()
+        .AddLogging()
+        .AddSingleton<Autheris.Application.Common.Paging.IListCursorCodec>(new Autheris.Application.Common.Paging.ListCursorCodec(
+            Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions
+            {
+                RestApi = new Autheris.Domain.Options.RestApiOptions { BulkStream = new Autheris.Domain.Options.BulkStreamOptions { SigningKey = "decision-endpoint-cursor-test-key-0123456789" } },
+            }),
+            new Autheris.Tests.Common.TestHostEnvironment("Production")))
+        .BuildServiceProvider();
 
     private static (DefaultHttpContext Context, SecurityPrincipalContext Security) Caller(
         string sid,
@@ -145,12 +153,44 @@ public sealed class DecisionEndpointTests
     public async Task Container_overview_rejects_a_malformed_cursor_with_400()
     {
         var (ctx, _) = Caller("user:owner", groups: [OwnerGroup]);
+        ctx.Request.QueryString = new QueryString("?cursor=garbage");
 
-        var (status, body) = await ExecuteAsync(ctx, await ConsentApiEndpoints.GetContainerGrantsAsync("domain", DomainId, ctx, Inbox(out var queries), cursor: "garbage"));
+        var (status, body) = await ExecuteAsync(ctx, await ConsentApiEndpoints.GetContainerGrantsAsync("domain", DomainId, ctx, Inbox(out var queries)));
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         body.ShouldContain("INVALID_CURSOR");
         queries.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("pageSize")]
+    [InlineData("offset")]
+    public async Task Container_overview_rejects_retired_paging_names_without_echo(string name)
+    {
+        var (ctx, _) = Caller("user:owner", groups: [OwnerGroup]);
+        ctx.Request.QueryString = new QueryString($"?{name}=73917");
+
+        var (status, body) = await ExecuteAsync(ctx, await ConsentApiEndpoints.GetContainerGrantsAsync("domain", DomainId, ctx, Inbox(out var queries)));
+
+        status.ShouldBe(StatusCodes.Status400BadRequest);
+        body.ShouldContain("INVALID_QUERY");
+        body.ShouldNotContain("73917");
+        queries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Container_overview_honours_limit_200_and_rejects_more()
+    {
+        var (ctx, _) = Caller("user:owner", groups: [OwnerGroup]);
+        ctx.Request.QueryString = new QueryString("?limit=200");
+        var (status, _) = await ExecuteAsync(ctx, await ConsentApiEndpoints.GetContainerGrantsAsync("domain", DomainId, ctx, Inbox(out var queries)));
+        status.ShouldBe(StatusCodes.Status200OK);
+        queries.ShouldHaveSingleItem().PageSize.ShouldBe(200);
+
+        var (tooMany, _) = Caller("user:owner", groups: [OwnerGroup]);
+        tooMany.Request.QueryString = new QueryString("?limit=201");
+        var (rejected, _) = await ExecuteAsync(tooMany, await ConsentApiEndpoints.GetContainerGrantsAsync("domain", DomainId, tooMany, Inbox(out _)));
+        rejected.ShouldBe(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -423,14 +463,14 @@ public sealed class DecisionEndpointTests
             .Select(e => e.RoutePattern.RawText)
             .ToList();
 
-        patterns.ShouldContain("/api/governance/hitl/tickets/{ticketId}/decision");
-        patterns.ShouldContain("/api/governance/classification/proposals/{proposalId:guid}/decision");
-        patterns.ShouldNotContain("/api/governance/hitl/approve");
-        patterns.ShouldNotContain("/api/governance/hitl/reject");
-        patterns.ShouldNotContain("/api/governance/hitl/tickets/{ticketId}/approve");
-        patterns.ShouldNotContain("/api/governance/classification/transition");
-        patterns.ShouldNotContain("/api/governance/classification/proposals/{proposalId:guid}/approve");
-        patterns.ShouldNotContain("/api/governance/classification/proposals/{proposalId:guid}/reject");
+        patterns.ShouldContain("/api/v1/governance/hitl/tickets/{ticketId}/decision");
+        patterns.ShouldContain("/api/v1/governance/classification/proposals/{proposalId:guid}/decision");
+        patterns.ShouldNotContain("/api/v1/governance/hitl/approve");
+        patterns.ShouldNotContain("/api/v1/governance/hitl/reject");
+        patterns.ShouldNotContain("/api/v1/governance/hitl/tickets/{ticketId}/approve");
+        patterns.ShouldNotContain("/api/v1/governance/classification/transition");
+        patterns.ShouldNotContain("/api/v1/governance/classification/proposals/{proposalId:guid}/approve");
+        patterns.ShouldNotContain("/api/v1/governance/classification/proposals/{proposalId:guid}/reject");
     }
 
     private sealed class InventoryRouteBuilder(IServiceProvider inner) : Microsoft.AspNetCore.Routing.IEndpointRouteBuilder, IServiceProvider, Microsoft.Extensions.DependencyInjection.IServiceProviderIsService

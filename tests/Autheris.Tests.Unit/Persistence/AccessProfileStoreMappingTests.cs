@@ -56,4 +56,49 @@ public sealed class AccessProfileStoreMappingTests
         ex.Message.ShouldNotContain("xxxx");
         AccessProfileStore.DistinctItems([new string('x', 512)]).Count.ShouldBe(1);
     }
+
+    [Theory]
+    [InlineData("PENDING", AccessProfileAssignmentStatus.Pending)]
+    [InlineData("APPROVED", AccessProfileAssignmentStatus.Approved)]
+    [InlineData("REJECTED", AccessProfileAssignmentStatus.Rejected)]
+    public void Status_RoundTrips(string wire, AccessProfileAssignmentStatus status)
+    {
+        AccessProfileStore.ParseStatus(wire).ShouldBe(status);
+        AccessProfileStore.StatusToWire(status).ShouldBe(wire);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("approved")]
+    [InlineData("2")]
+    [InlineData("DELETED")]
+    public void ReadAssignment_UnknownStatus_Throws(string wire) =>
+        Should.Throw<InvalidDataException>(() => AccessProfileStore.ParseStatus(wire));
+
+    [Theory]
+    [InlineData(MaskingPolicyMode.Strict)]
+    [InlineData(MaskingPolicyMode.Default)]
+    public void ToProfile_PendingOnNonUnmasked_ReadsApproved_NeverSetsApprover(MaskingPolicyMode mode)
+    {
+        var profile = new AccessProfile { ProfileId = "p", Name = "p", TenantId = new Autheris.Domain.Common.TenantId("t"), MaskingMode = mode };
+        var pending = new AccessProfileAssignment { Subject = "g", SubjectType = AccessProfileSubjectType.Group, Status = AccessProfileAssignmentStatus.Pending };
+
+        var read = AccessProfileStore.NormalizeStatus(profile, pending);
+
+        read.Status.ShouldBe(AccessProfileAssignmentStatus.Approved);
+        read.ApprovedBy.ShouldBeNull();
+        read.ApprovedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public void NormalizeStatus_UnmaskedPending_StaysPending_AndRejectedStaysRejected()
+    {
+        var unmasked = new AccessProfile { ProfileId = "p", Name = "p", TenantId = new Autheris.Domain.Common.TenantId("t"), MaskingMode = MaskingPolicyMode.Unmasked };
+        var masked = new AccessProfile { ProfileId = "p", Name = "p", TenantId = new Autheris.Domain.Common.TenantId("t"), MaskingMode = MaskingPolicyMode.Default };
+
+        AccessProfileStore.NormalizeStatus(unmasked, new AccessProfileAssignment { Subject = "g", Status = AccessProfileAssignmentStatus.Pending })
+            .Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
+        AccessProfileStore.NormalizeStatus(masked, new AccessProfileAssignment { Subject = "g", Status = AccessProfileAssignmentStatus.Rejected })
+            .Status.ShouldBe(AccessProfileAssignmentStatus.Rejected);
+    }
 }

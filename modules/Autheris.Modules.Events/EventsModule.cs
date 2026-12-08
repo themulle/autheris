@@ -3,6 +3,7 @@ namespace Autheris.Modules.Events;
 using System;
 using System.Collections.Generic;
 using Autheris.Api.Endpoints;
+using Autheris.Domain.Common;
 using Autheris.Modules.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,10 +41,8 @@ public sealed class EventsModule : IAutherisModule
     }
 }
 
-/// <summary>Route prefix of the events module; every route sits under <c>/modules/events/v1/cdc</c>.</summary>
+/// <summary>Route prefix of the events module; every route sits under <c>/api/v1/cdc</c>.</summary>
 public static class EventsRoutes
 {
-    public const string Prefix = "/modules/events";
-
-    public const string CdcPrefix = "/v1/cdc";
+    public const string Prefix = ApiRoutes.Cdc;
 }

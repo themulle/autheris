@@ -63,7 +63,7 @@ public static class AnalyticsEndpoints
             .RequireAuthorization()
             .WithAudit(AuditLevel.Full, AuditEventTypes.MetricQuery);
 
-        ingress.MapGet("/api/v1/analytics/metrics", HandleListMetricsAsync)
+        ingress.MapGet("/api/v1/analytics/metrics", HandleListMetricsCachedAsync)
             .WithName("ListSemanticMetrics")
             .RequireAuthorization()
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
@@ -341,6 +341,18 @@ public static class AnalyticsEndpoints
             SafeErrorResults.LogFailure(httpContext, ex, "INVALID_METRIC_QUERY");
             return SafeErrorResults.BadRequest("INVALID_METRIC_QUERY", "The semantic metric query parameters are invalid.", httpContext);
         }
+    }
+
+    /// <summary>Conditional-GET wrapper: the ETag hashes the projected (caller-visible) body only.</summary>
+    internal static async Task<IResult> HandleListMetricsCachedAsync(
+        HttpContext httpContext,
+        ISemanticCatalogService semanticCatalog,
+        SemanticTenancy semanticTenancy,
+        string? dataset = null,
+        CancellationToken ct = default)
+    {
+        var inner = await HandleListMetricsAsync(httpContext, semanticCatalog, semanticTenancy, dataset, ct).ConfigureAwait(false);
+        return await Caching.ConditionalGet.RespondAsync(httpContext, inner).ConfigureAwait(false);
     }
 
     internal static async Task<IResult> HandleListMetricsAsync(

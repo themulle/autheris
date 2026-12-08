@@ -71,15 +71,33 @@ public sealed class EventsModuleTests
         {
             endpoints.Select(Route).Order(StringComparer.Ordinal).ToArray().ShouldBe(
             [
-                "DELETE /modules/events/v1/cdc/subscriptions/{id}",
-                "GET /modules/events/v1/cdc/streams",
-                "GET /modules/events/v1/cdc/subscriptions",
-                "POST /modules/events/v1/cdc/events",
-                "POST /modules/events/v1/cdc/streams/{id}/reset-watermark",
-                "POST /modules/events/v1/cdc/streams/{id}/resync",
-                "POST /modules/events/v1/cdc/streams/{id}/rotate-image-key",
-                "POST /modules/events/v1/cdc/subscriptions",
+                "DELETE /api/v1/cdc/subscriptions/{id}",
+                "GET /api/v1/cdc/streams",
+                "GET /api/v1/cdc/subscriptions",
+                "POST /api/v1/cdc/events",
+                "POST /api/v1/cdc/streams/{id}/reset-watermark",
+                "POST /api/v1/cdc/streams/{id}/resync",
+                "POST /api/v1/cdc/streams/{id}/rotate-image-key",
+                "POST /api/v1/cdc/subscriptions",
             ]);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void CdcRoutes_KeepIngressTransport()
+    {
+        // SEC-1624-06: the moved CDC routes keep the REST ingress transport.
+        var endpoints = MappedEndpoints(out var app);
+        using (app)
+        {
+            endpoints.Count.ShouldBe(8);
+            foreach (var endpoint in endpoints)
+            {
+                endpoint.RoutePattern.RawText.ShouldNotBeNull().ShouldStartWith("/api/v1/cdc/");
+                endpoint.Metadata.GetMetadata<IngressTransportMetadata>().ShouldNotBeNull().Transport
+                    .ShouldBe(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Rest);
+            }
         }
     }
 

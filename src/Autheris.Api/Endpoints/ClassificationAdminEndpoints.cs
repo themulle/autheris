@@ -1,6 +1,7 @@
 namespace Autheris.Api.Endpoints;
 
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Errors;
@@ -25,6 +26,7 @@ using Microsoft.AspNetCore.Routing;
 /// </summary>
 public static partial class ClassificationAdminEndpoints
 {
+    private const string ClassificationsRoute = "/api/v1/governance/classifications";
     private const string ClassificationRoute = "/api/v1/governance/classifications/{code}";
     private const string ColumnRoute = "/api/v1/catalog/columns/{columnId}";
 
@@ -43,6 +45,22 @@ public static partial class ClassificationAdminEndpoints
 
     public static IEndpointRouteBuilder MapClassificationAdminEndpoints(this IEndpointRouteBuilder app)
     {
+        app.MapGet(ClassificationsRoute, async (
+            string? scope, HttpContext http, [FromServices] IClassificationAdminService service, CancellationToken ct) =>
+        {
+            if (!TryParseScope(scope, out var parsedScope))
+            {
+                return InvalidScope(http);
+            }
+
+            var result = await service.ListClassificationsAsync(BuildCaller(http), parsedScope, ct).ConfigureAwait(false);
+            return ToResult(result, http, rows => new { items = rows.Select(c => ToResponse(c)).ToArray() });
+        })
+        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
+        .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead)
+        .WithIngressTransport(DataSourceTransportFlags.Rest)
+        .WithTags("Governance");
+
         app.MapGet(ClassificationRoute, async (
             string code, string? scope, HttpContext http, [FromServices] IClassificationAdminService service, CancellationToken ct) =>
         {
@@ -51,8 +69,17 @@ public static partial class ClassificationAdminEndpoints
                 return InvalidScope(http);
             }
 
-            var result = await service.GetClassificationAsync(BuildCaller(http), code, parsedScope, ct).ConfigureAwait(false);
-            return ToResult(result, http, ToResponse);
+            var caller = BuildCaller(http);
+            var result = await service.GetClassificationAsync(caller, code, parsedScope, ct).ConfigureAwait(false);
+            if (result.Status != ClassificationAdminStatus.Ok)
+            {
+                return ToResult(result, http, c => ToDetailResponse(c, null));
+            }
+
+            // The mask rule is read with the same caller, scope and authorization as the classification itself.
+            var rule = await service.GetMaskRuleAsync(caller, code, parsedScope, ct).ConfigureAwait(false);
+            var maskRule = rule.Status == ClassificationAdminStatus.Ok ? ToResponse(rule.Value!) : null;
+            return Results.Ok(ToDetailResponse(result.Value!, maskRule));
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead)
@@ -83,22 +110,6 @@ public static partial class ClassificationAdminEndpoints
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationChanged)
-        .WithIngressTransport(DataSourceTransportFlags.Rest)
-        .WithTags("Governance");
-
-        app.MapGet(ClassificationRoute + "/mask-rule", async (
-            string code, string? scope, HttpContext http, [FromServices] IClassificationAdminService service, CancellationToken ct) =>
-        {
-            if (!TryParseScope(scope, out var parsedScope))
-            {
-                return InvalidScope(http);
-            }
-
-            var result = await service.GetMaskRuleAsync(BuildCaller(http), code, parsedScope, ct).ConfigureAwait(false);
-            return ToResult(result, http, ToResponse);
-        })
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
 
@@ -211,6 +222,20 @@ public static partial class ClassificationAdminEndpoints
         restrictionRank = c.RestrictionRank,
         isActive = c.IsActive,
         version = c.Version
+    };
+
+    /// <summary>The detail projection: the classification plus its mask rule (null when none is defined for the scope).</summary>
+    private static object ToDetailResponse(DataClassification c, object? maskRule) => new
+    {
+        scope = c.Scope,
+        code = c.Code,
+        displayName = c.DisplayName,
+        description = c.Description,
+        parentCode = c.ParentCode,
+        restrictionRank = c.RestrictionRank,
+        isActive = c.IsActive,
+        version = c.Version,
+        maskRule
     };
 
     internal static object ToResponse(ClassificationMaskRule r) => new

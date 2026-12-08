@@ -1,7 +1,7 @@
 namespace Autheris.Domain.Options;
 
 /// <summary>
-/// Options of the CDC webhook subscription endpoints (<c>/modules/events/v1/cdc/subscriptions</c>) and the CDC webhook delivery service.
+/// Options of the CDC webhook subscription endpoints (<c>/api/v1/cdc/subscriptions</c>) and the CDC webhook delivery service.
 /// Enabled by default. While disabled the endpoints answer 501 Not Implemented, no subscription store is registered
 /// and no delivery service runs.
 /// Bound to the configuration section <see cref="SectionName"/>.

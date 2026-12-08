@@ -80,28 +80,6 @@ public sealed class ErrorBodyMigrationEndpointTests
     // ---------- WP-3 ----------
 
     [Fact]
-    public async Task Bare_Error_Migration_Preserves_Status_And_Code_Per_Group_Catalog_SetDatasetState_StateRequired()
-    {
-        var ctx = NewContext();
-        var r = await ExecAsync(await CatalogApiEndpoints.SetDatasetStateHandler("a.b.c", new AdminSetDatasetStateDto(" "), new StubAccessPlanningService(), ctx, default));
-
-        AssertGovernedProblem(r, 400, "BAD_REQUEST");
-    }
-
-    [Fact]
-    public async Task Migrated_Error_Bodies_Do_Not_Echo_Exception_Or_Input_Catalog_SetDatasetState_ServiceMessage()
-    {
-        var service = new StubAccessPlanningService
-        {
-            OnSetDatasetState = (_, _, _, _) => Task.FromResult(new AdminSetDatasetStateResult("a.b.c", "Active", "Active", false, Canary))
-        };
-
-        var r = await ExecAsync(await CatalogApiEndpoints.SetDatasetStateHandler("a.b.c", new AdminSetDatasetStateDto("Active"), service, NewContext(), default));
-
-        AssertGovernedProblem(r, 404, "RESOURCE_NOT_FOUND");
-    }
-
-    [Fact]
     public async Task Bare_Error_Migration_Preserves_Status_And_Code_Per_Group_Catalog_RegisterDatasource_NameRequired()
     {
         var r = await ExecAsync(await CatalogApiEndpoints.RegisterDatasourceHandler(new DatasourceRegistrationRequest(" ", Canary), new Autheris.Tests.Unit.TestDoubles.StubCatalogDiscoveryService(), NewContext(), default));
@@ -204,9 +182,9 @@ public sealed class ErrorBodyMigrationEndpointTests
     }
 
     [Fact]
-    public async Task Bare_Error_Migration_Preserves_Status_And_Code_Per_Group_ApproveAssignment_SubjectRequired()
+    public async Task Bare_Error_Migration_Preserves_Status_And_Code_Per_Group_DecideAssignment_BodyRequired()
     {
-        var r = await ExecAsync(await GovernanceEndpoints.ApproveProfileAssignmentAsync(Canary, new ApproveProfileAssignmentRequest(), AdminContext(), new Autheris.Infrastructure.Persistence.InMemoryAccessProfileRepository(), default));
+        var r = await ExecAsync(await GovernanceEndpoints.DecideProfileAssignmentAsync(AdminContext(), Canary, Guid.NewGuid(), new Autheris.Infrastructure.Persistence.InMemoryAccessProfileRepository(), default));
 
         AssertGovernedProblem(r, 400, "BAD_REQUEST");
     }

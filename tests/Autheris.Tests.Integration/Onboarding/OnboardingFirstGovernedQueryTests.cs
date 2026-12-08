@@ -27,13 +27,13 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
     private const string CatalogDefinitionRoute = "/api/v1/catalog/datasets/shop.main.orders/definition";
     private const string DomainsRoute = "/api/v1/governance/domains";
     private const string DomainTablesSuffix = "/tables";
-    private const string ConsentRequestsRoute = "/api/v1/consent/requests";
+    private const string ConsentRequestsRoute = "/api/v1/consents/requests";
     private const string DecisionSuffix = "/decision";
     private const string DataRoute = "/api/v1/data/shop/main/orders";
 
     private const string DefinitionPayload = """{"schemaVersion":1,"dataSource":"shop","kind":"table","columns":[{"name":"id","nativeType":"integer"},{"name":"customer","nativeType":"text"},{"name":"amount","nativeType":"numeric(10,2)"}],"primaryKey":["id"]}""";
     private const string DomainPayload = """{"name":"shop","visibility":"Open"}""";
-    private const string AssignPayload = """{"datasets":["shop.main.orders"]}""";
+    private const string AssignPayload = """{"datasetIds":["shop.main.orders"]}""";
     private const string ConsentPayload = """{"kind":"data","objectId":"shop.main.orders","justification":"Onboarding: first governed query","durationDays":7}""";
     private const string DecisionIdempotencyKey = "onb-decision-1";
 

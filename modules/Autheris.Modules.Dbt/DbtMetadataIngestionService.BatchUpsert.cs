@@ -41,6 +41,7 @@ public sealed partial class DbtMetadataIngestionService
         bool allowClassificationRelaxation,
         IReadOnlyDictionary<string, int> codeRanks,
         LegacyProtectionDeprecationCollector deprecationCollector,
+        ColumnSyncRun columnRun,
         CancellationToken ct)
     {
         if (pendingModelUpdates.Count == 0)
@@ -59,23 +60,8 @@ public sealed partial class DbtMetadataIngestionService
             await _metadataRepository.UpsertBatchWithFallbackAsync(upsertBatch, ct).ConfigureAwait(false);
         }
 
-        var classificationBatch = pendingModelUpdates
-            .Where(static u => u.SyncClassifications)
-            .Select(static u => u.Metadata)
-            .ToList();
-        if (classificationBatch.Count > 0)
-        {
-            await SyncColumnClassificationsAsync(
-                classificationBatch,
-                warnings,
-                removedColumnClassifications,
-                suppressedRelaxations,
-                allowClassificationRelaxation,
-                codeRanks,
-                dryRun: false,
-                ct).ConfigureAwait(false);
-        }
-
+        // Protection first: it writes the table class and plans the column protection changes, which the classification pass applies
+        // together with the column codes (one service call per column).
         var protectionBatch = pendingModelUpdates
             .Where(static u => u.SyncProtection && u.Model is not null)
             .Select(static u => (u.Metadata, u.Model!))
@@ -88,6 +74,26 @@ public sealed partial class DbtMetadataIngestionService
                 warnings,
                 dryRun: false,
                 deprecationCollector,
+                columnRun,
+                ct).ConfigureAwait(false);
+        }
+
+        var classificationBatch = pendingModelUpdates
+            .Where(static u => u.SyncClassifications)
+            .Select(static u => u.Metadata)
+            .ToList();
+        if (classificationBatch.Count > 0 || columnRun.Protections.Count > 0)
+        {
+            await SyncColumnClassificationsAsync(
+                classificationBatch,
+                fallbackTenant,
+                warnings,
+                removedColumnClassifications,
+                suppressedRelaxations,
+                allowClassificationRelaxation,
+                codeRanks,
+                columnRun,
+                dryRun: false,
                 ct).ConfigureAwait(false);
         }
 

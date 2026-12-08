@@ -160,7 +160,7 @@ public sealed class EndToEndSqliteTests : IClassFixture<EndToEndSqliteTests.Fixt
     [Fact]
     public async Task Auth_Session_ReturnsOkForAuthenticatedUser()
     {
-        var r = await Client().GetAsync("/api/auth/session");
+        var r = await Client().GetAsync("/api/v1/me/session");
         r.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
@@ -267,16 +267,16 @@ public sealed class EndToEndSqliteTests : IClassFixture<EndToEndSqliteTests.Fixt
     public async Task OpenApi_IndexJsonAndYaml_AreServedWithValidUrls()
     {
         var c = Client(roles: "ClusterAdmin");
-        var index = await c.GetAsync("/api/v1/openapi/index");
+        var index = await c.GetAsync("/api/v1/openapi");
         index.StatusCode.ShouldBe(HttpStatusCode.OK);
         var indexBody = await index.Content.ReadAsStringAsync();
         indexBody.ShouldNotContain("/odata/v4/odata/v4/"); // Regression: doppelter Pfad
 
-        var json = await c.GetAsync("/odata/v4/finance/openapi.json");
+        var json = await c.GetAsync("/odata/v4/$openapi?domain=finance");
         json.StatusCode.ShouldBe(HttpStatusCode.OK);
         using (var doc = await JsonAsync(json)) doc.RootElement.TryGetProperty("paths", out _).ShouldBeTrue();
 
-        var yaml = await c.GetAsync("/odata/v4/finance/openapi.yaml");
+        var yaml = await c.GetAsync("/odata/v4/$openapi?domain=finance&format=yaml");
         yaml.StatusCode.ShouldBe(HttpStatusCode.OK);
         var y = await yaml.Content.ReadAsStringAsync();
         y.ShouldContain("openapi:");
@@ -325,9 +325,9 @@ public sealed class EndToEndSqliteTests : IClassFixture<EndToEndSqliteTests.Fixt
 
     // ---------- 9. Admin-/Rollen-Endpunkte (Zugriffsschutz) ----------
     [Theory]
-    [InlineData("GET", "/modules/dbt/exposures")]
+    [InlineData("GET", "/api/v1/integrations/dbt/exposures")]
     [InlineData("GET", "/api/governance/sunsetting/rules")]
-    [InlineData("GET", "/modules/events/v1/cdc/subscriptions")]
+    [InlineData("GET", "/api/v1/cdc/subscriptions")]
     public async Task RoleProtectedEndpoints_RejectPlainReader_AcceptAdmin(string method, string path)
     {
         var plain = await Client(roles: "Reader").SendAsync(new HttpRequestMessage(new HttpMethod(method), path));

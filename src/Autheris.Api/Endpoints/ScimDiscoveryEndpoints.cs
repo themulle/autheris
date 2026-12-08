@@ -1,5 +1,6 @@
 namespace Autheris.Api.Endpoints;
 
+using Autheris.Api.Endpoints.Caching;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Domain.Audit;
@@ -16,8 +17,23 @@ public static class ScimDiscoveryEndpoints
             .RequireAuthorization(GatewayPolicies.Scim)
             .ApplyScimGuard();
 
-        group.MapGet("/ServiceProviderConfig", (string realmId) =>
-        {
+        group.MapGet("/ServiceProviderConfig", (HttpContext context, string realmId) =>
+            ConditionalGet.RespondAsync(context, GetServiceProviderConfig()))
+            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+
+        group.MapGet("/Schemas", (HttpContext context, string realmId) =>
+            ConditionalGet.RespondAsync(context, GetSchemas()))
+            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+
+        group.MapGet("/ResourceTypes", (HttpContext context, string realmId) =>
+            ConditionalGet.RespondAsync(context, GetResourceTypes(realmId)))
+            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+
+        return app;
+    }
+
+    internal static IResult GetServiceProviderConfig()
+    {
             var config = new
             {
                 schemas = new[] { ScimSchemaUris.ServiceProviderConfig },
@@ -41,15 +57,6 @@ public static class ScimDiscoveryEndpoints
                 }
             };
             return Results.Ok(config);
-        }).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        group.MapGet("/Schemas", (string realmId) => GetSchemas())
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        group.MapGet("/ResourceTypes", (string realmId) => GetResourceTypes(realmId))
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        return app;
     }
 
     internal static IResult GetSchemas()

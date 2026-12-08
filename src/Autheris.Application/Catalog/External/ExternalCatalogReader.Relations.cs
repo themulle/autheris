@@ -17,6 +17,7 @@ public sealed partial class ExternalCatalogReader
     private const string DirectionOutgoing = "outgoing";
     private const string DirectionIncoming = "incoming";
     private const string GroupByTarget = "target";
+    private const string InvalidObjectIdMessage = "The object identifier is invalid.";
 
     private sealed record VisibleRelations(IReadOnlyList<SelectedRelation> Outgoing, IReadOnlyList<SelectedRelation> Incoming)
     {
@@ -30,7 +31,12 @@ public sealed partial class ExternalCatalogReader
         string rawId,
         CancellationToken ct = default)
     {
-        var result = await GetObjectWithoutRelationsAsync(user, tenantId, rawId, ct).ConfigureAwait(false);
+        if (!DatasetId.TryParse(rawId, out var objectId))
+        {
+            return ExternalCatalogResult.Fail<ExternalCatalogObjectDto>(400, "INVALID_TABLE", InvalidObjectIdMessage);
+        }
+
+        var result = await GetObjectWithoutRelationsAsync(user, tenantId, objectId, ct).ConfigureAwait(false);
         if (result.Error is not null || result.Value is not { } dto || !HasRelations(dto))
         {
             return result;
@@ -58,6 +64,11 @@ public sealed partial class ExternalCatalogReader
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(query);
 
+        if (!DatasetId.TryParse(rawId, out var objectId))
+        {
+            return ExternalCatalogResult.Fail<ExternalCatalogRelationPageDto>(400, "INVALID_TABLE", InvalidObjectIdMessage);
+        }
+
         var direction = string.IsNullOrWhiteSpace(query.Direction) ? DirectionOutgoing : query.Direction.Trim().ToLowerInvariant();
         if (direction is not (DirectionOutgoing or DirectionIncoming))
         {
@@ -79,8 +90,8 @@ public sealed partial class ExternalCatalogReader
                 $"The q filter exceeds the maximum length of {MaxSearchTextLength} characters.");
         }
 
-        // The lookup is the one of /objects/{id}: an unknown, hidden or invisible id answers exactly the same error.
-        var detail = await GetObjectWithoutRelationsAsync(user, tenantId, rawId, ct).ConfigureAwait(false);
+        // The lookup is the one of /objects/{objectId}: an unknown, hidden or invisible id answers exactly the same error.
+        var detail = await GetObjectWithoutRelationsAsync(user, tenantId, objectId, ct).ConfigureAwait(false);
         if (detail.Error is { } error)
         {
             return ExternalCatalogResult.Fail<ExternalCatalogRelationPageDto>(error.StatusCode, error.Code, error.Detail, error.RetryAfterSeconds);
@@ -157,7 +168,9 @@ public sealed partial class ExternalCatalogReader
             }
 
             var snapshot = await snapshotProvider.GetSnapshotAsync(ct).ConfigureAwait(false);
-            var subject = snapshot is null ? null : FindInSnapshot(snapshot, subjectDto.ObjectId);
+            var subject = snapshot is null || !TableIdentifier.TryCreate(subjectDto.Domain, subjectDto.Schema, subjectDto.Name, out var subjectIdentifier)
+                ? null
+                : FindInSnapshot(snapshot, subjectIdentifier);
             if (snapshot is null || subject is null)
             {
                 return VisibleRelations.Empty;

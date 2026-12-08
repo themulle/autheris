@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Classification;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 using Microsoft.Extensions.Logging;
@@ -271,11 +272,18 @@ public static class IngestionClassificationMapper
         return FinalizeResolved(codes, unknown);
     }
 
-    public static async Task SyncColumnAsync(
+    /// <summary>
+    /// Plans the column classification change that mirrors the mapped manifest codes: the INGESTION codes still missing are added, the
+    /// stale INGESTION codes the manifest no longer yields are removed. Nothing is written here; the caller applies the returned edit
+    /// through the column classification service, which skips the whole column when a manual or proposal row exists.
+    /// </summary>
+    /// <param name="plannedRemovals">Receives the codes the edit removes (reported only when the service applies the edit).</param>
+    /// <returns>The edit, or <c>null</c> when the column is already up to date.</returns>
+    public static async Task<ColumnClassificationEdit?> BuildColumnEditAsync(
         IClassificationRepository repo, string sourceLabel, string targetName, Guid colId,
-        IReadOnlyList<string> codes, IReadOnlyList<string> unknown, string assignedBy, DateTimeOffset now,
+        IReadOnlyList<string> codes, IReadOnlyList<string> unknown,
         List<string> warnings, ILogger logger, CancellationToken ct,
-        bool dryRun = false, ICollection<string>? removedCodes = null,
+        ICollection<string>? plannedRemovals = null,
         bool allowRelaxation = false,
         IReadOnlyDictionary<string, int>? codeRanks = null,
         ICollection<string>? suppressedCodes = null)
@@ -299,6 +307,7 @@ public static class IngestionClassificationMapper
         // For everyone else the removal is suppressed and reported, so a stored higher category is never lost silently; a cluster-admin sync cleans up stale rows.
         var preserveStoredForUnknown = !allowRelaxation && unknown.Count > 0 && existingIngestion.Any(r => GetCodeRank(r.Code, codeRanks) > publicRank);
 
+        var remove = new List<string>();
         foreach (var row in existingIngestion)
         {
             if (targetCodes.Contains(row.Code))
@@ -319,48 +328,49 @@ public static class IngestionClassificationMapper
                 }
             }
 
-            if (dryRun)
-            {
-                removedCodes?.Add(row.Code);
-                continue;
-            }
-
-            if (await repo.RemoveColumnClassificationAsync(row.Scope, colId.ToString(), row.Code, ct).ConfigureAwait(false))
-            {
-                removedCodes?.Add(row.Code);
-            }
+            remove.Add(row.Code);
         }
 
-        if (dryRun || codes.Count == 0) return;
-
+        var add = new List<string>();
         // Unknown tokens only fall back to CONFIDENTIAL when no higher-than-PUBLIC stored INGESTION classification exists.
-        if (preserveStoredForUnknown &&
+        var keepStored = preserveStoredForUnknown &&
             codes.Count == 1 &&
-            string.Equals(codes[0], ClassificationScopes.ConfidentialCode, StringComparison.OrdinalIgnoreCase))
+            string.Equals(codes[0], ClassificationScopes.ConfidentialCode, StringComparison.OrdinalIgnoreCase);
+        if (codes.Count > 0 && !keepStored)
         {
-            return;
+            var suppressedExisting = suppressedCodes is { Count: > 0 };
+            foreach (var code in codes)
+            {
+                if (!allowRelaxation &&
+                    suppressedExisting &&
+                    string.Equals(code, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (existing.Any(r => ClassificationScopes.IsGlobal(r.Scope) && string.Equals(r.Code, code, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                add.Add(code);
+            }
         }
 
-        var suppressedExisting = suppressedCodes is { Count: > 0 };
-        foreach (var code in codes)
+        if (remove.Count == 0 && add.Count == 0)
         {
-            if (!allowRelaxation &&
-                suppressedExisting &&
-                string.Equals(code, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (existing.Any(r => ClassificationScopes.IsGlobal(r.Scope) && string.Equals(r.Code, code, StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-
-            await repo.AssignColumnClassificationAsync(new ColumnClassification
-            {
-                Scope = ClassificationScopes.Global, TableColumnId = colId.ToString(), Code = code, Source = IngestionSource, AssignedBy = assignedBy, AssignedAt = now
-            }, ct).ConfigureAwait(false);
+            return null;
         }
+
+        if (plannedRemovals is not null)
+        {
+            foreach (var code in remove)
+            {
+                plannedRemovals.Add(code);
+            }
+        }
+
+        return new ColumnClassificationEdit(null, add, remove, null);
     }
 
     private static (IReadOnlyList<string>, IReadOnlyList<string>) FinalizeResolved(HashSet<string> codes, List<string> unknown)

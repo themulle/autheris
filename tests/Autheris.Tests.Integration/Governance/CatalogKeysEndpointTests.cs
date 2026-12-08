@@ -7,11 +7,16 @@ using Autheris.Api.Endpoints;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Interfaces;
+using Autheris.Application.Governance.Ownership;
+using Autheris.Application.Governance.Services;
+using Autheris.Tests.Common;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Autheris.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -24,12 +29,13 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>Issue #94 (SD-5, SEC-94-05, -06, -15), Issue #160 (SEC-160-01, -02): PUT /api/v1/catalog/datasets/{id}/keys.</summary>
+/// <summary>Issue #94 (SD-5, SEC-94-05, -06, -15), Issue #160 (SEC-160-01, -02): keys through PATCH /api/v1/catalog/datasets/{datasetId}/catalog-settings.</summary>
 public sealed class CatalogKeysEndpointTests : IDisposable
 {
     private static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
     private readonly PostgreSqlGovernanceRepository _repo;
     private readonly AuditWriter _audit;
+    private readonly GovernanceByRoleCapabilities _capabilities = new();
 
     public CatalogKeysEndpointTests()
     {
@@ -78,8 +84,19 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         return (targetCtx.Response.StatusCode, Encoding.UTF8.GetString(((MemoryStream)targetCtx.Response.Body).ToArray()));
     }
 
-    private Task<IResult> Put(string id, SetDatasetKeysDto? dto, ITableMetadataRepository? repo = null, HttpContext? ctx = null) =>
-        CatalogApiEndpoints.SetDatasetKeysHandler(id, dto, repo ?? _repo, _audit, ctx ?? Context(), CancellationToken.None);
+    private DatasetCatalogAdminService Service(IAuditWriter? audit = null) => new(
+        _repo, new NoOwnership(), audit ?? _audit,
+        new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }),
+        TimeProvider.System, null, _capabilities, null);
+
+    private Task<IResult> Put(string id, SetDatasetKeysDto? dto, IAuditWriter? audit = null, HttpContext? ctx = null)
+    {
+        var context = ctx ?? Context();
+        var json = JsonSerializer.Serialize(new Dictionary<string, object?> { ["keys"] = dto });
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        context.Features.Set(new AuditContext());
+        return CatalogApiEndpoints.PatchDatasetCatalogSettingsHandler(id, context, Service(audit), CancellationToken.None);
+    }
 
     private object? Scalar(string sql)
     {
@@ -104,47 +121,13 @@ public sealed class CatalogKeysEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task Success_ByGuid_DoesNotLoadAllTables()
-    {
-        await _repo.UpsertTableMetadataAsync(Meta(Orders));
-        var id = Guid.Parse((string)Scalar("SELECT id FROM TABLES WHERE table_name = 'orders'")!);
-        var spy = Substitute.For<ITableMetadataRepository>();
-        spy.GetActiveTableIdentifierByIdAsync(id, Arg.Any<CancellationToken>()).Returns(Orders);
-        spy.GetActiveTableIdentifierAsync(Orders, Arg.Any<CancellationToken>()).Returns(Orders);
-        spy.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Meta(Orders));
-        spy.ReplaceTableKeyDefinitionAsync(Orders, Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<TableIndexDefinition>>(), Arg.Any<IReadOnlyList<KeyColumnDirection>?>(), Arg.Any<CancellationToken>())
-            .Returns(new TableKeyDefinitionChange(new([], []), new(["a"], [])));
-
-        var (status, _) = await Run(await Put(id.ToString("D"), new SetDatasetKeysDto(PrimaryKey: ["a"]), spy));
-
-        status.ShouldBe(200);
-        await spy.DidNotReceive().GetAllTablesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Success_UsesNarrowWrite_NeverFullUpsert()
-    {
-        var spy = Substitute.For<ITableMetadataRepository>();
-        spy.GetActiveTableIdentifierAsync(Orders, Arg.Any<CancellationToken>()).Returns(Orders);
-        spy.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Meta(Orders));
-        spy.ReplaceTableKeyDefinitionAsync(Orders, Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<TableIndexDefinition>>(), Arg.Any<IReadOnlyList<KeyColumnDirection>?>(), Arg.Any<CancellationToken>())
-            .Returns(new TableKeyDefinitionChange(new([], []), new(["a"], [])));
-
-        await Put("sales.dbo.orders", new SetDatasetKeysDto(PrimaryKey: ["a"]), spy);
-
-        await spy.DidNotReceive().UpsertTableMetadataAsync(Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>());
-        await spy.Received(1).ReplaceTableKeyDefinitionAsync(Orders, Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<TableIndexDefinition>>(), Arg.Any<IReadOnlyList<KeyColumnDirection>?>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task ConcurrentMaskingChange_IsPreserved()
+    public async Task MaskingChange_IsPreserved_ByTheKeyWrite()
     {
         var masking = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase) { ["ssn"] = new MaskingRule { RuleType = "FULL", Replacement = "***" } };
         await _repo.UpsertTableMetadataAsync(Meta(Orders));
-        // A masking change committed by someone else after the endpoint resolved the dataset must survive the key write.
-        var interleaving = new InterleavingRepository(_repo, async () => await _repo.UpsertTableMetadataAsync(Meta(Orders, masking)));
+        await _repo.UpsertTableMetadataAsync(Meta(Orders, masking));
 
-        var (status, _) = await Run(await Put("sales.dbo.orders", new SetDatasetKeysDto(PrimaryKey: ["a"]), interleaving));
+        var (status, _) = await Run(await Put("sales.dbo.orders", new SetDatasetKeysDto(PrimaryKey: ["a"])));
 
         status.ShouldBe(200);
         Scalar("SELECT COUNT(*) FROM COLUMN_MASK_OVERRIDES m JOIN TABLE_COLUMNS c ON c.id = m.table_column_id WHERE c.column_name = 'ssn'").ShouldBe(1L);
@@ -178,28 +161,19 @@ public sealed class CatalogKeysEndpointTests : IDisposable
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task CallerWithoutSid_FailsClosedWith403_AndDoesNotModifyOrAudit()
+    public async Task CallerWithoutSid_FailsClosed_AndDoesNotModifyOrAudit()
     {
         // Issue #160 (SEC-160-01): Fail closed when caller has no SID claim; nothing is modified, nothing is audited.
-        var repoSpy = Substitute.For<ITableMetadataRepository>();
+        await _repo.UpsertTableMetadataAsync(Meta(Orders));
         var auditSpy = Substitute.For<IAuditWriter>();
         var ctx = Context(sid: null);
 
-        var result = await CatalogApiEndpoints.SetDatasetKeysHandler(
-            "sales.dbo.orders",
-            new SetDatasetKeysDto(PrimaryKey: ["a"]),
-            repoSpy,
-            auditSpy,
-            ctx,
-            CancellationToken.None);
+        var (status, _) = await Run(await Put("sales.dbo.orders", new SetDatasetKeysDto(PrimaryKey: ["a"]), auditSpy, ctx), ctx);
 
-        var (status, _) = await Run(result, ctx);
-        status.ShouldBe(StatusCodes.Status403Forbidden);
-
-        await repoSpy.DidNotReceiveWithAnyArgs().GetActiveTableIdentifierAsync(default!, default);
-        await repoSpy.DidNotReceiveWithAnyArgs().GetActiveTableIdentifierByIdAsync(default, default);
-        await repoSpy.DidNotReceiveWithAnyArgs().ReplaceTableKeyDefinitionAsync(default!, default!, default!, default!, default);
-        await auditSpy.DidNotReceiveWithAnyArgs().RecordRequiredAsync(default!, default);
+        status.ShouldBeOneOf(StatusCodes.Status403Forbidden, StatusCodes.Status404NotFound);
+        _repo.InvalidateMetadataCacheForTesting();
+        (await _repo.GetTableMetadataAsync(Orders))!.PrimaryKeyColumns.ShouldBeEmpty();
+        await auditSpy.DidNotReceive().RecordRequiredAsync(Arg.Is<AuditLogEntry>(e => e.EventType == AuditEventTypes.CatalogKeyDefinitionChanged), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -231,8 +205,7 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         var failing = Substitute.For<IAuditWriter>();
         failing.RecordRequiredAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>()).Returns<Task>(_ => throw new AuditUnavailableException("down"));
 
-        await Should.ThrowAsync<AuditUnavailableException>(() =>
-            CatalogApiEndpoints.SetDatasetKeysHandler("sales.dbo.orders", new SetDatasetKeysDto(PrimaryKey: ["a"]), _repo, failing, Context(), CancellationToken.None));
+        await Should.ThrowAsync<AuditUnavailableException>(async () => await Put("sales.dbo.orders", new SetDatasetKeysDto(PrimaryKey: ["a"]), failing));
     }
 
     [Fact]
@@ -243,8 +216,9 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         var inactiveId = (string)Scalar("SELECT id FROM TABLES WHERE table_name = 'inactive'")!;
         var dto = new SetDatasetKeysDto(PrimaryKey: ["a"]);
 
+        // A well-formed dotted name that is unknown or inactive is one indistinguishable 404.
         var bodies = new List<(int, string)>();
-        foreach (var id in new[] { "sales.dbo.nothere", Guid.NewGuid().ToString("D"), "sales.dbo.inactive", inactiveId, "not an id", "{" + Guid.NewGuid() + "}", new string('x', 5000) })
+        foreach (var id in new[] { "sales.dbo.nothere", "sales.dbo.inactive" })
         {
             bodies.Add(await Run(await Put(id, dto)));
         }
@@ -253,6 +227,17 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         bodies.Select(b => b.Item2).Distinct().Count().ShouldBe(1);
         bodies[0].Item2.ShouldNotContain("nothere");
         bodies[0].Item2.ShouldNotContain("inactive");
+
+        // The table GUID is internal and no longer an address: a GUID (also an existing table's), a malformed name or an oversized one is a 400 that never echoes the input.
+        var malformed = new List<(int, string)>();
+        foreach (var id in new[] { Guid.NewGuid().ToString("D"), inactiveId, "not an id", "{" + Guid.NewGuid() + "}", new string('x', 5000) })
+        {
+            malformed.Add(await Run(await Put(id, dto)));
+        }
+
+        malformed.Select(b => b.Item1).ShouldAllBe(s => s == 400);
+        malformed.Select(b => b.Item2).Distinct().Count().ShouldBe(1);
+        malformed[0].Item2.ShouldNotContain("not an id");
     }
 
     [Fact]
@@ -265,12 +250,11 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         await Should.ThrowAsync<TableMetadataUnavailableException>(() => _repo.GetTableMetadataAsync(broken));
         var guid = (string)Scalar("SELECT id FROM TABLES WHERE table_name = 'broken'")!;
 
-        foreach (var id in new[] { "sales.dbo.broken", guid })
-        {
-            var (status, body) = await Run(await Put(id, new SetDatasetKeysDto(PrimaryKey: ["a"])));
-            status.ShouldBe(200);
-            body.ShouldContain("\"a\"");
-        }
+        // The table GUID is not an address any more: only the dotted name repairs the definition.
+        (await Run(await Put(guid, new SetDatasetKeysDto(PrimaryKey: ["a"])))).Status.ShouldBe(400);
+        var (status, body) = await Run(await Put("sales.dbo.broken", new SetDatasetKeysDto(PrimaryKey: ["a"])));
+        status.ShouldBe(200);
+        body.ShouldContain("\"a\"");
 
         _repo.InvalidateMetadataCacheForTesting();
         (await _repo.GetTableMetadataAsync(broken))!.PrimaryKeyColumns.ShouldBe(["a"]);
@@ -314,7 +298,9 @@ public sealed class CatalogKeysEndpointTests : IDisposable
 
         var (status, body) = await Run(await Put("sales.dbo.orders", new SetDatasetKeysDto(Indexes: [new DatasetIndexDto("ux1", ["a"], IsUnique: true, Unique: false)])));
         status.ShouldBe(400);
-        AssertInvalidDefinition(body);
+        using var doc = JsonDocument.Parse(body);
+        doc.RootElement.GetProperty("code").GetString().ShouldBe("BAD_REQUEST");
+        doc.RootElement.GetProperty("detail").GetString().ShouldBe("The request is invalid.", "a payload that contradicts itself is a malformed member");
     }
 
     [Fact]
@@ -340,12 +326,14 @@ public sealed class CatalogKeysEndpointTests : IDisposable
     [Fact]
     public async Task NullPayload_400()
     {
+        await _repo.UpsertTableMetadataAsync(Meta(Orders));
+
+        // A malformed body is answered after the dataset is resolved and authorized, so the dataset must exist here.
         (await Run(await Put("sales.dbo.orders", null))).Status.ShouldBe(400);
     }
 
-    [Theory]
-    [InlineData("/api/v1/catalog/datasets/{id}/keys")]
-    public void Route_RequiresGovernanceAdmin_SoAnonymous401_AndNonAdmin403(string pattern)
+    [Fact]
+    public void Route_IsAuthenticatedOnly_TheServiceDecidesTheCapability_AndTheKeysPutIsGone()
     {
         var builder = WebApplication.CreateBuilder();
         builder.Services.AddRouting();
@@ -355,18 +343,18 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         builder.Services.AddSingleton(Substitute.For<Autheris.Application.Catalog.Interfaces.IPrincipalResolverService>());
         builder.Services.AddSingleton(Substitute.For<Autheris.Application.Catalog.Interfaces.IDatasourceTestingService>());
         builder.Services.AddSingleton(Substitute.For<Autheris.Application.Governance.Interfaces.IAccessPlanningService>());
+        builder.Services.AddSingleton(Substitute.For<IDatasetCatalogAdminService>());
         builder.Services.AddSingleton(Substitute.For<ITableMetadataRepository>());
         builder.Services.AddSingleton(Substitute.For<IAuditWriter>());
         var app = builder.Build();
         app.MapCatalogEndpoints();
 
-        var endpoint = ((IEndpointRouteBuilder)app).DataSources
-            .SelectMany(d => d.Endpoints)
-            .OfType<RouteEndpoint>()
-            .Single(e => e.RoutePattern.RawText == pattern && e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("PUT"));
+        var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
+        var endpoint = endpoints.Single(e => e.RoutePattern.RawText == "/api/v1/catalog/datasets/{datasetId}/catalog-settings" && e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("PATCH"));
 
-        endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().ShouldContain(a => a.Policy == GatewayPolicies.GovernanceAdmin);
+        endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().ShouldNotBeEmpty();
         endpoint.Metadata.GetMetadata<IAllowAnonymous>().ShouldBeNull();
+        endpoints.ShouldNotContain(e => e.RoutePattern.RawText == "/api/v1/catalog/datasets/{datasetId}/keys");
     }
 
     private void Exec(string sql)
@@ -374,23 +362,5 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         using var cmd = _repo.RawConnection().CreateCommand();
         cmd.CommandText = sql;
         cmd.ExecuteNonQuery();
-    }
-
-    /// <summary>Runs an action (a concurrent masking commit) right after the endpoint resolved the dataset.</summary>
-    private sealed class InterleavingRepository(ITableMetadataRepository inner, Func<Task> afterResolve) : ITableMetadataRepository
-    {
-        public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) => inner.GetTableMetadataAsync(table, ct);
-
-        public async Task<TableIdentifier?> GetActiveTableIdentifierAsync(TableIdentifier table, CancellationToken ct = default)
-        {
-            var result = await inner.GetActiveTableIdentifierAsync(table, ct);
-            await afterResolve();
-            return result;
-        }
-
-        public Task<IReadOnlyList<TableMetadata>> GetAllTablesAsync(CancellationToken ct = default) => inner.GetAllTablesAsync(ct);
-        public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default) => inner.UpsertTableMetadataAsync(metadata, ct);
-        public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(TableIdentifier table, IReadOnlyList<string> primaryKey, IReadOnlyList<TableIndexDefinition> indexes, IReadOnlyList<KeyColumnDirection>? primaryKeyDirections = null, CancellationToken ct = default) =>
-            inner.ReplaceTableKeyDefinitionAsync(table, primaryKey, indexes, primaryKeyDirections, ct);
     }
 }

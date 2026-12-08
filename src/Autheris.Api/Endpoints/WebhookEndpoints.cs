@@ -22,14 +22,14 @@ public static class WebhookEndpoints
 {
     public static IEndpointRouteBuilder MapWebhookEndpoints(this IEndpointRouteBuilder app, GatewayOptions gatewayOptions)
     {
-        app.MapPost("/api/webhooks/openmetadata", HandleOpenMetadataWebhookAsync)
+        app.MapPost("/api/v1/webhooks/openmetadata", HandleOpenMetadataWebhookAsync)
            .AllowAnonymous()
            .WithRequestBodyLimit(2 * 1024 * 1024)
            .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         // dbt Cloud signs the body with HMAC-SHA256; it cannot send a bearer token, so the route is anonymous and the
         // signature is verified here, in core, before any module code runs. Without the dbt module the route answers 404.
-        app.MapPost("/api/webhooks/dbt-cloud", HandleDbtCloudWebhookAsync)
+        app.MapPost("/api/v1/webhooks/dbt-cloud", HandleDbtCloudWebhookAsync)
            .AllowAnonymous()
            .WithRequestBodyLimit(DbtCloudWebhookMaxBytes)
            .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);

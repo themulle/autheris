@@ -446,6 +446,269 @@ public abstract class CatalogContract : GovernanceContractBase
         (await Store.TableMetadata.GetTableMetadataAsync(new TableIdentifier("MaskDomain", "dbo", first)))!.ColumnMaskingRules.Should().ContainKey("email");
         (await Store.TableMetadata.GetTableMetadataAsync(new TableIdentifier("MaskDomain", "dbo", second)))!.ColumnMaskingRules.Should().ContainKey("email");
     }
+
+    // ---- atomic dataset settings (state, keys, required filters, catalog settings in one transaction) ----
+
+    private async Task<TableIdentifier> SeedSettingsTableAsync(string name)
+    {
+        var table = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable(name));
+        return table.Identifier;
+    }
+
+    private static DatasetSettingsWrite SettingsWrite(
+        TableIdentifier id,
+        string? state = null,
+        DatasetKeyEdit? keys = null,
+        DatasetRequiredFilters? filters = null,
+        IReadOnlyList<string>? addTags = null) =>
+        new(id, AdminSid, State: state, Keys: keys, RequiredFilters: filters, AddTags: addTags) { AllowUnhide = true };
+
+    private async Task<DatasetSettingsSnapshot> SettingsOfAsync(TableIdentifier id, bool includeInactive = false) =>
+        (await Store.TableMetadata.GetDatasetSettingsAsync(id, includeInactive))!;
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Dataset_settings_apply_rolls_back_all_when_key_definition_is_invalid()
+    {
+        if (!Store.IsAvailable) return;
+        var id = await SeedSettingsTableAsync("settings_rollback");
+        var before = await SettingsOfAsync(id);
+
+        // The state and the filter statements run before the key replacement; the invalid key must undo both.
+        var act = () => Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(
+            id, "deprecated", new DatasetKeyEdit(["no_such_column"], []), new DatasetRequiredFilters(["email"], []), ["pii"]));
+        await act.Should().ThrowAsync<TableDefinitionException>();
+
+        var after = await SettingsOfAsync(id);
+        after.State.Should().Be(before.State).And.Be("active");
+        after.RequiredFilters.IsEmpty.Should().BeTrue();
+        after.Keys.PrimaryKey.Should().Equal(before.Keys.PrimaryKey.ToArray());
+        after.Catalog.Tags.Should().BeEmpty();
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Dataset_settings_state_keys_filters_apply_is_atomic_under_fault()
+    {
+        if (!Store.IsAvailable) return;
+        var id = await SeedSettingsTableAsync("settings_fault");
+        var epochBefore = await Store.PolicyEpochs.GetTableEpochAsync(id);
+        var versionBefore = await Store.TableMetadata.GetCatalogVersionAsync();
+
+        // A duplicate index name fails inside the key replacement, after the earlier statements.
+        var duplicate = new DatasetKeyEdit(["id"], [new TableIndexDefinition("ix_dup", ["email"], false), new TableIndexDefinition("ix_dup", ["tenant_code"], false)]);
+        var act = () => Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(
+            id, "quarantined", duplicate, new DatasetRequiredFilters(["email"], [["id", "tenant_code"]])));
+        await act.Should().ThrowAsync<TableDefinitionException>();
+
+        var after = await SettingsOfAsync(id);
+        after.State.Should().Be("active");
+        after.RequiredFilters.IsEmpty.Should().BeTrue();
+        after.Keys.Indexes.Should().BeEmpty();
+        (await Store.PolicyEpochs.GetTableEpochAsync(id)).Should().Be(epochBefore);
+        (await Store.TableMetadata.GetCatalogVersionAsync()).Should().Be(versionBefore);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Dataset_settings_apply_with_stale_etag_writes_nothing()
+    {
+        if (!Store.IsAvailable) return;
+        var id = await SeedSettingsTableAsync("settings_stale");
+        var first = await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, addTags: ["one"]));
+        first!.Status.Should().Be(DatasetSettingsWriteStatus.Written);
+
+        var stale = await Store.TableMetadata.ApplyDatasetSettingsAsync(
+            SettingsWrite(id, "deprecated", filters: new DatasetRequiredFilters(["email"], [])) with { ExpectedETags = [first.BeforeETag] });
+
+        stale!.Status.Should().Be(DatasetSettingsWriteStatus.PreconditionFailed);
+        var after = await SettingsOfAsync(id);
+        after.State.Should().Be("active");
+        after.RequiredFilters.IsEmpty.Should().BeTrue();
+
+        var current = await Store.TableMetadata.ApplyDatasetSettingsAsync(
+            SettingsWrite(id, "deprecated") with { ExpectedETags = [first.AfterETag] });
+        current!.Status.Should().Be(DatasetSettingsWriteStatus.Written);
+        current.StateChanged.Should().BeTrue();
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Dataset_settings_concurrent_writer_between_get_and_patch_gives_412()
+    {
+        if (!Store.IsAvailable) return;
+        var id = await SeedSettingsTableAsync("settings_concurrent");
+        var read = await SettingsOfAsync(id);
+        var readTag = Autheris.Application.Governance.Services.DatasetSettingsETag.Compute(read);
+
+        // Another writer changes the settings between the GET and the PATCH.
+        (await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, addTags: ["other-writer"])))!.Changed.Should().BeTrue();
+
+        var patch = await Store.TableMetadata.ApplyDatasetSettingsAsync(
+            SettingsWrite(id, "deprecated") with { ExpectedETags = [readTag] });
+
+        patch!.Status.Should().Be(DatasetSettingsWriteStatus.PreconditionFailed);
+        (await SettingsOfAsync(id)).State.Should().Be("active");
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Dataset_settings_parallel_patches_serialize_on_row_lock()
+    {
+        if (!Store.IsAvailable) return;
+        var id = await SeedSettingsTableAsync("settings_parallel");
+        var epochBefore = await Store.PolicyEpochs.GetTableEpochAsync(id);
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(i =>
+            Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, addTags: ["tag" + i]))));
+
+        results.Should().OnlyContain(r => r!.Status == DatasetSettingsWriteStatus.Written && r.TagsChanged);
+        // One serial chain: every write started from the state the previous one committed, so no update was lost.
+        results.Select(r => r!.BeforeETag).Distinct().Should().HaveCount(6);
+        results.Select(r => r!.AfterETag).Distinct().Should().HaveCount(6);
+        (await SettingsOfAsync(id)).Catalog.Tags.Select(t => t.Tag).Should().BeEquivalentTo(Enumerable.Range(0, 6).Select(i => "tag" + i));
+        (await Store.PolicyEpochs.GetTableEpochAsync(id)).Should().BeGreaterThan(epochBefore + 5);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task Dataset_settings_dry_run_persists_nothing()
+    {
+        if (!Store.IsAvailable) return;
+        var id = await SeedSettingsTableAsync("settings_dry");
+
+        var dry = await Store.TableMetadata.ApplyDatasetSettingsAsync(
+            SettingsWrite(id, "deprecated", new DatasetKeyEdit(["id", "tenant_code"], []), new DatasetRequiredFilters(["email"], []), ["pii"]) with { DryRun = true });
+
+        dry!.Status.Should().Be(DatasetSettingsWriteStatus.Written);
+        dry.After.State.Should().Be("deprecated");
+        dry.After.RequiredFilters.Columns.Should().Equal("email");
+        dry.AfterETag.Should().NotBe(dry.BeforeETag);
+
+        var after = await SettingsOfAsync(id);
+        after.State.Should().Be("active");
+        after.RequiredFilters.IsEmpty.Should().BeTrue();
+        after.Keys.PrimaryKey.Should().Equal("id");
+        after.Catalog.Tags.Should().BeEmpty();
+        Autheris.Application.Governance.Services.DatasetSettingsETag.Compute(after).Should().Be(dry.BeforeETag);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Dataset_settings_dry_run_leaves_epoch_and_version_unchanged()
+    {
+        if (!Store.IsAvailable) return;
+        var id = await SeedSettingsTableAsync("settings_dry_epoch");
+        var epochBefore = await Store.PolicyEpochs.GetTableEpochAsync(id);
+        var versionBefore = await Store.TableMetadata.GetCatalogVersionAsync();
+
+        await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, "quarantined", filters: new DatasetRequiredFilters(["email"], []), addTags: ["x"]) with { DryRun = true });
+
+        (await Store.PolicyEpochs.GetTableEpochAsync(id)).Should().Be(epochBefore);
+        (await Store.TableMetadata.GetCatalogVersionAsync()).Should().Be(versionBefore);
+        (await Store.TableMetadata.GetActiveTableIdentifierAsync(id)).Should().NotBeNull();
+
+        // The real write bumps both once.
+        await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, filters: new DatasetRequiredFilters(["email"], []), addTags: ["x"]));
+        (await Store.PolicyEpochs.GetTableEpochAsync(id)).Should().BeGreaterThan(epochBefore);
+        (await Store.TableMetadata.GetCatalogVersionAsync()).Should().NotBe(versionBefore);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task Dataset_settings_required_filter_groups_round_trip()
+    {
+        if (!Store.IsAvailable) return;
+        var id = await SeedSettingsTableAsync("settings_groups");
+
+        var applied = await Store.TableMetadata.ApplyDatasetSettingsAsync(
+            SettingsWrite(id, filters: new DatasetRequiredFilters(["email"], [["id", "tenant_code"], ["email"]])));
+        applied!.RequiredFiltersChanged.Should().BeTrue();
+
+        Store.InvalidateMetadataCache();
+        var metadata = await Store.TableMetadata.GetTableMetadataAsync(id);
+        metadata!.RequiredFilterColumns.ToArray().Should().Equal("email");
+        metadata.RequiredFilterColumnGroups.Select(g => g.ToArray()).Should().BeEquivalentTo(new[] { new[] { "id", "tenant_code" }, new[] { "email" } });
+        (await SettingsOfAsync(id)).RequiredFilters.Groups.Select(g => g.ToArray()).Should().BeEquivalentTo(new[] { new[] { "id", "tenant_code" }, new[] { "email" } });
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Dataset_settings_required_filter_groups_enforced_after_patch_on_next_query()
+    {
+        if (!Store.IsAvailable) return;
+        var id = await SeedSettingsTableAsync("settings_enforced");
+        (await Store.TableMetadata.GetTableMetadataAsync(id))!.RequiredFilterColumns.ToArray().Should().BeEmpty();
+
+        // No explicit cache reset: the commit itself must make the very next read on this node see the new filter.
+        await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, filters: new DatasetRequiredFilters(["email"], [["id"]])));
+        var tightened = await Store.TableMetadata.GetTableMetadataAsync(id);
+        tightened!.RequiredFilterColumns.ToArray().Should().Equal("email");
+        tightened.RequiredFilterColumnGroups.ToArray().Should().HaveCount(1);
+
+        await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, filters: DatasetRequiredFilters.None));
+        var loosened = await Store.TableMetadata.GetTableMetadataAsync(id);
+        loosened!.RequiredFilterColumns.ToArray().Should().BeEmpty();
+        loosened.RequiredFilterColumnGroups.ToArray().Should().BeEmpty();
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Dataset_settings_legacy_array_and_object_json_both_hydrate()
+    {
+        if (!Store.IsAvailable) return;
+        var table = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable("settings_legacy"));
+
+        await Store.ExecuteNonQueryAsync("UPDATE TABLES SET required_filter_columns_json = @j WHERE id = @id", ("@j", "[\"email\"]"), ("@id", table.Table.Id.ToString()));
+        Store.InvalidateMetadataCache();
+        var legacy = await Store.TableMetadata.GetTableMetadataAsync(table.Identifier);
+        legacy!.RequiredFilterColumns.ToArray().Should().Equal("email");
+        legacy.RequiredFilterColumnGroups.ToArray().Should().BeEmpty();
+
+        await Store.ExecuteNonQueryAsync("UPDATE TABLES SET required_filter_columns_json = @j WHERE id = @id", ("@j", "{\"columns\":[\"email\"],\"groups\":[[\"id\",\"tenant_code\"]]}"), ("@id", table.Table.Id.ToString()));
+        Store.InvalidateMetadataCache();
+        var current = await Store.TableMetadata.GetTableMetadataAsync(table.Identifier);
+        current!.RequiredFilterColumns.ToArray().Should().Equal("email");
+        current.RequiredFilterColumnGroups.ToArray().Should().HaveCount(1);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Dataset_settings_malformed_required_filter_json_denies_query()
+    {
+        if (!Store.IsAvailable) return;
+        var table = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable("settings_malformed"));
+
+        await Store.ExecuteNonQueryAsync("UPDATE TABLES SET required_filter_columns_json = @j WHERE id = @id", ("@j", "{\"columns\":\"email\"}"), ("@id", table.Table.Id.ToString()));
+        Store.InvalidateMetadataCache();
+
+        // The table is unavailable; it never reads as "no required filters".
+        var read = () => Store.TableMetadata.GetTableMetadataAsync(table.Identifier);
+        await read.Should().ThrowAsync<TableMetadataUnavailableException>();
+
+        // The administrator can still see the flag and repair the definition through the settings write.
+        var settings = await SettingsOfAsync(table.Identifier);
+        settings.RequiredFiltersUnavailable.Should().BeTrue();
+        await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(table.Identifier, filters: new DatasetRequiredFilters(["email"], [])));
+        (await Store.TableMetadata.GetTableMetadataAsync(table.Identifier))!.RequiredFilterColumns.ToArray().Should().Equal("email");
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task Dataset_settings_reactivates_inactive_table()
+    {
+        if (!Store.IsAvailable) return;
+        var id = await SeedSettingsTableAsync("settings_reactivate");
+
+        (await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, "quarantined")))!.StateChanged.Should().BeTrue();
+        (await Store.TableMetadata.GetActiveTableIdentifierAsync(id)).Should().BeNull();
+        (await Store.TableMetadata.GetDatasetSettingsAsync(id, includeInactive: false)).Should().BeNull();
+        (await SettingsOfAsync(id, includeInactive: true)).State.Should().Be("quarantined");
+        (await Store.TableMetadata.ApplyDatasetSettingsAsync(new DatasetSettingsWrite(id, AdminSid, State: "active"))).Should().BeNull();
+
+        var reactivated = await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, "active") with { IncludeInactive = true });
+
+        reactivated!.StateChanged.Should().BeTrue();
+        (await Store.TableMetadata.GetActiveTableIdentifierAsync(id)).Should().Be(id);
+        (await SettingsOfAsync(id)).State.Should().Be("active");
+    }
 }
 
 [Collection(GovernancePostgresCollection.Name)]

@@ -1,5 +1,6 @@
 namespace Autheris.Api.Endpoints;
 
+using Autheris.Domain.Common;
 using Autheris.Api.Errors;
 using System.Text.Json;
 using System.Threading;
@@ -166,7 +167,7 @@ public static partial class GovernanceEndpoints
                 }
 
                 var proposal = await proposals!.SubmitAsync(context.User, manifest, callerContext, pruneMode, ct);
-                return Results.Accepted($"/api/v1/governance/consents/proposals/{proposal.Id:D}", proposal);
+                return Results.Accepted($"{ApiRoutes.ConsentManifests}/proposals/{proposal.Id:D}", proposal);
             }
 
             var result = await applyService.ApplyManifestAsync(context.User, manifest, dryRun, callerContext, pruneMode, ct);

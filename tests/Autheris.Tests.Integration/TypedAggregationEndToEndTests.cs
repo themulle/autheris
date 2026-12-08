@@ -221,7 +221,7 @@ public sealed class TypedAggregationEndToEndTests : IClassFixture<TypedAggregati
     {
         var first = await StartHostAsync();
         var import = await Client(first, roles: "GovernanceAdmin,ClusterAdmin,DbtAdmin")
-            .PostAsync("/modules/dbt/semantic-manifest", new StringContent(Manifest, Encoding.UTF8, "application/json"));
+            .PostAsync("/api/v1/integrations/dbt/semantic-manifest", new StringContent(Manifest, Encoding.UTF8, "application/json"));
         import.StatusCode.ShouldBe(HttpStatusCode.OK, await import.Content.ReadAsStringAsync());
 
         using var restarted = NewHost();
@@ -243,7 +243,7 @@ public sealed class TypedAggregationEndToEndTests : IClassFixture<TypedAggregati
     {
         var host = await StartHostAsync();
         (await Client(host, roles: "GovernanceAdmin,ClusterAdmin,DbtAdmin", tenant: "tenant_a")
-            .PostAsync("/modules/dbt/semantic-manifest", new StringContent(Manifest, Encoding.UTF8, "application/json")))
+            .PostAsync("/api/v1/integrations/dbt/semantic-manifest", new StringContent(Manifest, Encoding.UTF8, "application/json")))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
 
         using var doc = await GraphQlAsync(Client(host, tenant: "tenant_b"), "{ queryMetrics(metrics: [\"revenue\"]) { count } }");

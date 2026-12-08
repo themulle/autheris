@@ -218,7 +218,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
 
         var realCatalogStore = new ProductCatalogStore(
             Store.Services.GetRequiredService<IProductCatalogObjectWriter>(),
-            Store.Services.GetRequiredService<IClassificationRepository>(),
+            Store.Services.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationService>(),
             TimeProvider.System,
             registry);
         var toggleCatalogStore = new ToggleFailingCatalogStore(realCatalogStore);

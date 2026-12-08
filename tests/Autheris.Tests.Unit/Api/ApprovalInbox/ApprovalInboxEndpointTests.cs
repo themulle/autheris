@@ -63,6 +63,21 @@ public sealed class ApprovalInboxEndpointTests
         hitl.Calls.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task Kind_ProfileAssignment_QueriesOnlyThatSource()
+    {
+        var hitl = new FixedSource(ApprovalKind.HitlTicket, [Item(ApprovalKind.HitlTicket, "h-1", T0)]);
+        var assignments = new FixedSource(ApprovalKind.ProfileAssignment, [Item(ApprovalKind.ProfileAssignment, "pa-1", T0)]);
+        var ctx = Context(Alice, null, ("kind", "PROFILE_ASSIGNMENT"));
+
+        var (status, body) = await ExecuteAsync(await Get(ctx, hitl, assignments), ctx);
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        Ids(body).ShouldBe(["pa-1"]);
+        hitl.Calls.ShouldBe(0);
+        assignments.Calls.ShouldBe(1);
+    }
+
     [Theory]
     [InlineData("hitl_ticket")]
     [InlineData("1")]
@@ -285,7 +300,7 @@ public sealed class ApprovalInboxEndpointTests
             .Select(e => e.RoutePattern.RawText).ToList();
 
         routes.Count(r => r == "/api/v1/me/inbox").ShouldBe(1);
-        routes.ShouldNotContain("/api/governance/hitl/pending");
+        routes.ShouldNotContain("/api/v1/governance/hitl/pending");
         var inbox = builder.DataSources.SelectMany(ds => ds.Endpoints).OfType<RouteEndpoint>().Single(e => e.RoutePattern.RawText == "/api/v1/me/inbox");
         inbox.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>().ShouldContain(a => a.Policy == Autheris.Api.Security.GatewayPolicies.AuthenticatedCaller);
     }

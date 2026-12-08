@@ -83,7 +83,7 @@ public static class McpToolAnnotations
         Add(Effect.Adds, McpDatasetTools.RequestAccess, McpDatasetTools.SubmitQueryJob, McpAdminTools.PlanAccess, McpAdminTools.RegisterDatasource);
 
         Add(Effect.Overwrites,
-            McpAdminTools.ApplyAccess, McpAdminTools.SetDatasetState, McpDatasetTools.CancelQueryJob,
+            McpAdminTools.ApplyAccess, McpDatasetTools.CancelQueryJob,
             McpAdminTools.SetDatasetCatalog, McpDocTools.DepositDocumentation);
 
         // invoke_api reaches the same governed SQL path through POST /api/v1/sql.

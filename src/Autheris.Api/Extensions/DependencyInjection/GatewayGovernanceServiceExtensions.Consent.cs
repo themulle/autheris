@@ -99,6 +99,15 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetRequiredService<Autheris.Application.Governance.Requests.IPermissionRequestEngine>(),
                 sp.GetService<Autheris.Application.Common.Interfaces.IIdentitySubjectResolver>()));
         services.AddSingleton<Autheris.Application.Policy.Classification.IClassificationAdminService, Autheris.Application.Policy.Classification.ClassificationAdminService>();
+        services.AddSingleton<Autheris.Application.Governance.Classification.IColumnClassificationService>(sp =>
+            new Autheris.Application.Governance.Classification.ColumnClassificationService(
+                sp.GetRequiredService<Autheris.Application.Governance.Domains.GovernanceDomainService>(),
+                sp.GetRequiredService<Autheris.Application.Common.Interfaces.ITableMetadataRepository>(),
+                sp.GetRequiredService<Autheris.Application.Common.Interfaces.IClassificationRepository>(),
+                sp.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>(),
+                sp.GetRequiredService<Autheris.Application.Common.Interfaces.IGovernanceCapabilities>(),
+                sp.GetService<TimeProvider>()));
+        Autheris.Application.Policy.Classification.IngestionColumnWriterServiceCollectionExtensions.AddAutherisIngestionColumnWriter(services);
         services.AddSingleton<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileGrantMaterializer, Autheris.Application.ConsentRequests.ProfileAssignments.ProfileGrantMaterializer>();
         services.AddScoped<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentMaintenanceService, Autheris.Application.ConsentRequests.ProfileAssignments.ProfileAssignmentMaintenanceService>();
         services.AddSingleton<Autheris.Infrastructure.Persistence.PermissionRequestStore>(sp =>
@@ -160,6 +169,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddScoped<Autheris.Application.Governance.Requests.IPermissionRequestEngine>(sp => sp.GetRequiredService<Autheris.Application.Governance.Requests.PermissionRequestEngine>());
         services.AddScoped<Autheris.Application.Governance.Requests.SelfGrantService>();
         services.AddSingleton<Autheris.Application.Governance.Requests.GrantRevokeAuthority>();
+        services.AddScoped<Autheris.Application.Governance.Grants.IGrantListService, Autheris.Application.Governance.Grants.GrantListService>();
         services.AddScoped<Autheris.Application.Governance.Requests.PermissionInboxService>(sp =>
             new Autheris.Application.Governance.Requests.PermissionInboxService(
                 sp.GetRequiredService<Autheris.Application.Common.Interfaces.IConsentApprovalRepository>(),
@@ -178,6 +188,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.ClassificationInboxSource>();
         services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.DbtInboxSource>();
         services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.HitLInboxSource>();
+        services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.ProfileAssignmentInboxSource>();
         services.AddSingleton<Autheris.Application.Governance.Grants.IGrantRevocationService>(sp => new Autheris.Application.Governance.Grants.GrantRevocationService(
             sp.GetRequiredService<Autheris.Application.Common.Interfaces.IConsentRepository>(),
             sp.GetRequiredService<Autheris.Application.Common.Interfaces.IConsentApprovalRepository>(),

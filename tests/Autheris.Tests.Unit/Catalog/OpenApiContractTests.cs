@@ -81,7 +81,9 @@ public sealed class OpenApiContractTests
             typeof(ExternalCatalogChangeDto),
             typeof(ExternalCatalogChangesResponseDto),
             typeof(ConsentRequestDto),
+            typeof(ConsentEventDto),
             typeof(ConsentGrantDto),
+            typeof(Autheris.Api.Endpoints.Grants.GrantListItem),
             typeof(GrantProvisioningDto),
             typeof(CreateConsentRequestBody),
             typeof(CreateConsentRequestTarget),
@@ -112,7 +114,8 @@ public sealed class OpenApiContractTests
     }
 
     /// <summary>Path prefixes whose list routes already use the common paging binder; later work packages extend this list.</summary>
-    private static readonly string[] BinderPathPrefixes = ["/api/v1/catalog/"];
+    private static readonly string[] BinderPathPrefixes =
+        ["/api/v1/catalog/", "/api/v1/consents/", "/api/v1/governance/containers/", "/api/v1/grants"];
 
     [Fact]
     public void Documented_Paging_Parameters_Match_Binder()
@@ -124,8 +127,12 @@ public sealed class OpenApiContractTests
         var expectedMax = new Dictionary<string, int>(StringComparer.Ordinal)
         {
             ["/api/v1/catalog/objects"] = PagingLimits.Standard.Max,
-            ["/api/v1/catalog/objects/{id}/relations"] = PagingLimits.Standard.Max,
+            ["/api/v1/catalog/objects/{objectId}/relations"] = PagingLimits.Standard.Max,
             ["/api/v1/catalog/changes"] = PagingLimits.Feed.Max,
+            ["/api/v1/consents/requests"] = PagingLimits.Standard.Max,
+            ["/api/v1/consents/events"] = PagingLimits.Feed.Max,
+            ["/api/v1/governance/containers/{kind}/{id}/grants"] = PagingLimits.Standard.Max,
+            ["/api/v1/grants"] = PagingLimits.Standard.Max,
         };
 
         var checkedOperations = 0;
@@ -147,7 +154,7 @@ public sealed class OpenApiContractTests
 
                 queryNames.Where(retired.Contains).Should().BeEmpty($"{operation.Name} {path.Name} must not document a retired paging name");
 
-                if (expectedMax.TryGetValue(path.Name, out var max))
+                if (operation.Name == "get" && expectedMax.TryGetValue(path.Name, out var max))
                 {
                     var limit = parameters.EnumerateArray().Single(p => p.GetProperty("name").GetString() == "limit");
                     limit.GetProperty("schema").GetProperty("maximum").GetInt32().Should().Be(max, path.Name);

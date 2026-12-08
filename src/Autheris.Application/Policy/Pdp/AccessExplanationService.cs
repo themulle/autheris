@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Catalog.Interfaces;
+using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Paging;
 using Autheris.Domain.Audit;
@@ -39,28 +40,9 @@ public enum ExplainOutcome
 
 public sealed record ExplainResult(ExplainOutcome Outcome, AccessExplanation? Explanation = null);
 
-/// <summary>One active grant record as shown to an authorized administrator: ids, names and counts only, never row-filter values.</summary>
-public sealed record GrantRecordView(
-    Guid GrantId,
-    string Effect,
-    string GranteeType,
-    string? GranteeSid,
-    IReadOnlyList<string> Operations,
-    IReadOnlyList<ColumnStateExplanation> Columns,
-    IReadOnlyList<Guid> RowFilterIds,
-    DateTimeOffset ValidFrom,
-    DateTimeOffset ValidTo,
-    string? ApprovedBy,
-    string GrantKind = "Data",
-    IReadOnlyList<string>? TargetColumns = null);
-
-public sealed record GrantsListResult(ExplainOutcome Outcome, IReadOnlyList<GrantRecordView>? Grants = null, bool Truncated = false);
-
 public interface IAccessExplanationService
 {
     Task<ExplainResult> ExplainAsync(SecurityPrincipalContext caller, ExplainRequest request, CancellationToken ct = default);
-
-    Task<GrantsListResult> ListGrantsAsync(SecurityPrincipalContext caller, string? objectName, CancellationToken ct = default);
 }
 
 /// <summary>Builds the context of another subject for an explain call; null = not resolvable (the call is rejected, fail closed).</summary>
@@ -95,7 +77,7 @@ public sealed class DegradedExplainSubjectResolver : IExplainSubjectResolver
 }
 
 /// <summary>
-/// Explain and grants listing. The decision always comes from <see cref="IAccessDecisionPoint"/>
+/// Explain. The decision always comes from <see cref="IAccessDecisionPoint"/>
 /// (no second decision logic). Roles only gate this control-plane read, they never grant data access.
 /// </summary>
 public sealed class AccessExplanationService(
@@ -103,12 +85,10 @@ public sealed class AccessExplanationService(
     ITableMetadataRepository tables,
     ICatalogVisibilityService visibility,
     IContainerOwnership owners,
-    IConsentRepository consents,
     IExplainSubjectResolver subjectResolver,
     IAuditWriter audit,
     TimeProvider? timeProvider = null) : IAccessExplanationService
 {
-    private const int MaxGrantPages = 10;
     private const int MaxSubjectLength = 256;
     private static readonly Regex SubjectIdFormat = new(@"^[A-Za-z0-9._:@\-]+$", RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
@@ -121,15 +101,6 @@ public sealed class AccessExplanationService(
         var (outcome, explanation, subjectSid) = await ExplainCoreAsync(caller, request, ct).ConfigureAwait(false);
         await AuditAsync(AuditEventTypes.AuthzExplain, caller, request.ObjectName, subjectSid, outcome, explanation?.Allowed, ct).ConfigureAwait(false);
         return new ExplainResult(outcome, outcome == ExplainOutcome.Ok ? explanation : null);
-    }
-
-    public async Task<GrantsListResult> ListGrantsAsync(SecurityPrincipalContext caller, string? objectName, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(caller);
-
-        var (outcome, grants, truncated) = await ListGrantsCoreAsync(caller, objectName, ct).ConfigureAwait(false);
-        await AuditAsync(AuditEventTypes.AuthzGrantsList, caller, objectName, null, outcome, null, ct).ConfigureAwait(false);
-        return new GrantsListResult(outcome, outcome == ExplainOutcome.Ok ? grants : null, truncated);
     }
 
     private async Task<(ExplainOutcome, AccessExplanation?, string?)> ExplainCoreAsync(SecurityPrincipalContext caller, ExplainRequest request, CancellationToken ct)
@@ -197,46 +168,6 @@ public sealed class AccessExplanationService(
         }
     }
 
-    private async Task<(ExplainOutcome, IReadOnlyList<GrantRecordView>?, bool)> ListGrantsCoreAsync(SecurityPrincipalContext caller, string? objectName, CancellationToken ct)
-    {
-        var (lookup, _, metadata) = await FindObjectAsync(caller, objectName, ct).ConfigureAwait(false);
-        if (lookup != ExplainOutcome.Ok)
-        {
-            return (lookup, null, false);
-        }
-
-        try
-        {
-            if (!await IsPrivilegedAsync(caller, metadata!.Identifier, ct).ConfigureAwait(false))
-            {
-                return (ExplainOutcome.Forbidden, null, false);
-            }
-
-            var views = new List<GrantRecordView>();
-            var now = _time.GetUtcNow();
-            var truncated = false;
-            Guid? after = null;
-            for (var page = 0; page < MaxGrantPages; page++)
-            {
-                var result = await consents.GetConsentPageAsync(new ConsentPageQuery(caller.TenantId, metadata.Identifier, AfterId: after, GrantKind: null), ct).ConfigureAwait(false);
-                views.AddRange(result.Items.Where(c => c.IsActive(now)).Select(ToView));
-                if (result.NextAfterId is not { } next)
-                {
-                    break;
-                }
-
-                after = next;
-                truncated = page == MaxGrantPages - 1;
-            }
-
-            return (ExplainOutcome.Ok, views, truncated);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return (ExplainOutcome.NotFound, null, false);
-        }
-    }
-
     /// <summary>Uniform NotFound for unknown, foreign-tenant, hidden or unresolvable objects (no existence oracle).</summary>
     private async Task<(ExplainOutcome Outcome, TableMetadata? VisibleMetadata, TableMetadata? RawMetadata)> FindObjectAsync(SecurityPrincipalContext caller, string? objectName, CancellationToken ct)
     {
@@ -245,29 +176,13 @@ public sealed class AccessExplanationService(
             return (ExplainOutcome.BadRequest, null, null);
         }
 
-        try
-        {
-            if (caller.ResolvedTenant is not { Value: not null } tenant)
-            {
-                return (ExplainOutcome.NotFound, null, null);
-            }
-
-            var metadata = await tables.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
-            if (metadata is null
-                || (metadata.OwnerTenantId is { } ownerTenant && !string.Equals(ownerTenant, tenant.Value, StringComparison.Ordinal)))
-            {
-                return (ExplainOutcome.NotFound, null, null);
-            }
-
-            var visible = await visibility.FindVisibleAsync(new CatalogCaller(caller.Principal, tenant, CatalogChannel.Rest), id, ct).ConfigureAwait(false);
-            return visible is { Table: { } visibleTable }
-                ? (ExplainOutcome.Ok, visibleTable, metadata)
-                : (ExplainOutcome.NotFound, null, null);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        if (caller.ResolvedTenant is not { Value: not null } tenant)
         {
             return (ExplainOutcome.NotFound, null, null);
         }
+
+        var (found, visible, raw) = await VisibleObjectResolver.ResolveAsync(tables, visibility, caller, tenant, id, ct).ConfigureAwait(false);
+        return found ? (ExplainOutcome.Ok, visible, raw) : (ExplainOutcome.NotFound, null, null);
     }
 
     private static bool IsValidSubjectId(string? sid)
@@ -285,38 +200,6 @@ public sealed class AccessExplanationService(
         => caller.HasRole(GatewayRole.GovernanceAdmin)
            || caller.HasRole(GatewayRole.SecurityAuditor)
            || await owners.IsAuthorizedApproverForTableInTenantAsync(table, caller.UserSid, caller.TenantId, ct).ConfigureAwait(false);
-
-    private static GrantRecordView ToView(Consent c)
-    {
-        var operations = new List<string>();
-        if (c.GrantKind == PermissionGrantKind.Unmask)
-        {
-            operations.Add("Unmask");
-        }
-        else
-        {
-            if (c.ColumnRules.Count > 0 || c.WriteRules.Count == 0)
-            {
-                operations.Add("Read");
-            }
-
-            operations.AddRange(c.WriteRules.Select(w => w.Operation.ToString()));
-        }
-
-        return new GrantRecordView(
-            c.Id,
-            c.Effect.ToString(),
-            c.GranteeType.ToString(),
-            c.GranteeSid?.Value,
-            operations,
-            c.ColumnRules.Select(r => new ColumnStateExplanation(r.ColumnName, r.AccessLevel)).ToList(),
-            c.RowFilters.Select(f => f.Id).ToList(),
-            c.ValidFrom,
-            c.EffectiveValidTo,
-            c.CreatedBySid?.Value,
-            c.GrantKind.ToString(),
-            c.TargetColumns);
-    }
 
     private Task AuditAsync(string eventType, SecurityPrincipalContext caller, string? objectName, string? subjectSid, ExplainOutcome outcome, bool? allowed, CancellationToken ct)
     {

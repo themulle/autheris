@@ -132,21 +132,30 @@ public sealed class EventAndWebhookIntegrationTests : IClassFixture<EventAndWebh
             Columns = [new TableColumn { ColumnName = "email", DataType = "TEXT" }]
         });
 
-        // Act 2: Set Dataset State
-        var stateReq = new AdminSetDatasetStateRequest(
-            DatasetId: "crm.customers",
-            State: "inactive",
-            Reason: "Maintenance mode");
-
-        var stateResult = await planningService.SetDatasetStateAsync(stateReq, "admin-1");
-        stateResult.ShouldNotBeNull();
+        // Act 2: Set Dataset State (the catalog settings service is the only writer of the lifecycle state)
+        var catalog = scope.ServiceProvider.GetRequiredService<Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService>();
+        var admin = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+        [
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-ADMIN-1"),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "S-1-5-21-ADMIN-1"),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "ClusterAdmin"),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin"),
+            new System.Security.Claims.Claim("tenant_id", "tenant-default")
+        ], "TestAuth"));
+        var stateResult = await catalog.ApplyAsync(
+            admin,
+            "crm.public.customers",
+            new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null, State: "inactive", StateReason: "Maintenance mode"),
+            "admin",
+            CancellationToken.None);
+        stateResult.IsSuccess.ShouldBeTrue();
 
         // Assert
         await ((IGatewayEventBusDrain)eventBus).DrainAsync();
         lock (receivedEvents)
         {
             receivedEvents.ShouldContain(e => e is AccessPlanCreatedEvent && ((AccessPlanCreatedEvent)e).DatasetId == "crm.customers");
-            receivedEvents.ShouldContain(e => e is DatasetStateChangedEvent && ((DatasetStateChangedEvent)e).DatasetId == "crm.customers");
+            receivedEvents.ShouldContain(e => e is DatasetStateChangedEvent && ((DatasetStateChangedEvent)e).DatasetId == "crm.public.customers");
         }
     }
 

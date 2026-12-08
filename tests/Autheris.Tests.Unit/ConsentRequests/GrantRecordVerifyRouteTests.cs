@@ -19,7 +19,7 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GrantRecordVerifyRouteTests
 {
-    private const string Route = "/api/v1/consent/grant-records/verify";
+    private const string Route = "/api/v1/consents/grant-records/verify";
     private static readonly GrantRecordVerifyRequest Range = new(FromSeq: 1, ToSeq: 1);
 
     private static async Task<ConsentApiTestHarness> SeededAsync(int? proofPerMinute = null)

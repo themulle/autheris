@@ -219,7 +219,7 @@ public sealed class SecurityReviewMcpHighTests
     private static readonly string[] AdminToolNames =
     [
         McpAdminTools.PlanAccess, McpAdminTools.ApplyAccess, McpAdminTools.RegisterDatasource,
-        McpAdminTools.SetDatasetState, McpAdminTools.ResolvePrincipal
+        McpAdminTools.SetDatasetCatalog, McpAdminTools.ResolvePrincipal
     ];
 
     public static TheoryData<string, string> AdminToolsAndRoles()
@@ -266,7 +266,7 @@ public sealed class SecurityReviewMcpHighTests
     [InlineData("admin_plan_access")]
     [InlineData("admin_apply_access")]
     [InlineData("admin_register_datasource")]
-    [InlineData("admin_set_dataset_state")]
+    [InlineData("admin_set_dataset_catalog")]
     [InlineData("admin_resolve_principal")]
     public async Task SR_H_02_ReadOnlySession_IsDeniedAdminTools_EvenForClusterAdmin(string tool)
     {

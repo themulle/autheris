@@ -285,9 +285,9 @@ public sealed class CdcStreamAdminEndpointsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("GET", "/modules/events/v1/cdc/streams")]
-    [InlineData("POST", "/modules/events/v1/cdc/streams/{id}/resync")]
-    [InlineData("POST", "/modules/events/v1/cdc/streams/{id}/rotate-image-key")]
+    [InlineData("GET", "/api/v1/cdc/streams")]
+    [InlineData("POST", "/api/v1/cdc/streams/{id}/resync")]
+    [InlineData("POST", "/api/v1/cdc/streams/{id}/rotate-image-key")]
     public void Routes_RequireGovernanceAdmin_NeverAnonymous(string method, string pattern)
     {
         var provider = new ServiceCollection()

@@ -17,8 +17,8 @@ public sealed class GovernanceAuditSecurityTests
 {
     private static DefaultHttpContext Ctx(string role)
     {
-        var ctx = new DefaultHttpContext { RequestServices = new ServiceCollection().BuildServiceProvider() };
-        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME")], "test"));
+        var ctx = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME"), new Claim("tenant_id", "t1")], "test"));
         ctx.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId("t1");
         return ctx;
     }
@@ -28,7 +28,7 @@ public sealed class GovernanceAuditSecurityTests
     [Fact]
     public async Task ForeignTenant_NonClusterAdmin_Returns403CrossTenantProblem()
     {
-        var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), Repo(), null, null, null, null, null, "t2");
+        var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), Repo(), null, null, null, "t2");
 
         StatusOf(result).ShouldBe(StatusCodes.Status403Forbidden);
         var body = await BodyAsync(result);
@@ -38,8 +38,8 @@ public sealed class GovernanceAuditSecurityTests
     [Fact]
     public async Task InvalidAndForeignTenant_ReturnIdenticalProblem()
     {
-        var foreign = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), Repo(), null, null, null, null, null, "t2");
-        var invalid = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), Repo(), null, null, null, null, null, "bad tenant!");
+        var foreign = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), Repo(), null, null, null, "t2");
+        var invalid = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), Repo(), null, null, null, "bad tenant!");
 
         StatusOf(invalid).ShouldBe(StatusOf(foreign));
         Detail(await BodyAsync(invalid)).ShouldBe(Detail(await BodyAsync(foreign)));
@@ -52,7 +52,7 @@ public sealed class GovernanceAuditSecurityTests
         var ctx = Ctx("GovernanceAdmin");
         ctx.Request.Path = "/api/v1/governance/audit";
 
-        var result = await GovernanceEndpoints.ListAuditPageAsync(ctx, Repo(), null, null, null, null, null, "t2");
+        var result = await GovernanceEndpoints.ListAuditPageAsync(ctx, Repo(), null, null, null, "t2");
 
         System.Text.Json.JsonDocument.Parse(await BodyAsync(result)).RootElement.GetProperty("instance").GetString().ShouldBe("/api/v1/governance/audit");
     }
@@ -60,7 +60,7 @@ public sealed class GovernanceAuditSecurityTests
     [Fact]
     public async Task ForeignTenant_ClusterAdmin_StillAllowed()
     {
-        var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), Repo(), null, null, null, null, null, "platform");
+        var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), Repo(), null, null, null, "platform");
 
         StatusOf(result).ShouldBe(StatusCodes.Status200OK);
     }
@@ -68,7 +68,7 @@ public sealed class GovernanceAuditSecurityTests
     [Fact]
     public async Task Problem_DoesNotEchoTenant()
     {
-        var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), Repo(), null, null, null, null, null, "secret-tenant-xyz");
+        var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), Repo(), null, null, null, "secret-tenant-xyz");
 
         (await BodyAsync(result)).ShouldNotContain("secret-tenant-xyz");
     }

@@ -34,7 +34,7 @@ public static partial class UsageEndpoints
     private static void MapReportEndpoints(IEndpointRouteBuilder app)
     {
         ConfigureReportEndpoint(
-            app.MapGet("/api/v1/usage/me", (
+            app.MapGet("/api/v1/me/usage", (
                 HttpContext httpContext,
                 [FromServices] IUsageReportService reportService,
                 string? from = null,
@@ -751,9 +751,30 @@ public static partial class UsageEndpoints
             }
         }
 
+        // The table GUID filter is retired; ignoring it silently would widen the result, so any presence of the key is rejected.
+        if (q.ContainsKey("tableId"))
+        {
+            filters = default;
+            error = ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "The 'tableId' filter is not supported; use 'datasetId'.", httpContext);
+            return false;
+        }
+
+        string? datasetFilter = null;
+        if (q.TryGetValue("datasetId", out var datasetValues))
+        {
+            if (datasetValues.Count != 1 || !DatasetId.TryParse(datasetValues[0], out var parsedDataset))
+            {
+                filters = default;
+                error = ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "Invalid 'datasetId' filter value.", httpContext);
+                return false;
+            }
+
+            datasetFilter = DatasetId.Format(parsedDataset);
+        }
+
         filters = new OptionalQueryFilters(
             DataSource: ReadQueryString(q, "dataSource"),
-            TableId: ReadQueryString(q, "tableId"),
+            TableId: datasetFilter,
             Transport: transport,
             Application: ReadQueryString(q, "application"),
             ClientId: ReadQueryString(q, "clientId"),

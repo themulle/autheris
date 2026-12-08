@@ -52,28 +52,6 @@ public class SecurityReviewG3EndpointAuthzTests
     }
 
     [Fact]
-    public async Task A2_OwnerOrAuditRoleAuthorizationMatrix_ForAuditRoutes()
-    {
-        foreach (var role in new[] { "GovernanceAdmin", "ClusterAdmin", "TenantAdmin", "SecurityAuditor" })
-        {
-            (await GovernanceEndpoints.IsAuthorizedForSimulationAsync(Ctx("t", [role]), null)).ShouldBeTrue(role);
-        }
-
-        (await GovernanceEndpoints.IsAuthorizedForSimulationAsync(Ctx("t", ["PrivacyAdmin"]), null)).ShouldBeFalse();
-        (await GovernanceEndpoints.IsAuthorizedForSimulationAsync(Ctx("t", ["Auditor"]), null)).ShouldBeFalse();
-        (await GovernanceEndpoints.IsAuthorizedForSimulationAsync(Ctx("t", ["Reader"]), "t.dbo.x")).ShouldBeFalse();
-
-        var repo = Substitute.For<IContainerOwnership>();
-        repo.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>()).Returns(true);
-        (await GovernanceEndpoints.IsAuthorizedForSimulationAsync(Ctx("t", ["Consumer"], repo), null)).ShouldBeFalse();
-        (await GovernanceEndpoints.IsAuthorizedForSimulationAsync(Ctx("t", ["Consumer"], repo), "t.dbo.x")).ShouldBeTrue();
-
-        var denyRepo = Substitute.For<IContainerOwnership>();
-        denyRepo.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>()).Returns(false);
-        (await GovernanceEndpoints.IsAuthorizedForSimulationAsync(Ctx("t", ["Consumer"], denyRepo), "t.dbo.x")).ShouldBeFalse();
-    }
-
-    [Fact]
     public void Gateway_NameListRoleCheck_IsExactNotHierarchical()
     {
         var consumer = Ctx("t", ["Consumer"]).User;

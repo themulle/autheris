@@ -150,24 +150,24 @@ if [ "$module_code" != "401" ]; then
   exit 1
 fi
 
-dbt_code="$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/modules/dbt/proposals)"
+dbt_code="$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/v1/integrations/dbt/proposals)"
 if [ "$dbt_code" != "401" ]; then
   dump_logs "$APP_NAME"
-  echo "Error: Expected HTTP 401 on /modules/dbt/proposals, got $dbt_code" >&2
+  echo "Error: Expected HTTP 401 on /api/v1/integrations/dbt/proposals, got $dbt_code" >&2
   exit 1
 fi
 
-events_code="$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/modules/events/v1/cdc/subscriptions)"
+events_code="$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/v1/cdc/subscriptions)"
 if [ "$events_code" != "401" ]; then
   dump_logs "$APP_NAME"
-  echo "Error: Expected HTTP 401 on /modules/events/v1/cdc/subscriptions, got $events_code" >&2
+  echo "Error: Expected HTTP 401 on /api/v1/cdc/subscriptions, got $events_code" >&2
   exit 1
 fi
 
-lineage_code="$(curl -sS -X POST -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/modules/lineage/openlineage/sync)"
+lineage_code="$(curl -sS -X POST -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/v1/lineage/openlineage/sync)"
 if [ "$lineage_code" != "401" ]; then
   dump_logs "$APP_NAME"
-  echo "Error: Expected HTTP 401 on POST /modules/lineage/openlineage/sync, got $lineage_code" >&2
+  echo "Error: Expected HTTP 401 on POST /api/v1/lineage/openlineage/sync, got $lineage_code" >&2
   exit 1
 fi
 

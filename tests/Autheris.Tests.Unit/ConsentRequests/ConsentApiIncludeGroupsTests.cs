@@ -58,7 +58,7 @@ public sealed class ConsentApiIncludeGroupsTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Member_sees_group_grant_only_when_includeGroups_is_true()
+    public async Task Member_sees_own_and_group_grants_but_never_other_groups()
     {
         await using var harness = ConsentApiTestHarness.Create();
         var userGrant = SeedGrant(harness, AliceSid, GranteeType.User);
@@ -67,37 +67,31 @@ public sealed class ConsentApiIncludeGroupsTests
 
         var alice = BuildPerson(AliceSid, AnalystsGroupSid);
 
-        // Default (includeGroups omitted): only direct user grants.
+        // The own-grants view is the default and the same with mine=true: own SID plus the groups of the identity pipeline.
         var defaultIds = ReadGrantIds(await harness.ListGrantsAsync(alice));
-        defaultIds.ShouldBe([userGrant.Id]);
+        defaultIds.ShouldBe([userGrant.Id, groupGrant.Id], ignoreOrder: true);
+        defaultIds.ShouldNotContain(otherGroupGrant.Id);
 
-        // Explicit includeGroups=false: still only direct user grants.
-        var falseIds = ReadGrantIds(await harness.ListGrantsAsync(alice, includeGroups: false));
-        falseIds.ShouldBe([userGrant.Id]);
-
-        // includeGroups=true: direct user grants + grants of groups the caller belongs to, never other groups.
-        var includedIds = ReadGrantIds(await harness.ListGrantsAsync(alice, includeGroups: true));
-        includedIds.ShouldBe([userGrant.Id, groupGrant.Id], ignoreOrder: true);
-        includedIds.ShouldNotContain(otherGroupGrant.Id);
+        var mineIds = ReadGrantIds(await harness.ListGrantsAsync(alice, ("mine", "true")));
+        mineIds.ShouldBe(defaultIds);
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Non_member_cannot_see_group_grant_even_with_includeGroups_or_grantee_param()
+    public async Task Non_member_cannot_see_group_grant_even_with_mine_or_a_foreign_grantee()
     {
         await using var harness = ConsentApiTestHarness.Create();
         var groupGrant = SeedGrant(harness, AnalystsGroupSid, GranteeType.Group);
 
         var bob = BuildPerson(BobSid, OtherGroupSid);
 
-        var withIncludeGroups = ReadGrantIds(await harness.ListGrantsAsync(bob, includeGroups: true));
-        withIncludeGroups.ShouldNotContain(groupGrant.Id);
+        ReadGrantIds(await harness.ListGrantsAsync(bob, ("mine", "true"))).ShouldNotContain(groupGrant.Id);
+        ReadGrantIds(await harness.ListGrantsAsync(bob)).ShouldNotContain(groupGrant.Id);
 
-        var withGranteeParam = ReadGrantIds(await harness.ListGrantsAsync(bob, grantee: AnalystsGroupSid.Value));
-        withGranteeParam.ShouldNotContain(groupGrant.Id);
-
-        var withBoth = ReadGrantIds(await harness.ListGrantsAsync(bob, grantee: AnalystsGroupSid.Value, includeGroups: true));
-        withBoth.ShouldNotContain(groupGrant.Id);
+        // A group the caller is not a member of is refused, never ignored.
+        var foreign = await harness.ListGrantsAsync(bob, ("granteeRef.id", AnalystsGroupSid.Value));
+        foreign.StatusCode.ShouldBe(403);
+        foreign.Body.ShouldNotContain(groupGrant.Id.ToString());
     }
 
     [Fact]

@@ -9,6 +9,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
+using Autheris.Application.Governance.Classification;
+using Autheris.Application.Governance.Domains;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -38,7 +40,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task D2_DbtAdmin_sync_lowers_table_class_from_confidential_to_internal()
     {
         var h = await CreateAsync(storedColumnMeta: null);
-        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, null), null, new Sid("seed"));
+        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, null, "INGESTION"), null, new Sid("seed"));
 
         var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: false);
 
@@ -51,7 +53,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task D2_DbtAdmin_sync_lowers_column_class_from_confidential_to_internal()
     {
         var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "confidential" });
-        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Confidential, null), new Sid("seed"));
+        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Confidential, null, "INGESTION"), new Sid("seed"));
 
         var result = await SyncAsync(h, "{}", """{ "classification": "internal" }""", clusterAdmin: false);
 
@@ -67,12 +69,12 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     {
         var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = storedClass });
         var stored = storedClass == "internal" ? ProtectionClass.Internal : ProtectionClass.Confidential;
-        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(stored, null), new Sid("seed"));
+        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(stored, null, "INGESTION"), new Sid("seed"));
 
         var result = await SyncAsync(h, "{}", "{}", clusterAdmin: false);
 
         result.Success.ShouldBeTrue();
-        h.Domains.ColumnProtections["email"].Class.ShouldBeNull();
+        (h.Domains.ColumnProtections.TryGetValue("email", out var cleared) ? cleared.Class : null).ShouldBeNull();
     }
 
     [Theory]
@@ -84,8 +86,8 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task D2_Secret_table_and_column_are_never_lowered_or_removed_for_any_caller(bool clusterAdmin, string? incoming)
     {
         var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "secret" });
-        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Secret, null), null, new Sid("seed"));
-        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null), new Sid("seed"));
+        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), null, new Sid("seed"));
+        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), new Sid("seed"));
 
         var meta = incoming is null ? "{}" : $$"""{ "classification": "{{incoming}}" }""";
         var result = await SyncAsync(h, meta, meta, clusterAdmin);
@@ -141,7 +143,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task D4_Stored_legacy_secret_is_kept_for_every_caller_when_incoming_is_lower_or_omitted(string? incoming)
     {
         var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "4_secret" });
-        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null), new Sid("seed"));
+        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), new Sid("seed"));
 
         var result = await SyncAsync(h, "{}", incoming is null ? "{}" : $$"""{ "classification": "{{incoming}}" }""", clusterAdmin: false);
 
@@ -162,7 +164,118 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
         h.Domains.ColumnProtections["email"].Class.ShouldBe(ProtectionClass.Confidential);
     }
 
-    private static Task<DbtSyncResult> SyncAsync(Harness h, string tableMeta, string columnMeta, bool clusterAdmin)
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task TableSkippedByPrecedence_WarnsAndCounts()
+    {
+        var h = await CreateAsync(storedColumnMeta: null);
+        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, null, "ADMIN"), null, new Sid("seed"));
+
+        var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: false);
+
+        result.Success.ShouldBeTrue();
+        h.Domains.TableProtection?.Class.ShouldBe(ProtectionClass.Confidential, "a manual table row is never overwritten by dbt");
+        h.Domains.TableProtection?.Source.ShouldBe("ADMIN");
+        result.SkippedByPrecedenceCount.ShouldBe(1);
+        var warning = result.Warnings.Single(w => w.Contains("table protection kept", StringComparison.Ordinal));
+        warning.ShouldBe("dbt table 'hr.core.employees': table protection kept; a higher-ranked source owns it (skipped by precedence).");
+        h.Store.TableWrites.ShouldHaveSingleItem().Source.ShouldBe(ClassificationSource.Ingestion);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task TableWrite_IsMadeAsTheIngestionWriter_AndKeepsTheStoredMask()
+    {
+        var h = await CreateAsync(storedColumnMeta: null);
+        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, "PII", "INGESTION"), null, new Sid("seed"));
+
+        var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: false);
+
+        result.Success.ShouldBeTrue();
+        var write = h.Store.TableWrites.ShouldHaveSingleItem();
+        write.Source.ShouldBe(ClassificationSource.Ingestion);
+        write.Actor.ShouldBe("system:dbt-sync");
+        write.OwnSourceRemovalsOnly.ShouldBeTrue();
+        write.Protection.ShouldBe(new ObjectProtection(ProtectionClass.Internal, "PII"));
+        h.Domains.TableProtection?.Class.ShouldBe(ProtectionClass.Internal);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SecretGuard_StillBlocksBeforeService(bool dryRun)
+    {
+        var h = await CreateAsync(storedColumnMeta: null);
+        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), null, new Sid("seed"));
+
+        var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: true, dryRun);
+
+        result.Warnings.ShouldContain(w => w.Contains("cannot downgrade protection class from SECRET to INTERNAL", StringComparison.Ordinal));
+        h.Store.TableWrites.ShouldBeEmpty("a guarded table makes no service or store call, in a dry run too");
+        h.Domains.TableProtection?.Class.ShouldBe(ProtectionClass.Secret);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ServiceMissing_NoTableWrite()
+    {
+        var h = await CreateAsync(storedColumnMeta: null, withService: false);
+        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, null, "INGESTION"), null, new Sid("seed"));
+
+        var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: false);
+
+        result.Success.ShouldBeTrue();
+        h.Domains.TableProtection?.Class.ShouldBe(ProtectionClass.Confidential, "no fallback to the repository write");
+        h.Store.TableWrites.ShouldBeEmpty();
+        result.Warnings.Count(w => w.Contains("governance domain service is not available", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("validation")]
+    [InlineData("exception")]
+    public async Task ValidationError_WarnsNoWrite_NoThrow(string failure)
+    {
+        var h = await CreateAsync(storedColumnMeta: null);
+        // A stored mask of PUBLIC is invalid, so the delegated validation rejects the write; the store failure covers an unexpected exception.
+        await h.Domains.SetTableProtectionAsync(
+            Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, failure == "validation" ? "PUBLIC" : "PII", "INGESTION"), null, new Sid("seed"));
+        if (failure == "exception")
+        {
+            h.Store.RespondTable = _ => throw new InvalidOperationException("secret detail that must not reach the warning");
+        }
+
+        var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: false);
+
+        result.Success.ShouldBeTrue();
+        h.Domains.TableProtection?.Class.ShouldBe(ProtectionClass.Confidential);
+        var warning = result.Warnings.Single(w => w.Contains("table protection not written", StringComparison.Ordinal));
+        warning.ShouldContain(failure == "validation" ? "MASK_CATEGORY_INVALID" : "PROTECTION_WRITE_FAILED");
+        warning.ShouldNotContain("secret detail");
+        warning.ShouldNotContain("PUBLIC");
+        if (failure == "validation")
+        {
+            h.Store.TableWrites.ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DryRun_ReportsTableSkip()
+    {
+        var h = await CreateAsync(storedColumnMeta: null);
+        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, null, "OWNER"), null, new Sid("seed"));
+
+        var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: false, dryRun: true);
+
+        result.SkippedByPrecedenceCount.ShouldBe(1);
+        result.Warnings.ShouldContain(w => w.Contains("table protection kept", StringComparison.Ordinal));
+        h.Store.TableWrites.ShouldHaveSingleItem().DryRun.ShouldBeTrue();
+        h.Domains.TableProtection?.Class.ShouldBe(ProtectionClass.Confidential);
+    }
+
+    private static Task<DbtSyncResult> SyncAsync(Harness h, string tableMeta, string columnMeta, bool clusterAdmin, bool dryRun = false)
     {
         var manifest = $$"""
         {
@@ -182,16 +295,16 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
             Tenant,
             IsClusterAdmin: clusterAdmin,
             IsGovernanceAdmin: !clusterAdmin);
-        return RunAsync(h, manifest, caller);
+        return RunAsync(h, manifest, caller, dryRun);
     }
 
-    private static async Task<DbtSyncResult> RunAsync(Harness h, string manifest, DbtGovernanceImportCaller caller)
+    private static async Task<DbtSyncResult> RunAsync(Harness h, string manifest, DbtGovernanceImportCaller caller, bool dryRun = false)
     {
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
-        return await h.Service.IngestManifestStreamAsync(stream, caller, dryRun: false, CancellationToken.None);
+        return await h.Service.IngestManifestStreamAsync(stream, caller, dryRun, CancellationToken.None);
     }
 
-    private static async Task<Harness> CreateAsync(Dictionary<string, string>? storedColumnMeta)
+    private static async Task<Harness> CreateAsync(Dictionary<string, string>? storedColumnMeta, bool withService = true)
     {
         var tableId = Guid.NewGuid();
         var metaRepo = new CountingBatchTableMetadataRepository();
@@ -214,6 +327,40 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
         });
 
         var domains = new Domains();
+        var columns = new InMemoryColumnClassificationService(
+            [],
+            InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()),
+            target => domains.ColumnProtections.GetValueOrDefault(target.Column),
+            (target, protection) =>
+            {
+                if (protection is null)
+                {
+                    domains.ColumnProtections.Remove(target.Column);
+                }
+                else
+                {
+                    domains.ColumnProtections[target.Column] = protection;
+                }
+            });
+        var store = new RecordingColumnStore
+        {
+            RespondTable = w =>
+            {
+                var current = domains.TableProtection;
+                if (current?.Source is { } owner && ClassificationSource.Rank(owner) > ClassificationSource.Rank(w.Source))
+                {
+                    return new TableProtectionWriteResult(ColumnWriteOutcome.SkippedByPrecedence, current, owner, [], []);
+                }
+
+                if (!w.DryRun)
+                {
+                    domains.TableProtection = w.Protection with { Source = w.Source };
+                }
+
+                return new TableProtectionWriteResult(ColumnWriteOutcome.Applied, current, current?.Source, [], []);
+            }
+        };
+        var domainService = Autheris.Tests.Unit.TestSupport.TableProtectionServices.For(domains, metaRepo, new AdjustableClassificationTimeProvider(FixedNow), store);
         var svc = new DbtMetadataIngestionService(
             new InMemoryDbtProposalRepository(),
             metaRepo,
@@ -231,11 +378,12 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
             classificationRepository: new TestInMemoryClassificationStore(Tenant.Value),
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
             governanceDomainRepository: domains,
-            governanceCacheInvalidator: new NoopInvalidator());
-        return new Harness(svc, domains, tableId);
+            governanceCacheInvalidator: new NoopInvalidator(),
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(columns, withService ? domainService : null));
+        return new Harness(svc, domains, tableId, store);
     }
 
-    private sealed record Harness(DbtMetadataIngestionService Service, Domains Domains, Guid TableId);
+    private sealed record Harness(DbtMetadataIngestionService Service, Domains Domains, Guid TableId, RecordingColumnStore Store);
 
     private sealed class NoopInvalidator : IGovernanceCacheInvalidator
     {
@@ -245,7 +393,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
 
     private sealed class Domains : IGovernanceDomainRepository
     {
-        public ObjectProtection? TableProtection { get; private set; }
+        public ObjectProtection? TableProtection { get; set; }
         public Dictionary<string, ObjectProtection> ColumnProtections { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
@@ -279,6 +427,6 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
         public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
-            throw new NotSupportedException();
+            Task.FromResult(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, Guid.Empty), null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, IsValid: true));
     }
 }

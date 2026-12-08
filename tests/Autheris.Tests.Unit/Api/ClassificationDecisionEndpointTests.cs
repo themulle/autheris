@@ -55,7 +55,7 @@ public sealed class ClassificationDecisionEndpointTests
         };
         context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, tenant);
         context.Items[SecurityPrincipalContext.TenantIdItemKey] = tenant;
-        context.Request.Path = "/api/governance/classification/proposals/decision";
+        context.Request.Path = "/api/v1/governance/classification/proposals/decision";
         context.Request.ContentType = "application/json";
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Response.Body = new MemoryStream();

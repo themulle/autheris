@@ -158,6 +158,21 @@ public sealed class Issue1383FourHouseClassesTests
         var classRepo = new TestInMemoryClassificationStore(TenantA.Value);
         var options = Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } });
 
+        var columnService = new InMemoryColumnClassificationService(
+            classRepo.ColumnClassifications,
+            InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()),
+            target => domainRepo.ColumnProtections.GetValueOrDefault(target.Column),
+            (target, protection) =>
+            {
+                if (protection is null)
+                {
+                    domainRepo.ColumnProtections.Remove(target.Column);
+                }
+                else
+                {
+                    domainRepo.ColumnProtections[target.Column] = protection;
+                }
+            });
         var svc = new DbtMetadataIngestionService(
             new InMemoryDbtProposalRepository(),
             metaRepo,
@@ -175,7 +190,8 @@ public sealed class Issue1383FourHouseClassesTests
             classificationRepository: classRepo,
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
             governanceDomainRepository: domainRepo,
-            governanceCacheInvalidator: cacheInvalidator);
+            governanceCacheInvalidator: cacheInvalidator,
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(columnService, Autheris.Tests.Unit.TestSupport.TableProtectionServices.For(domainRepo, metaRepo, new AdjustableClassificationTimeProvider(FixedNow))));
 
         // Step 1: Initial sync sets table=CONFIDENTIAL, salary=SECRET + data_categories=[FINANCIAL], department=CONFIDENTIAL
         const string manifest1 = """
@@ -243,7 +259,7 @@ public sealed class Issue1383FourHouseClassesTests
 
         domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Internal);
         domainRepo.ColumnProtections["salary"].Class.ShouldBe(ProtectionClass.Secret);
-        domainRepo.ColumnProtections["department"].Class.ShouldBeNull();
+        (domainRepo.ColumnProtections.TryGetValue("department", out var cleared) ? cleared.Class : null).ShouldBeNull();
     }
 
     [Theory]
@@ -345,7 +361,7 @@ public sealed class Issue1383FourHouseClassesTests
         public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
-            throw new NotSupportedException();
+            Task.FromResult(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, Guid.Empty), null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, IsValid: true));
     }
 
     private sealed class RecordingCacheInvalidator : IGovernanceCacheInvalidator

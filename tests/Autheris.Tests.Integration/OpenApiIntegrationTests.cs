@@ -1,7 +1,9 @@
 namespace Autheris.Tests.Integration;
 
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Autheris.Tests.Common.Hosting;
@@ -12,13 +14,15 @@ using Microsoft.Extensions.Configuration;
 using Shouldly;
 using Xunit;
 
-public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTests.HostFixture>
+public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTests.HostFixture>, IClassFixture<OpenApiIntegrationTests.SwitchesOffFixture>
 {
     private readonly WebApplicationFactory<Program> _factory;
+    private readonly WebApplicationFactory<Program> _switchesOff;
 
-    public OpenApiIntegrationTests(HostFixture factory)
+    public OpenApiIntegrationTests(HostFixture factory, SwitchesOffFixture switchesOff)
     {
         _factory = factory;
+        _switchesOff = switchesOff;
     }
 
     public sealed class HostFixture : IntegrationHost<HostFixture>
@@ -60,7 +64,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin");
 
-        var response = await client.GetAsync("/odata/v4/finance/openapi.json");
+        var response = await client.GetAsync("/odata/v4/$openapi?domain=finance");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Content.Headers.ContentType?.MediaType.ShouldBe("application/json");
 
@@ -124,7 +128,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         client.DefaultRequestHeaders.Add("X-Test-Roles", "StandardUser");
 
         var content = new System.Net.Http.StringContent("openapi: 3.0.0\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}", System.Text.Encoding.UTF8, "application/yaml");
-        var response = await client.PostAsync("/api/governance/catalog/ingest-openapi", content);
+        var response = await client.PostAsync("/api/v1/governance/catalog/ingest-openapi", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
@@ -148,7 +152,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         """;
         var content = new System.Net.Http.StringContent(spec, System.Text.Encoding.UTF8, "application/json");
         // Tenant-alpha publisher attempting to ingest into foreign domain tenant-bravo must be forbidden
-        var response = await client.PostAsync("/api/governance/catalog/ingest-openapi?domain=tenant-bravo", content);
+        var response = await client.PostAsync("/api/v1/governance/catalog/ingest-openapi?domain=tenant-bravo", content);
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
@@ -171,7 +175,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         """;
         var content = new System.Net.Http.StringContent(spec, System.Text.Encoding.UTF8, "application/json");
         // Tenant-alpha publisher ingesting into own domain tenant-alpha succeeds
-        var response = await client.PostAsync("/api/governance/catalog/ingest-openapi?domain=tenant-alpha", content);
+        var response = await client.PostAsync("/api/v1/governance/catalog/ingest-openapi?domain=tenant-alpha", content);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
@@ -182,7 +186,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin");
 
-        var response = await client.GetAsync("/api/v1/openapi/index");
+        var response = await client.GetAsync("/api/v1/openapi");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Content.Headers.ContentType?.MediaType.ShouldBe("application/json");
 
@@ -202,7 +206,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin");
 
-        var response = await client.GetAsync("/odata/v4/finance/openapi.json?mode=modular");
+        var response = await client.GetAsync("/odata/v4/$openapi?domain=finance&mode=modular");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var json = await response.Content.ReadAsStringAsync();
@@ -211,7 +215,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
 
         var firstSchema = schemas.EnumerateObject().First();
         firstSchema.Value.TryGetProperty("$ref", out var refProp).ShouldBeTrue();
-        refProp.GetString().ShouldStartWith("/odata/v4/$openapi/schemas/finance/");
+        refProp.GetString().ShouldStartWith("/odata/v4/$openapi?domain=finance&schema=");
     }
 
     [Fact]
@@ -221,7 +225,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin");
 
-        var response = await client.GetAsync("/odata/v4/$openapi/schemas/finance/dbo/finance_table_1");
+        var response = await client.GetAsync("/odata/v4/$openapi?domain=finance&schema=dbo&table=finance_table_1");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Content.Headers.ContentType?.MediaType.ShouldBe("application/json");
 
@@ -241,15 +245,121 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         openApiResponse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         // 2. OpenAPI Index
-        var indexResponse = await anonymousClient.GetAsync("/api/v1/openapi/index");
+        var indexResponse = await anonymousClient.GetAsync("/api/v1/openapi");
         indexResponse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         // 3. Domain OpenAPI
-        var domainResponse = await anonymousClient.GetAsync("/odata/v4/finance/openapi.json");
+        var domainResponse = await anonymousClient.GetAsync("/odata/v4/$openapi?domain=finance");
         domainResponse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         // 4. Standalone Schema
-        var schemaResponse = await anonymousClient.GetAsync("/odata/v4/$openapi/schemas/finance/dbo/finance_table_1");
+        var schemaResponse = await anonymousClient.GetAsync("/odata/v4/$openapi?domain=finance&schema=dbo&table=finance_table_1");
         schemaResponse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    public sealed class SwitchesOffFixture : IntegrationHost<SwitchesOffFixture>
+    {
+        protected override void ConfigureHostConfiguration(IConfigurationBuilder config)
+        {
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
+                ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
+                ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("OpenApiSwitchesOffTests"),
+                ["Gateway:OData:Enabled"] = "false",
+                ["Gateway:GraphQL:AppScopedTrustedDocuments:Enabled"] = "false",
+            });
+        }
+    }
+
+    private HttpClient Client(string roles)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
+        client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
+        return client;
+    }
+
+    [Fact]
+    public async Task AdminJson_Admin_Returns200WithWeakETag_And304OnRevalidation()
+    {
+        var client = Client("ClusterAdmin");
+        var response = await client.GetAsync("/api/v1/openapi/admin.json");
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var tag = response.Headers.ETag!.ToString();
+        tag.ShouldStartWith("W/\"");
+        response.Headers.CacheControl!.Private.ShouldBeTrue();
+
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        doc.RootElement.GetProperty("paths").EnumerateObject().ShouldNotContain(p => p.Name.StartsWith("/api/v1/dev", System.StringComparison.Ordinal));
+
+        var revalidate = new HttpRequestMessage(HttpMethod.Get, "/api/v1/openapi/admin.json");
+        revalidate.Headers.TryAddWithoutValidation("If-None-Match", tag);
+        (await client.SendAsync(revalidate)).StatusCode.ShouldBe(HttpStatusCode.NotModified);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task AdminJson_ForwardAuthAndPathVariants_Fail_Closed()
+    {
+        // SEC-1626-7, SEC-1626-8
+        var anonymous = _factory.CreateClient();
+        var governanceAdmin = Client("GovernanceAdmin");
+
+        // The in-memory test server refuses an encoded NUL while it builds the request path (Kestrel answers 400); either way it never serves the document.
+        var nulPath = "/api/v1/openapi/admin.json%00";
+        try
+        {
+            using var nulResponse = await anonymous.GetAsync(nulPath);
+            ((int)nulResponse.StatusCode).ShouldBeOneOf(400, 401, 403, 404);
+            using var adminNulResponse = await governanceAdmin.GetAsync(nulPath);
+            adminNulResponse.StatusCode.ShouldNotBe(HttpStatusCode.OK);
+        }
+        catch (System.InvalidOperationException)
+        {
+            // Rejected before the pipeline: nothing was served.
+        }
+
+        foreach (var path in new[] { "/api/v1/openapi/admin.json", "/api/v1/openapi/admin.json/", "/api/v1/openapi/ADMIN.JSON", "/api/v1/openapi/..%2fadmin.json", "/api/v1/openapi//admin.json" })
+        {
+            ((int)(await anonymous.GetAsync(path)).StatusCode).ShouldBeOneOf(401, 403, 404);
+            (await anonymous.GetAsync(path)).StatusCode.ShouldNotBe(HttpStatusCode.OK, path);
+            (await governanceAdmin.GetAsync(path)).StatusCode.ShouldNotBe(HttpStatusCode.OK, path);
+        }
+
+        (await anonymous.GetAsync("/api/v1/openapi/admin.json")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await governanceAdmin.GetAsync("/api/v1/openapi/admin.json")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        var forwarded = _factory.CreateClient();
+        forwarded.DefaultRequestHeaders.Add("X-Forwarded-User", "admin");
+        forwarded.DefaultRequestHeaders.Add("X-Forwarded-Groups", "ClusterAdmin");
+        (await forwarded.GetAsync("/api/v1/openapi/admin.json")).StatusCode.ShouldNotBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task AdminJson_OmitsRoutes_WhenSwitchesOff()
+    {
+        // SEC-1626-9, SEC-1626-10: the document is built from the live routes of this host.
+        var client = _switchesOff.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
+        client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin");
+
+        var response = await client.GetAsync("/api/v1/openapi/admin.json");
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var paths = doc.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToList();
+        paths.ShouldNotContain(p => p.StartsWith("/api/v1/admin/trusted-documents", System.StringComparison.Ordinal));
+        paths.ShouldNotContain(p => p.StartsWith("/api/v1/dev", System.StringComparison.Ordinal));
+
+        var index = await client.GetStringAsync("/api/v1/openapi");
+        index.ShouldNotContain("$openapi");
+        index.ShouldContain("/api/v1/openapi/admin.json");
+    }
+
+    [Fact]
+    public async Task OldIndexPath_IsAnUnknownDocument_For_Admin()
+    {
+        (await Client("ClusterAdmin").GetAsync("/api/v1/openapi/index")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 }

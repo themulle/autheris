@@ -77,16 +77,6 @@ public interface IAccessPlanningService
         CancellationToken ct = default);
 
     /// <summary>
-    /// Updates dataset lifecycle status (active, quarantined, deprecated, inactive) and records WORM audit.
-    /// </summary>
-    Task<AdminSetDatasetStateResult> SetDatasetStateAsync(
-        AdminSetDatasetStateRequest request,
-        string adminSid,
-        string? tenantId = null,
-        TenantId? restrictToTenant = null,
-        CancellationToken ct = default);
-
-    /// <summary>
     /// Performs fuzzy/prefix resolution of principals by display name, account, or SID.
     /// </summary>
     Task<AdminResolvePrincipalResult> ResolvePrincipalAsync(

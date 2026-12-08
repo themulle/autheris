@@ -103,12 +103,12 @@ public sealed class DelegatedAuditRouteIntegrationTests : IClassFixture<Delegate
     {
         var client = CreateClient("S-1-5-21-PLAIN-USER");
 
-        var response = await client.PostAsJsonAsync("/api/admin/tokens/revoke", new { subjectOrJti = "someone" });
+        var response = await client.PostAsJsonAsync("/api/v1/admin/tokens/revoke", new { subjectOrJti = "someone" });
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         var entries = await ReadAuditAsync();
         entries.ShouldContain(e => e.EventType == AuditEventTypes.AuthzEndpointDenied && e.Decision == "DENY"
-                                   && e.DetailsJson.Contains("/api/admin/tokens/revoke"));
+                                   && e.DetailsJson.Contains("/api/v1/admin/tokens/revoke"));
     }
 
     [Fact]
@@ -156,12 +156,12 @@ public sealed class DelegatedAuditRouteIntegrationTests : IClassFixture<Delegate
         var client = CreateClient("S-1-5-21-PLAIN-USER", "StandardUser");
         var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
 
-        var response = await client.PostAsync("/api/governance/catalog/ingest-openapi", content);
+        var response = await client.PostAsync("/api/v1/governance/catalog/ingest-openapi", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         var entries = await ReadAuditAsync();
         entries.ShouldContain(e => e.EventType == AuditEventTypes.AuthzEndpointDenied && e.Decision == "DENY"
-                                   && e.DetailsJson.Contains("/api/governance/catalog/ingest-openapi"));
+                                   && e.DetailsJson.Contains("/api/v1/governance/catalog/ingest-openapi"));
         entries.ShouldNotContain(e => e.EventType == "OPENAPI_CATALOG_INGESTED");
     }
 }

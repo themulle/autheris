@@ -67,7 +67,7 @@ Expected: HTTP 201. Note the `id` of the response as `$DOMAIN_ID`.
 ```bash
 curl -X PUT "$AUTHERIS/api/v1/governance/domains/$DOMAIN_ID/tables" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  -d '{"datasets":["shop.main.orders"]}'
+  -d '{"datasetIds":["shop.main.orders"]}'
 ```
 
 Expected: HTTP 200 with `"assignedCount":1`.
@@ -87,7 +87,7 @@ Expected: HTTP 403 and no rows in the body.
 The consumer asks for access with a justification of at least ten characters:
 
 ```bash
-curl -X POST "$AUTHERIS/api/v1/consent/requests" \
+curl -X POST "$AUTHERIS/api/v1/consents/requests" \
   -H "Authorization: Bearer $CONSUMER_TOKEN" -H "Content-Type: application/json" \
   -d '{"kind":"data","objectId":"shop.main.orders","justification":"Onboarding: first governed query","durationDays":7}'
 ```
@@ -99,7 +99,7 @@ Expected: HTTP 201 with `"status":"PENDING"`. Note the `id` as `$REQUEST_ID` and
 The administrator decides. The decider must differ from the requester (four-eyes principle); a requester cannot approve their own request. The decision carries the version the decider saw and an idempotency key, so a retry returns the same decision instead of deciding twice:
 
 ```bash
-curl -X POST "$AUTHERIS/api/v1/consent/requests/$REQUEST_ID/decision" \
+curl -X POST "$AUTHERIS/api/v1/consents/requests/$REQUEST_ID/decision" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
   -H "Idempotency-Key: onb-decision-1" \
   -d "{\"action\":\"APPROVE\",\"expectedVersion\":$VERSION}"

@@ -29,7 +29,7 @@ internal static class ApiDispatcherGolden
           - Request body: `{ "sql": "SELECT id, email FROM sales.public.customers" }`.
 
         ## 4. Governance & Access Self-Service
-        - **GET /api/v1/governance/me/access**: Transparent view of current identity, roles, and access boundaries.
+        - **GET /api/v1/me/access**: Transparent view of current identity, roles, and access boundaries.
         """;
 
     public const string StaticOpenApi = """

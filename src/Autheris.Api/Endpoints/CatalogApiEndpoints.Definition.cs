@@ -28,7 +28,7 @@ public static partial class CatalogApiEndpoints
     private static partial System.Text.RegularExpressions.Regex DefinitionNativeTypeRegex();
 
     internal static async Task<IResult> PutDatasetDefinitionHandler(
-        string id,
+        string datasetId,
         CatalogDatasetDefinitionRequest? request,
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Common.Interfaces.ITableMetadataRepository metadataRepository,
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Audit.IAuditWriter auditWriter,
@@ -38,9 +38,9 @@ public static partial class CatalogApiEndpoints
     {
         httpContext.Request.ApplyMaxRequestBodySize(1024 * 1024);
 
-        if (!DatasetId.TryParse(id, out var tableId))
+        if (!TryParseDatasetRoute(datasetId, httpContext, out var tableId, out _, out var invalidDataset))
         {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
+            return invalidDataset!;
         }
 
         if (request == null)
@@ -324,22 +324,6 @@ public sealed record CatalogDatasetDefinitionIndex(
     System.Collections.Generic.IReadOnlyList<string> Columns,
     bool Unique = false);
 
-public sealed record AdminSetDatasetStateDto(string State, string? Reason = null);
-
-public sealed record DatasetIndexDto(
-    string Name,
-    System.Collections.Generic.IReadOnlyList<string> Columns,
-    bool? IsUnique = null,
-    bool? Unique = null,
-    System.Collections.Generic.IReadOnlyList<string?>? Directions = null);
-
-public sealed record SetDatasetKeysDto(
-    System.Collections.Generic.IReadOnlyList<string>? PrimaryKey = null,
-    System.Collections.Generic.IReadOnlyList<string>? PrimaryKeyColumns = null,
-    System.Collections.Generic.IReadOnlyList<DatasetIndexDto>? Indexes = null,
-    System.Collections.Generic.IReadOnlyList<string?>? PrimaryKeyDirections = null);
-
-
 /// <summary>Partial update of the catalog settings of a dataset; an absent or null member is unchanged, removal is an explicit value.</summary>
 public sealed record PatchDatasetCatalogSettingsDto(
     System.Collections.Generic.IReadOnlyList<string>? Tags = null,
@@ -349,7 +333,11 @@ public sealed record PatchDatasetCatalogSettingsDto(
     bool? NonPersonal = null,
     bool? Hidden = null,
     System.Collections.Generic.IReadOnlyList<string>? HiddenColumns = null,
-    bool? SamplesDisabled = null);
+    bool? SamplesDisabled = null,
+    string? State = null,
+    string? StateReason = null,
+    Autheris.Application.Governance.Interfaces.SetDatasetKeysDto? Keys = null,
+    Autheris.Application.Governance.Interfaces.SetDatasetRequiredFiltersDto? RequiredFilters = null);
 
 public sealed record DatasetTagDto(string Tag, string Source);
 
@@ -362,10 +350,10 @@ public sealed record DatasetCatalogSettingsDto(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     System.Collections.Generic.IReadOnlyList<string>? RequiredFilterColumns = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string>>? RequiredFilterColumnGroups = null);
-
-public sealed record SetDatasetRequiredFiltersDto(
-    System.Collections.Generic.IReadOnlyList<string>? RequiredFilterColumns = null,
-    System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string>>? RequiredFilterColumnGroups = null);
+    System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string>>? RequiredFilterColumnGroups = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? State = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    System.Collections.Generic.IReadOnlyDictionary<string, object>? Keys = null);
 
 public sealed record SetRelationCrossDataSourceDto(bool AllowCrossDataSource);

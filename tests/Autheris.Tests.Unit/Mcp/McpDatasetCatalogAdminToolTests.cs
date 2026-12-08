@@ -123,6 +123,20 @@ public sealed class McpDatasetCatalogAdminToolTests
         _datasets.ReceivedCalls().ShouldBeEmpty();
     }
 
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData("3f2504e0-4f89-11d3-9a0c-0305e82c3301")]
+    [InlineData("a.b.c.d")]
+    [InlineData("sales.dbo.orders%2F")]
+    public async Task SetDatasetCatalog_GuidDataset_IsRejectedBeforeService(string dataset)
+    {
+        var result = await Run($$"""{"dataset":"{{dataset}}","tags":["x"],"planId":"plan_1","confirmationToken":"tok"}""");
+
+        result.IsSuccess.ShouldBeFalse();
+        _datasets.ReceivedCalls().ShouldBeEmpty();
+        _planning.ReceivedCalls().ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task NoServiceConfigured_IsAToolError_NothingIsAttempted()
     {
@@ -131,4 +145,50 @@ public sealed class McpDatasetCatalogAdminToolTests
 
         result.IsSuccess.ShouldBeFalse();
     }
+
+    [Fact]
+    public async Task SetCatalog_WithState_AppliesViaService()
+    {
+        var snapshot = new DatasetSettingsSnapshot("quarantined", new TableKeyDefinition(["id"], []), new DatasetRequiredFilters(["region"], []), new DatasetCatalogSettings([]));
+        _datasets.ApplyAsync(default, default!, default!, default!, default, default).ReturnsForAnyArgs(new DatasetCatalogResult(
+            DatasetCatalogOutcome.Applied, Orders, snapshot.Catalog, Snapshot: snapshot, ETag: "abc123") { StructuralVisible = true });
+
+        var result = await Run("""
+            {"dataset":"sales.dbo.orders","state":"quarantined","stateReason":"drift","keys":{"primaryKey":["id"]},
+             "requiredFilters":{"requiredFilterColumns":["region"]},"ifMatch":"\"abc-1\"","planId":"plan_1","confirmationToken":"tok"}
+            """);
+
+        result.IsSuccess.ShouldBeTrue();
+        await _datasets.Received(1).ApplyAsync(
+            Arg.Any<ClaimsPrincipal?>(),
+            "sales.dbo.orders",
+            Arg.Is<DatasetCatalogEdit>(e => e.State == "quarantined" && e.StateReason == "drift" && e.Keys!.PrimaryKey.Single() == "id" &&
+                e.RequiredFilters!.Columns.Single() == "region" && e.IfMatch!.Single() == "abc-1" && !e.Malformed && !e.IfMatchMalformed),
+            "mcp", Arg.Any<CancellationToken>(), false);
+        using var doc = System.Text.Json.JsonDocument.Parse(result.ContentJson);
+        doc.RootElement.GetProperty("etag").GetString().ShouldBe("\"abc123\"");
+        doc.RootElement.GetProperty("state").GetString().ShouldBe("quarantined");
+        doc.RootElement.GetProperty("keys").GetProperty("primaryKey")[0].GetString().ShouldBe("id");
+        doc.RootElement.GetProperty("requiredFilters").GetProperty("requiredFilterColumns")[0].GetString().ShouldBe("region");
+    }
+
+    [Fact]
+    public async Task SetCatalog_StaleIfMatch_PreconditionFailed()
+    {
+        _datasets.ApplyAsync(default, default!, default!, default!, default, default).ReturnsForAnyArgs(new DatasetCatalogResult(DatasetCatalogOutcome.PreconditionFailed));
+
+        var result = await Run("""{"dataset":"a.b.c","state":"active","ifMatch":"\"stale\"","planId":"plan_1","confirmationToken":"tok"}""");
+
+        result.IsSuccess.ShouldBeFalse();
+        result.ErrorMessage.ShouldBe("PRECONDITION_FAILED");
+    }
+
+    [Fact]
+    public void StateTool_IsNotRegistered()
+    {
+        McpAdminTools.Definitions().ShouldNotContain(d => d.Name == "admin_set_dataset_state");
+        McpAdminTools.IsAdminTool("admin_set_dataset_state").ShouldBeFalse();
+        McpToolGroups.IsKnownBuiltIn("admin_set_dataset_state").ShouldBeFalse();
+    }
 }
+

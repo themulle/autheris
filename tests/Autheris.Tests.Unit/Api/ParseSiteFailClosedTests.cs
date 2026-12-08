@@ -195,4 +195,84 @@ public sealed class ParseSiteFailClosedTests
         status.ShouldBe(400);
         Detail(body).ShouldBe("The request is invalid.");
     }
+
+    private static (bool Ok, UsageEndpoints.OptionalQueryFilters Filters, int? Status, string? Body) ReadUsageFilters(string query)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.QueryString = new QueryString(query);
+        context.Response.Body = new MemoryStream();
+        var ok = UsageEndpoints.TryReadOptionalFilters(context, out var filters, out var error);
+        string? body = null;
+        int? status = null;
+        if (error is not null)
+        {
+            context.RequestServices = new ServiceCollection().AddLogging().AddProblemDetails().BuildServiceProvider();
+            error.ExecuteAsync(context).GetAwaiter().GetResult();
+            status = context.Response.StatusCode;
+            context.Response.Body.Position = 0;
+            body = new StreamReader(context.Response.Body).ReadToEnd();
+        }
+
+        return (ok, filters, status, body);
+    }
+
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData("?datasetId=3f2504e0-4f89-11d3-9a0c-0305e82c3301")]
+    [InlineData("?datasetId=a.b.c.d")]
+    [InlineData("?datasetId=crm.public.customers%2F")]
+    [InlineData("?datasetId=")]
+    public void UsageFilters_DatasetId_Guid_IsRejected(string query)
+    {
+        var (ok, _, status, body) = ReadUsageFilters(query);
+
+        ok.ShouldBeFalse();
+        status.ShouldBe(400);
+        body!.ShouldNotContain("3f2504e0");
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void UsageFilters_LegacyTableId_IsRejected()
+    {
+        var (ok, _, status, _) = ReadUsageFilters("?tableId=crm.public.customers");
+
+        ok.ShouldBeFalse();
+        status.ShouldBe(400);
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void UsageFilters_LegacyTableId_Empty_IsRejected()
+    {
+        var (ok, _, status, _) = ReadUsageFilters("?tableId=");
+
+        ok.ShouldBeFalse();
+        status.ShouldBe(400);
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void UsageFilters_DatasetId_IsCanonicalized()
+    {
+        var (ok, filters, _, _) = ReadUsageFilters("?datasetId=public.customers");
+
+        ok.ShouldBeTrue();
+        filters.TableId.ShouldBe("default.public.customers");
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void UsageFilters_DatasetId_RepeatedValue_IsRejected()
+    {
+        ReadUsageFilters("?datasetId=crm.public.a&datasetId=crm.public.b").Ok.ShouldBeFalse();
+        ReadUsageFilters("?datasetId=crm.public.a,crm.public.b").Ok.ShouldBeFalse();
+    }
+
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData("?datasetId=%20crm.public.a")]
+    [InlineData("?datasetId=crm.public.a%20")]
+    public void UsageFilters_DatasetId_OuterWhitespace_IsRejected(string query) =>
+        ReadUsageFilters(query).Ok.ShouldBeFalse();
 }

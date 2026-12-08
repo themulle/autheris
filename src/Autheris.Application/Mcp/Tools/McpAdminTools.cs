@@ -20,14 +20,13 @@ public static class McpAdminTools
     public const string PlanAccess = "admin_plan_access";
     public const string ApplyAccess = "admin_apply_access";
     public const string RegisterDatasource = "admin_register_datasource";
-    public const string SetDatasetState = "admin_set_dataset_state";
     public const string ResolvePrincipal = "admin_resolve_principal";
     public const string SetDatasetCatalog = "admin_set_dataset_catalog";
 
     private static readonly TableIdentifier AdminControlPlaneTable = new("governance", "admin", "control_plane");
 
     private const string ConfirmationHint =
-        "Two-phase (ADR-03): the first call only returns a planId; confirm it with TOTP (POST /api/governance/plans/{planId}/confirm), " +
+        "Two-phase (ADR-03): the first call only returns a planId; confirm it with TOTP (POST /api/v1/governance/plans/{planId}/confirm), " +
         "then repeat the call with the same arguments plus planId and confirmationToken.";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -38,14 +37,15 @@ public static class McpAdminTools
 
     private static readonly JsonSerializerOptions StrictJsonOptions = new(JsonOptions)
     {
-        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false,
+        MaxDepth = 8
     };
 
     public static bool IsAdminTool(string? toolName) =>
         string.Equals(toolName, PlanAccess, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, ApplyAccess, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, RegisterDatasource, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(toolName, SetDatasetState, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, SetDatasetCatalog, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, ResolvePrincipal, StringComparison.OrdinalIgnoreCase);
 
@@ -136,37 +136,61 @@ public static class McpAdminTools
             TargetTable: AdminControlPlaneTable);
 
         yield return new McpToolDefinition(
-            Name: SetDatasetState,
-            Description: "Changes dataset lifecycle state (active, quarantined, deprecated, inactive) with WORM audit (R-58). " + ConfirmationHint,
-            InputJsonSchema: """
-            {
-              "type": "object",
-              "required": ["datasetId", "state"],
-              "properties": {
-                "datasetId": { "type": "string" },
-                "state": { "type": "string", "enum": ["active", "quarantined", "deprecated", "inactive"] },
-                "reason": { "type": "string" },
-                "planId": { "type": "string", "description": "Plan identifier returned by the first (planning) call." },
-                "confirmationToken": { "type": "string", "description": "HMAC-signed confirmation token of the TOTP-confirmed plan." }
-              }
-            }
-            """,
-            TargetGraphQLOperation: string.Empty,
-            TargetTable: AdminControlPlaneTable);
-
-        yield return new McpToolDefinition(
             Name: SetDatasetCatalog,
-            Description: "Sets the tags and privacy settings of a dataset (issue #111). Every change is audited. " + ConfirmationHint,
+            Description: "Sets the tags, privacy settings, lifecycle state, declared keys and required filters of a dataset (one atomic update; state, keys and requiredFilters need governance capacity). Every change is audited and returns the new ETag; pass it back as ifMatch to detect concurrent changes. " + ConfirmationHint,
             InputJsonSchema: """
             {
               "type": "object",
               "additionalProperties": false,
               "required": ["dataset"],
               "properties": {
-                "dataset": { "type": "string", "description": "Dataset identifier (domain.schema.table or table id)." },
-                "tags": { "type": "array", "items": { "type": "string" }, "description": "Replaces the admin tags (empty list removes them). Omit to leave unchanged." },
+                "dataset": { "type": "string", "description": "Dataset identifier (domain.schema.table)." },
+                "tags": { "type": "array", "items": { "type": "string" }, "description": "Replaces the admin tags (empty list removes them). Omit to leave unchanged. Not combinable with addTags/removeTags." },
+                "addTags": { "type": "array", "items": { "type": "string" }, "description": "Admin tags to add." },
+                "removeTags": { "type": "array", "items": { "type": "string" }, "description": "Admin tags to remove." },
                 "minGroupSize": { "type": "string", "description": "Minimum group size (1..1000000 or 'none'). Omit to leave unchanged." },
                 "nonPersonal": { "type": "boolean", "description": "Flag indicating whether dataset contains non-personal data. Omit to leave unchanged." },
+                "hidden": { "type": "boolean", "description": "Hides the dataset from discovery." },
+                "hiddenColumns": { "type": "array", "items": { "type": "string" }, "description": "Columns hidden from discovery (empty list removes them)." },
+                "samplesDisabled": { "type": "boolean", "description": "Disables discovery samples." },
+                "state": { "type": "string", "enum": ["active", "quarantined", "deprecated", "inactive"], "description": "Lifecycle state. Needs governance capacity." },
+                "stateReason": { "type": "string", "description": "Reason of the state change; only together with state." },
+                "keys": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Declared keys (replaces the definition; an empty object clears it). Needs governance capacity.",
+                  "properties": {
+                    "primaryKey": { "type": "array", "items": { "type": "string" } },
+                    "primaryKeyColumns": { "type": "array", "items": { "type": "string" } },
+                    "primaryKeyDirections": { "type": "array", "items": { "type": "string", "enum": ["ASC", "DESC"] } },
+                    "indexes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["name", "columns"],
+                        "properties": {
+                          "name": { "type": "string" },
+                          "columns": { "type": "array", "items": { "type": "string" } },
+                          "unique": { "type": "boolean" },
+                          "isUnique": { "type": "boolean" },
+                          "directions": { "type": "array", "items": { "type": "string", "enum": ["ASC", "DESC"] } }
+                        }
+                      }
+                    }
+                  }
+                },
+                "requiredFilters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Required filter columns and column groups (an empty object clears them). Needs governance capacity.",
+                  "properties": {
+                    "requiredFilterColumns": { "type": "array", "items": { "type": "string" } },
+                    "requiredFilterColumnGroups": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } }
+                  }
+                },
+                "ifMatch": { "type": "string", "description": "ETag of the settings the change is based on (as returned by this tool or GET catalog-settings); a stale value is refused." },
+                "dryRun": { "type": "boolean", "description": "Validates and reports the result without writing anything or asking for confirmation." },
                 "planId": { "type": "string", "description": "Plan identifier returned by the first (planning) call." },
                 "confirmationToken": { "type": "string", "description": "HMAC-signed confirmation token of the TOTP-confirmed plan." }
               }
@@ -244,26 +268,6 @@ public static class McpAdminTools
                 return new McpToolCallResult(true, JsonSerializer.Serialize(result, JsonOptions));
             }
 
-            if (string.Equals(toolName, SetDatasetState, StringComparison.OrdinalIgnoreCase))
-            {
-                var req = JsonSerializer.Deserialize<AdminSetDatasetStateRequest>(argumentsJson, JsonOptions)
-                    ?? throw new ArgumentException("Invalid arguments for admin_set_dataset_state.");
-                if (string.IsNullOrWhiteSpace(req.DatasetId) || string.IsNullOrWhiteSpace(req.State))
-                {
-                    throw new ArgumentException("admin_set_dataset_state requires 'datasetId' and 'state'.");
-                }
-
-                var pending = await RequireConfirmationAsync(
-                    SetDatasetState, req.DatasetId, JsonSerializer.Serialize(req, CanonicalJsonOptions), argumentsJson, adminSid, sessionContext, planningService, ct).ConfigureAwait(false);
-                if (pending != null)
-                {
-                    return pending;
-                }
-
-                var result = await planningService.SetDatasetStateAsync(req, adminSid, sessionContext.TenantId, ct: ct).ConfigureAwait(false);
-                return new McpToolCallResult(true, JsonSerializer.Serialize(result, JsonOptions));
-            }
-
             if (string.Equals(toolName, SetDatasetCatalog, StringComparison.OrdinalIgnoreCase))
             {
                 return await SetDatasetCatalogAsync(argumentsJson, sessionContext, planningService, datasetCatalog, ct).ConfigureAwait(false);
@@ -313,7 +317,7 @@ public static class McpAdminTools
     /// Two-phase confirmation of a mutating admin tool (ADR-03, the mechanism of <c>admin_apply_access</c>). Without <c>planId</c> and
     /// <c>confirmationToken</c> the call only plans the operation: the plan binds the tool and the SHA-256 digest of the canonical
     /// arguments and is answered with its planId (nothing is changed). The administrator confirms the plan with TOTP
-    /// (<c>POST /api/governance/plans/{planId}/confirm</c>) and repeats the call with the same arguments plus <c>planId</c> and
+    /// (<c>POST /api/v1/governance/plans/{planId}/confirm</c>) and repeats the call with the same arguments plus <c>planId</c> and
     /// <c>confirmationToken</c>; the token is verified and consumed once before the operation runs (null is returned then). Any
     /// mismatch throws <see cref="SecurityException"/>.
     /// </summary>
@@ -348,7 +352,7 @@ public static class McpAdminTools
                 target,
                 planId = plan.PlanId,
                 expiresAt = plan.ExpiresAt,
-                nextStep = $"Confirm the plan with TOTP (POST /api/governance/plans/{plan.PlanId}/confirm), then call '{operation}' again with the same arguments plus 'planId' and 'confirmationToken'."
+                nextStep = $"Confirm the plan with TOTP (POST /api/v1/governance/plans/{plan.PlanId}/confirm), then call '{operation}' again with the same arguments plus 'planId' and 'confirmationToken'."
             }, JsonOptions));
         }
 
@@ -365,17 +369,29 @@ public static class McpAdminTools
     private static string ArgumentsDigest(string operation, string canonicalArguments) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(operation + "\n" + canonicalArguments)));
 
+    // The wire members of REST PATCH catalog-settings plus ifMatch/dryRun and the confirmation properties. Unknown members are refused.
     private sealed record SetDatasetCatalogArguments(
         string? Dataset,
-        IReadOnlyList<string>? Tags,
+        IReadOnlyList<string>? Tags = null,
+        IReadOnlyList<string>? AddTags = null,
+        IReadOnlyList<string>? RemoveTags = null,
         string? MinGroupSize = null,
         bool? NonPersonal = null,
+        bool? Hidden = null,
+        IReadOnlyList<string>? HiddenColumns = null,
+        bool? SamplesDisabled = null,
+        string? State = null,
+        string? StateReason = null,
+        SetDatasetKeysDto? Keys = null,
+        SetDatasetRequiredFiltersDto? RequiredFilters = null,
+        string? IfMatch = null,
+        bool? DryRun = null,
         string? PlanId = null,
         string? ConfirmationToken = null);
 
     /// <summary>
-    /// Issue #111 (A-8): the same service as REST and the manifest, called with the principal rebuilt from the session, so the tool cannot widen
-    /// anything beyond what the session principal may do (decided by the service, not by this tool).
+    /// The same service as REST and the manifest, called with the principal rebuilt from the session, so the tool cannot widen anything beyond what
+    /// the session principal may do (decided by the service, not by this tool). There is no argument that selects a tenant or inactive datasets.
     /// </summary>
     private static async Task<McpToolCallResult> SetDatasetCatalogAsync(
         string argumentsJson,
@@ -391,37 +407,74 @@ public static class McpAdminTools
 
         var req = JsonSerializer.Deserialize<SetDatasetCatalogArguments>(argumentsJson, StrictJsonOptions)
             ?? throw new ArgumentException("Invalid arguments for admin_set_dataset_catalog.");
-        if (string.IsNullOrWhiteSpace(req.Dataset) || (req.Tags is null && req.MinGroupSize is null && req.NonPersonal is null))
+        var anyField = req.Tags is not null || req.AddTags is not null || req.RemoveTags is not null || req.MinGroupSize is not null ||
+            req.NonPersonal is not null || req.Hidden is not null || req.HiddenColumns is not null || req.SamplesDisabled is not null ||
+            req.State is not null || req.Keys is not null || req.RequiredFilters is not null;
+        if (!DatasetId.TryParse(req.Dataset, out _))
         {
-            throw new ArgumentException("admin_set_dataset_catalog requires 'dataset' and at least one of 'tags', 'minGroupSize', or 'nonPersonal'.");
+            throw new ArgumentException("admin_set_dataset_catalog 'dataset' must be domain.schema.table.");
         }
 
-        // Two-phase confirmation (ADR-03): the confirmed arguments are the edit itself, without the confirmation properties.
-        var pending = await RequireConfirmationAsync(
-            SetDatasetCatalog,
-            req.Dataset,
-            JsonSerializer.Serialize(req with { PlanId = null, ConfirmationToken = null }, CanonicalJsonOptions),
-            argumentsJson,
-            sessionContext.UserSid ?? sessionContext.ServicePrincipalId,
-            sessionContext,
-            planningService,
-            ct).ConfigureAwait(false);
-        if (pending != null)
+        if (string.IsNullOrWhiteSpace(req.Dataset) || !anyField ||
+            (req.StateReason is not null && req.State is null) ||
+            (req.Tags is not null && (req.AddTags is not null || req.RemoveTags is not null)))
         {
-            return pending;
+            throw new ArgumentException("admin_set_dataset_catalog requires 'dataset' and at least one settings member.");
+        }
+
+        var dryRun = req.DryRun == true;
+        var ifMatchValid = TryParseIfMatch(req.IfMatch, out var expected);
+        if (!dryRun)
+        {
+            // Two-phase confirmation (ADR-03): the confirmed arguments are the edit itself, including ifMatch and dryRun, without the confirmation
+            // properties. A simulation writes nothing, so it creates no plan that could be confirmed into a write.
+            var pending = await RequireConfirmationAsync(
+                SetDatasetCatalog,
+                req.Dataset,
+                JsonSerializer.Serialize(req with { PlanId = null, ConfirmationToken = null }, CanonicalJsonOptions),
+                argumentsJson,
+                sessionContext.UserSid ?? sessionContext.ServicePrincipalId,
+                sessionContext,
+                planningService,
+                ct).ConfigureAwait(false);
+            if (pending != null)
+            {
+                return pending;
+            }
         }
 
         var principal = Autheris.Application.Mcp.Services.McpProtocolHandler.BuildPrincipalFromSession(sessionContext);
-        var edit = new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(req.Tags, null, null, req.MinGroupSize, req.NonPersonal);
-        var result = await datasetCatalog.ApplyAsync(principal, req.Dataset, edit, "mcp", ct).ConfigureAwait(false);
+
+        // A key payload with a bad direction keeps an empty placeholder, so the capability for the member is still decided before the refusal.
+        DatasetKeyEdit? keys = null;
+        var malformed = false;
+        if (req.Keys is not null && !req.Keys.TryToEdit(out keys))
+        {
+            keys = new DatasetKeyEdit([], []);
+            malformed = true;
+        }
+
+        var edit = new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(
+            req.Tags, req.AddTags, req.RemoveTags, req.MinGroupSize, req.NonPersonal, req.Hidden, req.HiddenColumns, req.SamplesDisabled,
+            req.State, req.StateReason, keys, req.RequiredFilters?.ToDomain())
+        {
+            IfMatch = expected,
+            IfMatchMalformed = !ifMatchValid,
+            Malformed = malformed
+        };
+        var result = await datasetCatalog.ApplyAsync(principal, req.Dataset, edit, "mcp", ct, dryRun).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
             var code = result.Outcome switch
             {
-                Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Forbidden => "FORBIDDEN",
+                Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Forbidden =>
+                    result.RequiredPolicy is { } policy ? $"FORBIDDEN (requiredPolicy: {policy})" : "FORBIDDEN",
                 Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.InvalidTag => "INVALID_TAG",
                 Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.TagLimitExceeded => "TAG_LIMIT_EXCEEDED",
+                Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.InvalidColumns => "INVALID_COLUMNS",
                 Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.InvalidRequest => "INVALID_REQUEST",
+                Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.InvalidKeyDefinition => "INVALID_KEY_DEFINITION",
+                Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.PreconditionFailed => "PRECONDITION_FAILED",
                 Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Unavailable => "UNAVAILABLE",
                 _ => "NOT_FOUND"
             };
@@ -429,12 +482,93 @@ public static class McpAdminTools
         }
 
         var settings = result.Settings!;
-        return new McpToolCallResult(true, JsonSerializer.Serialize(new
+
+        // The structural members go only to a session whose principal holds governance capacity, as on REST.
+        var snapshot = result.StructuralVisible ? result.Snapshot : null;
+        var response = new Dictionary<string, object?>
         {
-            datasetId = result.Table!.Value.ToString(),
-            changed = result.Outcome == Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Applied,
-            tags = settings.Tags.OrderBy(t => t.Tag, StringComparer.Ordinal).Select(t => new { tag = t.Tag, source = t.Source == DatasetTagSource.Dbt ? "dbt" : "admin" }),
-            discoveryHidden = settings.DiscoveryHidden
-        }, JsonOptions));
+            ["datasetId"] = result.Table!.Value.ToString(),
+            ["changed"] = result.Outcome == Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Applied,
+            ["dryRun"] = dryRun,
+            ["tags"] = settings.Tags.OrderBy(t => t.Tag, StringComparer.Ordinal).Select(t => new { tag = t.Tag, source = t.Source == DatasetTagSource.Dbt ? "dbt" : "admin" }),
+            ["discoveryHidden"] = settings.DiscoveryHidden
+        };
+        if (result.ETag is not null)
+        {
+            response["etag"] = $"\"{result.ETag}\"";
+        }
+
+        if (snapshot is not null)
+        {
+            response["state"] = snapshot.State;
+            response["keys"] = DatasetSettingsView.Keys(snapshot.Keys);
+            response["requiredFilters"] = new
+            {
+                requiredFilterColumns = snapshot.RequiredFilters.Columns,
+                requiredFilterColumnGroups = snapshot.RequiredFilters.Groups
+            };
+        }
+
+        return new McpToolCallResult(true, JsonSerializer.Serialize(response, JsonOptions));
+    }
+
+    /// <summary>
+    /// Parses the optional <c>ifMatch</c> argument into strong entity tags (weak prefix tolerated, <c>*</c> allowed), the same grammar as the REST header.
+    /// Absent or blank is unconditional; anything else that does not parse is reported as malformed (answered after authorization).
+    /// </summary>
+    private static bool TryParseIfMatch(string? raw, out IReadOnlyList<string>? tags)
+    {
+        tags = null;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return true;
+        }
+
+        const int maxLength = 2048, maxTags = 16, maxTagLength = 128;
+        var trimmed = raw.Trim();
+        if (trimmed.Length > maxLength)
+        {
+            return false;
+        }
+
+        if (trimmed == Autheris.Application.Common.EntityTagMatch.Any)
+        {
+            tags = [Autheris.Application.Common.EntityTagMatch.Any];
+            return true;
+        }
+
+        var parts = trimmed.Split(',');
+        if (parts.Length > maxTags)
+        {
+            return false;
+        }
+
+        var list = new List<string>(parts.Length);
+        foreach (var part in parts)
+        {
+            var tag = part.Trim();
+            if (tag.StartsWith("W/", StringComparison.Ordinal))
+            {
+                tag = tag[2..];
+            }
+
+            if (tag.Length < 3 || tag[0] != '"' || tag[^1] != '"' || tag.Length - 2 > maxTagLength)
+            {
+                return false;
+            }
+
+            foreach (var c in tag.AsSpan(1, tag.Length - 2))
+            {
+                if (!(c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '-'))
+                {
+                    return false;
+                }
+            }
+
+            list.Add(tag[1..^1]);
+        }
+
+        tags = list;
+        return true;
     }
 }

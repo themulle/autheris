@@ -51,7 +51,7 @@ public sealed class CatalogTablePersistedProjection
     {
         "Table.SourceType", "Table.SourceName", "Table.SchemaName", "Table.TableName", "Table.DisplayName", "Table.Description",
         "Table.LongDescription", "Table.SourceDescription", "Table.SourceMeta", "Table.Texts", "Table.DocumentationSource", "Table.IsActive",
-        "Table.DataSourceType", "Table.HttpEndpoint", "Table.PluginName", "Table.MinGroupSize", "Table.NonPersonal", "Table.RequiredFilterColumns",
+        "Table.DataSourceType", "Table.HttpEndpoint", "Table.PluginName", "Table.MinGroupSize", "Table.NonPersonal", "Table.RequiredFilterColumns", "Table.RequiredFilterColumnGroups",
         "Table.DbtUniqueId", "Table.ObjectKind", "Table.MetricViewCountMeasure",
         "TableColumn.ColumnName", "TableColumn.DisplayName", "TableColumn.DataType", "TableColumn.Collation", "TableColumn.LengthSemantics",
         "TableColumn.Role",
@@ -75,7 +75,7 @@ public sealed class CatalogTablePersistedProjection
         ["TABLES.table_name"] = "table.table_name", ["TABLES.display_name"] = "table.display_name", ["TABLES.is_active"] = "table.is_active",
         ["TABLES.data_source_type"] = "table.data_source_type", ["TABLES.http_endpoint_json"] = "table.http_endpoint",
         ["TABLES.plugin_name"] = "table.plugin_name", ["TABLES.description"] = "table.description", ["TABLES.long_description"] = "table.long_description",
-        ["TABLES.doc_source"] = "table.doc_source", ["TABLES.required_filter_columns_json"] = "table.required_filter_columns",
+        ["TABLES.doc_source"] = "table.doc_source", ["TABLES.required_filter_columns_json"] = "table.required_filter_columns and table.required_filter_groups",
         ["TABLES.texts_json"] = "table.texts", ["TABLES.min_group_size"] = "table.min_group_size", ["TABLES.non_personal"] = "table.non_personal",
         ["TABLES.dbt_unique_id"] = "table.dbt_unique_id", ["TABLES.object_kind"] = "table.object_kind",
         ["TABLES.metric_view_count_measure"] = "table.metric_view_count_measure",
@@ -145,6 +145,9 @@ public sealed class CatalogTablePersistedProjection
         values["table.required_filter_columns"] = table.RequiredFilterColumns.IsDefault
             ? string.Empty
             : string.Join(ListSeparator, table.RequiredFilterColumns);
+        values["table.required_filter_groups"] = table.RequiredFilterColumnGroups.IsDefault
+            ? string.Empty
+            : string.Join('\u001e', table.RequiredFilterColumnGroups.Select(g => g.IsDefault ? string.Empty : string.Join(ListSeparator, g)));
         AddTexts(values, "table.texts", table.Texts);
 
         var primaryKey = metadata.PrimaryKeyColumns;
@@ -456,7 +459,7 @@ public sealed class CatalogTablePersistedProjection
             ["Table.Id"] = surrogate, ["TableColumn.Id"] = surrogate, ["TableColumn.TableId"] = surrogate,
             ["MaskingRule.Id"] = surrogate, ["MaskingRule.TableColumnId"] = surrogate,
             ["Table.EnforcementMode"] = notWritten, ["Table.PhysicalDatabaseName"] = notWritten, ["Table.Location"] = notWritten,
-            ["Table.RlsExpression"] = notWritten, ["Table.SmallGroupStrategy"] = notWritten, ["Table.RequiredFilterColumnGroups"] = notWritten,
+            ["Table.RlsExpression"] = notWritten, ["Table.SmallGroupStrategy"] = notWritten,
             ["Table.ExpectedRows"] = notWritten, ["Table.Tags"] = overlay,
             ["Table.DiscoveryHidden"] = overlay, ["Table.SamplesDisabled"] = overlay,
             ["Table.IsDelegatedSource"] = derived, ["Table.Dialect"] = derived,

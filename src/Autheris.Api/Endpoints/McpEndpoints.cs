@@ -44,6 +44,19 @@ public static class McpEndpoints
         DateTimeOffset? GroupsExpireAt = null,
         bool GroupsDegraded = false);
 
+    /// <summary>
+    /// Autheris is a protected resource gateway, not an authorization server or OIDC provider: the two discovery
+    /// documents answer an anonymous 404 (so the fallback policy does not turn them into a 401), nothing else under
+    /// <c>/.well-known</c> is matched by this route.
+    /// </summary>
+    internal static IEndpointRouteBuilder MapWellKnownDiscoveryStubs(this IEndpointRouteBuilder app)
+    {
+        app.MapGet("/.well-known/{doc:regex(^(oauth-authorization-server|openid-configuration)$)}", () => Results.NotFound())
+            .AllowAnonymous()
+            .WithAuditExemption("Public 404 AS and OIDC discovery stub");
+        return app;
+    }
+
     public static IEndpointRouteBuilder MapMcpEndpoints(
         this IEndpointRouteBuilder app,
         GatewayOptions gatewayOptions,
@@ -113,12 +126,7 @@ public static class McpEndpoints
 
         // Variant A (RFC 8414) & OIDC Discovery: Autheris is a Protected Resource Gateway, not an AS or OIDC Provider.
         // Explicitly return 404 to anonymous clients so FallbackPolicy does not return 401 Unauthorized.
-        app.MapGet("/.well-known/oauth-authorization-server", () => Results.NotFound())
-            .AllowAnonymous()
-            .WithAuditExemption("Public 404 RFC 8414 AS Discovery stub");
-        app.MapGet("/.well-known/openid-configuration", () => Results.NotFound())
-            .AllowAnonymous()
-            .WithAuditExemption("Public 404 OIDC Discovery stub");
+        app.MapWellKnownDiscoveryStubs();
 
         return app;
     }

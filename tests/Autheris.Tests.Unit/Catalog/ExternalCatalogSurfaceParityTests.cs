@@ -104,7 +104,7 @@ public sealed class ExternalCatalogSurfaceParityTests
 
         (await harness.GetObjectByIdAsync(user, hiddenUnowned.Identifier.ToString())).StatusCode.ShouldBe(404);
         (await harness.GetObjectByIdAsync(user, foreignUnconsented.Identifier.ToString())).StatusCode.ShouldBe(404);
-        (await harness.GetObjectByIdAsync(user, hiddenUnowned.Table.Id.ToString())).StatusCode.ShouldBe(404);
+        (await harness.GetObjectByIdAsync(user, hiddenUnowned.Identifier.ToString())).StatusCode.ShouldBe(404);
     }
 
     [Fact]

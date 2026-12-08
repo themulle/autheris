@@ -5,11 +5,13 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.ConsentRequests;
 using Autheris.Application.Governance.Paging;
 using Autheris.Application.Governance.Requests;
@@ -47,8 +49,6 @@ public static partial class ConsentApiEndpoints
         [FromServices] PermissionInboxService inbox,
         IRateLimiterService? rateLimiter = null,
         IOptions<GovernanceOptions>? governanceOptions = null,
-        string? cursor = null,
-        int? pageSize = null,
         bool? includeInactive = null,
         CancellationToken ct = default)
     {
@@ -57,15 +57,9 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        Guid? after = null;
-        if (cursor is not null)
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem))
         {
-            if (!PageCursor.TryDecode(cursor, out var raw) || !Guid.TryParse(raw, out var afterId))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is malformed.", context);
-            }
-
-            after = afterId;
+            return pageProblem!;
         }
 
         var (tenantId, userSid, _, isServicePrincipal, _, _) = ResolveCaller(context);
@@ -75,13 +69,35 @@ public static partial class ConsentApiEndpoints
             return notFound;
         }
 
+        if (!context.TryCreateBinding(ContainerGrantsRouteId, out var binding, out var bindingProblem))
+        {
+            return bindingProblem!;
+        }
+
+        if (!context.TryUnwrapCursor(pageRequest.Cursor, binding, out var position, out var cursorProblem))
+        {
+            return cursorProblem!;
+        }
+
+        Guid? after = null;
+        if (position is not null)
+        {
+            // The position is signed, so a malformed one can only come from a bug; it is still the uniform invalid-cursor answer.
+            if (!Guid.TryParse(position, out var afterId))
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is invalid.", context);
+            }
+
+            after = afterId;
+        }
+
         var caller = context.GetSecurityContext() ?? SecurityPrincipalContext.FromPrincipal(context.User);
         var page = await inbox.GetContainerGrantsAsync(
             caller,
             tenantId,
             new ContainerRef(containerKind, id),
             after,
-            pageSize ?? ConsentPageQuery.DefaultPageSize,
+            pageRequest.Limit,
             includeInactive == true,
             ct).ConfigureAwait(false);
         if (page is null)
@@ -89,16 +105,14 @@ public static partial class ConsentApiEndpoints
             return notFound;
         }
 
-        return Results.Ok(new
-        {
-            items = page.Items.Select(ToGrantDto).ToArray(),
-            nextCursor = page.NextCursor is { } next ? PageCursor.Encode(next) : null,
-            patternGrants = page.PatternGrants?.Select(ToGrantDto).ToArray(),
-            patternGrantsTruncated = page.PatternGrantsTruncated,
-            catalogGrants = page.CatalogGrants?.Select(ToCatalogGrantDto).ToArray(),
-            catalogGrantsTruncated = page.CatalogGrantsTruncated,
-            deputies = page.Deputies?.Select(static d => ToDeputyRelationDto(d.Relation)).ToArray()
-        });
+        return Results.Ok(new ContainerGrantsResponse(
+            page.Items.Select(ToGrantDto).ToArray(),
+            context.WrapNextCursor(page.NextCursor, binding),
+            page.PatternGrants?.Select(ToGrantDto).ToArray(),
+            page.PatternGrantsTruncated,
+            page.CatalogGrants?.Select(ToCatalogGrantDto).ToArray(),
+            page.CatalogGrantsTruncated,
+            page.Deputies?.Select(static d => ToDeputyRelationDto(d.Relation)).ToArray()));
     }
 
     internal static async Task<IResult> RevokeCatalogGrantAsync(

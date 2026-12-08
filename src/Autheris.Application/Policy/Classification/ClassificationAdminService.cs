@@ -90,6 +90,10 @@ public interface IClassificationAdminService
     Task<ClassificationAdminResult<DataClassification>> GetClassificationAsync(
         ClassificationAdminCaller caller, string code, ClassificationAdminScope scope, CancellationToken ct = default);
 
+    /// <summary>Lists the classifications the caller may read singly: the caller's tenant scope (with global rows) or the global scope.</summary>
+    Task<ClassificationAdminResult<IReadOnlyList<DataClassification>>> ListClassificationsAsync(
+        ClassificationAdminCaller caller, ClassificationAdminScope scope, CancellationToken ct = default);
+
     Task<ClassificationAdminResult<DataClassification>> UpsertClassificationAsync(
         ClassificationAdminCaller caller, string code, ClassificationDefinitionInput input, ClassificationAdminScope scope, CancellationToken ct = default);
 
@@ -98,12 +102,6 @@ public interface IClassificationAdminService
 
     Task<ClassificationAdminResult<ClassificationMaskRule>> UpsertMaskRuleAsync(
         ClassificationAdminCaller caller, string code, MaskRuleInput input, ClassificationAdminScope scope, CancellationToken ct = default);
-
-    Task<ClassificationAdminResult<ColumnClassification>> AssignColumnClassificationAsync(
-        ClassificationAdminCaller caller, string columnId, string code, ClassificationAdminScope scope, CancellationToken ct = default);
-
-    Task<ClassificationAdminResult<bool>> RemoveColumnClassificationAsync(
-        ClassificationAdminCaller caller, string columnId, string code, ClassificationAdminScope scope, CancellationToken ct = default);
 
     /// <param name="code">Classification code, or <c>null</c> for the column-wide override (<c>_all</c>).</param>
     Task<ClassificationAdminResult<ColumnMaskOverride>> UpsertMaskOverrideAsync(
@@ -153,6 +151,19 @@ public sealed class ClassificationAdminService(
         return row is null
             ? NotFound<DataClassification>()
             : ClassificationAdminResults.Ok(row);
+    }
+
+    public async Task<ClassificationAdminResult<IReadOnlyList<DataClassification>>> ListClassificationsAsync(
+        ClassificationAdminCaller caller, ClassificationAdminScope scope, CancellationToken ct = default)
+    {
+        var resolved = ResolveVocabularyScope<IReadOnlyList<DataClassification>>(caller, scope, write: false);
+        if (resolved.Failure is { } failure)
+        {
+            return failure;
+        }
+
+        var rows = await _repository.GetClassificationsAsync(resolved.Scope!, includeInactive: true, ct).ConfigureAwait(false);
+        return ClassificationAdminResults.Ok(rows);
     }
 
     public async Task<ClassificationAdminResult<DataClassification>> UpsertClassificationAsync(
@@ -271,64 +282,6 @@ public sealed class ClassificationAdminService(
         {
             return Invalid<ClassificationMaskRule>(ex.Message);
         }
-    }
-
-    public async Task<ClassificationAdminResult<ColumnClassification>> AssignColumnClassificationAsync(
-        ClassificationAdminCaller caller, string columnId, string code, ClassificationAdminScope scope, CancellationToken ct = default)
-    {
-        var auth = await AuthorizeColumnAsync<ColumnClassification>(caller, columnId, scope, ct).ConfigureAwait(false);
-        if (auth.Failure is { } failure)
-        {
-            return failure;
-        }
-
-        if (!await IsKnownActiveCodeAsync(auth.EffectiveTenant!, code, ct).ConfigureAwait(false))
-        {
-            return ClassificationAdminResults.Fail<ColumnClassification>(
-                ClassificationAdminStatus.Invalid, ClassificationAdminErrorCodes.UnknownClassification, "The classification is unknown or inactive.");
-        }
-
-        var assignment = new ColumnClassification
-        {
-            Scope = auth.Scope!,
-            TableColumnId = columnId,
-            Code = code,
-            Source = caller.IsClusterAdmin || caller.IsGovernanceAdmin ? "ADMIN" : "OWNER",
-            AssignedBy = caller.ActorSid,
-            AssignedAt = _time.GetUtcNow()
-        };
-
-        try
-        {
-            await _repository.AssignColumnClassificationAsync(assignment, ct).ConfigureAwait(false);
-        }
-        catch (ArgumentException ex)
-        {
-            return Invalid<ColumnClassification>(ex.Message);
-        }
-
-        return ClassificationAdminResults.Ok(assignment);
-    }
-
-    public async Task<ClassificationAdminResult<bool>> RemoveColumnClassificationAsync(
-        ClassificationAdminCaller caller, string columnId, string code, ClassificationAdminScope scope, CancellationToken ct = default)
-    {
-        // Removing a classification lifts its classification mask: it needs owner or governance authority over the column.
-        var auth = await AuthorizeColumnAsync<bool>(caller, columnId, scope, ct).ConfigureAwait(false);
-        if (auth.Failure is { } failure)
-        {
-            return failure;
-        }
-
-        if (!ClassificationHierarchyValidator.IsValidClassificationCode(code))
-        {
-            return Invalid<bool>("The classification code is not valid.");
-        }
-
-        var removed = await _repository.RemoveColumnClassificationAsync(auth.Scope!, columnId, code, ct).ConfigureAwait(false);
-        return removed
-            ? ClassificationAdminResults.Ok(true)
-            : NotFound<bool>();
     }
 
     public async Task<ClassificationAdminResult<ColumnMaskOverride>> UpsertMaskOverrideAsync(

@@ -72,7 +72,7 @@ public sealed class ExternalCatalogDeniedColumnTests
         var table = AddTable(harness, "patients");
         GrantExceptDenied(harness, table.Identifier);
 
-        var resp = await harness.GetObjectByIdAsync(Person(), table.Table.Id.ToString());
+        var resp = await harness.GetObjectByIdAsync(Person(), table.Identifier.ToString());
 
         resp.StatusCode.ShouldBe(StatusCodes.Status200OK);
         resp.Body.ShouldNotContain(DeniedName);
@@ -108,7 +108,7 @@ public sealed class ExternalCatalogDeniedColumnTests
         harness.Owners.AssignOwner(table.Identifier, UserSid, "Owner");
         GrantExceptDenied(harness, table.Identifier);
 
-        var resp = await harness.GetObjectByIdAsync(Person(), table.Table.Id.ToString());
+        var resp = await harness.GetObjectByIdAsync(Person(), table.Identifier.ToString());
 
         resp.StatusCode.ShouldBe(StatusCodes.Status200OK);
         resp.Body.ShouldNotContain("internal_flag");
@@ -123,7 +123,7 @@ public sealed class ExternalCatalogDeniedColumnTests
         var table = AddTable(harness, "patients");
         GrantExceptDenied(harness, table.Identifier);
 
-        var resp = await harness.GetObjectByIdAsync(Person(), table.Table.Id.ToString());
+        var resp = await harness.GetObjectByIdAsync(Person(), table.Identifier.ToString());
 
         Columns(resp.ReadJson()).EnumerateArray().Select(c => c.GetProperty("accessState").GetString())
             .ShouldBe(["clear", "masked"]);
@@ -138,7 +138,7 @@ public sealed class ExternalCatalogDeniedColumnTests
         GrantExceptDenied(harness, granted.Identifier);
 
         var list = await harness.ListObjectsAsync(Person());
-        var byId = await harness.GetObjectByIdAsync(Person(), granted.Table.Id.ToString());
+        var byId = await harness.GetObjectByIdAsync(Person(), granted.Identifier.ToString());
 
         list.Body.ToLowerInvariant().ShouldNotContain("noaccess");
         byId.Body.ToLowerInvariant().ShouldNotContain("noaccess");
@@ -165,8 +165,8 @@ public sealed class ExternalCatalogDeniedColumnTests
 
         GrantExceptDenied(harness, granted.Identifier);
 
-        var grantedResp = await harness.GetObjectByIdAsync(Person(), granted.Table.Id.ToString());
-        var ungrantedResp = await harness.GetObjectByIdAsync(Person(), ungranted.Table.Id.ToString());
+        var grantedResp = await harness.GetObjectByIdAsync(Person(), granted.Identifier.ToString());
+        var ungrantedResp = await harness.GetObjectByIdAsync(Person(), ungranted.Identifier.ToString());
 
         grantedResp.Body.ShouldNotContain(DeniedName);
         ungrantedResp.Body.ShouldNotContain(DeniedName);
@@ -184,7 +184,7 @@ public sealed class ExternalCatalogDeniedColumnTests
         GrantExceptDenied(harness);
 
         var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync-app", ExternalApiPermissions.CatalogRead);
-        var resp = await harness.GetObjectByIdAsync(app, table.Table.Id.ToString());
+        var resp = await harness.GetObjectByIdAsync(app, table.Identifier.ToString());
 
         resp.StatusCode.ShouldBe(StatusCodes.Status200OK);
         Columns(resp.ReadJson()).EnumerateArray().Select(c => c.GetProperty("name").GetString())
@@ -272,7 +272,7 @@ public sealed class ExternalCatalogDeniedColumnTests
             new Claim("tenant_id", "tenant-a"),
             new Claim(ClaimTypes.PrimarySid, UserSid),
             new Claim("roles", ExternalApiPermissions.CatalogRead));
-        var resp = await harness.GetObjectByIdAsync(person, table.Table.Id.ToString());
+        var resp = await harness.GetObjectByIdAsync(person, table.Identifier.ToString());
 
         resp.Body.ShouldNotContain(DeniedName);
     }

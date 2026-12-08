@@ -83,7 +83,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         var client = _factory.CreateClient();
         var content = new StringContent(SampleDbtManifest, Encoding.UTF8, "application/json");
 
-        var response = await client.PostAsync("/modules/dbt/sync", content);
+        var response = await client.PostAsync("/api/v1/integrations/dbt/sync", content);
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
@@ -97,7 +97,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         // The catalog is shared by the tests of this class: a model of its own keeps its PII proposal from being "already pending".
         var ownManifest = SampleDbtManifest.Replace("monthly_revenue", "monthly_revenue_ingest", StringComparison.Ordinal);
         var content = new StringContent(ownManifest, Encoding.UTF8, "application/json");
-        var response = await client.PostAsync("/modules/dbt/sync", content);
+        var response = await client.PostAsync("/api/v1/integrations/dbt/sync", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var body = await response.Content.ReadAsStringAsync();
@@ -113,7 +113,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-USER-1");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin");
 
-        var response = await client.GetAsync("/modules/dbt/exposures");
+        var response = await client.GetAsync("/api/v1/integrations/dbt/exposures");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var yaml = await response.Content.ReadAsStringAsync();
         yaml.ShouldContain("version: 2");
@@ -122,9 +122,9 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
     }
 
     [Theory]
-    [InlineData("/modules/dbt/sync")]
-    [InlineData("/modules/dbt/run-results")]
-    [InlineData("/modules/dbt/health/reset")]
+    [InlineData("/api/v1/integrations/dbt/sync")]
+    [InlineData("/api/v1/integrations/dbt/run-results")]
+    [InlineData("/api/v1/integrations/dbt/health/reset")]
     public async Task DbtGlobalMutationEndpoints_NonAdminRole_ReturnsForbidden(string path)
     {
         var client = _factory.CreateClient();
@@ -137,9 +137,9 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
     }
 
     [Theory]
-    [InlineData("/modules/dbt/exposures")]
-    [InlineData("/modules/dbt/proposals")]
-    [InlineData("/modules/dbt/health")]
+    [InlineData("/api/v1/integrations/dbt/exposures")]
+    [InlineData("/api/v1/integrations/dbt/proposals")]
+    [InlineData("/api/v1/integrations/dbt/health")]
     public async Task DbtGlobalReadEndpoints_NonAdminRole_ReturnsForbidden(string path)
     {
         var client = _factory.CreateClient();
@@ -158,7 +158,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-USER-1");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Viewer");
 
-        var response = await client.GetAsync("/modules/dbt/exposures");
+        var response = await client.GetAsync("/api/v1/integrations/dbt/exposures");
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
@@ -171,22 +171,22 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
 
         // 1. Sync manifest to generate proposal
         var content = new StringContent(SampleDbtManifest, Encoding.UTF8, "application/json");
-        var syncResponse = await client.PostAsync("/modules/dbt/sync", content);
+        var syncResponse = await client.PostAsync("/api/v1/integrations/dbt/sync", content);
         syncResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // 2. Fetch pending proposals
-        var proposalsResponse = await client.GetAsync("/modules/dbt/proposals");
+        var proposalsResponse = await client.GetAsync("/api/v1/integrations/dbt/proposals");
         proposalsResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var proposalsJson = await proposalsResponse.Content.ReadAsStringAsync();
         proposalsJson.ShouldContain("contact_email");
         proposalsJson.ShouldContain("MASK_EMAIL");
 
         using var doc = System.Text.Json.JsonDocument.Parse(proposalsJson);
-        var firstProposal = doc.RootElement.EnumerateArray().First();
+        var firstProposal = doc.RootElement.GetProperty("items").EnumerateArray().First();
         var proposalId = firstProposal.GetProperty("id").GetString();
 
         // 3. R-EXT-1: approving a proposal for a table that is not in the catalog has no effect -> 409, still pending
-        var conflictResponse = await client.PostAsJsonAsync($"/modules/dbt/proposals/{proposalId}/decision", new { action = "APPROVE" });
+        var conflictResponse = await client.PostAsJsonAsync($"/api/v1/integrations/dbt/proposals/{proposalId}/decision", new { action = "APPROVE" });
         conflictResponse.StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
         // 4. Register the table, then the approval applies the masking rule
@@ -210,7 +210,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
             });
         }
 
-        var approveResponse = await client.PostAsJsonAsync($"/modules/dbt/proposals/{proposalId}/decision", new { action = "APPROVE" });
+        var approveResponse = await client.PostAsJsonAsync($"/api/v1/integrations/dbt/proposals/{proposalId}/decision", new { action = "APPROVE" });
         approveResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var approveBody = await approveResponse.Content.ReadAsStringAsync();
         approveBody.ShouldContain("\"status\":\"APPROVED\""); // DbtProposalStatus.Approved (UPPER_SNAKE wire name)
@@ -223,7 +223,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
 
         var content = new StringContent(SampleDbtManifest, Encoding.UTF8, "application/json");
-        var response = await client.PostAsync("/modules/dbt/sync?dryRun=true", content);
+        var response = await client.PostAsync("/api/v1/integrations/dbt/sync?dryRun=true", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var body = await response.Content.ReadAsStringAsync();
@@ -260,26 +260,26 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
 
         // 0. Sync manifest so that models and test target mappings are registered
         var syncContent = new StringContent(SampleDbtManifest, Encoding.UTF8, "application/json");
-        var syncResponse = await client.PostAsync("/modules/dbt/sync", syncContent);
+        var syncResponse = await client.PostAsync("/api/v1/integrations/dbt/sync", syncContent);
         syncResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // 1. Post run_results.json
         var content = new StringContent(sampleRunResults, Encoding.UTF8, "application/json");
-        var postResponse = await client.PostAsync("/modules/dbt/run-results", content);
+        var postResponse = await client.PostAsync("/api/v1/integrations/dbt/run-results", content);
         postResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // 2. Query health for monthly_revenue
-        var healthResponse = await client.GetAsync("/modules/dbt/health?table=monthly_revenue");
+        var healthResponse = await client.GetAsync("/api/v1/integrations/dbt/health?table=monthly_revenue");
         healthResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var healthBody = await healthResponse.Content.ReadAsStringAsync();
         healthBody.ShouldContain("\"status\":\"QUARANTINED\""); // UPPER_SNAKE wire name
 
         // 3. Reset health
-        var resetResponse = await client.PostAsync("/modules/dbt/health/reset?table=monthly_revenue", null);
+        var resetResponse = await client.PostAsync("/api/v1/integrations/dbt/health/reset?table=monthly_revenue", null);
         resetResponse.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         // 4. Verify healthy again
-        var recheckResponse = await client.GetAsync("/modules/dbt/health?table=monthly_revenue");
+        var recheckResponse = await client.GetAsync("/api/v1/integrations/dbt/health?table=monthly_revenue");
         recheckResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var recheckBody = await recheckResponse.Content.ReadAsStringAsync();
         recheckBody.ShouldContain("\"status\":\"HEALTHY\""); // UPPER_SNAKE wire name
@@ -308,7 +308,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
           }
         }
         """;
-        var syncResponse = await client.PostAsync("/modules/dbt/sync", new StringContent(sampleManifest, Encoding.UTF8, "application/json"));
+        var syncResponse = await client.PostAsync("/api/v1/integrations/dbt/sync", new StringContent(sampleManifest, Encoding.UTF8, "application/json"));
         syncResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // 1. Post failing run_results for finance_table_1
@@ -327,7 +327,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         """;
 
         var content = new StringContent(sampleRunResults, Encoding.UTF8, "application/json");
-        var postResponse = await client.PostAsync("/modules/dbt/run-results", content);
+        var postResponse = await client.PostAsync("/api/v1/integrations/dbt/run-results", content);
         postResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // 2. Query quarantined table via GraphQL
@@ -343,7 +343,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         body.ShouldContain("Quarantined");
 
         // 3. Reset health
-        var resetResponse = await client.PostAsync("/modules/dbt/health/reset?table=finance_table_1", null);
+        var resetResponse = await client.PostAsync("/api/v1/integrations/dbt/health/reset?table=finance_table_1", null);
         resetResponse.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         // 4. Query again - should no longer be blocked by TABLE_IN_QUARANTINE
@@ -367,7 +367,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         """;
 
         var content = new StringContent(sampleRunResults, Encoding.UTF8, "application/json");
-        var postResponse = await client.PostAsync("/modules/dbt/run-results", content);
+        var postResponse = await client.PostAsync("/api/v1/integrations/dbt/run-results", content);
         postResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 }

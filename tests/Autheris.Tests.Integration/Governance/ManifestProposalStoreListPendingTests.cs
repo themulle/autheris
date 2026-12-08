@@ -96,6 +96,49 @@ public abstract class ManifestProposalStoreListPendingTests : IAsyncLifetime
         (await Repo.ListPendingAsync(_store.TenantA, Now, int.MaxValue)).Count.ShouldBe(3);
         (await Repo.ListPendingAsync(_store.TenantA, Now, -1)).ShouldHaveSingleItem().Id.ShouldBe(newest.Id);
     }
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task ListPending_AfterKey_PagesWithoutGapsOrDuplicates_TenantIsolated()
+    {
+        if (!_store.IsAvailable) return;
+
+        // Equal submission times force the id tiebreak of the keyset predicate.
+        var tied = Now.AddHours(-1);
+        for (var i = 0; i < 5; i++)
+        {
+            await Repo.CreateAsync(NewProposal(_store.TenantA, $"keyset-tied-{i}", tied));
+        }
+
+        await Repo.CreateAsync(NewProposal(_store.TenantA, "keyset-newest", Now.AddMinutes(-5)));
+        await Repo.CreateAsync(NewProposal(_store.TenantA, "keyset-oldest", Now.AddHours(-3)));
+        var foreign = NewProposal(_store.TenantB, "keyset-foreign", Now.AddMinutes(-10));
+        await Repo.CreateAsync(foreign);
+
+        var all = await Repo.ListPendingAsync(_store.TenantA, Now, 50);
+        var paged = new System.Collections.Generic.List<ManifestProposalSummary>();
+        (DateTimeOffset SubmittedAt, Guid Id)? after = null;
+        while (true)
+        {
+            var page = await Repo.ListPendingAsync(_store.TenantA, Now, 2, after);
+            paged.AddRange(page);
+            if (page.Count < 2)
+            {
+                break;
+            }
+
+            after = (page[^1].SubmittedAt, page[^1].Id);
+        }
+
+        paged.Select(static p => p.Id).ShouldBe(all.Select(static p => p.Id));
+        paged.Select(static p => p.Id).Distinct().Count().ShouldBe(paged.Count);
+        paged.Count.ShouldBe(7);
+        paged.ShouldNotContain(p => p.Id == foreign.Id);
+
+        // A cursor taken in tenant A never exposes tenant B rows (and the other way round for tenant B's own cursor).
+        var foreignPage = await Repo.ListPendingAsync(_store.TenantB, Now, 50, (Now.AddDays(1), Guid.Empty));
+        foreignPage.ShouldAllBe(p => p.Id == foreign.Id);
+    }
+
 }
 
 [Collection(GovernancePostgresCollection.Name)]

@@ -50,10 +50,13 @@ public static partial class VirtualFilterEndpoints
             .RequireAuthorization(GatewayPolicies.FilterAdmin)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRevoked);
         // Access profiles are declarative grants (decision D5): Data Governance only, FilterAdmin alone is not enough.
-        group.MapPut("/access-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => PutProfileAsync(name, context, service))
+        group.MapGet("/filter-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => GetProfileAsync(name, context, service))
+            .RequireAuthorization(GatewayPolicies.VirtualFilterRead)
+            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+        group.MapPut("/filter-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => PutProfileAsync(name, context, service))
             .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
             .WithIfMatch();
-        group.MapDelete("/access-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => DeleteProfileAsync(name, context, service))
+        group.MapDelete("/filter-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => DeleteProfileAsync(name, context, service))
             .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRevoked);
         group.MapPost("/virtual-filters/sync/apply", (HttpContext context, VirtualFilterAdministrationService service) => ApplySyncAsync(context, service))

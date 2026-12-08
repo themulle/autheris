@@ -182,29 +182,13 @@ public sealed class QueryConsentAndCatalogPagingTests
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(7)
         }).ToList();
 
-        var consents = Enumerable.Range(0, 12).Select(i => new Consent
-        {
-            Id = Guid.NewGuid(),
-            TableIdentifier = new TableIdentifier("sales", "dbo", $"t_{i}"),
-            TenantId = TenantA,
-            Effect = ConsentEffect.Allow,
-            GranteeType = GranteeType.User,
-            GranteeSid = new Sid("S-USER-1"),
-            ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(7)
-        }).ToList();
-
         var approvalRepo = new CountingApprovalRepository(requests, requests);
-        var consentRepo = new CountingConsentRepository(consents);
         var query = new Query();
 
         (await query.MyAccessRequestsAsync(first: 1000, offset: 1, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts)).Count.ShouldBe(3);
         (await query.MyAccessRequestsAsync(first: 0, offset: 0, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts)).Count.ShouldBe(0);
-        (await query.MyActiveConsentsAsync(first: 1000, offset: 1, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts)).Count.ShouldBe(3);
-        consentRepo.LoadedDescriptionBatchSize.ShouldBe(3);
 
         await Should.ThrowAsync<GraphQLException>(() => query.MyAccessRequestsAsync(first: -1, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts));
-        await Should.ThrowAsync<GraphQLException>(() => query.MyActiveConsentsAsync(offset: 11, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts));
     }
 
     [Fact]
@@ -350,10 +334,9 @@ public sealed class QueryConsentAndCatalogPagingTests
         var accessor = AccessorFor(AuthenticatedUser());
         var opts = Options.Create(new GatewayOptions { GraphQL = new GraphQLOptions { MaxAllowedOffset = 10 } });
         var query = new Query();
-        var consentRepo = new CountingConsentRepository([]);
         var approvalRepo = new CountingApprovalRepository([], []);
 
-        var ex = await CaptureAsync(() => query.MyActiveConsentsAsync(offset: -1, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts));
+        var ex = await CaptureAsync(() => query.PendingApprovalsForMeAsync(offset: -1, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts));
         ex.Errors[0].Code.ShouldBe("BAD_REQUEST");
         ex.Errors[0].Message.ShouldBe("Argument 'offset' must be between 0 and 10.");
 
@@ -368,15 +351,14 @@ public sealed class QueryConsentAndCatalogPagingTests
         var accessor = AccessorFor(AuthenticatedUser());
         var opts = Options.Create(new GatewayOptions { GraphQL = new GraphQLOptions { MaxAllowedOffset = 10 } });
         var query = new Query();
-        var consentRepo = new CountingConsentRepository([]);
         var approvalRepo = new CountingApprovalRepository([], []);
 
-        await CaptureAsync(() => query.MyActiveConsentsAsync(offset: 11, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts));
+        await CaptureAsync(() => query.MyAccessRequestsAsync(offset: 11, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts));
         await CaptureAsync(() => query.PendingApprovalsForMeAsync(offset: 11, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts));
         var ex = await CaptureAsync(() => query.GetTableAsync("d", "t", offset: 11, httpContextAccessor: accessor, gatewayOptions: opts));
         ex.Errors[0].Message.ShouldBe("Argument 'offset' must be between 0 and 10.");
 
-        var ok = await query.MyActiveConsentsAsync(offset: 10, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts);
+        var ok = await query.MyAccessRequestsAsync(offset: 10, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts);
         ok.Count.ShouldBe(0);
     }
 
@@ -387,9 +369,9 @@ public sealed class QueryConsentAndCatalogPagingTests
         var accessor = AccessorFor(AuthenticatedUser());
         var opts = Options.Create(new GatewayOptions { GraphQL = new GraphQLOptions { MaxAllowedOffset = 10 } });
         var query = new Query();
-        var consentRepo = new CountingConsentRepository([]);
+        var approvalRepo = new CountingApprovalRepository([], []);
 
-        var ex = await CaptureAsync(() => query.MyActiveConsentsAsync(first: -1, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts));
+        var ex = await CaptureAsync(() => query.MyAccessRequestsAsync(first: -1, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts));
         ex.Errors[0].Code.ShouldBe("BAD_REQUEST");
         ex.Errors[0].Message.ShouldBe("Argument 'first' must not be negative.");
     }

@@ -72,11 +72,7 @@ public sealed class ClassificationAdminAuthorizationTests
 
         (await service.UpsertMaskRuleAsync(GovernanceAdmin(), "PII", Rule(), ClassificationAdminScope.Global))
             .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
-        (await service.AssignColumnClassificationAsync(GovernanceAdmin(), ColumnId, "PII", ClassificationAdminScope.Global))
-            .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
         (await service.UpsertMaskOverrideAsync(GovernanceAdmin(), ColumnId, "PII", Rule(), ClassificationAdminScope.Global))
-            .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
-        (await service.RemoveColumnClassificationAsync(GovernanceAdmin(), ColumnId, "PII", ClassificationAdminScope.Global))
             .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
         (await service.DeleteMaskOverrideAsync(GovernanceAdmin(), ColumnId, null, ClassificationAdminScope.Global))
             .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
@@ -198,66 +194,6 @@ public sealed class ClassificationAdminAuthorizationTests
     }
 
     [Fact]
-    public async Task Column_assignment_requires_owner_delegate_or_governance_admin()
-    {
-        var (service, store) = Build();
-
-        var denied = await service.AssignColumnClassificationAsync(Stranger(), ColumnId, "PII", ClassificationAdminScope.Tenant);
-        denied.Status.ShouldBe(ClassificationAdminStatus.Forbidden);
-        store.ColumnClassifications.ShouldBeEmpty();
-
-        var byOwner = await service.AssignColumnClassificationAsync(Owner(), ColumnId, "PII", ClassificationAdminScope.Tenant);
-        byOwner.Status.ShouldBe(ClassificationAdminStatus.Ok);
-        byOwner.Value!.Source.ShouldBe("OWNER");
-        byOwner.Value.Scope.ShouldBe("tenant-a");
-        byOwner.Value.AssignedBy.ShouldBe("S-1-OWNER");
-
-        var byAdmin = await service.AssignColumnClassificationAsync(GovernanceAdmin(), ColumnId, "FINANCIAL", ClassificationAdminScope.Tenant);
-        byAdmin.Status.ShouldBe(ClassificationAdminStatus.Ok);
-        byAdmin.Value!.Source.ShouldBe("ADMIN");
-
-        (await service.AssignColumnClassificationAsync(Owner(), ColumnId, "NOT_A_CODE", ClassificationAdminScope.Tenant))
-            .Status.ShouldBe(ClassificationAdminStatus.Invalid);
-        (await service.AssignColumnClassificationAsync(Owner(), "unknown-col", "PII", ClassificationAdminScope.Tenant))
-            .Status.ShouldBe(ClassificationAdminStatus.NotFound);
-    }
-
-    [Fact]
-    public async Task Column_of_another_tenants_table_is_not_found_for_a_tenant_admin()
-    {
-        var (service, store) = Build(tableOwnerTenant: "tenant-b");
-
-        (await service.AssignColumnClassificationAsync(GovernanceAdmin(), ColumnId, "PII", ClassificationAdminScope.Tenant))
-            .Status.ShouldBe(ClassificationAdminStatus.NotFound);
-        store.ColumnClassifications.ShouldBeEmpty();
-
-        (await service.AssignColumnClassificationAsync(ClusterAdmin(), ColumnId, "PII", ClassificationAdminScope.Tenant))
-            .Status.ShouldBe(ClassificationAdminStatus.Ok);
-    }
-
-    [Fact]
-    public async Task Removing_column_classification_requires_owner_or_admin_and_is_audited()
-    {
-        var (service, store) = Build();
-        await service.AssignColumnClassificationAsync(GovernanceAdmin(), ColumnId, "PII", ClassificationAdminScope.Tenant);
-
-        var denied = await service.RemoveColumnClassificationAsync(Stranger(), ColumnId, "PII", ClassificationAdminScope.Tenant);
-        denied.Status.ShouldBe(ClassificationAdminStatus.Forbidden);
-        store.ColumnClassifications.Count.ShouldBe(1);
-
-        var removed = await service.RemoveColumnClassificationAsync(Owner(), ColumnId, "PII", ClassificationAdminScope.Tenant);
-        removed.Status.ShouldBe(ClassificationAdminStatus.Ok);
-        store.ColumnClassifications.ShouldBeEmpty();
-
-        (await service.RemoveColumnClassificationAsync(Owner(), ColumnId, "PII", ClassificationAdminScope.Tenant))
-            .Status.ShouldBe(ClassificationAdminStatus.NotFound);
-
-        var removalRoute = AdminRoutes().Single(r => r.Method == "DELETE" && r.Pattern.EndsWith("/classifications/{code}", StringComparison.Ordinal));
-        removalRoute.Audit.EventType.ShouldBe(AuditEventTypes.ColumnClassificationChanged);
-        removalRoute.Audit.Level.ShouldBe(AuditLevel.Full);
-    }
-
-    [Fact]
     public async Task Mask_override_requires_owner_or_admin_and_supports_the_column_wide_code()
     {
         var (service, store) = Build();
@@ -280,7 +216,7 @@ public sealed class ClassificationAdminAuthorizationTests
     public void Every_admin_route_carries_authorization_and_an_audit_policy()
     {
         var routes = AdminRoutes();
-        routes.Count.ShouldBe(8);
+        routes.Count.ShouldBe(7);
         routes.ShouldAllBe(r => r.Policy != null && r.Audit != null);
 
         routes.Where(r => r.Pattern.StartsWith("/api/v1/governance/", StringComparison.Ordinal))
@@ -288,14 +224,14 @@ public sealed class ClassificationAdminAuthorizationTests
         routes.Where(r => r.Pattern.StartsWith("/api/v1/catalog/columns/", StringComparison.Ordinal))
             .ShouldAllBe(r => r.Policy == Autheris.Api.Security.GatewayPolicies.AuthenticatedCaller);
 
-        routes.Where(r => r.Method is "PUT" or "DELETE").ShouldAllBe(r => r.Audit.Level == AuditLevel.Full);
+        routes.Where(r => r.Method is "PUT" or "DELETE" or "PATCH").ShouldAllBe(r => r.Audit.Level == AuditLevel.Full);
         routes.Single(r => r.Method == "PUT" && r.Pattern.EndsWith("/mask-rule", StringComparison.Ordinal))
             .Audit.EventType.ShouldBe(AuditEventTypes.MaskRuleChanged);
         routes.Single(r => r.Method == "PUT" && r.Pattern.EndsWith("/mask-overrides/{code}", StringComparison.Ordinal))
             .Audit.EventType.ShouldBe(AuditEventTypes.MaskOverrideChanged);
         routes.Single(r => r.Method == "PUT" && r.Pattern == "/api/v1/governance/classifications/{code}")
             .Audit.EventType.ShouldBe(AuditEventTypes.ClassificationChanged);
-        routes.Single(r => r.Method == "PUT" && r.Pattern.EndsWith("/classifications/{code}", StringComparison.Ordinal) && r.Pattern.Contains("/columns/", StringComparison.Ordinal))
+        routes.Single(r => r.Method == "PATCH" && r.Pattern.EndsWith("/columns/{columnId}/classification", StringComparison.Ordinal))
             .Audit.EventType.ShouldBe(AuditEventTypes.ColumnClassificationChanged);
     }
 

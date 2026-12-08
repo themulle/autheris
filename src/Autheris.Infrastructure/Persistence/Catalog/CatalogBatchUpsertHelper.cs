@@ -390,7 +390,7 @@ internal static class CatalogBatchUpsertHelper
                             classificationRows.Add(new CatalogBatchSqlBuilder.ClassificationInsertRow(
                                 colId,
                                 classification.Code,
-                                string.IsNullOrWhiteSpace(classification.Source) ? "INGEST" : classification.Source,
+                                ClassificationSource.ForIngestionWrite(classification.Source),
                                 string.IsNullOrWhiteSpace(classification.AssignedBy) ? "system:catalog-upsert" : classification.AssignedBy));
                         }
                     }
@@ -839,7 +839,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
         upsertCmd.AddBound("@desc", (object?)docs.Description ?? DBNull.Value);
         upsertCmd.AddBound("@longDesc", (object?)docs.LongDescription ?? DBNull.Value);
         upsertCmd.AddBound("@docSource", (object?)docs.Source ?? DBNull.Value);
-        upsertCmd.AddBound("@requiredFilterColumnsJson", metadata.RequiredFilterColumns.IsDefaultOrEmpty ? (object)DBNull.Value : JsonSerializer.Serialize(metadata.RequiredFilterColumns));
+        upsertCmd.AddBound("@requiredFilterColumnsJson", (object?)RequiredFilterJson.Serialize(metadata.RequiredFilterColumns, metadata.RequiredFilterColumnGroups) ?? DBNull.Value);
         upsertCmd.AddBound("@textsJson", (object?)CatalogLocalizationPersistence.SerializeLocalizedTexts(metadata.Table.Texts) ?? DBNull.Value);
         upsertCmd.AddBound("@minGroupSize", (object?)metadata.Table.MinGroupSize ?? DBNull.Value);
         upsertCmd.AddBound("@nonPersonal", metadata.Table.NonPersonal);

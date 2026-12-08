@@ -58,11 +58,11 @@ public static class GovernanceApiEndpoints
             return Results.Ok(enrollment);
         }
 
-        app.MapPost("/api/v1/governance/2fa/enroll", BeginEnrollment)
+        app.MapPost("/api/v1/me/2fa/enroll", BeginEnrollment)
             .RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRequested);
 
         // 2FA Activation: verifies the initial code against the server-side pending seed and activates it
-        app.MapPost("/api/v1/governance/2fa/verify-enrollment", async (
+        app.MapPost("/api/v1/me/2fa/verify-enrollment", async (
             TotpVerifyRequest request,
             HttpContext context,
             ITotpEnrollmentService enrollmentService) =>

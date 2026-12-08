@@ -2,6 +2,7 @@ namespace Autheris.Api.Middleware;
 
 using Autheris.Api.Errors;
 using Autheris.Api.Security;
+using Autheris.Domain.Common;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -108,7 +109,7 @@ public sealed class ParquetGraphQLResponseMiddleware
         var path = context.Request.Path;
         return GatewayEndpointMetadata.HasTransport(context, DataSourceTransportFlags.Mcp) ||
                path.StartsWithSegments(_mcpBasePath, StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/webhooks", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.Webhooks, StringComparison.OrdinalIgnoreCase) ||
                GatewayEndpointMetadata.IsHealthProbe(context) ||
                GatewayEndpointMetadata.IsMetricsEndpoint(context) ||
                (path.Value?.Contains("/webhook", StringComparison.OrdinalIgnoreCase) ?? false);

@@ -27,10 +27,10 @@ public sealed class DevOptions
     /// <summary>Class A: diagnostic problem+json for 403 responses and unhandled exceptions.</summary>
     public bool VerboseErrors { get; init; } = true;
 
-    /// <summary>Class A: <c>/api/dev/personas</c> and <c>/api/dev/login/{persona}</c>.</summary>
+    /// <summary>Class A: <c>/api/v1/dev/personas</c> and <c>/api/v1/dev/login/{persona}</c>.</summary>
     public bool PersonaLogin { get; init; } = true;
 
-    /// <summary>Class A: <c>/api/dev/info</c> (effective configuration without secrets).</summary>
+    /// <summary>Class A: <c>/api/v1/dev/info</c> (effective configuration without secrets).</summary>
     public bool Info { get; init; } = true;
 
     /// <summary>Class A: seed demo catalog data. Null = preset default.</summary>

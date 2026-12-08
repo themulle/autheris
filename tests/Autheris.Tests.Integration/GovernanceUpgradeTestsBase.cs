@@ -188,6 +188,16 @@ public abstract class GovernanceUpgradeTestsBase
     /// <summary>A database that holds exactly the frozen base (step 1, applied by the real catalogue).</summary>
     private async Task MigrateBaselineAsync(TestDb db) => await RunAsync(db.ConnectionString, GovernanceMigrationMode.Apply);
 
+    /// <summary>
+    /// A database whose history carries only the base row (version 1): the whole catalogue is applied and the forward-step rows are removed,
+    /// which models an older build whose catalogue ended at the base. Used where the test is about the base row itself.
+    /// </summary>
+    private async Task MigrateBaseOnlyHistoryAsync(TestDb db)
+    {
+        await MigrateBaselineAsync(db);
+        await ExecAsync(db.ConnectionString, "DELETE FROM autheris_schema_migrations WHERE version > 1");
+    }
+
     [Fact]
     public Task I388_T_04_Upgrade_FromV150Baseline_AppliesAllSteps_KeepsData_AuditChainAndAnchorVerify_AndTriggerEnabled() => WithDbAsync(async db =>
     {
@@ -222,7 +232,7 @@ public abstract class GovernanceUpgradeTestsBase
     public Task I388_T_05_Adoption_PreV150Database_WithHistory_FailsUnsupportedBase_AndExecutesNoDdl() => WithDbAsync(async db =>
     {
         var cs = db.ConnectionString;
-        await MigrateBaselineAsync(db);
+        await MigrateBaseOnlyHistoryAsync(db);
         await ExecAsync(cs, DropSomeBaselineTableSql); // an older shape that still carries the 0001 history row
         var before = await QueryAsync(cs, FingerprintSql);
         var trace = new List<string>();
@@ -326,7 +336,7 @@ public abstract class GovernanceUpgradeTestsBase
     public Task I388_T_02_Run_HistoryGapOrRenamedStep_FailsClosedWithOwnCodes() => WithDbAsync(async db =>
     {
         var cs = db.ConnectionString;
-        await MigrateBaselineAsync(db);
+        await MigrateBaseOnlyHistoryAsync(db);
         var trace = new List<string>();
 
         await ExecAsync(cs, "UPDATE autheris_schema_migrations SET name = 'renamed' WHERE version = 1");
@@ -513,7 +523,7 @@ public abstract class GovernanceUpgradeTestsBase
     public Task Rebaseline_HybridNewRow1WithLegacyRows_FailsUnsupportedBase() => WithDbAsync(async db =>
     {
         var cs = db.ConnectionString;
-        await MigrateBaselineAsync(db); // a genuine new base row 1 ...
+        await MigrateBaseOnlyHistoryAsync(db); // a genuine new base row 1 ...
         await ExecAsync(cs, ForgedLegacyStepRowSql); // ... forged together with a retired step row
         var trace = new List<string>();
 
@@ -565,7 +575,7 @@ public abstract class GovernanceUpgradeTestsBase
         // Nothing was left half-applied: once the obstacle is gone the very same database takes the base.
         await ExecAsync(cs, DropConflictingObjectSql);
         await RunAsync(cs, GovernanceMigrationMode.Apply);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(1);
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(ProbeVersion - 1, "the base row plus every forward step of the shipped catalogue");
         (await CountAsync(cs, NonHistoryTableCountSql)).ShouldBeGreaterThan(0);
     });
 

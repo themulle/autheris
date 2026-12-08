@@ -34,8 +34,7 @@ public sealed class AuthorizationExplainEndpointAuditTests
 
     [Theory]
     [InlineData("/api/v1/authz/explain", AuditEventTypes.AuthzExplain)]
-    [InlineData("/api/v1/authz/objects/{datasetId}/grants", AuditEventTypes.AuthzGrantsList)]
-    public void Explain_endpoints_delegate_their_audit_record_to_the_service(string route, string eventType)
+    public void Explain_endpoint_delegates_its_audit_record_to_the_service(string route, string eventType)
     {
         var services = new ServiceCollection();
         services.AddRouting();
@@ -54,9 +53,6 @@ public sealed class AuthorizationExplainEndpointAuditTests
     {
         public Task<ExplainResult> ExplainAsync(Autheris.Domain.Security.SecurityPrincipalContext caller, ExplainRequest request, CancellationToken ct = default) =>
             Task.FromResult(new ExplainResult(ExplainOutcome.NotFound));
-
-        public Task<GrantsListResult> ListGrantsAsync(Autheris.Domain.Security.SecurityPrincipalContext caller, string? objectName, CancellationToken ct = default) =>
-            Task.FromResult(new GrantsListResult(ExplainOutcome.NotFound));
     }
 
     [Fact]
@@ -70,7 +66,7 @@ public sealed class AuthorizationExplainEndpointAuditTests
         {
             var http = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
             http.Response.Body = new MemoryStream();
-            var result = await AuthorizationExplainEndpoints.ListGrantsAsync(datasetId, http, service, CancellationToken.None);
+            var result = await AuthorizationExplainEndpoints.ExplainAsync(new ExplainRequest(null, datasetId, AccessOperation.Read), http, service, CancellationToken.None);
             await result.ExecuteAsync(http);
             http.Response.Body.Position = 0;
             return (http.Response.StatusCode, await new StreamReader(http.Response.Body).ReadToEndAsync(), http.Response.ContentType);

@@ -151,7 +151,7 @@ public sealed class LineageModuleTests
 
         endpoints.Count.ShouldBe(1);
         var syncEndpoint = endpoints[0];
-        syncEndpoint.RoutePattern.RawText.ShouldBe("/modules/lineage/openlineage/sync");
+        syncEndpoint.RoutePattern.RawText.ShouldBe("/api/v1/lineage/openlineage/sync");
         syncEndpoint.Metadata.GetMetadata<IAllowAnonymous>().ShouldBeNull();
         syncEndpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()
             .ShouldContain(a => string.Equals(a.Policy, LineageEndpoints.GovernanceAdminPolicy, StringComparison.Ordinal));
@@ -193,11 +193,11 @@ public sealed class LineageModuleTests
         var client = host.GetTestClient();
 
         // 1. Anonymous request rejected (401)
-        var anonResponse = await client.PostAsync("/modules/lineage/openlineage/sync", null);
+        var anonResponse = await client.PostAsync("/api/v1/lineage/openlineage/sync", null);
         anonResponse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         // 2. Authenticated non-GovernanceAdmin rejected (403)
-        using var ownerReq = new HttpRequestMessage(HttpMethod.Post, "/modules/lineage/openlineage/sync");
+        using var ownerReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/lineage/openlineage/sync");
         ownerReq.Headers.Add(HeaderTestAuthHandler.RoleHeader, "Consumer");
         var ownerResponse = await client.SendAsync(ownerReq);
         ownerResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -206,7 +206,7 @@ public sealed class LineageModuleTests
 
         // 3. GovernanceAdmin allowed (200) and audited (never records query secrets)
         const string querySecret = "query-api-key-secret-xyz";
-        using var adminReq = new HttpRequestMessage(HttpMethod.Post, $"/modules/lineage/openlineage/sync?api-key={querySecret}");
+        using var adminReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/lineage/openlineage/sync?api-key={querySecret}");
         adminReq.Headers.Add(HeaderTestAuthHandler.RoleHeader, "GovernanceAdmin");
         var adminResponse = await client.SendAsync(adminReq);
         adminResponse.StatusCode.ShouldBe(HttpStatusCode.OK);

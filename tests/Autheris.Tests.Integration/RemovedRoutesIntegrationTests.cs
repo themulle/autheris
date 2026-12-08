@@ -59,6 +59,29 @@ public sealed class RemovedRoutesIntegrationTests : IClassFixture<RemovedRoutesI
     }
 
     /// <summary>
+    /// The removed dataset write routes sit under the authenticated dataset-detail route (<c>GET /api/v1/catalog/datasets/{*datasetId}</c>), so a
+    /// write verb on them is a method mismatch of an authenticated route: an anonymous caller is challenged exactly as for any other unknown
+    /// sub-path of a dataset, which reveals neither that the route existed nor that it was removed.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/api/v1/catalog/datasets/sales.dbo.orders/state")]
+    [InlineData("/api/v1/catalog/datasets/sales.dbo.orders/keys")]
+    [InlineData("/api/v1/catalog/datasets/sales.dbo.orders/required-filters")]
+    public async Task RemovedDatasetWriteRoutes_Anonymous_AreIndistinguishableFromUnknownDatasetSubPaths(string removedPath)
+    {
+        var client = _factory.CreateClient();
+        const string controlPath = "/api/v1/catalog/datasets/sales.dbo.orders/never-existed";
+
+        using var removed = await client.SendAsync(new HttpRequestMessage(HttpMethod.Put, removedPath));
+        using var control = await client.SendAsync(new HttpRequestMessage(HttpMethod.Put, controlPath));
+
+        ((int)control.StatusCode).ShouldBeOneOf(401, 403, 404, 405);
+        removed.StatusCode.ShouldBe(control.StatusCode, removedPath);
+        removed.Headers.WwwAuthenticate.Count.ShouldBe(control.Headers.WwwAuthenticate.Count, removedPath);
+    }
+
+    /// <summary>
     /// The removed OData aliases sit under the authenticated OData entity-set routes (<c>/odata/v4/{entitySetName}</c> and
     /// <c>/odata/{domain}/{schema}/{tableName}</c>), so an anonymous caller is challenged exactly as for any unknown OData
     /// name. The challenge must be indistinguishable from the control path, so it reveals neither that the alias existed nor

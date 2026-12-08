@@ -3,6 +3,7 @@ using System.Globalization;
 using Autheris.Api.Errors;
 using Autheris.Application.Common;
 using Autheris.Application.Sql.Errors;
+using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
@@ -153,29 +154,35 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
 
     private static readonly PathString[] ControlPlanePrefixes =
     [
-        new("/api/v1/consent"),
-        new("/api/v1/governance"),
+        new(ApiRoutes.Consents),
+        new(ApiRoutes.MeUsage),
+        new(ApiRoutes.Me2fa),
+        new(ApiRoutes.Governance),
         new("/api/v1/authz"),
+        new("/api/v1/grants"),
         new("/api/v1/catalog"),
         new("/api/v1/identity"),
-        new("/api/v1/admin"),
+        new(ApiRoutes.Admin),
         new("/api/v1/scim"),
         new("/api/v1/audit"),
         new("/api/v1/usage"),
-        new("/api/v1/webhooks"),
+        new(ApiRoutes.Webhooks),
         new("/api/v1/tenants"),
         new("/api/v1/domains"),
         new("/api/v1/products"),
-        new("/api/v1/profiles"),
         new("/api/v1/access-profiles"),
-        new("/api/governance"),
-        new("/api/admin"),
-        new("/api/consent")
+        new("/api/governance")
     ];
 
     private static bool IsControlPlanePath(PathString path)
     {
         if (!path.HasValue)
+        {
+            return false;
+        }
+
+        // The bulk route sits under the consents root but is classified as data-plane, as before the root was renamed.
+        if (path.StartsWithSegments(ApiRoutes.ConsentsBulk, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

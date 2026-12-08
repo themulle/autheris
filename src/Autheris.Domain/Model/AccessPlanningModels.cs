@@ -98,25 +98,6 @@ public sealed record AdminRegisterDatasourceResult(
     string? Message = null);
 
 /// <summary>
-/// Request to change the lifecycle state of a dataset (active, quarantined, deprecated, inactive).
-/// </summary>
-public sealed record AdminSetDatasetStateRequest(
-    string DatasetId,
-    string State,
-    string? Reason = null);
-
-/// <summary>
-/// Result of changing dataset lifecycle state.
-/// </summary>
-public sealed record AdminSetDatasetStateResult(
-    string DatasetId,
-    string PreviousState,
-    string NewState,
-    bool Success,
-    string? Message = null);
-
-
-/// <summary>
 /// Request to resolve a principal by unsharp query.
 /// </summary>
 public sealed record AdminResolvePrincipalRequest(

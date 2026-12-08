@@ -310,7 +310,7 @@ public sealed class McpIsMaskedSignalTests
 
     [Fact]
     public async Task AccessBranch_ReportsFalse() =>
-        (await InvokeAsync("/api/v1/governance/me/access", "GET")).ShouldBe(false);
+        (await InvokeAsync("/api/v1/me/access", "GET")).ShouldBe(false);
 
     // ---- fakes ---------------------------------------------------------------------------------------------------------------------
 

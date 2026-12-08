@@ -513,12 +513,6 @@ public sealed class DbtNonPersonalClassificationGateTests
         public Task<IReadOnlyList<ColumnClassification>> GetColumnClassificationsAsync(string tableColumnId, string? tenantScope = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<ColumnClassification>>([]);
 
-        public Task AssignColumnClassificationAsync(ColumnClassification assignment, CancellationToken ct = default)
-            => Task.CompletedTask;
-
-        public Task<bool> RemoveColumnClassificationAsync(string scope, string tableColumnId, string code, CancellationToken ct = default)
-            => Task.FromResult(false);
-
         public Task<IReadOnlyList<ColumnMaskOverride>> GetColumnMaskOverridesAsync(string tableColumnId, string? tenantScope = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<ColumnMaskOverride>>([]);
 

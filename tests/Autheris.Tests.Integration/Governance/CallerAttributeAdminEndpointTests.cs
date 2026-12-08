@@ -166,7 +166,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         var list = Context("auditor", roles: "SecurityAuditor");
         var (status, body) = await Run(await CallerAttributeAdminEndpoints.ListAsync(list, _service), list);
         status.ShouldBe(StatusCodes.Status200OK);
-        var attributes = JsonDocument.Parse(body).RootElement.GetProperty("attributes");
+        var attributes = JsonDocument.Parse(body).RootElement.GetProperty("items");
         attributes.GetArrayLength().ShouldBe(1);
         attributes[0].GetProperty("tenant").GetString().ShouldBe(Tenant);
 

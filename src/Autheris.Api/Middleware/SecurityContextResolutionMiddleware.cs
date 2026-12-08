@@ -74,14 +74,34 @@ public sealed class SecurityContextResolutionMiddleware(RequestDelegate next)
         }
     }
 
+    /// <summary>The collision gate is bypassed only for a ClusterAdmin POST on the exact resolve-collision shape.</summary>
+    internal static bool AllowsCollisionGateBypass(bool isClusterAdmin, string method, string? path) =>
+        isClusterAdmin && HttpMethods.IsPost(method) && IsTenantRegistryResolveCollisionPath(path);
+
+    /// <summary>True only for the exact shape <c>/api/v1/admin/tenant-registry/{id}/resolve-collision</c>: one non-empty id segment, no extra segments, no unsafe delimiters.</summary>
+    internal static bool IsTenantRegistryResolveCollisionPath(string? path)
+    {
+        const string prefix = ApiRoutes.AdminTenantRegistry + "/";
+        const string suffix = "/resolve-collision";
+        if (string.IsNullOrEmpty(path) || GatewayEndpointMetadata.HasUnsafeRawDelimiters(path))
+        {
+            return false;
+        }
+
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var idLength = path.Length - prefix.Length - suffix.Length;
+        return idLength > 0 && path.AsSpan(prefix.Length, idLength).IndexOf('/') < 0;
+    }
+
     /// <summary>B-1: a tenant whose id collides case-insensitively with another configured tenant is denied (fail closed); so is any request whose guard cannot be resolved.</summary>
     private async Task<bool> DenyCollidingTenantAsync(HttpContext context, SecurityPrincipalContext securityContext)
     {
-        // Allow ClusterAdmin calling POST /api/admin/tenant-registry/{tenantId}/resolve-collision through collision gate
-        if (securityContext.IsClusterAdmin &&
-            HttpMethods.IsPost(context.Request.Method) &&
-            context.Request.Path.Value?.StartsWith("/api/admin/tenant-registry/", StringComparison.OrdinalIgnoreCase) == true &&
-            context.Request.Path.Value?.EndsWith("/resolve-collision", StringComparison.OrdinalIgnoreCase) == true)
+        // Allow ClusterAdmin calling POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision through collision gate
+        if (AllowsCollisionGateBypass(securityContext.IsClusterAdmin, context.Request.Method, context.Request.Path.Value))
         {
             return false;
         }

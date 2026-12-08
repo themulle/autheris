@@ -383,13 +383,13 @@ public sealed class DbtPerKeyValidationAndWarningsTests
         };
         ctx.RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider();
         ctx.Request.Method = "POST";
-        ctx.Request.Path = "/modules/dbt/sync";
+        ctx.Request.Path = "/api/v1/integrations/dbt/sync";
         ctx.Request.Body = new MemoryStream(manifestBytes);
         ctx.Response.Body = new MemoryStream();
         ctx.SetEndpoint(new Endpoint(
             _ => Task.CompletedTask,
             new EndpointMetadataCollection(new AuditPolicy(AuditLevel.Full, AuditEventTypes.AuditConfigChanged)),
-            "POST /modules/dbt/sync"));
+            "POST /api/v1/integrations/dbt/sync"));
 
         var middleware = new AccessAuditMiddleware(
             async httpCtx =>
@@ -468,13 +468,13 @@ public sealed class DbtPerKeyValidationAndWarningsTests
         };
         ctx.RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider();
         ctx.Request.Method = "POST";
-        ctx.Request.Path = "/modules/dbt/sync";
+        ctx.Request.Path = "/api/v1/integrations/dbt/sync";
         ctx.Request.Body = new MemoryStream(manifestBytes);
         ctx.Response.Body = new MemoryStream();
         ctx.SetEndpoint(new Endpoint(
             _ => Task.CompletedTask,
             new EndpointMetadataCollection(new AuditPolicy(AuditLevel.Full, AuditEventTypes.AuditConfigChanged)),
-            "POST /modules/dbt/sync"));
+            "POST /api/v1/integrations/dbt/sync"));
 
         var middleware = new AccessAuditMiddleware(
             async httpCtx =>

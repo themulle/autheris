@@ -1,3 +1,4 @@
+using Autheris.Tests.Unit.TestSupport;
 using System.Security.Claims;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Security;
@@ -29,14 +30,14 @@ namespace Autheris.Tests.Unit.Api;
 [Trait("Category", "Security")]
 public sealed class GovernanceDomainEndpointsAuthorizationTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly Sid GovSid = new("S-1-5-21-1001-10");
+    internal static readonly TenantId TenantA = new("tenant-a");
+    internal static readonly Sid GovSid = new("S-1-5-21-1001-10");
     private static readonly Sid ItSid = new("S-1-5-21-1001-20");
     private static readonly Sid OwnerSid = new("S-1-5-21-1001-30");
     private static readonly Sid OwnerGroupSid = new("S-1-5-21-1001-512");
     private static readonly DateTimeOffset T0 = new(2026, 11, 22, 10, 0, 0, TimeSpan.Zero);
 
-    private static HttpContext HttpFor(string sid, string role, IReadOnlySet<Sid>? groups = null, string? ifMatch = null)
+    internal static HttpContext HttpFor(string sid, string role, IReadOnlySet<Sid>? groups = null, string? ifMatch = null)
     {
         var claims = new List<Claim>
         {
@@ -71,7 +72,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             throw new NotSupportedException();
     }
 
-    private static (GovernanceDomainService Service, IGovernanceDomainRepository Domains, InMemoryTableMetadataRepository Tables) BuildService(
+    internal static (GovernanceDomainService Service, IGovernanceDomainRepository Domains, InMemoryTableMetadataRepository Tables) BuildService(
         int maxTablesPerAssignment = 1000)
     {
         var domains = Substitute.For<IGovernanceDomainRepository>();
@@ -85,7 +86,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             new FakeTimeProvider(T0));
 
         var caps = new GovernanceCapabilities(domainRepository: domains);
-        var service = new GovernanceDomainService(domains, tables, consents, audit, caps, policyProvider, timeProvider: new FakeTimeProvider(T0));
+        var service = new GovernanceDomainService(domains, tables, consents, audit, caps, policyProvider, timeProvider: new FakeTimeProvider(T0), columnStore: new LegacyRepositoryTableStore(domains));
         return (service, domains, tables);
     }
 
@@ -97,7 +98,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
         domains.GetAsync(TenantA, domainId, Arg.Any<CancellationToken>())
             .Returns(new GovernanceDomain(domainId, TenantA, "Sales", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
 
-        var overCap = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToList();
+        var overCap = Enumerable.Range(0, 4).Select(i => $"crm.public.t{i}").ToList();
         var res = await GovernanceDomainEndpoints.AssignTablesAsync(
             HttpFor(GovSid.Value, "GovernanceAdmin"),
             domainId,
@@ -121,11 +122,9 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
         var body = new GovernanceDomainEndpoints.SetProtectionRequest("INTERNAL");
 
         var table = await GovernanceDomainEndpoints.SetTableProtectionAsync(http, datasetId, body, service, CancellationToken.None);
-        var column = await GovernanceDomainEndpoints.SetColumnProtectionAsync(http, datasetId, "email", body, service, CancellationToken.None);
         var purge = await GovernanceDomainEndpoints.PurgeImportSamplesAsync(http, datasetId, service, null! /* never reached: the id is rejected first */, CancellationToken.None);
 
         (table as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-        (column as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         (purge as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         domains.ReceivedCalls().ShouldBeEmpty();
     }
@@ -182,8 +181,6 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         (await GovernanceDomainEndpoints.SetTableProtectionAsync(itHttp, tableRef.ToString(), new GovernanceDomainEndpoints.SetProtectionRequest("INTERNAL"), service, CancellationToken.None) as IStatusCodeHttpResult)
             ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        (await GovernanceDomainEndpoints.SetColumnProtectionAsync(itHttp, tableRef.ToString(), "email", new GovernanceDomainEndpoints.SetProtectionRequest("SECRET", "PII"), service, CancellationToken.None) as IStatusCodeHttpResult)
-            ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
         var govHttp = HttpFor(GovSid.Value, "GovernanceAdmin", ifMatch: "\"1\"");
         (await GovernanceDomainEndpoints.DeleteDomainAsync(govHttp, Guid.Empty, service, CancellationToken.None) as IStatusCodeHttpResult)
@@ -194,8 +191,6 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
         var ownerHttp = HttpFor(OwnerSid.Value, "Consumer", new HashSet<Sid> { OwnerGroupSid });
         (await GovernanceDomainEndpoints.CreateDomainAsync(ownerHttp, new GovernanceDomainEndpoints.CreateDomainRequest("New"), service, CancellationToken.None) as IStatusCodeHttpResult)
             ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        (await GovernanceDomainEndpoints.SetColumnProtectionAsync(ownerHttp, tableRef.ToString(), "email", new GovernanceDomainEndpoints.SetProtectionRequest("SECRET", "PII_EMAIL"), service, CancellationToken.None) as IStatusCodeHttpResult)
-            ?.StatusCode.ShouldBe(StatusCodes.Status200OK);
     }
 
     [Fact]
@@ -209,7 +204,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             .OfType<RouteEndpoint>()
             .ToList();
 
-        endpoints.Count.ShouldBe(10);
+        endpoints.Count.ShouldBe(9);
         endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<IAuthorizeData>() != null);
         endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<AuditPolicy>() != null);
     }

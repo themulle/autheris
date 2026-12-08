@@ -16,7 +16,7 @@ namespace Autheris.Tests.Unit.Catalog;
 
 /// <summary>
 /// The external v1 contract speaks one vocabulary: a grantee is a <c>granteeRef {type, id}</c>, a table is addressed by
-/// <c>objectId</c> (qualified) or <c>datasetId</c> (catalog uuid), and enum values are UPPER_SNAKE.
+/// <c>objectId</c> or <c>datasetId</c> (both qualified, domain.schema.table), and enum values are UPPER_SNAKE.
 /// </summary>
 public sealed partial class ExternalContractVocabularyTests
 {
@@ -104,6 +104,54 @@ public sealed partial class ExternalContractVocabularyTests
                 Walk(items, location + "[]", offenders);
             }
         }
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void Spec_DatasetAndObjectIds_AreNeverUuid()
+    {
+        using var doc = LoadSpec();
+        var offenders = new List<string>();
+        var names = new[] { "datasetId", "objectId", "columnId" };
+
+        void Visit(JsonElement element, string path)
+        {
+            if (element.ValueKind == JsonValueKind.Object)
+            {
+                if (element.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in props.EnumerateObject().Where(p => names.Contains(p.Name, StringComparer.Ordinal)))
+                    {
+                        if (prop.Value.ValueKind == JsonValueKind.Object && prop.Value.TryGetProperty("format", out var f) && f.ValueKind == JsonValueKind.String && f.GetString() == "uuid")
+                        {
+                            offenders.Add($"{path}.{prop.Name}");
+                        }
+                    }
+                }
+
+                if (element.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && names.Contains(n.GetString() ?? string.Empty, StringComparer.Ordinal)
+                    && element.TryGetProperty("schema", out var sch) && sch.ValueKind == JsonValueKind.Object && sch.TryGetProperty("format", out var pf) && pf.GetString() == "uuid")
+                {
+                    offenders.Add($"{path} parameter {n.GetString()}");
+                }
+
+                foreach (var child in element.EnumerateObject())
+                {
+                    Visit(child.Value, $"{path}.{child.Name}");
+                }
+            }
+            else if (element.ValueKind == JsonValueKind.Array)
+            {
+                var i = 0;
+                foreach (var child in element.EnumerateArray())
+                {
+                    Visit(child, $"{path}[{i++}]");
+                }
+            }
+        }
+
+        Visit(doc.RootElement, "$");
+        offenders.ShouldBeEmpty();
     }
 
     [Fact]

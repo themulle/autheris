@@ -99,11 +99,11 @@ When the gateway runs in Kubernetes, authentication can be delegated to the upst
 | `TrustedNetworks` | `List<string>` | CIDR blocks | `["127.0.0.1/32", "::1/128"]` | Allowed subnets (e.g. Kubernetes pod CIDR `"10.244.0.0/16"`). |
 
 #### 2.2.3 `Authentication.BasicAuth` (HTTP Basic Authentication & Login API)
-Enables direct authentication via `Authorization: Basic <base64>` for GraphQL queries as well as a dedicated endpoint `/api/auth/login`:
+Enables direct authentication via `Authorization: Basic <base64>` for GraphQL queries as well as a dedicated endpoint `/api/v1/auth/login`:
 
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `Enabled` | `bool` | `true \| false` | `false` | Enables HTTP Basic Auth and the login endpoint `/api/auth/login`. |
+| `Enabled` | `bool` | `true \| false` | `false` | Enables HTTP Basic Auth and the login endpoint `/api/v1/auth/login`. |
 | `Users` | `List<BasicAuthUserConfig>` | Array | `[]` | List of configured user accounts. |
 | `Users[].Username` | `string` | Text | `""` | Unique user name for Basic Auth. |
 | `Users[].Password` | `string` | PBKDF2 / plaintext | `""` | In production: salted PBKDF2 string in the format `$pbkdf2$<iterations>$<saltBase64>$<hashBase64>`. Plaintext is allowed **in `Development` only**! |
@@ -563,19 +563,19 @@ With `GraphQL:AppScopedTrustedDocuments:Enabled=true` an operator registers, per
 - Multi-instance coherence: a write is effective on the instance that handled it before the call returns; other instances pick it up within `CacheRefreshSeconds` (default 5 s), so a retired version can stay usable on other instances for up to that interval. If the store cannot be read, requests with the app header are rejected.
 - Apps are gateway-wide (not tenant-scoped). Allowed origins are app-level: a PUT for any version replaces the origins of all versions of that app.
 
-The admin API is mapped only while the feature is enabled and is meant to be reached from inside the cluster. The Helm chart's ingress denies the `/api/admin` prefix by default (`ingress.exposeAdmin: false`): the prefix is routed to an endpoint-less Service, so the controller answers 503 instead of forwarding it through the catch-all `/` path. Only the boolean `true` exposes it (any other value keeps the deny); set it only on an internal-only ingress and keep the NetworkPolicy.
+The admin API is mapped only while the feature is enabled and is meant to be reached from inside the cluster. The Helm chart's ingress denies the `/api/v1/admin/trusted-documents`, `/api/v1/admin/tokens` and `/api/v1/admin/tenant-registry` prefixes by default (`ingress.exposeAdmin: false`): each prefix is routed to an endpoint-less Service, so the controller answers 503 instead of forwarding it through the catch-all `/` path. The other routes under `/api/v1/admin` keep their exposure and are protected by their authorization policy. Only the boolean `true` exposes it (any other value keeps the deny); set it only on an internal-only ingress and keep the NetworkPolicy.
 
-- nginx (`ingress.className: nginx`): the chart adds `nginx.ingress.kubernetes.io/use-regex: "true"` so the deny also matches `/API/Admin`, `/api//admin`, `/api%2Fadmin` and a trailing slash (nginx matches the normalized URI). `use-regex` applies to the whole host: every Ingress object that shares a host with this one becomes case-insensitive regex, and all paths of this Ingress are treated as regex (a configured path with a regex metacharacter fails the render). The deny prefix `^/api/admin` also blocks `/api/administrator`. A user annotation cannot switch `use-regex` off while the deny is rendered. `ingress.nginxCaseInsensitiveAdminDeny: false` opts out: the deny then stays a case-sensitive prefix and mixed-case variants are blocked only by the application. The chart never renders snippet annotations.
-- Other controllers (for example Traefik): path prefix matching is case-sensitive, so `/API/ADMIN` is forwarded to the gateway; encoded-slash handling is controller- and version-specific. Also block `/api/admin` case-insensitively at the public edge.
+- nginx (`ingress.className: nginx`): the chart adds `nginx.ingress.kubernetes.io/use-regex: "true"` so the deny also matches `/API/V1/Admin/...`, `/api/v1//admin/...`, `/api/v1%2Fadmin/...` and a trailing slash (nginx matches the normalized URI). `use-regex` applies to the whole host: every Ingress object that shares a host with this one becomes case-insensitive regex, and all paths of this Ingress are treated as regex (a configured path with a regex metacharacter fails the render). Each deny prefix (for example `^/api/v1/admin/tokens`) also blocks longer sibling names such as `/api/v1/admin/tokens-archive`. A user annotation cannot switch `use-regex` off while the deny is rendered. `ingress.nginxCaseInsensitiveAdminDeny: false` opts out: the deny then stays a case-sensitive prefix and mixed-case variants are blocked only by the application. The chart never renders snippet annotations.
+- Other controllers (for example Traefik): path prefix matching is case-sensitive, so `/API/V1/ADMIN/TOKENS` is forwarded to the gateway; encoded-slash handling is controller- and version-specific. Also block the three prefixes case-insensitively at the public edge.
 - The ingress does not cover `merge_slashes off` or operator snippets, hosts not listed in `ingress.hosts`, or any path that bypasses this Ingress (LoadBalancer or NodePort Service, port-forward, Gateway API, other Ingress objects). The application authorization is the actual control: the routes require the `ClusterAdmin` role and reject unauthenticated callers regardless of path case, trailing slash, encoded slash or double slash.
 
 The admin API requires the `ClusterAdmin` role plus a delegated scope; every change is audited (`TRUSTED_DOCUMENTS_REPLACED`, `TRUSTED_DOCUMENTS_RETIRED`):
 
 | Method and path | Scope | Result |
 | :--- | :--- | :--- |
-| `PUT /api/admin/trusted-documents/{appId}/{version}` body `{"hashes":[...],"allowedOrigins":[...]}` | `trusted-documents:write` | `200 {added, removed, unchanged}`; replaces the hash set and origins of the version; `400` invalid input, `409` retired version or version limit, `413` body over 1 MiB |
-| `DELETE /api/admin/trusted-documents/{appId}/{version}` | `trusted-documents:write` | `204` (also when already retired), `404` unknown version; retired versions are never reactivated |
-| `GET /api/admin/trusted-documents/{appId}` | `trusted-documents:read` or `write` | `200` origins and versions with status and hash count, `404` unknown app |
+| `PUT /api/v1/admin/trusted-documents/{appId}/{version}` body `{"hashes":[...],"allowedOrigins":[...]}` | `trusted-documents:write` | `200 {added, removed, unchanged}`; replaces the hash set and origins of the version; `400` invalid input, `409` retired version or version limit, `413` body over 1 MiB |
+| `DELETE /api/v1/admin/trusted-documents/{appId}/{version}` | `trusted-documents:write` | `204` (also when already retired), `404` unknown version; retired versions are never reactivated |
+| `GET /api/v1/admin/trusted-documents/{appId}` | `trusted-documents:read` or `write` | `200` origins and versions with status and hash count, `404` unknown app |
 
 > [!IMPORTANT]
 > **Anti-CSRF preflight protection**: Every incoming POST or GET request to `/graphql` requires the header `GraphQL-Preflight: 1` or `X-Requested-With`. Browser requests without this header are rejected with `HTTP 400 Bad Request`.
@@ -657,14 +657,14 @@ Protects against IP spoofing behind load balancers (K8s Ingress, F5, Envoy, NGIN
 
 ### 2.10 `OpenMetadata` (Governance Catalog Synchronization & Webhooks)
 
-Automatic synchronization of schema metadata, classification tags (`PII.*`) and ownership from OpenMetadata via the `openmetadata` runtime module (`Gateway:Modules:Enabled`). Without the `openmetadata` module, any configuration under `Gateway:OpenMetadata` (or `Gateway:Catalog:Enabled: true`) fails startup, `/api/webhooks/openmetadata` returns `404` before reading headers or the body, and `syncOpenMetadata` / `syncDataCatalog` return `UNAVAILABLE`.
+Automatic synchronization of schema metadata, classification tags (`PII.*`) and ownership from OpenMetadata via the `openmetadata` runtime module (`Gateway:Modules:Enabled`). Without the `openmetadata` module, any configuration under `Gateway:OpenMetadata` (or `Gateway:Catalog:Enabled: true`) fails startup, `/api/v1/webhooks/openmetadata` returns `404` before reading headers or the body, and `syncOpenMetadata` / `syncDataCatalog` return `UNAVAILABLE`.
 
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `Enabled` | `bool` | `true \| false` | `false` | Enables the OpenMetadata sync background worker. |
 | `ServerUrl` | `string` | URL | `"http://localhost:8585/api/v1"` | Base URL of the OpenMetadata REST API. |
 | `AuthToken` | `string` | JWT / token | `""` | Bearer token for the OpenMetadata API. |
-| `WebhookSecret` | `string` | Secret | `""` | HMAC-SHA256 secret for validating incoming webhooks at `/api/webhooks/openmetadata`. |
+| `WebhookSecret` | `string` | Secret | `""` | HMAC-SHA256 secret for validating incoming webhooks at `/api/v1/webhooks/openmetadata`. |
 | `ServiceFilter` | `string` | Service name | `""` | Filters tables to a specific data service. |
 | `SyncIntervalMinutes` | `int` | `1 .. 1440` | `30` | Background polling interval. |
 | `TagToMaskingRuleMap` | `Map` | Tag -> MaskingType | *See below* | Mapping of OpenMetadata classification tags to masking rules. |
@@ -696,7 +696,7 @@ Automatic synchronization of schema metadata, classification tags (`PII.*`) and 
 ```
 
 > [!IMPORTANT]
-> **Webhook replay protection (`/api/webhooks/openmetadata`)**:
+> **Webhook replay protection (`/api/v1/webhooks/openmetadata`)**:
 > - Configure OpenMetadata webhook subscriptions with `authType: bearer` and `secretKey` matching `Gateway:OpenMetadata:WebhookSecret`.
 > - Incoming webhooks require a valid HMAC-SHA256 signature in the `X-OpenMetadata-Signature` header (fallback `X-OM-Signature`), verified via `CryptographicOperations.FixedTimeEquals`. Missing/invalid signatures or a blank `WebhookSecret` return `HTTP 401` before body parsing; without the `openmetadata` module, the route returns `HTTP 404` before reading headers or body.
 > - Verified webhook payloads must contain `id` (unique GUID/ID) and `timestamp` (Unix milliseconds). Payloads missing required fields, already processed IDs (deduplication), or timestamps outside the 5-minute sliding window are rejected fail-closed (`HTTP 400`).
@@ -761,7 +761,7 @@ Enables the central connection to **OpenMetadata** for automated mirroring of me
 
 #### Removed: OpenSchema
 
-The `Gateway:OpenSchema` and `Gateway:Catalog:OpenSchema` keys were removed (OD-19). Setting either key triggers application startup failure via `LegacySwitchGuard`. Anonymous catalog access is not supported; authenticated users discover the catalog by default ("visible unless hidden"). Objects and columns can be explicitly hidden using `PATCH /api/v1/catalog/datasets/{id}/catalog-settings` with `{"hidden":true}`, and the legacy `visibility` tier is ignored.
+The `Gateway:OpenSchema` and `Gateway:Catalog:OpenSchema` keys were removed (OD-19). Setting either key triggers application startup failure via `LegacySwitchGuard`. Anonymous catalog access is not supported; authenticated users discover the catalog by default ("visible unless hidden"). Objects and columns can be explicitly hidden using `PATCH /api/v1/catalog/datasets/{datasetId}/catalog-settings` with `{"hidden":true}`, and the legacy `visibility` tier is ignored.
 
 > [!NOTE]
 > **Sensitivity Classification Ranking (D-4 & ADR-010)**:
@@ -832,8 +832,8 @@ For quick PoCs, integration tests, external webhook systems or third-party conne
 | `Preset` | `string` | `Standard` | A/B | `Standard`, `Quickstart` (adds `warn_allow_all_cors_origins`, `warn_enable_introspection`, `warn_auto_approve_access_requests`) or `Strict` (no test auth, no introspection). The former `Gateway:Profile` key was removed and fails startup. |
 | `Banner` | `bool` | `true` | A | Startup banner with links and personas. |
 | `VerboseErrors` | `bool` | `true` | A | Diagnostic `problem+json` for 403 and unhandled exceptions. |
-| `PersonaLogin` | `bool` | `true` | A | `/api/dev/personas` and `/api/dev/login/{persona}`. |
-| `Info` | `bool` | `true` | A | `/api/dev/info` (effective configuration without secrets). |
+| `PersonaLogin` | `bool` | `true` | A | `/api/v1/dev/personas` and `/api/v1/dev/login/{persona}`. |
+| `Info` | `bool` | `true` | A | `/api/v1/dev/info` (effective configuration without secrets). |
 | `DemoData` | `bool?` | preset | A | Seed demo catalog data. Alias of `GovernanceDb.SeedDemoData`. |
 | `TestAuthHandler` | `bool?` | preset | B | Header-based test identities. Alias of `Authentication.EnableTestAuthHandler`. |
 | `Tooling:BananaCakePop` | `bool?` | preset | A | Alias of `GraphQL.EnableBananaCakePop` in Development. |
@@ -1138,13 +1138,13 @@ The tenant signal of the tenant administrator view is derived from consent recor
 - `sample_rows(synthetic: true)` needs the administrator view or an active table consent.
 - Search recall is reduced for column-restricted callers.
 - Known limitation: the tenant-scoped administrator sees only the tables on which its tenant holds a consent plus `Gateway:Catalog:SharedTables`.
-- The semantic manifest import (`POST /modules/dbt/semantic-manifest`) writes into the tenant of the caller's token, or the default tenant for a principal without tenant claim.
+- The semantic manifest import (`POST /api/v1/integrations/dbt/semantic-manifest`) writes into the tenant of the caller's token, or the default tenant for a principal without tenant claim.
 
 ---
 
 ### 2.23 Owner keys in the dbt governance import
 
-Per-table data owners do not exist; Data Governance assigns owner groups to containers (domains). A `POST /modules/dbt/governance` payload whose table item carries `owner`, `owners`, `group` or `groups` is rejected as a whole (`dbt_owner_import_disabled`); nothing is written. The former `Gateway:Dbt:ImportDataOwners` switch is removed and stops startup when configured. The manifest sync (`/sync`) keeps `meta.owner` only as a suggestion.
+Per-table data owners do not exist; Data Governance assigns owner groups to containers (domains). A `POST /api/v1/integrations/dbt/governance` payload whose table item carries `owner`, `owners`, `group` or `groups` is rejected as a whole (`dbt_owner_import_disabled`); nothing is written. The former `Gateway:Dbt:ImportDataOwners` switch is removed and stops startup when configured. The manifest sync (`/sync`) keeps `meta.owner` only as a suggestion.
 
 ## 3. Deployment & Environment Variables
 

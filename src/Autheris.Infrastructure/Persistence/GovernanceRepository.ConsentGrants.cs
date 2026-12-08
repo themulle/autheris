@@ -565,8 +565,8 @@ WHERE c.id = @id AND c.tenant_id = @tenant";
             workflowMode.ToSqlString(),
             occurredAt,
             new ConsentEventLinks(
-                $"/api/v1/consent/grants/{grantId}",
-                "/api/v1/consent/events"),
+                $"{ApiRoutes.Consents}/grants/{grantId}",
+                ApiRoutes.Consents + "/events"),
             PreviousGrantId: previousGrantId);
 
         return new ConsentEventWrite(

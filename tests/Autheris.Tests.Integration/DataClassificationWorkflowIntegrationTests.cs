@@ -81,7 +81,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
             ExistingDataOwnerSid: "S-1-5-21-DATA-OWNER-ALICE");
 
         // 1. Post classification proposal
-        var response = await client.PostAsJsonAsync("/api/governance/classification/classify-table", context);
+        var response = await client.PostAsJsonAsync("/api/v1/governance/classification/classify-table", context);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var proposal = await response.Content.ReadFromJsonAsync<TableClassificationProposal>(WireJson);
@@ -119,7 +119,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         ccCol.ProposedMaskingRule.ShouldBe("CREDIT_CARD_LAST_4");
 
         // 2. Verify WORM configuration hash endpoint
-        var hashResponse = await client.GetAsync("/api/governance/classification/config-hash");
+        var hashResponse = await client.GetAsync("/api/v1/governance/classification/config-hash");
         hashResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         using var doc = JsonDocument.Parse(await hashResponse.Content.ReadAsStringAsync());
@@ -151,7 +151,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
             ],
             ExistingDataOwnerSid: "S-1-5-21-DATA-OWNER-BOB");
 
-        var response = await client.PostAsJsonAsync("/api/governance/classification/classify-table", context);
+        var response = await client.PostAsJsonAsync("/api/v1/governance/classification/classify-table", context);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var proposal = await response.Content.ReadFromJsonAsync<TableClassificationProposal>(WireJson);
@@ -177,7 +177,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
     }
 
     private static string DecisionPath(TableClassificationProposal p) =>
-        $"/api/governance/classification/proposals/{p.ProposalId}/decision";
+        $"/api/v1/governance/classification/proposals/{p.ProposalId}/decision";
 
     [Fact]
     public async Task SR_H_04_Decision_ClientSuppliedProposal_IsRejected()
@@ -287,7 +287,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
             Columns: [new ColumnMetadataContext("invoice_id", "BIGINT")],
             ExistingDataOwnerSid: "S-1-5-21-TEST-OWNER");
 
-        var response = await client.PostAsJsonAsync("/api/governance/classification/classify-table", context);
+        var response = await client.PostAsJsonAsync("/api/v1/governance/classification/classify-table", context);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // Verify hook was executed before classification

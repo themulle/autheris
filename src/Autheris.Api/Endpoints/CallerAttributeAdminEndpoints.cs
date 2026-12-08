@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Endpoints.Support;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
@@ -32,6 +33,8 @@ using Microsoft.Extensions.DependencyInjection;
 /// </summary>
 public static class CallerAttributeAdminEndpoints
 {
+    internal const string ListRouteId = "governance.caller-attributes.list";
+
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     public static IEndpointRouteBuilder MapCallerAttributeAdminEndpoints(this IEndpointRouteBuilder app)
@@ -70,12 +73,25 @@ public static class CallerAttributeAdminEndpoints
             return Forbidden(context);
         }
 
+        if (!InMemoryListPaging.TryRead(context, ListRouteId, out var paging, out var pagingProblem))
+        {
+            return pagingProblem!;
+        }
+
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
         bool all = security.IsClusterAdmin;
-        return Results.Ok(new
+
+        // Authorization first: only the definitions of the caller's tenants are ever counted, ordered or sliced.
+        var visible = snapshot.Attributes.Where(a => all || a.Definition.Tenant == security.TenantId).ToList();
+        if (InMemoryListPaging.CheckCeiling(context, visible.Count) is { } tooLarge)
         {
-            generation = snapshot.Generation,
-            attributes = snapshot.Attributes.Where(a => all || a.Definition.Tenant == security.TenantId).Select(a => new
+            return tooLarge;
+        }
+
+        var page = paging!.Slice(
+            visible,
+            static a => a.Definition.Tenant.Value + "\u001f" + a.Definition.Name,
+            static a => (object)new
             {
                 tenant = a.Definition.Tenant.Value,
                 name = a.Definition.Name,
@@ -88,8 +104,9 @@ public static class CallerAttributeAdminEndpoints
                 provider = new { kind = a.Definition.Provider.Kind, config = a.Definition.Provider.Config },
                 created_by = a.CreatedBy,
                 approved_by = a.ApprovedBy
-            })
-        });
+            },
+            withTotal: true);
+        return Results.Ok(new CallerAttributeListPage(page.Items, page.NextCursor, page.TotalCount, snapshot.Generation));
     }
 
     internal static Task<IResult> PutDefinitionAsync(string name, HttpContext context, CallerAttributeAdministrationService service) =>

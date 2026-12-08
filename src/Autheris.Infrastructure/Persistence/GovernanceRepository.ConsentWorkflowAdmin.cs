@@ -641,7 +641,7 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
                 candidate.Version + 1,
                 targetMode.ToSqlString(),
                 occurredAt,
-                new ConsentEventLinks($"/api/v1/consent/requests/{candidate.RequestId}", "/api/v1/consent/events"));
+                new ConsentEventLinks($"{ApiRoutes.Consents}/requests/{candidate.RequestId}", ApiRoutes.Consents + "/events"));
             await AppendConsentEventInTransactionAsync(
                 conn,
                 tx,

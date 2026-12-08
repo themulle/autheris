@@ -6,12 +6,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Endpoints.Support;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.ConsentRequests;
 using Autheris.Application.ConsentRequests.ProfileAssignments;
 using Autheris.Application.Governance.ConsentRequests;
@@ -34,10 +36,6 @@ public static partial class ConsentApiEndpoints
 {
     private static void MapConsentGrantEndpoints(RouteGroupBuilder group)
     {
-        group.MapGet("/grants", ListGrantsAsync)
-            .RequireAuthorization(GatewayPolicies.ConsentRead)
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
         group.MapGet("/grants/{id:guid}", GetGrantByIdAsync)
             .RequireAuthorization(GatewayPolicies.ConsentRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
@@ -65,155 +63,6 @@ public static partial class ConsentApiEndpoints
         group.MapGet("/grant-records/keys", GetGrantRecordKeysAsync)
             .RequireAuthorization(GatewayPolicies.GrantVerify)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditRead);
-    }
-
-    internal static async Task<IResult> ListGrantsAsync(
-        HttpContext context,
-        IConsentRepository consentRepo,
-        IRateLimiterService? rateLimiter = null,
-        IOptions<GovernanceOptions>? governanceOptions = null,
-        TimeProvider? timeProvider = null,
-        string? table = null,
-        string? grantee = null,
-        string? cursor = null,
-        int? pageSize = null,
-        bool? includeInactive = null,
-        bool? clamped = null,
-        string? kind = null,
-        bool? includeGroups = null,
-        [FromServices] IOptionsMonitor<GatewayOptions>? gatewayOptions = null,
-        [FromServices] Autheris.Application.Governance.Provisioning.IUcProvisioningStore? provisioningStore = null,
-        CancellationToken ct = default)
-    {
-        if (await EnforceRateLimitAsync(context, rateLimiter, governanceOptions, ConsentApiRateLimitBucket.Reads, ct).ConfigureAwait(false) is { } limited)
-        {
-            return limited;
-        }
-
-        if (!TryParseGrantKindFilter(kind, out var kindFilter))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Supported grant kinds: data, unmask.", context);
-        }
-
-        TableIdentifier? tableFilter = null;
-        if (!string.IsNullOrWhiteSpace(table))
-        {
-            if (!TryParseTableIdentifier(table, out var parsedTable))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.InvalidTable, "Expected table filter format 'domain.schema.table'.", context);
-            }
-
-            tableFilter = parsedTable;
-        }
-
-        Guid? after = null;
-        if (cursor is not null)
-        {
-            if (!PageCursor.TryDecode(cursor, out var raw) || !Guid.TryParse(raw, out var afterId))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is malformed.", context);
-            }
-
-            after = afterId;
-        }
-
-        var (tenantId, userSid, _, isServicePrincipal, _, isPrivReader) = ResolveCaller(context);
-        var effectiveGrantee = string.IsNullOrWhiteSpace(grantee) ? null : grantee;
-        IReadOnlyList<string>? effectiveGrantees = null;
-        var groupsTruncated = false;
-        if (!isServicePrincipal && !isPrivReader)
-        {
-            if (!userSid.HasValue)
-            {
-                return Results.Ok(new { items = Array.Empty<ConsentGrantDto>(), nextCursor = (string?)null, totalCount = 0, groupsTruncated = false });
-            }
-
-            if (includeGroups == true)
-            {
-                // Issue #1325: only the caller's own SID and identity-pipeline-resolved group SIDs, never a group SID from the query string.
-                // Sort deterministically before enforcing MaxGranteeFilterCount so truncation is repeatable across requests.
-                var groupSids = context.User.GetGroupSids()
-                    .OrderBy(static g => g.Value, StringComparer.OrdinalIgnoreCase);
-                var list = new List<string>(ConsentPageQuery.MaxGranteeFilterCount)
-                {
-                    userSid.Value.Value
-                };
-                foreach (var groupSid in groupSids)
-                {
-                    if (string.Equals(groupSid.Value, userSid.Value.Value, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    if (list.Count >= ConsentPageQuery.MaxGranteeFilterCount)
-                    {
-                        groupsTruncated = true;
-                        break;
-                    }
-
-                    list.Add(groupSid.Value);
-                }
-
-                effectiveGrantee = null;
-                effectiveGrantees = list;
-            }
-            else
-            {
-                effectiveGrantee = userSid.Value.Value;
-            }
-        }
-
-        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
-        var page = await ConsentPageReader.ReadAsync(
-            consentRepo,
-            new ConsentPageQuery(
-                tenantId,
-                tableFilter,
-                null,
-                effectiveGrantee,
-                includeInactive == true,
-                after,
-                pageSize ?? ConsentPageQuery.DefaultPageSize,
-                GrantKind: kindFilter,
-                Grantees: effectiveGrantees),
-            clamped == true,
-            now,
-            ct).ConfigureAwait(false);
-
-        var provisioning = gatewayOptions is null
-            ? new Dictionary<Guid, GrantProvisioningDto>()
-            : await ProvisioningEndpoints.LookupAsync(page.Items.ToList(), gatewayOptions.CurrentValue, provisioningStore, ct).ConfigureAwait(false);
-        return Results.Ok(new
-        {
-            items = page.Items.Select(g => ToGrantDto(g) with { Provisioning = provisioning.GetValueOrDefault(g.Id) }).ToArray(),
-            nextCursor = page.NextAfterId is { } nextId ? PageCursor.Encode(nextId.ToString()) : null,
-            totalCount = page.Items.Count,
-            groupsTruncated
-        });
-    }
-
-    internal static bool TryParseGrantKindFilter(string? raw, out PermissionGrantKind? kind)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            kind = null;
-            return true;
-        }
-
-        if (string.Equals(raw.Trim(), "data", StringComparison.OrdinalIgnoreCase))
-        {
-            kind = PermissionGrantKind.Data;
-            return true;
-        }
-
-        if (string.Equals(raw.Trim(), "unmask", StringComparison.OrdinalIgnoreCase))
-        {
-            kind = PermissionGrantKind.Unmask;
-            return true;
-        }
-
-        kind = null;
-        return false;
     }
 
     internal static async Task<IResult> GetGrantByIdAsync(

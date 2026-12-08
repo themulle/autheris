@@ -31,7 +31,7 @@ Modules are signed assemblies loaded from `Gateway:Modules:Path` according to th
 | `lineage` | [`modules/Autheris.Modules.Lineage`](../../modules/Autheris.Modules.Lineage) | see module | none |
 | `events` | [`modules/Autheris.Modules.Events`](../../modules/Autheris.Modules.Events) | see module | none |
 
-Modules register their services in `ConfigureServices` and their HTTP routes in `MapEndpoints` (for example `/modules/dbt/...`). Without the module, its routes answer `404`.
+Modules register their services in `ConfigureServices` and their HTTP routes in `MapEndpoints` (for example `/api/v1/integrations/dbt/...`). Without the module, its routes answer `404`.
 
 ## 3. Outbound HTTP
 

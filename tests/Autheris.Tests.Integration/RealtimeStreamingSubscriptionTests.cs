@@ -62,7 +62,7 @@ public class RealtimeStreamingSubscriptionTests : IClassFixture<RealtimeStreamin
         """;
 
         var content = new StringContent(payload, Encoding.UTF8, "application/json");
-        var response = await client.PostAsync("/modules/events/v1/cdc/events", content);
+        var response = await client.PostAsync("/api/v1/cdc/events", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
         var responseBody = await response.Content.ReadAsStringAsync();
@@ -76,7 +76,7 @@ public class RealtimeStreamingSubscriptionTests : IClassFixture<RealtimeStreamin
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-TEST-ADMIN");
 
         var content = new StringContent("", Encoding.UTF8, "application/json");
-        var response = await client.PostAsync("/modules/events/v1/cdc/events", content);
+        var response = await client.PostAsync("/api/v1/cdc/events", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
@@ -85,7 +85,7 @@ public class RealtimeStreamingSubscriptionTests : IClassFixture<RealtimeStreamin
     public async Task CdcEventIngestEndpoint_Unauthenticated_ReturnsUnauthorized()
     {
         // Finding A1 Verification:
-        // /modules/events/v1/cdc/events MUST require authorization (401 Unauthorized when unauthenticated)
+        // /api/v1/cdc/events MUST require authorization (401 Unauthorized when unauthenticated)
         var client = _factory.CreateClient(); // No auth header
 
         var payload = """
@@ -97,7 +97,7 @@ public class RealtimeStreamingSubscriptionTests : IClassFixture<RealtimeStreamin
         """;
 
         var content = new StringContent(payload, Encoding.UTF8, "application/json");
-        var response = await client.PostAsync("/modules/events/v1/cdc/events", content);
+        var response = await client.PostAsync("/api/v1/cdc/events", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
@@ -106,12 +106,12 @@ public class RealtimeStreamingSubscriptionTests : IClassFixture<RealtimeStreamin
     public async Task CdcEventIngestEndpoint_InvalidJson_ReturnsBadRequest_WithoutLeakingInternalDetails()
     {
         // Finding A1 Verification:
-        // /modules/events/v1/cdc/events MUST NOT leak exception details (ex.Message) to caller
+        // /api/v1/cdc/events MUST NOT leak exception details (ex.Message) to caller
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-TEST-ADMIN");
 
         var content = new StringContent("{ broken json payload ???", Encoding.UTF8, "application/json");
-        var response = await client.PostAsync("/modules/events/v1/cdc/events", content);
+        var response = await client.PostAsync("/api/v1/cdc/events", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var responseBody = await response.Content.ReadAsStringAsync();

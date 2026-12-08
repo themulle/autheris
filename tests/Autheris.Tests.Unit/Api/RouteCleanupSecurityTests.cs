@@ -40,6 +40,7 @@ public sealed class RouteCleanupSecurityTests
         builder.MapGovernanceEndpoints();
         builder.MapVirtualFilterEndpoints();
         builder.MapODataEndpoints(new GatewayOptions());
+        builder.MapOpenApiDocumentEndpoints();
         builder.MapConsentWorkflowAdminEndpoints();
         builder.MapProductEndpoints();
         return builder.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
@@ -74,6 +75,13 @@ public sealed class RouteCleanupSecurityTests
             ("GET", "/docs"),
             ("GET", "/swagger"),
             ("GET", "/odata/v4/$openapi/index"),
+            ("GET", "/api/v1/openapi/index"),
+            ("GET", "/odata/v4/{domain}/openapi.json"),
+            ("GET", "/odata/v4/{domain}/openapi.yaml"),
+            ("GET", "/odata/v4/$openapi/schemas/{domain}/{schema}/{tableName}"),
+            ("GET", "/ui/swagger/assets/{file}"),
+            ("GET", "/.well-known/oauth-authorization-server"),
+            ("GET", "/.well-known/openid-configuration"),
             ("GET", "/api/v1/governance/virtual-filters/sync/status"),
             ("POST", "/api/webhooks/config-sync"),
             ("GET", "/api/v1/catalog/domains"),
@@ -88,6 +96,22 @@ public sealed class RouteCleanupSecurityTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void RemovedDatasetStateKeysFiltersPuts_NotMapped()
+    {
+        var endpoints = MapAll();
+
+        foreach (var suffix in new[] { "state", "keys", "required-filters" })
+        {
+            Find(endpoints, "PUT", $"/api/v1/catalog/datasets/{{datasetId}}/{suffix}").ShouldBeNull($"PUT .../{suffix} must stay removed.");
+            endpoints.ShouldNotContain(e => (e.RoutePattern.RawText ?? string.Empty).EndsWith($"/datasets/{{datasetId}}/{suffix}", StringComparison.Ordinal));
+        }
+
+        Require(endpoints, "PATCH", "/api/v1/catalog/datasets/{datasetId}/catalog-settings").ShouldNotBeNull();
+        Require(endpoints, "PUT", "/api/v1/catalog/datasets/{datasetId}/definition").ShouldNotBeNull();
+    }
+
+    [Fact]
     public void KeptTwinRoutes_HaveSamePolicyAndAuditAsRemovedOnes()
     {
         var endpoints = MapAll();
@@ -96,11 +120,9 @@ public sealed class RouteCleanupSecurityTests
         (string Method, string Pattern, string? Policy, AuditLevel Level, string EventType)[] kept =
         [
             ("POST", "/api/v1/catalog/datasources", GatewayPolicies.GovernanceAdmin, AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
-            ("PUT", "/api/v1/catalog/datasets/{id}/keys", GatewayPolicies.GovernanceAdmin, AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged),
-            ("PUT", "/api/v1/catalog/datasets/{id}/required-filters", GatewayPolicies.GovernanceAdmin, AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
-            ("POST", "/api/v1/governance/consents/apply", GatewayPolicies.AdminOnly, AuditLevel.Full, AuditEventTypes.ConsentApplied),
+            ("POST", "/api/v1/governance/consent-manifests/apply", GatewayPolicies.AdminOnly, AuditLevel.Full, AuditEventTypes.ConsentApplied),
             ("GET", "/api/v1/governance/config-sync/status", GatewayPolicies.VirtualFilterRead, AuditLevel.Summarized, AuditEventTypes.CatalogRead),
-            ("GET", "/api/v1/openapi/index", null, AuditLevel.Summarized, AuditEventTypes.CatalogRead),
+            ("GET", "/api/v1/openapi/{document?}", null, AuditLevel.Summarized, AuditEventTypes.CatalogRead),
         ];
 
         foreach (var (method, pattern, policy, level, eventType) in kept)
@@ -197,7 +219,7 @@ public sealed class RouteCleanupSecurityTests
     public void ProductSettings_PutKeepsPolicyAndBodyLimit()
     {
         var endpoints = MapAll();
-        const string pattern = "/api/v1/products/{schema}/{name}/settings";
+        const string pattern = "/api/v1/products/{productId}/settings";
 
         var put = Require(endpoints, "PUT", pattern);
         Policies(put).ShouldContain(GatewayPolicies.ProductAccess);
@@ -206,7 +228,7 @@ public sealed class RouteCleanupSecurityTests
         audit.Level.ShouldBe(AuditLevel.Full);
         audit.EventType.ShouldBe(AuditEventTypes.ProductSettingsChanged);
 
-        var ownerGroup = Require(endpoints, "PUT", "/api/v1/products/{schema}/{name}/owner-group");
+        var ownerGroup = Require(endpoints, "PUT", "/api/v1/products/{productId}/owner-group");
         var limit = put.Metadata.GetOrderedMetadata<IRequestSizeLimitMetadata>().LastOrDefault()?.MaxRequestBodySize.ShouldNotBeNull();
         limit.ShouldBe(ownerGroup.Metadata.GetOrderedMetadata<IRequestSizeLimitMetadata>().LastOrDefault()?.MaxRequestBodySize);
 

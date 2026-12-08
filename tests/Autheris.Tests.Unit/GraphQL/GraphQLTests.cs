@@ -119,28 +119,11 @@ public class GraphQLTests
     [Fact]
     public async Task MyActiveConsents_MalformedTableFilter_ThrowsBadRequestInsteadOfAllConsents()
     {
-        var consent = new Consent
-        {
-            Id = Guid.NewGuid(),
-            TenantId = TestTenants.Default,
-            TableIdentifier = new TableIdentifier("finance", "dbo", "orders"),
-            Effect = ConsentEffect.Allow,
-            GranteeType = GranteeType.User,
-            GranteeSid = new Sid("S-1-5-21-TEST"),
-            ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(30)
-        };
-        var repo = new InMemoryConsentRepository(consent);
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-TEST"),
-            new Claim("tenant_id", TestTenants.Default.Value)
-        ], "TestAuth"));
-        var accessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = principal } };
+        var h = new MyActiveConsentsHarness([MyActiveConsentsHarness.Grant()]);
 
-        var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(() =>
-            new Query().MyActiveConsentsAsync("not-a-valid-table", null, null, repo, accessor));
+        var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(() => h.RunAsync(table: "not-a-valid-table"));
 
+        h.Grants.Queries.ShouldBeEmpty();
         ex.Errors.ShouldHaveSingleItem();
         ex.Errors[0].Code.ShouldBe("BAD_REQUEST");
         ex.Errors[0].Message.ShouldBe("The table identifier is invalid.");

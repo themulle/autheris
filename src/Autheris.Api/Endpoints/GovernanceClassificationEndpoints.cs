@@ -30,7 +30,7 @@ public static class GovernanceClassificationEndpoints
     public static IEndpointRouteBuilder MapGovernanceClassificationEndpoints(this IEndpointRouteBuilder app)
     {
         // 1. Trigger Table Pre-Classification (Deterministic or AI-assisted)
-        app.MapPost("/api/governance/classification/classify-table", async (
+        app.MapPost("/api/v1/governance/classification/classify-table", async (
             TableClassificationContext context,
             IClassificationEngine engine,
             IClassificationWorkflowStateMachine stateMachine,
@@ -90,7 +90,7 @@ public static class GovernanceClassificationEndpoints
         }).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationProposed);
 
         // 4. Get Proposal Details by Proposal ID
-        app.MapGet("/api/governance/classification/proposals/{proposalId:guid}", async (
+        app.MapGet("/api/v1/governance/classification/proposals/{proposalId:guid}", async (
             Guid proposalId,
             HttpContext httpContext,
             IClassificationProposalStore store,
@@ -116,11 +116,11 @@ public static class GovernanceClassificationEndpoints
         }).RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Summarized, AuditEventTypes.ClassificationProposed);
 
         // 5. Decide a proposal: one decision by a Data Governance member or the data owner, APPROVE or REJECT.
-        app.MapPost("/api/governance/classification/proposals/{proposalId:guid}/decision", DecideProposalAsync)
+        app.MapPost("/api/v1/governance/classification/proposals/{proposalId:guid}/decision", DecideProposalAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned);
 
         // 7. Inspect Current Active Governance WORM Configuration Hash
-        app.MapGet("/api/governance/classification/config-hash", (
+        app.MapGet("/api/v1/governance/classification/config-hash", (
             IWormConfigurationAuditService auditService) =>
         {
             return Results.Ok(new
@@ -218,6 +218,12 @@ public static class GovernanceClassificationEndpoints
                 Caller: httpContext.User);
 
         var result = await stateMachine.TransitionAsync(proposal, request, ct).ConfigureAwait(false);
+        if (result.SkippedColumns.Count > 0)
+        {
+            httpContext.Features.Get<AuditContext>()?.AdditionalDetails["skipped_columns"] =
+                result.SkippedColumns.Select(static c => new { column = c.Column, reason = c.Reason }).ToArray();
+        }
+
         return result.Success ? Results.Ok(result) : Results.BadRequest(result);
     }
 

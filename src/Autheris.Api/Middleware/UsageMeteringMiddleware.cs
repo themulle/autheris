@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Autheris.Api.Errors;
 using Autheris.Api.Security;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Domain.Common;
 using Autheris.Application.DataSources;
 using Autheris.Application.Usage;
 using Autheris.Domain.Options.DataSources;
@@ -177,7 +178,8 @@ public sealed class UsageMeteringMiddleware
     }
 
     private static bool IsQuotaExemptPath(PathString path) =>
-        path.StartsWithSegments("/api/v1/usage/me", StringComparison.OrdinalIgnoreCase);
+        path.Equals(ApiRoutes.MeUsage, StringComparison.OrdinalIgnoreCase) ||
+        path.Equals(ApiRoutes.MeUsage + "/", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsSkippedRequest(HttpContext context) =>
         GatewayEndpointMetadata.IsHealthProbe(context) ||

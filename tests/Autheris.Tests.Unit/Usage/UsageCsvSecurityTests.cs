@@ -42,7 +42,7 @@ public sealed class UsageCsvSecurityTests
                     GroupName: "+cmd|' /C calc'!A0",
                     BillingGroup: null,
                     DataSource: null,
-                    TableId: null,
+                    DatasetId: null,
                     Transport: null,
                     Application: "=HYPERLINK(\"http://evil\",\"click\")",
                     ClientId: null,

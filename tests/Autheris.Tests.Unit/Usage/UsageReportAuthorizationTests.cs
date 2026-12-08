@@ -52,7 +52,7 @@ public sealed class UsageReportAuthorizationTests
         UsageEndpoints.MapUsageEndpoints(builder);
 
         var endpoints = builder.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
-        AssertPolicy(endpoints, "/api/v1/usage/me", GatewayPolicies.AuthenticatedCaller);
+        AssertPolicy(endpoints, "/api/v1/me/usage", GatewayPolicies.AuthenticatedCaller);
         AssertPolicy(endpoints, "/api/v1/usage/users", GatewayPolicies.UsageAdmin);
         AssertPolicy(endpoints, "/api/v1/usage/groups", GatewayPolicies.UsageAdmin);
         AssertPolicy(endpoints, "/api/v1/usage/tenant", GatewayPolicies.UsageAdmin);

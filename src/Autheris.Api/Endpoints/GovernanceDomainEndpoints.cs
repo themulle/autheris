@@ -1,7 +1,9 @@
 using System.Globalization;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.Governance.Domains;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -23,7 +25,6 @@ public static class GovernanceDomainEndpoints
     public const string DomainOwnerGroupRoute = "/api/v1/governance/domains/{id:guid}/owner-group";
     public const string DomainTablesRoute = "/api/v1/governance/domains/{id:guid}/tables";
     public const string ObjectProtectionRoute = "/api/v1/governance/objects/{datasetId}/protection";
-    public const string ColumnProtectionRoute = "/api/v1/governance/objects/{datasetId}/columns/{column}/protection";
     public const string ImportSamplesRoute = "/api/v1/governance/objects/{datasetId}/import-samples";
 
     public static IEndpointRouteBuilder MapGovernanceDomainEndpoints(this IEndpointRouteBuilder app)
@@ -77,12 +78,6 @@ public static class GovernanceDomainEndpoints
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");
 
-        app.MapPut(ColumnProtectionRoute, SetColumnProtectionAsync)
-            .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithAudit(AuditLevel.Full, AuditEventTypes.ProtectionClassChanged)
-            .WithIngressTransport(DataSourceTransportFlags.Rest)
-            .WithTags("Governance");
-
         app.MapDelete(ImportSamplesRoute, PurgeImportSamplesAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ImportSamplesPurged)
@@ -92,10 +87,13 @@ public static class GovernanceDomainEndpoints
         return app;
     }
 
+    /// <summary>Largest offset position a domain list cursor may carry; a cursor above it is refused.</summary>
+    internal const int MaxOffset = 10_000;
+
+    internal const string DomainsListRouteId = "governance.domains.list";
+
     internal static async Task<IResult> ListDomainsAsync(
         HttpContext http,
-        int? limit,
-        int? offset,
         [FromServices] GovernanceDomainService service,
         CancellationToken ct)
     {
@@ -105,8 +103,63 @@ public static class GovernanceDomainEndpoints
             return ApiProblems.Unauthorized(httpContext: http);
         }
 
-        var result = await service.ListDomainsAsync(sec, sec.TenantId, limit, offset, ct).ConfigureAwait(false);
-        return ToResult(result, http, list => Results.Ok(new { items = list.Select(ToDomainDto).ToList() }));
+        if (!PageRequestBinder.TryBind(http.Request, PagingLimits.Standard, out var page, out var pageProblem))
+        {
+            return pageProblem!;
+        }
+
+        if (!http.TryCreateBinding(DomainsListRouteId, out var binding, out var bindingProblem))
+        {
+            return bindingProblem!;
+        }
+
+        if (!http.TryUnwrapCursor(page.Cursor, binding, out var position, out var cursorProblem))
+        {
+            return cursorProblem!;
+        }
+
+        var offset = 0;
+        if (position is not null
+            && (!int.TryParse(position, NumberStyles.None, CultureInfo.InvariantCulture, out offset) || offset > MaxOffset))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is invalid.", http);
+        }
+
+        // The service authorizes first (governance administrators only) and caps one call at its own page size, so the
+        // window is filled with as many calls as it takes; one extra row tells whether another page follows.
+        var wanted = page.Limit + 1;
+        var rows = new List<GovernanceDomain>(wanted);
+        while (rows.Count < wanted)
+        {
+            var result = await service.ListDomainsAsync(sec, sec.TenantId, wanted - rows.Count, offset + rows.Count, ct).ConfigureAwait(false);
+            if (result.Status != DomainServiceStatus.Ok || result.Value is null)
+            {
+                return ToResult(result, http, _ => Results.Ok());
+            }
+
+            if (result.Value.Count == 0)
+            {
+                break;
+            }
+
+            rows.AddRange(result.Value);
+        }
+
+        var hasMore = rows.Count > page.Limit;
+        var window = hasMore ? rows.Take(page.Limit).ToList() : rows;
+        string? next = null;
+        if (hasMore)
+        {
+            var nextOffset = offset + window.Count;
+            if (nextOffset > MaxOffset)
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "The list is too large to page.", http);
+            }
+
+            next = http.WrapNextCursor(nextOffset.ToString(CultureInfo.InvariantCulture), binding);
+        }
+
+        return Results.Ok(new Page<object>([.. window.Select(ToDomainDto)], next));
     }
 
     internal static async Task<IResult> GetDomainAsync(
@@ -283,7 +336,18 @@ public static class GovernanceDomainEndpoints
             return ApiProblems.Unauthorized(httpContext: http);
         }
 
-        var result = await service.AssignTablesAsync(sec, sec.TenantId, id, request?.TableIds, request?.Datasets, ct).ConfigureAwait(false);
+        if (request?.DatasetIds is not { } datasetIds)
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.InvalidTable, "The datasetIds list is required.", http);
+        }
+
+        // The service applies the per-request cap, the governance authorization and then the strict parse of every entry.
+        var result = await service.AssignTablesAsync(sec, sec.TenantId, id, tableIds: null, datasetIds, ct).ConfigureAwait(false);
+        if (result is { Status: DomainServiceStatus.Invalid, ErrorCode: ApiErrorCodes.InvalidTable })
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.InvalidTable, result.ErrorMessage ?? "Dataset identifiers must use 'domain.schema.table' format.", http);
+        }
+
         return ToResult(result, http, count => Results.Ok(new { domainId = id, assignedCount = count }));
     }
 
@@ -317,44 +381,9 @@ public static class GovernanceDomainEndpoints
 
         var canonicalDataset = DatasetId.Format(parsedDataset);
         var result = await service.SetTableProtectionAsync(
-            sec, sec.TenantId, canonicalDataset, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
-
-        return ToResult(result, http, o => Results.Ok(ToProtectionDto(o)));
-    }
-
-    internal static async Task<IResult> SetColumnProtectionAsync(
-        HttpContext http,
-        string datasetId,
-        string column,
-        [FromBody] SetProtectionRequest? request,
-        [FromServices] GovernanceDomainService service,
-        CancellationToken ct)
-    {
-        var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
-        {
-            return ApiProblems.Unauthorized(httpContext: http);
-        }
-
-        if (request is null)
-        {
-            return ApiProblems.Unprocessable("INVALID_PROTECTION_CLASS", "Protection payload is required.", http);
-        }
-
-        if (!TryParseOptionalClass(request.ProtectionClass, out var parsedClass, out var err))
-        {
-            return ApiProblems.Unprocessable("INVALID_PROTECTION_CLASS", err ?? "Protection payload is required.", http);
-        }
-
-        if (!DatasetId.TryParse(datasetId, out var parsedDataset))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", http);
-        }
-
-        var canonicalDataset = DatasetId.Format(parsedDataset);
-        var decodedColumn = Uri.UnescapeDataString(column);
-        var result = await service.SetColumnProtectionAsync(
-            sec, sec.TenantId, canonicalDataset, decodedColumn, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
+            Autheris.Application.Governance.Classification.ColumnClassificationCaller.Manual(
+                sec, Autheris.Application.Policy.Classification.ClassificationAdminScope.Tenant),
+            sec.TenantId, canonicalDataset, parsedClass, request.MaskCategory, ct: ct).ConfigureAwait(false);
 
         return ToResult(result, http, o => Results.Ok(ToProtectionDto(o)));
     }
@@ -480,10 +509,9 @@ public static class GovernanceDomainEndpoints
         tablesTruncated
     };
 
-    private static object ToProtectionDto(ProtectionWriteOutcome o) => new
+    internal static object ToProtectionDto(ProtectionWriteOutcome o) => new
     {
         datasetId = o.DatasetId,
-        tableId = o.TableId,
         column = o.Column,
         container = new
         {
@@ -523,6 +551,6 @@ public static class GovernanceDomainEndpoints
         string? Visibility = null);
 
     public sealed record AssignOwnerGroupRequest(string? OwnerGroupSid = null);
-    public sealed record AssignTablesRequest(IReadOnlyList<Guid>? TableIds = null, IReadOnlyList<string>? Datasets = null);
+    public sealed record AssignTablesRequest(IReadOnlyList<string>? DatasetIds = null);
     public sealed record SetProtectionRequest(string? ProtectionClass = null, string? MaskCategory = null);
 }
