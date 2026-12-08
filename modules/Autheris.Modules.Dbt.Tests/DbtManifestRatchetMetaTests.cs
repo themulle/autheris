@@ -389,8 +389,8 @@ public sealed class DbtManifestRatchetMetaTests
             NullLogger<DbtMetadataIngestionService>.Instance,
             new InMemoryAuditLogRepository(),
             classificationRepository: classRepo,
-            columnClassification: new InMemoryColumnClassificationService(
-                classRepo.Rows, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult())));
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(new InMemoryColumnClassificationService(
+                classRepo.Rows, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()))));
 
         const string manifest = """
         {
@@ -501,8 +501,8 @@ public sealed class DbtManifestRatchetMetaTests
             NullLogger<DbtMetadataIngestionService>.Instance,
             new InMemoryAuditLogRepository(),
             classificationRepository: classRepo,
-            columnClassification: new InMemoryColumnClassificationService(
-                classRepo.Rows, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult())));
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(new InMemoryColumnClassificationService(
+                classRepo.Rows, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()))));
 
         var columnsJson = scenario switch
         {
@@ -608,8 +608,8 @@ public sealed class DbtManifestRatchetMetaTests
             NullLogger<DbtMetadataIngestionService>.Instance,
             new InMemoryAuditLogRepository(),
             classificationRepository: classRepo,
-            columnClassification: new InMemoryColumnClassificationService(
-                classRepo.Rows, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult())));
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(new InMemoryColumnClassificationService(
+                classRepo.Rows, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()))));
 
         const string manifest = """
         {

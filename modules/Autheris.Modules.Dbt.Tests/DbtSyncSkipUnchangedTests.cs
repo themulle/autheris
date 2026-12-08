@@ -265,7 +265,7 @@ public sealed class DbtSyncSkipUnchangedTests
                 auditWriter: withExtras ? AuditWriter : null,
                 classificationRepository: withExtras ? ClassificationRepo : null,
                 catalogWriteScopeFactory: scopeFactory,
-                columnClassification: withExtras ? ColumnService : null);
+                ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(withExtras ? ColumnService : null));
         }
 
         public void ResetCounters()

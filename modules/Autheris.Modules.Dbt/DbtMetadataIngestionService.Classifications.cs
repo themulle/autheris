@@ -21,9 +21,8 @@ public sealed partial class DbtMetadataIngestionService
     private const string IngestionActor = "system:dbt-sync";
 
     private readonly IClassificationRepository? _classificationRepository;
-    private readonly IColumnClassificationService? _columnClassification;
+    private readonly Autheris.Application.Policy.Classification.IIngestionColumnWriter? _ingestionColumnWriter;
     private readonly IGovernanceDomainRepository? _governanceDomainRepository;
-    private readonly Autheris.Application.Governance.Domains.GovernanceDomainService? _governanceDomainService;
     private readonly Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator? _governanceCacheInvalidator;
 
     /// <summary>A column protection change planned by the protection pass; it is applied together with the column's codes in one service call.</summary>
@@ -378,7 +377,7 @@ public sealed partial class DbtMetadataIngestionService
         ColumnSyncRun run,
         CancellationToken ct)
     {
-        if (_governanceDomainService is null)
+        if (_ingestionColumnWriter is not { CanWriteTableProtection: true } tableWriter)
         {
             if (!run.TableServiceMissingReported)
             {
@@ -392,8 +391,8 @@ public sealed partial class DbtMetadataIngestionService
         string? failure = null;
         try
         {
-            var result = await _governanceDomainService.SetTableProtectionAsync(
-                ColumnClassificationCaller.Ingestion(IngestionActor, tenant),
+            var result = await tableWriter.SetTableProtectionAsync(
+                IngestionActor,
                 tenant,
                 metadata.Identifier.ToString(),
                 targetClass,
@@ -432,7 +431,7 @@ public sealed partial class DbtMetadataIngestionService
     /// <summary>True (and reported once per run) when a column change is planned but no column classification service is registered.</summary>
     private bool ColumnServiceMissing(ColumnSyncRun run, List<string> warnings)
     {
-        if (_columnClassification is not null)
+        if (_ingestionColumnWriter is { CanWriteColumns: true })
         {
             return false;
         }
@@ -446,10 +445,9 @@ public sealed partial class DbtMetadataIngestionService
         return true;
     }
 
-    private Task<IngestionColumnWriter.Result> IngestionClassificationWrite(
+    private Task<Autheris.Application.Policy.Classification.IngestionColumnWriteResult> IngestionClassificationWrite(
         ColumnClassificationEdit edit, Guid columnId, TenantId tenant, TableMetadata metadata, string column, List<string> warnings, bool dryRun, CancellationToken ct) =>
-        IngestionColumnWriter.ApplyAsync(
-            _columnClassification!,
+        _ingestionColumnWriter!.ApplyAsync(
             IngestionActor,
             string.IsNullOrWhiteSpace(tenant.Value) ? (TenantId?)null : tenant,
             columnId,
@@ -458,7 +456,6 @@ public sealed partial class DbtMetadataIngestionService
             "dbt table",
             $"{metadata.Identifier}.{column}",
             warnings,
-            _logger,
             ct);
 
     private static ColumnClassificationEdit? MergeColumnEdit(ColumnClassificationEdit? codes, ProtectionEdit? protection)

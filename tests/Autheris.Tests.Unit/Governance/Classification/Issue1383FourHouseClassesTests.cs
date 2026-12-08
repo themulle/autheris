@@ -191,8 +191,7 @@ public sealed class Issue1383FourHouseClassesTests
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
             governanceDomainRepository: domainRepo,
             governanceCacheInvalidator: cacheInvalidator,
-            columnClassification: columnService,
-            governanceDomainService: Autheris.Tests.Unit.TestSupport.TableProtectionServices.For(domainRepo, metaRepo, new AdjustableClassificationTimeProvider(FixedNow)));
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(columnService, Autheris.Tests.Unit.TestSupport.TableProtectionServices.For(domainRepo, metaRepo, new AdjustableClassificationTimeProvider(FixedNow))));
 
         // Step 1: Initial sync sets table=CONFIDENTIAL, salary=SECRET + data_categories=[FINANCIAL], department=CONFIDENTIAL
         const string manifest1 = """

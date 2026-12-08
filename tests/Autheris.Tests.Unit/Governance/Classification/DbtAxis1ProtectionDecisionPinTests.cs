@@ -379,8 +379,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
             governanceDomainRepository: domains,
             governanceCacheInvalidator: new NoopInvalidator(),
-            columnClassification: columns,
-            governanceDomainService: withService ? domainService : null);
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(columns, withService ? domainService : null));
         return new Harness(svc, domains, tableId, store);
     }
 

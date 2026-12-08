@@ -25,7 +25,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
     private readonly IDistributedClusterStateProvider? _clusterState;
     private readonly Autheris.Application.Catalog.ICatalogWriteScopeFactory? _catalogWriteScopes;
     private readonly IClassificationRepository? _classificationRepo;
-    private readonly Autheris.Application.Governance.Classification.IColumnClassificationService? _columnClassification;
+    private readonly Autheris.Application.Policy.Classification.IIngestionColumnWriter? _ingestionColumnWriter;
     private readonly TimeProvider _timeProvider;
     private readonly IMemoryCache? _memoryCache;
 
@@ -71,9 +71,9 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
         IClassificationRepository? classificationRepo = null,
         TimeProvider? timeProvider = null,
         IMemoryCache? memoryCache = null,
-        Autheris.Application.Governance.Classification.IColumnClassificationService? columnClassification = null)
+        Autheris.Application.Policy.Classification.IIngestionColumnWriter? ingestionColumnWriter = null)
     {
-        _columnClassification = columnClassification;
+        _ingestionColumnWriter = ingestionColumnWriter;
         _catalogWriteScopes = catalogWriteScopeFactory;
         _client = client;
         _metadataRepo = metadataRepo;

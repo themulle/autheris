@@ -8,24 +8,45 @@ using System.Threading.Tasks;
 using Autheris.Application.Governance.Classification;
 using Autheris.Application.Governance.Domains;
 using Autheris.Domain.Common;
+using Autheris.Domain.Security;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// Applies one planned ingestion edit through the column classification service as the lowest-ranked automated writer. Only the dbt and
-/// OpenMetadata modules (and the tests) see this type; the caller is built here from a constant <c>system:</c> actor.
+/// Applies one planned ingestion edit through the column classification service as the lowest-ranked automated writer. The modules only
+/// see <see cref="IIngestionColumnWriter"/>; the caller is built here from a <c>system:</c> actor and never from request data.
 /// </summary>
-internal static class IngestionColumnWriter
+internal sealed class IngestionColumnWriter(
+    ILogger<IngestionColumnWriter> logger,
+    IColumnClassificationService? service = null,
+    GovernanceDomainService? domainService = null) : IIngestionColumnWriter
 {
-    /// <summary>Result of one ingestion write: the outcome, or null when the column does not exist or the write was rejected.</summary>
-    internal readonly record struct Result(ColumnWriteOutcome? Outcome)
-    {
-        public bool Applied => Outcome == ColumnWriteOutcome.Applied;
+    public bool CanWriteColumns => service is not null;
 
-        public bool SkippedByPrecedence => Outcome == ColumnWriteOutcome.SkippedByPrecedence;
+    public bool CanWriteTableProtection => domainService is not null;
+
+    public Task<DomainServiceResult<ProtectionWriteOutcome>> SetTableProtectionAsync(
+        string systemActor,
+        TenantId tenant,
+        string datasetId,
+        ProtectionClass? requestedClass,
+        string? requestedMaskCategory,
+        bool dryRun,
+        CancellationToken ct)
+    {
+        if (domainService is null)
+        {
+            throw new InvalidOperationException("Table protection writes are not available.");
+        }
+
+        var caller = ColumnClassificationCaller.Ingestion(systemActor, tenant);
+        return domainService.SetTableProtectionAsync(caller, tenant, datasetId, requestedClass, requestedMaskCategory, dryRun, ct);
     }
 
-    internal static async Task<Result> ApplyAsync(
-        IColumnClassificationService service,
+    /// <summary>Test seam: a writer over the given services with a no-op logger, or null when there is none.</summary>
+    internal static IIngestionColumnWriter? Over(IColumnClassificationService? service, GovernanceDomainService? domainService = null) =>
+        service is null && domainService is null ? null : new IngestionColumnWriter(Microsoft.Extensions.Logging.Abstractions.NullLogger<IngestionColumnWriter>.Instance, service, domainService);
+
+    public async Task<IngestionColumnWriteResult> ApplyAsync(
         string systemActor,
         TenantId? tenant,
         Guid columnId,
@@ -34,9 +55,13 @@ internal static class IngestionColumnWriter
         string sourceLabel,
         string targetName,
         List<string> warnings,
-        ILogger logger,
         CancellationToken ct)
     {
+        if (service is null)
+        {
+            throw new InvalidOperationException("Column classification writes are not available.");
+        }
+
         var caller = ColumnClassificationCaller.Ingestion(systemActor, tenant);
         var result = await service.ApplyAsync(caller, ColumnRef.ById(columnId.ToString()), edit, dryRun, ct).ConfigureAwait(false);
         switch (result.Status)
@@ -50,16 +75,16 @@ internal static class IngestionColumnWriter
                     warnings.Add(warning);
                 }
 
-                return new Result(outcome.Outcome);
+                return new IngestionColumnWriteResult(outcome.Outcome);
             case DomainServiceStatus.NotFound:
                 logger.LogDebug("{Source} '{Target}': the column is not in the catalog yet; its classification is not written.", sourceLabel, targetName);
-                return new Result(null);
+                return new IngestionColumnWriteResult(null);
             default:
             {
                 var warning = $"{sourceLabel} '{targetName}': column classification rejected ({result.ErrorCode ?? result.Status.ToString()}).";
                 logger.LogWarning("{Warning}", warning);
                 warnings.Add(warning);
-                return new Result(null);
+                return new IngestionColumnWriteResult(null);
             }
         }
     }

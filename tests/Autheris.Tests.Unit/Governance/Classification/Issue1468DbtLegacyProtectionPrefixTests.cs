@@ -631,8 +631,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
             governanceDomainRepository: withGovernanceRepository ? domainRepo : null,
             governanceCacheInvalidator: cacheInvalidator,
-            columnClassification: columnService,
-            governanceDomainService: Autheris.Tests.Unit.TestSupport.TableProtectionServices.For(domainRepo, metaRepo, new AdjustableClassificationTimeProvider(FixedNow)));
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(columnService, Autheris.Tests.Unit.TestSupport.TableProtectionServices.For(domainRepo, metaRepo, new AdjustableClassificationTimeProvider(FixedNow))));
 
         return (svc, domainRepo, classRepo, tableId, cacheInvalidator, logger, metaRepo);
     }

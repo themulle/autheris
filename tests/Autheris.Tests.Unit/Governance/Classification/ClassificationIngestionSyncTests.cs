@@ -61,7 +61,7 @@ public sealed class ClassificationIngestionSyncTests
             sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
-            classificationRepository: classRepo, timeProvider: time, columnClassification: columns);
+            classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(columns));
 
     private static string Manifest(string columnsJson) => $$"""
         {
@@ -111,7 +111,7 @@ public sealed class ClassificationIngestionSyncTests
             options, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
-            classificationRepository: classRepo, timeProvider: time, columnClassification: ColumnService(classRepo, metaRepo));
+            classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         const string manifest = """
         {
@@ -200,7 +200,7 @@ public sealed class ClassificationIngestionSyncTests
             options, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
-            classificationRepository: classRepo, timeProvider: time, columnClassification: ColumnService(classRepo, metaRepo));
+            classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         // Re-ingestion where the source dropped every classification, or downgrades it to PUBLIC, must never remove
         // OWNER / ADMIN / MANUAL / DBT / MIGRATION rows, while pruning the dropped INGESTION row.
@@ -252,7 +252,7 @@ public sealed class ClassificationIngestionSyncTests
             options, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
-            classificationRepository: classRepo, timeProvider: time, columnClassification: ColumnService(classRepo, metaRepo));
+            classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         // Step 1: Sync manifest with unknown (malformed) classification "02_internal" -> warning + fail-closed CONFIDENTIAL / INGESTION.
         const string manifestWithUnknown = """
@@ -408,7 +408,7 @@ public sealed class ClassificationIngestionSyncTests
             dbtOptions, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
-            classificationRepository: classRepo, timeProvider: time, columnClassification: ColumnService(classRepo, metaRepo));
+            classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         const string manifestUnknown = """
         {
@@ -461,7 +461,7 @@ public sealed class ClassificationIngestionSyncTests
         var omSvc = new OpenMetadataSyncService(
             new FakeOpenMetadataClient([omTable]), metaRepo, new TestInMemoryConsentRepository([]), new FakeEpochRepository(),
             omOptions, NullLogger<OpenMetadataSyncService>.Instance, classificationRepo: classRepo, timeProvider: time,
-            columnClassification: ColumnService(classRepo, metaRepo));
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         var omRes = await omSvc.SyncPermissionsAsync(dryRun: false, ct: CancellationToken.None);
         omRes.Warnings.ShouldContain(w => w.Contains("MYSTERY_TIER", StringComparison.Ordinal));

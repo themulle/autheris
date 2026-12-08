@@ -107,6 +107,7 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>(),
                 sp.GetRequiredService<Autheris.Application.Common.Interfaces.IGovernanceCapabilities>(),
                 sp.GetService<TimeProvider>()));
+        Autheris.Application.Policy.Classification.IngestionColumnWriterServiceCollectionExtensions.AddAutherisIngestionColumnWriter(services);
         services.AddSingleton<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileGrantMaterializer, Autheris.Application.ConsentRequests.ProfileAssignments.ProfileGrantMaterializer>();
         services.AddScoped<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentMaintenanceService, Autheris.Application.ConsentRequests.ProfileAssignments.ProfileAssignmentMaintenanceService>();
         services.AddSingleton<Autheris.Infrastructure.Persistence.PermissionRequestStore>(sp =>

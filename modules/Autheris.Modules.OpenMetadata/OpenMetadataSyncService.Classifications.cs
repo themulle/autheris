@@ -19,7 +19,7 @@ public sealed partial class OpenMetadataSyncService
     private async Task<int> SyncColumnClassificationsForTablesAsync(IReadOnlyList<(OpenMetadataTable Source, TableMetadata Target)> targets, List<string> warnings, CancellationToken ct)
     {
         if (_classificationRepo is null || targets.Count == 0) return 0;
-        if (_columnClassification is null)
+        if (_ingestionColumnWriter is not { CanWriteColumns: true })
         {
             warnings.Add("OpenMetadata column classifications were not synced: the column classification service is not available.");
             return 0;
@@ -40,8 +40,8 @@ public sealed partial class OpenMetadataSyncService
                 var edit = await IngestionClassificationMapper.BuildColumnEditAsync(
                     _classificationRepo, "OpenMetadata table", targetName, targetCol.Id, codes, unknown, warnings, _logger, ct).ConfigureAwait(false);
                 if (edit is null) continue;
-                var result = await IngestionColumnWriter.ApplyAsync(
-                    _columnClassification, SyncActorSid.Value, tenant, targetCol.Id, edit, dryRun: false, "OpenMetadata table", targetName, warnings, _logger, ct).ConfigureAwait(false);
+                var result = await _ingestionColumnWriter.ApplyAsync(
+                    SyncActorSid.Value, tenant, targetCol.Id, edit, dryRun: false, "OpenMetadata table", targetName, warnings, ct).ConfigureAwait(false);
                 if (result.SkippedByPrecedence) skipped++;
             }
         }
