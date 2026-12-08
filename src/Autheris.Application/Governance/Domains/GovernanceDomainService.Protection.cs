@@ -80,6 +80,11 @@ public sealed partial class GovernanceDomainService
             return delegatedError;
         }
 
+        if (caller.Kind == ColumnWriterKind.Ingestion && SecretLoweringGuard.LowersTableOrAnyColumn(beforeEffective, candidateEffective))
+        {
+            return Invalid<ProtectionWriteOutcome>(SecretLoweringGuard.ErrorCode, SecretLoweringGuard.ErrorMessage);
+        }
+
         var declared = (tableChange.NormalizedTableProtection.Class ?? container.DefaultClass ?? ProtectionClass.Confidential).NormalizeOrConfidential();
         var write = new TableProtectionWrite(
             tenant,
@@ -189,14 +194,9 @@ public sealed partial class GovernanceDomainService
             return Invalid<ColumnProtectionPlan>(DelegatedProtectionValidator.ErrorCode, delegatedError);
         }
 
-        if (forbidSecretLowering)
+        if (forbidSecretLowering && SecretLoweringGuard.LowersColumn(beforeEffective, afterEffective, canonicalColumn))
         {
-            var beforeColClass = beforeEffective.Columns.TryGetValue(canonicalColumn, out var b) ? b.EffectiveClass : beforeEffective.DeclaredTableClass;
-            var afterColClass = afterEffective.Columns.TryGetValue(canonicalColumn, out var a) ? a.EffectiveClass : afterEffective.DeclaredTableClass;
-            if (beforeColClass >= ProtectionClass.Secret && afterColClass < ProtectionClass.Secret)
-            {
-                return Invalid<ColumnProtectionPlan>("PROTECTION_SECRET_LOWERING_FORBIDDEN", "An automated sync cannot lower a Secret column.");
-            }
+            return Invalid<ColumnProtectionPlan>(SecretLoweringGuard.ErrorCode, SecretLoweringGuard.ErrorMessage);
         }
 
         var coveringGrants = afterEffective.TableClass > beforeEffective.TableClass

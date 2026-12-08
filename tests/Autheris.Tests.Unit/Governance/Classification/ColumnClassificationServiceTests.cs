@@ -139,6 +139,41 @@ public sealed class ColumnClassificationServiceTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Ingestion_cannot_lower_a_Secret_column()
+    {
+        var f = Create(columnOverride: ProtectionClass.Secret);
+        var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync", TenantA);
+
+        foreach (var edit in new[] { new ProtectionEdit(ProtectionClass.Confidential, null), new ProtectionEdit(null, null) })
+        {
+            var result = await f.Service.ApplyAsync(caller, ColumnRef.ById(ColumnId.ToString()), new ColumnClassificationEdit(null, null, null, edit), dryRun: false);
+
+            result.Status.ShouldBe(DomainServiceStatus.Invalid);
+            result.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
+            result.ErrorMessage.ShouldBe("An automated sync cannot lower Secret protection.");
+        }
+
+        f.Store.Writes.ShouldBeEmpty();
+        f.Audits.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Owner_can_lower_a_Secret_column()
+    {
+        var f = Create(columnOverride: ProtectionClass.Secret);
+
+        var lowered = await Apply(f, Owner(), new ColumnClassificationEdit(null, null, null, new ProtectionEdit(ProtectionClass.Confidential, null)));
+        lowered.Status.ShouldBe(DomainServiceStatus.Ok);
+        f.Store.Writes.ShouldHaveSingleItem().Protection.ShouldBe(new ProtectionEdit(ProtectionClass.Confidential, null));
+
+        var cleared = await Apply(f, Owner(), new ColumnClassificationEdit(null, null, null, new ProtectionEdit(null, null)));
+        cleared.Status.ShouldBe(DomainServiceStatus.Ok);
+        f.Store.Writes.Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task Applied_EmitsExactlyOneColumnClassificationChanged()
     {
         var f = Create();

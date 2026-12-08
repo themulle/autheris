@@ -31,6 +31,62 @@ public sealed class TableProtectionPrecedenceServiceTests
     private static System.Text.Json.JsonElement Details(AuditLogEntry entry) => JsonDocument.Parse(entry.DetailsJson).RootElement.Clone();
 
     [Fact]
+    public async Task Ingestion_cannot_lower_a_Secret_table()
+    {
+        var f = ColumnClassificationFixture.Create(tableClass: ProtectionClass.Secret);
+
+        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(TenantA), TenantA, Dataset, ProtectionClass.Confidential, null);
+
+        result.Status.ShouldBe(DomainServiceStatus.Invalid);
+        result.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
+        result.ErrorMessage.ShouldBe("An automated sync cannot lower Secret protection.");
+        f.Store.TableWrites.ShouldBeEmpty();
+        f.Audits.Entries.ShouldBeEmpty();
+        f.Invalidator.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Ingestion_cannot_lower_a_Secret_column_through_a_table_write()
+    {
+        // The column email has no override: it is Secret only because the table is. Lowering the table would drop it below Secret.
+        var f = ColumnClassificationFixture.Create(tableClass: ProtectionClass.Secret);
+
+        foreach (var dryRun in new[] { false, true })
+        {
+            var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(TenantA), TenantA, Dataset, ProtectionClass.Internal, null, dryRun);
+
+            result.Status.ShouldBe(DomainServiceStatus.Invalid);
+            result.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
+        }
+
+        f.Store.TableWrites.ShouldBeEmpty();
+        f.Audits.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Ingestion_may_raise_a_table_to_Secret()
+    {
+        var f = ColumnClassificationFixture.Create(tableClass: ProtectionClass.Confidential);
+
+        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(TenantA), TenantA, Dataset, ProtectionClass.Secret, null);
+
+        result.Status.ShouldBe(DomainServiceStatus.Ok);
+        f.Store.TableWrites.ShouldHaveSingleItem().DeclaredClass.ShouldBe(ProtectionClass.Secret);
+    }
+
+    [Fact]
+    public async Task Owner_can_lower_a_Secret_table()
+    {
+        var f = ColumnClassificationFixture.Create(tableClass: ProtectionClass.Secret);
+
+        var result = await f.Domain.SetTableProtectionAsync(
+            TableCallers.Manual(ColumnClassificationFixture.Owner()), TenantA, Dataset, ProtectionClass.Confidential, null);
+
+        result.Status.ShouldBe(DomainServiceStatus.Ok);
+        f.Store.TableWrites.ShouldHaveSingleItem().DeclaredClass.ShouldBe(ProtectionClass.Confidential);
+    }
+
+    [Fact]
     public async Task Skipped_NoAuditNoInvalidation()
     {
         var f = ColumnClassificationFixture.Create();

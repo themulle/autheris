@@ -75,7 +75,7 @@ internal sealed class InMemoryColumnClassificationService : IColumnClassificatio
             protection?.Class == ProtectionClass.Secret && (requested.Class is null || requested.Class < ProtectionClass.Secret))
         {
             return Task.FromResult(new DomainServiceResult<ColumnClassificationOutcome>(
-                DomainServiceStatus.Invalid, ErrorCode: "PROTECTION_SECRET_LOWERING_FORBIDDEN", ErrorMessage: "An automated sync cannot lower a Secret column."));
+                DomainServiceStatus.Invalid, ErrorCode: "PROTECTION_SECRET_LOWERING_FORBIDDEN", ErrorMessage: "An automated sync cannot lower Secret protection."));
         }
 
         var changed = false;
