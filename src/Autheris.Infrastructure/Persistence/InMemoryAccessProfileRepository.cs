@@ -15,15 +15,21 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
     private readonly ConcurrentDictionary<(TenantId Tenant, string ProfileId), AccessProfile> _profiles = new();
     private readonly object _decisionGate = new();
     private readonly Action<AuditLogEntry>? _decisionAuditSink;
+    private readonly TimeProvider _time;
 
     /// <param name="decisionAuditSink">Test/dev hook called inside the decision gate before the status changes; a failure aborts the decision.</param>
-    public InMemoryAccessProfileRepository(Action<AuditLogEntry>? decisionAuditSink = null) => _decisionAuditSink = decisionAuditSink;
+    /// <param name="timeProvider">Clock for the assignment timestamps; defaults to the system clock.</param>
+    public InMemoryAccessProfileRepository(Action<AuditLogEntry>? decisionAuditSink = null, TimeProvider? timeProvider = null)
+    {
+        _decisionAuditSink = decisionAuditSink;
+        _time = timeProvider ?? TimeProvider.System;
+    }
 
     public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
 
-        var now = DateTimeOffset.UtcNow;
+        var now = _time.GetUtcNow();
         var list = _profiles.Values
             .Where(p => p.TenantId == tenantId &&
                         p.IsActive(now) &&
@@ -101,7 +107,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
     public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(
         TenantId tenantId, IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = _time.GetUtcNow();
         var wanted = new HashSet<(AccessProfileSubjectType, string)>();
         foreach (var u in users ?? []) wanted.Add((AccessProfileSubjectType.User, u.Trim().ToUpperInvariant()));
         foreach (var g in groups ?? []) wanted.Add((AccessProfileSubjectType.Group, g.Trim().ToUpperInvariant()));
@@ -117,7 +123,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
     public Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default)
     {
         var profile = RequireProfile(tenantId, profileId);
-        var now = DateTimeOffset.UtcNow;
+        var now = _time.GetUtcNow();
         lock (_decisionGate)
         {
             var subject = assignment.Subject.Trim();
@@ -155,7 +161,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
                 throw new AccessProfileAssignmentRejectedException(AccessProfileAssignmentRules.NotPending, "The assignment is not waiting for a decision.");
             }
 
-            var now = DateTimeOffset.UtcNow;
+            var now = _time.GetUtcNow();
             var trimmedActor = actor.Trim();
             AccessProfileAssignment decided;
             if (approve)
@@ -213,7 +219,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         }
 
         AccessProfileAssignmentRules.ValidateApprover(profile, existing, approvedBy);
-        var now = DateTimeOffset.UtcNow;
+        var now = _time.GetUtcNow();
         var renewed = existing with
         {
             AssignedAt = now, ExpiresAt = newExpiresAt, ApprovedBy = approvedBy.Trim(), ApprovedAt = now, RenewalCount = existing.RenewalCount + 1,

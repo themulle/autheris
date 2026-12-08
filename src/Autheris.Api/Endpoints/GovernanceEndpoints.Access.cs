@@ -735,7 +735,7 @@ public static partial class GovernanceEndpoints
     {
         if (context.RequestServices.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("Autheris.Api.Endpoints.ProfileAssignmentDecision") is { } logger)
         {
-            Microsoft.Extensions.Logging.LoggerExtensions.LogError(logger, "The follow-up of a committed profile assignment decision failed ({ExceptionType})", failure.GetType().Name);
+            Microsoft.Extensions.Logging.LoggerExtensions.LogError(logger, failure, "The follow-up of a committed profile assignment decision failed ({ExceptionType})", failure.GetType().Name);
         }
     }
 
