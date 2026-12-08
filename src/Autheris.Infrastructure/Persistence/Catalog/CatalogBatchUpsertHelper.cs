@@ -390,7 +390,7 @@ internal static class CatalogBatchUpsertHelper
                             classificationRows.Add(new CatalogBatchSqlBuilder.ClassificationInsertRow(
                                 colId,
                                 classification.Code,
-                                string.IsNullOrWhiteSpace(classification.Source) ? "INGEST" : classification.Source,
+                                ClassificationSource.ForIngestionWrite(classification.Source),
                                 string.IsNullOrWhiteSpace(classification.AssignedBy) ? "system:catalog-upsert" : classification.AssignedBy));
                         }
                     }
