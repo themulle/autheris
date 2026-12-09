@@ -294,7 +294,7 @@ public sealed class ArrowExportSecurityTests
             .Returns<Task<GovernedSqlResult>>(_ => throw (Exception)Activator.CreateInstance(exceptionType, secret)!);
 
         var result = await ArrowExportEndpoints.HandleArrowExportAsync(
-            CreateAuthenticatedArrowContext("finance.invoices"), service, sql, new Autheris.Application.DataSources.Services.GovernedTableReadPlanner(), CancellationToken.None);
+            CreateAuthenticatedArrowContext("default.finance.invoices"), service, sql, new Autheris.Application.DataSources.Services.GovernedTableReadPlanner(), CancellationToken.None);
 
         var problem = result.ShouldBeOfType<ProblemHttpResult>();
         problem.StatusCode.ShouldBe(expectedStatus);
@@ -308,7 +308,7 @@ public sealed class ArrowExportSecurityTests
         var service = new ArrowExportService(CreateOptions(), NullLogger<ArrowExportService>.Instance);
 
         var result = await ArrowExportEndpoints.HandleArrowExportAsync(
-            CreateAuthenticatedArrowContext("finance.invoices"), service, sqlExecutionService: null, new Autheris.Application.DataSources.Services.GovernedTableReadPlanner(), CancellationToken.None);
+            CreateAuthenticatedArrowContext("default.finance.invoices"), service, sqlExecutionService: null, new Autheris.Application.DataSources.Services.GovernedTableReadPlanner(), CancellationToken.None);
 
         result.ShouldBeOfType<ProblemHttpResult>().StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
     }
@@ -325,7 +325,7 @@ public sealed class ArrowExportSecurityTests
         planner.BuildFullTableSelect(Arg.Any<TableIdentifier>()).Returns("SELECT * FROM planner_text");
 
         await ArrowExportEndpoints.HandleArrowExportAsync(
-            CreateAuthenticatedArrowContext("finance.invoices"), service, sql, planner, CancellationToken.None);
+            CreateAuthenticatedArrowContext("default.finance.invoices"), service, sql, planner, CancellationToken.None);
 
         captured.ShouldNotBeNull();
         captured!.Sql.ShouldBe("SELECT * FROM planner_text");
@@ -375,7 +375,7 @@ public sealed class ArrowExportSecurityTests
         var planner = Substitute.For<Autheris.Application.DataSources.Interfaces.IGovernedTableReadPlanner>();
         planner.BuildFullTableSelect(Arg.Any<TableIdentifier>()).Returns("SELECT id FROM finance.invoices");
 
-        var context = CreateAuthenticatedArrowContext("finance.invoices");
+        var context = CreateAuthenticatedArrowContext("default.finance.invoices");
         await ArrowExportEndpoints.HandleArrowExportAsync(context, service, sql, planner, CancellationToken.None);
 
         capturedTenant.ShouldNotBeNull();
