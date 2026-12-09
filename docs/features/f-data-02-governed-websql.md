@@ -338,7 +338,7 @@ For interactive filter/sort/group/page follow-up queries (for example AG-Grid se
 
 ### 4.5.11 Semantic Layer Surface (`semantic.metrics`)
 
-When a dbt semantic manifest (`semantic_manifest.json`, including dbt 1.12 manifests written by `dbt parse`) is imported via `POST /modules/dbt/semantic-manifest`, clients can query governed metrics directly over WebSQL (`POST /api/v1/sql`) and MCP (`query_sql`) against `semantic.metrics` (or `semantic.<model_name>`).
+When a dbt semantic manifest (`semantic_manifest.json`, including dbt 1.12 manifests written by `dbt parse`) is imported via `POST /api/v1/integrations/dbt/semantic-manifest`, clients can query governed metrics directly over WebSQL (`POST /api/v1/sql`) and MCP (`query_sql`) against `semantic.metrics` (or `semantic.<model_name>`).
 
 ```json
 {

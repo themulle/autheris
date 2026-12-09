@@ -388,7 +388,7 @@ curl -X POST https://localhost:7214/api/v1/olap/query \
   }'
 
 # 2. Apache Arrow IPC Stream Export
-curl -X GET "https://localhost:7214/api/v1/arrow/export/default.public.sales_records?batchSize=10000" \
+curl -X POST "https://localhost:7214/api/v1/export/arrow?table=default.public.sales_records" \
   -H "Authorization: Bearer <token>" \
   --output sales_records.arrow
 ```

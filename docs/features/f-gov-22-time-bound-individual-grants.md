@@ -89,7 +89,7 @@ Every path that creates or extends an individual grant evaluates `IGrantPolicy` 
 | `POST /api/v1/consents/bulk` | `BulkGrant` | `validDays` (converted to an absolute expiry); the resulting access profile assignment is stored through the strict assignment API (section 5 of [F-GOV-11](f-gov-11-declarative-access-profiles.md)). |
 | Consent request activation and approval (`ConsentRequestService`, GraphQL approval mutation) | `Consent` | Requested `ValidTo` of the request, evaluated at activation time (`now + max`). |
 | Bundled consent requests (`BundledConsentRequestService`) | `Consent` | Requested expiry per table. |
-| Declarative consent manifest (`POST /api/v1/governance/consents/apply`) | `ManifestPolicy` | Absolute `validUntil` of the policy, required for every grantee and bounded by `Gateway:Governance:Grants:DeclarativeMaxDuration` (see [F-GOV-15](f-gov-15-declarative-consents-scopes.md)). Evaluated in dry-run as well. A manifest carries no approvals, so an individual `Allow` of a four-eyes class (a `Clear` column rule or a sensitive table) is never applied: after the self-grant check and the expiry and class-limit checks (which answer with their own codes, for example `INDIVIDUAL_GRANT_EXCEEDS_MAXIMUM`), it is refused with `INDIVIDUAL_GRANT_REQUIRES_FOUR_EYES`; see [F-GOV-15, Four-Eyes Rule for Individual Grantees](f-gov-15-declarative-consents-scopes.md#four-eyes-rule-for-individual-grantees). |
+| Declarative consent manifest (`POST /api/v1/governance/consent-manifests/apply`) | `ManifestPolicy` | Absolute `validUntil` of the policy, required for every grantee and bounded by `Gateway:Governance:Grants:DeclarativeMaxDuration` (see [F-GOV-15](f-gov-15-declarative-consents-scopes.md)). Evaluated in dry-run as well. A manifest carries no approvals, so an individual `Allow` of a four-eyes class (a `Clear` column rule or a sensitive table) is never applied: after the self-grant check and the expiry and class-limit checks (which answer with their own codes, for example `INDIVIDUAL_GRANT_EXCEEDS_MAXIMUM`), it is refused with `INDIVIDUAL_GRANT_REQUIRES_FOUR_EYES`; see [F-GOV-15, Four-Eyes Rule for Individual Grantees](f-gov-15-declarative-consents-scopes.md#four-eyes-rule-for-individual-grantees). |
 | MCP `admin_plan_access` / `admin_apply_access` | `McpAdminGrant` | `validUntil` per user principal; evaluated at planning time and again at apply time, where a four-eyes class is refused (`INDIVIDUAL_GRANT_REQUIRES_FOUR_EYES`). The apply writes `Allow` grant records (consents) with that expiry. |
 | Consent expiry extension and recertification extension (`ConsentRecertificationWorkflowService`) | `Renewal` | New expiry, capped at `now + max` of the class. |
 | Access profile assignment (`IAccessProfileRepository.AssignProfileAsync` / `RenewAssignmentAsync`) | — | `ExpiresAt`, validated by `AccessProfileAssignmentRules`: required for a user assignment and bounded by `UnmaskedMaxDays` (`Unmasked` profile) or `RegularMaxDays` (other profiles) when configured. Role assignees are refused (`ROLE_ASSIGNEE_UNSUPPORTED`). |
@@ -106,7 +106,7 @@ A refused grant answers `400` with a problem details body whose `code` is a stab
   "title": "Bad Request",
   "status": 400,
   "detail": "The grant violates the grant rules.",
-  "instance": "/api/v1/governance/consents/apply",
+  "instance": "/api/v1/governance/consent-manifests/apply",
   "code": "INDIVIDUAL_GRANT_EXCEEDS_MAXIMUM",
   "correlationId": "0f8b6c2e9d4a4f1e",
   "traceId": "0f8b6c2e9d4a4f1e",
@@ -156,7 +156,7 @@ The class of a stored consent is not known at read time, so the consent clamp us
 
 ### Report of clamped grants
 
-`GET /api/v1/governance/grants?clamped=true` lists the individual grants whose effective expiry is earlier than the stored one, with `validTo`, `effectiveValidTo`, `clamped=true` and the message `individual grant without expiry/over limit, treated as expiring at <instant>`. Clamped grants are re-approved through the normal renewal path. The endpoint is described in [F-GOV-11, section 7](f-gov-11-declarative-access-profiles.md#7-paged-grant-listing-get-apiv1governancegrants).
+`GET /api/v1/grants?clamped=true` lists the individual grants whose effective expiry is earlier than the stored one (add `state=ALL` to include grants that are already past their clamped expiry). In the owner, reviewer, auditor and administrator views each item carries `validTo`, `effectiveValidTo`, `clamped: true` and the message `individual grant without expiry/over limit, treated as expiring at <instant>`. Clamped grants are re-approved through the normal renewal path. The endpoint is described in [F-GOV-11, section 7](f-gov-11-declarative-access-profiles.md#7-grant-listing-get-apiv1grants).
 
 ---
 
