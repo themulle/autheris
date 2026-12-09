@@ -210,7 +210,7 @@ public sealed class CallerQueryLimitsServiceTests
     }
 
     [Fact]
-    public async Task GuideSection_AnalyzeToolDisabled_NamesOnlyHttpEndpoint()
+    public async Task GuideSection_AnalyzeToolDisabled_NamesDryRunAndHttpEndpoint()
     {
         var limits = await Service(CostOptions()).ResolveAsync(Caller("u1", null), null, null);
         var sqlOnly = McpEffectiveToolSet.Create(
@@ -218,7 +218,7 @@ public sealed class CallerQueryLimitsServiceTests
 
         var section = McpCallerLimitsGuideSection.Render(limits, sqlOnly);
 
-        section.ShouldContain("Check the cost before you run a statement: `POST /api/v1/governance/queries/analyze`");
+        section.ShouldContain("Check the cost before you run a statement: `POST /api/v1/sql` with `\"dryRun\": true` or `POST /api/v1/governance/queries/analyze`");
         section.ShouldNotContain(McpDatasetTools.AnalyzeQuery);
     }
 }
