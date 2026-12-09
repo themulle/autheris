@@ -420,6 +420,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 accessStatus = h.AccessStatus,
                 matched_terms = h.MatchedTerms.Select(t => DiscoveryTextSanitizer.SanitizeRequiredText(t, string.Empty, DiscoveryTextSanitizer.MaxDisplayNameRunes)).ToList(),
                 matched_columns = h.RelevantColumns,
+                matched_metrics = h.MatchedMetrics,
                 columns = h.RelevantColumns.Select(c => new { name = c, sqlName = c }).ToList(),
                 join_relations = h.RelatedJoinPaths.Select(r => new
                 {

@@ -61,7 +61,7 @@ public sealed class AuthorizationArchitectureTests
         string[] analytics =
         [
             "src/Autheris.Application/Analytics/GovernedAggregationService.ValidationAndExecution.cs",
-            "src/Autheris.Application/Analytics/SemanticMetricQueryService.ConsentAndEvaluation.cs"
+            "src/Autheris.Application/Analytics/SemanticModelAccessDecider.cs"
         ];
         string[] rest =
         [

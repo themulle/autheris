@@ -21,6 +21,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Catalog search finds a semantic model by the name, label, short label, synonyms, group path or description of its metrics (ratio and derived metrics included); a hit names the matched metrics in `matchedMetrics` (MCP `search_catalog`: `matched_metrics`). Visibility is unchanged: only models the caller may discover are found (#1753).
+
+### Fixed
+- `describe_dataset` on a semantic model names the semantic query path: WebSQL `SELECT <dimension>, MEASURE(<metric>) FROM semantic.<model> GROUP BY <dimension>` and MCP `query_metrics` (each only when enabled), with ready examples from a model metric and a dimension the caller can see; `sample_rows` and the Arrow export are no longer offered for a model (#1761).
+- The access state of a semantic model (`describe_dataset.accessStatus`, catalog `callerState.access`, the `access` list filter) follows the semantic query decision: the backing-table read or a semantic-object grant, an explicit Deny wins. A grant on the virtual table alone no longer shows the model as granted (#1761).
+- The owner of a data product or semantic model is named like on tables: the contact of its base table's governance domain when that domain is owned by the same group, otherwise the SCIM group name; it was often empty (#1761).
+- Catalog facets count semantic models in the `semantic` domain as well as under their origin tables (#1761).
+
 ## [2.7.0] - 2026-12-08
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. No new governance schema steps. This release closes the v2.7.0 feature freeze (#1589); the API unification work (#1570) is not part of it.

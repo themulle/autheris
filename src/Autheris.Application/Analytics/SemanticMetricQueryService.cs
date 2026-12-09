@@ -44,6 +44,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     private readonly IConsentRepository? _consentRepository;
     private readonly IAccessDecisionPoint _pdp;
     private readonly ILogger<SemanticMetricQueryService>? _logger;
+    private SemanticModelAccessDecider? _accessDecider;
     private readonly IAuditWriter? _auditWriter;
     private readonly SemanticTenancy _tenancy;
     private readonly IPolicyExpressionParser _policyParser;

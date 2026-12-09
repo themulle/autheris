@@ -567,7 +567,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
                 continue;
             }
 
-            var hit = Autheris.Application.Catalog.Discovery.CatalogDiscoveryProjection.ToSearchHit(obj, mode, lang);
+            var hit = Autheris.Application.Catalog.Discovery.CatalogDiscoveryProjection.ToSearchHit(obj, mode, lang, trimmed);
             if (_graphQlMap != null && obj.Columns.Count > 0)
                 hit = hit with { SuggestedGraphQlField = await _graphQlMap.GetRootFieldAsync(hit.TableIdentifier, ct).ConfigureAwait(false) };
             own[hit.TableIdentifier] = Autheris.Application.Catalog.Discovery.DiscoveryColumnVisibility.VisibleColumns(obj).Select(static c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);

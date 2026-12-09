@@ -89,6 +89,8 @@ AI agents connected via the official Model Context Protocol server can invoke `s
 }
 ```
 
+A semantic model is also found by its metrics: the name, label, short label, synonyms, group path and description of each metric of the model (ratio and derived metrics included) are part of its search document, weighted like column names and column descriptions. A hit on a semantic model lists the matched metrics in `matched_metrics` (REST: `matchedMetrics`), at most five, those matching the most query terms. The metric texts are read from the tenant's semantic catalog when the index is built and are never stored in the catalog; a hit appears only for a model the caller may discover.
+
 `table` and `target_table` are the `domain.schema.table` dataset ids of `list_datasets`; they can be passed to `describe_dataset` unchanged. `find_relevant_tables` uses the same ids (`candidates[].dataset`, `candidates[].relations[].targetTable`).
 
 ---

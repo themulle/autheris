@@ -59,8 +59,10 @@ public sealed class ContainerOwnershipTests
             return Task.FromResult(result);
         }
 
+        public GovernanceDomain? Domain { get; set; }
+
         public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult<GovernanceDomain?>(null);
+            Task.FromResult(Domain is { } d && d.Id == domainId && d.Tenant == tenant ? d : null);
         public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
@@ -495,5 +497,77 @@ public sealed class ContainerOwnershipTests
 
         (await sut.GetDataOwnersForTableAsync(Orders)).ShouldBeEmpty();
         (await ((IContainerOwnership)sut).GetDataOwnersForTablesAsync([Orders]))[Orders].ShouldBeEmpty();
+    }
+
+    private static async Task<ContainerOwnership> ProductOverDomainTableAsync(Sid productOwner, StubDomains domains, IScimGroupStore? groups = null)
+    {
+        var productId = Guid.NewGuid();
+        var baseTable = new TableIdentifier("sales", "public", "order_lines");
+        var product = new DataProduct(
+            productId, Tenant, "sales", "orders_view", DataProductKind.View, "SELECT 1", "h",
+            [baseTable], [], Member, ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active,
+            null, LoadSettings.Default, ProductLimits.Default, null, productOwner);
+        var repo = new InMemoryDataProductRepository();
+        await repo.CreateProductAsync(product, new DataProductVersion(productId, 1, "h", "SELECT 1", Member, product.Authority, DateTimeOffset.UnixEpoch));
+        var productMeta = new TableMetadata
+        {
+            Identifier = Orders,
+            OwnerTenantId = Tenant.Value,
+            Table = new Table { Id = productId, TableName = "orders", SchemaName = "public", IsActive = true, SourceName = ProductSource.Name }
+        };
+        var baseMeta = new TableMetadata
+        {
+            Identifier = baseTable,
+            OwnerTenantId = Tenant.Value,
+            Table = new Table { Id = Guid.NewGuid(), TableName = "order_lines", SchemaName = "public", IsActive = true }
+        };
+        return new ContainerOwnership(new InMemoryTableMetadataRepository(productMeta, baseMeta), domains, groups ?? GroupsOf(), Realms("realm-1"), products: repo);
+    }
+
+    private static (StubDomains Domains, GovernanceDomain Domain) DomainOwnedBy(Sid owner, string contact)
+    {
+        var container = Assigned(owner);
+        var domain = new GovernanceDomain(
+            container.Container.Id, Tenant, "sales", null, contact, owner, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1,
+            DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+        return (new StubDomains { Container = container, Domain = domain }, domain);
+    }
+
+    [Fact]
+    public async Task Product_owner_shows_the_contact_of_its_base_table_domain_owned_by_the_same_group()
+    {
+        var (domains, _) = DomainOwnedBy(ProductGroup, "Sales Analytics Team");
+        var sut = await ProductOverDomainTableAsync(ProductGroup, domains);
+
+        var owner = (await sut.GetDataOwnersForTableAsync(Orders)).Single();
+
+        owner.DisplayName.ShouldBe("Sales Analytics Team");
+        owner.AdSid.ShouldBe(ProductGroup);
+        (await ((IContainerOwnership)sut).GetDataOwnersForTablesAsync([Orders]))[Orders].Single().DisplayName.ShouldBe("Sales Analytics Team");
+    }
+
+    [Fact]
+    public async Task Product_owner_name_never_uses_contact_of_a_domain_owned_by_another_group()
+    {
+        var (domains, _) = DomainOwnedBy(OwnerGroup, "Other Team <other@example.com>");
+        var groups = GroupsOf();
+        var sut = await ProductOverDomainTableAsync(ProductGroup, domains, groups);
+
+        var owner = (await sut.GetDataOwnersForTableAsync(Orders)).Single();
+
+        owner.DisplayName.ShouldBeEmpty();
+        owner.Email.ShouldBeEmpty();
+        owner.AdSid.ShouldBe(ProductGroup);
+    }
+
+    [Fact]
+    public async Task Product_owner_without_matching_domain_contact_still_shows_the_scim_group_name()
+    {
+        var (domains, _) = DomainOwnedBy(OwnerGroup, "Other Team");
+        var groups = GroupsOf();
+        groups.GetGroupDisplayNameBySidAsync(Tenant, ProductGroup, Arg.Any<CancellationToken>()).Returns("Sales Team");
+        var sut = await ProductOverDomainTableAsync(ProductGroup, domains, groups);
+
+        (await sut.GetDataOwnersForTableAsync(Orders)).Single().DisplayName.ShouldBe("Sales Team");
     }
 }

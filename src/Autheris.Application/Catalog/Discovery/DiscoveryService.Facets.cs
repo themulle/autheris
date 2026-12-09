@@ -110,7 +110,12 @@ public sealed partial class DiscoveryService
                 semanticOrigins.TryGetValue(table.Identifier, out var origins) &&
                 origins.Count > 0)
             {
-                var seenPairs = new HashSet<(string Domain, string Schema)>();
+                // Issue #1761: a semantic model also counts in its own domain, which the domain filter matches as well.
+                var seenPairs = new HashSet<(string Domain, string Schema)>
+                {
+                    (table.Identifier.Domain.ToLowerInvariant(), table.Identifier.Schema.ToLowerInvariant())
+                };
+                AddFacetBucket(domainBuckets, table.Identifier.Domain, table.Identifier.Schema);
                 foreach (var origin in origins)
                 {
                     if (!seenPairs.Add((origin.Domain.ToLowerInvariant(), origin.Schema.ToLowerInvariant())))
