@@ -26,7 +26,7 @@ Enterprises possess hundreds of internal REST microservices described by OpenAPI
 
 ### 3.1 Ingestion Use Case
 
-`POST /api/governance/catalog/ingest-openapi` is a thin endpoint over `IOpenApiIngestionUseCase` (Application layer), which owns authorization, ingestion and audit:
+`POST /api/v1/governance/catalog/ingest-openapi` is a thin endpoint over `IOpenApiIngestionUseCase` (Application layer), which owns authorization, ingestion and audit:
 
 1. **Role check first:** the caller needs `GovernanceAdmin` or `SchemaPublisher`; otherwise `403` before any tenant resolution or body read.
 2. **Domain check:** the optional query parameter `domain` must equal the caller's tenant unless the caller is a canonical `ClusterAdmin`. Without `domain` the caller's tenant is used (`external` for a ClusterAdmin). A violation answers `403` before the body is read.
@@ -38,7 +38,7 @@ Enterprises possess hundreds of internal REST microservices described by OpenAPI
 
 ### 3.2 Operation-Driven Table & Endpoint Path Resolution
 
-All three HTTP API catalog entry points—`POST /api/governance/catalog/ingest-openapi`, `POST /api/v1/catalog/datasources`, and declarative Git sync (`*.api.yaml` paired with `*.openapi.json` / `*.openapi.yaml`)—share `OpenApiOperationSchemaResolver` so table selection and `HttpEndpointDescriptor.PathTemplate` resolution behave identically:
+All three HTTP API catalog entry points—`POST /api/v1/governance/catalog/ingest-openapi`, `POST /api/v1/catalog/datasources`, and declarative Git sync (`*.api.yaml` paired with `*.openapi.json` / `*.openapi.yaml`)—share `OpenApiOperationSchemaResolver` so table selection and `HttpEndpointDescriptor.PathTemplate` resolution behave identically:
 
 1. **Operation-Driven Mode (default when `GET` `200` response schemas exist):**
    - All `paths.<path>.get` operations are inspected for a `200` response referencing a schema in `components.schemas` (OpenAPI 3.x `responses.200.content` media types `application/json`, `application/*+json`, or `*/*`) or `definitions` (Swagger 2.0 `responses.200.schema`).
@@ -57,14 +57,14 @@ All three HTTP API catalog entry points—`POST /api/governance/catalog/ingest-o
 
 ### 3.3 Per-Table Pagination & JSON Response Mapping (`JsonRootPath`)
 
-Declarative HTTP tables support per-table pagination and wrapped response mapping via OpenAPI vendor extensions, `POST /api/v1/catalog/datasources` registration options, and `*.api.yaml` Git sync manifests (`POST /api/v1/products/sync/plan` and `POST /api/v1/products/sync/apply`):
+Declarative HTTP tables support per-table pagination and wrapped response mapping via OpenAPI vendor extensions, `POST /api/v1/catalog/datasources` registration options, and `*.api.yaml` Git sync manifests (`POST /api/v1/products/sync/apply`, planned with `?dryRun=true`):
 
 1. **OpenAPI Operation Extensions (`GET` operation or path item):**
    - `x-autheris-json-root-path`: dot-separated property path (e.g. `"data.items"`) selecting the array or object holding rows from a wrapped JSON response. Validated strictly against `[A-Za-z0-9_-]` segments (up to 16 segments, 256 chars max; invalid values are rejected fail-closed with a warning).
    - `x-autheris-pagination`: object configuring upstream paging for that operation (`strategy`, `pageParamName`, `sizeParamName`, `zeroIndexedPage`, `defaultPageSize`, `maxPages`, `nextCursorJsonPath`, `nextLinkJsonPath`, `maxStagedRows`, `maxStagedBytes`; `enforceSameHost` must remain `true`).
      - Supported `strategy` values: `none`, `offsetLimit` (`offset_limit`, `offset-limit`, `offset`, default params `offset`/`limit`), `pageNumber` (`page`, `page_number`, `page-number`, default params `page`/`size`), `nextLinkUrl` (`next_link_url`, `next-link-url`, `nextLink`, default params unset), and `cursor` (default `cursor`).
      - Any unknown key, non-boolean `zeroIndexedPage`, out-of-range limit, malformed parameter name, or gateway-reserved parameter collision fails closed with a warning and drops the extension.
-   - **Dry-run query-parameter suggestions:** When a `GET` operation declares query parameters resembling offset/limit, page/size, or cursor parameters without an explicit `x-autheris-pagination` or YAML configuration, dry-run runs (`dryRun=true` or Git sync `plan`) emit a hint in `warnings` and never enable pagination automatically.
+   - **Dry-run query-parameter suggestions:** When a `GET` operation declares query parameters resembling offset/limit, page/size, or cursor parameters without an explicit `x-autheris-pagination` or YAML configuration, dry-run runs (`dryRun=true`, also on Git sync) emit a hint in `warnings` and never enable pagination automatically.
 
 2. **Declarative Git Sync (`*.api.yaml`) Keys & Precedence:**
    - Alongside source-wide `defaultPagination`, an API sync manifest may declare a `tables:` map keyed by table (or schema) name supporting per-table `pagination` and `jsonRootPath`:
@@ -115,7 +115,7 @@ Declarative HTTP tables support per-table pagination and wrapped response mappin
 
 Git synchronization for declarative HTTP APIs ([`HttpApiSyncService.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncService.cs), [`HttpApiSyncFileParser.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncFileParser.cs)), data products ([`ProductSyncService.cs`](../../src/Autheris.Application/Products/Sync/ProductSyncService.cs)), and composite mixed commits ([`ProductEndpoints.Sync.cs`](../../src/Autheris.Api/Endpoints/ProductEndpoints.Sync.cs)) enforces fail-closed guarantees across five dimensions:
 
-1. **Mixed-commit execution order & compensation:** Composite `/api/v1/products/sync/{plan,apply}` commits apply the reversible HTTP API catalog side first and data products second. A failure during HTTP API planning or application aborts before any product creation, update, or retirement is attempted. When data product application fails after HTTP API changes have committed, the gateway executes reverse compensation over the HTTP API tables and restores commit tracking state; if compensation itself partially fails, the endpoint returns HTTP `500` with code `MIXED_SYNC_PARTIAL_APPLY`, structured `httpApis` (`committed`, `rolledBack`, `compensationFailedCount`) and `products` (`applied`, `rolledBack`) diagnostics, and mandatory `HttpApiSyncRejected` / `ProductSyncRejected` audit entries.
+1. **Mixed-commit execution order & compensation:** Composite `/api/v1/products/sync/apply` commits apply the reversible HTTP API catalog side first and data products second. A failure during HTTP API planning or application aborts before any product creation, update, or retirement is attempted. When data product application fails after HTTP API changes have committed, the gateway executes reverse compensation over the HTTP API tables and restores commit tracking state; if compensation itself partially fails, the endpoint returns HTTP `500` with code `MIXED_SYNC_PARTIAL_APPLY`, structured `httpApis` (`committed`, `rolledBack`, `compensationFailedCount`) and `products` (`applied`, `rolledBack`) diagnostics, and mandatory `HttpApiSyncRejected` / `ProductSyncRejected` audit entries.
 2. **Transactional metadata fallback & audit rollbacks:** `TableMetadataRepositoryExtensions.UpsertBatchWithFallbackAsync` runs per-item fallback upserts inside `ITableMetadataRepository.ExecuteInTransactionAsync`. `HttpApiSyncService` additionally tracks pre-apply `TableMetadata` snapshots so a mid-fallback write failure (including non-transactional metadata stores) or a failed `HttpApiSyncApplied` audit write deletes newly created tables / restores updated or deactivated tables in reverse order and records `HttpApiSyncRejected` (`ERROR`, `reason = "APPLY_FAILED"`).
 3. **Fail-closed OpenAPI schema-key validation:** Schema keys in OpenAPI `components.schemas` (or Swagger `definitions`) whose lowercased derived table name does not match `^[a-z][a-z0-9_]{0,62}$` (such as names with dots, spaces, quotes, leading non-letters, or length exceeding 63 characters) are rejected during parsing before `TableIdentifier` construction with reason `TABLE_NAME_INVALID` (`422` `HTTP_API_SYNC_REJECTED`, `reason: "TABLE_NAME_INVALID"`) and an `HttpApiSyncRejected` audit entry in both `PlanAsync` and `ApplyAsync`.
 4. **Per-source commit ordering & compare-and-set (`expectedPreviousCommit`):** [`GitSyncCommitCoordinator.cs`](../../src/Autheris.Application/Common/GitSyncCommitCoordinator.cs) tracks the last-applied commit SHA, monotonic `git_commit_seq`, bounded `git_commit_history`, and optional `git_commit_timestamp` per source/repository, persisted in the `SourceMeta` of the tenant's synced items (the persisted state is the single source of truth; no in-memory copy). Sync requests may include optional `expectedPreviousCommit`, `commitTimestamp`, and `parentCommits`. Mismatched compare-and-set expectations (`EXPECTED_PREVIOUS_COMMIT_MISMATCH`), re-applying an already-superseded commit, timestamps older than the last applied commit, or non-descendant `parentCommits` (`STALE_COMMIT`) fail closed with a named rejection reason and mandatory audit entry; failed applies never advance commit state.
@@ -129,9 +129,9 @@ Behaviour notes:
 - Unchanged items still advance the commit head: an apply whose items are all unchanged persists the new commit in their `SourceMeta` (meta-only write), so a following request with `expectedPreviousCommit` set to that commit is accepted and re-applying an older commit is rejected as stale. For products this is a meta-only write of the commit head: no product version bump and no revision row.
 - In a `MIXED_SYNC_PARTIAL_APPLY` response, the `committed` and `rolledBack` lists can include unchanged items whose commit head was advanced.
 
-### 3.5 Git Sync Plan and Apply Contract (`/api/v1/products/sync/{plan,apply}`)
+### 3.5 Git Sync Plan and Apply Contract (`/api/v1/products/sync/apply`)
 
-Both routes take the same JSON body ([`ProductEndpoints.Sync.cs`](../../src/Autheris.Api/Endpoints/ProductEndpoints.Sync.cs), at most 4 MiB) and are callable only by the `DataProductSync` identity of the authenticated tenant; `apply` additionally refuses a read-only token. `plan` validates the commit and reports what `apply` would do without writing anything. `apply` writes only the plan that `plan` returned.
+One route serves both phases: `POST /api/v1/products/sync/apply?dryRun=true` is the plan, `POST /api/v1/products/sync/apply` (or `dryRun=false`) is the apply. Any other `dryRun` value is `400 BAD_REQUEST`. Both phases take the same JSON body ([`ProductEndpoints.Sync.cs`](../../src/Autheris.Api/Endpoints/ProductEndpoints.Sync.cs), at most 4 MiB) and are callable only by the `DataProductSync` identity of the authenticated tenant; the apply additionally refuses a read-only token. In this section `plan` means the dry run and `apply` the writing call. `plan` validates the commit and reports what `apply` would do without writing anything. `apply` writes only the plan that `plan` returned.
 
 **Request fields**
 
@@ -172,7 +172,7 @@ Other reasons (file, YAML, field and limit validation such as `PATH_INVALID`, `Y
 Example: plan, review, then apply with the returned hash.
 
 ```bash
-PLAN_HASH=$(curl -sS -X POST "$GW/api/v1/products/sync/plan" -H "Authorization: Bearer $SYNC_TOKEN" \
+PLAN_HASH=$(curl -sS -X POST "$GW/api/v1/products/sync/apply?dryRun=true" -H "Authorization: Bearer $SYNC_TOKEN" \
   -H 'Content-Type: application/json' -d @commit.json | jq -r '.planHash')
 jq --arg h "$PLAN_HASH" '. + {planHash: $h}' commit.json > apply.json
 curl -sS -X POST "$GW/api/v1/products/sync/apply" -H "Authorization: Bearer $SYNC_TOKEN" \
@@ -185,7 +185,7 @@ curl -sS -X POST "$GW/api/v1/products/sync/apply" -H "Authorization: Bearer $SYN
 
 ```bash
 # Register an upstream microservice OpenAPI spec (the body is the OpenAPI JSON document)
-curl -X POST "http://localhost:8080/api/governance/catalog/ingest-openapi?domain=logistics&baseUrl=https://shipping.internal.corp/api/v1" \
+curl -X POST "http://localhost:8080/api/v1/governance/catalog/ingest-openapi?domain=logistics&baseUrl=https://shipping.internal.corp/api/v1" \
   -H "Authorization: Bearer <admin-token>" \
   -H "Content-Type: application/json" \
   --data-binary @shipping-openapi.json

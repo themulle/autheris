@@ -168,7 +168,7 @@ Implements high-performance multi-target SQL AST compiler pipeline:
 Implements governance persistence using ADO.NET (`GovernanceRepository` for PostgreSQL and SQL Server), in-memory and Redis caching (`ConsentCacheService`), pub/sub event channels (`InProcessChannelEventBus`), policy epoch validation (`EpochValidationService`), and secret reference resolution (`DefaultEnvironmentSecretProvider`).
 
 ### 5.5 Autheris.GraphQL, Autheris.Api & WebHost
-Configures Hot Chocolate schema, dynamic query resolvers, mutations, REST Data API (`/api/v1/data/*`), OData v4 (`/odata/v4/*`), Trino client protocol (`/v1/statement`), Catalog endpoints (`/api/v1/catalog/*`), TOTP endpoints (`/api/v1/auth/2fa/*`), MCP server (`/mcp`), rate-limiting middlewares, error sanitization, and traffic drain lifecycle.
+Configures Hot Chocolate schema, dynamic query resolvers, mutations, REST Data API (`/api/v1/data/*`), OData v4 (`/odata/v4/*`), Trino client protocol (`/v1/statement`), Catalog endpoints (`/api/v1/catalog/*`), TOTP endpoints (`/api/v1/me/2fa/*`), MCP server (`/mcp`), rate-limiting middlewares, error sanitization, and traffic drain lifecycle.
 
 ### 5.6 Optional Modules (`Autheris.Extensions` / Module Packages)
 Capabilities outside the core access-enforcement pipeline are packaged as optional modules enabled via `Gateway:Modules:Enabled` (or shipped in the `autheris-full` image):

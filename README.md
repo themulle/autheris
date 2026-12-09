@@ -41,7 +41,7 @@ All five core data transports share the same authentication, consent, row-filter
 | **Trino client protocol** | `POST /v1/statement` | Trino CLI and standard SQL/BI clients speaking the Trino HTTP statement protocol |
 | **MCP** | `POST /mcp` (Streamable HTTP) and stdio runner | AI agents (dataset discovery, governed SQL/GraphQL queries, documentation tools, HITL step-up) |
 
-Additionally, Autheris exposes an **Envoy `ext_authz` decision endpoint** (`/api/v1/ext-authz/*`) that evaluates upstream service-mesh requests through the core access decision point. `Arrow Flight` / `Flight SQL` over HTTP and PostgreSQL wire protocol (`PG wire`) are not offered; use `/v1/statement` or REST Arrow IPC export (`/api/v1/export/arrow`).
+Additionally, Autheris exposes an **Envoy `ext_authz` decision endpoint** (`/api/v1/envoy/check/*`) that evaluates upstream service-mesh requests through the core access decision point. `Arrow Flight` / `Flight SQL` over HTTP and PostgreSQL wire protocol (`PG wire`) are not offered; use `/v1/statement` or REST Arrow IPC export (`/api/v1/export/arrow`).
 
 ## Modules
 
@@ -96,7 +96,7 @@ Autheris authenticates every request before reaching the access decision point:
 
 - **OIDC / JWT Bearer**: Microsoft Entra ID and AD FS tokens normalized into canonical user and group SIDs.
 - **Kerberos / Negotiate (experimental, not tested end to end)**: Windows Integrated Authentication for domain-joined clients and containers.
-- **HTTP Basic & TOTP**: Salted PBKDF2 Basic credentials (`/api/v1/auth/login`) and RFC 6238 TOTP step-up verification (`/api/v1/auth/2fa/*`).
+- **HTTP Basic & TOTP**: Salted PBKDF2 Basic credentials (`/api/v1/auth/login`) and RFC 6238 TOTP step-up verification (enrollment under `/api/v1/me/2fa/*`).
 - **Ingress `ForwardAuth`**: Trusted reverse-proxy identity headers (`X-Forwarded-User`, `X-Forwarded-Groups`) verified by CIDR allowlist and shared secret (`X-Forwarded-Secret`).
 - **SCIM 2.0 Provisioning**: On-premises Active Directory users, groups, and memberships synchronized via `/scim/v2/*` and combined with token groups.
 

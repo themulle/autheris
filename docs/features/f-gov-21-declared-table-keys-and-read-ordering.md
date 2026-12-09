@@ -102,41 +102,47 @@ A replacement runs in one transaction: the index columns of the table's indexes,
 
 ### 4.1 Admin endpoint
 
-`PUT /api/v1/catalog/datasets/{id}/keys` (alias `PUT /api/catalog/datasets/{id}/keys`) replaces the declared definition of one dataset.
+`PATCH /api/v1/catalog/datasets/{datasetId}/catalog-settings` with the member `keys` replaces the declared definition of one dataset. The same body may carry other catalog-settings members; all of them are applied in one transaction.
 
-- **Authorization:** `GovernanceAdmin` policy. Anonymous callers receive `401`, other callers `403`.
-- **`{id}`:** the table GUID (format `D`) or `domain.schema.table` (`/` is accepted as separator), at most 512 characters.
+- **Authorization:** `keys` is a structural member and needs governance capacity for the dataset's tenant (`GovernanceAdmin`). Anonymous callers receive `401`; an authenticated caller without governance capacity receives `403` with `requiredPolicy: "GovernanceAdmin"`.
+- **`{datasetId}`:** `domain.schema.table`. Any other form is `400`.
+- **`?dryRun=true`:** validates and computes the result without committing anything.
+- **`If-Match`:** optional entity tag of a previous `GET`/`PATCH`; a mismatch answers `412`.
 
 ```http
-PUT /api/v1/catalog/datasets/sales.dbo.order_lines/keys
+PATCH /api/v1/catalog/datasets/sales.dbo.order_lines/catalog-settings
 Content-Type: application/json
 
 {
-  "primaryKey": ["order_id", "line_no"],
-  "indexes": [
-    { "name": "ux_order_lines_sku", "columns": ["order_id", "sku"], "unique": true },
-    { "name": "ix_order_lines_ts",  "columns": ["created_at"] }
-  ]
+  "keys": {
+    "primaryKey": ["order_id", "line_no"],
+    "indexes": [
+      { "name": "ux_order_lines_sku", "columns": ["order_id", "sku"], "unique": true },
+      { "name": "ix_order_lines_ts",  "columns": ["created_at"] }
+    ]
+  }
 }
 ```
 
 Directions are optional. `primaryKeyDirections` (parallel to `primaryKey` or its alias) and, per index, `directions` take the strings `ASC` / `DESC` (case-insensitive), one entry per column; omitted means all ascending:
 
 ```json
-{ "primaryKey": ["device_id", "ts"], "primaryKeyDirections": ["ASC", "DESC"] }
+{ "keys": { "primaryKey": ["device_id", "ts"], "primaryKeyDirections": ["ASC", "DESC"] } }
 ```
 
 An unknown value or a count that differs from the column list is rejected with `400` and the generic message (the value is never echoed, nothing is persisted or audited).
 
-`primaryKeyColumns` is accepted as an alias of `primaryKey`. On an index, `unique` is the canonical flag (as in the OpenAPI extension) and `isUnique` is accepted as an alias; if both are given and disagree the request is rejected with `400`. Omitted lists are treated as empty, so `{}` clears the definition.
+`primaryKeyColumns` is accepted as an alias of `primaryKey`. On an index, `unique` is the canonical flag (as in the OpenAPI extension) and `isUnique` is accepted as an alias; if both are given and disagree the request is rejected with `400`. Omitted lists inside `keys` are treated as empty, so `{ "keys": {} }` clears the definition. Unknown members are rejected with `400`.
 
 | Status | When | Body |
 | :--- | :--- | :--- |
-| `200` | Definition replaced. | `{ "datasetId", "primaryKey", "indexes" }` in catalog spelling; `primaryKeyDirections` (`ASC` / `DESC` strings) appears only when a key column is descending, an index carries `directions` only when one of its columns is. |
-| `400` | Missing body, or a validation rule of section 2.1 failed. | `{ "error": "..." }` without stack trace or values. |
-| `404` | The dataset is unknown or inactive. | The same fixed body `{ "error": "Dataset was not found." }` for both cases; the id is not echoed. A dataset whose stored definition is invalid (section 2.2) is **not** a 404: it can be repaired by this endpoint. |
+| `200` | Definition replaced, or unchanged. | The catalog settings of the dataset with an `ETag` header; `keys` holds `primaryKey` and `indexes` in catalog spelling, `primaryKeyDirections` (`ASC` / `DESC` strings) appears only when a key column is descending, an index carries `directions` only when one of its columns is. |
+| `400` | Malformed body, invalid dataset identifier, or a validation rule of section 2.1 failed. | `application/problem+json` with code `BAD_REQUEST` and a fixed message, without stack trace or values. |
+| `403` | The caller lacks governance capacity. | `application/problem+json` with `requiredPolicy`. |
+| `404` | The dataset is unknown, inactive or outside the caller's tenant. | One fixed problem body for all cases; the id is not echoed. A dataset whose stored definition is invalid (section 2.2) is **not** a 404: it can be repaired by this endpoint. |
+| `412` | `If-Match` does not match the current entity tag. | Problem body. |
 
-The endpoint writes narrowly: `IGovernanceRepository.ReplaceTableKeyDefinitionAsync` reads the stored columns, validates against them, replaces only the three definition tables and bumps the epoch once, all in one transaction. Columns and masking rules are not rewritten, so a concurrent masking change is preserved.
+The endpoint writes narrowly: the governance repository locks the table row, reads the stored columns, validates against them, replaces only the three definition tables and bumps the table epoch once, all in one transaction. Columns and masking rules are not rewritten, so a concurrent masking change is preserved.
 
 **Audit.** Every successful replacement writes an audit entry `CATALOG_KEY_DEFINITION_CHANGED` through the HMAC-chained audit writer, with actor SID, request tenant, dataset id and the definition before and after (identifiers only, no data; `primaryKeyDirections` appears only when a column is descending, as the closed strings `ASC` / `DESC`). A change of directions alone is a change and is audited. When the stored definition was invalid, "before" is recorded as `{ "unavailable": true }` (no partial data). The entry is written **after** the commit: if the audit store is unavailable the caller receives `503`, but the definition change persists (the request can be repeated; replacing is idempotent).
 
@@ -314,4 +320,4 @@ Compared with earlier builds:
 | Domain | `TableMetadata.PrimaryKeyColumns`, `PrimaryKeyDirections`, `Indexes`, `ReplaceKeyDefinition`; `TableIndexDefinition`; `KeyColumnDirection`, `KeyDirections`; `TableKeyDefinitionValidator`, `TableKeyMarkers`, `TableDefinitionException`; `TableMetadataUnavailableException`; `AuditEventTypes.CatalogKeyDefinitionChanged`. |
 | Application | `DefaultReadOrdering`, `TableRowIdentity`, `TableKeyVisibility` (both use the Domain `TableKeyMarkers` parser); `GovernedTableReadPlanner`, `GovernedDataQueryService`; `CatalogKeyDefinitionImport` (shared ingestion import); `OpenApiIngestionService`; `CatalogGovernanceRatchet`. |
 | Infrastructure | `CatalogKeyDefinitionStore` and the `*GovernanceRepository.Catalog.cs` repositories (read, validate, replace); baseline DDL of the three tables. |
-| Api / Extensions | `CatalogApiEndpoints` (`PUT .../keys`); `DataCatalogSyncService`, `OpenMetadataSyncService`, `DbtArtifactStreamingParser` / `DbtMetadataIngestionService`; `ODataHandler`, `ODataCsdlGenerator`; `TreeSqlCompiler` (GraphQL). |
+| Api / Extensions | `CatalogApiEndpoints` (`PATCH .../catalog-settings`), `DatasetCatalogAdminService`; `DataCatalogSyncService`, `OpenMetadataSyncService`, `DbtArtifactStreamingParser` / `DbtMetadataIngestionService`; `ODataHandler`, `ODataCsdlGenerator`; `TreeSqlCompiler` (GraphQL). |

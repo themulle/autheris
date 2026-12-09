@@ -52,10 +52,17 @@ curl -X POST http://localhost:8080/mcp \
 #   "result": {
 #     "status": "STEP_UP_REQUIRED",
 #     "challengeId": "chal-789a-4c21",
-#     "message": "Human approval required for sensitive financial dataset. Notification dispatched to Data Owner.",
-#     "pollingEndpoint": "/api/v1/approvals/chal-789a-4c21/status"
+#     "message": "Human approval required for sensitive financial dataset. Notification dispatched to Data Owner."
 #   }
 # }
+
+# An approver decides the ticket (it also appears in the approver's GET /api/v1/me/inbox):
+curl -X POST http://localhost:8080/api/v1/governance/hitl/tickets/chal-789a-4c21/decision \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <approver-token>" \
+  -d '{ "action": "APPROVE", "totpCode": "123456" }'
+
+# The agent then repeats the tool call with "approvalTicketId": "chal-789a-4c21" in its arguments.
 ```
 
 ---

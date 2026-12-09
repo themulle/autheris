@@ -12,33 +12,35 @@ The **TOTP Two-Factor Authentication Engine** implements standard RFC 6238 Time-
 
 ## 2. API Endpoints
 
-```http
-POST /api/v1/auth/2fa/enroll
-Authorization: Bearer <jwt-or-api-key>
-Content-Type: application/json
+Enrollment is a self-service of the authenticated caller in two steps. The first enrollment of a user requires a fresh interactive sign-in (outside Development).
 
-{}
+```http
+POST /api/v1/me/2fa/enroll
+Authorization: Bearer <jwt-or-api-key>
 ```
 
-Response:
+The gateway generates the secret server-side and keeps it as a pending, user-bound seed. The response is sent with `Cache-Control: no-store`:
+
 ```json
 {
-  "secret": "JBSWY3DPEHPK3PXP",
+  "secretBase32": "JBSWY3DPEHPK3PXP",
   "qrCodeUri": "otpauth://totp/Autheris:admin%40company.com?secret=JBSWY3DPEHPK3PXP&issuer=Autheris&period=30&digits=6",
-  "periodSeconds": 30,
-  "digits": 6
+  "formattedKey": "JBSW Y3DP EHPK 3PXP",
+  "recoveryCodes": ["..."]
 }
 ```
 
 ```http
-POST /api/v1/auth/2fa/verify
+POST /api/v1/me/2fa/verify-enrollment
 Authorization: Bearer <jwt-or-api-key>
 Content-Type: application/json
 
 {
-  "code": "482910"
+  "totpCode": "482910"
 }
 ```
+
+The code is verified against the pending seed and activates it (`{ "isValid": true }`). Replacing an already active second factor also needs `currentTotpCode` from the current secret. Errors: `TOTP_CODE_REQUIRED`, `TOTP_NO_PENDING_ENROLLMENT`, `TOTP_CURRENT_CODE_REQUIRED`, `TOTP_CODE_INVALID` (all `400`), and `503` when the enrollment store is unavailable.
 
 ## 3. Implementation Details
 

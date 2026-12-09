@@ -157,23 +157,24 @@ The profile is stored first, then the assignment is created through `AssignProfi
 
 ---
 
-## 7. Paged Grant Listing (`GET /api/v1/governance/grants`)
+## 7. Grant Listing (`GET /api/v1/grants`)
 
-Keyset-paged listing of consents/grants of the caller's tenant for administration and entitlement reviews.
+Access profile assignments materialise as grants, and every grant is listed by the one grant list `GET /api/v1/grants` (keyset paged). What a caller sees is resolved from the verified identity, never from a parameter: a person sees their own grants and those of their groups; the owner of the filtered table or domain, a consent reviewer, an auditor or an administrator see more, and the response fields depend on that view.
 
 | Query parameter | Description |
 | :--- | :--- |
-| `cursor` | Opaque continuation token from `nextCursor`. A malformed cursor is `400 INVALID_CURSOR` (never a silent restart). |
-| `pageSize` | Default 100, clamped to 1..500. |
-| `table` | Restrict to one table (`domain.schema.table`); malformed is `400 INVALID_TABLE`. |
-| `granteeType` | `User`, `Group`, `Role` or `ServicePrincipal`; otherwise `400 INVALID_GRANTEE_TYPE`. |
-| `grantee` | Grantee SID or role name. |
-| `includeInactive` | `true` also lists revoked and expired grants. |
+| `cursor`, `limit` | Opaque continuation token from `nextCursor`; page size `1..200` (default 50; any other value is `400 INVALID_QUERY`). A malformed cursor is `400 INVALID_CURSOR` (never a silent restart). |
+| `objectId` | Restrict to one table (`domain.schema.table`); malformed is `400 INVALID_TABLE`. Not combinable with `domainId`. |
+| `domainId` | Restrict to one governance domain (GUID). |
+| `granteeRef.type`, `granteeRef.id` | Grantee type (`USER`, `GROUP`, `SERVICE_PRINCIPAL`; otherwise `400 INVALID_GRANTEE_TYPE`) and grantee SID. |
+| `grantKind` | `DATA` or `UNMASK`. |
+| `state` | `ACTIVE` (default), `INACTIVE` (revoked and expired grants) or `ALL`. |
+| `mine` | `true` lists the caller's own grants and those of the caller's groups. Not combinable with `granteeRef.id`. |
 | `clamped` | `true` lists only individual grants whose effective expiry was clamped ([F-GOV-22](f-gov-22-time-bound-individual-grants.md)). |
 
-**Authorization:** `GovernanceAdmin`, `TenantAdmin`, `SecurityAuditor` and `PrivacyAdmin` read their tenant; a `DataOwner` reads only the grants of one table they own (with `table`). Otherwise `403`. Every read writes a summarized `AUDIT_READ` audit event.
+A filter that is repeated or empty, and the parameter names of earlier grant listings (`table`, `grantee`, `granteeType`, `includeInactive`, `pageSize`, ...), are refused with `400`. An unknown, foreign-tenant or hidden `objectId` or `domainId` returns one `404`. The route requires `ConsentRead`; every read writes a summarized `AUTHZ_GRANTS_LIST` audit event that names the view and the filter names, never their values.
 
-Response items carry `id`, `table`, `granteeType`, `grantee`, `effect`, `validFrom`, `validTo`, `effectiveValidTo`, `clamped`, `isActive`, `renewalCount` and, for clamped grants, a `message`; the page carries `nextCursor` (null on the last page) and the effective `pageSize`.
+Every item carries `id`, `objectId`, `grantKind`, `effect`, `granteeRef`, `validFrom`, `validTo`, `effectiveValidTo`, `isActive`, `targetColumns` and `description`. Owner, reviewer, auditor and administrator views add `approvedBy`, `grantSource`, `consentRequestId`, `operations`, `rowFilterIds`, `renewalCount`, `clamped` and, for clamped grants, a `message`; auditor and administrator views also add `revokedAt`, `revokeReason`, `grantRecordSeq` and `profileAssignmentId`, and the administrator view adds `provisioning`. The page carries `items` and `nextCursor` (null on the last page).
 
 The audit trail has the same paging model: see `GET /api/v1/governance/audit` in [F-AUDIT-01](f-audit-01-hardened-cryptographic-audit.md#paged-audit-listing-get-apiv1governanceaudit).
 
@@ -182,4 +183,4 @@ The audit trail has the same paging model: see `GET /api/v1/governance/audit` in
 - **Resolution.** `TableAccessPolicy` resolves profiles with ONE `GetProfilesForSubjectsAsync` call that carries every identity of the caller (SIDs and aliases), its groups and its roles, so group and role mappings take effect at runtime and the profile of the first SID cannot hide the profiles of the others. `IAccessProfileCache.GetProfilesForSubjectsAsync` caches by tenant, epoch and a SHA-256 hash of the normalised subject set (typed, upper-case, ordered). Among all matching, active profiles the most restrictive wins (Strict, Default, Unmasked).
 - **Cached profiles are re-checked.** `AccessProfile.IsActive` stays true only while at least one loaded assignment is effective: its clamped expiry, the 24 h approval window of an unapproved break-glass exception and the recertification below are evaluated at use, not only when the profile is loaded.
 - **Recertification.** A standing `Unmasked` group/role mapping lapses 90 days after `ApprovedAt`; a mapping without an approval time is not effective. A renewal sets a new `ApprovedAt`.
-- **Approval endpoint.** `POST /api/v1/profiles/{id}/assignments/approve` with `{ "subject", "subjectType" }` (GovernanceAdmin or ClusterAdmin). The approver must differ from the requester (`CreatedBy`) and the grantee; for an individual `Unmasked` grant the approver must be data owner or delegate of every matched table (`IsAuthorizedApproverForTableAsync`; an unavailable ownership source is a 503). The approval is a Tier-A `CONSENT_APPROVED` audit event and bumps the profile epoch (an unavailable epoch store is a 503 plus `PROFILE_INVALIDATION_FAILED`).
+- **Decision endpoint.** `POST /api/v1/governance/access-profiles/{id}/assignments/{assignmentId}/decision` with `{ "action": "APPROVE" | "REJECT", "reason" }` (`GovernanceAdmin`; `Idempotency-Key` supported). Only a pending assignment of a profile that needs approval can be decided; any other assignment answers `409`. The approver must differ from the requester (`CreatedBy`) and the grantee; for an individual `Unmasked` user grant the decider must be data owner or delegate of every matched table, for either decision (an unavailable ownership source is a 503). An approval is a Tier-A `CONSENT_APPROVED` audit event and a rejection a `CONSENT_DENIED` event, both written in the decision transaction (an unavailable audit store is a 503 and nothing is committed); the reason text is never audited, only its length. An approval invalidates the cached profiles of the tenant (a failed invalidation is a 503 plus `PROFILE_INVALIDATION_FAILED`).

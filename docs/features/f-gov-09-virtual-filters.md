@@ -168,12 +168,12 @@ The `uncovered` policy is `deny` or `skip`; its value is matched case-insensitiv
 
 ### 4.4 Declarative Sync & Safety Thresholds
 
-For GitOps pipelines (Talos), Autheris provides atomic sync endpoints:
-- `POST /api/v1/governance/virtual-filters/sync/plan`: Pre-calculates changes without applying them.
+For GitOps pipelines (Talos), Autheris provides one atomic sync endpoint:
+- `POST /api/v1/governance/virtual-filters/sync/apply?dryRun=true`: Pre-calculates changes without applying them.
 - `POST /api/v1/governance/virtual-filters/sync/apply`: Applies changes in a single database transaction.
 
 > [!WARNING]
-> If a sync operation attempts to delete more bindings than `VirtualFilters:MaxRemovals` (default: 10), or attempts to delete all bindings, the sync is rejected unless submitted with `?force=true` by a caller holding the `FilterAdmin` role.
+> If a sync operation attempts to delete more bindings than `VirtualFilters:MaxRemovals` (default: 10), or attempts to delete all bindings, the sync is rejected unless submitted with `?force=true` (not combinable with `dryRun=true`) by a caller holding the `FilterAdmin` role.
 
 ### 4.5 Explain Effective Filters
 
