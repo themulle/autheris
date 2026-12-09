@@ -73,6 +73,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
     private readonly Autheris.Application.Runtime.Jobs.Interfaces.IAsyncQueryJobManager? _jobManager;
     private readonly Autheris.Application.DataSources.Changes.IGovernedChangeDetectionService? _changeDetection;
     private readonly Autheris.Application.Security.IHitLStepUpTicketContext? _stepUpTicketContext;
+    private readonly Autheris.Application.Catalog.Discovery.IDiscoveryService? _discoveryService;
 
     public McpToolExecutionHandler(
         IGovernedSqlExecutionService sqlExecutionService,
@@ -101,8 +102,10 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         Autheris.Application.Products.IDataProductRepository? productRepository = null,
         Autheris.Application.Runtime.Jobs.Interfaces.IAsyncQueryJobManager? jobManager = null,
         Autheris.Application.DataSources.Changes.IGovernedChangeDetectionService? changeDetection = null,
-        Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null)
+        Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null,
+        Autheris.Application.Catalog.Discovery.IDiscoveryService? discoveryService = null)
     {
+        _discoveryService = discoveryService;
         _jobManager = jobManager;
         _stepUpTicketContext = stepUpTicketContext;
         _changeDetection = changeDetection;
@@ -131,6 +134,18 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         _searchEngine = searchEngine;
         _logger = logger ?? NullLogger<McpToolExecutionHandler>.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
+    }
+
+    /// <summary>The discovery decision of <c>describe_dataset</c> and the catalog search for the session principal; null (nothing) without discovery.</summary>
+    private McpSemanticTools.DiscoverableFilter? DiscoverableFor(ClaimsPrincipal? principal)
+    {
+        if (_discoveryService is not { } discovery || principal is null)
+        {
+            return null;
+        }
+
+        var caller = new CatalogCaller(principal, McpCatalogVisibility.SafeTenantId(principal), CatalogChannel.Mcp);
+        return (candidates, token) => discovery.FilterDiscoverableAsync(candidates, caller, token);
     }
 
     public bool CanHandle(string toolName) =>
@@ -620,6 +635,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 userPrincipal,
                 new Autheris.Application.Catalog.Semantic.SemanticTenancy(_catalogOwner),
                 argumentsJson,
+                DiscoverableFor(userPrincipal),
                 ct).ConfigureAwait(false);
         }
 
@@ -630,6 +646,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 userPrincipal,
                 new Autheris.Application.Catalog.Semantic.SemanticTenancy(_catalogOwner),
                 argumentsJson,
+                DiscoverableFor(userPrincipal),
                 ct).ConfigureAwait(false);
         }
 

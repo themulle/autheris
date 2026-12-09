@@ -103,7 +103,8 @@ public sealed class SemanticMcpDispatchAndTrinoMetadataTests
             new InMemoryTableMetadataRepository(),
             catalog,
             metricQueryService,
-            SingleMode);
+            SingleMode,
+            discoveryService: Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All());
 
         handler.CanHandle(McpSemanticTools.ListMetrics).Should().BeTrue();
         handler.CanHandle(McpSemanticTools.DescribeMetric).Should().BeTrue();
