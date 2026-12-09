@@ -306,7 +306,7 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         deserialized.Metrics.Single().StructuredFormat.ShouldBeNull();
     }
 
-    private sealed class IngestionHarness
+    internal sealed class IngestionHarness
     {
         private readonly FakeTableRepo _tables = new();
         private readonly FakeProductRepo _products = new();
@@ -319,9 +319,18 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         public IDataProductRepository Products => _products;
         public FakeOutbox Outbox => _outbox;
 
-        public IngestionHarness()
+        public IngestionHarness(IReadOnlyDictionary<string, string>? dbtDatabaseMappings = null)
         {
-            var opts = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+            var opts = new GatewayOptions
+            {
+                Tenancy = TenancyShape.Multi.Options(),
+                Dbt = new DbtOptions
+                {
+                    DatabaseMappings = dbtDatabaseMappings is null
+                        ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                        : new Dictionary<string, string>(dbtDatabaseMappings, StringComparer.OrdinalIgnoreCase)
+                }
+            };
             Catalog = new InMemorySemanticCatalog(Microsoft.Extensions.Options.Options.Create(opts));
             Service = new DbtSemanticManifestIngestionService(
                 Catalog,
@@ -334,13 +343,13 @@ public sealed class DbtSemanticModelProductAndMetadataTests
                 timeProvider: new FakeTimeProvider(FixedNow));
         }
 
-        public void AddBaseTable(string domain, string schema, string name)
+        public void AddBaseTable(string domain, string schema, string name, string? ownerTenant = null)
         {
             var id = new TableIdentifier(domain, schema, name);
             _tables.UpsertTableMetadataAsync(new TableMetadata
             {
                 Identifier = id,
-                OwnerTenantId = TenantA.Value,
+                OwnerTenantId = ownerTenant ?? TenantA.Value,
                 Table = new Table
                 {
                     Id = Guid.NewGuid(),
@@ -435,7 +444,7 @@ public sealed class DbtSemanticModelProductAndMetadataTests
             Task.FromResult(false);
     }
 
-    private sealed class FakeOutbox : IConsentEventOutbox
+    internal sealed class FakeOutbox : IConsentEventOutbox
     {
         public List<ConsentEventWrite> Events { get; } = [];
         public Task<long> AppendAsync(ConsentEventWrite entry, System.Data.Common.DbTransaction? transaction = null, CancellationToken ct = default)

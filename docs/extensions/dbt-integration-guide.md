@@ -56,7 +56,7 @@ Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route an
 | `/api/v1/integrations/dbt/exposures` | `GET` | Generates `exposures.yaml`. |
 | `/api/v1/integrations/dbt/run-results` | `POST` | Receives dbt run results. |
 | `/api/v1/integrations/dbt/health`, `/api/v1/integrations/dbt/health/reset` | `GET`, `POST` | Reads and resets the dbt health state. |
-| `/api/v1/integrations/dbt/semantic-manifest` | `POST` | Imports a dbt semantic manifest. |
+| `/api/v1/integrations/dbt/semantic-manifest` | `POST` | Imports a dbt semantic manifest and replaces the caller tenant's semantic catalog; `?dryRun=true` (only `true` or `false`) checks it without writing. See [Semantic manifest import](#semantic-manifest-import). Size limit 10 MB. |
 | `/api/v1/webhooks/dbt-cloud` | `POST` | Core route, anonymous but HMAC-signed (see above). Body limit 2 MB; `404` without the module. |
 
 Further limits in `Gateway:Dbt`: `MaxRelationsPerManifest` (default 10000) and `MaxPendingDependsOn` (default 500000).
@@ -74,6 +74,18 @@ Two opt-in query flags (default `false`, honored in dry run, which reports witho
 - **`deactivateOrphaned=true`.** Every orphaned entry (all of them, not only the 500 listed) is reloaded, checked again (still active, still orphaned, in the caller's tenant scope) and deactivated: only `is_active` changes, through the regular catalog write, which bumps the catalog version and the table epochs so catalog, search and query caches drop the entry. A deactivated entry is no longer discoverable or queryable. Grants, consents, tags, classifications and history are kept, so reactivating the entry restores access. One `DBT_ORPHAN_DEACTIVATED` audit record (fail-closed) is written per entry before the write; if the audit write fails, nothing is deactivated. A later sync never reactivates an entry. The result lists the entries in `deactivated` (`table`, `dbtUniqueId`) with `deactivatedCount` and `deactivatedTruncated` (at most 500 items).
 
 The sync audit record carries `renamed_count`, `orphaned_count`, `update_display_names`, `deactivate_orphaned` and `deactivated_count`.
+
+### Semantic manifest import
+
+`POST /api/v1/integrations/dbt/semantic-manifest` takes a dbt `semantic_manifest.json` and replaces the semantic catalog of the caller's tenant (`GovernanceAdmin`, canonical `ClusterAdmin` or `DbtAdmin`; the tenant always comes from the token).
+
+- **Base table.** Each model binds to the table its `node_relation.relation_name` names, quotes removed. A three-part name `<database>.<schema>.<table>` is tried as is and then with the database replaced through `Gateway:Dbt:DatabaseMappings` (the same mapping the dbt sync uses). A two-part name is looked up in the `default` domain; the model name is a candidate only when the model has no `relation_name`. There is no search by table name: a model whose relation matches no table the importer can see is not bound to a table that merely has the same name. It gets the diagnostic `BASE_TABLE_UNRESOLVED`, stays hidden and its product is left unchanged. A model resolved through the mapping stores the resolved catalog identifier as its relation, so metric queries bind the same table.
+- **Response (200).** `success`, `dryRun`, `modelsCount`, `metricsCount`, `diagnostics` (per-model import findings such as `OWNER_MISSING`, `OWNER_NOT_AUTHORIZED`, `BASE_TABLE_UNRESOLVED`), `metricViewDiagnostics`, `baseTables` (`model`, `table` as `domain.schema.table` or `null`), `removedModels` (at most 1000 names) and `removedModelsCount`.
+- **Removed models.** A model of the tenant's catalog that the new manifest no longer contains is deactivated in the same import: its catalog entry (`semantic.t_<hash>.<model>`) becomes inactive, so catalog listings, search, `list_datasets` and `describe_dataset` no longer show it and a query answers as for an unknown model; its semantic-model product becomes `INVALID` and leaves product discovery. Grants and tags are kept. A later import that contains the model again reactivates the entry and the product; an entry deactivated any other way stays inactive.
+- **Dry run.** `?dryRun=true` runs parsing, validation, base-table resolution, the metric-view check and the product authorization with the same authorization as the import and returns the same response with `dryRun: true`, including the models that would be removed. Nothing is stored: no manifest, catalog entry, product, grant, event or cache change.
+- **Rejected manifest (400 `DBT_MANIFEST_INVALID`).** The problem body carries `errors` (at most 100 entries: `code`, `path` such as `$`, `semantic_models[2]` or `metrics[5]`, a fixed `message` per code and `name`, the manifest's own model or metric name when it is a valid name), `errorCount` and `errorsTruncated`. Filter templates and other values are never echoed. A payload that is not valid JSON yields one `JSON_INVALID` entry with the JSON path and line.
+
+The audit record of the import carries `manifest_version`, `content_hash`, `models_count`, `metrics_count`, `dry_run` and `removed_models_count`.
 
 ---
 

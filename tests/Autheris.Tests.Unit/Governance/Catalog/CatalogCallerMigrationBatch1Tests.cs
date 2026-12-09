@@ -218,12 +218,14 @@ public sealed class CatalogCallerMigrationBatch1Tests
         await using var legacyConnector = new LegacyDataSourceExecutorAdapter(new StubExecutor(), metadataRepository: repo);
         (await legacyConnector.Metadata.ListTablesAsync("restricted")).ShouldBe([hrPayroll.Identifier]);
 
+        var queriesBeforeResolver = repo.QueryCalls.Count;
         var resolver = new SemanticBaseTableResolver(repo);
+        // Only the identifiers the relation names are tried; a table that merely shares the leaf name is never bound (#1756).
         var resolved = await resolver.TryResolveAsync(new DbtSemanticModel("orders", "Orders", "dbo.orders", [], [], []));
-        resolved.ShouldNotBeNull();
-        resolved!.Identifier.ShouldBe(crmOrders.Identifier);
+        resolved.ShouldBeNull();
+        (await resolver.TryResolveAsync(new DbtSemanticModel("orders", "Orders", "crm.public.orders", [], [], []))).ShouldBe(crmOrders);
 
         repo.GetAllCalls.ShouldBe(0);
-        repo.QueryCalls.Count.ShouldBeGreaterThanOrEqualTo(4);
+        repo.QueryCalls.Count.ShouldBe(queriesBeforeResolver);
     }
 }

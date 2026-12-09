@@ -21,6 +21,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- dbt semantic manifest import: `?dryRun=true` checks a manifest (validation, base-table resolution, product authorization, models that would be removed) without writing anything, and a rejected manifest (`400 DBT_MANIFEST_INVALID`) lists its validation findings in `errors` (code, path, fixed message, at most 100). The response reports the resolved base table per model (#1755).
+
+### Fixed
+- dbt semantic manifest import: a model binds only to the table its `relation_name` names, after the `Gateway:Dbt:DatabaseMappings` database mapping; the search by table name that could bind a same-named table of another source is gone. An unresolved model stays hidden with `BASE_TABLE_UNRESOLVED` (#1756).
+- dbt semantic manifest import: models missing from the new manifest are deactivated in the same import (catalog entry inactive, product invalid), so they are no longer listed or described; a later import that contains them again restores them (#1757).
+
 ## [2.7.0] - 2026-12-08
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. No new governance schema steps. This release closes the v2.7.0 feature freeze (#1589); the API unification work (#1570) is not part of it.

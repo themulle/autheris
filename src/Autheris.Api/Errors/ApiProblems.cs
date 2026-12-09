@@ -221,6 +221,8 @@ public static class ApiProblems
         // Refused policy of the caller's own declarative manifest: its index and the catalog identifier of the table it resolved to, the
         // bounded list of all refused policies (typed records only, see ViolationsKey) and whether that list was cut
         "policyIndex", "target", ViolationsKey, "violationsTruncated",
+        // Findings in the caller's own submitted document (typed records only, see FindingsKey), their uncapped count and whether the list was cut
+        FindingsKey, "errorCount", "errorsTruncated",
         // Named endpoint policy that denied the caller (policy names only)
         "requiredPolicy"
     };
@@ -231,8 +233,11 @@ public static class ApiProblems
     /// <summary>Upper bound of the <c>violations</c> entries a problem body carries.</summary>
     public const int MaxViolations = 1000;
 
+    /// <summary>The second structured extension: admitted only as a <see cref="Autheris.Modules.Abstractions.ModuleProblemFinding"/> array of at most <see cref="Autheris.Modules.Abstractions.ModuleProblemFinding.MaxFindings"/> entries.</summary>
+    internal const string FindingsKey = "errors";
+
     // Keys that admit a number only: any other scalar (a string, a date, a bool) or null under them is dropped.
-    private static readonly HashSet<string> NumericOnlyExtensionKeys = new(StringComparer.Ordinal) { "estimatedCost", "maxAllowedCost", "policyIndex" };
+    private static readonly HashSet<string> NumericOnlyExtensionKeys = new(StringComparer.Ordinal) { "estimatedCost", "maxAllowedCost", "policyIndex", "errorCount" };
 
     private static void AddAllowedExtensions(IDictionary<string, object?> target, IEnumerable<KeyValuePair<string, object?>>? source)
     {
@@ -248,6 +253,16 @@ public static class ApiProblems
                 if (value is ProblemPolicyViolation[] { Length: <= MaxViolations } violations)
                 {
                     target[key] = violations;
+                }
+
+                continue;
+            }
+
+            if (string.Equals(key, FindingsKey, StringComparison.Ordinal))
+            {
+                if (value is Autheris.Modules.Abstractions.ModuleProblemFinding[] { Length: <= Autheris.Modules.Abstractions.ModuleProblemFinding.MaxFindings } findings)
+                {
+                    target[key] = findings;
                 }
 
                 continue;
