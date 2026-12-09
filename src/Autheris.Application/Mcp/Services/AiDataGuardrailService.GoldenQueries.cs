@@ -71,7 +71,8 @@ public sealed partial class AiDataGuardrailService
 
         var decisions = new GoldenQueryDecisions(
             _decisionPoint,
-            Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(callerPrincipal, sessionContext.TenantId, timeProvider: _timeProvider));
+            Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(callerPrincipal, sessionContext.TenantId, timeProvider: _timeProvider),
+            _discoveryOptions?.Value.Discovery?.HideMaskedColumnCatalogTextForRestrictedScopes == true);
         if (!await decisions.TryResolveAsync(seedTables, cancellationToken).ConfigureAwait(false))
         {
             return Array.Empty<GoldenQuery>();
@@ -116,11 +117,14 @@ public sealed partial class AiDataGuardrailService
 
     /// <summary>
     /// Discover decisions of the datasets a golden query read actually reaches, made lazily in batches. A dataset without a decision is
-    /// unusable (<c>null</c> hidden columns), so an undecided dataset can never contribute an entry.
+    /// unusable (<c>null</c> hidden columns), so an undecided dataset can never contribute an entry. A column is hidden when it is denied or
+    /// when <c>describe_dataset</c> withholds its catalog text (<see cref="Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper"/>,
+    /// including <c>HideMaskedColumnCatalogTextForRestrictedScopes</c>), so both drop the same examples.
     /// </summary>
     private sealed class GoldenQueryDecisions(
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
-        Autheris.Domain.Security.SecurityPrincipalContext principal)
+        Autheris.Domain.Security.SecurityPrincipalContext principal,
+        bool hideMaskedTextForRestrictedScopes)
     {
         private static readonly IReadOnlySet<string> NoHiddenColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -145,6 +149,12 @@ public sealed partial class AiDataGuardrailService
                     Autheris.Application.Policy.Pdp.AccessOperation.Discover,
                     Autheris.Application.Policy.Pdp.AccessTransport.Mcp,
                     ct).ConfigureAwait(false);
+                var tablesById = new Dictionary<TableIdentifier, TableMetadata>(pending.Count);
+                foreach (var table in pending)
+                {
+                    tablesById.TryAdd(table.Identifier, table);
+                }
+
                 foreach (var d in decided ?? [])
                 {
                     if (d is null) continue;
@@ -152,6 +162,18 @@ public sealed partial class AiDataGuardrailService
                     foreach (var column in d.HiddenCatalogTextColumns ?? new HashSet<string>())
                     {
                         if (d.IsCatalogTextHidden(column)) hidden.Add(column);
+                    }
+
+                    if (tablesById.TryGetValue(d.Table, out var decidedTable))
+                    {
+                        foreach (var column in decidedTable.Columns)
+                        {
+                            if (Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.HidesColumnText(
+                                    decidedTable, d, column.ColumnName, hideMaskedTextForRestrictedScopes))
+                            {
+                                hidden.Add(column.ColumnName);
+                            }
+                        }
                     }
 
                     foreach (var (column, level) in d.ColumnAccess)

@@ -62,6 +62,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
     private readonly Autheris.Application.Security.IHitLStepUpTicketContext? _stepUpTicketContext;
     private readonly Autheris.Application.Analytics.ISemanticMetricAccessEvaluator? _semanticMetricAccess;
     private readonly Autheris.Application.DataSources.IDataSourceOptionsResolver? _liveEnablement;
+    private readonly IOptions<Autheris.Application.Catalog.Services.CatalogDiscoveryOptions>? _discoveryOptions;
 
     private static readonly TimeSpan DefaultRegexTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly Regex EmailRegex = new(@"\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, DefaultRegexTimeout);
@@ -100,8 +101,10 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         Autheris.Application.Security.IHitLStepUpEnforcer? stepUpEnforcer = null,
         Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null,
         Autheris.Application.Analytics.ISemanticMetricAccessEvaluator? semanticMetricAccess = null,
-        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null,
+        IOptions<Autheris.Application.Catalog.Services.CatalogDiscoveryOptions>? discoveryOptions = null)
     {
+        _discoveryOptions = discoveryOptions;
         _liveEnablement = liveEnablement;
         _stepUpTicketContext = stepUpTicketContext;
         _semanticMetricAccess = semanticMetricAccess;
