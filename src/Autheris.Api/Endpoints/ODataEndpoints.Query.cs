@@ -103,6 +103,12 @@ public static partial class ODataEndpoints
             return UnknownEntitySet(context);
         }
 
+        // A short product route (/products/<schema>/<name>) names the product object of the request tenant.
+        tableId = RequestCatalogNames.Expand(context, tableId);
+        domain = tableId.Domain;
+        schema = tableId.Schema;
+        tableName = tableId.TableName;
+
         var serviceRoot = ResolveServiceRoot(context);
 
         var optionError = ValidateSystemQueryOptions(context.Request.Query);
@@ -272,6 +278,8 @@ public static partial class ODataEndpoints
         {
             return UnknownEntitySet(context);
         }
+
+        countTable = RequestCatalogNames.Expand(context, countTable);
 
         var serviceRoot = ResolveServiceRoot(context);
         var headers = context.Request.Headers.ToDictionary(h => h.Key, h => h.Value.Select(v => v ?? string.Empty).ToArray());

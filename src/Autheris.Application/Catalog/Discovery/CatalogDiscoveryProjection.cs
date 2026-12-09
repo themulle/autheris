@@ -15,7 +15,7 @@ public static class CatalogDiscoveryProjection
 {
     public static CatalogDatasetSummary ToDatasetSummary(DiscoveryObject obj, string? language) =>
         new(
-            DatasetId: $"{obj.Domain}.{obj.Schema}.{obj.Name}",
+            DatasetId: CatalogObjectNames.ShortName(obj.Domain, obj.Schema, obj.Name),
             Domain: obj.Domain,
             Schema: obj.Schema,
             Table: obj.Name,
@@ -49,7 +49,7 @@ public static class CatalogDiscoveryProjection
             Role: c.Role?.ToWireName())).ToList();
 
         return new CatalogDatasetDetail(
-            DatasetId: $"{obj.Domain}.{obj.Schema}.{obj.Name}",
+            DatasetId: CatalogObjectNames.ShortName(obj.Domain, obj.Schema, obj.Name),
             Domain: obj.Domain,
             Schema: obj.Schema,
             Table: obj.Name,
@@ -97,7 +97,7 @@ public static class CatalogDiscoveryProjection
             EffectiveMode: effectiveMode,
             Language: language,
             Kind: obj.Kind.ToWireName(),
-            DatasetId: $"{obj.Domain}.{obj.Schema}.{obj.Name}",
+            DatasetId: CatalogObjectNames.ShortName(obj.Domain, obj.Schema, obj.Name),
             AccessStatus: CatalogAccessStatus.Of(obj.Access),
             MatchedMetrics: Semantic.SemanticMetricSearch.MatchedMetricNames(obj.Semantic?.Metrics, query));
 

@@ -292,12 +292,11 @@ public sealed partial class DiscoveryService : IDiscoveryService
     }
 
     public async ValueTask<DiscoveryObject?> GetAsync(
-        TableIdentifier id,
-        CatalogCaller caller,
-        CancellationToken ct = default)
+        TableIdentifier id, CatalogCaller caller, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(caller);
         ct.ThrowIfCancellationRequested();
+        id = CatalogObjectNames.Expand(id, caller.Tenant); // a short product name names the object of the caller's tenant
 
         var sid = await DiscoveryCallerGate.EnsureAllowedAsync(
             caller, _discoveryOptions, _gatewayOptions, _rateLimiter, ct).ConfigureAwait(false);

@@ -428,7 +428,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
             rawFacts.ShouldNotContain("420.5");
 
             var entry = httpFacts.GetProperty("tables")[0];
-            entry.GetProperty("dataset").GetString().ShouldBe(productObjectId.ToString().ToLowerInvariant());
+            entry.GetProperty("dataset").GetString().ShouldBe(Autheris.Application.Catalog.CatalogObjectNames.ShortName(productObjectId).ToLowerInvariant());
             entry.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DataProduct");
             entry.GetProperty("container").GetProperty("id").GetGuid().ShouldBe(productId);
             entry.GetProperty("origin").GetProperty("domain").GetString().ShouldBe("erp");
@@ -634,7 +634,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
                 raw.ShouldNotContain("999");
 
                 var entry = httpFacts.GetProperty("tables").EnumerateArray().Single();
-                entry.GetProperty("dataset").GetString().ShouldBe(virtualModelId.ToString());
+                entry.GetProperty("dataset").GetString().ShouldBe(Autheris.Application.Catalog.CatalogObjectNames.ShortName(virtualModelId));
                 entry.GetProperty("rowFilterApplied").GetBoolean().ShouldBeTrue();
                 entry.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DataProduct");
                 entry.GetProperty("container").GetProperty("id").GetGuid().ShouldBe(modelProductId);

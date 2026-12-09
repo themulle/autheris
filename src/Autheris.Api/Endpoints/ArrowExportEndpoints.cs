@@ -125,7 +125,7 @@ public static class ArrowExportEndpoints
         {
             try
             {
-                var norm = TableIdentifierNormalizer.Normalize(table);
+                var norm = RequestCatalogNames.Expand(httpContext, TableIdentifierNormalizer.Normalize(table));
                 tableId = norm;
                 table = norm.ToQualifiedName();
             }

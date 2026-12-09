@@ -177,7 +177,7 @@ public sealed partial class McpDatasetCatalog
                     continue;
                 }
 
-                candidates.Add(($"{obj.Domain}.{obj.Schema}.{obj.Name}", obj, null));
+                candidates.Add((DiscoveryDatasetId(obj), obj, null));
             }
 
             fetchedCount += tablePage.Items.Count;
@@ -221,7 +221,7 @@ public sealed partial class McpDatasetCatalog
         var description = DiscoveryTextSanitizer.SanitizeText(obj.Description, DiscoveryTextSanitizer.MaxDescriptionRunes);
         var status = MapDiscoveryAccessStatus(obj.Access);
         return new McpDatasetSummary(
-            $"{obj.Domain}.{obj.Schema}.{obj.Name}",
+            DiscoveryDatasetId(obj),
             displayName,
             description,
             obj.Sensitivity,
@@ -312,7 +312,7 @@ public sealed partial class McpDatasetCatalog
         CancellationToken ct)
     {
         var totalStart = Stopwatch.GetTimestamp();
-        if (!TryParseDatasetId(dataset, out var id))
+        if (!TryParseDatasetFor(principal, dataset, out var id))
         {
             throw new ArgumentException("The dataset id must have the form 'domain.schema.table'.", nameof(dataset));
         }
@@ -329,7 +329,7 @@ public sealed partial class McpDatasetCatalog
         var obj = await _discoveryService!.GetAsync(id, caller, ct).ConfigureAwait(false)
             ?? throw new TableNotFoundException(id);
 
-        var datasetId = $"{obj.Domain}.{obj.Schema}.{obj.Name}";
+        var datasetId = DiscoveryDatasetId(obj);
         var displayName = DiscoveryTextSanitizer.SanitizeText(obj.DisplayName, DiscoveryTextSanitizer.MaxDisplayNameRunes) ?? McpCatalogText.DisplayName(null, obj.Name);
         var description = DiscoveryTextSanitizer.SanitizeText(obj.Description, DiscoveryTextSanitizer.MaxDescriptionRunes);
         var accessStatus = MapDiscoveryAccessStatus(obj.Access);
@@ -466,12 +466,13 @@ public sealed partial class McpDatasetCatalog
             graphQlMs = (long)Stopwatch.GetElapsedTime(graphQlStart).TotalMilliseconds;
         }
 
+        var (shownDomain, shownSchema, shownTable) = ShownParts(id);
         var fullResult = new McpDatasetDescription(
             datasetId,
             displayName,
-            obj.Domain,
-            obj.Schema,
-            obj.Name,
+            shownDomain,
+            shownSchema,
+            shownTable,
             description,
             LongDescription: null,
             obj.Sensitivity,
@@ -710,7 +711,7 @@ public sealed partial class McpDatasetCatalog
         if (hasDataset || hasSqlName)
         {
             var raw = hasDataset ? dataset! : sqlName!;
-            if (!TryParseDatasetId(raw, out var tableId))
+            if (!TryParseDatasetFor(principal, raw, out var tableId))
             {
                 throw new ArgumentException($"Invalid dataset format: '{raw}'. Expected 'domain.schema.table' or 'domain.table'.", hasDataset ? nameof(dataset) : nameof(sqlName));
             }
@@ -758,6 +759,12 @@ public sealed partial class McpDatasetCatalog
     /// </summary>
     public static string SqlNameOf(TableIdentifier id, Autheris.Domain.Options.GatewayOptions? gatewayOptions = null)
     {
+        // A product or semantic model is queried by its short name; the tenant schema never leaves the server.
+        if (Autheris.Application.Catalog.CatalogObjectNames.TryShortParts(id, out _, out _))
+        {
+            return Autheris.Application.Catalog.CatalogObjectNames.ShortName(id);
+        }
+
         var catalog = gatewayOptions is not null &&
             Autheris.Application.Sql.Services.SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(gatewayOptions, id.Domain, out var resolved)
             ? resolved
@@ -765,15 +772,20 @@ public sealed partial class McpDatasetCatalog
         return $"{catalog}.{id.Schema}.{id.TableName}";
     }
 
+    /// <summary>The client-visible dataset id of a discovery object: the short name of a product or semantic model, otherwise <c>domain.schema.name</c>.</summary>
+    private static string DiscoveryDatasetId(DiscoveryObject obj) =>
+        Autheris.Application.Catalog.CatalogObjectNames.ShortName(obj.Domain, obj.Schema, obj.Name);
+
     /// <summary>The non-GraphQL ways to read one dataset.</summary>
     private IReadOnlyList<McpAccessPath> DatasetAccess(TableIdentifier id)
     {
         var o = options?.Value ?? new Autheris.Domain.Options.GatewayOptions();
         var paths = new List<McpAccessPath>();
+        var name = Autheris.Application.Catalog.CatalogObjectNames.ShortName(id);
 
         if (o.OData.Enabled)
         {
-            paths.Add(new("OData v4", "GET", $"/odata/v4/{id.Domain}/{id.Schema}/{id.TableName}",
+            paths.Add(new("OData v4", "GET", $"/odata/v4/{name.Replace('.', '/')}",
                 "OData query options $select, $filter, $orderby, $top, $skip. JSON with OData annotations."));
             paths.Add(new("OpenAPI (REST)", "GET", $"/odata/v4/$openapi?domain={Uri.EscapeDataString(id.Domain)}",
                 "OpenAPI 3.1 description of the REST routes of this domain."));
@@ -785,7 +797,7 @@ public sealed partial class McpDatasetCatalog
         }
 
         paths.Add(new("Arrow IPC export", "POST", "/api/v1/export/arrow",
-            $"Body {{\"table\": \"{id.Domain}.{id.Schema}.{id.TableName}\"}}: columnar bulk export (application/vnd.apache.arrow.stream)."));
+            $"Body {{\"table\": \"{name}\"}}: columnar bulk export (application/vnd.apache.arrow.stream)."));
 
         return paths;
     }

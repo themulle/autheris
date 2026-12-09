@@ -487,8 +487,9 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
             var facts = doc.RootElement.GetProperty("datasetFacts");
             facts.GetProperty("truncated").GetBoolean().ShouldBeFalse();
             var entry = facts.GetProperty("tables")[0];
+            // #1762: the fact names the product by its short name, never with the tenant schema.
             entry.GetProperty("dataset").GetString().ShouldBe(
-                $"{productObjectId.Domain}.{productObjectId.Schema}.{productObjectId.TableName}".ToLowerInvariant());
+                Autheris.Application.Catalog.CatalogObjectNames.ShortName(productObjectId).ToLowerInvariant());
             entry.GetProperty("tags").EnumerateArray().Select(t => t.GetString()).ShouldBe(["reviewed", "finance"]);
             entry.GetProperty("rowFilterApplied").GetBoolean().ShouldBeFalse();
             entry.GetProperty("rowFilters").GetArrayLength().ShouldBe(0);

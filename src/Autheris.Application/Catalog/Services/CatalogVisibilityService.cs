@@ -148,6 +148,9 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
             return null;
         }
 
+        // A short product name resolves in the caller's own tenant only.
+        table = CatalogObjectNames.Expand(table, caller.Tenant);
+
         if (TryGetMemo(KeyOf(context, null), out var memoised))
         {
             return memoised.Find(table) is { } m && memoised.ShapeOf(table) == CatalogOutputShape.Full
