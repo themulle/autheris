@@ -105,10 +105,15 @@ public sealed class DataProtectionKeyRingTests : IDisposable
 
     private static GatewayOptions WithTopology(string? directory, int replicas, bool multiNode, string? legacyDirectory = null)
     {
+        // the startup check only requires a configured key encryption certificate (#1780); loading it is covered by DataProtectionKeyEncryptionTests
         var baseOptions = Options(directory, legacyDirectory);
         return new GatewayOptions
         {
-            DataProtection = baseOptions.DataProtection,
+            DataProtection = new DataProtectionKeyRingOptions
+            {
+                KeyDirectory = baseOptions.DataProtection.KeyDirectory,
+                Certificate = new DataProtectionCertificateOptions { Path = "/certs/dp.pfx" },
+            },
             Authentication = baseOptions.Authentication,
             HighAvailability = new HighAvailabilityOptions { Replicas = replicas, MultiNodeClusterMode = multiNode },
         };

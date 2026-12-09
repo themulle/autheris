@@ -429,6 +429,17 @@ if command -v helm >/dev/null 2>&1; then
     expect_failure_no_leak "Data Protection keyDirectory equals Kerberos keytab mount" "keyDirectory must not equal, contain or lie inside the shared scratch" "sentinel-dp-claim" "${BASE[@]}" "${REALM_KRB[@]}" "${KERB_TAB[@]}" --set gateway.authentication.kerberos.enabled=true \
         --set gateway.dataProtection.existingClaim=sentinel-dp-claim \
         --set gateway.dataProtection.keyDirectory=/etc/autheris/krb5
+    DP_CERT_MSG="gateway.dataProtection.certificate.existingSecret .* is required when gateway.dataProtection.existingClaim is set"
+    expect_failure_no_leak "Data Protection claim without key encryption certificate" "${DP_CERT_MSG}" "sentinel-dp-claim" "${BASE[@]}" "${ENTRA[@]}" \
+        --set gateway.dataProtection.existingClaim=sentinel-dp-claim --set gateway.dataProtection.certificate.existingSecret=
+    expect_failure_no_leak "Data Protection claim with whitespace certificate Secret" "${DP_CERT_MSG}" "sentinel-dp-claim" "${BASE[@]}" "${ENTRA[@]}" \
+        --set gateway.dataProtection.existingClaim=sentinel-dp-claim --set-string 'gateway.dataProtection.certificate.existingSecret=   '
+    expect_failure_no_leak "blank previous Data Protection certificate" "gateway.dataProtection.previousCertificates entries must be non-empty" "sentinel-dp-cert" "${BASE[@]}" "${ENTRA[@]}" \
+        --set gateway.dataProtection.certificate.existingSecret=sentinel-dp-cert --set 'gateway.dataProtection.previousCertificates[0]='
+    expect_failure_no_leak "Data Protection keyDirectory inside certificate mount" "keyDirectory must not equal, contain or lie inside the shared scratch" "sentinel-dp-claim" "${BASE[@]}" "${ENTRA[@]}" \
+        --set gateway.dataProtection.existingClaim=sentinel-dp-claim --set gateway.dataProtection.keyDirectory=/etc/autheris/dataprotection/keys
+    expect_failure "extraEnv Data Protection certificate is reserved" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=Gateway__DataProtection__Certificate__Path' --set-string 'extraEnv[0].value=/tmp/c'
     expect_failure "extraEnv Data Protection key directory is reserved" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
         --set 'extraEnv[0].name=Gateway__DataProtection__KeyDirectory' --set-string 'extraEnv[0].value=/tmp/k'
     expect_failure "extraEnv replica count is reserved" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
@@ -454,13 +465,17 @@ if command -v helm >/dev/null 2>&1; then
     expect_success "HA with shared scratch claim and affinity off" "${BASE[@]}" "${ENTRA[@]}" "${NO_AFF[@]}" --set highAvailability.sharedScratch.existingClaim=scratch-rwx
     expect_success "single replica without Data Protection claim" "${BASE[@]}" "${ENTRA[@]}" --set replicaCount=1 --set autoscaling.enabled=false \
         --set gateway.dataProtection.existingClaim=
-    if ! DPOUT="$(render "${BASE[@]}" "${ENTRA[@]}" --set gateway.dataProtection.existingClaim=dp-rwx)"; then
+    if ! DPOUT="$(render "${BASE[@]}" "${ENTRA[@]}" --set gateway.dataProtection.existingClaim=dp-rwx --set gateway.dataProtection.certificate.existingSecret=dp-cert --set 'gateway.dataProtection.previousCertificates[0]=dp-cert-old')"; then
         echo "ERROR: Data Protection Helm render failed: ${DPOUT}" >&2
         FAILURES=$((FAILURES + 1))
     else
         DP_DEP="$(awk '/^kind: Deployment$/{flag=1} /^---$/{flag=0} flag' <<<"${DPOUT}")"
         grep -q 'name: Gateway__DataProtection__KeyDirectory$' <<<"${DP_DEP}" || { echo "ERROR: Deployment render lacks Gateway__DataProtection__KeyDirectory" >&2; FAILURES=$((FAILURES + 1)); }
         grep -q 'claimName: dp-rwx' <<<"${DP_DEP}" || { echo "ERROR: Deployment render does not mount the Data Protection claim" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'name: Gateway__DataProtection__Certificate__Path$' <<<"${DP_DEP}" || { echo "ERROR: Deployment render lacks the Data Protection key encryption certificate" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'secretName: "dp-cert"' <<<"${DP_DEP}" || { echo "ERROR: Deployment render does not mount the Data Protection certificate Secret" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'name: Gateway__DataProtection__DecryptionCertificates__0__Path$' <<<"${DP_DEP}" || { echo "ERROR: Deployment render lacks the previous Data Protection certificate" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'secretName: "dp-cert-old"' <<<"${DP_DEP}" || { echo "ERROR: Deployment render does not mount the previous Data Protection certificate Secret" >&2; FAILURES=$((FAILURES + 1)); }
         grep -q 'name: Gateway__HighAvailability__Replicas$' <<<"${DP_DEP}" || { echo "ERROR: Deployment render lacks Gateway__HighAvailability__Replicas for a multi-replica release" >&2; FAILURES=$((FAILURES + 1)); }
     fi
     expect_success "single replica without Redis and without affinity" "${BASE[@]}" "${ENTRA[@]}" --set replicaCount=1 --set autoscaling.enabled=false \

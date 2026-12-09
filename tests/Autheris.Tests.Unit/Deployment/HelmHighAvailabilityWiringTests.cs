@@ -168,6 +168,32 @@ public sealed class HelmHighAvailabilityWiringTests
     }
 
     [Fact]
+    public void Chart_EncryptsTheSharedKeyRingWithACertificate()
+    {
+        var helpers = Read("templates/_helpers.tpl");
+        var deployment = Read("templates/deployment.yaml");
+        var values = Read("values.yaml");
+
+        helpers.ShouldContain("name: Gateway__DataProtection__Certificate__Path");
+        helpers.ShouldContain("name: Gateway__DataProtection__Certificate__KeyPath");
+        helpers.ShouldContain("name: Gateway__DataProtection__DecryptionCertificates__{{ $index }}__Path");
+        deployment.ShouldContain("name: data-protection-certificate");
+        deployment.ShouldContain("mountPath: /etc/autheris/dataprotection/current");
+
+        // the default values name a placeholder certificate Secret next to the placeholder claim, so the default render stays valid
+        Regex.IsMatch(values, @"^\s*certificate:\s*\n\s*existingSecret:\s*""[^""\s]+""", RegexOptions.Multiline).ShouldBeTrue();
+        Regex.IsMatch(values, @"^\s*previousCertificates:\s*\[\]", RegexOptions.Multiline).ShouldBeTrue();
+    }
+
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData("--set gateway.dataProtection.certificate.existingSecret=", "gateway.dataProtection.certificate.existingSecret (kubernetes.io/tls Secret with an RSA key) is required")]
+    [InlineData("--set-string gateway.dataProtection.certificate.existingSecret=\"   \"", "gateway.dataProtection.certificate.existingSecret (kubernetes.io/tls Secret with an RSA key) is required")]
+    [InlineData("--set gateway.dataProtection.previousCertificates[0]=", "gateway.dataProtection.previousCertificates entries must be non-empty")]
+    [InlineData("--set gateway.dataProtection.keyDirectory=/etc/autheris/dataprotection/keys", "Data Protection certificate mount path")]
+    public void Render_KeyRingClaimWithoutCertificate_Fails(string extra, string expected) => AssertRenderFails(extra, expected);
+
+    [Fact]
     public void Render_MultiReplicaWithoutDataProtectionClaim_Fails() =>
         AssertRenderFails("--set gateway.dataProtection.existingClaim=", "gateway.dataProtection.existingClaim (ReadWriteMany) is required");
 
@@ -200,6 +226,8 @@ public sealed class HelmHighAvailabilityWiringTests
         script.ShouldContain("replicas 2 without Data Protection claim");
         script.ShouldContain("extraEnv replica count is reserved");
         script.ShouldContain("Gateway__DataProtection__KeyDirectory");
+        script.ShouldContain("Data Protection claim without key encryption certificate");
+        script.ShouldContain("Gateway__DataProtection__Certificate__Path");
     }
 
     private static (int Drain, int Shutdown, int Query, int Grace) Resolve(string file)

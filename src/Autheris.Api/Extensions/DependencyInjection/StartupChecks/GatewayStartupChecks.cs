@@ -119,9 +119,21 @@ internal static class GatewayStartupChecks
     {
         // a conflicting pair of key directories throws here; several replicas without a shared directory fail closed because each replica
         // would reject the cursors, webhook URLs, TOTP secrets and cookies sealed by the others. A single instance only warns.
+        // A persisted key ring must be encrypted at rest outside Development: whoever reads the volume could otherwise forge session cookies
+        // and decrypt TOTP secrets and webhook URLs.
         var directory = Autheris.Api.Security.DataProtectionKeyRing.ResolveKeyDirectory(context.Options);
         if (directory is not null)
         {
+            if (!Autheris.Api.Security.DataProtectionKeyRing.HasKeyEncryptionCertificate(context.Options))
+            {
+                if (!context.IsDevelopment)
+                {
+                    throw new System.ComponentModel.DataAnnotations.ValidationException(Autheris.Api.Security.DataProtectionKeyRing.UnencryptedKeyRingFailure);
+                }
+
+                context.Logger?.LogWarning("{Message}", Autheris.Api.Security.DataProtectionKeyRing.UnencryptedKeyRingWarning);
+            }
+
             Autheris.Api.Security.DataProtectionKeyRing.EnsureWritable(directory);
             return;
         }
