@@ -177,17 +177,17 @@ def test_dbt():
 
     # 2. dbt Contract Validation Gate
     status, _, body = http_req(
-        f"{MOCK_URL}/modules/dbt/validate-contract",
+        f"{MOCK_URL}/api/v1/integrations/dbt/sync?dryRun=true",
         method="POST",
         data=manifest,
         expect_status=200
     )
     val_res = json.loads(body)
-    log(f"dbt Contract Validation: IsCompatible={val_res.get('isCompatible', True)}")
+    log(f"dbt Contract Validation: IsCompatible={val_res.get('contractValidation', {}).get('isCompatible', True)}")
 
     # 3. dbt Manifest Lineage & Proposal Ingestion
     status, _, body = http_req(
-        f"{MOCK_URL}/modules/dbt/sync",
+        f"{MOCK_URL}/api/v1/integrations/dbt/sync",
         method="POST",
         data=manifest,
         expect_status=200
@@ -197,18 +197,18 @@ def test_dbt():
 
     # 4. dbt Proposals Endpoint
     status, _, body = http_req(
-        f"{MOCK_URL}/modules/dbt/proposals",
+        f"{MOCK_URL}/api/v1/integrations/dbt/proposals",
         method="GET",
         expect_status=200
     )
-    proposals = json.loads(body)
+    proposals = json.loads(body)["items"]
     log(f"Active dbt Proposals: {len(proposals)}")
 
     # 5. dbt Proposal Approval Lifecycle
     status, _, app_res = http_req(
-        f"{MOCK_URL}/modules/dbt/proposals/prop-1001/approve",
+        f"{MOCK_URL}/api/v1/integrations/dbt/proposals/prop-1001/decision",
         method="POST",
-        data={},
+        data={"action": "APPROVE"},
         expect_status=200
     )
     approved = json.loads(app_res)
@@ -216,7 +216,7 @@ def test_dbt():
 
     # 6. dbt Exposure Publishing
     status, _, exposures_yaml = http_req(
-        f"{MOCK_URL}/modules/dbt/exposures",
+        f"{MOCK_URL}/api/v1/integrations/dbt/exposures",
         method="GET",
         expect_status=200
     )

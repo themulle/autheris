@@ -10,7 +10,7 @@ The module connects dbt projects to Autheris governance:
 
 1. **Streaming manifest ingestion.** `manifest.json` models, seeds and sources (top-level `sources`), column types, tags and dependencies flow into the governance catalog and the lineage graph ([`ILineageGraphStore`](../../src/Autheris.Application/Lineage/ILineageGraphStore.cs)).
 2. **Proposal workflow.** Detected PII and GDPR attributes do not become active unchecked. They create [`DbtMetadataProposal`](../../src/Autheris.Domain/Model/DbtMetadataModels.cs) entries (`PendingReview`). When a proposal is approved, masking rules are written to the table metadata and the policy epoch of the table is incremented.
-3. **Contract check.** [`DbtContractValidator`](../../modules/Autheris.Modules.Dbt/DbtContractValidator.cs) compares a manifest against the active table schemas and reports breaking changes for models with `contract.enforced: true`.
+3. **Contract check.** [`DbtContractComparer`](../../modules/Autheris.Modules.Dbt/DbtContractComparer.cs) compares a manifest against the active table schemas and reports breaking changes for models with `contract.enforced: true`. The result is the `contractValidation` field of `POST /api/v1/integrations/dbt/sync?dryRun=true`.
 4. **Exposures.** [`DbtExposurePublisher`](../../modules/Autheris.Modules.Dbt/DbtExposurePublisher.cs) renders an `exposures.yaml` for dbt.
 
 Runtime health of dbt-backed tables is tracked by `DbtHealthCircuitBreaker` and enforced for GraphQL by `DbtHealthExecutionMiddleware`.
@@ -25,20 +25,19 @@ sequenceDiagram
     actor CI as CI/CD pipeline
     participant GW as Autheris API
     participant Ingest as DbtMetadataIngestionService
-    participant Validator as DbtContractValidator
     actor Steward as Data steward
 
-    CI->>GW: POST /modules/dbt/validate-contract (manifest.json)
-    GW->>Validator: ValidateContractsStreamAsync
-    Validator-->>GW: DbtContractValidationResult
-    GW-->>CI: 200 OK or 422 (breaking changes)
+    CI->>GW: POST /api/v1/integrations/dbt/sync?dryRun=true (manifest.json)
+    GW->>Ingest: IngestManifestStreamAsync (dry run)
+    Ingest-->>GW: DbtSyncResult with contractValidation
+    GW-->>CI: 200 OK (contractValidation.isCompatible=false lists breaking changes)
 
-    CI->>GW: POST /modules/dbt/sync (manifest.json)
+    CI->>GW: POST /api/v1/integrations/dbt/sync (manifest.json)
     GW->>Ingest: IngestManifestStreamAsync
     Ingest-->>GW: sync result (models, pending proposals)
 
-    Steward->>GW: GET /modules/dbt/proposals
-    Steward->>GW: POST /modules/dbt/proposals/{id}/approve
+    Steward->>GW: GET /api/v1/integrations/dbt/proposals
+    Steward->>GW: POST /api/v1/integrations/dbt/proposals/{id}/decision (action APPROVE)
     GW->>Ingest: approve, upsert masking rules, increment table epoch
 ```
 
@@ -46,22 +45,19 @@ sequenceDiagram
 
 ## 3. REST endpoints
 
-Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route answers `404`, and `Gateway:Dbt` without the module fails startup. All endpoints under `/modules/dbt/` require authentication. The dbt Cloud webhook is a core route: the HMAC-SHA256 signature is verified in core before the module sees the payload, against `Gateway:Dbt:WebhookSecret` only (no environment fallback). Accepted headers are `X-Dbt-Signature`, `X-Hub-Signature-256` (optional `sha256=` prefix) and `Authorization` carrying the bare 64-character hex digest.
+Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route answers `404`, and `Gateway:Dbt` without the module fails startup. All endpoints under `/api/v1/integrations/dbt/` require authentication. The dbt Cloud webhook is a core route: the HMAC-SHA256 signature is verified in core before the module sees the payload, against `Gateway:Dbt:WebhookSecret` only (no environment fallback). Accepted headers are `X-Dbt-Signature`, `X-Hub-Signature-256` (optional `sha256=` prefix) and `Authorization` carrying the bare 64-character hex digest.
 
 | Endpoint | Method | Description |
 | :--- | :---: | :--- |
-| `/modules/dbt/sync` | `POST` | Ingests a dbt `manifest.json`; supports `?dryRun=true` and the opt-ins `?updateDisplayNames=true` and `?deactivateOrphaned=true` (see below). Size limit `Gateway:Dbt:MaxManifestBytes` (default 100 MB). |
-| `/modules/dbt/governance` | `POST` | Governance ingestion endpoint with the same size limit. |
-| `/modules/dbt/validate-contract` | `POST` | Checks enforced model contracts against active table schemas; `422` when breaking changes exist. |
-| `/modules/dbt/proposals` | `GET` | Lists pending proposals. |
-| `/modules/dbt/proposals/{id}/approve` | `POST` | Approves a proposal. |
-| `/modules/dbt/proposals/{id}/reject` | `POST` | Rejects a proposal. |
-| `/modules/dbt/exposures` | `GET` | Generates `exposures.yaml`. |
-| `/modules/dbt/run-results` | `POST` | Receives dbt run results. |
-| `/modules/dbt/health`, `/modules/dbt/health/reset` | `GET`, `POST` | Reads and resets the dbt health state. |
-| `/modules/dbt/semantic-manifest` | `POST` | Imports a dbt semantic manifest. |
-| `/modules/dbt/metrics` | `GET` | Lists imported dbt metrics. |
-| `/api/webhooks/dbt-cloud` | `POST` | Core route, anonymous but HMAC-signed (see above). Body limit 2 MB; `404` without the module. |
+| `/api/v1/integrations/dbt/sync` | `POST` | Ingests a dbt `manifest.json`; `?dryRun=true` (only `true` or `false`; anything else is a 400) plans without writing and adds `contractValidation`, which checks enforced model contracts against the active table schemas of the caller tenant (`isCompatible=false` lists the breaking changes). The opt-ins `?updateDisplayNames=true` and `?deactivateOrphaned=true` are described below. Size limit `Gateway:Dbt:MaxManifestBytes` (default 100 MB). |
+| `/api/v1/integrations/dbt/governance` | `POST` | Governance ingestion endpoint with the same size limit. |
+| `/api/v1/integrations/dbt/proposals` | `GET` | Lists pending proposals as one page: query `cursor` and `limit` (default 50, at most 200), response `{ "items": [...], "nextCursor": ..., "totalCount": n }` (`nextCursor` is `null` on the last page). |
+| `/api/v1/integrations/dbt/proposals/{id}/decision` | `POST` | Decides a proposal. Body `{ "action": "APPROVE" \| "REJECT" }`; only the canonical ClusterAdmin may decide. |
+| `/api/v1/integrations/dbt/exposures` | `GET` | Generates `exposures.yaml`. |
+| `/api/v1/integrations/dbt/run-results` | `POST` | Receives dbt run results. |
+| `/api/v1/integrations/dbt/health`, `/api/v1/integrations/dbt/health/reset` | `GET`, `POST` | Reads and resets the dbt health state. |
+| `/api/v1/integrations/dbt/semantic-manifest` | `POST` | Imports a dbt semantic manifest. |
+| `/api/v1/webhooks/dbt-cloud` | `POST` | Core route, anonymous but HMAC-signed (see above). Body limit 2 MB; `404` without the module. |
 
 Further limits in `Gateway:Dbt`: `MaxRelationsPerManifest` (default 10000) and `MaxPendingDependsOn` (default 500000).
 
@@ -101,6 +97,19 @@ the validator reports two change types:
 2. `DATA_TYPE_MISMATCH`: the declared type differs incompatibly from the active column type.
 
 The `422` response body is a `DbtContractValidationResult` with `isCompatible: false`, `validatedModelsCount`, `breakingChanges` (each with `table`, `columnName`, `changeType`, `existingType`, `proposedType`, `description`) and `warnings`.
+
+---
+
+## 4a. Precedence of column classifications
+
+Every column classification row (codes and column protection) carries a source: `ADMIN` or `OWNER` (a manual decision), `PROPOSAL` (an approved classification proposal) or `INGESTION` (dbt and OpenMetadata). A manual decision outranks a proposal, and a proposal outranks ingestion. dbt only fills columns that have no manual or proposal row:
+
+- A column with any `ADMIN`, `OWNER` or `PROPOSAL` row (a classification code or a column protection override) is skipped as a whole: dbt neither adds, changes nor removes anything on it, not even its own earlier `INGESTION` rows.
+- dbt removes only rows it wrote itself (`INGESTION`). A column override the manifest no longer declares is cleared only when dbt wrote it.
+- Rows that existed before the provenance column was introduced are treated as `ADMIN`, with one exception: protection rows whose last writer was exactly `system:dbt-sync` or `system:openmetadata-sync` are stamped `INGESTION`, so a sync keeps updating the rows it created. Every other pre-existing protection row is skipped by dbt until a steward removes it.
+- dbt cannot lower a column that is stored as Secret; a column override can never be looser than the table class.
+- Every skipped column adds a warning that names the table and the column (never a classification value), increments `skippedByPrecedenceCount` in the sync result, and is written to the sync audit entry as `skipped_by_precedence_count`. A dry run reports the same count.
+- Table-level protection (`classification` on the model) follows the same precedence. A dbt table write is skipped and counted (warning that names the table only, `skippedByPrecedenceCount`, dry run included) when an `ADMIN`, `OWNER` or `PROPOSAL` table row exists, and dbt never leaves Secret. dbt writes the table class as `INGESTION` and keeps the stored mask category. While writing it clears only its own redundant column rows (`INGESTION`); a redundant column row of a higher-ranked source is kept, because it does not change the effective class. A rejected table write (for example an invalid stored mask) writes nothing, adds a warning with the error code only and does not stop the sync.
 
 ---
 

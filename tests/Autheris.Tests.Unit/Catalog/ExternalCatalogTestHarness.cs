@@ -99,6 +99,8 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
     public GatewayOptions GatewayOptions { get; }
     public List<TableRelation> Relations { get; }
 
+    /// <summary>The cursor MAC is mandatory, so every harness signs with a key.</summary>
+    public const string DefaultCursorSigningKey = "harness-default-cursor-signing-key-0123456789";
     public static ExternalCatalogTestHarness Create(
         bool multiTenant = true,
         string? cursorSigningKey = null,
@@ -125,9 +127,7 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
         var gatewayOptions = new GatewayOptions
         {
             Tenancy = multiTenant ? TenancyShape.Multi.Options() : TenancyShape.Single.Options(),
-            RestApi = cursorSigningKey is null
-                ? new RestApiOptions()
-                : new RestApiOptions { BulkStream = new BulkStreamOptions { SigningKey = cursorSigningKey } },
+            RestApi = new RestApiOptions { BulkStream = new BulkStreamOptions { SigningKey = cursorSigningKey ?? DefaultCursorSigningKey } },
             GraphQL = maxResponseBytes is null
                 ? new GraphQLOptions()
                 : new GraphQLOptions { MaxResponseBytes = maxResponseBytes.Value }
@@ -350,7 +350,11 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             return ForbiddenResponse();
         }
 
-        var ctx = CreateHttpContext(caller, ifNoneMatch);
+        var ctx = CreateHttpContext(
+            caller,
+            ifNoneMatch,
+            ("cursor", cursor),
+            ("limit", pageSize?.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var reader = _services.GetRequiredService<ExternalCatalogReader>();
         var result = await ExternalCatalogApiEndpoints.ListObjectsAsync(
             ctx,
@@ -363,8 +367,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             protectionClass,
             pii,
             changedSince,
-            cursor,
-            pageSize,
             accessStatus,
             q,
             ct: CancellationToken.None);
@@ -398,6 +400,7 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
     /// <summary>Issue #1050: a reader without the catalog snapshot (the full-read path), sharing every other dependency.</summary>
     public ExternalCatalogReader CreateFullReadReader() => new(
         Tables, _services.GetRequiredService<IDiscoveryService>(), Consents, Owners, WorkflowRepo, ChangeStore, Options.Create(GatewayOptions), Artifacts, Clock,
+        environment: new Autheris.Tests.Common.TestHostEnvironment(),
         procedureRegistry: _services.GetService<Autheris.Application.Procedures.Interfaces.IProcedureRegistry>(),
         productRepository: _services.GetService<Autheris.Application.Products.IDataProductRepository>());
 
@@ -426,20 +429,24 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
         ClaimsPrincipal caller,
         long since = 0,
         int limit = 100,
-        string? ifNoneMatch = null)
+        string? ifNoneMatch = null,
+        string? cursor = null)
     {
         if (!(await AuthorizeAsync(caller, GatewayPolicies.CatalogRead)).Succeeded)
         {
             return ForbiddenResponse();
         }
 
-        var ctx = CreateHttpContext(caller, ifNoneMatch);
+        var ctx = CreateHttpContext(
+            caller,
+            ifNoneMatch,
+            ("limit", limit.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            ("cursor", cursor));
         var reader = _services.GetRequiredService<ExternalCatalogReader>();
         var result = await ExternalCatalogApiEndpoints.GetChangesAsync(
             ctx,
             reader,
             since,
-            limit,
             CancellationToken.None);
         return await ExecuteResultAsync(ctx, result);
     }
@@ -465,7 +472,7 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
         endpoints.AddRange(consentHarness.GetMappedRouteEndpoints());
 
         var routeBuilder = new CatalogTestEndpointRouteBuilder(_services);
-        routeBuilder.MapExternalCatalogApiEndpoints();
+        routeBuilder.MapExternalCatalogApiEndpoints().MapGrantListEndpoints();
         endpoints.AddRange(routeBuilder.DataSources
             .SelectMany(ds => ds.Endpoints)
             .OfType<RouteEndpoint>());
@@ -474,7 +481,7 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _services.DisposeAsync();
 
-    private DefaultHttpContext CreateHttpContext(ClaimsPrincipal principal, string? ifNoneMatch)
+    private DefaultHttpContext CreateHttpContext(ClaimsPrincipal principal, string? ifNoneMatch, params (string Name, string? Value)[] query)
     {
         var ctx = new DefaultHttpContext
         {
@@ -482,6 +489,9 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             User = principal,
             Response = { Body = new MemoryStream() }
         };
+        var present = query.Where(static q => q.Value is not null).ToDictionary(static q => q.Name, static q => new Microsoft.Extensions.Primitives.StringValues(q.Value));
+        ctx.Request.Query = new QueryCollection(present);
+
         if (ifNoneMatch is not null)
         {
             ctx.Request.Headers.IfNoneMatch = ifNoneMatch;

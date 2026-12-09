@@ -31,7 +31,7 @@ using Autheris.Tests.Common.Hosting;
 using Autheris.Tests.Integration.Governance;
 
 /// <summary>
-/// WP-ARC-A-03 end to end: POST a subscription as an admin, ingest a Debezium event through <c>/modules/events/v1/cdc/events</c> and receive the masked
+/// WP-ARC-A-03 end to end: POST a subscription as an admin, ingest a Debezium event through <c>/api/v1/cdc/events</c> and receive the masked
 /// CloudEvent, signed, from the durable outbox. The receiver listens on the container's private address because the egress policy never
 /// allows loopback (private addresses are allowed in Development only).
 /// Run: dotnet test tests/Autheris.Tests.Integration --filter "FullyQualifiedName~CdcWebhookEndToEnd"
@@ -82,6 +82,8 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.CreateStable(dbPath),
                 ["Gateway:Insecure:danger_bypass_consent_checks"] = "true",
+                // the registered table's source must be enabled for change detection and delivery (issue #1640)
+                ["Gateway:DataSources:Allowlist:0"] = "salesdb",
                 ["Gateway:Events:CdcWebhooks:Enabled"] = "true",
                 ["Gateway:Events:CdcWebhooks:SubscriptionCacheSeconds"] = "1",
                 ["Gateway:Webhooks:PollIntervalSeconds"] = "1",
@@ -253,7 +255,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
             hmacSecret = Secret,
             isEnabled = true
         });
-        var response = await admin.PostAsync("/modules/events/v1/cdc/subscriptions", new StringContent(body, Encoding.UTF8, "application/json"));
+        var response = await admin.PostAsync("/api/v1/cdc/subscriptions", new StringContent(body, Encoding.UTF8, "application/json"));
         response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         var json = await response.Content.ReadAsStringAsync();
         json.ShouldNotContain(Secret);
@@ -269,7 +271,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         {"op":"c","source":{"schema":"crm","table":"customers","name":"salesdb","ts_ms":{{{EventMs}}}},
          "after":{"id":1,"name":"{{{name}}}","ssn":"123-45-6789","tenant_id":"{{{Tenant}}}"}}
         """;
-        var response = await ingest.PostAsync("/modules/events/v1/cdc/events", new StringContent(payload, Encoding.UTF8, "application/json"));
+        var response = await ingest.PostAsync("/api/v1/cdc/events", new StringContent(payload, Encoding.UTF8, "application/json"));
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
     }
 
@@ -354,7 +356,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         var admin = Client(host, "GovernanceAdmin", AdminSid);
         var id = await CreateSubscriptionAsync(admin, receiver.Url);
 
-        (await admin.DeleteAsync($"/modules/events/v1/cdc/subscriptions/{id}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await admin.DeleteAsync($"/api/v1/cdc/subscriptions/{id}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         await Task.Delay(TimeSpan.FromSeconds(2)); // subscription cache TTL
         await IngestAsync(Client(host, "ClusterAdmin", "S-1-5-E2E-INGEST"));
 

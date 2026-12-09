@@ -86,7 +86,7 @@ public sealed partial class PermissionInboxServiceTests
     /// <summary>
     /// Fakes that page like the repository (newest first by updated_at, then id) and count every lookup.
     /// </summary>
-    private sealed class InboxFixture
+    internal sealed class InboxFixture
     {
         public InboxFixture(
             IReadOnlyList<ConsentRequest> pending,
@@ -269,6 +269,30 @@ public sealed partial class PermissionInboxServiceTests
         var page = await service.GetInboxAsync(ContextFor("user:owner", groups: [SalesOwners]), TenantA, null, int.MaxValue);
 
         page.Items.Count.ShouldBe(PermissionInboxService.MaxPageSize);
+    }
+
+    [Fact]
+    public async Task CanReadContainerGrants_matches_GetContainerGrants_visibility()
+    {
+        var (service, _) = Create([]);
+        var domain = new ContainerRef(ContainerKind.Domain, SalesDomain);
+        var callers = new[]
+        {
+            ContextFor("user:owner", groups: [SalesOwners]),
+            ContextFor("user:dg", "GovernanceAdmin"),
+            ContextFor("user:mallory"),
+            ContextFor("user:it", "TenantAdmin"),
+            ContextFor("user:owner", groups: [SalesOwners], groupStatus: GroupResolutionStatus.Degraded)
+        };
+
+        foreach (var caller in callers)
+        {
+            var overview = await service.GetContainerGrantsAsync(caller, TenantA, domain, null, 50, false);
+            (await service.CanReadContainerGrantsAsync(caller, TenantA, domain)).ShouldBe(overview is not null);
+        }
+
+        var product = new ContainerRef(ContainerKind.DataProduct, SalesDomain);
+        (await service.CanReadContainerGrantsAsync(callers[0], TenantA, product)).ShouldBeFalse();
     }
 
     [Fact]

@@ -322,7 +322,7 @@ WHERE event_id = @eventId AND external_system_id = @externalSystemId AND lease_o
         CancellationToken ct = default)
     {
         TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentEvents));
-        var limit = Math.Clamp(pageSize, 1, 200);
+        var limit = Math.Clamp(pageSize, 1, 500);
         var isPg = _dialect is PostgreSqlGovernanceDialect;
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -790,7 +790,7 @@ WHERE id = @id AND tenant_id = @tenant
                 nextVersion,
                 request.WorkflowMode.ToSqlString(),
                 expiredAt,
-                new ConsentEventLinks($"/api/v1/consent/requests/{request.Id}", "/api/v1/consent/events"));
+                new ConsentEventLinks($"{ApiRoutes.Consents}/requests/{request.Id}", ApiRoutes.Consents + "/events"));
             await AppendConsentEventInTransactionAsync(
                 conn,
                 tx,

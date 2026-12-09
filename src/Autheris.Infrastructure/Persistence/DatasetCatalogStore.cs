@@ -468,33 +468,39 @@ internal static class DatasetCatalogStore
         IReadOnlyList<string> tags, DatasetTagSource source, Sid actor, CancellationToken ct)
     {
         var normalized = Normalize(tags);
-        return MutateAsync(conn, tx, dialect, table, actor, async (tableId, before) =>
+        return MutateAsync(conn, tx, dialect, table, actor,
+            (tableId, before) => ReplaceTagsCoreAsync(conn, tx, dialect, tableId, before, normalized, source, actor, ct), ct);
+    }
+
+    /// <summary>The tag replacement of a resolved table (the caller holds the row lock and read <paramref name="before"/>).</summary>
+    internal static async Task ReplaceTagsCoreAsync(
+        DbConnection conn, DbTransaction tx, KeyDefinitionDialect dialect, Guid tableId, DatasetCatalogSettings before,
+        IReadOnlyList<string> normalized, DatasetTagSource source, Sid actor, CancellationToken ct)
+    {
+        var existing = before.Tags.ToDictionary(t => t.Tag, t => t.Source, StringComparer.Ordinal);
+        var wanted = new HashSet<string>(normalized, StringComparer.Ordinal);
+        var sourceName = SourceName(source);
+
+        foreach (var (tag, existingSource) in existing)
         {
-            var existing = before.Tags.ToDictionary(t => t.Tag, t => t.Source, StringComparer.Ordinal);
-            var wanted = new HashSet<string>(normalized, StringComparer.Ordinal);
-            var sourceName = SourceName(source);
-
-            foreach (var (tag, existingSource) in existing)
+            if (existingSource == source && !wanted.Contains(tag))
             {
-                if (existingSource == source && !wanted.Contains(tag))
-                {
-                    await DeleteTagAsync(conn, tx, dialect, tableId, tag, ct).ConfigureAwait(false);
-                }
+                await DeleteTagAsync(conn, tx, dialect, tableId, tag, ct).ConfigureAwait(false);
             }
+        }
 
-            foreach (var tag in normalized)
+        foreach (var tag in normalized)
+        {
+            if (!existing.TryGetValue(tag, out var existingSource))
             {
-                if (!existing.TryGetValue(tag, out var existingSource))
-                {
-                    await InsertTagAsync(conn, tx, dialect, tableId, tag, sourceName, actor, ct).ConfigureAwait(false);
-                }
-                else if (source == DatasetTagSource.Admin && existingSource == DatasetTagSource.Dbt)
-                {
-                    // An owner decision wins: the tag becomes admin-owned and survives later dbt runs.
-                    await SetTagSourceAsync(conn, tx, dialect, tableId, tag, AdminSource, actor, ct).ConfigureAwait(false);
-                }
+                await InsertTagAsync(conn, tx, dialect, tableId, tag, sourceName, actor, ct).ConfigureAwait(false);
             }
-        }, ct);
+            else if (source == DatasetTagSource.Admin && existingSource == DatasetTagSource.Dbt)
+            {
+                // An owner decision wins: the tag becomes admin-owned and survives later dbt runs.
+                await SetTagSourceAsync(conn, tx, dialect, tableId, tag, AdminSource, actor, ct).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>Adds and removes admin-source tags; removing a tag never deletes a dbt row. Null when the table is unknown or inactive.</summary>
@@ -504,34 +510,40 @@ internal static class DatasetCatalogStore
     {
         var toAdd = Normalize(add);
         var toRemove = Normalize(remove);
-        return MutateAsync(conn, tx, dialect, table, actor, async (tableId, before) =>
+        return MutateAsync(conn, tx, dialect, table, actor,
+            (tableId, before) => ChangeTagsCoreAsync(conn, tx, dialect, tableId, before, toAdd, toRemove, actor, ct), ct);
+    }
+
+    /// <summary>The tag add/remove of a resolved table (the caller holds the row lock and read <paramref name="before"/>).</summary>
+    internal static async Task ChangeTagsCoreAsync(
+        DbConnection conn, DbTransaction tx, KeyDefinitionDialect dialect, Guid tableId, DatasetCatalogSettings before,
+        IReadOnlyList<string> toAdd, IReadOnlyList<string> toRemove, Sid actor, CancellationToken ct)
+    {
+        var existing = before.Tags.ToDictionary(t => t.Tag, t => t.Source, StringComparer.Ordinal);
+        foreach (var tag in toRemove)
         {
-            var existing = before.Tags.ToDictionary(t => t.Tag, t => t.Source, StringComparer.Ordinal);
-            foreach (var tag in toRemove)
+            if (existing.TryGetValue(tag, out var s) && s == DatasetTagSource.Admin)
             {
-                if (existing.TryGetValue(tag, out var s) && s == DatasetTagSource.Admin)
-                {
-                    await DeleteTagAsync(conn, tx, dialect, tableId, tag, ct).ConfigureAwait(false);
-                }
+                await DeleteTagAsync(conn, tx, dialect, tableId, tag, ct).ConfigureAwait(false);
+            }
+        }
+
+        foreach (var tag in toAdd)
+        {
+            if (toRemove.Contains(tag))
+            {
+                continue;
             }
 
-            foreach (var tag in toAdd)
+            if (!existing.TryGetValue(tag, out var s))
             {
-                if (toRemove.Contains(tag))
-                {
-                    continue;
-                }
-
-                if (!existing.TryGetValue(tag, out var s))
-                {
-                    await InsertTagAsync(conn, tx, dialect, tableId, tag, AdminSource, actor, ct).ConfigureAwait(false);
-                }
-                else if (s == DatasetTagSource.Dbt)
-                {
-                    await SetTagSourceAsync(conn, tx, dialect, tableId, tag, AdminSource, actor, ct).ConfigureAwait(false);
-                }
+                await InsertTagAsync(conn, tx, dialect, tableId, tag, AdminSource, actor, ct).ConfigureAwait(false);
             }
-        }, ct);
+            else if (s == DatasetTagSource.Dbt)
+            {
+                await SetTagSourceAsync(conn, tx, dialect, tableId, tag, AdminSource, actor, ct).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>
@@ -541,17 +553,37 @@ internal static class DatasetCatalogStore
         DbConnection conn, DbTransaction tx, KeyDefinitionDialect dialect, TableIdentifier table,
         int? minGroupSize, bool? nonPersonal, Sid actor, CancellationToken ct)
     {
-        return MutateAsync(conn, tx, dialect, table, actor, async (tableId, before) =>
+        return MutateAsync(conn, tx, dialect, table, actor,
+            (tableId, before) => SetPrivacyCoreAsync(conn, tx, dialect, tableId, before, minGroupSize, nonPersonal, actor, ct), ct);
+    }
+
+    /// <summary>The privacy overlay write of a resolved table (the caller holds the row lock and read <paramref name="before"/>).</summary>
+    internal static async Task SetPrivacyCoreAsync(
+        DbConnection conn, DbTransaction tx, KeyDefinitionDialect dialect, Guid tableId, DatasetCatalogSettings before,
+        int? minGroupSize, bool? nonPersonal, Sid actor, CancellationToken ct)
+    {
+        if (before.MinGroupSize == minGroupSize && before.NonPersonal == nonPersonal)
         {
-            if (before.MinGroupSize == minGroupSize && before.NonPersonal == nonPersonal)
-            {
-                return;
-            }
+            return;
+        }
 
-            var npValue = (object?)(nonPersonal.HasValue ? (nonPersonal.Value ? 1 : 0) : null) ?? DBNull.Value;
-            var mgsValue = (object?)minGroupSize ?? DBNull.Value;
+        // a bool binds to BOOLEAN (PostgreSQL rejects an integer for that column) and to BIT (SQL Server)
+        var npValue = (object?)nonPersonal ?? DBNull.Value;
+        var mgsValue = (object?)minGroupSize ?? DBNull.Value;
 
-            var parameters = new (string, object)[]
+        var parameters = new (string, object)[]
+        {
+            ("@tid", tableId.ToString()),
+            ("@mgs", mgsValue),
+            ("@np", npValue),
+            ("@by", actor.Value),
+            ("@now", Now())
+        };
+        var updated = await ExecAsync(conn, tx,
+            $"UPDATE {dialect.Prefix}{SettingsTable} SET min_group_size = @mgs, non_personal = @np, updated_by = @by, updated_at = @now WHERE table_id = @tid", ct, parameters).ConfigureAwait(false);
+        if (updated == 0)
+        {
+            var insertParams = new (string, object)[]
             {
                 ("@tid", tableId.ToString()),
                 ("@mgs", mgsValue),
@@ -559,22 +591,9 @@ internal static class DatasetCatalogStore
                 ("@by", actor.Value),
                 ("@now", Now())
             };
-            var updated = await ExecAsync(conn, tx,
-                $"UPDATE {dialect.Prefix}{SettingsTable} SET min_group_size = @mgs, non_personal = @np, updated_by = @by, updated_at = @now WHERE table_id = @tid", ct, parameters).ConfigureAwait(false);
-            if (updated == 0)
-            {
-                var insertParams = new (string, object)[]
-                {
-                    ("@tid", tableId.ToString()),
-                    ("@mgs", mgsValue),
-                    ("@np", npValue),
-                    ("@by", actor.Value),
-                    ("@now", Now())
-                };
-                await ExecAsync(conn, tx,
-                    $"INSERT INTO {dialect.Prefix}{SettingsTable} (table_id, min_group_size, non_personal, updated_by, updated_at) VALUES (@tid, @mgs, @np, @by, @now)", ct, insertParams).ConfigureAwait(false);
-            }
-        }, ct);
+            await ExecAsync(conn, tx,
+                $"INSERT INTO {dialect.Prefix}{SettingsTable} (table_id, min_group_size, non_personal, updated_by, updated_at) VALUES (@tid, @mgs, @np, @by, @now)", ct, insertParams).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -585,66 +604,80 @@ internal static class DatasetCatalogStore
         DbConnection conn, DbTransaction tx, KeyDefinitionDialect dialect, TableIdentifier table,
         bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns, Sid actor, CancellationToken ct, bool tightenOnly = false)
     {
-        return MutateAsync(conn, tx, dialect, table, actor, async (tableId, before) =>
+        return MutateAsync(conn, tx, dialect, table, actor, (tableId, before) =>
         {
-            var newHidden = discoveryHidden ?? before.DiscoveryHidden;
-            var newSamplesDisabled = samplesDisabled ?? before.SamplesDisabled;
+            // A non-administrator write is applied tighten-only against the locked before-state: an explicit false or a shorter hidden
+            // column list never lifts a protection that is stored.
+            var hidden = discoveryHidden;
+            var samples = samplesDisabled;
+            var columns = hiddenColumns;
             if (tightenOnly)
             {
-                newHidden |= before.DiscoveryHidden;
-                newSamplesDisabled |= before.SamplesDisabled;
-                if (hiddenColumns is not null && before.HiddenColumns is { Count: > 0 } stored)
+                hidden = (hidden ?? before.DiscoveryHidden) | before.DiscoveryHidden;
+                samples = (samples ?? before.SamplesDisabled) | before.SamplesDisabled;
+                if (columns is not null && before.HiddenColumns is { Count: > 0 } stored)
                 {
-                    hiddenColumns = [.. hiddenColumns, .. stored];
+                    columns = [.. columns, .. stored];
                 }
             }
 
-            if (newHidden != before.DiscoveryHidden || newSamplesDisabled != before.SamplesDisabled)
+            return SetDiscoveryFlagsCoreAsync(conn, tx, dialect, tableId, before, hidden, samples, columns, actor, ct);
+        }, ct);
+    }
+
+    /// <summary>The discovery flag and hidden column write of a resolved table (the caller holds the row lock and read <paramref name="before"/>).</summary>
+    internal static async Task SetDiscoveryFlagsCoreAsync(
+        DbConnection conn, DbTransaction tx, KeyDefinitionDialect dialect, Guid tableId, DatasetCatalogSettings before,
+        bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns, Sid actor, CancellationToken ct)
+    {
+        var newHidden = discoveryHidden ?? before.DiscoveryHidden;
+        var newSamplesDisabled = samplesDisabled ?? before.SamplesDisabled;
+
+        if (newHidden != before.DiscoveryHidden || newSamplesDisabled != before.SamplesDisabled)
+        {
+            var dhValue = (object)newHidden;
+            var sdValue = (object)newSamplesDisabled;
+            var parameters = new (string, object)[]
             {
-                var dhValue = (object)newHidden;
-                var sdValue = (object)newSamplesDisabled;
-                var parameters = new (string, object)[]
+                ("@tid", tableId.ToString()),
+                ("@dh", dhValue),
+                ("@sd", sdValue),
+                ("@by", actor.Value),
+                ("@now", Now())
+            };
+
+            var updated = await ExecAsync(conn, tx,
+                $"UPDATE {dialect.Prefix}{SettingsTable} SET discovery_hidden = @dh, samples_disabled = @sd, updated_by = @by, updated_at = @now WHERE table_id = @tid", ct, parameters).ConfigureAwait(false);
+            if (updated == 0)
+            {
+                var insertParams = new (string, object)[]
                 {
                     ("@tid", tableId.ToString()),
+                    ("@mgs", (object?)before.MinGroupSize ?? DBNull.Value),
+                    ("@np", (object?)before.NonPersonal ?? DBNull.Value),
                     ("@dh", dhValue),
                     ("@sd", sdValue),
                     ("@by", actor.Value),
                     ("@now", Now())
                 };
-
-                var updated = await ExecAsync(conn, tx,
-                    $"UPDATE {dialect.Prefix}{SettingsTable} SET discovery_hidden = @dh, samples_disabled = @sd, updated_by = @by, updated_at = @now WHERE table_id = @tid", ct, parameters).ConfigureAwait(false);
-                if (updated == 0)
-                {
-                    var insertParams = new (string, object)[]
-                    {
-                        ("@tid", tableId.ToString()),
-                        ("@mgs", (object?)before.MinGroupSize ?? DBNull.Value),
-                        ("@np", (object?)before.NonPersonal ?? DBNull.Value),
-                        ("@dh", dhValue),
-                        ("@sd", sdValue),
-                        ("@by", actor.Value),
-                        ("@now", Now())
-                    };
-                    await ExecAsync(conn, tx,
-                        $"INSERT INTO {dialect.Prefix}{SettingsTable} (table_id, min_group_size, non_personal, discovery_hidden, samples_disabled, updated_by, updated_at) VALUES (@tid, @mgs, @np, @dh, @sd, @by, @now)", ct, insertParams).ConfigureAwait(false);
-                }
+                await ExecAsync(conn, tx,
+                    $"INSERT INTO {dialect.Prefix}{SettingsTable} (table_id, min_group_size, non_personal, discovery_hidden, samples_disabled, updated_by, updated_at) VALUES (@tid, @mgs, @np, @dh, @sd, @by, @now)", ct, insertParams).ConfigureAwait(false);
             }
+        }
 
-            if (hiddenColumns is not null)
+        if (hiddenColumns is not null)
+        {
+            await ExecAsync(conn, tx,
+                $"DELETE FROM {dialect.Prefix}COLUMN_CATALOG_SETTINGS WHERE table_id = @tid", ct, ("@tid", tableId.ToString())).ConfigureAwait(false);
+
+            var distinctCols = hiddenColumns.Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase);
+            foreach (var col in distinctCols)
             {
                 await ExecAsync(conn, tx,
-                    $"DELETE FROM {dialect.Prefix}COLUMN_CATALOG_SETTINGS WHERE table_id = @tid", ct, ("@tid", tableId.ToString())).ConfigureAwait(false);
-
-                var distinctCols = hiddenColumns.Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase);
-                foreach (var col in distinctCols)
-                {
-                    await ExecAsync(conn, tx,
-                        $"INSERT INTO {dialect.Prefix}COLUMN_CATALOG_SETTINGS (table_id, column_name, discovery_hidden, updated_by, updated_at) VALUES (@tid, @col, @colDh, @by, @now)",
-                        ct, ("@tid", tableId.ToString()), ("@col", col), ("@colDh", true), ("@by", actor.Value), ("@now", Now())).ConfigureAwait(false);
-                }
+                    $"INSERT INTO {dialect.Prefix}COLUMN_CATALOG_SETTINGS (table_id, column_name, discovery_hidden, updated_by, updated_at) VALUES (@tid, @col, @colDh, @by, @now)",
+                    ct, ("@tid", tableId.ToString()), ("@col", col), ("@colDh", true), ("@by", actor.Value), ("@now", Now())).ConfigureAwait(false);
             }
-        }, ct);
+        }
     }
 
     private static async Task<DatasetCatalogChange?> MutateAsync(
@@ -695,7 +728,7 @@ internal static class DatasetCatalogStore
         return flag is not null && flag is not DBNull && Convert.ToInt32(flag, CultureInfo.InvariantCulture) == 1 ? tableId : null;
     }
 
-    private static List<string> Normalize(IReadOnlyList<string> tags)
+    internal static List<string> Normalize(IReadOnlyList<string> tags)
     {
         ArgumentNullException.ThrowIfNull(tags);
         if (!DatasetTagRules.TryNormalizeSet(tags, DatasetTagRules.HardMaxTagsPerDataset, out var normalized, out var error))

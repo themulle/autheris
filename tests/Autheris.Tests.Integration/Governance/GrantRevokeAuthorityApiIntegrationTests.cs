@@ -151,7 +151,7 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
         var seeded = await SeedAsync();
         using var owner = Client("S-1-5-21-9101-OWNER-MEMBER", OwnerGroup);
 
-        var response = await RevokeAsync(owner, $"/api/v1/consent/grants/{seeded.Grant.Id:D}/revoke");
+        var response = await RevokeAsync(owner, $"/api/v1/consents/grants/{seeded.Grant.Id:D}/revoke");
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         (await ReloadAsync(seeded.Grant.Id)).ShouldNotBeNull().IsRevoked.ShouldBeTrue();
@@ -171,8 +171,8 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
         using var stranger = Client("S-1-5-21-9101-MALLORY", "S-1-5-21-9101-5999");
         using var it = Client("S-1-5-21-9101-IT", roles: "TenantAdmin");
 
-        (await RevokeAsync(stranger, $"/api/v1/consent/grants/{seeded.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await RevokeAsync(it, $"/api/v1/consent/grants/{seeded.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await RevokeAsync(stranger, $"/api/v1/consents/grants/{seeded.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await RevokeAsync(it, $"/api/v1/consents/grants/{seeded.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await ReloadAsync(seeded.Grant.Id)).ShouldNotBeNull().IsRevoked.ShouldBeFalse();
     }
 
@@ -184,8 +184,8 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
         using var grantee = Client(Grantee);
         using var governance = Client("S-1-5-21-9101-DG", roles: "GovernanceAdmin");
 
-        (await RevokeAsync(grantee, $"/api/v1/consent/grants/{first.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await RevokeAsync(governance, $"/api/v1/consent/grants/{second.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await RevokeAsync(grantee, $"/api/v1/consents/grants/{first.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await RevokeAsync(governance, $"/api/v1/consents/grants/{second.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     [Fact]
@@ -195,7 +195,7 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
         using var root = Client("S-1-5-21-9101-ROOT", roles: "ClusterAdmin", tenant: "tenant-other");
 
         // The handler answers 404 (DecisionEndpointTests); a tenant gate in front of it may refuse earlier. Never 200.
-        (await RevokeAsync(root, $"/api/v1/consent/grants/{seeded.Grant.Id:D}/revoke")).StatusCode
+        (await RevokeAsync(root, $"/api/v1/consents/grants/{seeded.Grant.Id:D}/revoke")).StatusCode
             .ShouldBeOneOf(HttpStatusCode.NotFound, HttpStatusCode.Forbidden);
         (await ReloadAsync(seeded.Grant.Id)).ShouldNotBeNull().IsRevoked.ShouldBeFalse();
     }
@@ -206,7 +206,7 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
         var seeded = await SeedAsync();
         using var stranger = Client("S-1-5-21-9101-MALLORY", "S-1-5-21-9101-5999");
         using var owner = Client("S-1-5-21-9101-OWNER-MEMBER", OwnerGroup);
-        var route = $"/api/v1/consent/catalog-grants/{seeded.CatalogGrant.Id:D}/revoke";
+        var route = $"/api/v1/consents/catalog-grants/{seeded.CatalogGrant.Id:D}/revoke";
 
         (await RevokeAsync(stranger, route)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         var response = await RevokeAsync(owner, route);
@@ -291,6 +291,6 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
         var body = await response.Content.ReadAsStringAsync();
         body.ShouldContain(seeded.Grant.Id.ToString("D"));
         body.ShouldContain(seeded.CatalogGrant.Id.ToString("D"));
-        (await owner.GetAsync("/api/v1/consent/inbox?cursor=not-a-cursor")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await owner.GetAsync("/api/v1/me/inbox?kind=CONSENT_REQUEST&cursor=not-a-cursor")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 }

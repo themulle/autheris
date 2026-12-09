@@ -53,6 +53,9 @@ public sealed class ColumnlessCatalogTableStartupTests : IDisposable
             b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
             b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
             b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.CreateStable(_dbFile));
+            // the fixture domain doubles as its logical source and must be enabled (issue #1640)
+            b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_a");
+            b.UseSetting("Gateway:DataSources:Allowlist:1", "dom_x");
             b.UseSetting("Gateway:SystemMetrics:Enabled", systemMetricsEnabled ? "true" : "false");
         });
 
@@ -95,7 +98,7 @@ public sealed class ColumnlessCatalogTableStartupTests : IDisposable
 
     private static async Task<(HttpStatusCode Status, string Body)> HealthAsync(HttpClient client)
     {
-        var response = await client.GetAsync("/api/governance/system/health");
+        var response = await client.GetAsync("/api/v1/governance/system/health");
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 

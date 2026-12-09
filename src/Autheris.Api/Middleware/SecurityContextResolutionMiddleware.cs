@@ -74,14 +74,34 @@ public sealed class SecurityContextResolutionMiddleware(RequestDelegate next)
         }
     }
 
+    /// <summary>The collision gate is bypassed only for a ClusterAdmin POST on the exact resolve-collision shape.</summary>
+    internal static bool AllowsCollisionGateBypass(bool isClusterAdmin, string method, string? path) =>
+        isClusterAdmin && HttpMethods.IsPost(method) && IsTenantRegistryResolveCollisionPath(path);
+
+    /// <summary>True only for the exact shape <c>/api/v1/admin/tenant-registry/{id}/resolve-collision</c>: one non-empty id segment, no extra segments, no unsafe delimiters.</summary>
+    internal static bool IsTenantRegistryResolveCollisionPath(string? path)
+    {
+        const string prefix = ApiRoutes.AdminTenantRegistry + "/";
+        const string suffix = "/resolve-collision";
+        if (string.IsNullOrEmpty(path) || GatewayEndpointMetadata.HasUnsafeRawDelimiters(path))
+        {
+            return false;
+        }
+
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var idLength = path.Length - prefix.Length - suffix.Length;
+        return idLength > 0 && path.AsSpan(prefix.Length, idLength).IndexOf('/') < 0;
+    }
+
     /// <summary>B-1: a tenant whose id collides case-insensitively with another configured tenant is denied (fail closed); so is any request whose guard cannot be resolved.</summary>
     private async Task<bool> DenyCollidingTenantAsync(HttpContext context, SecurityPrincipalContext securityContext)
     {
-        // Allow ClusterAdmin calling POST /api/admin/tenant-registry/{tenantId}/resolve-collision through collision gate
-        if (securityContext.IsClusterAdmin &&
-            HttpMethods.IsPost(context.Request.Method) &&
-            context.Request.Path.Value?.StartsWith("/api/admin/tenant-registry/", StringComparison.OrdinalIgnoreCase) == true &&
-            context.Request.Path.Value?.EndsWith("/resolve-collision", StringComparison.OrdinalIgnoreCase) == true)
+        // Allow ClusterAdmin calling POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision through collision gate
+        if (AllowsCollisionGateBypass(securityContext.IsClusterAdmin, context.Request.Method, context.Request.Path.Value))
         {
             return false;
         }
@@ -194,12 +214,60 @@ public sealed class SecurityContextResolutionMiddleware(RequestDelegate next)
             "The tenant id is ambiguous (differs from another tenant id only in case) and is denied until an operator resolves the collision.", context.RequestAborted).ConfigureAwait(false);
     }
 
+    private static Task WriteCrossTenantForbiddenAsync(HttpContext context) =>
+        ApiProblems.WriteAsync(context, StatusCodes.Status403Forbidden, ApiErrorCodes.CrossTenantAccessForbidden,
+            "Cross-tenant access forbidden.", context.RequestAborted);
+
+    private readonly CrossTenantDenialAuditLimiter _denialAuditLimiter = new();
+
+    /// <summary>Best-effort, rate-limited audit of a refused tenant header in the caller's home bucket. Never echoes the header value.</summary>
+    private async Task WriteCrossTenantDenialAuditAsync(HttpContext context, CrossTenantHeaderException denied)
+    {
+        try
+        {
+            var time = context.RequestServices?.GetService<TimeProvider>() ?? TimeProvider.System;
+            if (!_denialAuditLimiter.TryAcquire(denied.UserSid.Value, time.GetUtcNow()))
+            {
+                return;
+            }
+
+            var audit = context.RequestServices?.GetService<Autheris.Application.Audit.IAuditWriter>();
+            if (audit is null)
+            {
+                return;
+            }
+
+            var template = (context.GetEndpoint() as Microsoft.AspNetCore.Routing.RouteEndpoint)?.RoutePattern.RawText;
+            await audit.RecordBestEffortAsync(new AuditLogEntry
+            {
+                TenantId = denied.HomeTenant ?? TenantId.Platform,
+                EventType = AuditEventTypes.CrossTenantAccessDenied,
+                ActorSid = denied.UserSid,
+                TargetTable = string.Empty,
+                Decision = "DENY",
+                TraceId = context.TraceIdentifier,
+                DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { reason = denied.Reason, path = template })
+            }, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            context.RequestServices?.GetService<ILoggerFactory>()?.CreateLogger<SecurityContextResolutionMiddleware>()
+                .LogError(ex, "Audit write for a cross-tenant header denial failed.");
+        }
+    }
+
     public async Task InvokeAsync(HttpContext context)
     {
         SecurityPrincipalContext securityContext;
         try
         {
             securityContext = SecurityContextFactory.CreateFromHttpContext(context);
+        }
+        catch (CrossTenantHeaderException denied)
+        {
+            await WriteCrossTenantDenialAuditAsync(context, denied).ConfigureAwait(false);
+            await WriteCrossTenantForbiddenAsync(context).ConfigureAwait(false);
+            return;
         }
         catch (SecurityException)
         {

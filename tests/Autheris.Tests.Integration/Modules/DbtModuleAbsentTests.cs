@@ -48,18 +48,15 @@ public sealed class DbtModuleAbsentTests : IClassFixture<DbtModuleAbsentTests.Ho
         using var client = _factory.CreateClient();
         var routes = new (HttpMethod Method, string Path)[]
         {
-            (HttpMethod.Post, "/modules/dbt/sync"),
-            (HttpMethod.Post, "/modules/dbt/governance"),
-            (HttpMethod.Get, "/modules/dbt/exposures"),
-            (HttpMethod.Get, "/modules/dbt/proposals"),
-            (HttpMethod.Post, "/modules/dbt/proposals/6f9619ff-8b86-d011-b42d-00c04fc964ff/approve"),
-            (HttpMethod.Post, "/modules/dbt/proposals/6f9619ff-8b86-d011-b42d-00c04fc964ff/reject"),
-            (HttpMethod.Post, "/modules/dbt/validate-contract"),
-            (HttpMethod.Post, "/modules/dbt/run-results"),
-            (HttpMethod.Get, "/modules/dbt/health"),
-            (HttpMethod.Post, "/modules/dbt/health/reset"),
-            (HttpMethod.Post, "/modules/dbt/semantic-manifest"),
-            (HttpMethod.Get, "/modules/dbt/metrics"),
+            (HttpMethod.Post, "/api/v1/integrations/dbt/sync"),
+            (HttpMethod.Post, "/api/v1/integrations/dbt/governance"),
+            (HttpMethod.Get, "/api/v1/integrations/dbt/exposures"),
+            (HttpMethod.Get, "/api/v1/integrations/dbt/proposals"),
+            (HttpMethod.Post, "/api/v1/integrations/dbt/proposals/6f9619ff-8b86-d011-b42d-00c04fc964ff/decision"),
+            (HttpMethod.Post, "/api/v1/integrations/dbt/run-results"),
+            (HttpMethod.Get, "/api/v1/integrations/dbt/health"),
+            (HttpMethod.Post, "/api/v1/integrations/dbt/health/reset"),
+            (HttpMethod.Post, "/api/v1/integrations/dbt/semantic-manifest"),
             // Former extension paths never come back.
             (HttpMethod.Post, "/api/extensions/dbt/sync"),
             (HttpMethod.Post, "/api/extensions/dbt/governance"),
@@ -67,7 +64,6 @@ public sealed class DbtModuleAbsentTests : IClassFixture<DbtModuleAbsentTests.Ho
             (HttpMethod.Get, "/api/extensions/dbt/proposals"),
             (HttpMethod.Post, "/api/extensions/dbt/proposals/6f9619ff-8b86-d011-b42d-00c04fc964ff/approve"),
             (HttpMethod.Post, "/api/extensions/dbt/proposals/6f9619ff-8b86-d011-b42d-00c04fc964ff/reject"),
-            (HttpMethod.Post, "/api/extensions/dbt/validate-contract"),
             (HttpMethod.Post, "/api/extensions/dbt/run-results"),
             (HttpMethod.Get, "/api/extensions/dbt/health"),
             (HttpMethod.Post, "/api/extensions/dbt/health/reset"),
@@ -107,7 +103,7 @@ public sealed class DbtModuleAbsentTests : IClassFixture<DbtModuleAbsentTests.Ho
     public async Task Dbt_cloud_webhook_returns_404_without_module_before_body_read()
     {
         using var client = _factory.CreateClient();
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/dbt-cloud")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/webhooks/dbt-cloud")
         {
             Content = new StringContent(Payload, Encoding.UTF8, "application/json")
         };
@@ -117,7 +113,7 @@ public sealed class DbtModuleAbsentTests : IClassFixture<DbtModuleAbsentTests.Ho
         using var response = await client.SendAsync(request);
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
-        using var oversized = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/dbt-cloud")
+        using var oversized = new HttpRequestMessage(HttpMethod.Post, "/api/v1/webhooks/dbt-cloud")
         {
             Content = new ByteArrayContent(new byte[2 * 1024 * 1024 + 4096])
         };

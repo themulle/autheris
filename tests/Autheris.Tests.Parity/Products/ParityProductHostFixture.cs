@@ -234,8 +234,8 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
         b.UseSetting("Gateway:WebSql:AllowDml", "false");
         b.UseSetting("Gateway:WebSql:DefaultDataSourceName", "default");
         b.UseSetting("Gateway:WebSql:CrossSource:Enabled", "true");
-        b.UseSetting("Gateway:WebSql:AllowedDataSources:0", "default");
-        b.UseSetting("Gateway:WebSql:AllowedDataSources:1", "second");
+        b.UseSetting("Gateway:DataSources:Allowlist:0", "default");
+        b.UseSetting("Gateway:DataSources:Allowlist:1", "second");
         // Products exist only where the table cache is enabled (the stage-1 result lives in it); the host wires it from this configuration.
         b.UseSetting("Gateway:TableCache:Enabled", "true");
         b.UseSetting("Gateway:TableCache:DefaultStorageTier", "Memory");

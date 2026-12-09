@@ -29,6 +29,9 @@ internal sealed class RecordingDbConnection(Func<DbCommand> providerCommandFacto
 
     public object? ScalarResult { get; set; }
 
+    /// <summary>Optional per-statement scalar answer (null falls back to <see cref="ScalarResult"/>).</summary>
+    public Func<string, object?>? ScalarFor { get; set; }
+
     public int TransactionSetCount => Commands.Count(c => c.TransactionSet);
 
     public void EnqueueReader(DataTable table) => _readers.Enqueue(table);
@@ -158,7 +161,7 @@ internal sealed class RecordingDbCommand : DbCommand
     public override object? ExecuteScalar()
     {
         Record("Scalar");
-        return _connection.ScalarResult;
+        return _connection.ScalarFor?.Invoke(CommandText) ?? _connection.ScalarResult;
     }
 
     public override void Prepare()

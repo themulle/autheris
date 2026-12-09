@@ -148,7 +148,6 @@ public sealed class UsageReportService : IUsageReportService
         }
 
         bool multiCounted = filter.GroupBy == UsageGroupBy.Group;
-        bool truncated = page.NextCursor is not null;
         return new UsageReportResponse(
             ReportType: auditContext?.ReportType ?? filter.GroupBy.ToString(),
             TenantId: filter.Tenant.Value,
@@ -158,9 +157,8 @@ public sealed class UsageReportService : IUsageReportService
             MultiCounted: multiCounted,
             MultiCountedNote: multiCounted ? MultiCountedMessage : null,
             TenantTotal: tenantTotal,
-            Rows: dtoRows,
-            NextCursor: page.NextCursor,
-            Truncated: truncated);
+            Items: dtoRows,
+            NextCursor: page.NextCursor);
     }
 
     public async Task<int> EraseUserAsync(
@@ -290,7 +288,7 @@ public sealed class UsageReportService : IUsageReportService
             GroupName: groupName,
             BillingGroup: groupBy == UsageGroupBy.BillingGroup ? dimensionKey : null,
             DataSource: groupBy == UsageGroupBy.DataSource ? dimensionKey : null,
-            TableId: groupBy == UsageGroupBy.Table ? dimensionKey : null,
+            DatasetId: groupBy == UsageGroupBy.Table ? dimensionKey : null,
             Transport: groupBy == UsageGroupBy.Transport ? transport : null,
             Application: groupBy == UsageGroupBy.Application ? dimensionKey : null,
             ClientId: groupBy == UsageGroupBy.ClientId ? dimensionKey : null,

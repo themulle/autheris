@@ -115,6 +115,7 @@ public sealed class WebSqlMappedConnectionTests
         foreach (var (key, value) in mappings)
         {
             options.WebSql.DataSourceMappings[key] = value;
+            options.DataSources.Allowlist.Add(key);
         }
 
         foreach (var name in connections)

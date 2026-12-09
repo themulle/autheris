@@ -152,6 +152,7 @@ public static class GatewayCatalogServiceExtensions
                 sp.GetService<Autheris.Application.Procedures.Interfaces.IProcedureRegistry>(),
                 sp.GetService<Autheris.Application.Catalog.Semantic.ISemanticCatalogService>(),
                 sp.GetService<Autheris.Application.Products.IDataProductRepository>(),
+                sp.GetService<Autheris.Application.DataSources.IDataSourceOptionsResolver>(),
                 sp.GetService<Autheris.Application.Catalog.Discovery.ITableRowRestrictionProbe>(),
                 sp.GetService<Autheris.Domain.Model.IIndividualGrantLimits>()));
 
@@ -233,6 +234,7 @@ public static class GatewayCatalogServiceExtensions
             sp.GetService<Autheris.Application.Catalog.Semantic.ISemanticCatalogService>(),
             sp.GetService<Autheris.Application.Products.IDataProductRepository>(),
             sp.GetService<Microsoft.Extensions.Logging.ILogger<Autheris.Application.Catalog.External.ExternalCatalogReader>>(),
+            sp.GetService<Microsoft.Extensions.Hosting.IHostEnvironment>(),
             sp.GetService<Autheris.Domain.Model.IIndividualGrantLimits>()));
         services.AddHostedService<Autheris.Application.Catalog.External.CatalogChangeIndexerHostedService>();
         return services;

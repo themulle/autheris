@@ -70,7 +70,11 @@ public sealed record ProductDiscoveryItem(
     string? Description,
     string? OwnerGroupSid,
     DateTimeOffset? RefreshedAt,
-    IReadOnlyList<ProductDiscoveryColumn> Columns);
+    IReadOnlyList<ProductDiscoveryColumn> Columns)
+{
+    /// <summary>The address of the product in routes: <c>schema.name</c>.</summary>
+    public string ProductId => Autheris.Domain.Common.ProductId.Format(Schema, Name);
+}
 
 public sealed record ProductExplainColumn(string Name, string Class, string State);
 
@@ -91,7 +95,11 @@ public sealed record ProductExplanation(
     IReadOnlyList<ProductExplainColumn> Columns,
     IReadOnlyList<string>? BaseObjects,
     string? DefinitionHash,
-    IReadOnlyList<ColumnLineage>? Lineage);
+    IReadOnlyList<ColumnLineage>? Lineage)
+{
+    /// <summary>The address of the product in routes: <c>schema.name</c>.</summary>
+    public string ProductId => Autheris.Domain.Common.ProductId.Format(Schema, Name);
+}
 
 public sealed record ProductDiscoveryPage(IReadOnlyList<ProductDiscoveryItem> Items, string? NextAfter);
 

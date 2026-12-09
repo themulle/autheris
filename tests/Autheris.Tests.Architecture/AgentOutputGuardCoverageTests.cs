@@ -118,7 +118,7 @@ public sealed class AgentOutputGuardCoverageTests
     [InlineData("GET", "/health/live")]
     [InlineData("GET", "/health/ready")]
     [InlineData("GET", "/metrics")]
-    [InlineData("GET", "/api/auth/session")]
+    [InlineData("GET", "/api/v1/me/session")]
     [InlineData("GET", "/api/v1/openapi/external.json")]
     [InlineData("GET", "/api/v1/sql/openapi.json")]
     [InlineData("GET", "/api/v1/queries/openapi.json")]
@@ -264,6 +264,7 @@ public sealed class AgentOutputGuardCoverageTests
             ["Gateway:GraphQL:AppScopedTrustedDocuments:Enabled"] = "true",
             ["Gateway:SqlEndpoints:Enabled"] = "false",
             ["Gateway:SqlEndpoints:Procedures:Enabled"] = "true",
+            ["Gateway:DataSources:Allowlist:0"] = "procedures",
             ["Gateway:DataSources:Connections:procedures:Provider"] = "PostgreSql",
             ["Gateway:DataSources:Connections:procedures:ConnectionString"] = "Host=localhost;Port=5432;Database=autheris_proc;Username=autheris;Password=test",
             ["Gateway:DataSources:Connections:procedures:DefaultSchema"] = "public",

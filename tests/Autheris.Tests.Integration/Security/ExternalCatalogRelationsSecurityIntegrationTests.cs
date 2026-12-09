@@ -22,7 +22,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// The relations of <c>GET /api/v1/catalog/objects/{id}</c> and <c>/relations</c> are filtered by the caller's own view: a table of
+/// The relations of <c>GET /api/v1/catalog/objects/{objectId}</c> and <c>/relations</c> are filtered by the caller's own view: a table of
 /// another tenant and a column the caller is denied never show up, and an unknown or hidden id answers like the object detail,
 /// over the real pipeline.
 /// </summary>
@@ -51,6 +51,10 @@ public sealed class ExternalCatalogRelationsSecurityIntegrationTests : IClassFix
             Factory = Root.WithWebHostBuilder(b =>
             {
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
+                // the fixture sources must be enabled, a source that is not enabled is hidden from every listing (issue #1640)
+                b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_a");
+                b.UseSetting("Gateway:DataSources:Allowlist:1", "dom_b");
+                b.UseSetting("Gateway:DataSources:Allowlist:2", "shared_src");
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogRelationsSecurity"));

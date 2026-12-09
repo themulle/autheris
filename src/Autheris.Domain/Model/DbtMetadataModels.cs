@@ -170,6 +170,9 @@ public sealed record DbtSyncResult(
     /// <summary>Issue #282: models and sources that were not registered, each with a fixed reason code (capped).</summary>
     public IReadOnlyList<DbtSyncSkippedItem> SkippedItems { get; init; } = Array.Empty<DbtSyncSkippedItem>();
 
+    /// <summary>Dry run only: contract-breaking changes of the enforced models against the active catalog; null on a live sync.</summary>
+    public DbtContractValidationResult? ContractValidation { get; init; }
+
     /// <summary>True when more items were skipped than <see cref="SkippedItems"/> lists.</summary>
     public bool SkippedItemsTruncated { get; init; }
 
@@ -178,6 +181,9 @@ public sealed record DbtSyncResult(
 
     /// <summary>INGESTION-sourced column classification codes removed because the mapped manifest meta no longer yields them (in dry run: would remove).</summary>
     public IReadOnlyList<DbtRemovedColumnClassification> RemovedColumnClassifications { get; init; } = Array.Empty<DbtRemovedColumnClassification>();
+
+    /// <summary>Columns whose ingestion write was skipped because a manual or proposal classification of the column takes precedence (in dry run: would skip).</summary>
+    public int SkippedByPrecedenceCount { get; init; }
 
     /// <summary>Total number of existing catalog entries whose <c>dbt_unique_id</c> was rebound (in dry run: would be rebound).</summary>
     public int ReboundCount { get; init; }

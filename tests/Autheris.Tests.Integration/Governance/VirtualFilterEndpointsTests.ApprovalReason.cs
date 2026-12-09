@@ -49,7 +49,7 @@ public sealed partial class VirtualFilterEndpointsTests
         listStatus.ShouldBe(StatusCodes.Status200OK);
         listContext.Response.Body.Position = 0;
         using var listDoc = await JsonDocument.ParseAsync(listContext.Response.Body);
-        var listed = listDoc.RootElement.GetProperty("filters").EnumerateArray().Single(f => f.GetProperty("name").GetString() == "active_cranes_sql");
+        var listed = listDoc.RootElement.GetProperty("items").EnumerateArray().Single(f => f.GetProperty("name").GetString() == "active_cranes_sql");
         listed.GetProperty("status").GetString().ShouldBe("Active");
     }
 }

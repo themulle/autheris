@@ -152,7 +152,7 @@ public sealed class TransportGateHardeningTests
     public async Task SEC_ATR_07_OpenApiCache_ReloadThatDeniesASource_DropsItFromTheDocument()
     {
         var monitor = new ReloadableMonitor<DataSourceConfigurationOptions>(Options_(DataSourceTransportFlags.OData));
-        using var resolver = new HierarchicalDataSourceOptionsResolver(monitor);
+        using var resolver = new HierarchicalDataSourceOptionsResolver(monitor, Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.EnablingMonitor(SecretSource));
         var repo = global::Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(
             Substitute.For<ITableMetadataRepository>());
         repo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([Row()]));
@@ -174,7 +174,7 @@ public sealed class TransportGateHardeningTests
     public async Task SEC_ATR_07_ODataAuthorizedTablesCache_ReloadThatDeniesASource_DropsItFromDiscovery()
     {
         var monitor = new ReloadableMonitor<DataSourceConfigurationOptions>(Options_(DataSourceTransportFlags.OData));
-        using var resolver = new HierarchicalDataSourceOptionsResolver(monitor);
+        using var resolver = new HierarchicalDataSourceOptionsResolver(monitor, Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.EnablingMonitor(SecretSource));
         var repo = global::Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(
             Substitute.For<ITableMetadataRepository>());
         repo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([Row()]));
@@ -202,7 +202,7 @@ public sealed class TransportGateHardeningTests
     public void Resolver_Generation_IncreasesOnReload()
     {
         var monitor = new ReloadableMonitor<DataSourceConfigurationOptions>(Options_(DataSourceTransportFlags.OData));
-        using var resolver = new HierarchicalDataSourceOptionsResolver(monitor);
+        using var resolver = new HierarchicalDataSourceOptionsResolver(monitor, Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.EnablingMonitor(SecretSource));
         var before = resolver.Generation;
 
         monitor.Reload(Options_(DataSourceTransportFlags.WebSql));

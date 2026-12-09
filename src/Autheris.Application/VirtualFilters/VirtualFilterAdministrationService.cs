@@ -1,6 +1,7 @@
 namespace Autheris.Application.VirtualFilters;
 
 using Autheris.Application.Governance.Ownership;
+using Autheris.Application.Common;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -186,7 +187,7 @@ public sealed partial class VirtualFilterAdministrationService
 
     public Task<VirtualFilterSnapshot> GetSnapshotAsync(CancellationToken ct = default) => _repository.LoadSnapshotAsync(ct);
 
-    public async Task<VirtualFilter> SaveFilterAsync(VirtualFilter filter, VirtualFilterActor actor, CancellationToken ct = default)
+    public async Task<VirtualFilter> SaveFilterAsync(VirtualFilter filter, VirtualFilterActor actor, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(actor);
@@ -211,6 +212,12 @@ public sealed partial class VirtualFilterAdministrationService
         }
 
         ValidateSupersedes(snapshot.Filters.Where(f => f.TenantId == filter.TenantId && f.Name != filter.Name).Append(filter).ToList());
+
+        // The precondition is judged on the snapshot whose generation the commit below compares and sets.
+        if (!EntityTagMatch.Matches(expectedHashes, existing?.ComputeDefinitionHash()))
+        {
+            throw new ResourcePreconditionFailedException();
+        }
 
         // Single approval: the save of a writer who holds the capacity activates the filter at once.
         var direct = filter with

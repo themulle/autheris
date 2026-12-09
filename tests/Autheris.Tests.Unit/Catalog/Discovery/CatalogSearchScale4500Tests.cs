@@ -308,7 +308,8 @@ public sealed class CatalogSearchScale4500Tests
                 new InMemoryExternalWorkflowRepository(),
                 new InMemoryCatalogChangeStore(),
                 gatewayOptions,
-                timeProvider: time);
+                timeProvider: time,
+                environment: new Autheris.Tests.Common.TestHostEnvironment());
 
             return new ScaleHarness { Reader = reader, Pdp = pdp };
         }

@@ -30,6 +30,7 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
         GatewayOptions? options = null, ILogger<Autheris.Application.Catalog.Services.CatalogDiscoveryService>? logger = null, Consent[]? consents = null)
     {
         var repo = Wp0.Consents(consents ?? []);
+        options?.DataSources.Allowlist.AddRange(["sales", "ref"]);
         return (new CatalogDiscoveryServiceTestHandle(Wp0.Service(Wp0.Tables(OrdersA, InvoicesB, Countries), repo, options, logger: logger)), repo);
     }
 

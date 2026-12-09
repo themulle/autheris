@@ -15,7 +15,7 @@ public static class UsageCsvWriter
 
     private static readonly string[] HeaderColumns =
     [
-        "key", "day", "user_key", "group_sid", "group_name", "billing_group", "data_source", "table_id",
+        "key", "day", "user_key", "group_sid", "group_name", "billing_group", "data_source", "dataset_id",
         "transport", "application", "client_id", "grant_id", "requests", "queries", "rows_returned",
         "rows_measured", "bytes", "duration_ms", "analysis_cost", "source_compute_ms",
         "source_compute_measured", "source_cost", "source_cost_unit", "allow_count", "deny_access",
@@ -34,7 +34,7 @@ public static class UsageCsvWriter
         }
 
         AppendRow(sb, HeaderColumns);
-        foreach (var row in report.Rows)
+        foreach (var row in report.Items)
         {
             if (row.Cost.Count == 0)
             {
@@ -103,7 +103,7 @@ public static class UsageCsvWriter
             r.GroupName ?? string.Empty,
             r.BillingGroup ?? string.Empty,
             r.DataSource ?? string.Empty,
-            r.TableId ?? string.Empty,
+            r.DatasetId ?? string.Empty,
             r.Transport ?? string.Empty,
             r.Application ?? string.Empty,
             r.ClientId ?? string.Empty,

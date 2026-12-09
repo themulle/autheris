@@ -38,7 +38,7 @@ public sealed class CatalogDiscoveryFlagTests
         var tables = Wp0.Tables(Orders, Invoices);
         var consentRepo = Wp0.Consents(consents);
         return new Query().GetCatalogAsync(
-            domain: null, first: null, after: null, search: null, tag: null,
+            domain: null, first: null, offset: null, search: null, tag: null,
             tables, consentRepo, approvalRepository: null, dataOwnershipRepository: null,
             accessor, Options.Create(gateway), CatalogVisibilityTestFactory.Create(tables, consentRepo, gateway),
             consentResolution: new Autheris.Application.Services.ConsentResolutionService());

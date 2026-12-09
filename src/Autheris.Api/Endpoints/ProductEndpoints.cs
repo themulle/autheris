@@ -32,7 +32,7 @@ public static partial class ProductEndpoints
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { Autheris.Api.Serialization.ApiJson.CreateEnumConverter() }
     };
 
     public static IEndpointRouteBuilder MapProductEndpoints(this IEndpointRouteBuilder app)
@@ -45,24 +45,24 @@ public static partial class ProductEndpoints
         group.MapGet("/", (HttpContext context, DataProductService service) => ListAsync(context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        group.MapGet("{schema}/{name}", (string schema, string name, HttpContext context, DataProductService service) => GetAsync(schema, name, context, service))
+        group.MapGet("{productId}", (string productId, HttpContext context, DataProductService service) => GetAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        group.MapPut("{schema}/{name}", (string schema, string name, HttpContext context, DataProductService service) => PutAsync(schema, name, context, service))
+        group.MapPut("{productId}", (string productId, HttpContext context, DataProductService service) => PutAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithRequestBodyLimit(MaxBodyBytes);
-        group.MapPut("{schema}/{name}/owner-group", (string schema, string name, HttpContext context, DataProductService service) => SetOwnerGroupAsync(schema, name, context, service))
+        group.MapPut("{productId}/owner-group", (string productId, HttpContext context, DataProductService service) => SetOwnerGroupAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithRequestBodyLimit(MaxBodyBytes)
             .WithAudit(AuditLevel.Full, AuditEventTypes.OwnerGroupAssigned);
-        group.MapPost("{schema}/{name}/retire", (string schema, string name, HttpContext context, DataProductService service) => RetireAsync(schema, name, context, service))
+        group.MapPost("{productId}/retire", (string productId, HttpContext context, DataProductService service) => RetireAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductRetired);
-        group.MapPost("{schema}/{name}/settings", (string schema, string name, HttpContext context, DataProductService service) => SettingsAsync(schema, name, context, service))
+        group.MapPut("{productId}/settings", (string productId, HttpContext context, DataProductService service) => SettingsAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithRequestBodyLimit(MaxBodyBytes)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductSettingsChanged);
-        group.MapPost("{schema}/{name}/columns/{column}/classification", (string schema, string name, string column, HttpContext context, DataProductService service) => ClassifyAsync(schema, name, column, context, service))
+        group.MapPost("{productId}/columns/{column}/classification", (string productId, string column, HttpContext context, DataProductService service) => ClassifyAsync(productId, column, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithRequestBodyLimit(MaxBodyBytes)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductColumnClassificationChanged);
@@ -105,6 +105,23 @@ public static partial class ProductEndpoints
             security.HasRole(GatewayRole.DataProductSync),
             security.HasRole(GatewayRole.SecurityAuditor),
             security);
+
+    /// <summary>
+    /// Parses the routed product id before any caller check or lookup. A malformed id is 400 with a fixed body (the input is never echoed); the audit
+    /// target is the canonical id, or a fixed literal when the id does not parse.
+    /// </summary>
+    private static Task<IResult> WithProductAsync(string productId, HttpContext context, Func<string, string, Task<IResult>> action)
+    {
+        var audit = context.Features.Get<AuditContext>();
+        if (!ProductId.TryParse(productId, out var schema, out var name))
+        {
+            audit?.Describe(CatalogApiEndpoints.InvalidIdentifierAuditTarget);
+            return Task.FromResult(ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The product identifier is invalid.", context));
+        }
+
+        audit?.Describe(ProductId.Format(schema, name));
+        return action(schema, name);
+    }
 
     private static async Task<IResult> RunAsync(HttpContext context, Func<ProductCaller, Task<IResult>> action)
     {
@@ -176,6 +193,7 @@ public static partial class ProductEndpoints
     internal static object View(DataProduct p) => new
     {
         id = p.Id,
+        product_id = ProductId.Format(p.Schema, p.Name),
         schema = p.Schema,
         name = p.Name,
         kind = p.Kind.ToString(),

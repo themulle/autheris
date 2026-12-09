@@ -6,6 +6,7 @@ using Autheris.Application.Audit;
 using Autheris.Application.Catalog.Models;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -19,7 +20,7 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>Issue #390 (WP-390-3): the declaration paths of key and index column directions (PUT keys, dbt, OpenAPI, catalog sync).</summary>
+/// <summary>Issue #390 (WP-390-3): the declaration paths of key and index column directions (PATCH keys, dbt, OpenAPI, catalog sync).</summary>
 public sealed class Issue390DeclarationPathTests : IDisposable
 {
     private const KeyColumnDirection Asc = KeyColumnDirection.Ascending;
@@ -306,8 +307,17 @@ public sealed class Issue390DeclarationPathTests : IDisposable
         return (ctx.Response.StatusCode, Encoding.UTF8.GetString(((MemoryStream)ctx.Response.Body).ToArray()));
     }
 
-    private Task<IResult> Put(SetDatasetKeysDto dto, ITableMetadataRepository? repo = null) =>
-        CatalogApiEndpoints.SetDatasetKeysHandler("sales.dbo.orders", dto, repo ?? _repo, _audit, Context(), CancellationToken.None);
+    private Task<IResult> Put(SetDatasetKeysDto dto)
+    {
+        var context = Context();
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object?> { ["keys"] = dto })));
+        context.Features.Set(new Autheris.Domain.Audit.AuditContext());
+        var service = new Autheris.Application.Governance.Services.DatasetCatalogAdminService(
+            _repo, new NoOwnership(), _audit,
+            new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }),
+            TimeProvider.System, null, new GovernanceByRoleCapabilities(), null);
+        return CatalogApiEndpoints.PatchDatasetCatalogSettingsHandler("sales.dbo.orders", context, service, CancellationToken.None);
+    }
 
     private string? AuditDetails() => Convert.ToString(Scalar(
         "SELECT details_json FROM AUDIT_LOG_ENTRIES WHERE event_type = 'CATALOG_KEY_DEFINITION_CHANGED' ORDER BY seq DESC LIMIT 1"));
@@ -384,7 +394,8 @@ public sealed class Issue390DeclarationPathTests : IDisposable
         using (var problem = System.Text.Json.JsonDocument.Parse(body))
         {
             problem.RootElement.GetProperty("code").GetString().ShouldBe("BAD_REQUEST");
-            problem.RootElement.GetProperty("detail").GetString().ShouldBe("The table key or index definition is invalid.");
+            // A direction outside ASC/DESC is a malformed member, answered after authorization with the generic bad-request detail.
+            problem.RootElement.GetProperty("detail").GetString().ShouldBe("The request is invalid.");
         }
 
         if (!string.IsNullOrEmpty(invalid))
@@ -402,19 +413,16 @@ public sealed class Issue390DeclarationPathTests : IDisposable
     public async Task I390_T_05_SetDatasetKeys_DirectionCountMismatch_Returns400_BeforePersistence()
     {
         await _repo.UpsertTableMetadataAsync(Meta(Orders));
-        var spy = Substitute.For<ITableMetadataRepository>();
-        spy.GetActiveTableIdentifierAsync(Orders, Arg.Any<CancellationToken>()).Returns(Orders);
-        spy.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Meta(Orders));
-
-        var (status, body) = await Run(await Put(new SetDatasetKeysDto(PrimaryKey: ["a", "b"], PrimaryKeyDirections: ["DESC"]), spy));
-        var (indexStatus, _) = await Run(await Put(new SetDatasetKeysDto(PrimaryKey: ["a"], Indexes: [new DatasetIndexDto("ix", ["a", "b"], false, Directions: ["DESC"])]), spy));
+        var (status, body) = await Run(await Put(new SetDatasetKeysDto(PrimaryKey: ["a", "b"], PrimaryKeyDirections: ["DESC"])));
+        var (indexStatus, _) = await Run(await Put(new SetDatasetKeysDto(PrimaryKey: ["a"], Indexes: [new DatasetIndexDto("ix", ["a", "b"], false, Directions: ["DESC"])])));
         var tooMany = Enumerable.Repeat("ASC", TableKeyDefinitionValidator.MaxColumnsPerKey + 1).ToArray();
-        var (cappedStatus, _) = await Run(await Put(new SetDatasetKeysDto(PrimaryKey: ["a"], PrimaryKeyDirections: tooMany), spy));
+        var (cappedStatus, _) = await Run(await Put(new SetDatasetKeysDto(PrimaryKey: ["a"], PrimaryKeyDirections: tooMany)));
 
         status.ShouldBe(400);
         indexStatus.ShouldBe(400);
         cappedStatus.ShouldBe(400);
         body.ShouldNotContain("DESC");
-        await spy.DidNotReceiveWithAnyArgs().ReplaceTableKeyDefinitionAsync(default!, default!, default!, default, default);
+        _repo.InvalidateMetadataCacheForTesting();
+        (await _repo.GetTableMetadataAsync(Orders))!.PrimaryKeyColumns.ShouldBeEmpty("nothing was persisted");
     }
 }

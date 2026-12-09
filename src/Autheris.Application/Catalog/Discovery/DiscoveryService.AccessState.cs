@@ -36,6 +36,8 @@ using Microsoft.Extensions.Options;
 
 public sealed partial class DiscoveryService
 {
+    private readonly IIndividualGrantLimits _grantLimits;
+
     /// <summary>
     /// Issues #798 / #804: the caller's access state of <paramref name="tables"/>, set-based and memoized per caller scope (like
     /// <see cref="LoadScopedCatalogAsync"/>), so a paging loop (the REST object list reads 200-row pages) decides each table once per request.

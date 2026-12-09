@@ -29,11 +29,98 @@ internal static partial class DbtEndpoints
 {
     private static readonly GatewayRoleEvaluator RoleEvaluator = new GatewayRoleEvaluator();
 
+    private static readonly JsonSerializerOptions DecisionJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+    };
+
+    private const long MaxDecisionBodyBytes = 16 * 1024;
+
+    /// <summary>Body of a proposal decision: <c>action</c> is <c>APPROVE</c> or <c>REJECT</c>; the service records no reason, so none is accepted.</summary>
+    internal sealed record DbtProposalDecisionRequest(string? Action);
+
+    /// <summary>
+    /// Decides a proposal. dbt proposals carry no tenant and change global masking metadata, so only the canonical ClusterAdmin may decide
+    /// (APPROVE and REJECT share the gate); the body is read and the action parsed only afterwards.
+    /// </summary>
+    internal static async Task<IResult> HandleProposalDecisionAsync(
+        [FromServices] IModuleRequestContext requestContext,
+        Guid id,
+        [FromServices] IDbtMetadataIngestionService dbtService,
+        HttpContext context)
+    {
+        if (!requestContext.IsGlobalGovernanceAdmin(context.User))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        // EP-13: the decision is attributed to the canonical caller identity (SID), never to a display name or a placeholder.
+        var user = requestContext.GetCallerIdentity(context);
+        if (string.IsNullOrWhiteSpace(user))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        const string invalidDecision = "The decision request is invalid; the action must be APPROVE or REJECT.";
+        var (json, readError) = await requestContext.TryReadBodyAsync(context.Request, MaxDecisionBodyBytes, "The decision body exceeds the maximum allowed size (16 KB).", context.RequestAborted);
+        if (json == null)
+        {
+            return readError!;
+        }
+
+        DbtProposalDecisionRequest? body = null;
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                body = JsonSerializer.Deserialize<DbtProposalDecisionRequest>(json, DecisionJsonOptions);
+            }
+            catch (JsonException)
+            {
+                body = null;
+            }
+        }
+
+        var isApprove = string.Equals(body?.Action, "APPROVE", StringComparison.Ordinal);
+        var isReject = string.Equals(body?.Action, "REJECT", StringComparison.Ordinal);
+        if (!isApprove && !isReject)
+        {
+            return requestContext.BadRequest("BAD_REQUEST", invalidDecision, context);
+        }
+
+        try
+        {
+            if (isApprove)
+            {
+                return Results.Ok(await dbtService.ApproveProposalAsync(id, user, context.RequestAborted));
+            }
+
+            var rejected = await dbtService.RejectProposalAsync(id, user, context.RequestAborted);
+            context.Features.Get<AuditContext>()?.Allow(AuditEventTypes.ConsentDenied);
+            return Results.Ok(rejected);
+        }
+        catch (KeyNotFoundException)
+        {
+            return requestContext.NotFound("The proposal was not found.", context);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // R-EXT-1: not pending, not applicable (RLS) or blocked by the ratchet; the status is unchanged.
+            LogFailure(context, ex, "DBT_PROPOSAL_CONFLICT");
+            return requestContext.Problem(
+                StatusCodes.Status409Conflict,
+                "DBT_PROPOSAL_CONFLICT",
+                isApprove ? "The proposal cannot be approved in its current state." : "The proposal cannot be rejected in its current state.",
+                context);
+        }
+    }
+
     public static void MapEndpoints(IModuleEndpointRegistrar endpoints, long maxManifestBytes = DbtModuleOptions.DefaultMaxManifestBytes)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var validatedMaxManifestBytes = DbtModuleOptions.ValidateLimit(maxManifestBytes);
-        var app = endpoints.MapGroup("/modules/dbt");
+        var app = endpoints.MapGroup(ApiRoutes.DbtIntegration);
 
         // dbt Ingestion & Exposure Endpoints (F-DATA-11)
         app.MapPost("/sync", HandleSyncAsync)
@@ -61,106 +148,11 @@ internal static partial class DbtEndpoints
             return Results.Content(yaml, "text/yaml; charset=utf-8");
         }).WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        app.MapGet("/proposals", async (
-            [FromServices] IModuleRequestContext requestContext,
-            [FromServices] IDbtMetadataIngestionService dbtService,
-            HttpContext context) =>
-        {
-            // Review E-7: dbt state is global and carries no table ownership; a plain DataOwner role may not read it.
-            var isPrivileged = requestContext.IsGlobalGovernanceAdmin(context.User);
-            if (!isPrivileged)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            TableIdentifier? table = null;
-            if (context.Request.Query.TryGetValue("database", out var db) &&
-                context.Request.Query.TryGetValue("schema", out var schema) &&
-                context.Request.Query.TryGetValue("table", out var tableName))
-            {
-                table = new TableIdentifier(db!, schema!, tableName!);
-            }
-
-            var proposals = await dbtService.GetPendingProposalsAsync(table, context.RequestAborted);
-            return Results.Ok(proposals);
-        }).WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        app.MapPost("/proposals/{id:guid}/approve", async (
-            [FromServices] IModuleRequestContext requestContext,
-            Guid id,
-            [FromServices] IDbtMetadataIngestionService dbtService,
-            HttpContext context) =>
-        {
-            // SEC M-11: dbt proposals carry no tenant and change global masking metadata ->
-            // canonical ClusterAdmin only (OD-9) may decide.
-            if (!requestContext.IsGlobalGovernanceAdmin(context.User))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            // EP-13: the decision is attributed to the canonical caller identity (SID), never to a display name or a placeholder.
-            var user = requestContext.GetCallerIdentity(context);
-            if (string.IsNullOrWhiteSpace(user))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            try
-            {
-                var approved = await dbtService.ApproveProposalAsync(id, user, context.RequestAborted);
-                return Results.Ok(approved);
-            }
-            catch (KeyNotFoundException)
-            {
-                return requestContext.NotFound("The proposal was not found.", context);
-            }
-            catch (InvalidOperationException ex)
-            {
-                // R-EXT-1: not pending, not applicable (RLS) or blocked by the ratchet; the status is unchanged.
-                LogFailure(context, ex, "DBT_PROPOSAL_CONFLICT");
-                return requestContext.Problem(StatusCodes.Status409Conflict, "DBT_PROPOSAL_CONFLICT", "The proposal cannot be approved in its current state.", context);
-            }
-        }).WithModuleAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
-
-        app.MapPost("/proposals/{id:guid}/reject", async (
-            [FromServices] IModuleRequestContext requestContext,
-            Guid id,
-            [FromServices] IDbtMetadataIngestionService dbtService,
-            HttpContext context) =>
-        {
-            // SEC M-11: dbt proposals carry no tenant and change global masking metadata ->
-            // canonical ClusterAdmin only (OD-9) may decide.
-            if (!requestContext.IsGlobalGovernanceAdmin(context.User))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            // EP-13: the decision is attributed to the canonical caller identity (SID), never to a display name or a placeholder.
-            var user = requestContext.GetCallerIdentity(context);
-            if (string.IsNullOrWhiteSpace(user))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            try
-            {
-                var rejected = await dbtService.RejectProposalAsync(id, user, context.RequestAborted);
-                return Results.Ok(rejected);
-            }
-            catch (KeyNotFoundException)
-            {
-                return requestContext.NotFound("The proposal was not found.", context);
-            }
-            catch (InvalidOperationException ex)
-            {
-                LogFailure(context, ex, "DBT_PROPOSAL_CONFLICT");
-                return requestContext.Problem(StatusCodes.Status409Conflict, "DBT_PROPOSAL_CONFLICT", "The proposal cannot be rejected in its current state.", context);
-            }
-        }).WithModuleAudit(AuditLevel.Full, AuditEventTypes.ConsentDenied);
-
-        app.MapPost("/validate-contract", HandleValidateContractAsync)
-          .WithModuleRequestBodyLimit(validatedMaxManifestBytes) // SEC M-01: explicit large-body exception to the global Kestrel limit
+        app.MapGet("/proposals", ListProposalsAsync)
           .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+
+        app.MapPost("/proposals/{id:guid}/decision", HandleProposalDecisionAsync)
+          .WithModuleAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
 
         // dbt Health & Circuit Breaker Endpoints (F-DBT-1)
         app.MapPost("/run-results", async (
@@ -205,9 +197,6 @@ internal static partial class DbtEndpoints
         app.MapPost("/semantic-manifest", HandleImportSemanticManifestAsync)
           .WithModuleRequestBodyLimit(10 * 1024 * 1024)
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-
-        app.MapGet("/metrics", HandleListDbtMetricsAsync)
-          .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
     }
 
@@ -372,6 +361,7 @@ internal static partial class DbtEndpoints
         auditContext.AdditionalDetails["removed_relations_count"] = result?.RemovedRelationsCount ?? 0;
         auditContext.AdditionalDetails["rebind_orphaned"] = rebindOrphaned;
         auditContext.AdditionalDetails["rebound_count"] = result?.ReboundCount ?? 0;
+        auditContext.AdditionalDetails["skipped_by_precedence_count"] = result?.SkippedByPrecedenceCount ?? 0;
         auditContext.AdditionalDetails["rebound_tables"] = rebound.Count > MaxAuditedCreatedTables
             ? rebound.Take(MaxAuditedCreatedTables).Select(static r => r.Table).ToArray()
             : rebound.Select(static r => r.Table).ToArray();
@@ -397,6 +387,11 @@ internal static partial class DbtEndpoints
         IModuleRequestContext requestContext,
         [FromServices] IDbtMetadataIngestionService dbtService)
     {
+        if (!TryReadDryRun(context, requestContext, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
         // The direct governance import writes masking rules, sensitivities, virtual filters and access profiles; the DbtAdmin
         // role alone (manifest / run-results automation) does not authorize it. Canonical ClusterAdmin only (OD-9).
         if (!requestContext.IsGlobalGovernanceAdmin(context.User))
@@ -436,8 +431,6 @@ internal static partial class DbtEndpoints
             return openError!;
         }
 
-        var dryRun = context.Request.Query.ContainsKey("dryRun") &&
-                     bool.TryParse(context.Request.Query["dryRun"], out var dr) && dr;
         var replace = (context.Request.Query.ContainsKey("replace") &&
                        bool.TryParse(context.Request.Query["replace"], out var rep) && rep) ||
                       string.Equals(context.Request.Query["mode"], "replace", StringComparison.OrdinalIgnoreCase);
@@ -476,48 +469,26 @@ internal static partial class DbtEndpoints
         }
     }
 
-    internal static async Task<IResult> HandleValidateContractAsync(
-        HttpContext context,
-        IModuleRequestContext requestContext,
-        [FromServices] IDbtContractValidator validator)
+    /// <summary>Strict <c>dryRun</c> parsing: only one <c>true</c> or <c>false</c> is valid, anything else is a 400 so a typo never applies.</summary>
+    private static bool TryReadDryRun(HttpContext context, IModuleRequestContext requestContext, out bool dryRun, out IResult? error)
     {
-        // Review E-7 / SG-13: dbt state is global and carries no table ownership; only canonical ClusterAdmin (OD-9) or DbtAdmin.
-        var isPrivileged = requestContext.IsGlobalGovernanceAdmin(context.User) ||
-                           context.User.IsInRole("DbtAdmin");
-        if (!isPrivileged)
+        dryRun = false;
+        error = null;
+        var values = context.Request.Query["dryRun"];
+        if (values.Count == 0)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return true;
         }
 
-        var maxManifestBytes = DbtPayloadStreamHelper.ResolveMaxManifestBytes(context);
-        var manifestTooLarge = DbtPayloadStreamHelper.FormatTooLargeMessage("Manifest size", maxManifestBytes);
-        var limitError = requestContext.TryApplyBodyLimit(context.Request, maxManifestBytes, manifestTooLarge);
-        if (limitError != null)
+        if (values.Count == 1 && bool.TryParse(values[0], out dryRun) &&
+            (string.Equals(values[0], "true", StringComparison.OrdinalIgnoreCase) || string.Equals(values[0], "false", StringComparison.OrdinalIgnoreCase)))
         {
-            return limitError;
+            return true;
         }
 
-        try
-        {
-            return await RunBoundedIngestionAsync(context, requestContext, () =>
-                requestContext.WithBodyLimitAsync(async () =>
-                {
-                    try
-                    {
-                        var result = await validator.ValidateContractsStreamAsync(context.Request.Body, context.RequestAborted);
-                        return result.IsCompatible ? Results.Ok(result) : Results.UnprocessableEntity(result);
-                    }
-                    catch (DbtManifestSubtreeTooLargeException ex)
-                    {
-                        LogFailure(context, ex, ex.ReasonCode);
-                        return requestContext.BadRequest(ex.ReasonCode, "A JSON subtree in the dbt manifest exceeds the maximum allowed size.", context);
-                    }
-                }, manifestTooLarge));
-        }
-        catch (OutOfMemoryException ex)
-        {
-            return HandleInsufficientMemory(context, requestContext, ex, "Insufficient memory to validate dbt manifest contracts. Retry later or increase gateway memory.");
-        }
+        dryRun = false;
+        error = requestContext.BadRequest("BAD_REQUEST", "dryRun must be 'true' or 'false'.", context);
+        return false;
     }
 
     internal static async Task<IResult> HandleSyncAsync(
@@ -525,6 +496,11 @@ internal static partial class DbtEndpoints
         IModuleRequestContext requestContext,
         [FromServices] IDbtMetadataIngestionService dbtService)
     {
+        if (!TryReadDryRun(context, requestContext, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
         // Review E-7: this endpoint changes global state (metadata, quarantine); a DataOwner role is not enough because
         // it carries no table ownership here. Only global governance administrators or the dedicated DbtAdmin role.
         var isCanonicalClusterAdmin = requestContext.IsCanonicalClusterAdmin(context.User);
@@ -535,9 +511,6 @@ internal static partial class DbtEndpoints
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
-
-        var dryRun = context.Request.Query.ContainsKey("dryRun") &&
-                     bool.TryParse(context.Request.Query["dryRun"], out var dr) && dr;
 
         var rebindOrphaned = false;
         if (context.Request.Query.TryGetValue("rebindOrphaned", out var rebindRaw) &&
@@ -824,22 +797,5 @@ internal static partial class DbtEndpoints
                     context);
             }
         });
-    }
-
-    internal static async Task<IResult> HandleListDbtMetricsAsync(
-        HttpContext context,
-        IModuleRequestContext requestContext,
-        [FromServices] ISemanticCatalogService semanticCatalog,
-        [FromServices] SemanticTenancy semanticTenancy)
-    {
-        var dataset = context.Request.Query["dataset"].ToString();
-        var tenant = semanticTenancy.ResolveCallerTenant(context.User);
-        IReadOnlyList<DbtMetric> metrics = tenant is null
-            ? []
-            : await semanticCatalog.ListMetricsAsync(
-                string.IsNullOrWhiteSpace(dataset) ? null : dataset,
-                requestContext.GetRequestTenant(context),
-                context.RequestAborted);
-        return Results.Ok(SemanticMetricCatalogProjection.Project(metrics, context.User));
     }
 }

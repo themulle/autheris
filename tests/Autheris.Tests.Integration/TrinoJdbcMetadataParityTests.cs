@@ -30,7 +30,7 @@ public sealed class TrinoJdbcMetadataParityTests : IClassFixture<RowFilterChanne
         string? cursor = null;
         do
         {
-            var url = "/api/v1/catalog/objects?pageSize=200" + (cursor is null ? string.Empty : "&cursor=" + Uri.EscapeDataString(cursor));
+            var url = "/api/v1/catalog/objects?limit=200" + (cursor is null ? string.Empty : "&cursor=" + Uri.EscapeDataString(cursor));
             var discovery = await _fixture.Client().GetAsync(url);
             discovery.StatusCode.ShouldBe(HttpStatusCode.OK);
             using var page = JsonDocument.Parse(await discovery.Content.ReadAsStringAsync());
@@ -64,7 +64,7 @@ public sealed class TrinoJdbcMetadataParityTests : IClassFixture<RowFilterChanne
     [Fact]
     public async Task Security_TrinoJdbcColumns_FilterBySchemaAndTable_MatchesDiscoveryColumns()
     {
-        var discovery = await _fixture.Client().GetAsync("/api/v1/catalog/objects?pageSize=200");
+        var discovery = await _fixture.Client().GetAsync("/api/v1/catalog/objects?limit=200");
         discovery.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var page = JsonDocument.Parse(await discovery.Content.ReadAsStringAsync());
         var items = page.RootElement.GetProperty("items").EnumerateArray()

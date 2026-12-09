@@ -1,0 +1,35 @@
+# API Guidelines
+
+Rules that every HTTP API of the gateway follows. They keep REST, MCP and GraphQL consistent so that one client can use any channel with the same vocabulary.
+
+## Vocabulary (glossary)
+
+One concept has one name in the external contract (`autheris-external-v1.openapi.json`).
+
+| Concept | Field | Notes |
+|---|---|---|
+| Grantee of a grant or request | `granteeRef` | An object `{ "type": "USER", "id": "<sid or principal id>" }`. `type` is `USER`, `GROUP` or `SERVICE_PRINCIPAL`. It replaces the former `granteeType` plus `granteeSid`, `grantee` and string `granteeRef`, in responses and in request bodies. |
+| A table, addressed by its qualified name | `objectId` | The string `domain.schema.name`, the same format the catalog uses. It replaces `table` in consent requests, grants and request targets. |
+| The bare table name | `tableName` | Only next to `domain` and `schema`. |
+| The key of a dataset | `datasetId` | The string `domain.schema.table`, the same format as `objectId`. Parsed strictly: no `%`, `/`, `\`, `?`, `#`, control characters or outer whitespace; two parts mean `default.schema.table`; at most 512 characters. The table uuid is internal and is never accepted or emitted. It replaces `tableId`. |
+| The key of a column | `columnId` | The string `domain.schema.table.column`: the dataset form followed by the column name, split at the third dot, so the column name may contain `.`. No two-part dataset form. The column name is matched exactly first, then case-insensitively; an ambiguous case-insensitive match is not found. Parsed strictly like `datasetId`; the column name is at most 256 characters. The column uuid is internal and is never accepted or emitted. An unknown dataset, an unknown column, another tenant's column and a caller without classification authority all answer the same 404. |
+| The key of a data product | `productId` | The string `schema.name`: exactly two parts, each 1 to 63 characters, no outer whitespace, and none of `%`, `/`, `\`, `?`, `#` or control characters. Nothing is decoded or trimmed. The product routes take it as `/api/v1/products/{productId}`; the product list and detail responses carry it (`product_id` in the snake_case product view, `productId` in discovery and explain). An unknown product, another tenant's product and a hidden product all answer the same 404. The containers routes keep the uuid. |
+
+Synonyms that must not appear as a property or path parameter of the external contract: `granteeSid`, `grantee`, `granteeId`, `tableId`, `table`, `targetTable`. `ExternalContractVocabularyTests` enforces this on the OpenAPI document. The rule applies to properties and path parameters. The `table` and `grantee` query parameters of the list endpoints are renamed in a later change. A removed synonym is not accepted on input: an unknown property is ignored and is never mapped to a grantee or a table.
+
+## Enum values
+
+- Enum values on the wire are UPPER_SNAKE (`SERVICE_PRINCIPAL`, `DATA_OWNER`, `PENDING_SECOND_APPROVAL`). One converter, registered once for the HTTP JSON options, produces them. Acronyms and product names stay together as one word (`GRAPHQL`, `ODATA`, `WEBSQL`, `IT_ADMIN`), following `EnumWireNamingPolicy`. Do not add per-endpoint enum converters.
+- Input is parsed strictly and case-insensitively against the defined members (`EnumWireFormat.TryParse`). Integers, comma lists, undefined names and input longer than 64 characters are rejected. A failed parse is a `400` with a fixed message; it never echoes the submitted value and never falls back to a default member.
+- Authorization decisions use the parsed enum, never the wire string.
+- Persisted values, audit details and hash or signature inputs keep their stored spelling (for example `GranteeType.ToString()`). The wire spelling is used only at HTTP and MCP egress.
+- OpenAPI declares enum-typed strings with a closed `enum` list and a `maxLength` of at most 64, and never an integer alternative.
+- Statuses are UPPER_SNAKE constants (`ApiStatusValues`).
+
+## Action routes
+
+An action on a resource is a sub-path verb of the resource: `POST /api/v1/consents/grants/{id}/revoke`. Do not use a `:verb` suffix and do not build verb-compound paths for new routes.
+
+## The `{domain}` path segment
+
+In `/api/v1/data/{domain}/...` and `/odata/{domain}/...`, `{domain}` is the **data-source namespace** (the name of the registered data source). It is not a governance domain and not a catalog container.

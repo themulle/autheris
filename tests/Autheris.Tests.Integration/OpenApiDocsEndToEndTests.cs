@@ -119,7 +119,8 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
 
     /// <summary>Macht aus absoluten oder relativen Links einen Pfad fuer den In-Memory-Client.</summary>
     private static string ToRelative(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var abs) ? abs.PathAndQuery : url;
+        // A rooted path such as "/odata/v4/$openapi?domain=x" parses as an absolute file URI on Unix and loses its query string.
+        !url.StartsWith('/') && Uri.TryCreate(url, UriKind.Absolute, out var abs) ? abs.PathAndQuery : url;
 
     private static IEnumerable<string> CollectRefs(JsonNode? node)
     {
@@ -192,7 +193,7 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
         await RegisterCatalogAsync();
         var client = Admin();
 
-        var index = await client.GetAsync("/odata/v4/$openapi/index");
+        var index = await client.GetAsync("/api/v1/openapi");
         index.StatusCode.ShouldBe(HttpStatusCode.OK);
         var indexJson = await index.Content.ReadAsStringAsync();
         indexJson.ShouldNotContain("/odata/v4/odata/v4", customMessage: "Index verlinkt doppelten Pfad");
@@ -214,7 +215,7 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
             var body = await response.Content.ReadAsStringAsync();
             body.ShouldNotBeNullOrWhiteSpace($"leere Antwort: {url}");
 
-            if (url.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
+            if (url.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) || url.Contains("format=yaml", StringComparison.OrdinalIgnoreCase))
             {
                 body.ShouldContain("openapi:", customMessage: $"YAML ohne openapi-Kopf: {url}");
                 body.ShouldContain("paths:", customMessage: $"YAML ohne paths: {url}");
@@ -225,8 +226,6 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
             }
         }
 
-        // Der Alias liefert dasselbe Verzeichnis
-        (await client.GetAsync("/api/v1/openapi/index")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     // ---------- SQLite-Tabelle taucht in der Doku auf und der dokumentierte Endpunkt existiert ----------
@@ -236,14 +235,14 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
         await RegisterCatalogAsync();
         var client = Admin();
 
-        var json = await (await client.GetAsync("/odata/v4/default/openapi.json")).Content.ReadAsStringAsync();
+        var json = await (await client.GetAsync("/odata/v4/$openapi?domain=default")).Content.ReadAsStringAsync();
         var spec = JsonNode.Parse(json)!.AsObject();
         var paths = spec["paths"]!.AsObject().Select(p => p.Key).ToList();
         var tablePath = paths.FirstOrDefault(p => p.Contains("e2e_cranes", StringComparison.OrdinalIgnoreCase));
         tablePath.ShouldNotBeNull("e2e_cranes nicht in der Domain-Spec dokumentiert");
 
         // YAML-Variante enthaelt denselben Pfad
-        var yaml = await (await client.GetAsync("/odata/v4/default/openapi.yaml")).Content.ReadAsStringAsync();
+        var yaml = await (await client.GetAsync("/odata/v4/$openapi?domain=default&format=yaml")).Content.ReadAsStringAsync();
         yaml.ShouldContain(tablePath!);
 
         // Dokumentierter Pfad (relativ zu servers[0].url bzw. /odata/v4) ist kein 404 / 5xx
@@ -253,7 +252,7 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
         ((int)call.StatusCode).ShouldBeLessThan(500);
 
         // Entity-Schema separat abrufbar
-        var schema = await client.GetAsync("/odata/v4/$openapi/schemas/default/public/e2e_cranes");
+        var schema = await client.GetAsync("/odata/v4/$openapi?domain=default&schema=public&table=e2e_cranes");
         schema.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
@@ -286,9 +285,6 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
     // ---------- Docs-UI verweist nur auf lebende Spec-URLs ----------
     [Theory]
     [InlineData("/ui/swagger")]
-    [InlineData("/docs")]
-    [InlineData("/docs?domain=default")]
-    [InlineData("/odata/v4/$swagger")]
     public async Task SwaggerUi_ReferencesOnlyReachableSpecs(string page)
     {
         await RegisterCatalogAsync();
@@ -317,8 +313,6 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
     // ---------- Offline: Swagger UI kommt komplett vom Gateway, nichts vom CDN ----------
     [Theory]
     [InlineData("/ui/swagger")]
-    [InlineData("/docs")]
-    [InlineData("/odata/v4/$swagger")]
     public async Task SwaggerUi_IsServedOffline_WithoutExternalHosts(string page)
     {
         var client = Admin();
@@ -354,7 +348,7 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
     // ---------- Reverse Proxy: Index-Links muessen zur externen Adresse passen ----------
     private static async Task<List<string>> IndexUrlsAsync(HttpClient client)
     {
-        var r = await client.GetAsync("/odata/v4/$openapi/index");
+        var r = await client.GetAsync("/api/v1/openapi");
         r.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
         var urls = new List<string>();
@@ -422,11 +416,11 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
     public async Task OpenApi_Anonymous_RequiresAuth_Authenticated_IsAccessible()
     {
         var anon = _factory.CreateClient();
-        var closed = await anon.GetAsync("/odata/v4/$openapi/index");
+        var closed = await anon.GetAsync("/api/v1/openapi");
         ((int)closed.StatusCode).ShouldBeOneOf(401, 403);
 
         var admin = Admin();
-        (await admin.GetAsync("/odata/v4/$openapi/index")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.GetAsync("/api/v1/openapi")).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await admin.GetAsync("/api/v1/queries/openapi.json")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 

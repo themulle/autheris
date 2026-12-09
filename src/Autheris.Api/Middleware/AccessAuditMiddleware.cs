@@ -484,6 +484,12 @@ public sealed class AccessAuditMiddleware
                 if (principalContext.ResolvedTenant is { } resolvedTenant && resolvedTenant.Value is not null)
                 {
                     auditContext.TenantId = resolvedTenant;
+                    if (principalContext.TenantSelectedByHeader)
+                    {
+                        // Only the fact of the override and the validated home tenant are recorded; never the raw header.
+                        auditContext.AdditionalDetails["tenantOverride"] = true;
+                        auditContext.AdditionalDetails["homeTenant"] = (principalContext.HomeTenant ?? TenantId.Platform).Value;
+                    }
                 }
                 else if (principalContext.TenantClaimInvalid)
                 {
@@ -509,12 +515,18 @@ public sealed class AccessAuditMiddleware
         if (context.Request.Path.StartsWithSegments(GatewayApplicationBuilderExtensions.ResolveGraphQlPath(_options.Value), StringComparison.OrdinalIgnoreCase))
             return "GraphQL";
         if (McpPathResolver.IsMcpRequest(context.Request.Path, _options.Value)) return "MCP";
+        return ResolvePathChannel(path);
+    }
+
+    /// <summary>Audit channel derived from the path prefix alone (GraphQL and MCP are resolved from configuration before this).</summary>
+    internal static string ResolvePathChannel(string path)
+    {
         if (path.StartsWith("/odata", StringComparison.OrdinalIgnoreCase)) return "OData";
         if (path.StartsWith("/api/v1/websql", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/api/v1/sql", StringComparison.OrdinalIgnoreCase)) return "WebSQL";
         if (path.StartsWith("/api/v1/lakehouse", StringComparison.OrdinalIgnoreCase)) return "Iceberg";
         if (path.StartsWith("/api/v1/duckdb", StringComparison.OrdinalIgnoreCase)) return "DuckDB";
         if (path.StartsWith("/api/v1/envoy", StringComparison.OrdinalIgnoreCase)) return "Envoy";
-        if (path.StartsWith("/api/webhooks", StringComparison.OrdinalIgnoreCase)) return "Webhook";
+        if (path.StartsWith(ApiRoutes.Webhooks, StringComparison.OrdinalIgnoreCase)) return "Webhook";
         return "REST";
     }
 }

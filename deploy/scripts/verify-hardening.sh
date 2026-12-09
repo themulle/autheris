@@ -271,12 +271,27 @@ if command -v helm >/dev/null 2>&1; then
         grep -q 'value: "FILE:/etc/autheris/krb5/krb5.keytab"' <<<"${JOB_BLOCK}" || { echo "ERROR: migration job KRB5_KTNAME missing" >&2; FAILURES=$((FAILURES + 1)); }
     fi
 
-    # Admin API exposure (issue #281, SEC-281-6): the default ingress must deny /api/admin; exposeAdmin=true must remove the rule.
+    # Admin deny rules (SEC-281-6, moved under /api/v1/admin): one Prefix rule per moved admin area; other admin routes stay exposed.
+    ADMIN_DENY_PATHS=(/api/v1/admin/trusted-documents /api/v1/admin/tokens /api/v1/admin/tenant-registry)
+    has_all_admin_deny_paths() {
+        local rendered="$1" denied
+        for denied in "${ADMIN_DENY_PATHS[@]}"; do
+            grep -q "path: ${denied}\$" <<<"${rendered}" || return 1
+        done
+    }
+    has_any_admin_deny_path() {
+        local rendered="$1" denied
+        for denied in "${ADMIN_DENY_PATHS[@]}"; do
+            grep -q "path: ${denied}\$" <<<"${rendered}" && return 0
+        done
+        return 1
+    }
+    # Admin API exposure (issue #281, SEC-281-6): the default ingress must deny the three /api/v1/admin prefixes (trusted-documents, tokens, tenant-registry); exposeAdmin=true must remove the rule.
     if ! DEFOUT="$(render)"; then
         echo "ERROR: default Helm render failed: ${DEFOUT}" >&2
         FAILURES=$((FAILURES + 1))
-    elif ! grep -q 'path: /api/admin' <<<"${DEFOUT}" || ! grep -q -- '-admin-blocked' <<<"${DEFOUT}"; then
-        echo "ERROR: default Helm ingress exposes /api/admin (no deny rule rendered)" >&2
+    elif ! has_all_admin_deny_paths "${DEFOUT}" || ! grep -q -- '-admin-blocked' <<<"${DEFOUT}"; then
+        echo "ERROR: default Helm ingress exposes a moved admin prefix (deny rule missing for one of ${ADMIN_DENY_PATHS[*]})" >&2
         FAILURES=$((FAILURES + 1))
     elif grep -qi 'snippet' <<<"${DEFOUT}"; then
         echo "ERROR: default Helm render contains a snippet annotation" >&2
@@ -285,28 +300,28 @@ if command -v helm >/dev/null 2>&1; then
     if ! OPTOUT="$(render --set ingress.exposeAdmin=true)"; then
         echo "ERROR: Helm render with ingress.exposeAdmin=true failed: ${OPTOUT}" >&2
         FAILURES=$((FAILURES + 1))
-    elif grep -q 'path: /api/admin' <<<"${OPTOUT}"; then
-        echo "ERROR: ingress.exposeAdmin=true still renders the /api/admin rule" >&2
+    elif has_any_admin_deny_path "${OPTOUT}"; then
+        echo "ERROR: ingress.exposeAdmin=true still renders an admin deny rule" >&2
         FAILURES=$((FAILURES + 1))
     fi
     # A non-boolean exposeAdmin must keep the deny rule (fail closed).
-    if ! STROUT="$(render --set-string ingress.exposeAdmin=true)" || ! grep -q 'path: /api/admin' <<<"${STROUT}"; then
-        echo "ERROR: string ingress.exposeAdmin=true must keep the /api/admin deny rule" >&2
+    if ! STROUT="$(render --set-string ingress.exposeAdmin=true)" || ! has_all_admin_deny_paths "${STROUT}"; then
+        echo "ERROR: string ingress.exposeAdmin=true must keep the admin deny rules" >&2
         FAILURES=$((FAILURES + 1))
     fi
     # nginx: use-regex makes the deny case-insensitive; no snippet annotation may ever be rendered.
     if ! NGXOUT="$(render --set ingress.className=nginx)"; then
         echo "ERROR: nginx Helm render failed: ${NGXOUT}" >&2
         FAILURES=$((FAILURES + 1))
-    elif ! grep -q 'nginx.ingress.kubernetes.io/use-regex: "true"' <<<"${NGXOUT}" || ! grep -q 'path: /api/admin' <<<"${NGXOUT}"; then
-        echo "ERROR: nginx Helm render lacks use-regex or the /api/admin deny rule" >&2
+    elif ! grep -q 'nginx.ingress.kubernetes.io/use-regex: "true"' <<<"${NGXOUT}" || ! has_all_admin_deny_paths "${NGXOUT}"; then
+        echo "ERROR: nginx Helm render lacks use-regex or one of the admin deny rules" >&2
         FAILURES=$((FAILURES + 1))
     elif grep -qi 'snippet' <<<"${NGXOUT}"; then
         echo "ERROR: nginx Helm render contains a snippet annotation" >&2
         FAILURES=$((FAILURES + 1))
     fi
     if ! NGXOPT="$(render --set ingress.className=nginx --set ingress.nginxCaseInsensitiveAdminDeny=false)" \
-        || ! grep -q 'path: /api/admin' <<<"${NGXOPT}" || grep -q 'use-regex' <<<"${NGXOPT}"; then
+        || ! has_all_admin_deny_paths "${NGXOPT}" || grep -q 'use-regex' <<<"${NGXOPT}"; then
         echo "ERROR: nginx opt-out render must keep the deny rule and omit use-regex" >&2
         FAILURES=$((FAILURES + 1))
     fi

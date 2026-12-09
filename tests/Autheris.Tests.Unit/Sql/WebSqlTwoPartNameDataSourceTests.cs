@@ -113,11 +113,11 @@ public sealed class WebSqlTwoPartNameDataSourceTests
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                DefaultDataSourceName = "default",
-                AllowedDataSources = ["default", DataSource]
+                DefaultDataSourceName = "default"
             },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["default", DataSource],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["default"] = new() { Provider = "PostgreSql", ConnectionString = "Host=localhost;Database=default_db" },

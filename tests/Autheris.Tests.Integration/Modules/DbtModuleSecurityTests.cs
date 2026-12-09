@@ -41,10 +41,10 @@ public sealed class DbtModuleSecurityTests : IClassFixture<DbtModuleSecurityTest
     {
         using var client = _factory.CreateClient();
 
-        using var health = await client.GetAsync("/modules/dbt/health");
+        using var health = await client.GetAsync("/api/v1/integrations/dbt/health");
         health.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
-        using var sync = await client.PostAsync("/modules/dbt/sync", new StringContent("{}", Encoding.UTF8, "application/json"));
+        using var sync = await client.PostAsync("/api/v1/integrations/dbt/sync", new StringContent("{}", Encoding.UTF8, "application/json"));
         sync.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         using var legacy = await client.GetAsync("/api/extensions/dbt/health");
@@ -60,10 +60,10 @@ public sealed class DbtModuleSecurityTests : IClassFixture<DbtModuleSecurityTest
             + System.DateTimeOffset.UtcNow.ToString("O") + "\",\"data\":{\"runId\":42,\"runStatus\":\"Success\"}}";
         var signature = System.Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(Secret), Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
 
-        using var unsigned = await client.PostAsync("/api/webhooks/dbt-cloud", new StringContent(payload, Encoding.UTF8, "application/json"));
+        using var unsigned = await client.PostAsync("/api/v1/webhooks/dbt-cloud", new StringContent(payload, Encoding.UTF8, "application/json"));
         unsigned.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/dbt-cloud")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/webhooks/dbt-cloud")
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };

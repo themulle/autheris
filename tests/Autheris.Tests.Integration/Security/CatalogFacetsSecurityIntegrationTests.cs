@@ -51,7 +51,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         await SeedAsync();
         var client = Client("S-FACET-A", TenantA, "Autheris.Catalog.Read ReadOnlyTest");
 
-        var blockedWrite = await client.PostAsync("/api/v1/governance/consents/bundle", new StringContent("{}"));
+        var blockedWrite = await client.PostAsync("/api/v1/consents/bundle", new StringContent("{}"));
         blockedWrite.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await blockedWrite.Content.ReadAsStringAsync()).ShouldContain("READ_ONLY_TOKEN");
 
@@ -112,12 +112,12 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
             doc.RootElement.GetProperty("totalCount").GetInt32().ShouldBe(1);
         }
 
-        var filtered = await client.GetAsync($"/api/v1/catalog/objects?domain={HiddenBase.Domain}&pageSize=100");
+        var filtered = await client.GetAsync($"/api/v1/catalog/objects?domain={HiddenBase.Domain}&limit=100");
         filtered.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var filteredDoc = JsonDocument.Parse(await filtered.Content.ReadAsStringAsync());
         filteredDoc.RootElement.GetProperty("items").GetArrayLength().ShouldBe(0);
 
-        var listed = await client.GetAsync("/api/v1/catalog/objects?pageSize=100");
+        var listed = await client.GetAsync("/api/v1/catalog/objects?limit=100");
         listed.StatusCode.ShouldBe(HttpStatusCode.OK);
         var listedBody = await listed.Content.ReadAsStringAsync();
         listedBody.ShouldContain("origin_view");
@@ -318,6 +318,10 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
             Factory = Root.WithWebHostBuilder(b =>
             {
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
+                // the fixture sources must be enabled, a source that is not enabled is hidden from every listing (issue #1640)
+                b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_a");
+                b.UseSetting("Gateway:DataSources:Allowlist:1", "dom_b");
+                b.UseSetting("Gateway:DataSources:Allowlist:2", "dom_hidden_base");
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogFacetsSecurity"));
@@ -328,6 +332,10 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
             RateLimitedFactory = Root.WithWebHostBuilder(b =>
             {
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
+                // the fixture sources must be enabled, a source that is not enabled is hidden from every listing (issue #1640)
+                b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_a");
+                b.UseSetting("Gateway:DataSources:Allowlist:1", "dom_b");
+                b.UseSetting("Gateway:DataSources:Allowlist:2", "dom_hidden_base");
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:Catalog:Discovery:RequestsPerMinute", "1");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");

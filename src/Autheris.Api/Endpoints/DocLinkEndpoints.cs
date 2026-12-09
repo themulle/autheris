@@ -11,6 +11,7 @@ using Autheris.Api.Hosting;
 using Autheris.Application.Docs.Interfaces;
 using Autheris.Application.Docs.Services;
 using Autheris.Domain.Audit;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -33,7 +34,7 @@ public static class DocLinkEndpoints
         app.MapPut("/api/v1/docs/apps/{appId}/documents/{category}/{docId}/links", async (
             string appId, string category, string docId, DocLinksBody body, HttpContext httpContext, IDocLinkService links, CancellationToken ct) =>
         {
-            if (!Enum.TryParse<DocCategory>(category, true, out var parsedCategory) || !TryMap(body, out var targets))
+            if (!EnumWireFormat.TryParse<DocCategory>(category, out var parsedCategory) || !TryMap(body, out var targets))
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The link request is invalid.", httpContext);
             }
@@ -57,7 +58,7 @@ public static class DocLinkEndpoints
         app.MapPut("/api/v1/docs/apps/{appId}/documents/{category}/{docId}/discovery", async (
             string appId, string category, string docId, DocDiscoveryBody body, HttpContext httpContext, IDocLinkService links, CancellationToken ct) =>
         {
-            if (!Enum.TryParse<DocCategory>(category, true, out var parsedCategory))
+            if (!EnumWireFormat.TryParse<DocCategory>(category, out var parsedCategory))
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The document category is invalid.", httpContext);
             }
@@ -75,7 +76,7 @@ public static class DocLinkEndpoints
         if (body?.Targets is null) return false;
         foreach (var t in body.Targets)
         {
-            if (t is null || !Enum.TryParse<DocLinkTargetKind>(t.Kind, true, out var kind) || !Enum.IsDefined(kind)) return false;
+            if (t is null || !EnumWireFormat.TryParse<DocLinkTargetKind>(t.Kind, out var kind)) return false;
             targets.Add(new DocLinkTarget(kind, t.Domain ?? string.Empty, t.Schema ?? string.Empty, t.Name ?? string.Empty, string.IsNullOrWhiteSpace(t.Column) ? null : t.Column));
         }
 

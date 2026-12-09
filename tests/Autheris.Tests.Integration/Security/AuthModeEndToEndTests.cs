@@ -298,7 +298,7 @@ public sealed class AuthModeEndToEndTests : IClassFixture<AuthModeEndToEndTests.
     [MemberData(nameof(Modes))]
     public async Task Same_user_same_groups_identical_security_context_across_modes(Mode mode)
     {
-        using var request = Get("/api/auth/login", mode);
+        using var request = Get("/api/v1/auth/login", mode);
         var response = await _fixture.Factory.CreateClient().SendAsync(request);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -345,7 +345,7 @@ public sealed class AuthModeEndToEndTests : IClassFixture<AuthModeEndToEndTests.
         var decisionTrace = restrictedJson.RootElement.GetProperty("decisionTrace");
         decisionTrace.ValueKind.ShouldBe(JsonValueKind.Array);
         decisionTrace.EnumerateArray().Select(e => e.GetProperty("mechanism").GetString())
-            .ShouldNotContain(m => m == "VirtualFilter" || m == "FederatedVirtualFilter" || m == "AuthorizationHook");
+            .ShouldNotContain(m => m == "VIRTUAL_FILTER" || m == "FEDERATED_VIRTUAL_FILTER" || m == "AUTHORIZATION_HOOK");
         foreach (var entry in decisionTrace.EnumerateArray())
         {
             if (entry.TryGetProperty("sourceId", out var traceSourceId))
@@ -375,7 +375,7 @@ public sealed class AuthModeEndToEndTests : IClassFixture<AuthModeEndToEndTests.
     [Fact]
     public async Task Upstream_untrusted_peer_returns_401()
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/authz/objects/" + Restricted + "/grants");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/grants?objectId=" + Restricted);
         AddForwardAuthHeaders(request);
         request.Headers.Add(PeerHeader, "203.0.113.7");
 
@@ -388,7 +388,7 @@ public sealed class AuthModeEndToEndTests : IClassFixture<AuthModeEndToEndTests.
     [Fact]
     public async Task Both_mode_ambiguous_identity_returns_401()
     {
-        using var request = Get("/api/v1/authz/objects/" + Restricted + "/grants", Mode.Jwt);
+        using var request = Get("/api/v1/grants?objectId=" + Restricted, Mode.Jwt);
         AddForwardAuthHeaders(request);
 
         var response = await _fixture.Factory.CreateClient().SendAsync(request);

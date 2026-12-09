@@ -104,7 +104,7 @@ public static partial class GovernanceEndpoints
         var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin]);
         if (!isPrivileged)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         if (req == null)
@@ -399,7 +399,7 @@ public static partial class GovernanceEndpoints
                     })
                 };
                 await auditRepo.RecordRequiredAsync(failAudit, CancellationToken.None).ConfigureAwait(false);
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return ApiProblems.ServiceUnavailable(httpContext: context);
             }
         }
         else
@@ -410,7 +410,7 @@ public static partial class GovernanceEndpoints
                 var bumped = await clusterState.IncrementAsync($"profile_epoch:{tenantId.Value}", 1, TimeSpan.Zero, CancellationToken.None).ConfigureAwait(false);
                 if (!bumped.HasValue)
                 {
-                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                    return ApiProblems.ServiceUnavailable(httpContext: context);
                 }
             }
         }
@@ -419,7 +419,7 @@ public static partial class GovernanceEndpoints
             ? "Bulk consent and unmasked access profile successfully created and activated."
             : "Bulk consent and access profile successfully created and activated.";
 
-        return Results.Created($"/api/v1/profiles/{profileId}", new
+        return Results.Created($"/api/v1/governance/access-profiles/{profileId}", new
         {
             profileId,
             subject = trimmedSubject,
@@ -440,14 +440,15 @@ public static partial class GovernanceEndpoints
         var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.ClusterAdmin, GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
         if (!isPrivileged)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         var tenantId = EndpointSecurity.GetRequestTenant(context);
         var profiles = await accessProfileRepo.GetAllProfilesAsync(tenantId, ct).ConfigureAwait(false);
         var limits = IndividualGrantLimitsResolution.GetIndividualGrantLimits(context.RequestServices);
         var json = ProfileJsonOptions(context);
-        return Results.Ok(profiles.Select(p => ProfileView(p, limits, json)).ToList());
+        var showRejectDetails = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin);
+        return Results.Ok(profiles.Select(p => ProfileView(showRejectDetails ? p : WithoutRejectDetails(p), limits, json)).ToList());
     }
 
     internal static async Task<IResult> GetProfileByIdAsync(
@@ -459,7 +460,7 @@ public static partial class GovernanceEndpoints
         var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.ClusterAdmin, GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
         if (!isPrivileged)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         var tenantId = EndpointSecurity.GetRequestTenant(context);
@@ -469,7 +470,99 @@ public static partial class GovernanceEndpoints
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The profile was not found.", context);
         }
 
-        return Results.Ok(ProfileView(profile, IndividualGrantLimitsResolution.GetIndividualGrantLimits(context.RequestServices), ProfileJsonOptions(context)));
+        var shown = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin) ? profile : WithoutRejectDetails(profile);
+        return Results.Ok(ProfileView(shown, IndividualGrantLimitsResolution.GetIndividualGrantLimits(context.RequestServices), ProfileJsonOptions(context)));
+    }
+
+    /// <summary>The reject reason and the rejecting person are only shown to Data Governance; every other reader gets the state without them.</summary>
+    private static AccessProfile WithoutRejectDetails(AccessProfile p) => new()
+    {
+        ProfileId = p.ProfileId, Name = p.Name, TenantId = p.TenantId, MaskingMode = p.MaskingMode, TargetTables = p.TargetTables, RowScope = p.RowScope,
+        WriteRules = p.WriteRules, CreatedAt = p.CreatedAt, ValidTo = p.ValidTo, Justification = p.Justification, CreatedBy = p.CreatedBy,
+        Assignments = [.. p.Assignments.Select(a => a with { RejectReason = null, RejectedBy = null })]
+    };
+
+    /// <summary>
+    /// The one decider gate of an access-profile assignment, shared by the decision route and the approver inbox. It returns null when the caller may decide, otherwise the refusal.
+    /// The grantee never decides; the requester may reject (withdraw) but never approve; for an individual Unmasked grant the caller must be the data owner (or a delegate) of every matched table.
+    /// </summary>
+    internal static async Task<IResult?> CheckProfileAssignmentDeciderAsync(
+        HttpContext context,
+        AccessProfile profile,
+        AccessProfileAssignment assignment,
+        string callerSid,
+        bool approve,
+        CancellationToken ct,
+        Dictionary<string, IResult?>? ownerCache = null)
+    {
+        if (IsSelfGrantSubject(context, assignment.Subject.Trim()))
+        {
+            return approve
+                ? ApiProblems.Forbidden(AccessProfileAssignmentRules.SameApprover, "Four-eyes: the approver must differ from the requester and the grantee.", context)
+                : ApiProblems.Forbidden(httpContext: context);
+        }
+
+        if (approve && string.Equals(assignment.CreatedBy?.Trim(), callerSid, StringComparison.OrdinalIgnoreCase))
+        {
+            return ApiProblems.Forbidden(AccessProfileAssignmentRules.SameApprover, "Four-eyes: the approver must differ from the requester and the grantee.", context);
+        }
+
+        // Route (b): an individual Unmasked grant needs the data owner (or delegate) of every matched table, for either decision.
+        if (profile.MaskingMode != MaskingPolicyMode.Unmasked || assignment.SubjectType != AccessProfileSubjectType.User || assignment.Kind != AccessProfileAssignmentKind.Standard)
+        {
+            return null;
+        }
+
+        if (ownerCache != null && ownerCache.TryGetValue(profile.ProfileId, out var cached))
+        {
+            return cached;
+        }
+
+        var refusal = await CheckDataOwnerOfProfileTablesAsync(context, profile, callerSid, ct).ConfigureAwait(false);
+        if (ownerCache != null)
+        {
+            ownerCache[profile.ProfileId] = refusal;
+        }
+
+        return refusal;
+    }
+
+    private static async Task<IResult?> CheckDataOwnerOfProfileTablesAsync(HttpContext context, AccessProfile profile, string callerSid, CancellationToken ct)
+    {
+        // EP-01: Individual unmasked assignment may only be decided for concrete patterns (no wildcard)
+        if (profile.HasWildcardPattern)
+        {
+            return ApiProblems.Forbidden(ApiErrorCodes.DataOwnerApprovalRequired, "Individual unmasked assignments cannot be decided for wildcard target tables.", context);
+        }
+
+        var owners = context.RequestServices.GetService<IContainerOwnership>();
+        var metaRepo = context.RequestServices.GetService<ITableMetadataRepository>();
+        if (owners == null || metaRepo == null)
+        {
+            return ApiProblems.ServiceUnavailable(httpContext: context); // fail closed: ownership cannot be verified
+        }
+
+        var matched = await CatalogTablePageReader.ReadAllAsync(
+            metaRepo,
+            new CatalogTableQuery(IncludeInactive: false),
+            t => t.Table.IsActive && profile.MatchesTable(t.Identifier),
+            ct: ct).ConfigureAwait(false);
+
+        // EP-01: At least one table must match
+        if (matched.Count == 0)
+        {
+            return ApiProblems.Forbidden(ApiErrorCodes.DataOwnerApprovalRequired, "No catalogued tables match the profile target tables.", context);
+        }
+
+        foreach (var table in matched)
+        {
+            if (!await owners.IsAuthorizedApproverForTableAsync(table.Identifier, new Sid(callerSid), ct).ConfigureAwait(false))
+            {
+                return ApiProblems.Forbidden(ApiErrorCodes.DataOwnerApprovalRequired, "The caller is not the data owner or a delegate of a matched table.", context);
+            }
+        }
+
+        return null;
     }
 
     private static JsonSerializerOptions ProfileJsonOptions(HttpContext context) =>
@@ -489,113 +582,135 @@ public static partial class GovernanceEndpoints
     }
 
     /// <summary>
-    /// the second person approves an access-profile assignment (typically a standing Unmasked group/role mapping or an individual
-    /// Unmasked grant). Four-eyes: the approver is never the creator (requester) nor the grantee; for an individual Unmasked grant the approver must be the data
-    /// owner (or a delegate) of every matched table. The approval is a Tier-A audit event and bumps the profile epoch (an unavailable epoch store is a 503).
+    /// Decides a pending access-profile assignment by its id: <c>APPROVE</c> or <c>REJECT</c> (the reason is optional and only kept for a rejection).
+    /// Order: role (403), body, action and reason (400), lookup (404), decider gate (403/503), state (409), store.
     /// </summary>
-    internal static async Task<IResult> ApproveProfileAssignmentAsync(
-        string id,
-        ApproveProfileAssignmentRequest req,
+    internal static async Task<IResult> DecideProfileAssignmentAsync(
         HttpContext context,
+        string id,
+        Guid assignmentId,
         IAccessProfileRepository accessProfileRepo,
         CancellationToken ct)
     {
-        if (!GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin))
+        // Every refusal is audited as a denial by the request audit (never as the route's default approval type).
+        static IResult Refused(HttpContext http, string reason, IResult result)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            http.Features.Get<AuditContext>()?.Deny(reason, AuditEventTypes.AuthzEndpointDenied);
+            return result;
         }
 
-        if (req == null || string.IsNullOrWhiteSpace(req.Subject) || !Enum.TryParse<AccessProfileSubjectType>(req.SubjectType ?? "User", ignoreCase: true, out var subjectType) ||
-            !Enum.IsDefined(subjectType))
+        if (!GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin))
         {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "subject and a valid subjectType (User, Group, Role) are required.", context);
+            return Refused(context, "FORBIDDEN", ApiProblems.Forbidden(httpContext: context));
         }
 
         var callerSid = context.User.GetUserSid()?.Value ?? context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? context.User.Identity?.Name ?? string.Empty;
         if (string.IsNullOrWhiteSpace(callerSid))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return Refused(context, "FORBIDDEN", ApiProblems.Forbidden(httpContext: context));
         }
 
+        var (body, bodyError) = await Approvals.ApprovalDecisionRequest.ReadAsync<ProfileAssignmentDecisionRequest>(context, ct).ConfigureAwait(false);
+        if (body == null)
+        {
+            return Refused(context, "INVALID_DECISION_BODY", bodyError!);
+        }
+
+        if (!Approvals.ApprovalDecisionRequest.TryReadAction(context, body.Action, out var action, out var actionError))
+        {
+            return Refused(context, "INVALID_DECISION_ACTION", actionError!);
+        }
+
+        if (!Approvals.ApprovalDecisionRequest.TryNormalizeText(body.Reason, MaxAssignmentRejectReasonLength, out var reason))
+        {
+            return Refused(context, "INVALID_DECISION_REASON", ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The reason is invalid.", context));
+        }
+
+        var approve = action == Approvals.ApprovalAction.Approve;
         var tenantId = EndpointSecurity.GetRequestTenant(context);
         var profile = await accessProfileRepo.GetProfileAsync(tenantId, id, ct).ConfigureAwait(false);
-        var subject = req.Subject.Trim();
-        var assignment = profile?.Assignments.FirstOrDefault(a => a.SubjectType == subjectType && string.Equals(a.Subject, subject, StringComparison.OrdinalIgnoreCase));
+        var assignment = profile?.Assignments.FirstOrDefault(a => a.Id == assignmentId);
         if (profile == null || assignment == null)
         {
-            return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The assignment does not exist.", context);
+            return Refused(context, "ASSIGNMENT_NOT_FOUND", ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The assignment does not exist.", context));
         }
 
-        if (string.Equals(assignment.CreatedBy?.Trim(), callerSid, StringComparison.OrdinalIgnoreCase) || IsSelfGrantSubject(context, subject))
+        if (await CheckProfileAssignmentDeciderAsync(context, profile, assignment, callerSid, approve, ct).ConfigureAwait(false) is { } refusal)
         {
-            return ApiProblems.Forbidden(AccessProfileAssignmentRules.SameApprover, "Four-eyes: the approver must differ from the requester and the grantee.", context);
+            return Refused(context, "DECIDER_REFUSED", refusal);
         }
 
-        // Route (b): an individual Unmasked grant needs the data owner (or delegate) of every matched table.
-        if (profile.MaskingMode == MaskingPolicyMode.Unmasked && subjectType == AccessProfileSubjectType.User && assignment.Kind == AccessProfileAssignmentKind.Standard)
+        static IResult NotPendingResult(HttpContext http) =>
+            Refused(http, "ASSIGNMENT_NOT_PENDING", ApiProblems.Conflict(ApiErrorCodes.Conflict, "The assignment is not waiting for a decision.", http));
+
+        if (assignment.Status != AccessProfileAssignmentStatus.Pending || !AccessProfileAssignmentRules.NeedsApproval(profile))
         {
-            // EP-01: Individual unmasked assignment may only be approved for concrete patterns (no wildcard)
-            if (profile.HasWildcardPattern)
-            {
-                return ApiProblems.Forbidden(ApiErrorCodes.DataOwnerApprovalRequired, "Individual unmasked assignments cannot be approved for wildcard target tables.", context);
-            }
-
-            var owners = context.RequestServices.GetService<IContainerOwnership>();
-            var metaRepo = context.RequestServices.GetService<ITableMetadataRepository>();
-            if (owners == null || metaRepo == null)
-            {
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); // fail closed: ownership cannot be verified
-            }
-
-            var matched = await CatalogTablePageReader.ReadAllAsync(
-                metaRepo,
-                new CatalogTableQuery(IncludeInactive: false),
-                t => t.Table.IsActive && profile.MatchesTable(t.Identifier),
-                ct: ct).ConfigureAwait(false);
-
-            // EP-01: At least one table must match
-            if (matched.Count == 0)
-            {
-                return ApiProblems.Forbidden(ApiErrorCodes.DataOwnerApprovalRequired, "No catalogued tables match the profile target tables.", context);
-            }
-
-            foreach (var table in matched)
-            {
-                if (!await owners.IsAuthorizedApproverForTableAsync(table.Identifier, new Sid(callerSid), ct).ConfigureAwait(false))
-                {
-                    return ApiProblems.Forbidden(ApiErrorCodes.DataOwnerApprovalRequired, "The approver is not the data owner or a delegate of a matched table.", context);
-                }
-            }
+            return NotPendingResult(context);
         }
 
-        AccessProfileAssignment approved;
+        // The decision audit row is written by the store in the decision transaction; the reason text is never audited, only its length.
+        var actor = context.User.GetUserSid() ?? new Sid(callerSid);
+        var decisionAudit = new AuditLogEntry
+        {
+            TenantId = tenantId,
+            EventType = approve ? AuditEventTypes.ConsentApproved : AuditEventTypes.ConsentDenied,
+            ActorSid = actor,
+            TargetTable = string.Join(",", profile.TargetTables),
+            Decision = "ALLOW",
+            TraceId = context.Features.Get<AuditContext>()?.TraceId ?? context.TraceIdentifier,
+            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["profileId"] = id,
+                ["assignmentId"] = assignmentId,
+                ["action"] = approve ? "APPROVE" : "REJECT",
+                ["maskingMode"] = profile.MaskingMode.ToString(),
+                ["decidedBy"] = callerSid,
+                ["createdBy"] = assignment.CreatedBy,
+                ["rejectReasonLength"] = approve ? 0 : reason?.Length ?? 0
+            })
+        };
+
+        AccessProfileAssignment decided;
+        string? invalidationFailure = null;
         try
         {
-            approved = await accessProfileRepo.ApproveAssignmentAsync(tenantId, id, subjectType, subject, callerSid, ct).ConfigureAwait(false);
+            decided = await accessProfileRepo.DecideAssignmentAsync(tenantId, id, assignmentId, approve, callerSid, approve ? null : reason, decisionAudit, ct).ConfigureAwait(false);
+        }
+        catch (Autheris.Application.Audit.AuditUnavailableException ex)
+        {
+            // Nothing was committed: the assignment stays pending and no cache is touched. Only the exception type is logged.
+            if (context.RequestServices.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("Autheris.Api.Endpoints.ProfileAssignmentDecision") is { } logger)
+            {
+                Microsoft.Extensions.Logging.LoggerExtensions.LogError(logger, "The profile assignment decision audit is unavailable ({ExceptionType})", ex.GetType().Name);
+            }
+
+            DenyBestEffort(context, "DECISION_AUDIT_UNAVAILABLE");
+            return ApiProblems.ServiceUnavailable(httpContext: context);
+        }
+        catch (AccessProfileInvalidationFailedException ex)
+        {
+            // The decision is committed, but its follow-up failed (cache invalidation or audit chain anchor); the failure is audited below and the caller gets a 503 that does not claim the decision was lost.
+            decided = ex.Decided;
+            invalidationFailure = ProfileCacheInvalidationFailedReason;
+            LogDecisionFollowUpFailure(context, ex);
+        }
+        catch (AccessProfileAssignmentRejectedException ex) when (ex.Code == AccessProfileAssignmentRules.NotPending)
+        {
+            return NotPendingResult(context);
         }
         catch (AccessProfileAssignmentRejectedException ex)
         {
-            return ApiProblems.BadRequest(ex.Code, "The approval violates the grant rules.", context);
+            return Refused(context, ex.Code, ApiProblems.BadRequest(ex.Code, "The decision violates the grant rules.", context));
+        }
+        catch (KeyNotFoundException)
+        {
+            return Refused(context, "ASSIGNMENT_NOT_FOUND", ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The assignment does not exist.", context));
         }
 
         var auditRepo = context.RequestServices.GetRequiredService<Autheris.Application.Audit.IAuditWriter>();
-        var audit = new AuditLogEntry
-        {
-            TenantId = tenantId,
-            EventType = AuditEventTypes.ConsentApproved,
-            ActorSid = context.User.GetUserSid() ?? new Sid(callerSid),
-            TargetTable = string.Join(",", profile.TargetTables),
-            Decision = "ALLOW",
-            TraceId = context.TraceIdentifier,
-            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                profileId = id, subject, subjectType = subjectType.ToString(), maskingMode = profile.MaskingMode.ToString(), approvedBy = callerSid, createdBy = assignment.CreatedBy
-            })
-        };
-        await auditRepo.RecordRequiredAsync(audit, CancellationToken.None).ConfigureAwait(false);
 
-        var cache = context.RequestServices.GetService<Autheris.Application.Policy.Interfaces.IAccessProfileCache>();
-        if (cache != null)
+        // The approval changes what is effective, so the cache is invalidated before the response and the audit; a failure is a 503.
+        if (approve && invalidationFailure == null && context.RequestServices.GetService<Autheris.Application.Policy.Interfaces.IAccessProfileCache>() is { } cache)
         {
             try
             {
@@ -603,21 +718,61 @@ public static partial class GovernanceEndpoints
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                await auditRepo.RecordRequiredAsync(new AuditLogEntry
-                {
-                    TenantId = tenantId,
-                    EventType = AuditEventTypes.ProfileInvalidationFailed,
-                    ActorSid = context.User.GetUserSid() ?? new Sid(callerSid),
-                    Decision = "DENY",
-                    TraceId = context.TraceIdentifier,
-                    DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { reason = ex.GetType().Name, tenant = tenantId.Value, profileId = id, subject })
-                }, CancellationToken.None).ConfigureAwait(false);
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                invalidationFailure = ProfileCacheInvalidationFailedReason;
+                LogDecisionFollowUpFailure(context, ex);
             }
         }
 
-        return Results.Ok(new { profileId = id, subject, subjectType = subjectType.ToString(), approvedBy = approved.ApprovedBy, approvedAt = approved.ApprovedAt });
+        context.Features.Get<AuditContext>()?.MarkHandled();
+
+        if (invalidationFailure != null)
+        {
+            await auditRepo.RecordRequiredAsync(new AuditLogEntry
+            {
+                TenantId = tenantId,
+                EventType = AuditEventTypes.ProfileInvalidationFailed,
+                ActorSid = actor,
+                Decision = "DENY",
+                TraceId = context.TraceIdentifier,
+                DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { reason = invalidationFailure, tenant = tenantId.Value, profileId = id, assignmentId })
+            }, CancellationToken.None).ConfigureAwait(false);
+            return ApiProblems.ServiceUnavailable(httpContext: context);
+        }
+
+        return Results.Ok(new
+        {
+            profileId = id,
+            assignmentId,
+            status = decided.Status.ToString().ToUpperInvariant(),
+            decidedBy = callerSid,
+            decidedAt = approve ? decided.ApprovedAt : decided.RejectedAt
+        });
     }
+
+    // Fixed reason code of the audit row; the exception type is logged only, never put into the audit details.
+    private const string ProfileCacheInvalidationFailedReason = "PROFILE_CACHE_INVALIDATION_FAILED";
+
+    private static void LogDecisionFollowUpFailure(HttpContext context, Exception failure)
+    {
+        if (context.RequestServices.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("Autheris.Api.Endpoints.ProfileAssignmentDecision") is { } logger)
+        {
+            Microsoft.Extensions.Logging.LoggerExtensions.LogError(logger, failure, "The follow-up of a committed profile assignment decision failed ({ExceptionType})", failure.GetType().Name);
+        }
+    }
+
+    private static void DenyBestEffort(HttpContext context, string reason)
+    {
+        try
+        {
+            context.Features.Get<AuditContext>()?.Deny(reason, AuditEventTypes.AuthzEndpointDenied);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The route-level denial is best effort; the 503 stays a 503.
+        }
+    }
+
+    private const int MaxAssignmentRejectReasonLength = 512;
 
     internal static async Task<IResult> DeleteProfileAsync(
         string id,
@@ -628,7 +783,7 @@ public static partial class GovernanceEndpoints
         var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin]);
         if (!isPrivileged)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         var tenantId = EndpointSecurity.GetRequestTenant(context);
@@ -640,7 +795,7 @@ public static partial class GovernanceEndpoints
             var invalidatedOnRetry = await TryInvalidateAccessProfileCacheAsync(context, tenantId, id, callerSid, ct).ConfigureAwait(false);
             if (!invalidatedOnRetry)
             {
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return ApiProblems.ServiceUnavailable(httpContext: context);
             }
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The profile was not found.", context);
         }
@@ -673,10 +828,10 @@ public static partial class GovernanceEndpoints
         var invalidated = await TryInvalidateAccessProfileCacheAsync(context, tenantId, id, callerSid, ct).ConfigureAwait(false);
         if (!invalidated)
         {
-            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            return ApiProblems.ServiceUnavailable(httpContext: context);
         }
 
-        return Results.Ok(new { message = $"Profile '{id}' successfully revoked.", auditEventId = auditEvent.Id });
+        return Results.Ok(new { id, revoked = true, auditEventId = auditEvent.Id });
     }
 
     private static async Task<bool> TryInvalidateAccessProfileCacheAsync(

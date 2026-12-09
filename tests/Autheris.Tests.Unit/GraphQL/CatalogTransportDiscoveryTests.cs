@@ -51,7 +51,7 @@ public sealed class CatalogTransportDiscoveryTests
     {
         var options = new DataSourceConfigurationOptions();
         options.Profiles["secret_src"] = new DataSourceProfileOptions { AllowedTransports = secretFlags };
-        return new HierarchicalDataSourceOptionsResolver(new DataSourceTransportGateTests.FixedMonitor<DataSourceConfigurationOptions>(options));
+        return new HierarchicalDataSourceOptionsResolver(new DataSourceTransportGateTests.FixedMonitor<DataSourceConfigurationOptions>(options), DataSourceTransportGateTests.EnablingMonitor("open_src", "secret_src"));
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class CatalogTransportDiscoveryTests
     public async Task Discovery_ProfileChangeTriggersSchemaRebuild()
     {
         var monitor = new ReloadableMonitor(Config(DataSourceTransportFlags.GraphQL));
-        using var resolver = new HierarchicalDataSourceOptionsResolver(monitor);
+        using var resolver = new HierarchicalDataSourceOptionsResolver(monitor, DataSourceTransportGateTests.EnablingMonitor("open_src", "secret_src"));
         var (module, _) = NewModule(resolver);
         using var _ = module;
         var raised = 0;

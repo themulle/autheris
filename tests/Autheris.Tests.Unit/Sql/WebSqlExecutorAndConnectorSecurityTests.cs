@@ -181,11 +181,11 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
     {
         return new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = allowedDataSources ?? [] },
             WebSql = new WebSqlOptions
             {
                 Enabled = enabled,
                 AllowDml = allowDml,
-                AllowedDataSources = allowedDataSources ?? [],
                 DefaultMaxRows = 100,
                 MaxAllowedRows = 500
             },
@@ -776,12 +776,12 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                AllowedDataSources = ["pg_ds"],
                 DefaultMaxRows = 100,
                 MaxAllowedRows = 500
             },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["pg_ds"],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>
                 {
                     ["pg_ds"] = new()
@@ -844,12 +844,12 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                AllowedDataSources = ["pg_ds"],
                 DefaultMaxRows = 100,
                 MaxAllowedRows = 500
             },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["pg_ds"],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>
                 {
                     ["pg_ds"] = new()

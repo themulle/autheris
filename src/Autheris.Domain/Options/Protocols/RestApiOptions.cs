@@ -119,12 +119,6 @@ public sealed class WebSqlOptions
     public int MaxListParameters { get; init; } = 8;
 
     /// <summary>
-    /// SEC C-03: Additional data sources (keys of DataSources.Connections) a WebSQL request may target.
-    /// DefaultDataSourceName is always allowed; empty list = only DefaultDataSourceName.
-    /// </summary>
-    public List<string> AllowedDataSources { get; init; } = [];
-
-    /// <summary>
     /// Logical-to-physical data source connection mappings (e.g. catalog/domain name -&gt; connection key in DataSources.Connections).
     /// </summary>
     public Dictionary<string, string> DataSourceMappings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
@@ -132,7 +126,7 @@ public sealed class WebSqlOptions
     /// <summary>
     /// Optional per-tenant data source allowlist (tenant id -&gt; data sources, or <c>"*"</c> for an explicit fallback
     /// entry for unlisted tenants). If a tenant has an entry, only those data sources are allowed, intersected with
-    /// the global allowlist (<c>DefaultDataSourceName</c> + <c>AllowedDataSources</c>). When non-empty,
+    /// the global allowlist (<c>DefaultDataSourceName</c> + <c>DataSources:Allowlist</c>). When non-empty,
     /// unlisted and empty tenants follow <c>TenantDataSourceAllowlistMode</c> (default: fail-closed <c>DenyUnlisted</c>).
     /// Applies to WebSQL and SQL endpoints (both run through GovernedSqlExecutionService).
     /// </summary>
@@ -359,7 +353,7 @@ public sealed class SqlEndpointsOptions
     /// <summary>
     /// Writes dbt models as SQL endpoint files. Note: SQL endpoints (also dbt-generated ones) are executed via
     /// GovernedSqlExecutionService and therefore require <c>WebSql.Enabled = true</c> (default: false); a model's
-    /// <c>-- @datasource</c> (dbt database) must be <c>WebSql.DefaultDataSourceName</c> or listed in <c>WebSql.AllowedDataSources</c>.
+    /// <c>-- @datasource</c> (dbt database) must be <c>WebSql.DefaultDataSourceName</c> or listed in <c>DataSources:Allowlist</c>.
     /// </summary>
     public bool AutoSyncFromDbt { get; init; } = true;
 

@@ -3,6 +3,7 @@ namespace Autheris.Infrastructure.Persistence;
 using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
+using Autheris.Application.Common;
 using Autheris.Application.Identity.Attributes;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -79,10 +80,21 @@ internal static class CallerAttributeStore
 
     /// <summary>Writes inside <paramref name="tx"/>; the caller commits (together with its audit entry) or rolls back.</summary>
     public static async Task<CallerAttributeChangeResult> SaveDefinitionAsync(
-        DbConnection connection, DbTransaction tx, IGovernanceSqlDialect dialect, CallerAttributeDefinition def, string actor, DateTimeOffset at, CancellationToken ct)
+        DbConnection connection, DbTransaction tx, IGovernanceSqlDialect dialect, CallerAttributeDefinition def, string actor, DateTimeOffset at, IReadOnlyList<string>? expectedHashes, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(def);
         GuardTenant(def.Tenant, nameof(def));
+        if (expectedHashes is not null)
+        {
+            var current = await ReadHashLockedAsync(connection, tx, dialect,
+                "CALLER_ATTRIBUTES", "definition_hash", "tenant_id = @tenant AND name = @name",
+                [("@tenant", def.Tenant.Value), ("@name", def.Name)], ct).ConfigureAwait(false);
+            if (!EntityTagMatch.Matches(expectedHashes, current))
+            {
+                return CallerAttributeChangeResult.PreconditionFailed;
+            }
+        }
+
         var json = ToJson(def);
         var hash = def.ComputeDefinitionHash();
         var stamp = Time(at);
@@ -150,10 +162,21 @@ internal static class CallerAttributeStore
 
     /// <summary>Writes inside <paramref name="tx"/>; the caller commits (together with its audit entry) or rolls back.</summary>
     public static async Task<CallerAttributeChangeResult> SaveServiceSetAsync(
-        DbConnection connection, DbTransaction tx, IGovernanceSqlDialect dialect, TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, CancellationToken ct)
+        DbConnection connection, DbTransaction tx, IGovernanceSqlDialect dialect, TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, IReadOnlyList<string>? expectedHashes, CancellationToken ct)
     {
         GuardTenant(tenant, nameof(tenant));
         var app = CallerAttributeNameRules.CanonicalApplicationId(applicationId);
+        if (expectedHashes is not null)
+        {
+            var current = await ReadHashLockedAsync(connection, tx, dialect,
+                "CALLER_ATTRIBUTE_SERVICE_SETS", "values_hash", "tenant_id = @tenant AND application_id = @app AND attribute_name = @name",
+                [("@tenant", tenant.Value), ("@app", app), ("@name", attributeName)], ct).ConfigureAwait(false);
+            if (!EntityTagMatch.Matches(expectedHashes, current))
+            {
+                return CallerAttributeChangeResult.PreconditionFailed;
+            }
+        }
+
         var json = JsonSerializer.Serialize(values);
         var stamp = Time(at);
         var set = new ServiceAttributeSet(Guid.NewGuid(), tenant, app, attributeName, values, FilterApprovalStatus.Active);
@@ -209,6 +232,19 @@ internal static class CallerAttributeStore
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------------------
+
+    // Reads the stored hash and locks the row for the rest of the transaction, so the compare and the write are one decision.
+    private static async Task<string?> ReadHashLockedAsync(
+        DbConnection connection, DbTransaction tx, IGovernanceSqlDialect dialect, string table, string column, string where,
+        (string Name, object? Value)[] parameters, CancellationToken ct)
+    {
+        var sql = dialect is PostgreSqlGovernanceDialect
+            ? $"SELECT {column} FROM {table} WHERE {where} FOR UPDATE;"
+            : $"SELECT {column} FROM {table} WITH (UPDLOCK, HOLDLOCK) WHERE {where};";
+        await using var cmd = Command(connection, tx, sql, parameters);
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await reader.ReadAsync(ct).ConfigureAwait(false) && !reader.IsDBNull(0) ? reader.GetString(0) : null;
+    }
 
     private static async Task<bool> ExistsAsync(DbConnection connection, DbTransaction tx, string sql, (string Name, object? Value)[] parameters, CancellationToken ct)
     {

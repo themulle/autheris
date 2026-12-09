@@ -153,7 +153,7 @@ internal static class CatalogBatchSqlBuilder
                 cmd.AddBound("@desc" + suffix, (object?)row.Docs.Description ?? DBNull.Value);
                 cmd.AddBound("@longDesc" + suffix, (object?)row.Docs.LongDescription ?? DBNull.Value);
                 cmd.AddBound("@docSource" + suffix, (object?)row.Docs.Source ?? DBNull.Value);
-                cmd.AddBound("@requiredFilterColumnsJson" + suffix, metadata.RequiredFilterColumns.IsDefaultOrEmpty ? (object)DBNull.Value : JsonSerializer.Serialize(metadata.RequiredFilterColumns));
+                cmd.AddBound("@requiredFilterColumnsJson" + suffix, (object?)RequiredFilterJson.Serialize(metadata.RequiredFilterColumns, metadata.RequiredFilterColumnGroups) ?? DBNull.Value);
                 cmd.AddBound("@textsJson" + suffix, (object?)CatalogLocalizationPersistence.SerializeLocalizedTexts(metadata.Table.Texts) ?? DBNull.Value);
                 cmd.AddBound("@minGroupSize" + suffix, (object?)metadata.Table.MinGroupSize ?? DBNull.Value, DbType.Int32);
                 cmd.AddBound("@nonPersonal" + suffix, metadata.Table.NonPersonal, DbType.Boolean);

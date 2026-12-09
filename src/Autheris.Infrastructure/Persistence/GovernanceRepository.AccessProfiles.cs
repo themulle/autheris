@@ -21,6 +21,9 @@ public partial class GovernanceRepository : IAccessProfileRepository
             return new AccessProfileStoreScope(connection, connection.DisposeAsync);
         },
         writeInvalidator: _writeInvalidator,
+        auditInTransaction: (entry, tx, ct) => RecordAuditEventAsync(entry, tx, ct),
+        transactionCommitted: NotifyTransactionCommitted,
+        rollbackTransaction: RollbackTransactionAsync,
         grantLimits: _grantLimits);
 
     public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default)
@@ -50,9 +53,12 @@ public partial class GovernanceRepository : IAccessProfileRepository
     public Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) =>
         AccessProfiles.AssignProfileAsync(tenantId, profileId, assignment, ct);
 
-    public Task<AccessProfileAssignment> ApproveAssignmentAsync(
-        TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, string approvedBy, CancellationToken ct = default) =>
-        AccessProfiles.ApproveAssignmentAsync(tenantId, profileId, subjectType, subject, approvedBy, ct);
+    public Task<AccessProfileAssignment> DecideAssignmentAsync(
+        TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) =>
+        AccessProfiles.DecideAssignmentAsync(tenantId, profileId, assignmentId, approve, actor, reason, decisionAudit, ct);
+
+    public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after = null, CancellationToken ct = default) =>
+        AccessProfiles.ListPendingAssignmentsAsync(tenantId, max, after, ct);
 
     public Task<AccessProfileAssignment> RenewAssignmentAsync(
         TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) =>

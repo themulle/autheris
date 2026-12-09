@@ -111,10 +111,10 @@ public sealed class ConsentDescriptionOptInLoadingTests
     {
         var grant = Grant(GranteeType.User, 30, UserSid);
         var (repo, descriptions) = OptInRepo([grant], new() { [grant.Id] = "Mine" });
-        var accessor = Substitute.For<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
-        accessor.HttpContext.Returns(new Microsoft.AspNetCore.Http.DefaultHttpContext { User = Caller() });
+        var h = new Autheris.Tests.Unit.GraphQL.MyActiveConsentsHarness([grant]);
 
-        var dtos = await new Autheris.GraphQL.Types.Query().MyActiveConsentsAsync(null, null, null, repo, accessor);
+        var page = await h.RunAsync(Caller(), descriptions: repo);
+        var dtos = page.Items;
 
         dtos.Single().Description.ShouldBe("Mine");
         await descriptions.Received(1).LoadDescriptionsAsync(Arg.Any<IReadOnlyCollection<Consent>>(), Arg.Any<CancellationToken>());

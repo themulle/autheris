@@ -60,6 +60,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "COLUMN_NOT_RELEASED",
         "FILTER_ON_MASKED_COLUMN",
         "INVALID_QUERY_OPTION",
+        // A list cursor that is unsigned, stale or bound to another channel, caller or filter: fixed message, no cursor content.
+        "INVALID_CURSOR",
         "COST_LIMIT",
         "ROW_LIMIT",
         // fixed messages without ids or names; expected business outcomes, not server faults.

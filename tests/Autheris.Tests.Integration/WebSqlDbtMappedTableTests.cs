@@ -89,7 +89,7 @@ public sealed class WebSqlDbtMappedTableTests : IAsyncLifetime
             builder.UseSetting("Gateway:WebSql:DefaultDataSourceName", Connection);
             if (allowLogicalSource)
             {
-                builder.UseSetting("Gateway:WebSql:AllowedDataSources:0", Logical);
+                builder.UseSetting("Gateway:DataSources:Allowlist:0", Logical);
             }
 
             builder.UseSetting("Gateway:DataSources:RequireTenantColumn", "true");
@@ -191,7 +191,7 @@ public sealed class WebSqlDbtMappedTableTests : IAsyncLifetime
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => QueryAsync(host, "SELECT id FROM salesdb.public.orders"));
 
-        ex.Message.ShouldContain("not enabled for WebSQL");
+        ex.Message.ShouldContain("The requested data source is not enabled.");
         ex.Message.ShouldNotContain(Connection);
     }
 }

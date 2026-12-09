@@ -2,9 +2,10 @@ namespace Autheris.Domain.Model;
 
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using Autheris.Domain.Common;
 
 /// <summary>Access-control mechanisms that can shape a statement; the numeric value is the enforcement order.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<DecisionTraceMechanism>))]
+[JsonConverter(typeof(EnumWireJsonConverter<DecisionTraceMechanism>))]
 public enum DecisionTraceMechanism
 {
     RowFilter = 10,
@@ -22,7 +23,7 @@ public enum DecisionTraceMechanism
 }
 
 /// <summary>What a mechanism does to the statement.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<DecisionTraceEffect>))]
+[JsonConverter(typeof(EnumWireJsonConverter<DecisionTraceEffect>))]
 public enum DecisionTraceEffect
 {
     RestrictsRows,

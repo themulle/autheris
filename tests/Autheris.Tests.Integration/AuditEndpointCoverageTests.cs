@@ -1,4 +1,5 @@
 using System;
+using System.Net.Http;
 using System.Collections.Generic;
 using System.Linq;
 using Autheris.Domain.Audit;
@@ -25,11 +26,8 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         "/metrics",
         "/",
         "/getting-started",
-        "/docs",
         "/ui/bcp",
-        "/ui/swagger",
-        "/odata/v4/$swagger",
-        "/swagger"
+        "/ui/swagger"
     };
 
     /// <summary>
@@ -57,9 +55,6 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         ["POST /api/v1/authz/explain"] =
             "AccessExplanationService writes the AUTHZ_EXPLAIN record fail-closed for every outcome; " +
             "HTTP denials, failures and exceptions are finalized by AccessAuditMiddleware.",
-        ["GET /api/v1/authz/objects/{objectName}/grants"] =
-            "AccessExplanationService writes the AUTHZ_GRANTS_LIST record fail-closed for every outcome; " +
-            "HTTP denials, failures and exceptions are finalized by AccessAuditMiddleware.",
         ["POST /api/v1/jobs/query"] =
             "AsyncQueryJobManager.SubmitJobAsync writes the ASYNC_JOB_SUBMITTED ALLOW record fail-closed before enqueueing; " +
             "denials, failures and exceptions are finalized by AccessAuditMiddleware.",
@@ -75,10 +70,10 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         ["POST /api/v1/products/sync/webhook/{tenant}"] =
             "ProductSyncWebhookService writes the PRODUCT_SYNC_WEBHOOK_RECEIVED record fail-closed on accepted deliveries with the route-bound tenant; " +
             "rejections, failures and exceptions are finalized by AccessAuditMiddleware.",
-        ["POST /api/admin/tokens/revoke"] =
+        ["POST /api/v1/admin/tokens/revoke"] =
             "TokenRevocationEndpoints writes the TOKEN_REVOKED record itself after revocation; " +
             "403/401/errors are finalized by AccessAuditMiddleware.",
-        ["POST /api/admin/tenant-registry/{tenantId}/resolve-collision"] =
+        ["POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision"] =
             "TenantRegistryAdminEndpoints writes the TENANT_COLLISION_RESOLVED record itself after the resolution; " +
             "403/401/errors are finalized by AccessAuditMiddleware.",
         ["GET /api/v1/authz/subjects/{subject}/effective-access"] =
@@ -87,16 +82,16 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         ["GET /api/v1/usage/users"] = UsageReadJustification,
         ["GET /api/v1/usage/groups"] = UsageReadJustification,
         ["GET /api/v1/usage/tenant"] = UsageReadJustification,
-        ["GET /api/v1/usage/tables/{tableId}"] = UsageReadJustification,
+        ["GET /api/v1/usage/tables/{datasetId}"] = UsageReadJustification,
         ["GET /api/v1/usage/sources"] = UsageReadJustification,
         ["GET /api/v1/usage/applications"] = UsageReadJustification,
         ["GET /api/v1/usage/grants/{grantId}"] = UsageReadJustification,
         ["DELETE /api/v1/usage/users/{userSid}"] =
             "UsageReportService writes the USAGE_DATA_ERASED record for the erasure; " +
             "denials, failures and exceptions are finalized by AccessAuditMiddleware.",
-        ["PUT /api/v1/catalog/datasets/{id}/discovery-artifacts"] = DiscoveryArtifactJustification,
-        ["DELETE /api/v1/catalog/datasets/{id}/discovery-artifacts"] = DiscoveryArtifactJustification,
-        ["GET /api/v1/catalog/datasets/{id}/samples"] =
+        ["PUT /api/v1/catalog/datasets/{datasetId}/discovery-artifacts"] = DiscoveryArtifactJustification,
+        ["DELETE /api/v1/catalog/datasets/{datasetId}/discovery-artifacts"] = DiscoveryArtifactJustification,
+        ["GET /api/v1/catalog/datasets/{datasetId}/samples"] =
             "DiscoveryArtifactService writes the METADATA_SAMPLE_READ record when samples are served; " +
             "denials, failures and exceptions are finalized by AccessAuditMiddleware.",
         ["ANY /graphql/{**slug}"] =
@@ -236,13 +231,16 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin");
         client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
 
-        var response = await client.GetAsync("/api/v1/governance/audit?pageSize=200");
+        var response = await client.GetAsync("/api/v1/governance/audit?limit=200");
         response.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK);
         var items = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("items").EnumerateArray().ToList();
         items.ShouldNotBeEmpty();
         items.ShouldAllBe(i => i.GetProperty("tenantId").GetString() == "tenant-default");
 
-        // a foreign tenant bucket is not readable for a non-ClusterAdmin caller
-        (await client.GetAsync("/api/v1/governance/audit?tenant=other-tenant")).StatusCode.ShouldBe(System.Net.HttpStatusCode.Forbidden);
+        // a foreign tenant is not selectable by a non-ClusterAdmin caller: the header is refused, the legacy query is not a selector
+        using var foreignHeader = new HttpRequestMessage(HttpMethod.Get, "/api/v1/governance/audit");
+        foreignHeader.Headers.Add("X-Tenant-ID", "other-tenant");
+        (await client.SendAsync(foreignHeader)).StatusCode.ShouldBe(System.Net.HttpStatusCode.Forbidden);
+        (await client.GetAsync("/api/v1/governance/audit?scope=platform")).StatusCode.ShouldBe(System.Net.HttpStatusCode.Forbidden);
     }
 }

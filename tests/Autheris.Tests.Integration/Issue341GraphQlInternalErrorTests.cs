@@ -42,11 +42,11 @@ public sealed class Issue341GraphQlInternalErrorTests : IClassFixture<Issue341Gr
 
     public static TheoryData<string> EmptyArgumentQueries => new()
     {
-        "{ table(domain: \"\", name: \"\", schema: \"\", first: 0, after: 0) { jsonRows } }",
+        "{ table(domain: \"\", name: \"\", schema: \"\", first: 0, offset: 0) { jsonRows } }",
         "{ table(domain: \"a.b\", name: \"t\", schema: \"dbo\") { jsonRows } }",
         "{ tableConsumers(domain: \"a.b\", schema: \"dbo\", tableName: \"t\") { __typename } }",
         "{ myAccess(table: \"\") { consentDescriptionOrigin } }",
-        "{ myActiveConsents(table: \"\", first: 0, after: 0) { __typename } }",
+        "{ myActiveConsents(table: \"\", first: 0) { __typename } }",
         "{ tableConsumers(domain: \"\", schema: \"\", tableName: \"\") { __typename } }",
         "{ gdprDataDisclosureReport(domain: \"\", schema: \"\", tableName: \"\", subjectSid: \"\") { __typename } }",
         "{ exportGdprDataDisclosureReportPdfBase64(domain: \"\", schema: \"\", tableName: \"\", subjectSid: \"\") }",
@@ -143,6 +143,21 @@ public sealed class Issue341GraphQlInternalErrorTests : IClassFixture<Issue341Gr
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task DisabledSource_IsAbsentFromTheSchema_AndAnswersLikeAnUnknownField()
+    {
+        // sales is seeded but not enabled: it is hidden from the schema (discovery) and answers exactly like a field that never existed
+        // (same code and message, and the response names neither the source nor the reason).
+        var disabled = await SendAsync("{ sales_dbo_sales_table_1(first: 1, offset: 0) { id } }", "Reader");
+        var unknown = await SendAsync("{ nosuch_dbo_nosuch_table_1(first: 1, offset: 0) { id } }", "Reader");
+
+        disabled.Codes.ShouldBe(unknown.Codes, disabled.Body);
+        disabled.Codes.ShouldNotContain("ACCESS_DENIED");
+        disabled.Body.ShouldNotContain("not enabled", Case.Insensitive);
+        disabled.Body.ShouldNotContain("disabled", Case.Insensitive);
+    }
+
+    [Fact]
     public async Task PolicyDeniedTable_AndUnbackedTable_AreIndistinguishableForTheSameCaller()
     {
         // The catalog entry is backed (source "default") and exists, but the caller has no grant and consent checks are on.
@@ -225,6 +240,9 @@ public sealed class Issue341GraphQlInternalErrorTests : IClassFixture<Issue341Gr
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.CreateStable(dbFile),
                 ["Gateway:Insecure:danger_bypass_consent_checks"] = bypassConsent ? "true" : "false",
+                // the seeded finance source is enabled but has no connection: the unbacked-source denial is the subject (issue #1640)
+                ["Gateway:DataSources:Allowlist:0"] = "finance",
+                ["Gateway:DataSources:Allowlist:1"] = "governance",
                 ["Gateway:DataSources:Connections:default:Provider"] = "PostgreSql",
                 ["Gateway:DataSources:Connections:default:DefaultSchema"] = "main",
                 ["Gateway:DataSources:Connections:default:ConnectionString"] = PostgresDataSource.Create("i341"),

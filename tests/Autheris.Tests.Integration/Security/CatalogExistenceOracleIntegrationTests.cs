@@ -86,7 +86,7 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
         await SeedAsync();
         var client = Client();
 
-        var objectsResp = await client.GetAsync("/api/v1/catalog/objects?pageSize=100");
+        var objectsResp = await client.GetAsync("/api/v1/catalog/objects?limit=100");
         objectsResp.StatusCode.ShouldBe(HttpStatusCode.OK);
         var objectsBody = await objectsResp.Content.ReadAsStringAsync();
         objectsBody.ShouldContain("in_open");
@@ -124,6 +124,8 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
         {
             b.UseSetting("Gateway:Tenancy:DefaultTenantId", TenantA);
             b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
+            // the fixture sources must be enabled, a source that is not enabled is hidden from every listing (issue #1640)
+            b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_oracle");
             b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
             b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
             b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogExistenceOracleOwnerTenant"));
@@ -178,7 +180,7 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
         (await client.GetAsync($"/api/v1/catalog/objects/{InOpen}")).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await client.GetAsync($"/api/v1/catalog/objects/{InGranted}")).StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var objectsBody = await (await client.GetAsync("/api/v1/catalog/objects?pageSize=100")).Content.ReadAsStringAsync();
+        var objectsBody = await (await client.GetAsync("/api/v1/catalog/objects?limit=100")).Content.ReadAsStringAsync();
         objectsBody.ShouldContain("in_open");
         objectsBody.ShouldContain("in_granted");
         objectsBody.ShouldNotContain("in_closed");
@@ -290,6 +292,8 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
             Factory = Root.WithWebHostBuilder(b =>
             {
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
+                // the fixture sources must be enabled, a source that is not enabled is hidden from every listing (issue #1640)
+                b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_oracle");
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogExistenceOracle"));

@@ -165,7 +165,7 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
                 b.UseSetting("Gateway:WebSql:AllowDml", "false");
                 b.UseSetting("Gateway:WebSql:DefaultDataSourceName", "default");
                 b.UseSetting("Gateway:WebSql:CrossSource:Enabled", "true");
-                b.UseSetting("Gateway:WebSql:AllowedDataSources:0", "default");
+                b.UseSetting("Gateway:DataSources:Allowlist:0", "default");
                 b.UseSetting("Gateway:WebSql:Cost:MaxStatementCost", "10000");
                 b.UseSetting("Gateway:TableCache:Enabled", "true");
                 b.UseSetting("Gateway:TableCache:DefaultStorageTier", "Memory");

@@ -37,11 +37,13 @@ public sealed class DataSourceMappingStartupTests
         foreach (var name in connections)
         {
             gateway.DataSources.Connections[name] = new DataSourceConnectionOptions { Provider = "PostgreSql", ConnectionString = "x" };
+            gateway.DataSources.Allowlist.Add(name);
         }
 
         foreach (var (key, value) in mappings)
         {
             gateway.WebSql.DataSourceMappings[key] = value;
+            gateway.DataSources.Allowlist.Add(key);
         }
 
         return gateway;
@@ -90,11 +92,11 @@ public sealed class DataSourceMappingStartupTests
     }
 
     [Fact]
-    public void DbtMappedDatabaseInAllowedDataSources_WithoutWebSqlMapping_Warns()
+    public void DbtMappedDatabaseInAllowlist_WithoutWebSqlMapping_Warns()
     {
         var gateway = Gateway(new(), "pgdata");
         gateway.Dbt.DatabaseMappings["sales"] = "pgdata";
-        gateway.WebSql.AllowedDataSources.Add("sales");
+        gateway.DataSources.Allowlist.Add("sales");
         var logger = new CapturingLogger();
 
         GatewayStartupValidator.ValidateDataSourceMappings(gateway, logger);
@@ -107,7 +109,7 @@ public sealed class DataSourceMappingStartupTests
     {
         var mapped = Gateway(new() { ["sales"] = "pgdata" }, "pgdata");
         mapped.Dbt.DatabaseMappings["sales"] = "pgdata";
-        mapped.WebSql.AllowedDataSources.Add("sales");
+        mapped.DataSources.Allowlist.Add("sales");
         var notAllowed = Gateway(new(), "pgdata");
         notAllowed.Dbt.DatabaseMappings["sales"] = "pgdata";
         var logger = new CapturingLogger();
@@ -126,7 +128,7 @@ public sealed class DataSourceMappingStartupTests
         gateway.Dbt.DatabaseMappings[database] = target;
         if (allowed)
         {
-            gateway.WebSql.AllowedDataSources.Add(database);
+            gateway.DataSources.Allowlist.Add(database);
         }
 
         return gateway;
@@ -168,7 +170,7 @@ public sealed class DataSourceMappingStartupTests
         SqlDataSourceResolver.ApplyDbtDataSourceMappings(gateway).ShouldBeEmpty();
 
         gateway.WebSql.DataSourceMappings.ShouldBeEmpty();
-        SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(gateway.WebSql, "lwe_dap_dev", out _).ShouldBeFalse();
+        SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(gateway, "lwe_dap_dev", out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -189,6 +191,7 @@ public sealed class DataSourceMappingStartupTests
         var gateway = DbtGateway(target: target);
         gateway.DataSources.Connections["chained"] = new DataSourceConnectionOptions { Provider = "PostgreSql", ConnectionString = "x" };
         gateway.WebSql.DataSourceMappings["chained"] = "kostentransparenz_dbx";
+        gateway.DataSources.Allowlist.Add("chained"); // a mapping key must be an enabled source (#1640)
         if (target == "missing")
         {
             gateway.WebSql.DataSourceMappings.Remove("chained");

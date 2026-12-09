@@ -64,8 +64,8 @@ public sealed class IsolatedParityHost : IAsyncDisposable, IParityHost
         b.UseSetting("Gateway:WebSql:AllowDml", "false");
         b.UseSetting("Gateway:WebSql:DefaultDataSourceName", "default");
         b.UseSetting("Gateway:WebSql:CrossSource:Enabled", "true");
-        b.UseSetting("Gateway:WebSql:AllowedDataSources:0", "default");
-        b.UseSetting("Gateway:WebSql:AllowedDataSources:1", "second");
+        b.UseSetting("Gateway:DataSources:Allowlist:0", "default");
+        b.UseSetting("Gateway:DataSources:Allowlist:1", "second");
         if (enableSubscriptions)
         {
             b.UseSetting("Gateway:GraphQL:Subscriptions:Enabled", "true");

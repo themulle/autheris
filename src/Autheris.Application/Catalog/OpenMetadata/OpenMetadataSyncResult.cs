@@ -13,6 +13,9 @@ public sealed record OpenMetadataSyncResult(
     IReadOnlyList<string> Warnings,
     bool Success)
 {
+    /// <summary>Columns whose ingestion write was skipped because a manual or proposal classification of the column takes precedence.</summary>
+    public int SkippedByPrecedence { get; init; }
+
     /// <summary>
     /// SR-L-23: Warnings reduced to stable codes with counts (<c>OM_TABLE_MAP_FAILED: 3</c>), ordered by code. Contains no
     /// exception text and no table names; safe to return to GraphQL callers. <see cref="Warnings"/> keeps the full text for

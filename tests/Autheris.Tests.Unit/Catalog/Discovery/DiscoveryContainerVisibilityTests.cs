@@ -26,7 +26,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// Discovery single-object reads (REST <c>/api/v1/catalog/objects/{id}</c>, <c>/api/v1/catalog/datasets/{id}</c>) apply the container
+/// Discovery single-object reads (REST <c>/api/v1/catalog/objects/{objectId}</c>, <c>/api/v1/catalog/datasets/{datasetId}</c>) apply the container
 /// visibility rule on top of the tenant scope: a table outside the caller's tenant scope is still found when the tenant's own container it
 /// is assigned to is <c>Open</c>, catalog-granted to the caller or owned by the caller. Anything else answers exactly like a missing table.
 /// </summary>

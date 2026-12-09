@@ -21,10 +21,10 @@ A SQL database is registered through configuration, not through a REST call. Eac
 Gateway__DataSources__Connections__shop__Provider=PostgreSql
 Gateway__DataSources__Connections__shop__DefaultSchema=main
 Gateway__DataSources__Connections__shop__ConnectionString=Host=db.example.internal;Database=shop;Username=autheris_reader;Password=<password>;SSL Mode=VerifyFull
-Gateway__WebSql__AllowedDataSources__0=shop
+Gateway__DataSources__Allowlist__0=shop
 ```
 
-A connection other than the default one must be enabled for governed SQL queries through `AllowedDataSources` (the REST data, WebSQL and SQL endpoints all run through the governed SQL pipeline). Without that entry every query answers HTTP 403 with `SQL_POLICY_DENIED`, even after approval. If `Gateway:WebSql:TenantDataSourceAllowlist` is set, it must list the source for the tenant as well.
+A connection other than the default one must be enabled for governed SQL queries through `DataSources:Allowlist` (the REST data, WebSQL and SQL endpoints all run through the governed SQL pipeline). Without that entry every query answers HTTP 403 with `SQL_POLICY_DENIED`, even after approval. If `Gateway:WebSql:TenantDataSourceAllowlist` is set, it must list the source for the tenant as well.
 
 Rules for the connection string:
 
@@ -67,7 +67,7 @@ Expected: HTTP 201. Note the `id` of the response as `$DOMAIN_ID`.
 ```bash
 curl -X PUT "$AUTHERIS/api/v1/governance/domains/$DOMAIN_ID/tables" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  -d '{"datasets":["shop.main.orders"]}'
+  -d '{"datasetIds":["shop.main.orders"]}'
 ```
 
 Expected: HTTP 200 with `"assignedCount":1`.
@@ -87,9 +87,9 @@ Expected: HTTP 403 and no rows in the body.
 The consumer asks for access with a justification of at least ten characters:
 
 ```bash
-curl -X POST "$AUTHERIS/api/v1/consent/requests" \
+curl -X POST "$AUTHERIS/api/v1/consents/requests" \
   -H "Authorization: Bearer $CONSUMER_TOKEN" -H "Content-Type: application/json" \
-  -d '{"kind":"data","table":"shop.main.orders","justification":"Onboarding: first governed query","durationDays":7}'
+  -d '{"kind":"data","objectId":"shop.main.orders","justification":"Onboarding: first governed query","durationDays":7}'
 ```
 
 Expected: HTTP 201 with `"status":"PENDING"`. Note the `id` as `$REQUEST_ID` and the `version` as `$VERSION`.
@@ -99,10 +99,10 @@ Expected: HTTP 201 with `"status":"PENDING"`. Note the `id` as `$REQUEST_ID` and
 The administrator decides. The decider must differ from the requester (four-eyes principle); a requester cannot approve their own request. The decision carries the version the decider saw and an idempotency key, so a retry returns the same decision instead of deciding twice:
 
 ```bash
-curl -X POST "$AUTHERIS/api/v1/consent/requests/$REQUEST_ID/decision" \
+curl -X POST "$AUTHERIS/api/v1/consents/requests/$REQUEST_ID/decision" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
   -H "Idempotency-Key: onb-decision-1" \
-  -d "{\"decision\":\"approve\",\"expectedVersion\":$VERSION}"
+  -d "{\"action\":\"APPROVE\",\"expectedVersion\":$VERSION}"
 ```
 
 Expected: HTTP 200 and `APPROVED` in the body. Repeating the call with the same `Idempotency-Key` returns the same decision and creates no second grant.

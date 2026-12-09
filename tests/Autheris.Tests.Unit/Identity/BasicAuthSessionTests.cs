@@ -413,7 +413,7 @@ public sealed class BasicAuthSessionTests
             env);
 
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/auth/session";
+        context.Request.Path = "/api/v1/me/session";
         context.Request.Headers.Authorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("ALICE:dev"));
         await handler.InitializeAsync(new AuthenticationScheme(GatewayAuthSchemes.Basic, "Basic", typeof(BasicAuthenticationHandler)), context);
 

@@ -38,7 +38,7 @@ public static class McpResultMasking
         McpDocTools.SearchDocs, McpDocTools.LookupErrorCode, McpDocTools.GetProcedure, McpDocTools.ListDocTopics,
         McpDocTools.ListApplications, McpDocTools.DepositDocumentation, McpDocTools.ReadDocument,
         Autheris.Application.Mcp.Tools.McpAdminTools.PlanAccess, Autheris.Application.Mcp.Tools.McpAdminTools.ApplyAccess, Autheris.Application.Mcp.Tools.McpAdminTools.RegisterDatasource,
-        Autheris.Application.Mcp.Tools.McpAdminTools.SetDatasetState, Autheris.Application.Mcp.Tools.McpAdminTools.ResolvePrincipal, Autheris.Application.Mcp.Tools.McpAdminTools.SetDatasetCatalog,
+        Autheris.Application.Mcp.Tools.McpAdminTools.ResolvePrincipal, Autheris.Application.Mcp.Tools.McpAdminTools.SetDatasetCatalog,
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Opens a scope for one tool call. Synchronous on purpose, so the holder is set in the caller's execution context.</summary>

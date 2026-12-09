@@ -87,13 +87,13 @@ public sealed class DbtModuleContractTests
     {
         using var app = new ContractEndpointRouteBuilder();
         var endpoints = MapModule(app);
-        endpoints.Count.ShouldBe(12);
+        endpoints.Count.ShouldBe(9); // dbt-routes.txt baseline: approve/reject moved to the shared decision sub-resource (#1621)
 
         foreach (var endpoint in endpoints)
         {
             endpoint.Metadata.GetMetadata<IAllowAnonymous>().ShouldBeNull();
             endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().ShouldNotBeEmpty();
-            endpoint.RoutePattern.RawText.ShouldNotBeNull().ShouldStartWith("/modules/dbt/");
+            endpoint.RoutePattern.RawText.ShouldNotBeNull().ShouldStartWith("/api/v1/integrations/dbt/");
 
             var context = new DefaultHttpContext
             {
@@ -128,18 +128,15 @@ public sealed class DbtModuleContractTests
     {
         var expected = new Dictionary<string, (AuditLevel Level, string EventType)>(StringComparer.Ordinal)
         {
-            ["POST /modules/dbt/sync"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
-            ["POST /modules/dbt/governance"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
-            ["GET /modules/dbt/exposures"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
-            ["GET /modules/dbt/proposals"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
-            ["POST /modules/dbt/proposals/{id:guid}/approve"] = (AuditLevel.Full, AuditEventTypes.ConsentApproved),
-            ["POST /modules/dbt/proposals/{id:guid}/reject"] = (AuditLevel.Full, AuditEventTypes.ConsentDenied),
-            ["POST /modules/dbt/validate-contract"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
-            ["POST /modules/dbt/run-results"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
-            ["GET /modules/dbt/health"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
-            ["POST /modules/dbt/health/reset"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
-            ["POST /modules/dbt/semantic-manifest"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
-            ["GET /modules/dbt/metrics"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
+            ["POST /api/v1/integrations/dbt/sync"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
+            ["POST /api/v1/integrations/dbt/governance"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
+            ["GET /api/v1/integrations/dbt/exposures"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
+            ["GET /api/v1/integrations/dbt/proposals"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
+            ["POST /api/v1/integrations/dbt/proposals/{id:guid}/decision"] = (AuditLevel.Full, AuditEventTypes.ConsentApproved),
+            ["POST /api/v1/integrations/dbt/run-results"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
+            ["GET /api/v1/integrations/dbt/health"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
+            ["POST /api/v1/integrations/dbt/health/reset"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
+            ["POST /api/v1/integrations/dbt/semantic-manifest"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
         };
 
         using var app = new ContractEndpointRouteBuilder();
@@ -157,15 +154,28 @@ public sealed class DbtModuleContractTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public void MovedRoutes_PreserveAuditAndBodyLimitMaps()
+    {
+        // SEC-1624-06: after the move every dbt route sits under the integrations prefix and keeps its audit and body-limit entry.
+        using var app = new ContractEndpointRouteBuilder();
+        var endpoints = MapModule(app);
+        endpoints.Count.ShouldBe(9);
+        endpoints.ShouldAllBe(e => e.RoutePattern.RawText!.StartsWith("/api/v1/integrations/dbt/", StringComparison.Ordinal));
+        endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<AuditPolicy>() != null);
+        Dbt_endpoint_audit_levels_preserved();
+        Dbt_body_limits_preserved();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public void Dbt_body_limits_preserved()
     {
         var expected = new Dictionary<string, long>(StringComparer.Ordinal)
         {
-            ["POST /modules/dbt/sync"] = 100 * MiB,
-            ["POST /modules/dbt/governance"] = 100 * MiB,
-            ["POST /modules/dbt/validate-contract"] = 100 * MiB,
-            ["POST /modules/dbt/run-results"] = 50 * MiB,
-            ["POST /modules/dbt/semantic-manifest"] = 10 * MiB,
+            ["POST /api/v1/integrations/dbt/sync"] = 100 * MiB,
+            ["POST /api/v1/integrations/dbt/governance"] = 100 * MiB,
+            ["POST /api/v1/integrations/dbt/run-results"] = 50 * MiB,
+            ["POST /api/v1/integrations/dbt/semantic-manifest"] = 10 * MiB,
         };
 
         using var app = new ContractEndpointRouteBuilder();
@@ -251,7 +261,6 @@ public sealed class DbtModuleContractTests
             services.AddSingleton<IModuleRequestContext, ModuleRequestContext>();
             services.AddSingleton(NSubstitute.Substitute.For<IDbtMetadataIngestionService>());
             services.AddSingleton(NSubstitute.Substitute.For<IDbtExposurePublisher>());
-            services.AddSingleton(NSubstitute.Substitute.For<IDbtContractValidator>());
             services.AddSingleton(NSubstitute.Substitute.For<IDbtHealthCircuitBreaker>());
             services.AddSingleton(NSubstitute.Substitute.For<IDbtTestTargetMap>());
             services.AddSingleton(NSubstitute.Substitute.For<IDbtSemanticManifestIngestionService>());

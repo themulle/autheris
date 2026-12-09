@@ -32,7 +32,7 @@ using Xunit;
 /// <summary>#112 T-3.6 / T-3.7 / T-S-11 / A1-3 / A1-6: tenant-explicit import and list routes.</summary>
 public sealed class DbtSemanticManifestEndpointTests
 {
-    private const string Manifest = """
+    internal const string Manifest = """
     { "version": "v5", "tenant_id": "tenant-b",
       "semantic_models": [ { "name": "orders", "description": "d", "node_relation": { "relation_name": "analytics.public.orders" },
         "entities": [ { "name": "id", "type": "primary" } ],
@@ -42,7 +42,7 @@ public sealed class DbtSemanticManifestEndpointTests
                      "type_params": { "measure": "order_total" }, "meta": { "unit": "EUR" } } ] }
     """;
 
-    private static ClaimsPrincipal Principal(string? tenant, string role, bool sid = true)
+    internal static ClaimsPrincipal Principal(string? tenant, string role, bool sid = true)
     {
         var claims = new List<Claim> { new(ClaimTypes.Name, "u-" + role), new(ClaimTypes.Role, role) };
         if (sid) claims.Add(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-" + role));
@@ -50,7 +50,7 @@ public sealed class DbtSemanticManifestEndpointTests
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
-    private static DefaultHttpContext Context(ClaimsPrincipal user, string? body = null)
+    internal static DefaultHttpContext Context(ClaimsPrincipal user, string? body = null)
     {
         var ctx = new DefaultHttpContext { User = user };
         ctx.RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider();
@@ -64,21 +64,27 @@ public sealed class DbtSemanticManifestEndpointTests
         return ctx;
     }
 
-    private static async Task<(int Status, string Body)> RunAsync(IResult result, DefaultHttpContext ctx)
+    private static int TotalMetrics((int Status, string Body) response)
+    {
+        using var doc = JsonDocument.Parse(response.Body);
+        return doc.RootElement.GetProperty("total").GetInt32();
+    }
+
+    internal static async Task<(int Status, string Body)> RunAsync(IResult result, DefaultHttpContext ctx)
     {
         await result.ExecuteAsync(ctx);
         ctx.Response.Body.Position = 0;
         return (ctx.Response.StatusCode, await new StreamReader(ctx.Response.Body).ReadToEndAsync());
     }
 
-    private sealed class Host
+    internal sealed class Host
     {
         public required InMemorySemanticCatalog Catalog { get; init; }
         public required DbtSemanticManifestIngestionService Ingestion { get; init; }
         public required SemanticTenancy Tenancy { get; init; }
     }
 
-    private static Host NewHost(TenancyShape mode)
+    internal static Host NewHost(TenancyShape mode)
     {
         var options = SemanticCatalogTestKit.Mode(mode);
         var catalog = new InMemorySemanticCatalog(options);
@@ -112,10 +118,6 @@ public sealed class DbtSemanticManifestEndpointTests
         // The body claims tenant-b; it is ignored.
         (await host.Catalog.GetMetricAsync("revenue", new TenantId("tenant-b"))).ShouldBeNull();
 
-        var listB = Context(Principal("tenant-b", "Analyst"));
-        var listed = await RunAsync(await DbtEndpoints.HandleListDbtMetricsAsync(listB, new ModuleRequestContext(), host.Catalog, host.Tenancy), listB);
-        listed.Body.ShouldBe("[]");
-
         var restB = Context(Principal("tenant-b", "Analyst"));
         var rest = await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(restB, host.Catalog, host.Tenancy), restB);
         using var doc = JsonDocument.Parse(rest.Body);
@@ -135,7 +137,7 @@ public sealed class DbtSemanticManifestEndpointTests
         import.Status.ShouldBe(403);
         (await host.Catalog.ListMetricsAsync(null, Autheris.Tests.Common.TestTenants.Default)).ShouldBeEmpty();
         var list = Context(Principal(null, "Analyst"));
-        (await RunAsync(await DbtEndpoints.HandleListDbtMetricsAsync(list, new ModuleRequestContext(), host.Catalog, host.Tenancy), list)).Body.ShouldBe("[]");
+        TotalMetrics(await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(list, host.Catalog, host.Tenancy), list)).ShouldBe(0);
     }
 
     [Theory]
@@ -150,7 +152,7 @@ public sealed class DbtSemanticManifestEndpointTests
         (await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(noSid, new ModuleRequestContext(), host.Ingestion, host.Tenancy), noSid)).Status.ShouldBe(403);
 
         var list = Context(Principal("tenant-a", "Analyst", sid: false));
-        (await RunAsync(await DbtEndpoints.HandleListDbtMetricsAsync(list, new ModuleRequestContext(), host.Catalog, host.Tenancy), list)).Body.ShouldBe("[]");
+        TotalMetrics(await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(list, host.Catalog, host.Tenancy), list)).ShouldBe(0);
     }
 
     [Fact]
@@ -162,10 +164,10 @@ public sealed class DbtSemanticManifestEndpointTests
         (await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(admin, new ModuleRequestContext(), host.Ingestion, host.Tenancy), admin)).Status.ShouldBe(200);
 
         var analyst = Context(Principal("tenant-b", "Analyst"));
-        var list = await RunAsync(await DbtEndpoints.HandleListDbtMetricsAsync(analyst, new ModuleRequestContext(), host.Catalog, host.Tenancy), analyst);
+        var list = await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(analyst, host.Catalog, host.Tenancy), analyst);
         list.Body.ShouldNotContain("revenue");
         var sameTenant = Context(Principal(DefaultTenantCaller.Claim.Value, "Analyst"));
-        (await RunAsync(await DbtEndpoints.HandleListDbtMetricsAsync(sameTenant, new ModuleRequestContext(), host.Catalog, host.Tenancy), sameTenant)).Body.ShouldContain("revenue");
+        (await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(sameTenant, host.Catalog, host.Tenancy), sameTenant)).Body.ShouldContain("revenue");
     }
 
     [Fact]

@@ -162,12 +162,10 @@ public sealed partial class AdvisoryRegressionTests
     [Theory]
     [InlineData("datasource_test_is_confined_to_the_caller_tenant")]
     [InlineData("tenant_confined_caller_skips_the_global_connections_preflight")]
-    [InlineData("state_change_on_foreign_tenant_table_is_refused")]
-    [InlineData("state_change_on_missing_table_is_not_found_and_unaudited")]
     public async Task Ghsa_9229_wvm9_regression(string bullet)
     {
         var repo = new InMemoryTableMetadataRepository();
-        if (bullet.StartsWith("datasource_test", StringComparison.Ordinal))
+        if (bullet.StartsWith("datasource_test", StringComparison.Ordinal) || bullet.Contains("preflight", StringComparison.Ordinal))
         {
             // The pre-flight case has no catalog table at all: only the operator-configured connection could match, and a confined caller never reaches it.
             if (!bullet.Contains("preflight", StringComparison.Ordinal))
@@ -188,20 +186,7 @@ public sealed partial class AdvisoryRegressionTests
             return;
         }
 
-        var audit = new InMemoryAuditLogRepository();
-        var service = new AccessPlanningService(AuditWriterTestServices.Over(audit), repo, new InMemoryConsentRepository(),
-            new TotpVerificationService(), new InMemoryTotpSecretStore());
-        if (bullet.Contains("foreign", StringComparison.Ordinal))
-        {
-            repo.Add(Table("tenant-b"));
-        }
-
-        var state = await service.SetDatasetStateAsync(
-            new AdminSetDatasetStateRequest("src_b.dbo.orders", "quarantined", "x"), "admin", "tenant-a", TenantA, CancellationToken.None);
-
-        state.Success.ShouldBeFalse();
-        repo.UpsertCalls.ShouldBe(0);
-        audit.Entries.ShouldBeEmpty();
+        throw new ArgumentOutOfRangeException(nameof(bullet), bullet, "Unknown regression case.");
     }
 
     [Theory]
@@ -292,7 +277,7 @@ public sealed partial class AdvisoryRegressionTests
         var audit = new InMemoryAuditLogRepository();
 
         var staging = new FederatedStagingService(registry, StubColumnMaskingProvider.Null, audit,
-            Options.Create(new GatewayOptions()), NullLogger<FederatedStagingService>.Instance);
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms", "sales", "hr"] } }), NullLogger<FederatedStagingService>.Instance);
         await staging.StageAsync([plan.StagingRequests.Single(r => r.Subtree != null)], user, TenantA,
             new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
 
@@ -527,8 +512,7 @@ public sealed partial class AdvisoryRegressionTests
         var result = await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(
             Guid.NewGuid(),
             ctx,
-            Substitute.For<Autheris.Application.Governance.Grants.Records.IGrantRecordExportService>(),
-            tenantId: "tenant-b");
+            Substitute.For<Autheris.Application.Governance.Grants.Records.IGrantRecordExportService>());
         ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
     }
 

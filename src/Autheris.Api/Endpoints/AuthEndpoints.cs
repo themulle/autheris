@@ -20,7 +20,7 @@ public static class AuthEndpoints
 {
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/auth/login", (ClaimsPrincipal principal) =>
+        app.MapGet("/api/v1/auth/login", (ClaimsPrincipal principal) =>
         {
             var sid = principal.GetUserSid()?.Value;
             var name = principal.Identity?.Name ?? sid;
@@ -38,7 +38,7 @@ public static class AuthEndpoints
             });
         }).RequireAuthorization().WithCsrfLoginExempt().WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
 
-        app.MapPost("/api/auth/login", (ClaimsPrincipal principal) =>
+        app.MapPost("/api/v1/auth/login", (ClaimsPrincipal principal) =>
         {
             var sid = principal.GetUserSid()?.Value;
             var name = principal.Identity?.Name ?? sid;
@@ -57,12 +57,12 @@ public static class AuthEndpoints
         }).RequireAuthorization().WithCsrfLoginExempt().WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
 
         // F-AUTH-DX: effective identity of the current request (works for every scheme, incl. the session cookie).
-        app.MapGet("/api/auth/session", GetSession).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
+        app.MapGet("/api/v1/me/session", GetSession).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
 
         // F-AUTH-DX: ends the Basic session: revokes its id and deletes the cookie. Anonymous so that an expired
         // cookie can always be cleared. Browsers that cached Basic credentials from the native dialog will send
         // them again on the next 401; use a private window to switch users in the browser.
-        app.MapPost("/api/auth/logout", (Delegate)LogoutAsync).AllowAnonymous().WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
+        app.MapPost("/api/v1/auth/logout", (Delegate)LogoutAsync).AllowAnonymous().WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
 
         return app;
     }

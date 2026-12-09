@@ -30,7 +30,7 @@ using Autheris.Tests.Integration.Governance;
 /// steps through a reloadable configuration source, so the gate is exercised against the live resolver (REQ-ATR-10).
 /// </summary>
 [Trait("Category", "Security")]
-public sealed class TransportEnforcementTests : IClassFixture<TransportEnforcementTests.Fixture>
+public sealed partial class TransportEnforcementTests : IClassFixture<TransportEnforcementTests.Fixture>
 {
     private const string SourceS = "src_s";
     private const string SourceT = "src_t";
@@ -68,6 +68,7 @@ public sealed class TransportEnforcementTests : IClassFixture<TransportEnforceme
             var config = Config;
             config.Put(ProfileKey, "All");
             config.Put("Gateway:DataSources:Configuration:Profiles:" + SourceT + ":AllowedTransports", "All");
+            config.Put(AllowlistSKey, SourceS);
 
             Factory = _root.WithWebHostBuilder(b =>
             {
@@ -92,8 +93,7 @@ public sealed class TransportEnforcementTests : IClassFixture<TransportEnforceme
                 b.UseSetting("Gateway:GraphQL:CatalogSchemaRefreshSeconds", "0");
                 b.UseSetting("Gateway:WebSql:Enabled", "true");
                 b.UseSetting("Gateway:WebSql:DefaultDataSourceName", SourceT);
-                b.UseSetting("Gateway:WebSql:AllowedDataSources:0", SourceT);
-                b.UseSetting("Gateway:WebSql:AllowedDataSources:1", SourceS);
+                b.UseSetting("Gateway:DataSources:Allowlist:0", SourceT);
                 b.UseSetting("Gateway:OData:Enabled", "true");
                 b.UseSetting("Gateway:Mcp:Enabled", "true");
                 b.UseSetting("Gateway:Mcp:EndpointPath", "/mcp");
@@ -248,12 +248,12 @@ public sealed class TransportEnforcementTests : IClassFixture<TransportEnforceme
             {
                 using var status = JsonDocument.Parse(await BodyAsync(await client.GetAsync($"/api/v1/jobs/{jobId}/status")));
                 state = status.RootElement.GetProperty("state").ToString();
-                return state is "Failed" or "failed" or "3";
+                return state is "FAILED";
             },
             TimeSpan.FromSeconds(15),
             pollInterval: TimeSpan.FromMilliseconds(250));
 
-        state.ShouldBeOneOf("Failed", "failed", "3");
+        state.ShouldBe("FAILED");
         await AssertDeniedOnceAsync(before);
     }
 

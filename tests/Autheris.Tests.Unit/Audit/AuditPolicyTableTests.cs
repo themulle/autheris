@@ -25,6 +25,13 @@ public sealed class AuditPolicyTableTests
     }
 
     [Fact]
+    public void CatalogRequiredFiltersChanged_IsFailClosed()
+    {
+        AuditPolicyTable.All.ShouldContainKey(AuditEventTypes.CatalogRequiredFiltersChanged);
+        AuditPolicyTable.All[AuditEventTypes.CatalogRequiredFiltersChanged].ShouldBe(AuditFailurePolicy.FailClosed);
+    }
+
+    [Fact]
     public void UnknownEventType_DefaultsToFailClosed()
     {
         AuditPolicyTable.For("SOMETHING_NEW").ShouldBe(AuditFailurePolicy.FailClosed);

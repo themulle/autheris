@@ -16,8 +16,14 @@ internal sealed class InMemoryDataProductRepository : IDataProductRepository, IO
     private readonly Dictionary<(string Tenant, string Schema, string Name), DataProduct> _products = [];
     private readonly Dictionary<(string Tenant, Guid Product), List<DataProductVersion>> _versions = [];
 
-    public Task<DataProduct?> GetProductAsync(TenantId tenant, string schema, string name, CancellationToken ct = default) =>
-        Task.FromResult(_products.GetValueOrDefault((tenant.Value, schema, name)));
+    /// <summary>Number of keyed product lookups, so a test can prove a request was refused before any lookup.</summary>
+    public int GetProductCalls { get; private set; }
+
+    public Task<DataProduct?> GetProductAsync(TenantId tenant, string schema, string name, CancellationToken ct = default)
+    {
+        GetProductCalls++;
+        return Task.FromResult(_products.GetValueOrDefault((tenant.Value, schema, name)));
+    }
 
     public Task<DataProduct?> GetProductByIdAsync(TenantId tenant, Guid productId, CancellationToken ct = default) =>
         Task.FromResult(_products.Values.FirstOrDefault(p => p.Tenant == tenant && p.Id == productId));

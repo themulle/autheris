@@ -1,6 +1,11 @@
+#pragma warning disable CA2012 // NSubstitute .Returns(...) configures a ValueTask member; the instance is not consumed here.
 namespace Autheris.Tests.Unit.ConsentRequests;
 
 using Autheris.Application.Governance.Ownership;
+using Autheris.Application.Catalog.Interfaces;
+using Autheris.Application.Common.Paging;
+using Autheris.Tests.Unit.Security;
+using NSubstitute;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -14,6 +19,8 @@ using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
+using Autheris.Tests.Common;
+using Microsoft.Extensions.Primitives;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.ConsentRequests;
 using Autheris.Application.ConsentRequests.Events;
@@ -31,6 +38,7 @@ using Autheris.Application.Services;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Grants;
+using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
@@ -78,7 +86,7 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
     public string RegisteredClientId { get; }
     public IServiceProvider Services => _services;
 
-    public static ConsentApiTestHarness Create(int decisionsPerMinute = 60, int readsPerMinute = 600)
+    public static ConsentApiTestHarness Create(int decisionsPerMinute = 60, int readsPerMinute = 600, int? proofPerMinute = null)
     {
         var clock = new FakeTimeProvider(FixedNow);
         var signer = EcdsaGrantRecordSigner.CreateEphemeral("test-grant-key-1");
@@ -93,6 +101,12 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         services.AddHttpContextAccessor();
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton<IIdempotencyStore, InMemoryTestIdempotencyStore>();
+        services.AddSingleton<IListCursorCodec>(new ListCursorCodec(
+            Options.Create(new GatewayOptions
+            {
+                RestApi = new RestApiOptions { BulkStream = new BulkStreamOptions { SigningKey = "consent-api-harness-cursor-key-0123456789" } },
+            }),
+            new TestHostEnvironment("Production")));
         services.AddSingleton<IRateLimiterService>(new InMemoryRateLimiterService(timeProvider: clock));
         services.AddSingleton(Options.Create(new GovernanceOptions
         {
@@ -101,7 +115,8 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
                 RateLimits = new ExternalApiRateLimitSettings
                 {
                     DecisionsAndRevokesPerMinute = decisionsPerMinute,
-                    ReadsPerMinute = readsPerMinute
+                    ReadsPerMinute = readsPerMinute,
+                    ProofPerMinute = proofPerMinute ?? new ExternalApiRateLimitSettings().ProofPerMinute
                 }
             }
         }));
@@ -124,6 +139,10 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         services.AddSingleton<IContainerOwnership>(store);
         services.AddSingleton<IAuditWriter>(new InMemoryAuditWriter());
         services.AddSingleton<IExternalDecisionService>(new HarnessExternalDecisionService(store, clock));
+        services.AddSingleton<IListCursorCodec>(new ListCursorCodec(
+            Options.Create(new GatewayOptions { RestApi = new RestApiOptions { BulkStream = new BulkStreamOptions { SigningKey = "consent-harness-cursor-key-0123456789" } } }),
+            new Autheris.Tests.Common.TestHostEnvironment("Production")));
+        services.AddScoped<IGrantListService>(_ => CreateGrantListService(store, clock));
         services.AddScoped<IPermissionRequestEngine>(sp => new PermissionRequestEngine(
             store,
             sp.GetRequiredService<IAuditWriter>(),
@@ -188,6 +207,8 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
 
         if (groupSids is not null)
         {
+            claims.Add(GroupResolutionClaims.CreateMarker());
+            claims.Add(GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete));
             foreach (var g in groupSids)
             {
                 claims.Add(IdentityClaimIssuers.CreateGroupSidClaim(g));
@@ -245,7 +266,7 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         }
 
         var body = new ConsentDecisionBody(
-            Decision: decision,
+            Action: decision,
             Reason: reason,
             ApproverSid: approverSid,
             ExpectedVersion: expectedVersion,
@@ -289,14 +310,14 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         return await ExecuteResultAsync(ctx, result);
     }
 
-    public async Task<ExecutedEndpointResponse> ListRequestsAsync(ClaimsPrincipal caller)
+    public async Task<ExecutedEndpointResponse> ListRequestsAsync(ClaimsPrincipal caller, params (string Name, string Value)[] query)
     {
         if (!(await AuthorizeAsync(caller, GatewayPolicies.ConsentRead)).Succeeded)
         {
             return ForbiddenResponse();
         }
 
-        var ctx = CreateHttpContext(caller);
+        var ctx = CreateHttpContext(caller, query);
         await using var scope = _services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var result = await ConsentApiEndpoints.ListRequestsAsync(
@@ -304,17 +325,15 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
             sp.GetRequiredService<IConsentApprovalRepository>(),
             sp.GetRequiredService<IConsentWorkflowConfigRepository>(),
             sp.GetService<IRateLimiterService>(),
-            sp.GetService<IOptions<GovernanceOptions>>());
+            sp.GetService<IOptions<GovernanceOptions>>(),
+            sp.GetService<TimeProvider>(),
+            status: QueryValue(query, "status"),
+            updatedAfter: QueryValue(query, "updatedAfter"));
         return await ExecuteResultAsync(ctx, result);
     }
 
-    public async Task<ExecutedEndpointResponse> ListGrantsAsync(
-        ClaimsPrincipal caller,
-        string? table = null,
-        string? grantee = null,
-        bool? includeInactive = null,
-        string? kind = null,
-        bool? includeGroups = null)
+    /// <summary>Runs the unified grant list for <paramref name="caller"/> with the given raw query pairs.</summary>
+    public async Task<ExecutedEndpointResponse> ListGrantsAsync(ClaimsPrincipal caller, params (string Name, string Value)[] query)
     {
         if (!(await AuthorizeAsync(caller, GatewayPolicies.ConsentRead)).Succeeded)
         {
@@ -322,20 +341,48 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         }
 
         var ctx = CreateHttpContext(caller);
+        ctx.Request.Query = new QueryCollection(query
+            .GroupBy(static q => q.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(static g => g.Key, static g => new Microsoft.Extensions.Primitives.StringValues(g.Select(static q => q.Value).ToArray())));
+        // The identity pipeline has resolved the groups of a harness caller; the context is built the way the gateway builds it.
+        ctx.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(caller) with
+        {
+            GroupResolutionStatus = GroupResolutionStatus.Complete,
+            GroupSids = caller.GetGroupSids()
+        };
         await using var scope = _services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
-        var result = await ConsentApiEndpoints.ListGrantsAsync(
+        ctx.RequestServices = sp;
+        var result = await GrantListEndpoints.ListAsync(
             ctx,
+            sp.GetRequiredService<IGrantListService>(),
             sp.GetRequiredService<IConsentRepository>(),
             sp.GetService<IRateLimiterService>(),
             sp.GetService<IOptions<GovernanceOptions>>(),
-            sp.GetService<TimeProvider>(),
-            table: table,
-            grantee: grantee,
-            includeInactive: includeInactive,
-            kind: kind,
-            includeGroups: includeGroups);
+            timeProvider: sp.GetService<TimeProvider>());
         return await ExecuteResultAsync(ctx, result);
+    }
+
+    private static GrantListService CreateGrantListService(InMemoryConsentStore store, TimeProvider clock)
+    {
+        var visibility = Substitute.For<ICatalogVisibilityService>();
+        visibility.FindVisibleAsync(Arg.Any<CatalogCaller>(), Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var meta = store.GetTableMetadataAsync(call.Arg<TableIdentifier>()).GetAwaiter().GetResult();
+                return new ValueTask<CatalogVisibleRow?>(meta is null ? null : new CatalogVisibleRow(meta, CatalogOutputShape.Full));
+            });
+        var domains = NullFake.Create<IGovernanceDomainRepository>();
+        var caps = new GovernanceCapabilities(domainRepository: domains);
+        var inbox = new PermissionInboxService(
+            NullFake.Create<IConsentApprovalRepository>(),
+            NullFake.Create<IConsentRepository>(),
+            new ApproverResolver(domains),
+            new ApproverEligibility(caps),
+            new SeparationOfDutiesService(),
+            caps,
+            domains);
+        return new GrantListService(store, visibility, store, inbox, store, clock);
     }
 
     public async Task<ExecutedEndpointResponse> GetGrantByIdAsync(ClaimsPrincipal caller, Guid grantId)
@@ -399,14 +446,17 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         return await ExecuteResultAsync(ctx, result);
     }
 
-    public async Task<ExecutedEndpointResponse> GetEventsAsync(ClaimsPrincipal caller, long since = 0, int limit = 100)
+    public Task<ExecutedEndpointResponse> GetEventsAsync(ClaimsPrincipal caller, long sinceSeq, int limit = 100) =>
+        GetEventsAsync(caller, ("sinceSeq", sinceSeq.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("limit", limit.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    public async Task<ExecutedEndpointResponse> GetEventsAsync(ClaimsPrincipal caller, params (string Name, string Value)[] query)
     {
         if (!(await AuthorizeAsync(caller, GatewayPolicies.ConsentRead)).Succeeded)
         {
             return ForbiddenResponse();
         }
 
-        var ctx = CreateHttpContext(caller);
+        var ctx = CreateHttpContext(caller, query);
         await using var scope = _services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var result = await ConsentApiEndpoints.GetEventsAsync(
@@ -417,8 +467,7 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
             sp.GetService<IRateLimiterService>(),
             sp.GetService<IOptions<GovernanceOptions>>(),
             sp.GetService<TimeProvider>(),
-            since,
-            limit);
+            QueryValue(query, "sinceSeq"));
         return await ExecuteResultAsync(ctx, result);
     }
 
@@ -495,7 +544,7 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
 
     public async Task<ExecutedEndpointResponse> VerifyGrantRecordsRangeAsync(ClaimsPrincipal caller, GrantRecordVerifyRequest body)
     {
-        if (!(await AuthorizeAsync(caller, GatewayPolicies.GrantVerify)).Succeeded)
+        if (!(await AuthorizeAsync(caller, GatewayPolicies.GrantRecordVerify)).Succeeded)
         {
             return ForbiddenResponse();
         }
@@ -542,13 +591,26 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _services.DisposeAsync();
 
-    private DefaultHttpContext CreateHttpContext(ClaimsPrincipal principal) =>
-        new()
+    private DefaultHttpContext CreateHttpContext(ClaimsPrincipal principal, params (string Name, string Value)[] query)
+    {
+        var ctx = new DefaultHttpContext
         {
             RequestServices = _services,
             User = principal,
             Response = { Body = new MemoryStream() }
         };
+        if (query.Length > 0)
+        {
+            ctx.Request.Query = new QueryCollection(query
+                .GroupBy(static q => q.Name, StringComparer.Ordinal)
+                .ToDictionary(static g => g.Key, static g => new StringValues(g.Select(static q => q.Value).ToArray())));
+        }
+
+        return ctx;
+    }
+
+    private static string? QueryValue((string Name, string Value)[] query, string name) =>
+        query.Where(q => string.Equals(q.Name, name, StringComparison.Ordinal)).Select(static q => q.Value).FirstOrDefault();
 
     private static ExecutedEndpointResponse ForbiddenResponse() =>
         new(StatusCodes.Status403Forbidden, new HeaderDictionary(), string.Empty);

@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
+using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.VirtualFilters;
 using Autheris.Application.VirtualFilters.Federation;
@@ -43,25 +44,25 @@ public static partial class VirtualFilterEndpoints
             .RequireAuthorization(GatewayPolicies.VirtualFilterRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapPut("/virtual-filters/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => PutFilterAsync(name, context, service))
-            .RequireAuthorization(GatewayPolicies.VirtualFilterWrite);
+            .RequireAuthorization(GatewayPolicies.VirtualFilterWrite)
+            .WithIfMatch();
         group.MapDelete("/virtual-filters/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => DeleteFilterAsync(name, context, service))
             .RequireAuthorization(GatewayPolicies.FilterAdmin)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRevoked);
         // Access profiles are declarative grants (decision D5): Data Governance only, FilterAdmin alone is not enough.
-        group.MapPut("/access-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => PutProfileAsync(name, context, service))
-            .RequireAuthorization(GatewayPolicies.GovernanceAdmin);
-        group.MapDelete("/access-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => DeleteProfileAsync(name, context, service))
-            .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-            .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRevoked);
-        group.MapPost("/virtual-filters/sync/plan", (HttpContext context, VirtualFilterAdministrationService service) => PlanSyncAsync(context, service))
-            .RequireAuthorization(GatewayPolicies.VirtualFilterSyncPlan);
-        group.MapPost("/virtual-filters/sync/apply", (HttpContext context, VirtualFilterAdministrationService service) => ApplySyncAsync(context, service))
-            .RequireAuthorization(GatewayPolicies.VirtualFilterSyncApply);
-        group.MapGet("/config-sync/status", (HttpContext context, VirtualFilterAdministrationService service, IOptions<GatewayOptions>? options) =>
-            ConfigSyncStatusAsync(context, service, options))
+        group.MapGet("/filter-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => GetProfileAsync(name, context, service))
             .RequireAuthorization(GatewayPolicies.VirtualFilterRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        group.MapGet("/virtual-filters/sync/status", (HttpContext context, VirtualFilterAdministrationService service, IOptions<GatewayOptions>? options) =>
+        group.MapPut("/filter-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => PutProfileAsync(name, context, service))
+            .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
+            .WithIfMatch();
+        group.MapDelete("/filter-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => DeleteProfileAsync(name, context, service))
+            .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
+            .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRevoked);
+        group.MapPost("/virtual-filters/sync/apply", (HttpContext context, VirtualFilterAdministrationService service) => ApplySyncAsync(context, service))
+            .RequireAuthorization(GatewayPolicies.VirtualFilterSyncPlan)
+            .WithIdempotencyKey();
+        group.MapGet("/config-sync/status", (HttpContext context, VirtualFilterAdministrationService service, IOptions<GatewayOptions>? options) =>
             ConfigSyncStatusAsync(context, service, options))
             .RequireAuthorization(GatewayPolicies.VirtualFilterRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
@@ -71,14 +72,6 @@ public static partial class VirtualFilterEndpoints
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         // GitOps Webhook Triggers (GitHub push events)
-        app.MapPost("/api/webhooks/config-sync", (
-            HttpContext context,
-            VirtualFilterAdministrationService service,
-            IOptions<GatewayOptions> options) => HandleConfigSyncWebhookAsync(context, service, options))
-            .AllowAnonymous()
-            .WithRequestBodyLimit(2 * 1024 * 1024)
-            .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-
         app.MapPost("/api/v1/governance/virtual-filters/sync/webhook", (
             HttpContext context,
             VirtualFilterAdministrationService service,
@@ -229,6 +222,10 @@ public static partial class VirtualFilterEndpoints
                 ? Problem(context, ex, StatusCodes.Status503ServiceUnavailable, ApiErrorCodes.ServiceUnavailable, "The change could not be audited and was not applied.")
                 : Problem(context, ex, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, "The change would grant or widen access for the writer and was refused.");
         }
+        catch (ResourcePreconditionFailedException)
+        {
+            return IfMatchPrecondition.Failed(context);
+        }
         catch (ManagedResourceLockedException ex)
         {
             return Problem(context, ex, StatusCodes.Status409Conflict, ApiErrorCodes.ResourceLocked, "The virtual filter resource is locked by another source.");
@@ -266,17 +263,6 @@ public static partial class VirtualFilterEndpoints
     {
         ApiProblems.LogFailure(context, ex, code);
         return ApiProblems.Problem(status, code, detail, context);
-    }
-
-    /// <summary>The caller's tenant, or the requested one for ClusterAdmin (decision 3); null when forbidden.</summary>
-    private static TenantId? ResolveTenant(SecurityPrincipalContext security, string? requested)
-    {
-        if (string.IsNullOrWhiteSpace(requested) || string.Equals(requested, security.TenantId.Value, StringComparison.Ordinal))
-        {
-            return security.TenantId;
-        }
-
-        return security.IsClusterAdmin ? new TenantId(requested) : (TenantId?)null;
     }
 
     private static async Task<T> ReadAsync<T>(HttpContext context)

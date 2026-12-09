@@ -256,7 +256,7 @@ public sealed class ProductCallerQueryTests : IDisposable
         var table = ProductCatalogProjector.Project(product, _time.GetUtcNow(), _time.GetUtcNow());
         var repo = Substitute.For<ITableMetadataRepository>();
         repo.GetTableMetadataAsync(table.Identifier, Arg.Any<CancellationToken>()).Returns(table);
-        var web = new WebSqlOptions { DefaultDataSourceName = "default", AllowedDataSources = ["crm"] };
+        var web = new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["crm"] }, WebSql = new WebSqlOptions { DefaultDataSourceName = "default" } };
         var router = new CrossSourceQueryRouter(repo, new CrossSourceOptions { Enabled = false }, web);
         var target = new TableAccessTarget(table.Identifier.Domain, table.Identifier.Schema, table.Identifier.TableName, null, table.Identifier.ToString());
         var query = new SqlQueryMetadata(SqlStatementType.Select, [target], ["id"], 0, 0, false, null);
@@ -272,7 +272,7 @@ public sealed class ProductCallerQueryTests : IDisposable
     [Fact]
     public void Guard_and_gate_accept_the_product_source_only_for_the_catalog_path()
     {
-        var web = new WebSqlOptions { AllowedDataSources = ["crm"] };
+        var web = new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["crm"] } };
         DataSourceAllowlistGuard.IsAllowed(web, ProductHarness.Tenant, ProductSource.Name).ShouldBeTrue();
         DataSourceAllowlistGuard.IsAllowed(web, ProductHarness.Tenant, "erp").ShouldBeFalse();
 

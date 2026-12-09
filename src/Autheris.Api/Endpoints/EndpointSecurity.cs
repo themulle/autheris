@@ -234,32 +234,46 @@ internal static class EndpointSecurity
         }
     }
 
-    /// <summary>
-    /// Finding 04: Rejects with 403 Forbidden when route {tenantId} does not match caller's token tenant
-    /// unless the caller is a canonical ClusterAdmin.
-    /// </summary>
-    public static RouteGroupBuilder RequireTenantRouteMatch(this RouteGroupBuilder group)
+    /// <summary>True when a canonical ClusterAdmin selected the request tenant through the tenant header.</summary>
+    public static bool IsTenantOverride(HttpContext context)
     {
-        return group.AddEndpointFilter(async (invocationContext, next) =>
+        ArgumentNullException.ThrowIfNull(context);
+        return GetSecurityContext(context).TenantSelectedByHeader;
+    }
+
+    /// <summary>
+    /// A canonical ClusterAdmin calling a route that acts on exactly one tenant must name it in the tenant header; without it the request is
+    /// a 400. Returns null when the caller is not a canonical ClusterAdmin or a valid tenant header was sent.
+    /// </summary>
+    public static IResult? RequireTenantSelectionForClusterAdmin(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var security = GetSecurityContext(context);
+        if (security.IsClusterAdmin && IsCanonicalClusterAdmin(context.User) && !security.TenantSelectedByHeader && !security.TenantHeaderSupplied)
         {
-            var httpContext = invocationContext.HttpContext;
-            if (IsCanonicalClusterAdmin(httpContext.User))
-            {
-                return await next(invocationContext);
-            }
+            return ApiProblems.BadRequest(ApiErrorCodes.InvalidTenantId, $"A ClusterAdmin must select the tenant with the {SecurityContextFactory.TenantHeaderName} header.", context);
+        }
 
-            if (httpContext.Request.RouteValues.TryGetValue("tenantId", out var rawRouteTenant) &&
-                rawRouteTenant is string routeTenantStr &&
-                !string.IsNullOrWhiteSpace(routeTenantStr))
-            {
-                var tokenTenant = GetRequestTenant(httpContext);
-                if (!string.Equals(routeTenantStr, tokenTenant.Value, StringComparison.OrdinalIgnoreCase))
-                {
-                    return Results.StatusCode(StatusCodes.Status403Forbidden);
-                }
-            }
+        return null;
+    }
 
-            return await next(invocationContext);
-        });
+    /// <summary>
+    /// Validates a bucket scope query value (not a tenant selector). Returns null when it is allowed: 403 for a caller who is not a canonical
+    /// ClusterAdmin, then 400 for any value other than the exact one or one combined with a tenant override.
+    /// </summary>
+    public static IResult? ValidateBucketScope(HttpContext context, string scope, string supportedScope, string forbiddenDetail)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (!IsCanonicalClusterAdmin(context.User))
+        {
+            return ApiProblems.Forbidden(ApiErrorCodes.CrossTenantAccessForbidden, forbiddenDetail, context);
+        }
+
+        if (!string.Equals(scope, supportedScope, StringComparison.Ordinal) || IsTenantOverride(context))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, $"Supported scope: {supportedScope} (not combinable with a tenant override).", context);
+        }
+
+        return null;
     }
 }

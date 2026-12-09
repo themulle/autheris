@@ -271,6 +271,7 @@ public sealed class WebSqlCoLocatedDataSourcesSecurityTests
         {
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["sales", "crm"],
                 Connections = new()
                 {
                     ["sales"] = new() { Provider = "SqlServer", CoLocationGroup = "finance", ConnectionString = "Server=tcp:sqlhost,1433;Database=sales_db;" },
@@ -279,7 +280,6 @@ public sealed class WebSqlCoLocatedDataSourcesSecurityTests
             },
             WebSql = new WebSqlOptions
             {
-                AllowedDataSources = ["sales", "crm"]
             }
         };
 

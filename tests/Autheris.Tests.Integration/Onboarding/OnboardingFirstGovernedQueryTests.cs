@@ -27,14 +27,14 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
     private const string CatalogDefinitionRoute = "/api/v1/catalog/datasets/shop.main.orders/definition";
     private const string DomainsRoute = "/api/v1/governance/domains";
     private const string DomainTablesSuffix = "/tables";
-    private const string ConsentRequestsRoute = "/api/v1/consent/requests";
+    private const string ConsentRequestsRoute = "/api/v1/consents/requests";
     private const string DecisionSuffix = "/decision";
     private const string DataRoute = "/api/v1/data/shop/main/orders";
 
     private const string DefinitionPayload = """{"schemaVersion":1,"dataSource":"shop","kind":"table","columns":[{"name":"id","nativeType":"integer"},{"name":"customer","nativeType":"text"},{"name":"amount","nativeType":"numeric(10,2)"}],"primaryKey":["id"]}""";
     private const string DomainPayload = """{"name":"shop","visibility":"Open"}""";
-    private const string AssignPayload = """{"datasets":["shop.main.orders"]}""";
-    private const string ConsentPayload = """{"kind":"data","table":"shop.main.orders","justification":"Onboarding: first governed query","durationDays":7}""";
+    private const string AssignPayload = """{"datasetIds":["shop.main.orders"]}""";
+    private const string ConsentPayload = """{"kind":"data","objectId":"shop.main.orders","justification":"Onboarding: first governed query","durationDays":7}""";
     private const string DecisionIdempotencyKey = "onb-decision-1";
 
     private const string AdminSid = "S-1-5-21-ONB-GOVADMIN";
@@ -66,7 +66,7 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
                 ["Gateway:DataSources:Connections:shop:Provider"] = "PostgreSql",
                 ["Gateway:DataSources:Connections:shop:ConnectionString"] = _sourceConnection,
                 ["Gateway:DataSources:Connections:shop:DefaultSchema"] = PostgresDataSource.Schema,
-                ["Gateway:WebSql:AllowedDataSources:0"] = "shop",
+                ["Gateway:DataSources:Allowlist:0"] = "shop",
                 ["Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit"] = "500",
             });
         }
@@ -118,7 +118,7 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
         s1.Status.ShouldBe(HttpStatusCode.OK, s1.Body);
         using (var doc = JsonDocument.Parse(s1.Body))
         {
-            doc.RootElement.GetProperty("status").GetString().ShouldBe("saved");
+            doc.RootElement.GetProperty("status").GetString().ShouldBe("SAVED");
             doc.RootElement.GetProperty("datasetId").GetString().ShouldBe("shop.main.orders");
         }
 
@@ -167,7 +167,7 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
         }
 
         var decisionRoute = $"{ConsentRequestsRoute}/{requestId:D}{DecisionSuffix}";
-        var decisionPayload = $$"""{"decision":"approve","expectedVersion":{{version}}}""";
+        var decisionPayload = $$"""{"action":"APPROVE","expectedVersion":{{version}}}""";
 
         // The requester cannot approve its own request; the request stays pending (the admin decision below still matches the version).
         var selfApproval = await SendAsync(consumer, HttpMethod.Post, decisionRoute, decisionPayload, "onb-self-1");

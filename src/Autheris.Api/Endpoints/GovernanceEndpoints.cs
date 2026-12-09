@@ -18,7 +18,7 @@ public static partial class GovernanceEndpoints
     public static IEndpointRouteBuilder MapGovernanceEndpoints(this IEndpointRouteBuilder app)
     {
         // F-Declarative Web API OpenAPI/Swagger Schema & Doc Ingestion
-        app.MapPost("/api/governance/catalog/ingest-openapi", (HttpContext context, IOpenApiIngestionUseCase ingestionUseCase) =>
+        app.MapPost("/api/v1/governance/catalog/ingest-openapi", (HttpContext context, IOpenApiIngestionUseCase ingestionUseCase) =>
             IngestOpenApiAsync(context, ingestionUseCase))
           .RequireAuthorization(GatewayPolicies.OpenApiPublish)
           .WithRequestBodyLimit(20 * 1024 * 1024) // explicit large-body exception to the global Kestrel limit
@@ -30,35 +30,30 @@ public static partial class GovernanceEndpoints
         // Declarative Access Profiles & Subject Cleartext Exceptions (R-52 & R-50)
         // =========================================================================
 
-        app.MapPost("/api/v1/consents/bulk", CreateBulkConsentAsync).RequireAuthorization(GatewayPolicies.ProfileAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
-        app.MapGet("/api/v1/profiles", GetProfilesAsync).RequireAuthorization(GatewayPolicies.ProfileRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        app.MapGet("/api/v1/profiles/{id}", GetProfileByIdAsync).RequireAuthorization(GatewayPolicies.ProfileRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        app.MapPost("/api/v1/profiles/{id}/assignments/approve", ApproveProfileAssignmentAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
-        app.MapDelete("/api/v1/profiles/{id}", DeleteProfileAsync).RequireAuthorization(GatewayPolicies.ProfileAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
+        app.MapPost("/api/v1/consents/bulk", CreateBulkConsentAsync).RequireAuthorization(GatewayPolicies.ProfileAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved).WithIdempotencyKey();
+        app.MapGet("/api/v1/governance/access-profiles", GetProfilesAsync).RequireAuthorization(GatewayPolicies.ProfileRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+        app.MapGet("/api/v1/governance/access-profiles/{id}", GetProfileByIdAsync).RequireAuthorization(GatewayPolicies.ProfileRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+        app.MapPost("/api/v1/governance/access-profiles/{id}/assignments/{assignmentId:guid}/decision", DecideProfileAssignmentAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved).WithIdempotencyKey();
+        app.MapDelete("/api/v1/governance/access-profiles/{id}", DeleteProfileAsync).RequireAuthorization(GatewayPolicies.ProfileAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         // Issue #40: GitOps / Declarative Consent & Row Filter Import API. Amendment 6: Data Governance applies; IT administration submits a proposal.
-        app.MapPost("/api/v1/governance/consents/apply", ApplyOrProposeConsentManifestAsync)
-            .RequireAuthorization(GatewayPolicies.AdminOnly).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApplied);
-
-        app.MapPost("/api/governance/consents/apply", ApplyOrProposeConsentManifestAsync)
+        app.MapPost("/api/v1/governance/consent-manifests/apply", ApplyOrProposeConsentManifestAsync)
             .RequireAuthorization(GatewayPolicies.AdminOnly).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApplied);
 
         // Amendment 6: manifest proposals are reviewed by IT administration or Data Governance and decided by one Data Governance member.
-        app.MapGet("/api/v1/governance/consents/proposals/{id:guid}", GetManifestProposalAsync)
+        app.MapGet("/api/v1/governance/consent-manifests/proposals/{id:guid}", GetManifestProposalAsync)
             .RequireAuthorization(GatewayPolicies.AdminOnly).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        app.MapPost("/api/v1/governance/consents/proposals/{id:guid}/confirm", ConfirmManifestProposalAsync)
+        app.MapPost("/api/v1/governance/consent-manifests/proposals/{id:guid}/decision", DecideManifestProposalAsync)
             .RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ManifestProposalConfirmed);
-        app.MapPost("/api/v1/governance/consents/proposals/{id:guid}/reject", RejectManifestProposalAsync)
-            .RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ManifestProposalRejected);
 
         return app;
     }
 }
 
-public sealed class ApproveProfileAssignmentRequest
+public sealed class ProfileAssignmentDecisionRequest
 {
-    public string? Subject { get; set; }
-    public string? SubjectType { get; set; }
+    public string? Action { get; set; }
+    public string? Reason { get; set; }
 }
 
 public sealed class BulkConsentRequest

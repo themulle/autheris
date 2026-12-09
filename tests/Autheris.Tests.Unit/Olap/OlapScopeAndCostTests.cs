@@ -50,7 +50,7 @@ public sealed class OlapScopeAndCostTests : IDisposable
     {
         var options = Options.Create(new GatewayOptions
         {
-            WebSql = new WebSqlOptions { AllowedDataSources = ["sales"] },
+            WebSql = new WebSqlOptions(),
             DuckDbOlap = new DuckDbOlapOptions { Enabled = true }
         });
         // The commands stage no table: the catalog, connector, resolver and masking collaborators are never reached.

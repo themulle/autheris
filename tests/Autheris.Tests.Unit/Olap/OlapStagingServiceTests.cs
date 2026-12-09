@@ -62,7 +62,7 @@ public sealed partial class OlapStagingServiceTests
         var audit = Substitute.For<IAuditWriter>();
         var options = Options.Create(new GatewayOptions
         {
-            WebSql = new WebSqlOptions { AllowedDataSources = ["sales"] },
+            DataSources = new SqlDataSourceOptions { Allowlist = ["sales"] },
             DuckDbOlap = new DuckDbOlapOptions { Enabled = true }
         });
         var sut = new OlapStagingService(

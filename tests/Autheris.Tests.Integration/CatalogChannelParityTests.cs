@@ -73,6 +73,10 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
                 b.UseSetting($"Gateway:Catalog:SharedTables:{i}", sharedTables[i]);
             }
 
+            // the fixture domains double as their logical sources; a source that is not enabled is hidden (issue #1640)
+            b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_a");
+            b.UseSetting("Gateway:DataSources:Allowlist:1", "dom_b");
+            b.UseSetting("Gateway:DataSources:Allowlist:2", "dom_s");
             b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
             b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
             b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
@@ -152,14 +156,6 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     }
 
     private static async Task<string> BodyAsync(HttpResponseMessage response) => await response.Content.ReadAsStringAsync();
-
-    private static string WithoutRequestIdentity(string problemJson)
-    {
-        using var doc = System.Text.Json.JsonDocument.Parse(problemJson);
-        return string.Join("|", doc.RootElement.EnumerateObject()
-            .Where(p => p.Name is not ("instance" or "correlationId" or "traceId"))
-            .Select(p => p.Name + "=" + p.Value));
-    }
 
     [Fact]
     public async Task Rest_ConsentlessCaller_SeesNothing_AndDetailIsA404()
@@ -351,7 +347,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         unshared.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         unshared.StatusCode.ShouldBe(missing.StatusCode);
         // Same problem document; only the per-request identifiers (instance path, correlation and trace id) differ.
-        WithoutRequestIdentity(await BodyAsync(unshared)).ShouldBe(WithoutRequestIdentity(await BodyAsync(missing)));
+        ProblemBodyNormalizer.WithoutRequestIdentity(await BodyAsync(unshared)).ShouldBe(ProblemBodyNormalizer.WithoutRequestIdentity(await BodyAsync(missing)));
     }
 
     [Fact]
@@ -565,7 +561,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         // REST objects (person view).
         var objectsClient = await ClientAsync("S-A-USER", TenantA, "Reader");
         objectsClient.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
-        var objects = await objectsClient.GetAsync("/api/v1/catalog/objects?pageSize=100");
+        var objects = await objectsClient.GetAsync("/api/v1/catalog/objects?limit=100");
         objects.StatusCode.ShouldBe(HttpStatusCode.OK);
         var objectsBody = await BodyAsync(objects);
         objectsBody.ShouldContain("vault_a");
@@ -603,7 +599,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         client.DefaultRequestHeaders.Add("X-Test-AppId", "web-client");
         client.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
 
-        var response = await client.GetAsync("/api/v1/catalog/objects?pageSize=100");
+        var response = await client.GetAsync("/api/v1/catalog/objects?limit=100");
 
         // A token with a user subject and a client id never receives the unfiltered service-principal view.
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -741,7 +737,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
             var suffix = status is null ? string.Empty : $"?accessStatus={status}";
             var facetsResp = await objectsClient.GetAsync($"/api/v1/catalog/objects/facets{suffix}");
             facetsResp.StatusCode.ShouldBe(HttpStatusCode.OK);
-            var listResp = await objectsClient.GetAsync($"/api/v1/catalog/objects{(status is null ? "?pageSize=200" : $"?accessStatus={status}&pageSize=200")}");
+            var listResp = await objectsClient.GetAsync($"/api/v1/catalog/objects{(status is null ? "?limit=200" : $"?accessStatus={status}&limit=200")}");
             listResp.StatusCode.ShouldBe(HttpStatusCode.OK);
 
             using var facetsDoc = JsonDocument.Parse(await BodyAsync(facetsResp));
@@ -756,7 +752,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
             summedSchemas.ShouldBe(facetTotal);
         }
 
-        var fullResp = await objectsClient.GetAsync("/api/v1/catalog/objects?pageSize=200");
+        var fullResp = await objectsClient.GetAsync("/api/v1/catalog/objects?limit=200");
         fullResp.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var fullDoc = JsonDocument.Parse(await BodyAsync(fullResp));
         var expectedIds = fullDoc.RootElement.GetProperty("items").EnumerateArray()
@@ -768,8 +764,8 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         do
         {
             var url = cursor is null
-                ? "/api/v1/catalog/objects?pageSize=1"
-                : $"/api/v1/catalog/objects?pageSize=1&cursor={Uri.EscapeDataString(cursor)}";
+                ? "/api/v1/catalog/objects?limit=1"
+                : $"/api/v1/catalog/objects?limit=1&cursor={Uri.EscapeDataString(cursor)}";
             var pageResp = await objectsClient.GetAsync(url);
             pageResp.StatusCode.ShouldBe(HttpStatusCode.OK);
             using var pageDoc = JsonDocument.Parse(await BodyAsync(pageResp));

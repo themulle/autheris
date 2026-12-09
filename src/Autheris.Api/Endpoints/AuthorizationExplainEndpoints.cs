@@ -12,18 +12,13 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 
-/// <summary>Response body for the active grants listing endpoint.</summary>
-public sealed record GrantsListResponse(System.Collections.Generic.IReadOnlyList<GrantRecordView> Grants, bool Truncated);
-
-/// <summary>Explain and grants listing; every call is audited by the service, denied ones included.</summary>
+/// <summary>Explain; every call is audited by the service, denied ones included.</summary>
 public static class AuthorizationExplainEndpoints
 {
     public static IEndpointRouteBuilder MapAuthorizationExplainEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/api/v1/authz/explain", ExplainAsync).WithName("AuthzExplain").RequireAuthorization()
             .WithAudit(AuditLevel.Delegated, AuditEventTypes.AuthzExplain);
-        app.MapGet("/api/v1/authz/objects/{objectName}/grants", ListGrantsAsync).WithName("AuthzListGrants").RequireAuthorization()
-            .WithAudit(AuditLevel.Delegated, AuditEventTypes.AuthzGrantsList);
         return app;
     }
 
@@ -36,13 +31,6 @@ public static class AuthorizationExplainEndpoints
 
         var result = await service.ExplainAsync(context.GetSecurityContext(), request, ct).ConfigureAwait(false);
         return ToResult(result.Outcome, result.Explanation, context);
-    }
-
-    internal static async Task<IResult> ListGrantsAsync(string objectName, HttpContext context, IAccessExplanationService service, CancellationToken ct)
-    {
-        var result = await service.ListGrantsAsync(context.GetSecurityContext(), objectName, ct).ConfigureAwait(false);
-        var payload = result.Grants is null ? null : new GrantsListResponse(result.Grants, result.Truncated);
-        return ToResult(result.Outcome, payload, context);
     }
 
     // Foreign-tenant, hidden and unknown objects share one body (no existence oracle).

@@ -240,8 +240,7 @@ public sealed class DataProductContainerTests
         }
 
         var okRes = await ProductEndpoints.PutAsync(
-            "sales",
-            "orders_on_request",
+            "sales.orders_on_request",
             BuildPutHttp($$"""{"kind":"View","definition":"SELECT id, total FROM crm.public.orders","ownerGroupSid":"{{DomainOwnerGroup.Value}}","defaultClass":"CONFIDENTIAL","visibility":"ON_REQUEST"}"""),
             service);
         (okRes as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status200OK);
@@ -252,15 +251,13 @@ public sealed class DataProductContainerTests
         stored.Visibility.ShouldBe(CatalogVisibilityMode.OnRequest);
 
         var badVisibility = await ProductEndpoints.PutAsync(
-            "sales",
-            "orders_bad_vis",
+            "sales.orders_bad_vis",
             BuildPutHttp("""{"kind":"View","definition":"SELECT id, total FROM crm.public.orders","visibility":"INVALID_VISIBILITY"}"""),
             service);
         (badVisibility as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status422UnprocessableEntity);
 
         var badClass = await ProductEndpoints.PutAsync(
-            "sales",
-            "orders_bad_class",
+            "sales.orders_bad_class",
             BuildPutHttp("""{"kind":"View","definition":"SELECT id, total FROM crm.public.orders","defaultClass":"INVALID_CLASS"}"""),
             service);
         (badClass as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status422UnprocessableEntity);

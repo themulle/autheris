@@ -25,6 +25,7 @@ public sealed class ClassificationAdminAuthorizationTests
 {
     private const string ColumnId = "col-email";
     private static readonly TenantId TenantA = new("tenant-a");
+    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly TableIdentifier Customers = new("crm", "public", "customers");
     private static readonly DateTimeOffset Now = new(2026, 11, 18, 9, 0, 0, TimeSpan.Zero);
 
@@ -64,25 +65,21 @@ public sealed class ClassificationAdminAuthorizationTests
     {
         var (service, store) = Build();
 
-        var denied = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Global, null);
+        var denied = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Global);
         denied.Status.ShouldBe(ClassificationAdminStatus.Forbidden);
         denied.ErrorCode.ShouldBe(ClassificationAdminErrorCodes.ScopeForbidden);
         store.Definitions.ContainsKey("CUSTOM").ShouldBeFalse();
 
-        (await service.UpsertMaskRuleAsync(GovernanceAdmin(), "PII", Rule(), ClassificationAdminScope.Global, null))
-            .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
-        (await service.AssignColumnClassificationAsync(GovernanceAdmin(), ColumnId, "PII", ClassificationAdminScope.Global))
+        (await service.UpsertMaskRuleAsync(GovernanceAdmin(), "PII", Rule(), ClassificationAdminScope.Global))
             .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
         (await service.UpsertMaskOverrideAsync(GovernanceAdmin(), ColumnId, "PII", Rule(), ClassificationAdminScope.Global))
-            .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
-        (await service.RemoveColumnClassificationAsync(GovernanceAdmin(), ColumnId, "PII", ClassificationAdminScope.Global))
             .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
         (await service.DeleteMaskOverrideAsync(GovernanceAdmin(), ColumnId, null, ClassificationAdminScope.Global))
             .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
         store.ColumnClassifications.ShouldBeEmpty();
         store.ColumnMaskOverrides.ShouldBeEmpty();
 
-        var allowed = await service.UpsertClassificationAsync(ClusterAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Global, null);
+        var allowed = await service.UpsertClassificationAsync(ClusterAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Global);
         allowed.Status.ShouldBe(ClassificationAdminStatus.Ok);
         allowed.Value!.Scope.ShouldBe(ClassificationScopes.Global);
         allowed.Value.UpdatedBy.ShouldBe("S-1-CLUSTER");
@@ -92,13 +89,13 @@ public sealed class ClassificationAdminAuthorizationTests
     public async Task Tenant_may_not_change_rank_or_parent_of_a_built_in_code()
     {
         var (service, _) = Build();
-        var pii = (await service.GetClassificationAsync(GovernanceAdmin(), "PII", ClassificationAdminScope.Global, null)).Value!;
+        var pii = (await service.GetClassificationAsync(GovernanceAdmin(), "PII", ClassificationAdminScope.Global)).Value!;
         ClassificationDefinitionInput Same() => new("Personal data", "Tenant wording", pii.ParentCode, pii.RestrictionRank);
 
-        (await service.UpsertClassificationAsync(GovernanceAdmin(), "PII", Same(), ClassificationAdminScope.Tenant, null)).IsOk.ShouldBeTrue();
-        (await service.UpsertClassificationAsync(GovernanceAdmin(), "PII", Same() with { RestrictionRank = 5 }, ClassificationAdminScope.Tenant, null))
+        (await service.UpsertClassificationAsync(GovernanceAdmin(), "PII", Same(), ClassificationAdminScope.Tenant)).IsOk.ShouldBeTrue();
+        (await service.UpsertClassificationAsync(GovernanceAdmin(), "PII", Same() with { RestrictionRank = 5 }, ClassificationAdminScope.Tenant))
             .Status.ShouldBe(ClassificationAdminStatus.Invalid);
-        (await service.UpsertClassificationAsync(GovernanceAdmin(), "PII", Same() with { ParentCode = "PUBLIC" }, ClassificationAdminScope.Tenant, null))
+        (await service.UpsertClassificationAsync(GovernanceAdmin(), "PII", Same() with { ParentCode = "PUBLIC" }, ClassificationAdminScope.Tenant))
             .Status.ShouldBe(ClassificationAdminStatus.Invalid);
     }
 
@@ -106,10 +103,10 @@ public sealed class ClassificationAdminAuthorizationTests
     public async Task Retiring_a_referenced_category_is_refused_with_conflict()
     {
         var (service, store) = Build();
-        (await service.UpsertClassificationAsync(ClusterAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Global, null)).IsOk.ShouldBeTrue();
+        (await service.UpsertClassificationAsync(ClusterAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Global)).IsOk.ShouldBeTrue();
         store.ReferencedCodes.Add("CUSTOM");
 
-        var refused = await service.UpsertClassificationAsync(ClusterAdmin(), "CUSTOM", Definition() with { IsActive = false }, ClassificationAdminScope.Global, null);
+        var refused = await service.UpsertClassificationAsync(ClusterAdmin(), "CUSTOM", Definition() with { IsActive = false }, ClassificationAdminScope.Global);
 
         refused.Status.ShouldBe(ClassificationAdminStatus.Conflict);
         refused.ErrorCode.ShouldBe(ClassificationAdminErrorCodes.InUse);
@@ -123,9 +120,9 @@ public sealed class ClassificationAdminAuthorizationTests
         var protection = Substitute.For<IGovernanceDomainRepository>();
         protection.IsMaskCategoryReferencedAsync(TenantA, "CUSTOM", Arg.Any<CancellationToken>()).Returns(true);
         var service = new ClassificationAdminService(store, Substitute.For<ITableMetadataRepository>(), timeProvider: new FakeTimeProvider(Now), protectionRepository: protection);
-        (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Tenant, null)).IsOk.ShouldBeTrue();
+        (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Tenant)).IsOk.ShouldBeTrue();
 
-        var refused = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition() with { IsActive = false }, ClassificationAdminScope.Tenant, null);
+        var refused = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition() with { IsActive = false }, ClassificationAdminScope.Tenant);
 
         refused.Status.ShouldBe(ClassificationAdminStatus.Conflict);
         store.Definitions["CUSTOM"].IsActive.ShouldBeTrue();
@@ -141,7 +138,7 @@ public sealed class ClassificationAdminAuthorizationTests
         var service = new ClassificationAdminService(store, Substitute.For<ITableMetadataRepository>(), timeProvider: new FakeTimeProvider(Now));
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            service.UpsertClassificationAsync(ClusterAdmin(), "CUSTOM", Definition() with { IsActive = false }, ClassificationAdminScope.Global, null));
+            service.UpsertClassificationAsync(ClusterAdmin(), "CUSTOM", Definition() with { IsActive = false }, ClassificationAdminScope.Global));
         await store.DidNotReceiveWithAnyArgs().UpsertClassificationAsync(default!, default);
     }
 
@@ -149,9 +146,9 @@ public sealed class ClassificationAdminAuthorizationTests
     public async Task Retiring_an_unreferenced_category_succeeds()
     {
         var (service, store) = Build();
-        (await service.UpsertClassificationAsync(ClusterAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Global, null)).IsOk.ShouldBeTrue();
+        (await service.UpsertClassificationAsync(ClusterAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Global)).IsOk.ShouldBeTrue();
 
-        var retired = await service.UpsertClassificationAsync(ClusterAdmin(), "CUSTOM", Definition() with { IsActive = false }, ClassificationAdminScope.Global, null);
+        var retired = await service.UpsertClassificationAsync(ClusterAdmin(), "CUSTOM", Definition() with { IsActive = false }, ClassificationAdminScope.Global);
 
         retired.IsOk.ShouldBeTrue();
         store.Definitions["CUSTOM"].IsActive.ShouldBeFalse();
@@ -162,17 +159,15 @@ public sealed class ClassificationAdminAuthorizationTests
     {
         var (service, store) = Build();
 
-        var own = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Tenant, null);
+        var own = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition(), ClassificationAdminScope.Tenant);
         own.Status.ShouldBe(ClassificationAdminStatus.Ok);
         own.Value!.Scope.ShouldBe("tenant-a");
 
-        var other = await service.UpsertClassificationAsync(GovernanceAdmin(), "OTHER", Definition(), ClassificationAdminScope.Tenant, "tenant-b");
-        other.Status.ShouldBe(ClassificationAdminStatus.NotFound);
-        store.Definitions.ContainsKey("OTHER").ShouldBeFalse();
-
-        var byCluster = await service.UpsertClassificationAsync(ClusterAdmin(), "OTHER", Definition(), ClassificationAdminScope.Tenant, "tenant-b");
+        // The target is always the request tenant: a ClusterAdmin that selected tenant-b by header writes into tenant-b.
+        var byCluster = await service.UpsertClassificationAsync(ClusterAdmin() with { Tenant = TenantB }, "OTHER", Definition(), ClassificationAdminScope.Tenant);
         byCluster.Status.ShouldBe(ClassificationAdminStatus.Ok);
         byCluster.Value!.Scope.ShouldBe("tenant-b");
+        store.Definitions.ContainsKey("CUSTOM").ShouldBeTrue();
     }
 
     [Fact]
@@ -180,13 +175,7 @@ public sealed class ClassificationAdminAuthorizationTests
     {
         var (service, _) = Build();
 
-        var crossTenantRead = await service.GetClassificationAsync(GovernanceAdmin(), "PII", ClassificationAdminScope.Tenant, "tenant-b");
-        crossTenantRead.Status.ShouldBe(ClassificationAdminStatus.NotFound);
-
-        var crossTenantRule = await service.GetMaskRuleAsync(GovernanceAdmin(), "PII", ClassificationAdminScope.Tenant, "tenant-b");
-        crossTenantRule.Status.ShouldBe(ClassificationAdminStatus.NotFound);
-
-        var builtIn = await service.GetClassificationAsync(GovernanceAdmin(), "PII", ClassificationAdminScope.Global, null);
+        var builtIn = await service.GetClassificationAsync(GovernanceAdmin(), "PII", ClassificationAdminScope.Global);
         builtIn.Status.ShouldBe(ClassificationAdminStatus.Ok);
         builtIn.Value!.Code.ShouldBe("PII");
     }
@@ -196,72 +185,12 @@ public sealed class ClassificationAdminAuthorizationTests
     {
         var (service, _) = Build();
 
-        (await service.UpsertClassificationAsync(Owner(), "CUSTOM", Definition(), ClassificationAdminScope.Tenant, null))
+        (await service.UpsertClassificationAsync(Owner(), "CUSTOM", Definition(), ClassificationAdminScope.Tenant))
             .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
-        (await service.UpsertMaskRuleAsync(Owner(), "PII", Rule(), ClassificationAdminScope.Tenant, null))
+        (await service.UpsertMaskRuleAsync(Owner(), "PII", Rule(), ClassificationAdminScope.Tenant))
             .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
-        (await service.GetClassificationAsync(Stranger(), "PII", ClassificationAdminScope.Tenant, null))
+        (await service.GetClassificationAsync(Stranger(), "PII", ClassificationAdminScope.Tenant))
             .Status.ShouldBe(ClassificationAdminStatus.Forbidden);
-    }
-
-    [Fact]
-    public async Task Column_assignment_requires_owner_delegate_or_governance_admin()
-    {
-        var (service, store) = Build();
-
-        var denied = await service.AssignColumnClassificationAsync(Stranger(), ColumnId, "PII", ClassificationAdminScope.Tenant);
-        denied.Status.ShouldBe(ClassificationAdminStatus.Forbidden);
-        store.ColumnClassifications.ShouldBeEmpty();
-
-        var byOwner = await service.AssignColumnClassificationAsync(Owner(), ColumnId, "PII", ClassificationAdminScope.Tenant);
-        byOwner.Status.ShouldBe(ClassificationAdminStatus.Ok);
-        byOwner.Value!.Source.ShouldBe("OWNER");
-        byOwner.Value.Scope.ShouldBe("tenant-a");
-        byOwner.Value.AssignedBy.ShouldBe("S-1-OWNER");
-
-        var byAdmin = await service.AssignColumnClassificationAsync(GovernanceAdmin(), ColumnId, "FINANCIAL", ClassificationAdminScope.Tenant);
-        byAdmin.Status.ShouldBe(ClassificationAdminStatus.Ok);
-        byAdmin.Value!.Source.ShouldBe("ADMIN");
-
-        (await service.AssignColumnClassificationAsync(Owner(), ColumnId, "NOT_A_CODE", ClassificationAdminScope.Tenant))
-            .Status.ShouldBe(ClassificationAdminStatus.Invalid);
-        (await service.AssignColumnClassificationAsync(Owner(), "unknown-col", "PII", ClassificationAdminScope.Tenant))
-            .Status.ShouldBe(ClassificationAdminStatus.NotFound);
-    }
-
-    [Fact]
-    public async Task Column_of_another_tenants_table_is_not_found_for_a_tenant_admin()
-    {
-        var (service, store) = Build(tableOwnerTenant: "tenant-b");
-
-        (await service.AssignColumnClassificationAsync(GovernanceAdmin(), ColumnId, "PII", ClassificationAdminScope.Tenant))
-            .Status.ShouldBe(ClassificationAdminStatus.NotFound);
-        store.ColumnClassifications.ShouldBeEmpty();
-
-        (await service.AssignColumnClassificationAsync(ClusterAdmin(), ColumnId, "PII", ClassificationAdminScope.Tenant))
-            .Status.ShouldBe(ClassificationAdminStatus.Ok);
-    }
-
-    [Fact]
-    public async Task Removing_column_classification_requires_owner_or_admin_and_is_audited()
-    {
-        var (service, store) = Build();
-        await service.AssignColumnClassificationAsync(GovernanceAdmin(), ColumnId, "PII", ClassificationAdminScope.Tenant);
-
-        var denied = await service.RemoveColumnClassificationAsync(Stranger(), ColumnId, "PII", ClassificationAdminScope.Tenant);
-        denied.Status.ShouldBe(ClassificationAdminStatus.Forbidden);
-        store.ColumnClassifications.Count.ShouldBe(1);
-
-        var removed = await service.RemoveColumnClassificationAsync(Owner(), ColumnId, "PII", ClassificationAdminScope.Tenant);
-        removed.Status.ShouldBe(ClassificationAdminStatus.Ok);
-        store.ColumnClassifications.ShouldBeEmpty();
-
-        (await service.RemoveColumnClassificationAsync(Owner(), ColumnId, "PII", ClassificationAdminScope.Tenant))
-            .Status.ShouldBe(ClassificationAdminStatus.NotFound);
-
-        var removalRoute = AdminRoutes().Single(r => r.Method == "DELETE" && r.Pattern.EndsWith("/classifications/{code}", StringComparison.Ordinal));
-        removalRoute.Audit.EventType.ShouldBe(AuditEventTypes.ColumnClassificationChanged);
-        removalRoute.Audit.Level.ShouldBe(AuditLevel.Full);
     }
 
     [Fact]
@@ -287,7 +216,7 @@ public sealed class ClassificationAdminAuthorizationTests
     public void Every_admin_route_carries_authorization_and_an_audit_policy()
     {
         var routes = AdminRoutes();
-        routes.Count.ShouldBe(8);
+        routes.Count.ShouldBe(7);
         routes.ShouldAllBe(r => r.Policy != null && r.Audit != null);
 
         routes.Where(r => r.Pattern.StartsWith("/api/v1/governance/", StringComparison.Ordinal))
@@ -295,14 +224,14 @@ public sealed class ClassificationAdminAuthorizationTests
         routes.Where(r => r.Pattern.StartsWith("/api/v1/catalog/columns/", StringComparison.Ordinal))
             .ShouldAllBe(r => r.Policy == Autheris.Api.Security.GatewayPolicies.AuthenticatedCaller);
 
-        routes.Where(r => r.Method is "PUT" or "DELETE").ShouldAllBe(r => r.Audit.Level == AuditLevel.Full);
+        routes.Where(r => r.Method is "PUT" or "DELETE" or "PATCH").ShouldAllBe(r => r.Audit.Level == AuditLevel.Full);
         routes.Single(r => r.Method == "PUT" && r.Pattern.EndsWith("/mask-rule", StringComparison.Ordinal))
             .Audit.EventType.ShouldBe(AuditEventTypes.MaskRuleChanged);
         routes.Single(r => r.Method == "PUT" && r.Pattern.EndsWith("/mask-overrides/{code}", StringComparison.Ordinal))
             .Audit.EventType.ShouldBe(AuditEventTypes.MaskOverrideChanged);
         routes.Single(r => r.Method == "PUT" && r.Pattern == "/api/v1/governance/classifications/{code}")
             .Audit.EventType.ShouldBe(AuditEventTypes.ClassificationChanged);
-        routes.Single(r => r.Method == "PUT" && r.Pattern.EndsWith("/classifications/{code}", StringComparison.Ordinal) && r.Pattern.Contains("/columns/", StringComparison.Ordinal))
+        routes.Single(r => r.Method == "PATCH" && r.Pattern.EndsWith("/columns/{columnId}/classification", StringComparison.Ordinal))
             .Audit.EventType.ShouldBe(AuditEventTypes.ColumnClassificationChanged);
     }
 
@@ -321,5 +250,19 @@ public sealed class ClassificationAdminAuthorizationTests
                 e.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(a => a.Policy).FirstOrDefault(),
                 e.Metadata.GetMetadata<AuditPolicy>()!))
             .ToList();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void LegacyTenantQuery_IsNotHonoured()
+    {
+        // SEC-1625-12 / SEC-1625-13: no classification route binds a tenant selector; a sent ?tenant= is never read.
+        var endpoints = Autheris.Tests.Unit.Security.TenantOverrideTestSupport.MapRoutes(app => app.MapClassificationAdminEndpoints());
+        endpoints.ShouldNotBeEmpty();
+        foreach (var endpoint in endpoints)
+        {
+            Autheris.Tests.Unit.Security.TenantOverrideTestSupport.ParameterNames(endpoint)
+                .Select(n => n.ToLowerInvariant()).ShouldNotContain(n => n == "tenant" || n == "tenantid");
+        }
     }
 }

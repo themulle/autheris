@@ -110,9 +110,9 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
                     });
                 }
 
-                using var hideResponse = await admin.PutAsJsonAsync(
-                    $"/api/v1/catalog/datasets/{hiddenId}/discovery",
-                    new { hidden = true });
+                using var hideResponse = await admin.PatchAsync(
+                    $"/api/v1/catalog/datasets/{hiddenId}/catalog-settings",
+                    System.Net.Http.Json.JsonContent.Create(new { hidden = true }));
                 hideResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
                 var hiddenMeta = await repo.GetTableMetadataAsync(hiddenId);
@@ -189,14 +189,14 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
     {
         await SeedAsync();
         var alice = Client("S-ALICE", TenantA);
-        var page1 = await alice.GetAsync("/api/v1/catalog/objects?pageSize=4");
+        var page1 = await alice.GetAsync("/api/v1/catalog/objects?limit=4");
         page1.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var doc1 = JsonDocument.Parse(await page1.Content.ReadAsStringAsync());
         var cursor = doc1.RootElement.GetProperty("nextCursor").GetString();
         cursor.ShouldNotBeNullOrWhiteSpace();
 
         var bob = Client("S-BOB", TenantA);
-        var replay = await bob.GetAsync($"/api/v1/catalog/objects?pageSize=4&cursor={Uri.EscapeDataString(cursor!)}");
+        var replay = await bob.GetAsync($"/api/v1/catalog/objects?limit=4&cursor={Uri.EscapeDataString(cursor!)}");
         replay.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await replay.Content.ReadAsStringAsync();
         body.ShouldContain("INVALID_CURSOR");
@@ -208,14 +208,14 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
     {
         await SeedAsync();
         var aliceTenantA = Client("S-ALICE", TenantA);
-        var page1 = await aliceTenantA.GetAsync("/api/v1/catalog/objects?pageSize=4");
+        var page1 = await aliceTenantA.GetAsync("/api/v1/catalog/objects?limit=4");
         page1.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var doc1 = JsonDocument.Parse(await page1.Content.ReadAsStringAsync());
         var cursor = doc1.RootElement.GetProperty("nextCursor").GetString();
         cursor.ShouldNotBeNullOrWhiteSpace();
 
         var aliceTenantB = Client("S-ALICE", TenantB);
-        var replay = await aliceTenantB.GetAsync($"/api/v1/catalog/objects?pageSize=4&cursor={Uri.EscapeDataString(cursor!)}");
+        var replay = await aliceTenantB.GetAsync($"/api/v1/catalog/objects?limit=4&cursor={Uri.EscapeDataString(cursor!)}");
         replay.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await replay.Content.ReadAsStringAsync();
         body.ShouldContain("INVALID_CURSOR");
@@ -235,8 +235,8 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
             do
             {
                 var url = cursor is null
-                    ? $"/api/v1/catalog/objects?domain=dom_cursor&pageSize=4{accessQuery}"
-                    : $"/api/v1/catalog/objects?domain=dom_cursor&pageSize=4{accessQuery}&cursor={Uri.EscapeDataString(cursor)}";
+                    ? $"/api/v1/catalog/objects?domain=dom_cursor&limit=4{accessQuery}"
+                    : $"/api/v1/catalog/objects?domain=dom_cursor&limit=4{accessQuery}&cursor={Uri.EscapeDataString(cursor)}";
                 var response = await alice.GetAsync(url);
                 response.StatusCode.ShouldBe(HttpStatusCode.OK);
                 var raw = await response.Content.ReadAsStringAsync();
@@ -293,7 +293,7 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
         }
 
         using var admin = Client("S-CURSOR-ADMIN", TenantA, roles: "GovernanceAdmin");
-        var response = await admin.GetAsync("/api/v1/catalog/objects?domain=dom_cursor&pageSize=20");
+        var response = await admin.GetAsync("/api/v1/catalog/objects?domain=dom_cursor&limit=20");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         doc.RootElement.GetProperty("totalCount").GetInt32().ShouldBe(14);
@@ -326,6 +326,9 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
             {
                 b.UseSetting("Gateway:Tenancy:DefaultTenantId", TenantA);
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
+                // the fixture sources must be enabled, a source that is not enabled is hidden from every listing (issue #1640)
+                b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_cursor");
+                b.UseSetting("Gateway:DataSources:Allowlist:1", "dom_b_cursor");
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:Cluster:Secret", "integration-catalog-cursor-secret-key-0123456789abcdef");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");

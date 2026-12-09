@@ -73,7 +73,8 @@ public static class ApiProblems
         {
             ["code"] = code,
             ["correlationId"] = correlationId,
-            ["traceId"] = traceId
+            ["traceId"] = traceId,
+            ["help"] = HelpPath(code)
         };
 
         AddAllowedExtensions(extensions, extraExtensions);
@@ -112,9 +113,13 @@ public static class ApiProblems
         problem.Extensions["code"] = code;
         problem.Extensions["correlationId"] = correlationId;
         problem.Extensions["traceId"] = traceId;
+        problem.Extensions["help"] = HelpPath(code);
         AddAllowedExtensions(problem.Extensions, ext);
         return problem;
     }
+
+    /// <summary>Constant relative documentation path for a resolved error code; never built from request input.</summary>
+    private static string HelpPath(string resolvedCode) => "/api/v1/docs/errors/" + resolvedCode;
 
     /// <summary>Upper bound of operator-declared text that may reach <c>detail</c> (NL-SC-30).</summary>
     public const int MaxOperatorTextLength = 256;
@@ -215,7 +220,9 @@ public static class ApiProblems
         "estimatedCost", "maxAllowedCost",
         // Refused policy of the caller's own declarative manifest: its index and the catalog identifier of the table it resolved to, the
         // bounded list of all refused policies (typed records only, see ViolationsKey) and whether that list was cut
-        "policyIndex", "target", ViolationsKey, "violationsTruncated"
+        "policyIndex", "target", ViolationsKey, "violationsTruncated",
+        // Named endpoint policy that denied the caller (policy names only)
+        "requiredPolicy"
     };
 
     /// <summary>The one structured extension: admitted only as a <see cref="ProblemPolicyViolation"/> array of at most <see cref="MaxViolations"/> entries.</summary>

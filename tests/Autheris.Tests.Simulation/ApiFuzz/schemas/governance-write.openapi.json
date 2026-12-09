@@ -5,8 +5,8 @@
   "version": "1"
  },
  "paths": {
-  "/api/catalog/datasets/{id}/keys": {
-   "put": {
+  "/api/v1/catalog/datasets/{datasetId}/catalog-settings": {
+   "patch": {
     "requestBody": {
      "required": false,
      "content": {
@@ -28,20 +28,20 @@
     },
     "parameters": [
      {
-      "name": "id",
+      "name": "datasetId",
       "in": "path",
       "required": true,
       "schema": {
        "type": "string",
        "minLength": 1,
-       "maxLength": 64,
-       "pattern": "^[A-Za-z0-9-]+$"
+       "maxLength": 512,
+       "pattern": "^[A-Za-z0-9_]+\\.[A-Za-z0-9_]+\\.[A-Za-z0-9_]+$"
       }
      }
     ]
    }
   },
-  "/api/catalog/datasets/{id}/required-filters": {
+  "/api/v1/catalog/datasets/{datasetId}/discovery-artifacts": {
    "put": {
     "requestBody": {
      "required": false,
@@ -64,50 +64,14 @@
     },
     "parameters": [
      {
-      "name": "id",
+      "name": "datasetId",
       "in": "path",
       "required": true,
       "schema": {
        "type": "string",
        "minLength": 1,
-       "maxLength": 64,
-       "pattern": "^[A-Za-z0-9-]+$"
-      }
-     }
-    ]
-   }
-  },
-  "/api/v1/catalog/datasets/{id}/discovery-artifacts": {
-   "put": {
-    "requestBody": {
-     "required": false,
-     "content": {
-      "application/json": {
-       "schema": {
-        "type": "object",
-        "additionalProperties": true
-       }
-      }
-     }
-    },
-    "responses": {
-     "200": {
-      "description": "OK"
-     },
-     "default": {
-      "description": "Any governed error"
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "minLength": 1,
-       "maxLength": 64,
-       "pattern": "^[A-Za-z0-9-]+$"
+       "maxLength": 512,
+       "pattern": "^[A-Za-z0-9_]+\\.[A-Za-z0-9_]+\\.[A-Za-z0-9_]+$"
       }
      }
     ]
@@ -123,14 +87,14 @@
     },
     "parameters": [
      {
-      "name": "id",
+      "name": "datasetId",
       "in": "path",
       "required": true,
       "schema": {
        "type": "string",
        "minLength": 1,
-       "maxLength": 64,
-       "pattern": "^[A-Za-z0-9-]+$"
+       "maxLength": 512,
+       "pattern": "^[A-Za-z0-9_]+\\.[A-Za-z0-9_]+\\.[A-Za-z0-9_]+$"
       }
      }
     ]
@@ -182,101 +146,6 @@
     }
    }
   },
-  "/api/governance/differential-privacy/budget/{clientId}/reset": {
-   "post": {
-    "requestBody": {
-     "required": false,
-     "content": {
-      "application/json": {
-       "schema": {
-        "type": "object",
-        "additionalProperties": true
-       }
-      }
-     }
-    },
-    "responses": {
-     "200": {
-      "description": "OK"
-     },
-     "default": {
-      "description": "Any governed error"
-     }
-    },
-    "parameters": [
-     {
-      "name": "clientId",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "minLength": 1,
-       "maxLength": 64,
-       "pattern": "^[A-Za-z0-9-]+$"
-      }
-     }
-    ]
-   }
-  },
-  "/api/governance/differential-privacy/perturb": {
-   "post": {
-    "requestBody": {
-     "required": false,
-     "content": {
-      "application/json": {
-       "schema": {
-        "type": "object",
-        "additionalProperties": true
-       }
-      }
-     }
-    },
-    "responses": {
-     "200": {
-      "description": "OK"
-     },
-     "default": {
-      "description": "Any governed error"
-     }
-    }
-   }
-  },
-  "/api/v1/governance/row-filters/{id}/evaluation": {
-   "put": {
-    "requestBody": {
-     "required": false,
-     "content": {
-      "application/json": {
-       "schema": {
-        "type": "object",
-        "additionalProperties": true
-       }
-      }
-     }
-    },
-    "responses": {
-     "200": {
-      "description": "OK"
-     },
-     "default": {
-      "description": "Any governed error"
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "minLength": 1,
-       "maxLength": 64,
-       "pattern": "^[A-Za-z0-9-]+$"
-      }
-     }
-    ]
-   }
-  },
   "/api/v1/consents/bulk": {
    "post": {
     "requestBody": {
@@ -300,7 +169,7 @@
     }
    }
   },
-  "/api/v1/profiles/{id}/assignments/approve": {
+  "/api/v1/governance/access-profiles/{id}/assignments/{assignmentId}/decision": {
    "post": {
     "requestBody": {
      "required": false,
@@ -332,11 +201,20 @@
        "maxLength": 64,
        "pattern": "^[A-Za-z0-9-]+$"
       }
+     },
+     {
+      "name": "assignmentId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
      }
     ]
    }
   },
-  "/api/v1/profiles/{id}": {
+  "/api/v1/governance/access-profiles/{id}": {
    "delete": {
     "parameters": [
      {
@@ -361,7 +239,7 @@
     }
    }
   },
-  "/api/v1/governance/consents/apply": {
+  "/api/v1/governance/consent-manifests/apply": {
    "post": {
     "requestBody": {
      "required": false,

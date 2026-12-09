@@ -279,7 +279,7 @@ public sealed class AdminMcpTwoPhaseTests
     }
 
     [Fact]
-    public async Task SR_M_12_PlanAndStateEvents_CarryCallerTenant()
+    public async Task SR_M_12_PlanEvents_CarryCallerTenant()
     {
         var bus = Substitute.For<IGatewayEventBus>();
         var service = new AccessPlanningService(
@@ -294,47 +294,8 @@ public sealed class AdminMcpTwoPhaseTests
             "tenant-a");
         plan.ShouldNotBeNull();
 
-        await service.SetDatasetStateAsync(
-            new AdminSetDatasetStateRequest(DatasetId, "quarantined", "drift"), AdminSid, "tenant-a");
-
         await bus.Received(1).PublishAsync(
             Arg.Is<AccessPlanCreatedEvent>(e => e.TenantId == "tenant-a"), Arg.Any<CancellationToken>());
-        await bus.Received(1).PublishAsync(
-            Arg.Is<DatasetStateChangedEvent>(e => e.TenantId == "tenant-a"), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task AdminSetDatasetState_ChangesStatusWithAudit()
-    {
-        // Arrange
-        var service = _service;
-        var request = new AdminSetDatasetStateRequest(
-            DatasetId: DatasetId,
-            State: "quarantined",
-            Reason: "Anomalous data drift detected by dbt test");
-
-        // Act
-        var result = await service.SetDatasetStateAsync(request, AdminSid);
-
-        // Assert
-        result.Success.ShouldBeTrue();
-        result.DatasetId.ShouldBe(DatasetId);
-        result.PreviousState.ShouldBe("active");
-        result.NewState.ShouldBe("quarantined");
-
-        // Metadata update verification
-        await _tableRepo.Received(1).UpsertTableMetadataAsync(
-            Arg.Is<TableMetadata>(m => m.Table.IsActive == false),
-            Arg.Any<CancellationToken>());
-
-        // WORM Audit entry verification
-        await _auditRepo.Received(1).RecordAuditEventAsync(
-            Arg.Is<AuditLogEntry>(entry =>
-                entry.EventType == "ADMIN_SET_DATASET_STATE" &&
-                entry.TargetTable == DatasetId &&
-                entry.DetailsJson.Contains("quarantined") &&
-                entry.DetailsJson.Contains("data drift")),
-            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -361,7 +322,6 @@ public sealed class AdminMcpTwoPhaseTests
     [InlineData("admin_plan_access")]
     [InlineData("admin_apply_access")]
     [InlineData("admin_register_datasource")]
-    [InlineData("admin_set_dataset_state")]
     [InlineData("admin_resolve_principal")]
     public void AdminMcpTools_AreRegistered_InMcpToolRegistry(string toolName)
     {
@@ -486,56 +446,5 @@ public sealed class AdminMcpTwoPhaseTests
         // Assert
         applyResult.Success.ShouldBeTrue();
         applyResult.AppliedGrantCount.ShouldBeGreaterThan(0);
-    }
-
-    [Fact]
-    public async Task SetDatasetStateAsync_PreservesAllTableProperties_B18Fix()
-    {
-        // Arrange
-        var tableId = Guid.NewGuid();
-        var existingMetadata = new TableMetadata
-        {
-            Identifier = new TableIdentifier("sales", "public", "http_orders"),
-            Table = new Table
-            {
-                Id = tableId,
-                SourceType = "HTTP",
-                SourceName = "api_gateway",
-                SchemaName = "public",
-                TableName = "http_orders",
-                IsActive = false,
-                DataSourceType = DataSourceType.HttpDeclarative,
-                HttpEndpoint = new HttpEndpointDescriptor { BaseUrl = "https://orders.internal.org/api/v1", Method = "GET" },
-                PluginName = "orders-plugin",
-                Location = "https://orders.internal.org/api/v1",
-                Tags = ["finance", "external"],
-            }
-        };
-
-        _tableRepo.GetTableMetadataAsync(existingMetadata.Identifier, Arg.Any<CancellationToken>())
-            .Returns(existingMetadata);
-
-        TableMetadata? savedMetadata = null;
-        await _tableRepo.UpsertTableMetadataAsync(Arg.Do<TableMetadata>(m => savedMetadata = m), Arg.Any<CancellationToken>());
-
-        // Act
-        var result = await _service.SetDatasetStateAsync(
-            new AdminSetDatasetStateRequest("sales.public.http_orders", "active"),
-            AdminSid);
-
-        // Assert
-        result.Success.ShouldBeTrue();
-        result.NewState.ShouldBe("active");
-
-        savedMetadata.ShouldNotBeNull();
-        savedMetadata.Table.IsActive.ShouldBeTrue();
-        savedMetadata.Table.DataSourceType.ShouldBe(DataSourceType.HttpDeclarative);
-        savedMetadata.Table.HttpEndpoint.ShouldNotBeNull();
-        savedMetadata.Table.HttpEndpoint.BaseUrl.ShouldBe("https://orders.internal.org/api/v1");
-        savedMetadata.Table.PluginName.ShouldBe("orders-plugin");
-        savedMetadata.Table.Location.ShouldBe("https://orders.internal.org/api/v1");
-        savedMetadata.Table.Tags.ShouldBe(["finance", "external"]);
-        savedMetadata.Table.SourceType.ShouldBe("HTTP");
-        savedMetadata.Table.SourceName.ShouldBe("api_gateway");
     }
 }

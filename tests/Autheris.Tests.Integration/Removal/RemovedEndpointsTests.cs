@@ -70,6 +70,18 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
     [InlineData("POST", "/api/webhooks/datahub")]
     [InlineData("GET", "/api/v1/finops/focus")]
     [InlineData("GET", "/api/v1/finops/budget/tenant-default")]
+    [InlineData("GET", "/api/v1/profiles")]
+    [InlineData("GET", "/api/v1/profiles/profile-1")]
+    [InlineData("DELETE", "/api/v1/profiles/profile-1")]
+    [InlineData("POST", "/api/v1/profiles/profile-1/assignments/approve")]
+    [InlineData("GET", "/odata/v4/$openapi/schemas/finance/dbo/finance_table_1")]
+    [InlineData("PUT", "/api/v1/catalog/columns/3f6c4b0e-5a37-4d6b-9d1e-0a1b2c3d4e5f/classifications/PII")]
+    [InlineData("DELETE", "/api/v1/catalog/columns/3f6c4b0e-5a37-4d6b-9d1e-0a1b2c3d4e5f/classifications/PII")]
+    [InlineData("PUT", "/api/v1/governance/objects/crm.public.orders/columns/email/protection")]
+    [InlineData("GET", "/api/v1/governance/grants")]
+    [InlineData("GET", "/api/v1/authz/objects/default.dbo.orders/grants")]
+    [InlineData("GET", "/api/v1/consent/grants")]
+    [InlineData("GET", "/api/v1/consents/grants")]
     public async Task Removed_routes_return_404_for_admin_and_anonymous(string method, string route)
     {
         using var admin = CreateAdminClient();
@@ -90,6 +102,27 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
         }
         var resAnon = await anon.SendAsync(reqAnon);
         resAnon.StatusCode.ShouldBe(HttpStatusCode.NotFound, $"Anonymous calling {method} {route} should 404");
+    }
+
+    /// <summary>
+    /// The per-domain OData documents are gone. Their paths still fit the authenticated entity-set pattern (<c>/odata/{domain}/{schema}/{tableName}</c>
+    /// reads <c>v4</c> as the domain), so an anonymous caller is challenged like for any unknown OData name, and a caller that is signed in gets a
+    /// plain not-found: a segment that can never name a table is never a server error.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/odata/v4/finance/openapi.json")]
+    [InlineData("/odata/v4/finance/openapi.yaml")]
+    public async Task Removed_odata_domain_documents_are_not_served(string route)
+    {
+        using var admin = CreateAdminClient();
+        using var anon = CreateAnonymousClient();
+
+        using var resAdmin = await admin.GetAsync(route);
+        using var resAnon = await anon.GetAsync(route);
+
+        resAdmin.StatusCode.ShouldBe(HttpStatusCode.NotFound, $"Admin calling GET {route}");
+        ((int)resAnon.StatusCode).ShouldBeOneOf(401, 403, 404);
     }
 
     [Fact]
@@ -131,7 +164,8 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
             "/api/webhooks/catalog",
             "/api/v1/governance/catalog/webhook",
             "/api/webhooks/datahub",
-            "/api/v1/finops"
+            "/api/v1/finops",
+            "/api/v1/profiles"
         };
 
         foreach (var pattern in removedPatterns)
@@ -139,6 +173,29 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
             var match = endpoints.Where(e => (e.RoutePattern.RawText ?? "").Contains(pattern, StringComparison.OrdinalIgnoreCase)).ToList();
             match.ShouldBeEmpty($"Found endpoints matching removed pattern '{pattern}'");
         }
+    }
+
+    [Fact]
+    public void CatalogSettingsAndAdminVerify_OldRoutes_Gone()
+    {
+        // Issue #1622: PATCH catalog-settings replaces the tag, discovery and privacy writes; the admin verify route is merged into the consent one.
+        using var client = _factory.CreateClient();
+        var endpoints = _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
+        var registered = endpoints
+            .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Select(m => $"{m} {e.RoutePattern.RawText}"))
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var prefix in new[] { "/api/v1/catalog", "/api/catalog" })
+        {
+            registered.ShouldNotContain($"PUT {prefix}/datasets/{{id}}/tags");
+            registered.ShouldNotContain($"POST {prefix}/datasets/{{id}}/tags");
+            registered.ShouldNotContain($"PUT {prefix}/datasets/{{id}}/discovery");
+            registered.ShouldNotContain($"PUT {prefix}/datasets/{{id}}/privacy");
+        }
+
+        registered.ShouldNotContain("POST /api/v1/admin/consent/grant-records:verify");
+        registered.ShouldContain("PATCH /api/v1/catalog/datasets/{datasetId}/catalog-settings");
+        registered.ShouldContain("POST /api/v1/consents/grant-records/verify");
     }
 
     public sealed class Fixture : IDisposable

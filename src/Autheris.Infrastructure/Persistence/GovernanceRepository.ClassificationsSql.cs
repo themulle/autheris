@@ -117,29 +117,6 @@ WHEN NOT MATCHED THEN INSERT
 VALUES
     (@scope, @code, @mask_function, @params_json, @key_ref, @catalog_text, @version, @updated_by, @updated_at);";
 
-        public const string UpsertColumnClassificationSqlPg = @"INSERT INTO COLUMN_CLASSIFICATIONS
-(scope, table_column_id, code, source, assigned_by, assigned_at)
-VALUES (@scope, @table_column_id, @code, @source, @assigned_by, @assigned_at)
-ON CONFLICT (scope, table_column_id, code) DO UPDATE SET
-    source = EXCLUDED.source,
-    assigned_by = EXCLUDED.assigned_by,
-    assigned_at = EXCLUDED.assigned_at";
-
-        public const string UpsertColumnClassificationSqlSs = @"MERGE COLUMN_CLASSIFICATIONS WITH (HOLDLOCK) AS t
-USING (SELECT @scope AS scope, @table_column_id AS table_column_id, @code AS code) AS s
-ON t.scope = s.scope AND t.table_column_id = s.table_column_id AND t.code = s.code
-WHEN MATCHED THEN UPDATE SET
-    source = @source,
-    assigned_by = @assigned_by,
-    assigned_at = @assigned_at
-WHEN NOT MATCHED THEN INSERT
-    (scope, table_column_id, code, source, assigned_by, assigned_at)
-VALUES
-    (@scope, @table_column_id, @code, @source, @assigned_by, @assigned_at);";
-
-        public const string DeleteColumnClassificationSql = @"DELETE FROM COLUMN_CLASSIFICATIONS
-WHERE scope = @scope AND table_column_id = @table_column_id AND code = @code";
-
         // Issue #1043: classifications / mask overrides of a set of columns (one column = the former per-column read). @scope is the tenant,
         // or '*' for the global rows only; the caller appends BindIdInClause placeholders and SelectColumnBatchSuffix.
         public const string SelectColumnClassificationsBatchPrefix = "SELECT scope, table_column_id, code, source, assigned_by, assigned_at FROM COLUMN_CLASSIFICATIONS WHERE (scope = '*' OR scope = @scope) AND table_column_id IN (";

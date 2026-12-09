@@ -74,11 +74,11 @@ public sealed class AppScopedTrustedDocumentsStartupTests
         ingress.ShouldContain("if $denyAdmin");
         ingress.ShouldContain("-admin-blocked");
 
-        // The only chart file that may mention /api/admin is the guarded ingress deny rule; the target Service has no pod match.
+        // The only chart file that may mention /api/v1/admin is the guarded ingress deny rule; the target Service has no pod match.
         foreach (var file in Directory.EnumerateFiles(chart, "*.yaml", SearchOption.AllDirectories)
                      .Where(f => Path.GetFileName(f) != "ingress-traefik.yaml"))
         {
-            File.ReadAllText(file).ShouldNotContain("/api/admin", Case.Insensitive, $"{Path.GetFileName(file)} must not route /api/admin (SEC-281-6)");
+            File.ReadAllText(file).ShouldNotContain("/api/v1/admin", Case.Insensitive, $"{Path.GetFileName(file)} must not route /api/v1/admin (SEC-281-6)");
         }
 
         File.ReadAllText(Path.Combine(chart, "templates", "service-admin-blocked.yaml")).ShouldNotContain("selector");

@@ -2,6 +2,7 @@ namespace Autheris.Application.Sql.Services;
 
 using System;
 using System.Collections.Generic;
+using Autheris.Application.DataSources;
 using System.Linq;
 using Autheris.Application.Sql;
 using Autheris.Domain.Common;
@@ -16,17 +17,24 @@ using TrinoSqlEngine.Analysis;
 /// </summary>
 public sealed class SqlDataSourceResolver
 {
-    public const string DataSourceNotEnabledMessage = "The requested data source is not enabled for WebSQL.";
+    public const string DataSourceNotEnabledMessage = "The requested data source is not enabled.";
 
     private readonly IOptions<GatewayOptions> _options;
     private readonly ILogger? _logger;
+    private readonly IDataSourceOptionsResolver? _liveEnablement;
 
+    /// <param name="liveEnablement">
+    /// The hot-reloaded enablement snapshot the transport gate also uses. When wired, a source removed from the allowlist at run time is
+    /// denied here with the same answer as a never-enabled one; an addition still needs a restart (the configured options must list it too).
+    /// </param>
     public SqlDataSourceResolver(
         IOptions<GatewayOptions> options,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        IDataSourceOptionsResolver? liveEnablement = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger;
+        _liveEnablement = liveEnablement;
     }
 
     public string ResolveAllowedDataSource(string? requested, TenantId tenantId)
@@ -49,7 +57,7 @@ public sealed class SqlDataSourceResolver
 
     private string? EvaluateAllowed(string? requested, TenantId tenantId, out string resolved)
     {
-        if (!TryResolveGloballyAllowedDataSource(_options.Value.WebSql, requested, out resolved))
+        if (!TryResolveGloballyEnabled(requested, out resolved))
         {
             return DataSourceNotEnabledMessage;
         }
@@ -61,7 +69,7 @@ public sealed class SqlDataSourceResolver
 
     public string ResolveGloballyAllowedDataSource(string? requested)
     {
-        if (TryResolveGloballyAllowedDataSource(_options.Value.WebSql, requested, out var resolved))
+        if (TryResolveGloballyEnabled(requested, out var resolved))
         {
             return resolved;
         }
@@ -69,37 +77,37 @@ public sealed class SqlDataSourceResolver
         throw new WebSqlPolicyException(DataSourceNotEnabledMessage);
     }
 
-    public static bool TryResolveGloballyAllowedDataSource(WebSqlOptions webSqlOptions, string? requested, out string resolved)
+    private bool TryResolveGloballyEnabled(string? requested, out string resolved)
     {
-        string defaultName = webSqlOptions.DefaultDataSourceName;
-        if (string.IsNullOrWhiteSpace(requested) || string.Equals(requested, defaultName, StringComparison.OrdinalIgnoreCase))
+        if (!TryResolveGloballyAllowedDataSource(_options.Value, requested, out resolved))
         {
-            resolved = defaultName;
+            return false;
+        }
+
+        if (_liveEnablement is null)
+        {
             return true;
         }
 
-        var allowed = webSqlOptions.AllowedDataSources;
-        if (allowed != null)
+        try
         {
-            foreach (var candidate in allowed)
+            if (_liveEnablement.IsEnabled(resolved))
             {
-                if (string.Equals(candidate, requested, StringComparison.OrdinalIgnoreCase))
-                {
-                    resolved = candidate;
-                    return true;
-                }
+                return true;
             }
         }
-
-        if (TryGetMapping(webSqlOptions, requested, out _))
+        catch (Exception)
         {
-            resolved = requested;
-            return true;
+            // an unreadable live snapshot denies
         }
 
         resolved = string.Empty;
         return false;
     }
+
+    /// <summary>The global enablement decision (<see cref="DataSourceEnablement"/>); the tenant allowlist is applied by the callers.</summary>
+    public static bool TryResolveGloballyAllowedDataSource(GatewayOptions gatewayOptions, string? requested, out string resolved) =>
+        DataSourceEnablement.TryResolveEnabled(gatewayOptions, requested, out resolved);
 
     /// <summary>The <c>DataSources:Connections</c> key a logical data source name resolves to, or null (deny) when there is none.</summary>
     public string? ResolveConnectionKey(string? logicalName) => ResolveConnectionKey(_options.Value, logicalName);
@@ -142,8 +150,8 @@ public sealed class SqlDataSourceResolver
     /// <summary>
     /// Derives a <c>WebSql:DataSourceMappings</c> entry from <c>Dbt:DatabaseMappings</c> for a dbt database that WebSQL cannot reach
     /// otherwise: the dbt sync registers the tables under the dbt database name, so WebSQL needs the same name-to-connection hop. An
-    /// entry is derived only when the database is a WebSQL data source the operator already allows (<c>DefaultDataSourceName</c> or
-    /// <c>AllowedDataSources</c>), has no explicit WebSQL mapping (an explicit entry always wins), is not itself a connection, and the
+    /// entry is derived only when the database is a WebSQL data source the operator already enables (<c>WebSql:DefaultDataSourceName</c> or
+    /// <c>DataSources:Allowlist</c>), has no explicit WebSQL mapping (an explicit entry always wins), is not itself a connection, and the
     /// dbt target is an existing connection that is not a mapping key (one hop). The derived entry never widens an allowlist.
     /// Returns the derived (database, connection) pairs; idempotent.
     /// </summary>
@@ -162,7 +170,7 @@ public sealed class SqlDataSourceResolver
         {
             if (string.IsNullOrWhiteSpace(database) || string.IsNullOrWhiteSpace(dbtTarget) ||
                 TryGetMapping(options.WebSql, database, out _) ||
-                !IsAllowedWebSqlName(options.WebSql, database) ||
+                !DataSourceEnablement.IsEnabled(options, database) ||
                 ResolveConnectionKey(options, database) is not null ||
                 TryGetMapping(options.WebSql, dbtTarget, out _))
             {
@@ -181,10 +189,6 @@ public sealed class SqlDataSourceResolver
 
         return derived;
     }
-
-    private static bool IsAllowedWebSqlName(WebSqlOptions webSql, string name) =>
-        string.Equals(webSql.DefaultDataSourceName, name, StringComparison.OrdinalIgnoreCase) ||
-        (webSql.AllowedDataSources?.Contains(name, StringComparer.OrdinalIgnoreCase) ?? false);
 
     /// <summary>Whether <c>WebSql:DataSourceMappings</c> has an entry for <paramref name="name"/>; the entry's raw target (possibly blank) is returned unvalidated.</summary>
     public static bool TryGetMapping(WebSqlOptions? webSqlOptions, string? name, out string target)

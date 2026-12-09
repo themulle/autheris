@@ -110,7 +110,6 @@ public sealed partial class McpQuerySqlPagingTests
             {
                 Enabled = true,
                 DefaultDataSourceName = "sales",
-                AllowedDataSources = withDemoSource ? ["sales", "demo"] : ["sales"],
                 MaxAllowedRows = webSqlMaxAllowedRows,
                 Paging = new WebSqlPagingOptions
                 {
@@ -120,6 +119,7 @@ public sealed partial class McpQuerySqlPagingTests
             },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = withDemoSource ? ["sales", "demo"] : ["sales"],
                 Connections =
                 {
                     ["sales"] = new DataSourceConnectionOptions
@@ -571,7 +571,7 @@ public sealed partial class McpQuerySqlPagingTests
         var federatedService = new FederatedDuckDbExecutionService(
             fedOptsWrap,
             NullAuditLogRepository.Instance,
-            new CrossSourceQueryRouter(new InMemoryTableMetadataRepository(CreateOrdersMetadata()), fedOptions.WebSql.CrossSource, fedOptions.WebSql),
+            new CrossSourceQueryRouter(new InMemoryTableMetadataRepository(CreateOrdersMetadata()), fedOptions.WebSql.CrossSource, fedOptions),
             new CrossSourcePlanner(TrinoSqlEngine.FastSqlEngine.Default),
             new FederatedStagingService(
                 new InMemoryConnectorRegistry(),

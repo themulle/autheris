@@ -116,11 +116,11 @@ internal static class FederatedServiceHarness
 
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = tables.Select(t => t.Table.Identifier.Domain).Distinct().ToList() },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
                 DefaultDataSourceName = tables[0].Table.Identifier.Domain,
-                AllowedDataSources = tables.Select(t => t.Table.Identifier.Domain).Distinct().ToList(),
                 CrossSource = new CrossSourceOptions { Enabled = true, AllowedTransports = allowedTransports?.ToList() ?? ["WebSql"], TimeoutSeconds = timeoutSeconds ?? 0, MaxStagedRowsPerTable = maxStagedRowsPerTable ?? 0 }
             },
             DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxMemory = "256MB", MaxTempDirectorySize = "0B" },
@@ -138,7 +138,7 @@ internal static class FederatedServiceHarness
         var service = new FederatedDuckDbExecutionService(
             Options.Create(options),
             audit,
-            new CrossSourceQueryRouter(repository, options.WebSql.CrossSource, options.WebSql),
+            new CrossSourceQueryRouter(repository, options.WebSql.CrossSource, options),
             new CrossSourcePlanner(FastSqlEngine.Default),
             Staging(StubRegistry.For(tables.ToArray()), options, audit, logs == null ? null : new ListLogger<FederatedStagingService>(logs)),
             new DuckDbOlapEngine(options.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance),

@@ -4,6 +4,7 @@ using Autheris.Domain.Options.DataSources;
 using System;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
+using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Serialization;
 using Autheris.Application.Common.Interfaces;
@@ -13,6 +14,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Autheris.Application.OData;
 using Autheris.Api.Middleware;
+using Autheris.Api.Endpoints.Caching;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -102,7 +104,8 @@ public static partial class ODataEndpoints
             return builder.RequireAuthorization();
         }
 
-        // Dynamic OpenAPI 3.1 & Swagger UI Explorer (F-)
+        // Dynamic OpenAPI 3.1: one route for the whole spec, a single domain (?domain=) and a single entity schema
+        // (?domain=&schema=&table=, the $ref target of modular specifications).
         ConfigureOpenApiAuth(ingress.MapGet("/odata/v4/$openapi", async (
             IDynamicOpenApiGenerator generator,
             IOpenApiCacheManager cacheManager,
@@ -111,156 +114,60 @@ public static partial class ODataEndpoints
             var authCheck = CheckOpenApiAuth(context);
             if (authCheck != null) return authCheck;
 
-            var format = context.Request.Query["format"].ToString();
+            var query = context.Request.Query;
+            var domain = query["domain"].ToString();
+            var schema = query["schema"].ToString();
+            var table = query["table"].ToString();
+
+            if (schema.Length > 0 || table.Length > 0)
+            {
+                if (domain.Length == 0 || schema.Length == 0 || table.Length == 0)
+                {
+                    return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "domain, schema and table must be given together.", context);
+                }
+
+                var json = TableIdentifier.TryCreate(domain, schema, table, out var entityTable)
+                    ? await generator.GenerateEntitySchemaJsonAsync(entityTable, context.RequestAborted)
+                    : null;
+                if (json == null)
+                {
+                    // OData v4 error object (protocol allowlist, NL-SC-29): fixed message, no table-name echo.
+                    return Results.Json(
+                        new { error = new { code = "NotFound", message = "The requested entity set was not found." } },
+                        statusCode: StatusCodes.Status404NotFound);
+                }
+
+                return ConditionalGet.Respond(context, System.Text.Encoding.UTF8.GetBytes(json), "application/json;charset=utf-8");
+            }
+
+            var domainScope = domain.Length == 0 ? null : domain;
+            var format = query["format"].ToString();
             var accept = context.Request.Headers.Accept.ToString();
             bool isYaml = string.Equals(format, "yaml", StringComparison.OrdinalIgnoreCase) ||
                           accept.Contains("application/yaml", StringComparison.OrdinalIgnoreCase);
 
-            var mode = context.Request.Query["mode"].ToString();
+            var mode = query["mode"].ToString();
             bool isModular = string.Equals(mode, "modular", StringComparison.OrdinalIgnoreCase);
 
             var bytes = await cacheManager.GetOrAddAsync(
-                domainScope: null,
+                domainScope: domainScope,
                 isYaml: isYaml,
                 isModular: isModular,
                 factory: ct => isYaml
-                    ? generator.GenerateOpenApiYamlAsync(null, isModular, ct)
-                    : generator.GenerateOpenApiJsonAsync(null, isModular, ct),
+                    ? generator.GenerateOpenApiYamlAsync(domainScope, isModular, ct)
+                    : generator.GenerateOpenApiJsonAsync(domainScope, isModular, ct),
                 ct: context.RequestAborted);
 
             var contentType = isYaml ? "application/yaml;charset=utf-8" : "application/json;charset=utf-8";
-            return Results.Bytes(bytes, contentType: contentType);
+            return ConditionalGet.Respond(context, bytes, contentType);
         })).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        // OpenAPI Catalog Index Endpoint (Lists all available domain slices & API specs)
-        ConfigureOpenApiAuth(ingress.MapGet("/odata/v4/$openapi/index", async (
-            IDynamicOpenApiGenerator generator,
-            HttpContext context) =>
-        {
-            var authCheck = CheckOpenApiAuth(context);
-            if (authCheck != null) return authCheck;
-
-            // The generator appends the configured OData server prefix ("/odata/v4") itself, so it must only get the origin.
-            var origin = $"{context.Request.Scheme}://{context.Request.Host}";
-            var indexDoc = await generator.GetIndexDocumentAsync(origin, context.RequestAborted);
-            return Results.Json(indexDoc, contentType: "application/json;charset=utf-8");
-        })).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        ConfigureOpenApiAuth(ingress.MapGet("/api/v1/openapi/index", async (
-            IDynamicOpenApiGenerator generator,
-            HttpContext context) =>
-        {
-            var authCheck = CheckOpenApiAuth(context);
-            if (authCheck != null) return authCheck;
-
-            // The generator appends the configured OData server prefix ("/odata/v4") itself, so it must only get the origin.
-            var origin = $"{context.Request.Scheme}://{context.Request.Host}";
-            var indexDoc = await generator.GetIndexDocumentAsync(origin, context.RequestAborted);
-            return Results.Json(indexDoc, contentType: "application/json;charset=utf-8");
-        })).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        // Isolated Entity Schema Endpoint ($ref target for modular OpenAPI specifications)
-        ConfigureOpenApiAuth(ingress.MapGet("/odata/v4/$openapi/schemas/{domain}/{schema}/{tableName}", async (
-            string domain,
-            string schema,
-            string tableName,
-            IDynamicOpenApiGenerator generator,
-            HttpContext context) =>
-        {
-            var authCheck = CheckOpenApiAuth(context);
-            if (authCheck != null) return authCheck;
-
-            var tableId = new TableIdentifier(domain, schema, tableName);
-            var json = await generator.GenerateEntitySchemaJsonAsync(tableId, context.RequestAborted);
-            if (json == null)
-            {
-                // OData v4 error object (protocol allowlist, NL-SC-29): fixed message, no table-name echo.
-                return Results.Json(
-                    new { error = new { code = "NotFound", message = "The requested entity set was not found." } },
-                    statusCode: StatusCodes.Status404NotFound);
-            }
-
-            return Results.Content(json, "application/json;charset=utf-8");
-        })).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        ConfigureOpenApiAuth(ingress.MapGet("/odata/v4/{domain}/openapi.json", async (
-            string domain,
-            IDynamicOpenApiGenerator generator,
-            IOpenApiCacheManager cacheManager,
-            HttpContext context) =>
-        {
-            var authCheck = CheckOpenApiAuth(context);
-            if (authCheck != null) return authCheck;
-
-            var mode = context.Request.Query["mode"].ToString();
-            bool isModular = string.Equals(mode, "modular", StringComparison.OrdinalIgnoreCase);
-
-            var bytes = await cacheManager.GetOrAddAsync(
-                domainScope: domain,
-                isYaml: false,
-                isModular: isModular,
-                factory: ct => generator.GenerateOpenApiJsonAsync(domain, isModular, ct),
-                ct: context.RequestAborted);
-
-            return Results.Bytes(bytes, contentType: "application/json;charset=utf-8");
-        })).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        ConfigureOpenApiAuth(ingress.MapGet("/odata/v4/{domain}/openapi.yaml", async (
-            string domain,
-            IDynamicOpenApiGenerator generator,
-            IOpenApiCacheManager cacheManager,
-            HttpContext context) =>
-        {
-            var authCheck = CheckOpenApiAuth(context);
-            if (authCheck != null) return authCheck;
-
-            var mode = context.Request.Query["mode"].ToString();
-            bool isModular = string.Equals(mode, "modular", StringComparison.OrdinalIgnoreCase);
-
-            var bytes = await cacheManager.GetOrAddAsync(
-                domainScope: domain,
-                isYaml: true,
-                isModular: isModular,
-                factory: ct => generator.GenerateOpenApiYamlAsync(domain, isModular, ct),
-                ct: context.RequestAborted);
-
-            return Results.Bytes(bytes, contentType: "application/yaml;charset=utf-8");
-        })).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        // Swagger UI: page under /ui/swagger (analogous to /graphql for Nitro); /docs and /odata/v4/$swagger remain as aliases.
+        // Swagger UI: page under /ui/swagger (analogous to /graphql for Nitro).
         // The UI assets are served from the assembly (no CDN, offline-capable).
-        IResult ServeSwaggerUi(HttpContext context, IWebHostEnvironment env)
-        {
-            var authCheck = CheckSwaggerAuth(gatewayOptions, env, context);
-            if (authCheck != null)
-            {
-                return authCheck;
-            }
-            var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
-            context.Response.Headers.ContentSecurityPolicy = $"default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self';";
-            return Results.Content(GetSwaggerUiHtml(nonce), "text/html;charset=utf-8");
-        }
-
-        // SEC M-03: handlers perform their own (Dev/authenticated) check
-        app.MapGet("/ui/swagger", ServeSwaggerUi).AllowAnonymous().WithPublicDocument().WithAuditExemption("Developer swagger documentation");
-        app.MapGet("/odata/v4/$swagger", ServeSwaggerUi).AllowAnonymous().WithPublicDocument().WithAuditExemption("Developer swagger documentation");
-        app.MapGet("/docs", ServeSwaggerUi).AllowAnonymous().WithPublicDocument().WithAuditExemption("Developer swagger documentation");
-        app.MapGet("/swagger", ServeSwaggerUi).AllowAnonymous().WithPublicDocument().WithAuditExemption("Developer swagger documentation");
-
-        // Static, public library files (allowlist only, no path resolution from client)
-        app.MapGet("/ui/swagger/assets/{file}", (string file) =>
-        {
-            if (!SwaggerUiAssets.TryGetValue(file, out var contentType))
-            {
-                return Results.NotFound();
-            }
-            var stream = typeof(ODataEndpoints).Assembly.GetManifestResourceStream("swagger-ui/" + file);
-            if (stream is null)
-            {
-                return Results.NotFound();
-            }
-            return Results.Stream(stream, contentType, enableRangeProcessing: false);
-        }).AllowAnonymous().WithPublicDocument().WithAuditExemption("Swagger UI static asset");
+        // SEC M-03: the handler performs its own (Dev/authenticated) check for the page; assets are public static files.
+        app.MapGet("/ui/swagger/{**path}", (string? path, HttpContext context, IWebHostEnvironment env) =>
+            ServeSwagger(path, gatewayOptions, context, env))
+            .AllowAnonymous().WithPublicDocument().WithAuditExemption("Developer swagger documentation and static assets");
 
         ingress.MapGet("/odata/{domain}/{schema}/{tableName}", HandleEntitySetRequestAsync)
            .WithMetadata(new ParquetOutputSupportedMetadata())

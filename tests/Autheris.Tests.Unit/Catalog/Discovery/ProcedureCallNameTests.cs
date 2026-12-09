@@ -111,7 +111,8 @@ public sealed class ProcedureCallNameTests
             gatewayOptions,
             artifacts,
             new FakeTimeProvider(Now),
-            procedureRegistry: registry);
+            procedureRegistry: registry,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
     }
 
     private static TableMetadata ProcedureMeta(DataProduct product, ProcedureDefinition def, string? displayName = null)

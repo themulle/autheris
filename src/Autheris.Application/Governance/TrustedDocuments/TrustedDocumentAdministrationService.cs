@@ -15,6 +15,15 @@ public sealed record TrustedDocumentActor(string SubjectKey, string Scope);
 /// <summary>What a PUT changed (counts only; the hashes are in the audit row).</summary>
 public sealed record TrustedDocumentPutResult(int Added, int Removed, int Unchanged, bool Created);
 
+/// <summary>An active version in the app list: the version and the number of its hashes (never the hashes).</summary>
+public sealed record TrustedDocumentActiveVersion(string Version, int HashCount);
+
+/// <summary>An app in the list with its allowed origins and active versions.</summary>
+public sealed record TrustedDocumentAppListEntry(string AppId, IReadOnlyList<string> Origins, IReadOnlyList<TrustedDocumentActiveVersion> Versions);
+
+/// <summary>The bounded app list; <see cref="Truncated"/> is true when more apps exist than <see cref="TrustedDocumentAdministrationService.MaxListedApps"/>.</summary>
+public sealed record TrustedDocumentAppList(IReadOnlyList<TrustedDocumentAppListEntry> Items, bool Truncated);
+
 /// <summary>A refused change; <see cref="Code"/> is stable and the message never contains a submitted value.</summary>
 public sealed class TrustedDocumentAdminException : Exception
 {
@@ -49,6 +58,9 @@ public sealed class TrustedDocumentAdministrationService
     /// <summary>Longest hash/origin list written into an audit row; longer lists are recorded as counts only.</summary>
     public const int MaxAuditedListLength = 500;
 
+    /// <summary>Hard cap of apps in the list response; the response says so when it is exceeded.</summary>
+    public const int MaxListedApps = 1000;
+
     private readonly ITrustedDocumentRepository _repository;
     private readonly ITrustedDocumentAppRegistry _registry;
     private readonly IAuditWriter _audit;
@@ -77,6 +89,29 @@ public sealed class TrustedDocumentAdministrationService
         }
 
         return await _repository.GetTrustedDocumentAppAsync(appId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Lists the apps with their active versions (never hashes). The order is deterministic and ordinal, not numeric:
+    /// apps by app id, versions by the version string, so "10" sorts before "2". A version is a free-form identifier,
+    /// not a number, so clients that need numeric order must sort themselves. The result is capped; a longer set
+    /// is flagged as truncated.
+    /// </summary>
+    public async Task<TrustedDocumentAppList> ListAppsAsync(CancellationToken ct = default)
+    {
+        var snapshot = await _repository.LoadTrustedDocumentSnapshotAsync(ct).ConfigureAwait(false);
+        var apps = snapshot.ActiveVersions
+            .GroupBy(v => v.AppId, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .ToList();
+        var items = apps
+            .Take(MaxListedApps)
+            .Select(g => new TrustedDocumentAppListEntry(
+                g.Key,
+                g.First().Origins,
+                [.. g.OrderBy(v => v.Version, StringComparer.Ordinal).Select(v => new TrustedDocumentActiveVersion(v.Version, v.Hashes.Count))]))
+            .ToList();
+        return new TrustedDocumentAppList(items, apps.Count > MaxListedApps);
     }
 
     public async Task<TrustedDocumentPutResult> PutAsync(

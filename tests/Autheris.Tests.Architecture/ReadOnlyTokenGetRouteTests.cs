@@ -42,7 +42,7 @@ public sealed class ReadOnlyTokenGetRouteTests
 
     private static readonly string[] SideEffectingExemptions =
     [
-        "/api/dev/login/{persona}|GET"
+        "/api/v1/dev/login/{persona}|GET"
     ];
 
     private static string NormalizePattern(RouteEndpoint endpoint)
@@ -77,58 +77,8 @@ public sealed class ReadOnlyTokenGetRouteTests
 
     private static List<string> EnumerateRuntimeGetHeadRoutes()
     {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
-        {
-            EnvironmentName = Environments.Development,
-            ContentRootPath = RepositoryScan.RepoRoot
-        });
-
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
-            ["Gateway:GovernanceDb:ConnectionString"] = "Host=localhost;Port=5432;Database=autheris_arch;Username=autheris;Password=test",
-            ["Gateway:OData:Enabled"] = "true",
-            ["Gateway:DuckDbOlap:Enabled"] = "true",
-            ["Gateway:Mcp:Enabled"] = "true",
-            ["Gateway:GraphQL:EnableBananaCakePop"] = "true",
-            ["Gateway:GraphQL:PersistedQueriesOnly"] = "true",
-            ["Gateway:GraphQL:AppScopedTrustedDocuments:Enabled"] = "true",
-            ["Gateway:SqlEndpoints:Enabled"] = "false",
-            ["Gateway:SqlEndpoints:Procedures:Enabled"] = "true",
-            ["Gateway:DataSources:Connections:procedures:Provider"] = "PostgreSql",
-            ["Gateway:DataSources:Connections:procedures:ConnectionString"] = "Host=localhost;Port=5432;Database=autheris_proc;Username=autheris;Password=test",
-            ["Gateway:DataSources:Connections:procedures:DefaultSchema"] = "public",
-            ["Gateway:Plugins:Directory"] = string.Empty
-        });
-
-        var devReport = DevConfiguration.Apply(builder.Configuration, builder.Environment);
-        builder.Services.AddSingleton(devReport);
-
-        builder.Services.AddGatewayTelemetry(builder.Configuration);
-        builder.Services.AddDataSourceHierarchicalConfiguration(builder.Configuration);
-        var gatewayOptions = builder.Services.AddGatewayOptions(builder.Configuration, builder.Environment);
-        builder.Services.AddGatewayInfrastructure(gatewayOptions, builder.Environment);
-        builder.Services.AddGatewayAuth(gatewayOptions, builder.Environment);
-        var demoDataEnabled = DemoDataSwitch.Resolve(gatewayOptions, builder.Environment.EnvironmentName);
-        builder.Services.AddSingleton<IDemoDataSwitch>(new DemoDataSwitch(demoDataEnabled));
-        builder.Services.AddGatewayGraphQL(gatewayOptions);
-        builder.Services.AddAsyncJobsAndDatasourceTesting(builder.Configuration);
-        using var bootstrapLoggerFactory = LoggerFactory.Create(_ => { });
-        builder.Services.AddGatewayModules(builder.Configuration, builder.Environment, gatewayOptions, bootstrapLoggerFactory);
-
-        // The events module services are registered so the module handlers bind their services (the module itself is mapped below).
-        builder.Services.AddEventsModule(builder.Configuration);
-
-        using var app = builder.Build();
-        app.UseGatewayPipeline(gatewayOptions);
-        app.MapGatewayEndpoints(gatewayOptions);
-        new LakehouseModule().MapEndpoints(new ModuleEndpointRegistrar(app, "lakehouse"));
-        new Autheris.Modules.Dbt.DbtModule().MapEndpoints(new ModuleEndpointRegistrar(app, "dbt"));
-        new EventsModule().MapEndpoints(new ModuleEndpointRegistrar(app, "events"));
-
-        return ((IEndpointRouteBuilder)app).DataSources
-            .SelectMany(ds => ds.Endpoints)
-            .OfType<RouteEndpoint>()
+        using var inventory = RuntimeEndpointInventory.Build();
+        return inventory.Routes
             .Where(AcceptsGetOrHead)
             .Select(ep => $"{NormalizePattern(ep)}|{FormatMethods(ep)}")
             .Distinct(StringComparer.Ordinal)
@@ -147,11 +97,14 @@ public sealed class ReadOnlyTokenGetRouteTests
         var allowlist = new HashSet<string>(StringComparer.Ordinal);
         foreach (var line in rawLines)
         {
-            var parts = line.Split('|', 3);
-            parts.Length.ShouldBe(3, $"Malformed allowlist line (expected '<route>|<methods>|no side effect: ...'): {line}");
-            parts[2].Contains("no side effect", StringComparison.OrdinalIgnoreCase)
+            // A route template may itself contain '|' (a regex constraint), so the methods and the reason are taken from the right.
+            var reasonAt = line.LastIndexOf('|');
+            var methodsAt = reasonAt > 0 ? line.LastIndexOf('|', reasonAt - 1) : -1;
+            methodsAt.ShouldBeGreaterThan(0, $"Malformed allowlist line (expected '<route>|<methods>|no side effect: ...'): {line}");
+            var reason = line[(reasonAt + 1)..];
+            reason.Contains("no side effect", StringComparison.OrdinalIgnoreCase)
                 .ShouldBeTrue($"Allowlist entry must explicitly document 'no side effect': {line}");
-            allowlist.Add($"{parts[0]}|{parts[1]}").ShouldBeTrue($"Duplicate allowlist entry: {line}");
+            allowlist.Add(line[..reasonAt]).ShouldBeTrue($"Duplicate allowlist entry: {line}");
         }
 
         SideEffectingExemptions.Length.ShouldBe(1, "The side-effecting GET exemption set must not grow.");

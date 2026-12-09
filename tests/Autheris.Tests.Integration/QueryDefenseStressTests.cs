@@ -332,6 +332,9 @@ public class QueryDefenseStressTests : IClassFixture<QueryDefenseStressTests.Hos
             ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
             ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
             ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("QueryDefenseStressTests"),
+            // the seeded domains double as their logical sources; a source that is not enabled is hidden from the schema (issue #1640)
+            ["Gateway:DataSources:Allowlist:0"] = "finance",
+            ["Gateway:DataSources:Allowlist:1"] = "sales",
             ["Gateway:GraphQL:MaxAllowedExecutionDepth"] = "6",
             ["Gateway:GraphQL:MaxAllowedComplexity"] = "250",
             // The depth test walks a schema-introspection path; introspection is not a limit and stays unrelated to the defenses.

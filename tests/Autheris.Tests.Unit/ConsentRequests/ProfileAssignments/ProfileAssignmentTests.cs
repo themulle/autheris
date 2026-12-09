@@ -159,7 +159,7 @@ public sealed class ProfileAssignmentTests
             accessProfileRepository: fx,
             timeProvider: fx.Clock);
         var badRoleResult = await ConsentApiEndpoints.CreateRequestAsync(
-            new CreateConsentRequestBody(Kind: "profileAssignment", ProfileId: fx.ProfileId, Grantee: "AnalystRole", GranteeType: "Role", DurationDays: 14),
+            new CreateConsentRequestBody(Kind: "profileAssignment", ProfileId: fx.ProfileId, GranteeRef: new GranteeRefDto("ROLE", "AnalystRole"), DurationDays: 14),
             reqCtx, engine);
         await badRoleResult.ExecuteAsync(reqCtx);
         reqCtx.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
@@ -306,7 +306,8 @@ public sealed class ProfileAssignmentTests
         public Task<bool> DeleteProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => Task.FromResult(Profiles.Remove(profileId));
         public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(TenantId tenantId, IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AccessProfile>>([]);
         public Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) => Task.FromResult(assignment);
-        public Task<AccessProfileAssignment> ApproveAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, string approvedBy, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<AccessProfileAssignment> RenewAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<bool> RemoveAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) => Task.FromResult(true);
         public Task<IReadOnlyList<DeactivatedProfileAssignment>> GetDeactivatedAssignmentsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeactivatedProfileAssignment>>([]);

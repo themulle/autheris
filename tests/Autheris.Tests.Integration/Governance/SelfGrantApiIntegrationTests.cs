@@ -60,13 +60,13 @@ public sealed class SelfGrantApiIntegrationTests : IClassFixture<SelfGrantApiInt
     {
         // A governance admin is not an IT administrator: the flag in the body must not open the IT self-grant route.
         using var client = CreateClient("GovernanceAdmin");
-        var response = await client.PostAsync("/api/v1/consent/self-grants", Body(selfGrantFlag: true));
+        var response = await client.PostAsync("/api/v1/consents/self-grants", Body(selfGrantFlag: true));
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         // The flag is not part of the contract: an IT administrator is judged on identity and ownership facts only.
         using var it = CreateClient("TenantAdmin");
-        var withFlag = await it.PostAsync("/api/v1/consent/self-grants", Body(selfGrantFlag: true));
-        var withoutFlag = await it.PostAsync("/api/v1/consent/self-grants", Body(selfGrantFlag: false));
+        var withFlag = await it.PostAsync("/api/v1/consents/self-grants", Body(selfGrantFlag: true));
+        var withoutFlag = await it.PostAsync("/api/v1/consents/self-grants", Body(selfGrantFlag: false));
         withFlag.StatusCode.ShouldBe(withoutFlag.StatusCode);
     }
 }

@@ -25,7 +25,7 @@ public static class SystemEndpoints
     public static IEndpointRouteBuilder MapSystemEndpoints(this IEndpointRouteBuilder app)
     {
         // F-Canonical System Metadata & Monitoring Schema ($system / __gateway)
-        app.MapGet("/api/governance/system/metrics", async (
+        app.MapGet("/api/v1/governance/system/metrics", async (
             HttpContext context,
             IGatewaySystemMetricsService metricsService,
             IOptions<GatewayOptions> options,
@@ -39,14 +39,14 @@ public static class SystemEndpoints
 
             if (!IsAuthorized(context, sysOpts.GetEffectiveAllowedRoles()))
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(httpContext: context);
             }
 
             var metrics = await metricsService.CollectSystemMetricsAsync(ct).ConfigureAwait(false);
             return Results.Ok(metrics);
         }).RequireAuthorization().WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        app.MapGet("/api/governance/system/health", async (
+        app.MapGet("/api/v1/governance/system/health", async (
             HttpContext context,
             IGatewaySystemMetricsService metricsService,
             IOptions<GatewayOptions> options,
@@ -62,7 +62,7 @@ public static class SystemEndpoints
 
             if (!IsAuthorized(context, sysOpts.GetEffectiveAllowedRoles()))
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(httpContext: context);
             }
 
             var metrics = await metricsService.CollectSystemMetricsAsync(ct).ConfigureAwait(false);
@@ -79,7 +79,7 @@ public static class SystemEndpoints
             }, statusCode: isAllHealthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
         }).RequireAuthorization().WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        app.MapGet("/api/governance/system/resource-groups", (
+        app.MapGet("/api/v1/governance/system/resource-groups", (
             HttpContext context,
             IResourceGroupManager resourceGroupManager,
             IOptions<GatewayOptions> options) =>
@@ -92,7 +92,7 @@ public static class SystemEndpoints
 
             if (!IsAuthorized(context, sysOpts.GetEffectiveAllowedRoles()))
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(httpContext: context);
             }
 
             var metrics = resourceGroupManager.GetMetrics();

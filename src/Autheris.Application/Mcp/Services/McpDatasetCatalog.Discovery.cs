@@ -753,8 +753,8 @@ public sealed partial class McpDatasetCatalog
     /// </summary>
     public static string SqlNameOf(TableIdentifier id, Autheris.Domain.Options.GatewayOptions? gatewayOptions = null)
     {
-        var catalog = gatewayOptions?.WebSql is { } webSql &&
-            Autheris.Application.Sql.Services.SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(webSql, id.Domain, out var resolved)
+        var catalog = gatewayOptions is not null &&
+            Autheris.Application.Sql.Services.SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(gatewayOptions, id.Domain, out var resolved)
             ? resolved
             : id.Domain;
         return $"{catalog}.{id.Schema}.{id.TableName}";
@@ -770,7 +770,7 @@ public sealed partial class McpDatasetCatalog
         {
             paths.Add(new("OData v4", "GET", $"/odata/v4/{id.Domain}/{id.Schema}/{id.TableName}",
                 "OData query options $select, $filter, $orderby, $top, $skip. JSON with OData annotations."));
-            paths.Add(new("OpenAPI (REST)", "GET", $"/odata/v4/{id.Domain}/openapi.json",
+            paths.Add(new("OpenAPI (REST)", "GET", $"/odata/v4/$openapi?domain={Uri.EscapeDataString(id.Domain)}",
                 "OpenAPI 3.1 description of the REST routes of this domain."));
         }
 
@@ -800,7 +800,7 @@ public sealed partial class McpDatasetCatalog
         {
             endpoints.Add(new("OData v4", "GET", "/odata/v4",
                 "Service document; /odata/v4/$metadata is the CSDL schema, /odata/v4/{domain}/{schema}/{table} the entity sets."));
-            endpoints.Add(new("OpenAPI (REST)", "GET", "/api/v1/openapi/index", "Index of the OpenAPI 3.1 documents per domain."));
+            endpoints.Add(new("OpenAPI (REST)", "GET", "/api/v1/openapi", "Index of the OpenAPI 3.1 documents per domain."));
         }
 
         if (o.WebSql.Enabled)

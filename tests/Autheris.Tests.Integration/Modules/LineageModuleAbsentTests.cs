@@ -43,7 +43,7 @@ public sealed class LineageModuleAbsentTests : IClassFixture<LineageModuleAbsent
     public async Task Lineage_routes_return_404_without_module()
     {
         using var client = Admin(_absent);
-        foreach (var path in new[] { "/modules/lineage/openlineage/sync", "/api/lineage/openlineage/sync" })
+        foreach (var path in new[] { "/api/v1/lineage/openlineage/sync", "/api/lineage/openlineage/sync" })
         {
             using var response = await client.PostAsync(path, content: null);
             response.StatusCode.ShouldBe(HttpStatusCode.NotFound, $"POST {path} must be 404 without the lineage module.");
@@ -51,23 +51,23 @@ public sealed class LineageModuleAbsentTests : IClassFixture<LineageModuleAbsent
 
         // Anonymous callers never see a 401 on a route that does not exist.
         using var anonymous = _absent.CreateClient();
-        using var anonymousResponse = await anonymous.PostAsync("/modules/lineage/openlineage/sync", content: null);
+        using var anonymousResponse = await anonymous.PostAsync("/api/v1/lineage/openlineage/sync", content: null);
         anonymousResponse.StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         // When the lineage module IS loaded, the module route enforces GovernanceAdmin + audits, while the legacy path stays 404.
         using var modAnon = _withModule.CreateClient();
-        using var modDenied = await modAnon.PostAsync("/modules/lineage/openlineage/sync", content: null);
+        using var modDenied = await modAnon.PostAsync("/api/v1/lineage/openlineage/sync", content: null);
         modDenied.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         using var modOwner = _withModule.CreateClient();
         modOwner.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-LINEAGE-OWNER");
         modOwner.DefaultRequestHeaders.Add("X-Test-Roles", "Consumer");
         modOwner.DefaultRequestHeaders.Add("X-Test-Tenant-Id", "tenant-lineage");
-        using var ownerDenied = await modOwner.PostAsync("/modules/lineage/openlineage/sync", content: null);
+        using var ownerDenied = await modOwner.PostAsync("/api/v1/lineage/openlineage/sync", content: null);
         ownerDenied.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         using var modAdmin = Admin(_withModule);
-        using var modSync = await modAdmin.PostAsync("/modules/lineage/openlineage/sync", content: null);
+        using var modSync = await modAdmin.PostAsync("/api/v1/lineage/openlineage/sync", content: null);
         modSync.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
 
         using var legacy = await modAdmin.PostAsync("/api/lineage/openlineage/sync", content: null);

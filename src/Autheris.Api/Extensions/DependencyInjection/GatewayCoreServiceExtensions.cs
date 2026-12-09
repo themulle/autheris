@@ -50,6 +50,8 @@ public static class GatewayCoreServiceExtensions
     {
         var isDev = environment?.IsDevelopment() ?? false;
 
+        Autheris.Api.Serialization.ApiJson.AddGatewayHttpJson(services);
+
         // OpenAPI
         services.AddSingleton<IOpenApiCacheManager, OpenApiCacheManager>();
         services.AddSingleton(new OpenApiDocumentOptions
@@ -59,6 +61,8 @@ public static class GatewayCoreServiceExtensions
         });
         services.AddSingleton<IDynamicOpenApiGenerator, DynamicOpenApiGenerator>();
         services.AddODataIntegration(gatewayOptions);
+        // The admin document is generated from the routes registered in the running host (no MapOpenApi route).
+        Autheris.Api.Endpoints.AdminOpenApiScope.AddAdminOpenApiDocument(services);
 
         // Resource Groups & Workload Isolation (F-PERF-08)
         services.AddSingleton<IResourceGroupManager, ResourceGroupManager>();

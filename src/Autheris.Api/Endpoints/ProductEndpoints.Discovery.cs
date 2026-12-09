@@ -2,8 +2,11 @@ namespace Autheris.Api.Endpoints;
 
 using System.Linq;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
+using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.Products;
 using Autheris.Domain.Audit;
 using Microsoft.AspNetCore.Builder;
@@ -18,32 +21,43 @@ public static partial class ProductEndpoints
         group.MapGet("discovery", (HttpContext context, ProductDiscoveryService service) => DiscoverAsync(context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        group.MapGet("{schema}/{name}/explain", (string schema, string name, HttpContext context, ProductDiscoveryService service) => ExplainProductAsync(schema, name, context, service))
+        group.MapGet("{productId}/explain", (string productId, HttpContext context, ProductDiscoveryService service) => ExplainProductAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        group.MapGet("{schema}/{name}/usage", (string schema, string name, HttpContext context, ProductDiscoveryService service) => UsageProductAsync(schema, name, context, service))
+        group.MapGet("{productId}/usage", (string productId, HttpContext context, ProductDiscoveryService service) => UsageProductAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
     }
 
-    /// <summary>
-    /// Pages the products the caller may see. <c>next_after</c> is an opaque cursor for the scan position: a page may hold fewer than
-    /// <c>limit</c> items, or none, while <c>next_after</c> is set, and the listing is complete only when it is null. A cursor that was
-    /// not issued to this caller answers 400 INVALID_CURSOR.
-    /// </summary>
-    private static Task<IResult> DiscoverAsync(HttpContext context, ProductDiscoveryService service) =>
+    internal const string DiscoveryRouteId = "products.discovery";
+
+    internal static Task<IResult> DiscoverAsync(HttpContext context, ProductDiscoveryService service) =>
         RunAsync(context, async caller =>
         {
-            var limit = int.TryParse(context.Request.Query["limit"], out var parsed) ? parsed : 50;
-            var page = await service.ListAsync(EndpointSecurity.GetSecurityContext(context), caller, context.Request.Query["after"], limit, context.RequestAborted).ConfigureAwait(false);
-            return Results.Ok(new { items = page.Items, next_after = page.NextAfter });
+            if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var page, out var pageProblem))
+            {
+                return pageProblem!;
+            }
+
+            if (!context.TryCreateBinding(DiscoveryRouteId, out var binding, out var bindingProblem))
+            {
+                return bindingProblem!;
+            }
+
+            if (!context.TryUnwrapCursor(page.Cursor, binding, out var after, out var cursorProblem))
+            {
+                return cursorProblem!;
+            }
+
+            var result = await service.ListAsync(EndpointSecurity.GetSecurityContext(context), caller, after, page.Limit, context.RequestAborted).ConfigureAwait(false);
+            return Results.Ok(new Page<ProductDiscoveryItem>(result.Items, context.WrapNextCursor(result.NextAfter, binding)));
         });
 
-    private static Task<IResult> ExplainProductAsync(string schema, string name, HttpContext context, ProductDiscoveryService service) =>
-        RunAsync(context, async caller =>
-            Results.Ok(await service.ExplainAsync(EndpointSecurity.GetSecurityContext(context), caller, schema, name, context.RequestAborted).ConfigureAwait(false)));
+    private static Task<IResult> ExplainProductAsync(string productId, HttpContext context, ProductDiscoveryService service) =>
+        WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
+            Results.Ok(await service.ExplainAsync(EndpointSecurity.GetSecurityContext(context), caller, schema, name, context.RequestAborted).ConfigureAwait(false))));
 
-    private static Task<IResult> UsageProductAsync(string schema, string name, HttpContext context, ProductDiscoveryService service) =>
-        RunAsync(context, async caller =>
-            Results.Ok(await service.UsageAsync(EndpointSecurity.GetSecurityContext(context), caller, schema, name, context.RequestAborted).ConfigureAwait(false)));
+    private static Task<IResult> UsageProductAsync(string productId, HttpContext context, ProductDiscoveryService service) =>
+        WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
+            Results.Ok(await service.UsageAsync(EndpointSecurity.GetSecurityContext(context), caller, schema, name, context.RequestAborted).ConfigureAwait(false))));
 }

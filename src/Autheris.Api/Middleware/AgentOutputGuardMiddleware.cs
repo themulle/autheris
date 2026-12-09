@@ -11,6 +11,7 @@ using Autheris.Api.Errors;
 using Autheris.Api.Security;
 using Autheris.Application.Mcp.Services;
 using Autheris.Domain.Audit;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.DataSources;
@@ -287,29 +288,37 @@ public sealed class AgentOutputGuardMiddleware
                path.StartsWithSegments("/ui", StringComparison.OrdinalIgnoreCase) ||
                path.Equals("/swagger", StringComparison.OrdinalIgnoreCase) ||
                path.Equals("/docs", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/auth", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/dev", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/v1/consent", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/consent", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/v1/governance", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.Auth, StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.MeSession, StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.Dev, StringComparison.OrdinalIgnoreCase) ||
+               IsExemptConsentsRoute(path) ||
+               path.StartsWithSegments(ApiRoutes.Governance, StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/governance", StringComparison.OrdinalIgnoreCase) ||
-               ((path.StartsWithSegments("/api/v1/catalog", StringComparison.OrdinalIgnoreCase) ||
-                 path.StartsWithSegments("/api/catalog", StringComparison.OrdinalIgnoreCase)) &&
+               (path.StartsWithSegments("/api/v1/catalog", StringComparison.OrdinalIgnoreCase) &&
                 !IsCatalogSamplePath(path)) ||
-               path.StartsWithSegments("/api/v1/me/limits", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.MeUsage, StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.Me2fa, StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.MeLimits, StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.MeInbox, StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/usage", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/v1/profiles", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/products", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/authz", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/grants", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/tenants", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/v1/admin", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/admin", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/webhooks", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/v1/webhooks", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.Admin, StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.Webhooks, StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/envoy", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/scim", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.DbtIntegration, StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.Lineage, StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(ApiRoutes.Cdc, StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/modules", StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>The consents root is exempt except the bulk route, which stays guarded.</summary>
+    private static bool IsExemptConsentsRoute(PathString path) =>
+        path.StartsWithSegments(ApiRoutes.Consents, StringComparison.OrdinalIgnoreCase) &&
+        !path.StartsWithSegments(ApiRoutes.ConsentsBulk, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsSafeReadOpenApiOrListingRoute(PathString path)
     {
@@ -337,17 +346,6 @@ public sealed class AgentOutputGuardMiddleware
             path.StartsWithSegments("/odata/v4/$openapi", StringComparison.OrdinalIgnoreCase))
         {
             return true;
-        }
-
-        if (path.StartsWithSegments("/odata/v4", StringComparison.OrdinalIgnoreCase, out var remaining) && remaining.HasValue)
-        {
-            var segments = remaining.Value.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (segments.Length == 2 &&
-                (string.Equals(segments[1], "openapi.json", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(segments[1], "openapi.yaml", StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
         }
 
         return false;

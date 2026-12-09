@@ -6,7 +6,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// Issue #1050: <c>GET /api/v1/catalog/objects/{id}</c> resolves the one object from the catalog snapshot instead of reading the whole
+/// Issue #1050: <c>GET /api/v1/catalog/objects/{objectId}</c> resolves the one object from the catalog snapshot instead of reading the whole
 /// catalog per request. The responses (status and body) must be those of the full-read path for every visibility case, and an unknown id
 /// must not read the catalog at all.
 /// </summary>
@@ -48,16 +48,23 @@ public sealed class ExternalCatalogSingleObjectTests
     public async Task ExpectedStatuses_AreFailClosed()
     {
         await using var harness = Seed();
-        foreach (var ok in new[] { "visible-by-identifier", "visible-by-table-id", "hidden-owner" })
+        foreach (var ok in new[] { "visible-by-identifier", "hidden-owner" })
         {
             var (principal, id) = Request(harness, ok);
             (await harness.GetObjectByIdAsync(principal, id)).StatusCode.ShouldBe(StatusCodes.Status200OK, ok);
         }
 
-        foreach (var notFound in new[] { "hidden-not-owner", "foreign-tenant", "inactive", "unknown", "malformed" })
+        foreach (var notFound in new[] { "hidden-not-owner", "foreign-tenant", "inactive", "unknown" })
         {
             var (principal, id) = Request(harness, notFound);
             (await harness.GetObjectByIdAsync(principal, id)).StatusCode.ShouldBe(StatusCodes.Status404NotFound, notFound);
+        }
+
+        // The table uuid is internal: it is a malformed address like any other, never a lookup key.
+        foreach (var malformed in new[] { "visible-by-table-id", "malformed" })
+        {
+            var (principal, id) = Request(harness, malformed);
+            (await harness.GetObjectByIdAsync(principal, id)).StatusCode.ShouldBe(StatusCodes.Status400BadRequest, malformed);
         }
     }
 

@@ -35,6 +35,14 @@ public sealed class SqlDataSourceOptions
     public Dictionary<string, DataSourceConnectionOptions> Connections { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Channel-neutral allowlist of logical data source names (exact, case-insensitive; no wildcards). A data source is enabled for
+    /// every channel (REST, WebSQL, GraphQL, OData, MCP, Trino and the rest) or for none: <c>WebSql:DefaultDataSourceName</c> is always
+    /// enabled, every other source must be listed here. A <c>WebSql:DataSourceMappings</c> key, a catalog entry or a tenant list does not
+    /// enable a source. An empty list enables only the default data source.
+    /// </summary>
+    public List<string> Allowlist { get; init; } = [];
+
+    /// <summary>
     /// WP-X0c: how long the column types and collations read from the database metadata are cached, in seconds.
     /// The hard maximum is 300; configuration can only lower it. A larger value fails the startup.
     /// </summary>

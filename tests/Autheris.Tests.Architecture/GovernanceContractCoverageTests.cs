@@ -33,6 +33,10 @@ public sealed class GovernanceContractCoverageTests
         @"public\s+sealed\s+class\s+SqlServer(?<name>\w+Contract)Tests\b[^{]*:\s*\k<name>\b",
         RegexOptions.Compiled);
 
+    private static readonly Regex PartialContractFileRegex = new(
+        @"(?<name>\w+Contract)\.\w+\.cs$",
+        RegexOptions.Compiled);
+
     private static readonly Regex InterfaceDocTagRegex = new(
         @"<c>(?<iface>I[A-Z]\w+)</c>",
         RegexOptions.Compiled);
@@ -79,6 +83,11 @@ public sealed class GovernanceContractCoverageTests
             }
 
             var text = RepositoryScan.ReadText(file);
+            if (IsPartialOfCheckedPrimaryContract(file, text, contractFiles))
+            {
+                continue;
+            }
+
             var abstractMatch = AbstractContractClassRegex.Match(text);
             Assert.True(
                 abstractMatch.Success,
@@ -130,6 +139,25 @@ public sealed class GovernanceContractCoverageTests
         Assert.True(
             uncovered.Count == 0,
             $"Every governance repository interface not in {AllowlistFileName} must be covered by an abstract *Contract class with PostgreSql and SqlServer subclasses under {ContractDirectory}. Uncovered: {string.Join(", ", uncovered)}");
+    }
+
+    /// <summary>
+    /// A <c>&lt;Name&gt;Contract.&lt;Part&gt;.cs</c> file only continues the <c>partial</c> class of the primary <c>&lt;Name&gt;Contract.cs</c>
+    /// (kept apart for the file line ceiling). It declares no base type and no engine subclasses; the primary file is checked in full.
+    /// </summary>
+    private static bool IsPartialOfCheckedPrimaryContract(string file, string text, IReadOnlyList<string> contractFiles)
+    {
+        var match = PartialContractFileRegex.Match(file);
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        var name = match.Groups["name"].Value;
+        var declaresOnlyThePartial = Regex.IsMatch(text, @"public\s+abstract\s+partial\s+class\s+" + name + @"\s*\r?\n\s*\{")
+            && !Regex.IsMatch(text, @"\bclass\s+\w+Tests\b");
+        var primary = file[..match.Groups["name"].Index] + name + ".cs";
+        return declaresOnlyThePartial && contractFiles.Contains(primary, StringComparer.Ordinal);
     }
 
     [Fact]

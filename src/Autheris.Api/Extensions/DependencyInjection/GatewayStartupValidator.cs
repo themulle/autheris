@@ -799,14 +799,15 @@ public static class GatewayStartupValidator
             }
         }
 
+        DataSourceEnablementStartupChecks.Validate(options, logger);
         foreach (var database in options.Dbt.DatabaseMappings.Keys)
         {
-            if (options.WebSql.AllowedDataSources.Contains(database, StringComparer.OrdinalIgnoreCase) &&
+            if (Autheris.Application.DataSources.DataSourceEnablement.IsEnabled(options, database) &&
                 !SqlDataSourceResolver.TryGetMapping(options.WebSql, database, out _))
             {
                 // a reachable dbt target was derived into DataSourceMappings at options binding; what is left here could not be derived
                 logger?.LogWarning(
-                    "Gateway:Dbt:DatabaseMappings maps database '{Database}' to a connection and Gateway:WebSql:AllowedDataSources lists it, but no Gateway:WebSql:DataSourceMappings entry could be derived (the dbt target is not an existing connection, or is itself a mapping key); WebSQL cannot reach the tables of that database. Add Gateway:WebSql:DataSourceMappings:{Database}.",
+                    "Gateway:Dbt:DatabaseMappings maps database '{Database}' to a connection and Gateway:DataSources:Allowlist enables it, but no Gateway:WebSql:DataSourceMappings entry could be derived (the dbt target is not an existing connection, or is itself a mapping key); WebSQL cannot reach the tables of that database. Add Gateway:WebSql:DataSourceMappings:{Database}.",
                     database, database);
             }
         }
@@ -839,7 +840,7 @@ public static class GatewayStartupValidator
     private static HashSet<string> WebSqlReachableDataSources(GatewayOptions options)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { options.WebSql.DefaultDataSourceName };
-        names.UnionWith(options.WebSql.AllowedDataSources);
+        names.UnionWith(Autheris.Application.DataSources.DataSourceEnablement.EnabledNames(options));
         names.UnionWith(options.WebSql.DataSourceMappings.Values);
         foreach (var list in options.WebSql.TenantDataSourceAllowlist.Values)
         {

@@ -67,10 +67,9 @@ public class IntegrationGapAEndpointMetadataTests : IClassFixture<IntegrationGap
     [Theory]
     [InlineData("GET", "/health/live")]
     [InlineData("GET", "/health/ready")]
-    [InlineData("GET", "/odata/v4/$swagger")]
-    [InlineData("GET", "/docs")]
-    [InlineData("POST", "/api/webhooks/openmetadata")]
-    [InlineData("POST", "/api/webhooks/dbt-cloud")]
+    [InlineData("GET", "/ui/swagger/{**path}")]
+    [InlineData("POST", "/api/v1/webhooks/openmetadata")]
+    [InlineData("POST", "/api/v1/webhooks/dbt-cloud")]
     public void GAP01_PreviouslyAnonymousRoutes_AllowAnonymous(string method, string rawPattern)
     {
         var endpoint = FindEndpoint(GetRouteEndpoints(), method, rawPattern);
@@ -83,9 +82,9 @@ public class IntegrationGapAEndpointMetadataTests : IClassFixture<IntegrationGap
     [InlineData("GET", "/metrics")]
     [InlineData("POST", "/api/sql")]
     [InlineData("POST", "/api/v1/sql")]
-    [InlineData("GET", "/api/auth/login")]
+    [InlineData("GET", "/api/v1/auth/login")]
     [InlineData("GET", "/odata/v4/$openapi")]
-    [InlineData("POST", "/modules/dbt/sync")]
+    [InlineData("POST", "/api/v1/integrations/dbt/sync")]
     public void GAP01_ProtectedRoutes_DoNotAllowAnonymous(string method, string rawPattern)
     {
         var endpoint = FindEndpoint(GetRouteEndpoints(), method, rawPattern);
@@ -95,11 +94,11 @@ public class IntegrationGapAEndpointMetadataTests : IClassFixture<IntegrationGap
     }
 
     [Theory]
-    [InlineData("POST", "/api/governance/plans")]
-    [InlineData("GET", "/api/governance/plans/{planId}")]
-    [InlineData("POST", "/api/governance/plans/{planId}/confirm")]
-    [InlineData("POST", "/api/governance/plans/{planId}/apply")]
-    [InlineData("GET", "/api/governance/principals")]
+    [InlineData("POST", "/api/v1/governance/plans")]
+    [InlineData("GET", "/api/v1/governance/plans/{planId}")]
+    [InlineData("POST", "/api/v1/governance/plans/{planId}/confirm")]
+    [InlineData("POST", "/api/v1/governance/plans/{planId}/apply")]
+    [InlineData("GET", "/api/v1/governance/principals")]
     public void B10_GovernancePlanAndPrincipalEndpoints_RequireGovernanceAdminPolicy(string method, string rawPattern)
     {
         var endpoint = FindEndpoint(GetRouteEndpoints(), method, rawPattern);
@@ -155,7 +154,7 @@ public class IntegrationGapAEndpointMetadataTests : IClassFixture<IntegrationGap
     {
         var client = _factory.CreateClient();
 
-        foreach (var path in new[] { "/health/live", "/health/ready", "/", "/odata/v4/$swagger", "/docs" })
+        foreach (var path in new[] { "/health/live", "/health/ready", "/", "/ui/swagger" })
         {
             var response = await client.GetAsync(path);
             response.StatusCode.ShouldNotBe(HttpStatusCode.Unauthorized, $"GET {path}");
@@ -167,18 +166,17 @@ public class IntegrationGapAEndpointMetadataTests : IClassFixture<IntegrationGap
     {
         var client = _factory.CreateClient();
 
-        var response = await client.GetAsync("/api/governance/system/metrics");
+        var response = await client.GetAsync("/api/v1/governance/system/metrics");
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Theory]
-    [InlineData("/modules/dbt/sync", 100 * Mb)]
-    [InlineData("/modules/dbt/validate-contract", 100 * Mb)]
-    [InlineData("/modules/dbt/run-results", 50 * Mb)]
-    [InlineData("/api/webhooks/dbt-cloud", 2 * Mb)]
-    [InlineData("/modules/events/v1/cdc/events", 10 * Mb)]
-    [InlineData("/api/governance/catalog/ingest-openapi", 20 * Mb)]
+    [InlineData("/api/v1/integrations/dbt/sync", 100 * Mb)]
+    [InlineData("/api/v1/integrations/dbt/run-results", 50 * Mb)]
+    [InlineData("/api/v1/webhooks/dbt-cloud", 2 * Mb)]
+    [InlineData("/api/v1/cdc/events", 10 * Mb)]
+    [InlineData("/api/v1/governance/catalog/ingest-openapi", 20 * Mb)]
     [InlineData("/api/v1/docs/apps/{appId}/bundle", 50 * Mb)]
     public void GAP02_LargeBodyRoutes_DeclareRequestSizeLimitAboveGlobalKestrelLimit(string rawPattern, long expectedBytes)
     {

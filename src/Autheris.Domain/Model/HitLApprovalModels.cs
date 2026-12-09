@@ -28,10 +28,20 @@ public sealed record HitLApprovalTicket(
     string? Signature = null
 );
 
+/// <summary>What a reject or approve decision did to the ticket; set by the service on the reject paths.</summary>
+public enum HitLDecisionOutcome
+{
+    Applied = 1,
+    NotFound = 2,
+    AlreadyDecided = 3,
+    Contended = 4
+}
+
 public sealed record HitLApprovalResult(
     bool IsApproved,
     HitLApprovalTicket Ticket,
-    string? Message = null
+    string? Message = null,
+    HitLDecisionOutcome? Outcome = null
 );
 
 public sealed record HitLApprovalBroadcast(

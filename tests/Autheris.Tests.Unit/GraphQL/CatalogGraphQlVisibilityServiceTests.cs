@@ -47,7 +47,7 @@ public sealed class CatalogGraphQlVisibilityServiceTests
         var accessor = Substitute.For<IHttpContextAccessor>();
         accessor.HttpContext.Returns(new DefaultHttpContext { User = user });
         return new Query().GetCatalogAsync(
-            domain: null, first: null, after: null, search: null, tag: null,
+            domain: null, first: null, offset: null, search: null, tag: null,
             tables, graphQlConsents ?? serviceConsents, approvalRepository: null, dataOwnershipRepository: null,
             accessor, Options.Create(options),
             service ?? CatalogVisibilityTestFactory.Create(tables, serviceConsents, options));

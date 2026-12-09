@@ -30,7 +30,7 @@ The GraphQL Enterprise Gateway acts as a centralized, secure data access layer a
 - **Multi-Protocol Authentication**:
   - **Kubernetes Ingress ForwardAuth**: Offloaded authentication via Traefik Ingress (Authelia, Keycloak, Authentik, OAuth2-Proxy) with proxy CIDR filtering and pre-shared secrets (`X-Forwarded-Secret`).
   - **Enterprise Identity Providers**: Microsoft Entra ID (Azure AD) and AD FS JWT Bearer tokens with normalized claims transformation (`EnterpriseClaimsTransformation`).
-  - **HTTP Basic Authentication**: Direct Basic Auth headers on queries and dedicated verification endpoint (`/api/auth/login`).
+  - **HTTP Basic Authentication**: Direct Basic Auth headers on queries and dedicated verification endpoint (`/api/v1/auth/login`).
   - **Kerberos / SPNEGO Negotiate**: Windows Integrated Authentication extracting Windows Security Identifiers (`Sid`); experimental and not tested end to end.
   - **Development Simulation**: Header-based SID simulation (`X-Test-User-Sid`), strictly restricted to `Development` mode.
 - **Database Dialects & Real Execution**: Native ADO.NET execution with RLS pushdown across Microsoft SQL Server (T-SQL), PostgreSQL and Oracle (native driver `Oracle.ManagedDataAccess.Core`), plus Databricks through the SQL Statement Execution API (`DatabricksStatementExecutionClient`). The governance store is PostgreSQL (default) or SQL Server; SQLite is rejected at startup.
@@ -58,7 +58,7 @@ flowchart TD
 The Gateway mediates all queries to enterprise data stores. The caller's identity (SID and group SIDs) is authenticated at the transport or ingress layer, mapped against active consents in the governance database, and combined into a resolved access policy for the requested target entity.
 
 ### 3.2 Technical Context
-- Inbound: HTTP/HTTPS GraphQL queries, mutations, Basic Auth login (`/api/auth/login`), OpenMetadata webhooks, and health probes.
+- Inbound: HTTP/HTTPS GraphQL queries, mutations, Basic Auth login (`/api/v1/auth/login`), OpenMetadata webhooks, and health probes.
 - Outbound: Direct parameterized SQL queries with RLS pushdown against target databases (`ISqlConnectionFactory`), OpenMetadata REST API, and Redis Pub/Sub.
 
 ---
@@ -248,7 +248,7 @@ sequenceDiagram
 - **Enterprise Basic Auth**: Salted PBKDF2 (`$pbkdf2$...`) enforced in production; plaintext and unsalted SHA-256 strictly rejected outside Development; dummy-PBKDF2 iteration parity to thwart username enumeration timing attacks.
 - **SSRF Defense for REST Data Sources**: Destination hostname DNS resolution checking against RFC 1918 private IP subnets, loopback, link-local, and cloud metadata endpoints; hop-by-hop HTTP redirect re-validation (`AllowAutoRedirect = false`).
 - **Tamper-Evident HMAC-SHA256 Audit Hash Chain**: Transactional audit logging chained with keyed `HMACSHA256` and verified via `CryptographicOperations.FixedTimeEquals`.
-- **Webhook Replay Defense**: OpenMetadata webhook ingestion (`/api/webhooks/openmetadata`) verifies HMAC-SHA256 signatures, deduplicates event IDs, and enforces a 5-minute replay window on timestamps fail-closed.
+- **Webhook Replay Defense**: OpenMetadata webhook ingestion (`/api/v1/webhooks/openmetadata`) verifies HMAC-SHA256 signatures, deduplicates event IDs, and enforces a 5-minute replay window on timestamps fail-closed.
 - Dual-layer rate limiting: Pre-Auth by Client IP, Post-Auth by User SID using Token Bucket algorithms. Redis rate limiter fails over automatically to local in-memory token bucket if Redis is degraded.
 - AST query depth and complexity limits to defend against denial-of-service GraphQL queries.
 
@@ -296,7 +296,7 @@ sequenceDiagram
 - **In-Process C# Middlewares**: High-performance `.dll` / NuGet middlewares plugged into ASP.NET Core DI pipeline with direct AST access, zero IPC latency, and zero-copy `ReadOnlySpan<T>`.
 
 ### 8.12 Data Governance and MCP
-- **Zero-Assumption Ingestion & Dynamic Sensitivity Classification**: Incoming schemas and documentation are ingested with fail-closed sensitivity tagging. Sensitive classifications (e.g. GDPR Art. 9, PII) trigger automated masking rules and four-eyes approval workflows.
+- **Zero-Assumption Ingestion & Dynamic Sensitivity Classification**: Incoming schemas and documentation are ingested with fail-closed sensitivity tagging. Sensitive classifications (e.g. GDPR Art. 9, PII) trigger automated masking rules and four-eyes approval workflows. Every classification code and column protection row records its provenance (`ADMIN`/`OWNER` manual, `PROPOSAL`, `INGESTION`); a write of lower rank never overrides a manual decision, and metadata ingestion (dbt, OpenMetadata) only fills columns without a manual or proposal row.
 - **Enterprise Model Context Protocol (MCP)**: AI agents access catalog metadata, schema definitions, and governed datasets exclusively through typed MCP tools (`list_datasets`, `describe_dataset`, `query_dataset`). All agent tool invocations are checked against row-level security and column masking before query compilation.
 - **Offline & Air-Gapped Operation**: In-memory catalog discovery and local rule evaluation operate without outbound internet access, ensuring sensitive schema metadata never leaves the perimeter.
 - **Tamper-Evident Audit Trails**: All agent interactions, governance changes, and schema discovery operations are recorded in HMAC-SHA256 hash-chained audit logs.

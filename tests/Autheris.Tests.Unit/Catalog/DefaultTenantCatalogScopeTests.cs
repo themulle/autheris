@@ -312,17 +312,17 @@ public sealed class DefaultTenantCatalogScopeTests
         HttpContext Context()
         {
             var ctx = new DefaultHttpContext { RequestServices = new ServiceCollection().BuildServiceProvider() };
-            ctx.User = Wp0.User("S-D-GA", null, ["GovernanceAdmin"]);
+            ctx.User = Wp0.User("S-D-GA", D.Value, ["GovernanceAdmin"]);
             ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = D;
             return ctx;
         }
 
-        await GovernanceEndpoints.ListAuditPageAsync(Context(), repo, null, null, null, null, null, null);
+        await GovernanceEndpoints.ListAuditPageAsync(Context(), repo, null, null, null, null);
         seen.ShouldNotBeNull();
         seen!.Tenant.ShouldBe(D);
 
         seen = null;
-        var foreign = await GovernanceEndpoints.ListAuditPageAsync(Context(), repo, null, null, null, null, null, A.Value);
+        var foreign = await GovernanceEndpoints.ListAuditPageAsync(Context(), repo, null, null, null, "platform");
         seen.ShouldBeNull();
         var render = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         render.Response.Body = new MemoryStream();

@@ -1,3 +1,4 @@
+using Autheris.Api.Serialization;
 using System.Security.Claims;
 using System.Text;
 using Autheris.Api.Endpoints;
@@ -46,7 +47,7 @@ public sealed class ManifestProposalEndpointTests
         var context = new DefaultHttpContext
         {
             User = principal,
-            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider()
+            RequestServices = new ServiceCollection().AddLogging().AddGatewayHttpJson().BuildServiceProvider()
         };
         context.Request.QueryString = new QueryString(query);
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body ?? Body));
@@ -151,26 +152,26 @@ public sealed class ManifestProposalEndpointTests
         var submitter = Principal("S-1-5-21-IT", "TenantAdmin", "GovernanceAdmin");
         var proposal = await proposals.SubmitAsync(submitter, new DeclarativeConsentManifest("1", [Policy()], Name: "analytics"), ct: CancellationToken.None);
 
-        var own = Context(submitter);
-        (await ExecuteAsync(await GovernanceEndpoints.ConfirmManifestProposalAsync(own, proposal.Id, proposals, CancellationToken.None), own)).Status
+        var own = Context(submitter, body: "{ \"action\": \"APPROVE\" }");
+        (await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(own, proposal.Id, proposals, CancellationToken.None), own)).Status
             .ShouldBe(StatusCodes.Status403Forbidden);
 
         await apply.ApplyManifestAsync(Principal("S-1-5-21-DG-2", "GovernanceAdmin"), new DeclarativeConsentManifest("2", [Policy()]));
-        var stale = Context(Principal("S-1-5-21-DG", "GovernanceAdmin"));
-        var (staleStatus, staleBody) = await ExecuteAsync(await GovernanceEndpoints.ConfirmManifestProposalAsync(stale, proposal.Id, proposals, CancellationToken.None), stale);
+        var stale = Context(Principal("S-1-5-21-DG", "GovernanceAdmin"), body: "{ \"action\": \"APPROVE\" }");
+        var (staleStatus, staleBody) = await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(stale, proposal.Id, proposals, CancellationToken.None), stale);
         staleStatus.ShouldBe(StatusCodes.Status409Conflict);
         staleBody.ShouldContain("MANIFEST_PROPOSAL_STALE");
         var review = Context(Principal("S-1-5-21-DG", "GovernanceAdmin"));
         var (_, reviewBody) = await ExecuteAsync(await GovernanceEndpoints.GetManifestProposalAsync(review, proposal.Id, proposals, CancellationToken.None), review);
-        reviewBody.ShouldContain("Unchanged");
+        reviewBody.ShouldContain("UNCHANGED");
 
-        var reject = Context(Principal("S-1-5-21-DG", "GovernanceAdmin"), body: "{ \"reason\": \"duplicate\" }");
+        var reject = Context(Principal("S-1-5-21-DG", "GovernanceAdmin"), body: "{ \"action\": \"REJECT\", \"reason\": \"duplicate\" }");
         reject.Request.ContentLength = reject.Request.Body.Length;
-        (await ExecuteAsync(await GovernanceEndpoints.RejectManifestProposalAsync(reject, proposal.Id, proposals, CancellationToken.None), reject)).Status
+        (await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(reject, proposal.Id, proposals, CancellationToken.None), reject)).Status
             .ShouldBe(StatusCodes.Status200OK);
 
-        var late = Context(Principal("S-1-5-21-DG", "GovernanceAdmin"));
-        var (lateStatus, lateBody) = await ExecuteAsync(await GovernanceEndpoints.ConfirmManifestProposalAsync(late, proposal.Id, proposals, CancellationToken.None), late);
+        var late = Context(Principal("S-1-5-21-DG", "GovernanceAdmin"), body: "{ \"action\": \"APPROVE\" }");
+        var (lateStatus, lateBody) = await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(late, proposal.Id, proposals, CancellationToken.None), late);
         lateStatus.ShouldBe(StatusCodes.Status409Conflict);
         lateBody.ShouldContain("MANIFEST_PROPOSAL_CLOSED");
 

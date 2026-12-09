@@ -428,9 +428,10 @@ public sealed class Issue1098PolicyAndGrantsTests
 
         var opts = Options.Create(new GatewayOptions
         {
-            WebSql = new WebSqlOptions { Enabled = true, AllowDml = true, MaxAffectedRows = 100, AllowedDataSources = ["domainB"] },
+            WebSql = new WebSqlOptions { Enabled = true, AllowDml = true, MaxAffectedRows = 100 },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["domainB"],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["domainB"] = new DataSourceConnectionOptions

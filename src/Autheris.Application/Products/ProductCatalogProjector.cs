@@ -64,7 +64,7 @@ public static class ProductCatalogProjector
             OwnerTenantId = product.Tenant.Value,
             Columns = columns.Select(static x => x.Column).ToList(),
             ColumnClassifications = ClassificationMetadata.AssignPii(
-                columns.Where(static x => x.Class != ProductColumnClass.NonPii).Select(static x => x.Column), "PRODUCT")
+                columns.Where(static x => x.Class != ProductColumnClass.NonPii).Select(static x => x.Column), Autheris.Domain.Model.ClassificationSource.Product)
         };
     }
 

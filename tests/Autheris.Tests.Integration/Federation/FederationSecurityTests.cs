@@ -104,10 +104,10 @@ public sealed class FederationSecurityTests
 
         var gatewayOptions = Options.Create(new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "billing"] },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                AllowedDataSources = ["crm", "billing"],
                 CrossSource = new CrossSourceOptions { Enabled = true }
             },
             DuckDbOlap = new DuckDbOlapOptions

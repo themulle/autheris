@@ -30,7 +30,8 @@ public sealed class MappedConnectionTransportGateTests
             }),
             new DataSourceTransportGateTests.FixedMonitor<GatewayOptions>(new GatewayOptions
             {
-                WebSql = new WebSqlOptions { DataSourceMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["sales"] = "pgdata" } }
+                WebSql = new WebSqlOptions { DataSourceMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["sales"] = "pgdata" } },
+                DataSources = new SqlDataSourceOptions { Allowlist = ["sales"] }
             }));
         var context = new IngressTransportContext();
         context.Set(DataSourceTransportFlags.WebSql);

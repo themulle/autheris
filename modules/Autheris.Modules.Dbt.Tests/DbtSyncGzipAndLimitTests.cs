@@ -254,9 +254,8 @@ public sealed class DbtSyncGzipAndLimitTests
                 e => e.Metadata.GetOrderedMetadata<IRequestSizeLimitMetadata>().LastOrDefault()?.MaxRequestBodySize,
                 StringComparer.Ordinal);
 
-        limits["/modules/dbt/sync"].ShouldBe(configuredLimit);
-        limits["/modules/dbt/governance"].ShouldBe(configuredLimit);
-        limits["/modules/dbt/validate-contract"].ShouldBe(configuredLimit);
+        limits["/api/v1/integrations/dbt/sync"].ShouldBe(configuredLimit);
+        limits["/api/v1/integrations/dbt/governance"].ShouldBe(configuredLimit);
     }
 
     [Fact]

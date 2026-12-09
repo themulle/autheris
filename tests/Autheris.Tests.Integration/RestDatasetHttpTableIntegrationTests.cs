@@ -89,6 +89,9 @@ public abstract class RestDatasetHttpTableTestBase
                 ["Gateway:WebSql:CrossSource:Enabled"] = crossSourceEnabled ? "true" : "false",
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("IntegrationTestBillingPlugin"),
+                // the seeded table's domain and logical source must both be enabled (issue #1640)
+                ["Gateway:DataSources:Allowlist:0"] = "crm",
+                ["Gateway:DataSources:Allowlist:1"] = "crm_service",
             };
             if (crossSourceEnabled && restTransportAllowed)
             {

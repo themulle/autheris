@@ -1,5 +1,6 @@
 namespace Autheris.Api.Endpoints;
 
+using Autheris.Domain.Common;
 using Autheris.Api.Errors;
 using System.Text.Json;
 using System.Threading;
@@ -9,6 +10,7 @@ using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Governance;
 using Autheris.Application.Governance.Declarative;
 using Autheris.Application.Governance.Interfaces;
+using Autheris.Domain.Audit;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
@@ -21,7 +23,7 @@ public static partial class GovernanceEndpoints
         // Role first: an unprivileged caller gets 403 before any tenant resolution (a malformed tenant claim throws) or body read.
         if (!ingestionUseCase.HasPublishRole(context.User))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         var callerTenant = EndpointSecurity.GetRequestTenant(context);
@@ -38,7 +40,7 @@ public static partial class GovernanceEndpoints
         // Reject before the body is read; IngestAsync re-checks the same authorization.
         if (!ingestionUseCase.IsAuthorized(context.User, callerTenant, isClusterAdmin, domain))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         // SEC M-07: Bounded read instead of a bypassable Content-Length check.
@@ -56,7 +58,7 @@ public static partial class GovernanceEndpoints
             context.User, callerTenant, isClusterAdmin, domain, baseUrl, json, context.TraceIdentifier, context.RequestAborted);
         return outcome.Kind switch
         {
-            OpenApiIngestionOutcomeKind.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
+            OpenApiIngestionOutcomeKind.Forbidden => ApiProblems.Forbidden(httpContext: context),
             OpenApiIngestionOutcomeKind.Rejected => Results.BadRequest(outcome.Result),
             _ => Results.Ok(outcome.Result)
         };
@@ -151,7 +153,7 @@ public static partial class GovernanceEndpoints
         catch (UnauthorizedAccessException)
         {
             // Authenticated without a resolvable SID: refused (403) instead of surfacing as a 500.
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         try
@@ -165,7 +167,7 @@ public static partial class GovernanceEndpoints
                 }
 
                 var proposal = await proposals!.SubmitAsync(context.User, manifest, callerContext, pruneMode, ct);
-                return Results.Accepted($"/api/v1/governance/consents/proposals/{proposal.Id:D}", proposal);
+                return Results.Accepted($"{ApiRoutes.ConsentManifests}/proposals/{proposal.Id:D}", proposal);
             }
 
             var result = await applyService.ApplyManifestAsync(context.User, manifest, dryRun, callerContext, pruneMode, ct);
@@ -190,57 +192,49 @@ public static partial class GovernanceEndpoints
         }
     }
 
-    /// <summary>Amendment 6: one Data Governance confirmation applies the proposal after re-validating it against the current state.</summary>
-    internal static async Task<IResult> ConfirmManifestProposalAsync(HttpContext context, Guid id, [Microsoft.AspNetCore.Mvc.FromServices] ManifestProposalService proposals, CancellationToken ct)
+    /// <summary>
+    /// Decides a manifest proposal: <c>APPROVE</c> applies it after re-validation, <c>REJECT</c> closes it (the reason is optional).
+    /// The decider role check runs before the body is read; the submitter refusal stays on APPROVE only.
+    /// </summary>
+    internal static async Task<IResult> DecideManifestProposalAsync(HttpContext context, Guid id, [Microsoft.AspNetCore.Mvc.FromServices] ManifestProposalService proposals, CancellationToken ct)
     {
         Autheris.Domain.Security.SecurityPrincipalContext callerContext;
         try
         {
             callerContext = EndpointSecurity.GetSecurityContext(context);
+            proposals.EnsureMayDecide(context.User);
         }
         catch (UnauthorizedAccessException)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-
-        try
-        {
-            return Results.Ok(await proposals.ConfirmAsync(context.User, id, callerContext, ct));
+            return ApiProblems.Forbidden(httpContext: context);
         }
         catch (Exception ex) when (MapManifestException(ex, context) is { } mapped)
         {
             return mapped;
         }
-    }
 
-    /// <summary>Amendment 6: one Data Governance rejection closes the proposal; the reason is optional.</summary>
-    internal static async Task<IResult> RejectManifestProposalAsync(HttpContext context, Guid id, [Microsoft.AspNetCore.Mvc.FromServices] ManifestProposalService proposals, CancellationToken ct)
-    {
-        string? reason = null;
-        if (context.Request.ContentLength is > 0 || context.Request.Headers.TransferEncoding.Count > 0)
+        var (body, bodyError) = await Approvals.ApprovalDecisionRequest.ReadAsync<ManifestProposalDecisionRequest>(context, ct);
+        if (body == null)
         {
-            var (json, tooLarge) = await EndpointSecurity.TryReadBodyAsync(context.Request, 16 * 1024, "The rejection body exceeds the maximum allowed size (16 KB).", ct);
-            if (json == null)
-            {
-                return tooLarge!;
-            }
+            return bodyError!;
+        }
 
-            if (!string.IsNullOrWhiteSpace(json))
-            {
-                try
-                {
-                    reason = JsonSerializer.Deserialize<ManifestProposalRejectRequest>(json, GitOpsJsonOptions)?.Reason;
-                }
-                catch (JsonException)
-                {
-                    return ApiProblems.BadRequest(ApiErrorCodes.InvalidJson, "The rejection body could not be parsed.", context);
-                }
-            }
+        if (!Approvals.ApprovalDecisionRequest.TryReadAction(context, body.Action, out var action, out var actionError))
+        {
+            return actionError!;
         }
 
         try
         {
-            return Results.Ok(await proposals.RejectAsync(context.User, id, reason, ct));
+            if (action == Approvals.ApprovalAction.Reject)
+            {
+                // The rejection audit type is only set once the rejection happened; a refused second decision is not recorded as one.
+                var rejected = await proposals.RejectAsync(context.User, id, body.Reason, ct);
+                Approvals.ApprovalDecisionRequest.SetAuditType(context, AuditEventTypes.ManifestProposalRejected);
+                return Results.Ok(rejected);
+            }
+
+            return Results.Ok(await proposals.ConfirmAsync(context.User, id, callerContext, ct));
         }
         catch (ArgumentException ex) when (ex.ParamName == "reason")
         {
@@ -387,8 +381,5 @@ public static partial class GovernanceEndpoints
     }
 }
 
-/// <summary>Body of a manifest proposal rejection; the reason is optional.</summary>
-public sealed class ManifestProposalRejectRequest
-{
-    public string? Reason { get; set; }
-}
+/// <summary>Body of a manifest proposal decision: <c>action</c> is <c>APPROVE</c> or <c>REJECT</c>; the reason is optional and applies to REJECT.</summary>
+public sealed record ManifestProposalDecisionRequest(string? Action, string? Reason = null);

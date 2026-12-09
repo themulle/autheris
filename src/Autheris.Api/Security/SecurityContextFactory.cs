@@ -2,7 +2,6 @@ namespace Autheris.Api.Security;
 
 using System;
 using System.Collections.Generic;
-using System.Security;
 using System.Security.Claims;
 using Autheris.Domain.Common;
 using Autheris.Domain.Security;
@@ -80,39 +79,60 @@ public static class SecurityContextFactory
         var claim = TenantClaimReader.Read(user);
         if (claim.Kind == ClaimTenantKind.Invalid)
         {
-            return BuildContext(context, caller, userSid, groupSids, tenantRoles, clusterRoles, null, true, null, false);
+            return BuildContext(context, caller, userSid, groupSids, tenantRoles, clusterRoles, null, true, null, false, null, false);
         }
 
         TenantId? claimTenant = claim.Kind == ClaimTenantKind.Valid ? (TenantId?)claim.Tenant : null;
         var claimSource = user.FindFirst(TenantSourceClaim.ClaimType)?.Value;
 
-        // DT-SC-09: X-Tenant-ID (one spelling, header names are case-insensitive) selects a tenant for a canonical ClusterAdmin only; it is
-        // never a fallback when resolution fails.
+        // X-Tenant-ID (header names are case-insensitive) is the one explicit tenant override and selects a tenant for a canonical ClusterAdmin
+        // only; it is never a fallback when resolution fails. No registry or store is consulted here: the role check comes first.
         string? headerTenant = null;
-        if (context.Request.Headers.TryGetValue(TenantHeaderName, out var hv) && !string.IsNullOrWhiteSpace(hv))
+        var multiValue = false;
+        if (context.Request.Headers.TryGetValue(TenantHeaderName, out var hv))
         {
-            headerTenant = hv.ToString().Trim();
+            if (hv.Count > 1)
+            {
+                multiValue = true;
+            }
+            else if (!string.IsNullOrWhiteSpace(hv))
+            {
+                headerTenant = hv.ToString().Trim();
+            }
         }
 
         TenantId? finalTenant = claimTenant;
         string? source = claimTenant is null ? null : claimSource;
         var tenantSelectedByHeader = false;
+        if (multiValue)
+        {
+            throw isClusterAdmin
+                ? new InvalidTenantHeaderException()
+                : new CrossTenantHeaderException(TenantHeaderDenialReason.MultiValue, claimTenant, userSid);
+        }
+
         if (!string.IsNullOrWhiteSpace(headerTenant) &&
             (claimTenant is null || !string.Equals(claimTenant.Value.Value, headerTenant, StringComparison.OrdinalIgnoreCase)))
         {
             if (!isClusterAdmin)
             {
-                throw new SecurityException(claimTenant is null
-                    ? "Cross-tenant access forbidden. Authenticated user lacks tenant claim and is not authorized to select arbitrary tenant."
-                    : "Cross-tenant access forbidden. Header tenant does not match authenticated token claim.");
+                var reason = claimTenant is null
+                    ? TenantHeaderDenialReason.NoHomeTenant
+                    : TenantId.TryParse(headerTenant, out _) ? TenantHeaderDenialReason.Differs : TenantHeaderDenialReason.Invalid;
+                throw new CrossTenantHeaderException(reason, claimTenant, userSid);
             }
 
-            finalTenant = new TenantId(headerTenant);
+            if (!TenantId.TryParse(headerTenant, out var selected))
+            {
+                throw new InvalidTenantHeaderException();
+            }
+
+            finalTenant = selected;
             tenantSelectedByHeader = true;
             source = TenantSourceClaim.Header;
         }
 
-        return BuildContext(context, caller, userSid, groupSids, tenantRoles, clusterRoles, finalTenant, false, source, tenantSelectedByHeader);
+        return BuildContext(context, caller, userSid, groupSids, tenantRoles, clusterRoles, finalTenant, false, source, tenantSelectedByHeader, claimTenant, !string.IsNullOrWhiteSpace(headerTenant));
     }
 
     private static SecurityPrincipalContext BuildContext(
@@ -125,7 +145,9 @@ public static class SecurityContextFactory
         TenantId? tenant,
         bool claimInvalid,
         string? source,
-        bool selectedByHeader)
+        bool selectedByHeader,
+        TenantId? homeTenant,
+        bool headerSupplied)
     {
         var user = context.User;
 
@@ -159,6 +181,8 @@ public static class SecurityContextFactory
             IsAuthenticated = true,
             RealmKind = SecurityPrincipalContext.ReadPipelineRealmKind(user),
             TenantSelectedByHeader = selectedByHeader,
+            HomeTenant = homeTenant,
+            TenantHeaderSupplied = headerSupplied,
             ClientIp = clientIp,
             Caller = caller,
             Claims = user.Claims,

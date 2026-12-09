@@ -129,7 +129,10 @@ public sealed class ClassificationMutationFlushTests
         tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(meta);
         var service = new ClassificationAdminService(repo, tables, ownership, new FakeTimeProvider(FixedTimestamp));
 
-        (await service.AssignColumnClassificationAsync(caller, columnId.ToString(), "PII", ClassificationAdminScope.Tenant)).IsOk.ShouldBeTrue();
+        await repo.AssignColumnClassificationAsync(new ColumnClassification
+        {
+            Scope = "tenant-a", TableColumnId = columnId.ToString(), Code = "PII", Source = "OWNER", AssignedBy = "S-1-OWNER", AssignedAt = FixedTimestamp
+        });
         repo.VersionFlushes.ShouldBe(1);
 
         var before = await ClassificationAccessResolver.ResolveIndexingHiddenTextColumnsAsync(meta, repo);
@@ -146,10 +149,10 @@ public sealed class ClassificationMutationFlushTests
 
         var govAdmin = caller with { IsGovernanceAdmin = true };
         (await service.UpsertMaskRuleAsync(
-            govAdmin, "FINANCIAL", new MaskRuleInput(MaskFunction.Nullify, null, null, CatalogTextVisibility.Hidden), ClassificationAdminScope.Tenant, null)).IsOk.ShouldBeTrue();
+            govAdmin, "FINANCIAL", new MaskRuleInput(MaskFunction.Nullify, null, null, CatalogTextVisibility.Hidden), ClassificationAdminScope.Tenant)).IsOk.ShouldBeTrue();
         repo.VersionFlushes.ShouldBe(3);
 
-        (await service.RemoveColumnClassificationAsync(caller, columnId.ToString(), "PII", ClassificationAdminScope.Tenant)).IsOk.ShouldBeTrue();
+        (await repo.RemoveColumnClassificationAsync("tenant-a", columnId.ToString(), "PII")).ShouldBeTrue();
         repo.VersionFlushes.ShouldBe(4);
     }
 

@@ -6,11 +6,13 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.ConsentRequests;
 using Autheris.Application.ConsentRequests.Events;
 using Autheris.Application.Governance.Requests;
@@ -31,6 +33,9 @@ using Microsoft.Extensions.Options;
 
 public static partial class ConsentApiEndpoints
 {
+    internal const string RequestsRouteId = "consent.requests";
+    internal const string ContainerGrantsRouteId = "governance.containers.grants";
+
     private static void MapConsentRequestEndpoints(RouteGroupBuilder group)
     {
         group.MapGet("/requests", ListRequestsAsync)
@@ -64,11 +69,10 @@ public static partial class ConsentApiEndpoints
         IConsentWorkflowConfigRepository workflowConfigRepo,
         IRateLimiterService? rateLimiter = null,
         IOptions<GovernanceOptions>? governanceOptions = null,
+        TimeProvider? timeProvider = null,
         string? status = null,
         Guid? externalSystemId = null,
-        DateTimeOffset? updatedSince = null,
-        string? cursor = null,
-        int limit = 50,
+        string? updatedAfter = null,
         string? domain = null,
         string? schema = null,
         string? table = null,
@@ -78,6 +82,26 @@ public static partial class ConsentApiEndpoints
         if (await EnforceRateLimitAsync(context, rateLimiter, governanceOptions, ConsentApiRateLimitBucket.Reads, ct).ConfigureAwait(false) is { } limited)
         {
             return limited;
+        }
+
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem, "updatedSince"))
+        {
+            return pageProblem!;
+        }
+
+        if (!ListFilterParsing.TryParseUpdatedAfter(context, updatedAfter, (timeProvider ?? TimeProvider.System).GetUtcNow(), out var updatedAfterFilter, out var filterProblem))
+        {
+            return filterProblem!;
+        }
+
+        if (!context.TryCreateBinding(RequestsRouteId, out var binding, out var bindingProblem))
+        {
+            return bindingProblem!;
+        }
+
+        if (!context.TryUnwrapCursor(pageRequest.Cursor, binding, out var position, out var cursorProblem))
+        {
+            return cursorProblem!;
         }
 
         var (tenantId, userSid, clientId, isServicePrincipal, _, isPrivReader) = ResolveCaller(context);
@@ -92,12 +116,12 @@ public static partial class ConsentApiEndpoints
                 // Issue #1161: an authorized observer lists every request of its tenant (the externalSystemId filter is honoured).
                 if (!IsAuthorizedObserver(callerSystem, context.User))
                 {
-                    return Results.Ok(new { items = Array.Empty<ConsentRequestDto>(), nextCursor = (string?)null });
+                    return Results.Ok(Page<ConsentRequestDto>.Empty);
                 }
             }
             else if (callerSystem is null || (externalSystemId.HasValue && externalSystemId.Value != callerSystem.Id))
             {
-                return Results.Ok(new { items = Array.Empty<ConsentRequestDto>(), nextCursor = (string?)null });
+                return Results.Ok(Page<ConsentRequestDto>.Empty);
             }
             else
             {
@@ -108,7 +132,7 @@ public static partial class ConsentApiEndpoints
         {
             if (!userSid.HasValue)
             {
-                return Results.Ok(new { items = Array.Empty<ConsentRequestDto>(), nextCursor = (string?)null });
+                return Results.Ok(Page<ConsentRequestDto>.Empty);
             }
 
             effectiveRequester = userSid.Value.Value;
@@ -119,20 +143,18 @@ public static partial class ConsentApiEndpoints
                 tenantId,
                 status,
                 effectiveExternalSystemId,
-                updatedSince,
-                cursor,
-                Math.Clamp(limit, 1, 200),
+                updatedAfterFilter,
+                position,
+                pageRequest.Limit,
                 domain,
                 schema,
                 table,
                 effectiveRequester),
             ct).ConfigureAwait(false);
 
-        return Results.Ok(new
-        {
-            items = page.Items.Select(ToRequestDto).ToArray(),
-            nextCursor = page.NextCursor
-        });
+        return Results.Ok(new Page<ConsentRequestDto>(
+            page.Items.Select(ToRequestDto).ToArray(),
+            context.WrapNextCursor(page.NextCursor, binding)));
     }
 
     internal static async Task<IResult> GetRequestByIdAsync(
@@ -226,19 +248,12 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported request kind.", context);
         }
 
-        if (string.Equals(body.GranteeType?.Trim(), "Role", StringComparison.OrdinalIgnoreCase))
+        if (!TryResolveGrantee(body.GranteeRef, userSid.Value.Value, out var granteeType, out var granteeRef, out var granteeFailure))
         {
-            return ApiProblems.BadRequest(AccessProfileAssignmentRules.RoleSubjectUnsupported, "Access profiles cannot be assigned directly to Role subjects.", context);
+            return granteeFailure == GranteeRefFailure.RoleSubject
+                ? ApiProblems.BadRequest(AccessProfileAssignmentRules.RoleSubjectUnsupported, "Access profiles cannot be assigned directly to Role subjects.", context)
+                : ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported grantee type.", context);
         }
-
-        var granteeType = GranteeType.User;
-        if (!string.IsNullOrWhiteSpace(body.GranteeType) &&
-            !Enum.TryParse(body.GranteeType.Trim(), ignoreCase: true, out granteeType))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported grantee type.", context);
-        }
-
-        var granteeRef = string.IsNullOrWhiteSpace(body.Grantee) ? userSid.Value.Value : body.Grantee.Trim();
 
         try
         {
@@ -263,7 +278,7 @@ public static partial class ConsentApiEndpoints
 
             var created = result.Request;
             context.Response.Headers.ETag = FormatRequestETag(created.Version);
-            return Results.Created($"/api/v1/consent/requests/{created.Id:D}", ToRequestDto(created));
+            return Results.Created($"{ApiRoutes.Consents}/requests/{created.Id:D}", ToRequestDto(created));
         }
         catch (ConsentRequestException ex)
         {
@@ -318,7 +333,7 @@ public static partial class ConsentApiEndpoints
             }
         }
 
-        if (!TryExtractIdempotencyKey(context, out var idempotencyKey, out var keyError))
+        if (!IdempotentResponses.TryExtractKey(context, out var idempotencyKey, out var keyError))
         {
             return keyError!;
         }
@@ -328,9 +343,9 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Decision body is required.", context);
         }
 
-        if (!TryParseDecisionKind(body.Decision, out var decisionKind))
+        if (!TryParseDecisionKind(body.Action, out var decisionKind))
         {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported decision; expected 'approve' or 'reject'.", context);
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported action; expected 'APPROVE' or 'REJECT'.", context);
         }
 
         // The version the decider saw is mandatory: in the body, or as the If-Match ETag of the read.
@@ -359,11 +374,11 @@ public static partial class ConsentApiEndpoints
             expectedVersion = fromHeader;
         }
 
-        var bodyHash = ComputeBodyHash(body);
+        var bodyHash = IdempotentResponses.ComputeBodyHash(body);
         var callerScope = isServicePrincipal ? (callerSystem?.Id.ToString("D") ?? clientId ?? "app") : (userSid?.Value ?? "user");
         var scopedKey = BuildScopedIdempotencyKey("decision", tenantId, callerScope, id, idempotencyKey);
 
-        var (hit, replayResult) = await TryReplayIdempotentAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
+        var (hit, replayResult) = await IdempotentResponses.TryReplayAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
         if (hit)
         {
             return replayResult!;
@@ -440,7 +455,7 @@ public static partial class ConsentApiEndpoints
                 grants.Length > 0 ? grants[0] : null,
                 grants);
 
-            await StoreIdempotentResponseAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, eTag, ct).ConfigureAwait(false);
+            await IdempotentResponses.StoreAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, eTag, ct).ConfigureAwait(false);
             return Results.Ok(responsePayload);
         }
         catch (ConsentDecisionException ex)
@@ -505,7 +520,7 @@ public static partial class ConsentApiEndpoints
                     context);
             }
 
-            return Results.Ok(new { requestId = id, status = "WITHDRAWN" });
+            return Results.Ok(new { requestId = id, status = ApiStatusValues.Withdrawn });
         }
         catch (ConsentRequestException ex) when (ex.Code == "INVALID_STATE")
         {
@@ -528,13 +543,23 @@ public static partial class ConsentApiEndpoints
         IRateLimiterService? rateLimiter = null,
         IOptions<GovernanceOptions>? governanceOptions = null,
         TimeProvider? timeProvider = null,
-        long since = 0,
-        int limit = 100,
+        string? sinceSeq = null,
         CancellationToken ct = default)
     {
         if (await EnforceRateLimitAsync(context, rateLimiter, governanceOptions, ConsentApiRateLimitBucket.Reads, ct).ConfigureAwait(false) is { } limited)
         {
             return limited;
+        }
+
+        // The feed is a checkpoint stream, not a cursor list: it takes the Feed limits and a plain sinceSeq checkpoint.
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Feed, out var pageRequest, out var pageProblem, "since", "cursor"))
+        {
+            return pageProblem!;
+        }
+
+        if (!ListFilterParsing.TryParseSinceSeq(context, sinceSeq, out var sinceCheckpoint, out var sinceProblem))
+        {
+            return sinceProblem!;
         }
 
         // Issue #1284: the feed belongs to registered external systems. A person (delegated or interactive, any role) has no
@@ -556,8 +581,8 @@ public static partial class ConsentApiEndpoints
 
         var feed = await eventOutbox.ReadFeedAsync(
             tenantId,
-            Math.Max(0L, since),
-            Math.Clamp(limit, 1, 500),
+            sinceCheckpoint,
+            pageRequest.Limit,
             system.Id,
             retentionCutoff,
             ct).ConfigureAwait(false);
@@ -572,19 +597,9 @@ public static partial class ConsentApiEndpoints
                 title: "Gone");
         }
 
-        return Results.Ok(new
-        {
-            events = feed.Events.Select(e => new
-            {
-                e.Seq,
-                e.Id,
-                e.Type,
-                e.SubjectId,
-                e.PayloadJson,
-                e.CreatedAt
-            }).ToArray(),
-            nextSince = feed.NextSince
-        });
+        return Results.Ok(new ConsentEventFeedResponse(
+            feed.Events.Select(e => new ConsentEventDto(e.Seq, e.Id, e.Type, e.SubjectId, e.PayloadJson, e.CreatedAt)).ToArray(),
+            feed.NextSince));
     }
 
     private static bool TryParseRequestKind(string? raw, out ConsentRequestKind kind)
@@ -612,6 +627,45 @@ public static partial class ConsentApiEndpoints
         }
     }
 
+    /// <summary>Why a grantee reference of a request body was refused.</summary>
+    private enum GranteeRefFailure
+    {
+        None,
+        Unsupported,
+        RoleSubject
+    }
+
+    /// <summary>
+    /// Resolves the grantee of a request body. An omitted reference (or an omitted type) is the documented self case (a user);
+    /// a present but unparsable type is rejected and never defaulted. Role subjects are rejected explicitly.
+    /// </summary>
+    private static bool TryResolveGrantee(GranteeRefDto? reference, string selfId, out GranteeType granteeType, out string granteeId, out GranteeRefFailure failure)
+    {
+        granteeType = GranteeType.User;
+        granteeId = string.IsNullOrWhiteSpace(reference?.Id) ? selfId : reference.Id.Trim();
+        failure = GranteeRefFailure.None;
+        var rawType = reference?.Type;
+        if (string.IsNullOrWhiteSpace(rawType))
+        {
+            return true;
+        }
+
+        if (string.Equals(rawType.Trim(), "ROLE", StringComparison.OrdinalIgnoreCase))
+        {
+            failure = GranteeRefFailure.RoleSubject;
+            return false;
+        }
+
+        if (!EnumWireFormat.TryParse(rawType, out granteeType))
+        {
+            granteeType = GranteeType.User;
+            failure = GranteeRefFailure.Unsupported;
+            return false;
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// Builds the permission target from <c>target</c> (or the flat legacy fields). An unparsable table yields a target without a table,
     /// which the engine answers exactly like an unknown or invisible one.
@@ -622,7 +676,7 @@ public static partial class ConsentApiEndpoints
         var domain = t?.Domain ?? body.Domain;
         var schema = t?.Schema ?? body.Schema;
         var tableName = t?.TableName ?? body.TableName;
-        var qualified = t?.Table ?? body.Table;
+        var qualified = t?.ObjectId ?? body.ObjectId;
         if (string.IsNullOrWhiteSpace(domain) && string.IsNullOrWhiteSpace(schema) && string.IsNullOrWhiteSpace(tableName) && !string.IsNullOrWhiteSpace(qualified))
         {
             var parts = qualified.Trim().Split('.', 3, StringSplitOptions.TrimEntries);
@@ -643,28 +697,18 @@ public static partial class ConsentApiEndpoints
     }
 
     private static ConsentDecisionGrantDto ToDecisionGrantDto(GrantRef grant) =>
-        new(grant.GrantId, grant.GrantKind.ToString(), grant.ValidFrom == default ? null : grant.ValidFrom, grant.ValidTo, grant.GrantRecordSeq);
+        new(grant.GrantId, grant.GrantKind.ToWire(), grant.ValidFrom == default ? null : grant.ValidFrom, grant.ValidTo, grant.GrantRecordSeq);
 
     private static bool TryParseDecisionKind(string? raw, out ConsentDecisionKind kind)
     {
-        if (string.Equals(raw, "approve", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(raw, "approved", StringComparison.OrdinalIgnoreCase))
+        if (!Approvals.ApprovalActions.TryRead(raw, out var action))
         {
-            kind = ConsentDecisionKind.Approve;
-            return true;
+            kind = default;
+            return false;
         }
 
-        if (string.Equals(raw, "reject", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(raw, "rejected", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(raw, "deny", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(raw, "denied", StringComparison.OrdinalIgnoreCase))
-        {
-            kind = ConsentDecisionKind.Reject;
-            return true;
-        }
-
-        kind = default;
-        return false;
+        kind = action == Approvals.ApprovalAction.Approve ? ConsentDecisionKind.Approve : ConsentDecisionKind.Reject;
+        return true;
     }
 
     private static IReadOnlyList<AssertedApprover> ResolveExternalApprovers(ConsentDecisionBody body)
@@ -730,7 +774,7 @@ public sealed record CreateConsentRequestTarget(
     string? Domain = null,
     string? Schema = null,
     string? TableName = null,
-    string? Table = null,
+    string? ObjectId = null,
     IReadOnlyList<string>? Columns = null,
     string? ContainerKind = null,
     Guid? ContainerId = null,
@@ -741,7 +785,7 @@ public sealed record CreateConsentRequestBody(
     string? Domain = null,
     string? Schema = null,
     string? TableName = null,
-    string? Table = null,
+    string? ObjectId = null,
     string? Justification = null,
     int? DurationDays = null,
     IReadOnlyList<WriteRule>? RequestedWriteRules = null,
@@ -751,13 +795,12 @@ public sealed record CreateConsentRequestBody(
     DateTimeOffset? RequestedValidTo = null,
     string? Kind = null,
     Guid? ProfileId = null,
-    string? Grantee = null,
-    string? GranteeType = null,
+    GranteeRefDto? GranteeRef = null,
     CreateConsentRequestTarget? Target = null);
 
 /// <summary>Decision body. <c>expectedVersion</c> is the request version the decider saw; it has no self-grant field.</summary>
 public sealed record ConsentDecisionBody(
-    string? Decision = null,
+    string? Action = null,
     int? ExpectedVersion = null,
     DateTimeOffset? ApprovedValidTo = null,
     string? Reason = null,
@@ -782,3 +825,9 @@ public sealed record ConsentDecisionApiResponse(
     ConsentRequestDto Request,
     ConsentDecisionGrantDto? ActivatedGrant,
     IReadOnlyList<ConsentDecisionGrantDto> Grants);
+
+/// <summary>One event of the consent event feed.</summary>
+public sealed record ConsentEventDto(long Seq, Guid Id, string Type, string SubjectId, string PayloadJson, DateTimeOffset CreatedAt);
+
+/// <summary>The consent event feed: the authorized events after <c>sinceSeq</c> and the checkpoint to resume from.</summary>
+public sealed record ConsentEventFeedResponse(IReadOnlyList<ConsentEventDto> Items, long NextSinceSeq);

@@ -122,68 +122,97 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
     public void VirtualFilterEndpoints_AttachExpectedNamedPolicies_AndNoBareRequireAuthorization()
     {
         var endpoints = MapAndGetEndpoints(b => b.MapVirtualFilterEndpoints());
-        endpoints.Count.ShouldBe(12);
+        endpoints.Count.ShouldBe(10);
         AssertAllProtectedRoutesHaveNamedPolicy(endpoints);
 
         const string prefix = "/api/v1/governance";
         AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/virtual-filters", GatewayPolicies.VirtualFilterRead);
         AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/config-sync/status", GatewayPolicies.VirtualFilterRead);
-        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/virtual-filters/sync/status", GatewayPolicies.VirtualFilterRead);
         AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/virtual-filters/{{name}}", GatewayPolicies.VirtualFilterWrite);
         AssertProtectedRoutePolicy(endpoints, "DELETE", $"{prefix}/virtual-filters/{{name}}", GatewayPolicies.FilterAdmin);
-        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/access-profiles/{{name}}", GatewayPolicies.GovernanceAdmin);
-        AssertProtectedRoutePolicy(endpoints, "DELETE", $"{prefix}/access-profiles/{{name}}", GatewayPolicies.GovernanceAdmin);
-        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/virtual-filters/sync/plan", GatewayPolicies.VirtualFilterSyncPlan);
-        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/virtual-filters/sync/apply", GatewayPolicies.VirtualFilterSyncApply);
+        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/filter-profiles/{{name}}", GatewayPolicies.VirtualFilterRead);
+        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/filter-profiles/{{name}}", GatewayPolicies.GovernanceAdmin);
+        AssertProtectedRoutePolicy(endpoints, "DELETE", $"{prefix}/filter-profiles/{{name}}", GatewayPolicies.GovernanceAdmin);
+        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/virtual-filters/sync/apply", GatewayPolicies.VirtualFilterSyncPlan);
         AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/effective-filters", GatewayPolicies.EffectiveFilterInspect);
-        AssertAnonymousWebhook(endpoints, "POST", "/api/webhooks/config-sync");
         AssertAnonymousWebhook(endpoints, "POST", $"{prefix}/virtual-filters/sync/webhook");
+    }
+
+    [Fact]
+    public void Removed_plan_routes_are_absent_and_all_remaining_sync_routes_require_authorization()
+    {
+        var vf = MapAndGetEndpoints(b => b.MapVirtualFilterEndpoints());
+        var products = MapAndGetEndpoints(b => b.MapProductEndpoints());
+
+        vf.ShouldNotContain(e => e.RoutePattern.RawText!.EndsWith("/virtual-filters/sync/plan", StringComparison.Ordinal));
+        products.ShouldNotContain(e => e.RoutePattern.RawText!.EndsWith("/sync/plan", StringComparison.Ordinal));
+
+        foreach (var endpoint in vf.Concat(products).Where(e => e.RoutePattern.RawText!.Contains("/sync/", StringComparison.Ordinal)
+                                                              && !e.RoutePattern.RawText!.Contains("/webhook", StringComparison.Ordinal)
+                                                              && !e.RoutePattern.RawText!.EndsWith("/sync/status", StringComparison.Ordinal)))
+        {
+            endpoint.Metadata.GetMetadata<IAllowAnonymous>().ShouldBeNull(endpoint.RoutePattern.RawText);
+            endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().ShouldNotBeEmpty(endpoint.RoutePattern.RawText);
+        }
     }
 
     [Fact]
     public void ProductEndpoints_AttachExpectedNamedPolicies_AndNoBareRequireAuthorization()
     {
         var endpoints = MapAndGetEndpoints(b => b.MapProductEndpoints());
-        endpoints.Count.ShouldBe(13);
+        endpoints.Count.ShouldBe(12);
         AssertAllProtectedRoutesHaveNamedPolicy(endpoints);
 
         const string prefix = "/api/v1/products";
         AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{schema}}/{{name}}", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/{{schema}}/{{name}}", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/{{schema}}/{{name}}/owner-group", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/{{schema}}/{{name}}/retire", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/{{schema}}/{{name}}/settings", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/{{schema}}/{{name}}/columns/{{column}}/classification", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{productId}}", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/{{productId}}", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/{{productId}}/owner-group", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/{{productId}}/retire", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/{{productId}}/settings", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/{{productId}}/columns/{{column}}/classification", GatewayPolicies.ProductAccess);
         AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/discovery", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{schema}}/{{name}}/explain", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{schema}}/{{name}}/usage", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/sync/plan", GatewayPolicies.ProductSync);
+        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{productId}}/explain", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{productId}}/usage", GatewayPolicies.ProductAccess);
         AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/sync/apply", GatewayPolicies.ProductSync);
         AssertAnonymousWebhook(endpoints, "POST", $"{prefix}/sync/webhook/{{tenant}}");
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void OldApproveRoute_IsNotRegistered()
+    {
+        var routes = MapAndGetEndpoints(b => b.MapGovernanceEndpoints()).Select(e => e.RoutePattern.RawText).ToList();
+
+        routes.ShouldNotContain("/api/v1/governance/access-profiles/{id}/assignments/approve");
+        routes.ShouldContain("/api/v1/governance/access-profiles/{id}/assignments/{assignmentId:guid}/decision");
+        // the router answers 404 for the removed path: no other profile route takes a literal "approve" segment
+        routes.Where(r => r!.StartsWith("/api/v1/governance/access-profiles/{id}/assignments", StringComparison.Ordinal)).ShouldBe(["/api/v1/governance/access-profiles/{id}/assignments/{assignmentId:guid}/decision"]);
+    }
+
+    [Fact]
     public void GovernanceEndpoints_AttachExpectedNamedPolicies_AndNoBareRequireAuthorization()
     {
-        var endpoints = MapAndGetEndpoints(b => b.MapGovernanceEndpoints());
-        endpoints.Count.ShouldBe(18);
+        var endpoints = MapAndGetEndpoints(b => { b.MapGovernanceEndpoints(); b.MapGrantListEndpoints(); });
+        endpoints.Count.ShouldBe(16);
+        endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consent-manifests/proposals/{id:guid}/confirm");
+        endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consent-manifests/proposals/{id:guid}/reject");
         AssertAllProtectedRoutesHaveNamedPolicy(endpoints);
 
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/governance/catalog/ingest-openapi", GatewayPolicies.OpenApiPublish);
+        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/catalog/ingest-openapi", GatewayPolicies.OpenApiPublish);
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/consents/bulk", GatewayPolicies.ProfileAdmin);
-        AssertProtectedRoutePolicy(endpoints, "DELETE", "/api/v1/profiles/{id}", GatewayPolicies.ProfileAdmin);
-        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/profiles", GatewayPolicies.ProfileRead);
-        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/profiles/{id}", GatewayPolicies.ProfileRead);
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/profiles/{id}/assignments/approve", GatewayPolicies.GovernanceAdmin);
+        AssertProtectedRoutePolicy(endpoints, "DELETE", "/api/v1/governance/access-profiles/{id}", GatewayPolicies.ProfileAdmin);
+        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/access-profiles", GatewayPolicies.ProfileRead);
+        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/access-profiles/{id}", GatewayPolicies.ProfileRead);
+        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/access-profiles/{id}/assignments/{assignmentId:guid}/decision", GatewayPolicies.GovernanceAdmin);
+        endpoints.Single(e => e.RoutePattern.RawText == "/api/v1/governance/access-profiles/{id}/assignments/{assignmentId:guid}/decision")
+            .Metadata.GetMetadata<IdempotencyKeyMetadata>().ShouldNotBeNull("the decision route takes the optional idempotency key");
         // Amendment 6: Data Governance applies, IT administration submits proposals (the handler decides); one Data Governance member decides.
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consents/apply", GatewayPolicies.AdminOnly);
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/governance/consents/apply", GatewayPolicies.AdminOnly);
-        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/consents/proposals/{id:guid}", GatewayPolicies.AdminOnly);
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consents/proposals/{id:guid}/confirm", GatewayPolicies.GovernanceAdmin);
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consents/proposals/{id:guid}/reject", GatewayPolicies.GovernanceAdmin);
+        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consent-manifests/apply", GatewayPolicies.AdminOnly);
+        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/consent-manifests/proposals/{id:guid}", GatewayPolicies.AdminOnly);
+        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consent-manifests/proposals/{id:guid}/decision", GatewayPolicies.GovernanceAdmin);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/audit", GatewayPolicies.AuthenticatedCaller);
-        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/grants", GatewayPolicies.AuditRead);
+        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/grants", GatewayPolicies.ConsentRead);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/governance/sunsetting/rules", GatewayPolicies.SunsettingRead);
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/governance/sunsetting/rules", GatewayPolicies.ClusterAdmin);
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/governance/sunsetting/evaluate", GatewayPolicies.SunsettingEvaluate);
@@ -245,7 +274,6 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
     [InlineData(GatewayPolicies.VirtualFilterApprove, new[] { "GovernanceAdmin" }, "ClusterAdmin")]
     [InlineData(GatewayPolicies.FilterAdmin, new[] { "FilterAdmin" }, "ClusterAdmin")]
     [InlineData(GatewayPolicies.VirtualFilterSyncPlan, new[] { "FilterSync", "FilterAdmin" }, "ClusterAdmin")]
-    [InlineData(GatewayPolicies.VirtualFilterSyncApply, new[] { "FilterSync" }, "ClusterAdmin")]
     [InlineData(GatewayPolicies.EffectiveFilterInspect, new[] { "FilterAdmin", "GovernanceAdmin", "SecurityAuditor" }, "Consumer")]
     [InlineData(GatewayPolicies.ProductSync, new[] { "DataProductSync" }, "ClusterAdmin")]
     [InlineData(GatewayPolicies.DeputySync, new[] { "DeputySync", "GovernanceAdmin" }, "ClusterAdmin")]

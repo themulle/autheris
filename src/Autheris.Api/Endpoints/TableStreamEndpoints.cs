@@ -50,7 +50,7 @@ using Microsoft.Extensions.Options;
 public static class TableStreamEndpoints
 {
     private static readonly byte[] NewLineBytes = [(byte)'\n'];
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new() { PropertyNameCaseInsensitive = true });
 
     private static MaskingRule ScopeRuleForTenant(MaskingRule rule, string? tenant, string? defaultKeyId = null) =>
         !string.IsNullOrWhiteSpace(tenant) && rule.IsHmac ? MaskingRule.CreateTenantScopedHmacRule(rule, tenant, defaultKeyId) : rule;

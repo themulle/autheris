@@ -18,7 +18,7 @@ using Autheris.Tests.Integration.Governance;
 using Autheris.Tests.Integration.Modules;
 
 /// <summary>
-/// EXT-05: POST /modules/dbt/sync hands the server-resolved request tenant and the canonical ClusterAdmin flag to the
+/// EXT-05: POST /api/v1/integrations/dbt/sync hands the server-resolved request tenant and the canonical ClusterAdmin flag to the
 /// ingestion service (the caller can no longer widen the tenant scope through the manifest).
 /// </summary>
 [Trait("Category", "Security")]
@@ -74,7 +74,7 @@ public sealed class DbtSyncEndpointCallerTests : IClassFixture<DbtSyncEndpointCa
         client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
         client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
 
-        var response = await client.PostAsync("/modules/dbt/sync", new StringContent("{}", Encoding.UTF8, "application/json"));
+        var response = await client.PostAsync("/api/v1/integrations/dbt/sync", new StringContent("{}", Encoding.UTF8, "application/json"));
         response.IsSuccessStatusCode.ShouldBeTrue();
 
         var call = _service.ReceivedCalls().Single(c => c.GetMethodInfo().Name == nameof(IDbtMetadataIngestionService.IngestManifestStreamAsync));

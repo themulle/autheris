@@ -31,7 +31,7 @@ public sealed partial class Query
         string name,
         string schema = "dbo",
         int first = 50,
-        int after = 0,
+        int offset = 0,
         [Service] IGatewayExecutionService executionService = default!,
         [Service] IHttpContextAccessor httpContextAccessor = default!,
         [Service] IOptions<GatewayOptions>? gatewayOptions = null,
@@ -43,11 +43,11 @@ public sealed partial class Query
         var maxOffset = gatewayOptions?.Value?.GraphQL?.MaxAllowedOffset >= 0
             ? gatewayOptions.Value.GraphQL.MaxAllowedOffset
             : 10_000;
-        if (after < 0 || after > maxOffset)
+        if (offset < 0 || offset > maxOffset)
         {
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("BAD_REQUEST")
-                .SetMessage($"Argument 'after' must be between 0 and {maxOffset}.")
+                .SetMessage($"Argument 'offset' must be between 0 and {maxOffset}.")
                 .Build());
         }
 
@@ -94,7 +94,7 @@ public sealed partial class Query
                 tableId,
                 new TablePageRequest(
                     First: first,
-                    After: after,
+                    After: offset,
                     IncludeTotalCount: true,
                     RequestHeaders: headers,
                     RequireTotalCount: false,
@@ -107,14 +107,14 @@ public sealed partial class Query
             else
             {
                 (rows, decision) = await executionService.ExecuteTableQueryAsync(
-                    principal, tableId, first, after, queryArguments: queryArguments, requestedFields: null, requestHeaders: headers, ct: ct)
+                    principal, tableId, first, offset, queryArguments: queryArguments, requestedFields: null, requestHeaders: headers, ct: ct)
                     .ConfigureAwait(false);
             }
         }
         catch (NotSupportedException)
         {
             (rows, decision) = await executionService.ExecuteTableQueryAsync(
-                principal, tableId, first, after, queryArguments: queryArguments, requestedFields: null, requestHeaders: headers, ct: ct)
+                principal, tableId, first, offset, queryArguments: queryArguments, requestedFields: null, requestHeaders: headers, ct: ct)
                 .ConfigureAwait(false);
         }
 
@@ -152,13 +152,13 @@ public sealed partial class Query
         Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? visibilityService = null,
         IContainerOwnership? containerOwnership = null,
         CancellationToken ct = default)
-        => GetCatalogAsync(domain: null, first: null, after: null, search: null, tag: null, metadataRepository: repository, consentRepository: repository, approvalRepository: repository, dataOwnershipRepository: containerOwnership, httpContextAccessor: httpContextAccessor, options: options, visibilityService: visibilityService, language: null, languageNegotiator: null, localizationOptions: null, ct: ct);
+        => GetCatalogAsync(domain: null, first: null, offset: null, search: null, tag: null, metadataRepository: repository, consentRepository: repository, approvalRepository: repository, dataOwnershipRepository: containerOwnership, httpContextAccessor: httpContextAccessor, options: options, visibilityService: visibilityService, language: null, languageNegotiator: null, localizationOptions: null, ct: ct);
 
     [GraphQLIgnore]
     public Task<IReadOnlyList<TableMetadataDto>> GetCatalogAsync(
         string? domain,
         int? first,
-        int? after,
+        int? offset,
         string? search,
         ITableMetadataRepository metadataRepository,
         IConsentRepository consentRepository,
@@ -166,12 +166,12 @@ public sealed partial class Query
         IOptions<GatewayOptions>? options = null,
         Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? visibilityService = null,
         CancellationToken ct = default)
-        => GetCatalogAsync(domain, first, after, search, tag: null, metadataRepository, consentRepository, approvalRepository: null, dataOwnershipRepository: null, httpContextAccessor, options, visibilityService, language: null, languageNegotiator: null, localizationOptions: null, ct: ct);
+        => GetCatalogAsync(domain, first, offset, search, tag: null, metadataRepository, consentRepository, approvalRepository: null, dataOwnershipRepository: null, httpContextAccessor, options, visibilityService, language: null, languageNegotiator: null, localizationOptions: null, ct: ct);
 
     public async Task<IReadOnlyList<TableMetadataDto>> GetCatalogAsync(
         string? domain = null,
         int? first = null,
-        int? after = null,
+        int? offset = null,
         string? search = null,
         string? tag = null,
         [Service] ITableMetadataRepository metadataRepository = default!,
@@ -261,7 +261,7 @@ public sealed partial class Query
                 .Build());
         }
 
-        var (effectiveFirst, effectiveAfter) = ResolveBoundedCatalogPaging(first, after, options?.Value?.GraphQL);
+        var (effectiveFirst, effectiveOffset) = ResolveBoundedCatalogPaging(first, offset, options?.Value?.GraphQL);
         if (effectiveFirst == 0)
         {
             return [];
@@ -276,7 +276,7 @@ public sealed partial class Query
             try
             {
                 var page = await discoveryService.ListAsync(
-                    new DiscoveryQuery(domain, null, search, tag, targetLang, effectiveFirst, effectiveAfter, DiscoverySurface.GraphQl),
+                    new DiscoveryQuery(domain, null, search, tag, targetLang, effectiveFirst, effectiveOffset, DiscoverySurface.GraphQl),
                     caller,
                     ct).ConfigureAwait(false);
                 return page.Items.Select(o => ToTableMetadataDto(o, targetLang)).ToList();
@@ -306,7 +306,7 @@ public sealed partial class Query
         }
 
         bool hasSearch = !string.IsNullOrWhiteSpace(search);
-        List<TableMetadata> pagedTables = hasSearch ? [] : scopedTables.Skip(effectiveAfter).Take(effectiveFirst).ToList();
+        List<TableMetadata> pagedTables = hasSearch ? [] : scopedTables.Skip(effectiveOffset).Take(effectiveFirst).ToList();
         if (!hasSearch && pagedTables.Count == 0)
         {
             return [];
@@ -337,7 +337,7 @@ public sealed partial class Query
         {
             pagedTables = scopedTables
                 .Where(t => MatchesSearchForCaller(t, search!, targetLang, isAdmin, activeConsents, pendingRequests, principal, consentResolution))
-                .Skip(effectiveAfter)
+                .Skip(effectiveOffset)
                 .Take(effectiveFirst)
                 .ToList();
             if (pagedTables.Count == 0)
@@ -652,8 +652,8 @@ public sealed partial class Query
             consentResolution!, principal!, t, activeConsents ?? [], isAdmin: isAdminView, isGranted: true, bypass: false, logger: null);
     }
 
-    private static (int First, int After) ResolveBoundedCatalogPaging(int? first, int? after, GraphQLOptions? gqlOptions) =>
-        ResolveBoundedPageArgs(first, after, DiscoveryService.MaxPageSize, DiscoveryService.MaxPageSize, gqlOptions);
+    private static (int First, int Offset) ResolveBoundedCatalogPaging(int? first, int? offset, GraphQLOptions? gqlOptions) =>
+        ResolveBoundedPageArgs(first, offset, DiscoveryService.MaxPageSize, DiscoveryService.MaxPageSize, gqlOptions);
 
     private static IEnumerable<TableMetadata> FilterCatalogMetadataByScopeEnumerable(
         IReadOnlyList<TableMetadata> tables, bool isAdminView, string? domain, string? tag)

@@ -15,6 +15,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Modules.Dbt;
 using Autheris.Tests.Common.Fakes;
+using Autheris.Tests.Unit.Governance.Classification;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -387,7 +388,9 @@ public sealed class DbtManifestRatchetMetaTests
             testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             new InMemoryAuditLogRepository(),
-            classificationRepository: classRepo);
+            classificationRepository: classRepo,
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(new InMemoryColumnClassificationService(
+                classRepo.Rows, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()))));
 
         const string manifest = """
         {
@@ -497,7 +500,9 @@ public sealed class DbtManifestRatchetMetaTests
             testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             new InMemoryAuditLogRepository(),
-            classificationRepository: classRepo);
+            classificationRepository: classRepo,
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(new InMemoryColumnClassificationService(
+                classRepo.Rows, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()))));
 
         var columnsJson = scenario switch
         {
@@ -602,7 +607,9 @@ public sealed class DbtManifestRatchetMetaTests
             testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             new InMemoryAuditLogRepository(),
-            classificationRepository: classRepo);
+            classificationRepository: classRepo,
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(new InMemoryColumnClassificationService(
+                classRepo.Rows, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()))));
 
         const string manifest = """
         {

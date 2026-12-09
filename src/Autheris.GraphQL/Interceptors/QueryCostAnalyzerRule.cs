@@ -217,6 +217,12 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         }
     }
 
+    /// <summary>The page payload whose <c>items</c> list is bounded by the <c>first</c> argument of the field that returns it.</summary>
+    private const string ItemsPagePayloadTypeName = "MyActiveConsentsPage";
+
+    private static bool IsItemsPagePayloadField(IOutputFieldDefinition fieldDef) =>
+        UnwrapType(fieldDef.Type) is INameProvider np && string.Equals(np.Name, ItemsPagePayloadTypeName, StringComparison.Ordinal);
+
     private static bool IsRowLimitArgument(string name) =>
         string.Equals(name, "first", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(name, "last", StringComparison.OrdinalIgnoreCase) ||
@@ -415,17 +421,19 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                 }
 
                 bool isConnection = IsConnectionField(field, fieldDef);
+                bool isItemsPagePayload = fieldDef is not null && IsItemsPagePayloadField(fieldDef);
                 bool isSyntheticConnectionContainer = currentType is not null &&
                     ((currentType.Name.EndsWith("Connection", StringComparison.Ordinal) &&
                       (field.Name.Value == "edges" || field.Name.Value == "nodes" || field.Name.Value == "pageInfo")) ||
-                     (currentType.Name.EndsWith("Edge", StringComparison.Ordinal) && field.Name.Value == "node"));
+                     (currentType.Name.EndsWith("Edge", StringComparison.Ordinal) && field.Name.Value == "node") ||
+                     (string.Equals(currentType.Name, ItemsPagePayloadTypeName, StringComparison.Ordinal) && field.Name.Value == "items"));
 
                 if (isSyntheticConnectionContainer)
                 {
                     isList = false;
                 }
 
-                bool isPagedList = (isList || isConnection) && !isSyntheticConnectionContainer;
+                bool isPagedList = (isList || isConnection || isItemsPagePayload) && !isSyntheticConnectionContainer;
 
                 // M-13: Pagination is detected regardless of return type (including object payloads like TableRecordPayload).
                 bool acceptsPagination = !isSyntheticConnectionContainer && (isConnection || (fieldDef != null
@@ -557,10 +565,10 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                         }
                     }
 
-                    if ((treeField || isConnection) && !limitArgumentPresent)
+                    if ((treeField || isConnection || isItemsPagePayload) && !limitArgumentPresent)
                     {
                         // An omitted page size is the field's default page (argument default), which is exactly what executes.
-                        requestedLimit = isConnection ? Math.Min(100, _maxResponseRows) : treeDefault;
+                        requestedLimit = isConnection || isItemsPagePayload ? Math.Min(100, _maxResponseRows) : treeDefault;
                     }
 
                     if (rejectedAtExecution)

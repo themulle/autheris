@@ -6,6 +6,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
 using Autheris.Domain.Common;
 using Autheris.Domain.Security;
@@ -48,4 +49,29 @@ public sealed class ModuleRequestContext : IModuleRequestContext
 
     public IResult Problem(int status, string code, string detail, HttpContext? ctx = null, IDictionary<string, object?>? extraExtensions = null) =>
         ApiProblems.Problem(status, code, detail, ctx, extraExtensions: extraExtensions);
+
+    public bool TryReadListPage(HttpContext context, string routeId, out ModuleListPage? page, out IResult? problem)
+    {
+        page = null;
+        if (!InMemoryListPaging.TryRead(context, routeId, out var query, out problem))
+        {
+            return false;
+        }
+
+        page = new HostListPage(query);
+        return true;
+    }
+
+    public IResult OkListPage<T>(HttpContext context, ModuleListPage page, IReadOnlyList<T> authorizedRows, Func<T, string> key)
+    {
+        ArgumentNullException.ThrowIfNull(authorizedRows);
+        var query = page is HostListPage host ? host.Query : throw new ArgumentException("The list page was not issued by the host.", nameof(page));
+        return InMemoryListPaging.CheckCeiling(context, authorizedRows.Count)
+            ?? Results.Ok(query.Slice(authorizedRows, key, static row => row, withTotal: true));
+    }
+
+    private sealed class HostListPage(InMemoryListPaging query) : ModuleListPage
+    {
+        public InMemoryListPaging Query { get; } = query;
+    }
 }

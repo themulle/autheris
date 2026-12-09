@@ -103,7 +103,6 @@ public sealed class ScopeQueryExecutionGuardTests
             {
                 Enabled = true,
                 DefaultDataSourceName = "sales",
-                AllowedDataSources = ["sales"],
                 MaxAllowedRows = maxResultRowsGlobal
             },
             Mcp = new McpOptions { MaxResultRows = maxResultRowsGlobal },

@@ -55,11 +55,11 @@ public sealed class WebSqlMaskingExpressionsTests
     {
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["sales"] },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                DefaultDataSourceName = "sales",
-                AllowedDataSources = ["sales"]
+                DefaultDataSourceName = "sales"
             }
         };
 

@@ -417,7 +417,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
         legacyClient.DefaultRequestHeaders.Add("X-Test-Roles", "GOVERNANCE_ADMIN");
         legacyClient.DefaultRequestHeaders.Add("X-Test-Tenant", DefaultTenantCaller.Claim.Value);
         var legacyResponse = await legacyClient.PostAsync(
-            "/api/v1/governance/consents/apply",
+            "/api/v1/governance/consent-manifests/apply",
             new StringContent(manifestJson, Encoding.UTF8, "application/json"));
         legacyResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
@@ -430,12 +430,12 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             itClient.DefaultRequestHeaders.Add("X-Test-Roles", itRole);
             itClient.DefaultRequestHeaders.Add("X-Test-Tenant", DefaultTenantCaller.Claim.Value);
             var itResponse = await itClient.PostAsync(
-                "/api/v1/governance/consents/apply?mode=apply",
+                "/api/v1/governance/consent-manifests/apply?mode=apply",
                 new StringContent(manifestJson, Encoding.UTF8, "application/json"));
             itResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden, itRole);
 
             var proposalResponse = await itClient.PostAsync(
-                "/api/v1/governance/consents/apply",
+                "/api/v1/governance/consent-manifests/apply",
                 new StringContent(manifestJson, Encoding.UTF8, "application/json"));
             proposalResponse.StatusCode.ShouldBe(HttpStatusCode.Accepted, itRole);
         }
@@ -445,7 +445,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
         adminClient.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin");
         adminClient.DefaultRequestHeaders.Add("X-Test-Tenant", DefaultTenantCaller.Claim.Value);
         var adminResponse = await adminClient.PostAsync(
-            "/api/v1/governance/consents/apply",
+            "/api/v1/governance/consent-manifests/apply",
             new StringContent(manifestJson, Encoding.UTF8, "application/json"));
         adminResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
     }

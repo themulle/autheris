@@ -1,10 +1,12 @@
 namespace Autheris.Api.Endpoints;
 
+using Autheris.Api.Errors;
 using System.Linq;
 using Autheris.Api.Configuration;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Domain.Audit;
+using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -27,7 +29,7 @@ public static class DevEndpoints
         var features = DevFeatures.Resolve(options, env.IsDevelopment());
         var report = app.ServiceProvider.GetService<DevConfigurationReport>();
 
-        var group = app.MapGroup("/api/dev").AllowAnonymous();
+        var group = app.MapGroup("/api/v1/dev").AllowAnonymous();
         if (features.Info)
         {
             group.MapGet("/info", () => Results.Ok(BuildInfo(options, env, report)))
@@ -53,7 +55,7 @@ public static class DevEndpoints
                 BasicAuthPrincipalFactory.ResolveSid(u),
                 BasicAuthPrincipalFactory.ResolveTenant(u),
                 u.Roles.ToList(),
-                $"/api/dev/login/{Uri.EscapeDataString(u.Username)}"))
+                $"{ApiRoutes.Dev}/login/{Uri.EscapeDataString(u.Username)}"))
             .ToList();
 
     internal static async Task<IResult> LoginAsync(
@@ -61,19 +63,17 @@ public static class DevEndpoints
     {
         if (!BasicAuthSession.IsAllowed(options, env))
         {
-            return Results.Problem(
-                statusCode: StatusCodes.Status409Conflict,
-                title: "Session login unavailable",
-                detail: $"BasicAuth.Session is not active: {BasicAuthSession.GetInactiveReason(options, env) ?? "not enabled"}.");
+            return ApiProblems.Conflict(
+                ApiErrorCodes.Conflict,
+                "Session login is not available.", context);
         }
 
         var user = BasicAuthPrincipalFactory.FindUser(options.Authentication.BasicAuth, persona);
         if (user == null)
         {
-            return Results.Problem(
-                statusCode: StatusCodes.Status404NotFound,
-                title: "Unknown persona",
-                detail: $"Available personas: {string.Join(", ", options.Authentication.BasicAuth.Users.Select(u => u.Username))}.");
+            return ApiProblems.NotFound(
+                ApiErrorCodes.ResourceNotFound,
+                "The requested persona does not exist.", context);
         }
 
         // Review A-1: login CSRF. A foreign web page must not be able to switch a developer's browser to another persona
@@ -81,10 +81,9 @@ public static class DevEndpoints
         // banner link and a typed URL arrive as "none" (or "same-origin"). Requests without the header are not browsers.
         if (IsCrossSiteRequest(context.Request))
         {
-            return Results.Problem(
-                statusCode: StatusCodes.Status403Forbidden,
-                title: "Cross-site persona login refused",
-                detail: "Open the login link directly (address bar or terminal link); it cannot be triggered from another site.");
+            return ApiProblems.Forbidden(
+                ApiErrorCodes.AccessDenied,
+                "Open the login link directly (address bar or terminal link); it cannot be triggered from another site.", context);
         }
 
         await BasicAuthSession.IssueAsync(context, user).ConfigureAwait(false);

@@ -324,7 +324,7 @@ RUN_ENV=(
   -e Gateway__DataSources__Connections__bench__PasswordKeyVaultRef=GQ_BENCH_PASSWORD
   -e GQ_BENCH_PASSWORD
   -e Gateway__WebSql__Enabled=true
-  -e Gateway__WebSql__AllowedDataSources__0=bench
+  -e Gateway__DataSources__Allowlist__0=bench
   -e Gateway__RateLimiting__PreAuthIpRateLimit__PermitLimit=100000
   -e Gateway__RateLimiting__PostAuthSidRateLimit__TokenBucketCapacity=100000
   -e Gateway__RateLimiting__PostAuthSidRateLimit__TokensPerSecond=10000

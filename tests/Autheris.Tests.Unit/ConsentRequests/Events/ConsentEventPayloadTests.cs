@@ -80,7 +80,56 @@ public sealed class ConsentEventPayloadTests
         root.GetProperty("status").GetString().ShouldBe("APPROVED");
         root.GetProperty("version").GetInt32().ShouldBe(3);
         root.GetProperty("workflowMode").GetString().ShouldBe("EXTERNAL");
-        root.GetProperty("links").GetProperty("self").GetString().ShouldBe($"/api/v1/consent/requests/{request.Id}");
+        root.GetProperty("links").GetProperty("self").GetString().ShouldBe($"/api/v1/consents/requests/{request.Id}");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Links_UseConsentsPrefix_NoRetiredPrefix()
+    {
+        // SEC-1624-08: the emitted links use the plural consents root and never the retired singular prefix.
+        var request = new ConsentRequest
+        {
+            Id = Guid.NewGuid(),
+            TableId = Guid.NewGuid(),
+            TableIdentifier = new TableIdentifier("erp", "dbo", "salaries"),
+            TenantId = Tenant,
+            RequesterSid = new Sid("S-1-5-21-777777-3003"),
+            RequestedGranteeType = GranteeType.User,
+            RequestedGranteeRef = "S-1-5-21-888888-2002",
+            Status = "PENDING",
+            Version = 1,
+            WorkflowMode = ConsentWorkflowMode.Internal,
+        };
+        var consent = new Consent
+        {
+            Id = Guid.NewGuid(),
+            TableIdentifier = new TableIdentifier("erp", "dbo", "salaries"),
+            TenantId = Tenant,
+            GranteeSid = new Sid("S-1-5-21-1001"),
+            ValidFrom = FixedNow,
+            ValidTo = FixedNow.AddDays(30),
+        };
+
+        var requestJson = ConsentEventPayloads.Serialize(ConsentEventPayloads.ForRequest(request, FixedNow));
+        var grantJson = ConsentEventPayloads.Serialize(ConsentEventPayloads.ForGrant(consent, ConsentWorkflowMode.Internal, 1, "ACTIVE", FixedNow));
+
+        using (var doc = JsonDocument.Parse(requestJson))
+        {
+            var links = doc.RootElement.GetProperty("links");
+            links.GetProperty("self").GetString().ShouldBe($"/api/v1/consents/requests/{request.Id}");
+            links.GetProperty("events").GetString().ShouldBe("/api/v1/consents/events");
+        }
+
+        using (var doc = JsonDocument.Parse(grantJson))
+        {
+            var links = doc.RootElement.GetProperty("links");
+            links.GetProperty("self").GetString().ShouldBe($"/api/v1/consents/grants/{consent.Id}");
+            links.GetProperty("events").GetString().ShouldBe("/api/v1/consents/events");
+        }
+
+        requestJson.ShouldNotContain("/api/v1/consent/");
+        grantJson.ShouldNotContain("/api/v1/consent/");
     }
 
     private static ConsentThinEventPayload GrantPayload(string status, Guid? previousGrantId = null) => new(
@@ -92,7 +141,7 @@ public sealed class ConsentEventPayloadTests
         1,
         "INTERNAL",
         FixedNow,
-        new ConsentEventLinks("/api/v1/consent/grants/x", "/api/v1/consent/events"),
+        new ConsentEventLinks("/api/v1/consents/grants/x", "/api/v1/consents/events"),
         PreviousGrantId: previousGrantId);
 
     [Fact]
@@ -148,7 +197,7 @@ public sealed class ConsentEventPayloadTests
             1,
             "EXTERNAL",
             FixedNow,
-            new ConsentEventLinks("/api/v1/consent/requests/1", "/api/v1/consent/events")));
+            new ConsentEventLinks("/api/v1/consents/requests/1", "/api/v1/consents/events")));
 
         var outbox = Substitute.For<IConsentEventOutbox>();
         outbox.ClaimDeliveriesAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeSpan>(), Arg.Any<string>(), Arg.Any<CancellationToken>())

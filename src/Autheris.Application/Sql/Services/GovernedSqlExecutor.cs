@@ -88,7 +88,8 @@ public sealed partial class GovernedSqlExecutor
         Autheris.Application.Policy.WriteGrants.IWriteBudgetStore? writeBudgetStore = null,
         Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
         Autheris.Application.Common.Interfaces.IClientIpResolver? clientIpResolver = null,
-        Autheris.Application.Sql.ResultCache.IWebSqlResultCache? resultCache = null)
+        Autheris.Application.Sql.ResultCache.IWebSqlResultCache? resultCache = null,
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
     {
         _resultCache = resultCache;
         _costQuota = costQuota;
@@ -106,7 +107,7 @@ public sealed partial class GovernedSqlExecutor
         _logger = logger;
         _concurrencyGate = concurrencyGate;
         _sessionInitializer = sessionInitializer ?? new DbSessionContextInitializer();
-        _dataSourceResolver = new SqlDataSourceResolver(_options, logger);
+        _dataSourceResolver = new SqlDataSourceResolver(_options, logger, liveEnablement);
         // L-A1: the host registers one singleton (one key read); only unit-test construction builds its own.
         _digester = auditDigester ?? new CompiledSqlAuditDigester(_options, secretProvider, environment);
         // L-A3: the guard is a required dependency; there is no silent pass-through fallback in the executor.

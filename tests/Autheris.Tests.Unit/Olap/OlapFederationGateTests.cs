@@ -68,7 +68,8 @@ public sealed partial class OlapFederationGateTests
         var domains = defs.Select(d => d.Domain).Distinct().ToList();
         var options = Options.Create(new GatewayOptions
         {
-            WebSql = new WebSqlOptions { AllowedDataSources = domains, CrossSource = cross ?? new CrossSourceOptions() },
+            WebSql = new WebSqlOptions { CrossSource = cross ?? new CrossSourceOptions() },
+            DataSources = new SqlDataSourceOptions { Allowlist = domains },
             DuckDbOlap = olap ?? new DuckDbOlapOptions { Enabled = true, MaxMemory = "256MB", MaxThreads = 1, QueryTimeoutSeconds = 20 }
         });
 

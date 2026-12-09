@@ -20,7 +20,7 @@ internal static partial class CatalogRowHydrator
             cc.CommandText = InsertGlobalClassificationIfAbsentSql;
             cc.AddBound("@colId", colId);
             cc.AddBound("@code", ClassificationScopes.PiiCode);
-            cc.AddBound("@source", "SEED");
+            cc.AddBound("@source", ClassificationSource.Ingestion);
             cc.AddBound("@assignedBy", "system:seed");
             cc.ExecuteNonQuery();
         }
@@ -95,7 +95,7 @@ internal static partial class CatalogRowHydrator
             cmd.CommandText = InsertGlobalClassificationIfAbsentSql;
             cmd.AddBound("@colId", colId.ToString());
             cmd.AddBound("@code", classification.Code);
-            cmd.AddBound("@source", string.IsNullOrWhiteSpace(classification.Source) ? "INGEST" : classification.Source);
+            cmd.AddBound("@source", ClassificationSource.ForIngestionWrite(classification.Source));
             cmd.AddBound("@assignedBy", string.IsNullOrWhiteSpace(classification.AssignedBy) ? "system:catalog-upsert" : classification.AssignedBy);
             added |= await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
         }

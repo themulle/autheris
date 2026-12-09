@@ -218,99 +218,6 @@ public partial class GovernanceRepository : IClassificationRepository
         return (await GetColumnClassificationsBatchAsync([tableColumnId], tenantScope, ct).ConfigureAwait(false)).TryGetValue(tableColumnId, out var rows) ? rows : [];
     }
 
-    public async Task AssignColumnClassificationAsync(
-        ColumnClassification assignment,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(assignment);
-        var validScope = ClassificationScopes.ValidateScope(assignment.Scope, allowGlobal: true);
-        ArgumentException.ThrowIfNullOrWhiteSpace(assignment.TableColumnId);
-        ValidateClassificationCodeArg(assignment.Code, nameof(assignment));
-        ArgumentException.ThrowIfNullOrWhiteSpace(assignment.Source);
-
-        TableIdentifier? table;
-        CatalogVersion newVersion;
-        await using (var conn = await OpenConnectionAsync(ct).ConfigureAwait(false))
-        {
-            await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
-            try
-            {
-                await using (var cmd = conn.CreateCommand())
-                {
-                    cmd.Transaction = tx;
-                    cmd.CommandText = IsPostgreSql ? ClassificationsSql.UpsertColumnClassificationSqlPg : ClassificationsSql.UpsertColumnClassificationSqlSs;
-                    cmd.AddBound("@scope", validScope);
-                    cmd.AddBound("@table_column_id", assignment.TableColumnId);
-                    cmd.AddBound("@code", assignment.Code);
-                    cmd.AddBound("@source", assignment.Source);
-                    cmd.AddBound("@assigned_by", assignment.AssignedBy);
-                    cmd.AddBound("@assigned_at", assignment.AssignedAt.ToUniversalTime(), DbType.DateTimeOffset);
-                    await ExecuteNonQueryAsync(cmd, "Classifications.AssignColumn", ct).ConfigureAwait(false);
-                }
-
-                (table, newVersion) = await BumpColumnVersionAndEpochInTxAsync(conn, tx, assignment.TableColumnId, ct).ConfigureAwait(false);
-                await tx.CommitAsync(ct).ConfigureAwait(false);
-            }
-            catch
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
-                throw;
-            }
-        }
-
-        await PublishAndFlushTableMutationAsync(newVersion, table, validScope, ct).ConfigureAwait(false);
-    }
-
-    public async Task<bool> RemoveColumnClassificationAsync(
-        string scope,
-        string tableColumnId,
-        string code,
-        CancellationToken ct = default)
-    {
-        var validScope = ClassificationScopes.ValidateScope(scope, allowGlobal: true);
-        ArgumentException.ThrowIfNullOrWhiteSpace(tableColumnId);
-        ValidateClassificationCodeArg(code, nameof(code));
-
-        int affected;
-        TableIdentifier? table = null;
-        CatalogVersion? newVersion = null;
-        await using (var conn = await OpenConnectionAsync(ct).ConfigureAwait(false))
-        {
-            await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
-            try
-            {
-                await using (var cmd = conn.CreateCommand())
-                {
-                    cmd.Transaction = tx;
-                    cmd.CommandText = ClassificationsSql.DeleteColumnClassificationSql;
-                    cmd.AddBound("@scope", validScope);
-                    cmd.AddBound("@table_column_id", tableColumnId);
-                    cmd.AddBound("@code", code);
-                    affected = await ExecuteNonQueryAsync(cmd, "Classifications.RemoveColumn", ct).ConfigureAwait(false);
-                }
-
-                if (affected > 0)
-                {
-                    (table, newVersion) = await BumpColumnVersionAndEpochInTxAsync(conn, tx, tableColumnId, ct).ConfigureAwait(false);
-                }
-
-                await tx.CommitAsync(ct).ConfigureAwait(false);
-            }
-            catch
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
-                throw;
-            }
-        }
-
-        if (affected > 0 && newVersion.HasValue)
-        {
-            await PublishAndFlushTableMutationAsync(newVersion.Value, table, validScope, ct).ConfigureAwait(false);
-        }
-
-        return affected > 0;
-    }
-
     public async Task<IReadOnlyList<ColumnMaskOverride>> GetColumnMaskOverridesAsync(
         string tableColumnId, string? tenantScope = null, CancellationToken ct = default)
     {
@@ -482,6 +389,15 @@ public partial class GovernanceRepository : IClassificationRepository
 
         return affected > 0;
     }
+
+    async Task<ColumnCatalogBump> IColumnCatalogVersionWriter.BumpInTxAsync(DbConnection conn, DbTransaction tx, string tableColumnId, CancellationToken ct)
+    {
+        var (table, version) = await BumpColumnVersionAndEpochInTxAsync(conn, tx, tableColumnId, ct).ConfigureAwait(false);
+        return new ColumnCatalogBump(table, version);
+    }
+
+    Task IColumnCatalogVersionWriter.PublishAsync(ColumnCatalogBump bump, string scope, CancellationToken ct) =>
+        PublishAndFlushTableMutationAsync(bump.Version, bump.Table, scope, ct);
 
     private async Task<(TableIdentifier? Table, CatalogVersion Version)> BumpColumnVersionAndEpochInTxAsync(
         DbConnection conn,

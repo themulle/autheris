@@ -199,6 +199,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         {
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["erp", "crm", "hr", "sales"],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["erp"] = new DataSourceConnectionOptions { Provider = "PostgreSql", AllowKeySetImport = false }
@@ -220,6 +221,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         {
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["erp", "crm", "hr", "sales"],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["erp"] = new DataSourceConnectionOptions { Provider = "PostgreSql", AllowKeySetImport = true }
@@ -277,6 +279,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         {
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["erp", "crm", "hr", "sales"],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["erp"] = new DataSourceConnectionOptions { Provider = "PostgreSql", AllowKeySetImport = true }
@@ -367,6 +370,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         {
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["erp", "crm", "hr", "sales"],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["erp"] = new DataSourceConnectionOptions { Provider = "SqlServer", AllowKeySetImport = true }
@@ -458,6 +462,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         {
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["erp", "crm", "hr", "sales"],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["erp"] = new DataSourceConnectionOptions { Provider = "PostgreSql", AllowKeySetImport = true }
@@ -547,6 +552,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         {
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["erp", "crm", "hr", "sales"],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["erp"] = new DataSourceConnectionOptions { Provider = "PostgreSql", AllowKeySetImport = true }

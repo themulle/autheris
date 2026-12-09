@@ -140,7 +140,7 @@ internal sealed class TraceChannelFixture
             }));
         var visibility = new FixedVisibility();
         return new AccessExplanationService(
-            pdp, Tables, visibility, Owners, Consents, new DegradedExplainSubjectResolver(), audit ?? new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(),
+            pdp, Tables, visibility, Owners, new DegradedExplainSubjectResolver(), audit ?? new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(),
             traceBuilder: builder, audienceResolver: Resolver);
     }
 

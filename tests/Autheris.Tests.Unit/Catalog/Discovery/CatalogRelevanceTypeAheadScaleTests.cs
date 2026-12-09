@@ -582,7 +582,8 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
                 new InMemoryExternalWorkflowRepository(),
                 new InMemoryCatalogChangeStore(),
                 gatewayOptions,
-                timeProvider: time);
+                timeProvider: time,
+                environment: new Autheris.Tests.Common.TestHostEnvironment());
 
             return new Harness { Reader = reader, Pdp = pdp };
         }

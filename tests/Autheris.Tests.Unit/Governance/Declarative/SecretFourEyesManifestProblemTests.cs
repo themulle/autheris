@@ -158,7 +158,8 @@ public sealed class SecretFourEyesManifestProblemTests
         _secretTables.Add("ledger");
 
         var confirm = Context(Principal("S-1-5-21-DG", "GovernanceAdmin"), string.Empty);
-        var (status, body) = await ExecuteAsync(await GovernanceEndpoints.ConfirmManifestProposalAsync(confirm, proposal.Id, proposals, CancellationToken.None), confirm);
+        confirm.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"action\":\"APPROVE\"}"));
+        var (status, body) = await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(confirm, proposal.Id, proposals, CancellationToken.None), confirm);
 
         ShouldBeSecretRefusal(status, body, (1, "default.sales.ledger"));
         _consents.ReplaceCalls.ShouldBe(0);

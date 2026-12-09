@@ -83,11 +83,11 @@ public sealed class GovernedSqlExecutionTenantColumnTests
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                DefaultDataSourceName = DataSource,
-                AllowedDataSources = [DataSource]
+                DefaultDataSourceName = DataSource
             },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = [DataSource],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     [DataSource] = new() { Provider = "PostgreSql", ConnectionString = "Host=localhost;Database=testdb" }

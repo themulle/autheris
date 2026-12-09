@@ -498,10 +498,10 @@ public sealed class IntegrationGapCTests
     {
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = allowedDataSources },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                AllowedDataSources = allowedDataSources,
                 TenantDataSourceAllowlist = tenantAllowlist,
                 DefaultMaxRows = 100,
                 MaxAllowedRows = 500

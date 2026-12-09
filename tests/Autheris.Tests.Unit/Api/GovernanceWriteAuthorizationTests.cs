@@ -40,10 +40,10 @@ public sealed class GovernanceWriteAuthorizationTests
     {
         yield return ["PUT /api/v1/governance/classifications/{code}", GatewayPolicies.GovernanceAdmin];
         yield return ["PUT /api/v1/governance/classifications/{code}/mask-rule", GatewayPolicies.GovernanceAdmin];
-        yield return ["POST /api/governance/classification/classify-table", GatewayPolicies.GovernanceAdmin];
+        yield return ["POST /api/v1/governance/classification/classify-table", GatewayPolicies.GovernanceAdmin];
         // Access-profile assignments and profile deletion are declarative grants: governance capacity only.
         yield return ["POST /api/v1/consents/bulk", GatewayPolicies.ProfileAdmin];
-        yield return ["DELETE /api/v1/profiles/{id}", GatewayPolicies.ProfileAdmin];
+        yield return ["DELETE /api/v1/governance/access-profiles/{id}", GatewayPolicies.ProfileAdmin];
     }
 
     /// <summary>
@@ -53,7 +53,7 @@ public sealed class GovernanceWriteAuthorizationTests
     public static IEnumerable<object[]> ExplicitlyItAllowedWriteRoutes()
     {
         yield return ["POST /api/governance/sunsetting/rules", GatewayPolicies.ClusterAdmin, "ClusterAdmin"];
-        yield return ["POST /api/governance/catalog/ingest-openapi", GatewayPolicies.OpenApiPublish, "TenantAdmin"];
+        yield return ["POST /api/v1/governance/catalog/ingest-openapi", GatewayPolicies.OpenApiPublish, "TenantAdmin"];
     }
 
     public static IEnumerable<object[]> CapabilityGuardedWriteRoutes()
@@ -64,12 +64,11 @@ public sealed class GovernanceWriteAuthorizationTests
         yield return ["PUT domains/{id}/owner-group"];
         yield return ["PUT domains/{id}/tables"];
         yield return ["PUT objects/{id}/protection"];
-        yield return ["PUT objects/{id}/columns/{c}/protection"];
         yield return ["DELETE objects/{id}/import-samples"];
         yield return ["PUT access-policy"];
-        yield return ["PUT products/{schema}/{name}/owner-group"];
-        yield return ["POST products/{schema}/{name}/columns/{c}/classification"];
-        yield return ["PUT columns/{id}/classifications/{code}"];
+        yield return ["PUT products/{productId}/owner-group"];
+        yield return ["POST products/{productId}/columns/{c}/classification"];
+        yield return ["PATCH columns/{id}/classification"];
         yield return ["PUT columns/{id}/mask-overrides/{code}"];
     }
 
@@ -145,9 +144,9 @@ public sealed class GovernanceWriteAuthorizationTests
         {
             nameof(ITableMetadataRepository.GetActiveTableIdentifierAsync) =>
                 Task.FromResult<TableIdentifier?>(((TableIdentifier)args![0]!).Equals(Orders) ? Orders : null),
-            nameof(ITableMetadataRepository.GetDatasetCatalogSettingsAsync) =>
-                Task.FromResult<DatasetCatalogSettings?>(new DatasetCatalogSettings([])),
-            nameof(ITableMetadataRepository.ReplaceDatasetTagsAsync) => CountWrite(writes),
+            nameof(ITableMetadataRepository.GetDatasetSettingsAsync) =>
+                Task.FromResult<DatasetSettingsSnapshot?>(new DatasetSettingsSnapshot("active", new TableKeyDefinition([], []), DatasetRequiredFilters.None, new DatasetCatalogSettings([]))),
+            nameof(ITableMetadataRepository.ApplyDatasetSettingsAsync) => CountWrite(writes),
             _ => NullFake.UseDefault
         });
         return new DatasetCatalogAdminService(
@@ -156,10 +155,10 @@ public sealed class GovernanceWriteAuthorizationTests
             capabilities: caps);
     }
 
-    private static Task<DatasetCatalogChange?> CountWrite(Writes writes)
+    private static Task<DatasetSettingsChange?> CountWrite(Writes writes)
     {
         writes.TagWrites++;
-        return Task.FromResult<DatasetCatalogChange?>(null);
+        return Task.FromResult<DatasetSettingsChange?>(null);
     }
 
     [Fact]

@@ -91,14 +91,12 @@ public static partial class ConsentApiEndpoints
 
         if (!TryParseSelfGrantKind(body.Kind, out var kind))
         {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported kind; expected 'data' or 'unmask'.", context);
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported kind; expected 'DATA' or 'UNMASK'.", context);
         }
 
-        var granteeType = GranteeType.User;
-        if (!string.IsNullOrWhiteSpace(body.GranteeType) &&
-            !Enum.TryParse(body.GranteeType, ignoreCase: true, out granteeType))
+        if (!TryResolveGrantee(body.GranteeRef, actor.UserSid.Value, out var granteeType, out var granteeId, out _))
         {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported granteeType.", context);
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported grantee type.", context);
         }
 
         if (!body.ValidTo.HasValue)
@@ -109,9 +107,9 @@ public static partial class ConsentApiEndpoints
         var domain = body.Domain;
         var schema = body.Schema;
         var tableName = body.TableName;
-        if (string.IsNullOrWhiteSpace(domain) && string.IsNullOrWhiteSpace(schema) && string.IsNullOrWhiteSpace(tableName) && !string.IsNullOrWhiteSpace(body.Table))
+        if (string.IsNullOrWhiteSpace(domain) && string.IsNullOrWhiteSpace(schema) && string.IsNullOrWhiteSpace(tableName) && !string.IsNullOrWhiteSpace(body.ObjectId))
         {
-            var parts = body.Table.Trim().Split('.', 3, StringSplitOptions.TrimEntries);
+            var parts = body.ObjectId.Trim().Split('.', 3, StringSplitOptions.TrimEntries);
             if (parts.Length == 3)
             {
                 (domain, schema, tableName) = (parts[0], parts[1], parts[2]);
@@ -128,7 +126,7 @@ public static partial class ConsentApiEndpoints
             kind,
             PermissionTarget.ForTable(table, body.Columns),
             granteeType,
-            string.IsNullOrWhiteSpace(body.Grantee) ? actor.UserSid.Value : body.Grantee.Trim(),
+            granteeId,
             body.ValidTo.Value,
             body.Justification ?? string.Empty);
 
@@ -157,20 +155,13 @@ public static partial class ConsentApiEndpoints
 
     private static bool TryParseSelfGrantKind(string? value, out PermissionKind kind)
     {
-        if (string.IsNullOrWhiteSpace(value) || string.Equals(value, "data", StringComparison.OrdinalIgnoreCase))
-        {
-            kind = PermissionKind.Data;
-            return true;
-        }
-
-        if (string.Equals(value, "unmask", StringComparison.OrdinalIgnoreCase))
-        {
-            kind = PermissionKind.Unmask;
-            return true;
-        }
-
         kind = PermissionKind.Data;
-        return false;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        return EnumWireFormat.TryParse(value, out kind) && kind is (PermissionKind.Data or PermissionKind.Unmask);
     }
 }
 
@@ -181,11 +172,10 @@ public sealed record SelfGrantRequestBody(
     string? Domain = null,
     string? Schema = null,
     string? TableName = null,
-    string? Table = null,
+    string? ObjectId = null,
     IReadOnlyList<string>? Columns = null,
     string? Kind = null,
-    string? Grantee = null,
-    string? GranteeType = null,
+    GranteeRefDto? GranteeRef = null,
     DateTimeOffset? ValidTo = null,
     string? Justification = null);
 

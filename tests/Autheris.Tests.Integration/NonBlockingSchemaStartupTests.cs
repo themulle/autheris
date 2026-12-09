@@ -86,7 +86,7 @@ public sealed class NonBlockingSchemaStartupTests
 
             var (readyStatus, readyBody) = await GetAsync(client, "/health/ready");
             readyStatus.ShouldBe(HttpStatusCode.ServiceUnavailable);
-            readyBody.GetProperty("status").GetString().ShouldBe("Warming");
+            readyBody.GetProperty("status").GetString().ShouldBe("WARMING");
             factory.Services.GetRequiredService<IGraphQlExecutorGate>().State.ShouldBe(ExecutorGateState.Pending);
             factory.Services.GetRequiredService<IMcpSchemaDiscoveryState>().Phase.ShouldBe(McpSchemaDiscoveryPhase.Pending);
 

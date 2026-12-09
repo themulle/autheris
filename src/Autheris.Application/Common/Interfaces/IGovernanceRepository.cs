@@ -227,6 +227,23 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
         CancellationToken ct = default)
         => throw new NotSupportedException($"{GetType().Name} does not implement dataset catalog settings.");
 
+    /// <summary>
+    /// Reads the lifecycle state, declared keys, required filters and catalog settings of a dataset as one snapshot. Null when the table is unknown,
+    /// or inactive while <paramref name="includeInactive"/> is false. An unreadable stored key or filter definition is flagged on the snapshot, never thrown.
+    /// </summary>
+    Task<DatasetSettingsSnapshot?> GetDatasetSettingsAsync(TableIdentifier table, bool includeInactive, CancellationToken ct = default)
+        => throw new NotSupportedException($"{GetType().Name} does not implement atomic dataset settings.");
+
+    /// <summary>
+    /// Applies any combination of state, keys, required filters and catalog settings in ONE transaction: the table row is locked, the entity tag
+    /// precondition is compared against the locked state, all writes run in a fixed order, the catalog version and the table epoch are bumped once and
+    /// the transaction commits. A dry run runs the same statements and always rolls back. Any exception rolls back everything and propagates
+    /// (<c>TableDefinitionException</c> for an invalid key definition). Null when the table is unknown (or inactive without
+    /// <see cref="DatasetSettingsWrite.IncludeInactive"/>).
+    /// </summary>
+    Task<DatasetSettingsChange?> ApplyDatasetSettingsAsync(DatasetSettingsWrite write, CancellationToken ct = default)
+        => throw new NotSupportedException($"{GetType().Name} does not implement atomic dataset settings.");
+
     /// <summary>Gets discovery artifacts for a table.</summary>
     Task<DiscoveryArtifacts?> GetDiscoveryArtifactsAsync(Guid tableId, CancellationToken ct = default)
         => throw new NotSupportedException($"{GetType().Name} does not implement discovery artifacts.");

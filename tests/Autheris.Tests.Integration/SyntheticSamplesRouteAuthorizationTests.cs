@@ -42,8 +42,8 @@ public sealed class SyntheticSamplesRouteAuthorizationTests : IClassFixture<Synt
     }
 
     [Theory]
-    [InlineData("/api/v1/catalog/datasets/{id}/discovery-artifacts", "PUT")]
-    [InlineData("/api/v1/catalog/datasets/{id}/discovery-artifacts", "DELETE")]
+    [InlineData("/api/v1/catalog/datasets/{datasetId}/discovery-artifacts", "PUT")]
+    [InlineData("/api/v1/catalog/datasets/{datasetId}/discovery-artifacts", "DELETE")]
     public void DiscoveryArtifactMutation_RequiresAuthentication_AndTheServiceEnforcesUploaderOrOwner(string pattern, string method)
     {
         using var client = _factory.CreateClient();

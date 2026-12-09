@@ -4,6 +4,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Autheris.Application.Audit;
 using Autheris.Application.Governance.Caching;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
@@ -37,6 +38,9 @@ internal sealed class AccessProfileStore(
     TimeProvider? timeProvider = null,
     ILogger? logger = null,
     IGovernanceWriteInvalidator? writeInvalidator = null,
+    Func<AuditLogEntry, DbTransaction, CancellationToken, Task>? auditInTransaction = null,
+    Action<DbTransaction>? transactionCommitted = null,
+    Func<DbTransaction, CancellationToken, Task>? rollbackTransaction = null,
     IIndividualGrantLimits? grantLimits = null)
 {
     private readonly IIndividualGrantLimits _grantLimits = grantLimits ?? IndividualGrantLimits.Unbounded;
@@ -44,6 +48,9 @@ internal sealed class AccessProfileStore(
     private const AccessProfileAssignmentKind UnknownAssignmentKind = (AccessProfileAssignmentKind)(-1);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly IGovernanceWriteInvalidator? _writeInvalidator = writeInvalidator;
+    private readonly Func<AuditLogEntry, DbTransaction, CancellationToken, Task>? _auditInTransaction = auditInTransaction;
+    private readonly Action<DbTransaction>? _transactionCommitted = transactionCommitted;
+    private readonly Func<DbTransaction, CancellationToken, Task>? _rollbackTransaction = rollbackTransaction;
 
     private const string ProfileColumns = "p.profile_id, p.tenant_id, p.name, p.row_scope_json, p.justification, p.created_by, p.created_at, p.valid_to";
     private const int ProfileColumnCount = 8;
@@ -60,7 +67,7 @@ internal sealed class AccessProfileStore(
     internal const string LevelsDeleteSql = "DELETE FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS WHERE tenant_id = @tenantId AND profile_id = @profileId";
     internal const string ItemInsertSql = "INSERT INTO ACCESS_PROFILE_ITEMS (tenant_id, profile_id, item_no, object_ref) VALUES (@tenantId, @profileId, @itemNo, @objectRef)";
     internal const string LevelInsertSql = "INSERT INTO ACCESS_PROFILE_CLASSIFICATION_ACCESS (tenant_id, profile_id, code, access_level) VALUES (@tenantId, @profileId, @code, @accessLevel)";
-    private const string AssignmentColumns = "a.subject, a.subject_type, a.assigned_at, a.expires_at, a.created_by, a.approved_by, a.approved_at, a.justification, a.kind, a.renewal_count";
+    private const string AssignmentColumns = "a.subject, a.subject_type, a.assigned_at, a.expires_at, a.created_by, a.approved_by, a.approved_at, a.justification, a.kind, a.renewal_count, a.assignment_id, a.status, a.rejected_by, a.rejected_at, a.reject_reason";
 
     // ---------------------------------------------------------------- reads
 
@@ -148,7 +155,7 @@ internal sealed class AccessProfileStore(
             // The mode and the table entries come from the item tables (one batched, tenant-filtered query each); a failure throws, so no profile is built from a partial read.
             var details = await LoadProfileDetailsAsync(scope.Connection, tenantId, rows.Keys.ToList(), readTx, ct).ConfigureAwait(false);
             var built = new Dictionary<string, AccessProfile>(StringComparer.Ordinal);
-            foreach (var (profileId, assignment) in pairs)
+            foreach (var (profileId, rawAssignment) in pairs)
             {
                 if (!built.TryGetValue(profileId, out var profile))
                 {
@@ -156,6 +163,7 @@ internal sealed class AccessProfileStore(
                     built[profileId] = profile;
                 }
 
+                var assignment = NormalizeStatus(profile, rawAssignment);
                 if (!AccessProfileAssignmentRules.IsEffective(profile, assignment, now, _grantLimits))
                 {
                     continue;
@@ -248,7 +256,7 @@ internal sealed class AccessProfileStore(
         {
             if (map.TryGetValue(assignReader.GetString(0), out var profile))
             {
-                var assignment = ReadAssignment(assignReader, 1);
+                var assignment = NormalizeStatus(profile, ReadAssignment(assignReader, 1));
                 profile.Assignments.Add(assignment);
             }
         }
@@ -286,16 +294,33 @@ internal sealed class AccessProfileStore(
         await ReplaceItemsAsync(conn, tx, profile, items, level, ct).ConfigureAwait(false);
 
         // O-5d: the typed assignments are authoritative (validated, period restarted now); an empty list clears every stored assignment.
+        var existing = (await LoadProfilesAsync(conn, profile.TenantId, profile.ProfileId, ct, tx).ConfigureAwait(false))
+            .FirstOrDefault()?.Assignments ?? [];
+        var existingByKey = new Dictionary<(AccessProfileSubjectType, string), AccessProfileAssignment>();
+        foreach (var e in existing)
+        {
+            existingByKey[(e.SubjectType, ConsentSubjectFilter.Normalize(e.Subject.Trim()))] = e;
+        }
+
         var desired = new Dictionary<(AccessProfileSubjectType, string), AccessProfileAssignment>();
         foreach (var explicitAssignment in profile.Assignments)
         {
-            var a = explicitAssignment with { AssignedAt = now, ApprovedAt = explicitAssignment.ApprovedBy is null ? null : explicitAssignment.ApprovedAt ?? now };
+            var key = (explicitAssignment.SubjectType, ConsentSubjectFilter.Normalize(explicitAssignment.Subject.Trim()));
+            // The id and the decision state are server-owned: a live row keeps its id, a rejected row is replaced by a new pending one.
+            var prior = existingByKey.TryGetValue(key, out var found) && found.Status != AccessProfileAssignmentStatus.Rejected ? found : null;
+            var a = explicitAssignment with
+            {
+                AssignedAt = now, ApprovedAt = explicitAssignment.ApprovedBy is null ? null : explicitAssignment.ApprovedAt ?? now,
+                Id = prior?.Id ?? Guid.NewGuid(),
+                Status = AccessProfileAssignmentRules.NeedsApproval(profile) && explicitAssignment.ApprovedBy is null
+                    ? AccessProfileAssignmentStatus.Pending
+                    : AccessProfileAssignmentStatus.Approved,
+                RejectedBy = null, RejectedAt = null, RejectReason = null
+            };
             AccessProfileAssignmentRules.ValidateForAssignment(profile, a, now, _grantLimits);
             desired[(a.SubjectType, ConsentSubjectFilter.Normalize(a.Subject.Trim()))] = a;
         }
 
-        var existing = (await LoadProfilesAsync(conn, profile.TenantId, profile.ProfileId, ct, tx).ConfigureAwait(false))
-            .FirstOrDefault()?.Assignments ?? [];
         foreach (var old in existing.Where(e => !desired.ContainsKey((e.SubjectType, ConsentSubjectFilter.Normalize(e.Subject.Trim())))))
         {
             await DeleteAssignmentAsync(conn, tx, profile.TenantId, profile.ProfileId, old.SubjectType, old.Subject, ct).ConfigureAwait(false);
@@ -342,6 +367,12 @@ internal sealed class AccessProfileStore(
             throw new KeyNotFoundException($"Access profile '{profileId}' does not exist.");
         }
 
+        // A rejected row is history, not a live assignment: assigning again starts a new pending assignment with a new id.
+        if (existing?.Status == AccessProfileAssignmentStatus.Rejected)
+        {
+            existing = null;
+        }
+
         if (existing is not null && existing.Kind != assignment.Kind)
         {
             throw new AccessProfileAssignmentRejectedException(AccessProfileAssignmentRules.KindConflict, "An assignment of another kind already exists for this subject.");
@@ -350,7 +381,12 @@ internal sealed class AccessProfileStore(
         var stored = assignment with
         {
             AssignedAt = now, Subject = assignment.Subject.Trim(), RenewalCount = existing?.RenewalCount ?? 0,
-            ApprovedAt = assignment.ApprovedBy is null ? null : assignment.ApprovedAt ?? now
+            ApprovedAt = assignment.ApprovedBy is null ? null : assignment.ApprovedAt ?? now,
+            Id = existing?.Id ?? Guid.NewGuid(),
+            Status = AccessProfileAssignmentRules.NeedsApproval(profile) && assignment.ApprovedBy is null
+                ? AccessProfileAssignmentStatus.Pending
+                : AccessProfileAssignmentStatus.Approved,
+            RejectedBy = null, RejectedAt = null, RejectReason = null
         };
         AccessProfileAssignmentRules.ValidateForAssignment(profile, stored, now, _grantLimits);
         await UpsertAssignmentAsync(scope.Connection, tx, tenantId, profileId, stored, ct).ConfigureAwait(false);
@@ -359,30 +395,222 @@ internal sealed class AccessProfileStore(
         return stored;
     }
 
-    public async Task<AccessProfileAssignment> ApproveAssignmentAsync(
-        TenantId tenantId, string profileId, AccessProfileSubjectType type, string subject, string approvedBy, CancellationToken ct)
+    /// <summary>The one conditional transition: it only matches a still pending row, so the first decision wins and a lost race changes nothing.</summary>
+    internal const string DecideAssignmentSql =
+        "UPDATE ACCESS_PROFILE_ASSIGNMENTS SET status = @status, approved_by = @approvedBy, approved_at = @approvedAt, rejected_by = @rejectedBy, rejected_at = @rejectedAt, reject_reason = @reason " +
+        "WHERE tenant_id = @tenantId AND profile_id = @profileId AND assignment_id = @assignmentId AND status = 'PENDING'";
+
+    internal const int MaxRejectReasonLength = 512;
+
+    public async Task<AccessProfileAssignment> DecideAssignmentAsync(
+        TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        ArgumentNullException.ThrowIfNull(decisionAudit);
+        if (_auditInTransaction is null || _transactionCommitted is null || _rollbackTransaction is null)
+        {
+            // Fail closed: a decision is never committed without its audit row and the hash-chain bookkeeping of the commit.
+            throw new InvalidOperationException("The decision audit writer is not configured.");
+        }
+
+        var trimmedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (trimmedReason is { Length: > MaxRejectReasonLength })
+        {
+            throw new ArgumentException("The reject reason is longer than 512 characters.", nameof(reason));
+        }
+
         var now = _time.GetUtcNow();
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var tx = await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-        var (profile, existing) = await LoadAssignmentAsync(scope.Connection, tx, tenantId, profileId, type, subject, ct).ConfigureAwait(false);
+        var profile = (await LoadProfilesAsync(scope.Connection, tenantId, profileId, ct, tx).ConfigureAwait(false)).FirstOrDefault();
+        var existing = profile?.Assignments.FirstOrDefault(a => a.Id == assignmentId);
         if (profile is null || existing is null)
         {
-            throw new KeyNotFoundException($"Assignment of '{subject}' to access profile '{profileId}' does not exist.");
+            throw new KeyNotFoundException("The assignment does not exist.");
         }
 
-        AccessProfileAssignmentRules.ValidateApprover(profile, existing, approvedBy);
-        if (existing.ApprovedBy != null)
+        if (!AccessProfileAssignmentRules.NeedsApproval(profile) || existing.Status != AccessProfileAssignmentStatus.Pending)
         {
-            throw new AccessProfileAssignmentRejectedException("ALREADY_APPROVED", "The assignment already has an approver.");
+            throw new AccessProfileAssignmentRejectedException(AccessProfileAssignmentRules.NotPending, "The assignment is not waiting for a decision.");
         }
 
-        var approved = existing with { ApprovedBy = approvedBy.Trim(), ApprovedAt = now };
-        await UpsertAssignmentAsync(scope.Connection, tx, tenantId, profileId, approved, ct).ConfigureAwait(false);
-        await tx.CommitAsync(ct).ConfigureAwait(false);
-        await InvalidateAsync(tenantId, ct).ConfigureAwait(false);
-        return approved;
+        var trimmedActor = actor.Trim();
+        if (approve)
+        {
+            AccessProfileAssignmentRules.ValidateApprover(profile, existing, trimmedActor);
+        }
+
+        var decided = approve
+            ? existing with { Status = AccessProfileAssignmentStatus.Approved, ApprovedBy = trimmedActor, ApprovedAt = now }
+            : existing with { Status = AccessProfileAssignmentStatus.Rejected, RejectedBy = trimmedActor, RejectedAt = now, RejectReason = trimmedReason };
+        var rows = await ExecAsync(scope.Connection, tx, DecideAssignmentSql, ct,
+            ("@status", StatusToWire(decided.Status)), ("@approvedBy", decided.ApprovedBy), ("@approvedAt", Ts(decided.ApprovedAt)),
+            ("@rejectedBy", decided.RejectedBy), ("@rejectedAt", Ts(decided.RejectedAt)), ("@reason", decided.RejectReason),
+            ("@tenantId", tenantId.Value), ("@profileId", profileId), ("@assignmentId", assignmentId)).ConfigureAwait(false);
+        if (rows == 0)
+        {
+            throw new AccessProfileAssignmentRejectedException(AccessProfileAssignmentRules.NotPending, "The assignment is not waiting for a decision.");
+        }
+
+        try
+        {
+            try
+            {
+                await _auditInTransaction(decisionAudit, tx, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                throw new AuditUnavailableException("The decision audit could not be written.", ex);
+            }
+
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Releases the pending audit chain state of this transaction; the uncommitted decision is rolled back.
+            await _rollbackTransaction(tx, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+
+        // The row and its audit are committed from here on. The commit hook advances the audit chain tail and persists its anchor; if that fails the decision is
+        // still effective, so it is reported through the post-commit path below (never as "nothing changed") after the cache invalidation was attempted.
+        Exception? postCommitFailure = null;
+        try
+        {
+            _transactionCommitted(tx);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            postCommitFailure = ex;
+        }
+
+        if (approve)
+        {
+            try
+            {
+                await InvalidateAsync(tenantId, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The row is committed; the caller must see the decision together with the failed invalidation (fail closed, never a bare 500).
+                throw new AccessProfileInvalidationFailedException(decided, ex);
+            }
+        }
+
+        if (postCommitFailure is not null)
+        {
+            throw new AccessProfileInvalidationFailedException(decided, postCommitFailure);
+        }
+
+        return decided;
     }
+
+    internal static string ListPendingSql(AccessProfileDialect d, bool afterKey = false)
+    {
+        var select = $"a.profile_id, {AssignmentColumns}";
+        // Only profiles that need an approver (exactly one PII classification row at level 2 = Unmasked) take page slots; the paging and HasMore therefore count approvable rows only.
+        const string where = " FROM ACCESS_PROFILE_ASSIGNMENTS a WHERE a.tenant_id = @tenantId AND a.status = 'PENDING' AND a.deactivated_reason IS NULL" +
+                            " AND 1 = (SELECT COUNT(*) FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS c WHERE c.tenant_id = a.tenant_id AND c.profile_id = a.profile_id)" +
+                            " AND EXISTS (SELECT 1 FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS c2 WHERE c2.tenant_id = a.tenant_id AND c2.profile_id = a.profile_id AND c2.code = 'PII' AND c2.access_level = 2)";
+        // The keyset predicate is one parenthesised AND-group so its OR can never escape the tenant and status filter; it uses the sort columns and directions of the ORDER BY.
+        const string keyset = " AND (a.assigned_at < @afterAt OR (a.assigned_at = @afterAt AND a.assignment_id > @afterId))";
+        const string order = " ORDER BY a.assigned_at DESC, a.assignment_id";
+        var tail = afterKey ? where + keyset + order : where + order;
+        return d == AccessProfileDialect.SqlServer
+            ? $"SELECT TOP (@take) {select}{tail}"
+            : $"SELECT {select}{tail} LIMIT @take";
+    }
+
+    public async Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after, CancellationToken ct)
+    {
+        var take = Math.Clamp(max, 1, 500) + 1;
+        await using var scope = await open(false, ct).ConfigureAwait(false);
+        await using var tx = await scope.Connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct).ConfigureAwait(false);
+        var pending = new List<(string ProfileId, AccessProfileAssignment Assignment)>();
+        await using (var cmd = scope.Connection.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = ListPendingSql(dialect, after is not null);
+            AddParam(cmd, "@tenantId", tenantId.Value);
+            AddParam(cmd, "@take", take);
+            if (after is { } key)
+            {
+                AddParam(cmd, "@afterAt", Ts(key.AssignedAt));
+                AddParam(cmd, "@afterId", key.AssignmentId);
+            }
+
+            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                pending.Add((reader.GetString(0), ReadAssignment(reader, 1)));
+            }
+        }
+
+        var hasMore = pending.Count == take;
+        if (hasMore)
+        {
+            pending.RemoveAt(pending.Count - 1);
+        }
+
+        var items = new List<PendingAccessProfileAssignment>(pending.Count);
+        if (pending.Count > 0)
+        {
+            var ids = pending.Select(p => p.ProfileId).Distinct(StringComparer.Ordinal).ToList();
+            var rows = new Dictionary<string, ProfileRow>(StringComparer.Ordinal);
+            for (var offset = 0; offset < ids.Count; offset += MaxTermsPerStatement)
+            {
+                await ReadDetailRowsAsync(scope.Connection, tx, tenantId, ids.Skip(offset).Take(MaxTermsPerStatement).ToList(), ProfileRowsSelectSql,
+                    r => { var row = ReadProfileRow(r, 0); rows[row.ProfileId] = row; }, ct).ConfigureAwait(false);
+            }
+
+            var details = await LoadProfileDetailsAsync(scope.Connection, tenantId, rows.Keys.ToList(), tx, ct).ConfigureAwait(false);
+            foreach (var (profileId, assignment) in pending)
+            {
+                if (!rows.TryGetValue(profileId, out var row))
+                {
+                    continue;
+                }
+
+                var profile = ToProfile(row, details);
+                if (!AccessProfileAssignmentRules.NeedsApproval(profile))
+                {
+                    continue;
+                }
+
+                profile.Assignments.Add(assignment);
+                items.Add(new PendingAccessProfileAssignment(profile, assignment));
+            }
+        }
+
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+        return new PendingAccessProfileAssignmentPage(items, hasMore);
+    }
+
+    private static readonly string ProfileRowsSelectSql =
+        $"SELECT {ProfileColumns.Replace("p.", "", StringComparison.Ordinal)} FROM ACCESS_PROFILES WHERE tenant_id = @tenantId AND profile_id IN ({{0}})";
+
+    /// <summary>A stored <c>PENDING</c> on a profile that needs no approval reads as <c>Approved</c>; this is a read-time view and never an input to an Unmasked decision.</summary>
+    internal static AccessProfileAssignment NormalizeStatus(AccessProfile profile, AccessProfileAssignment a) =>
+        a.Status == AccessProfileAssignmentStatus.Pending && !AccessProfileAssignmentRules.NeedsApproval(profile)
+            ? a with { Status = AccessProfileAssignmentStatus.Approved }
+            : a;
+
+    internal static string StatusToWire(AccessProfileAssignmentStatus status) => status switch
+    {
+        AccessProfileAssignmentStatus.Pending => "PENDING",
+        AccessProfileAssignmentStatus.Approved => "APPROVED",
+        AccessProfileAssignmentStatus.Rejected => "REJECTED",
+        _ => throw new ArgumentOutOfRangeException(nameof(status), "The assignment status is not a defined value.")
+    };
+
+    internal static AccessProfileAssignmentStatus ParseStatus(string raw) => raw switch
+    {
+        "PENDING" => AccessProfileAssignmentStatus.Pending,
+        "APPROVED" => AccessProfileAssignmentStatus.Approved,
+        "REJECTED" => AccessProfileAssignmentStatus.Rejected,
+        _ => throw new InvalidDataException("Unknown access profile assignment status; refusing to interpret the assignment.")
+    };
 
     public async Task<AccessProfileAssignment> RenewAssignmentAsync(
         TenantId tenantId, string profileId, AccessProfileSubjectType type, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct)
@@ -396,10 +624,16 @@ internal sealed class AccessProfileStore(
             throw new KeyNotFoundException($"Assignment of '{subject}' to access profile '{profileId}' does not exist.");
         }
 
+        if (existing.Status == AccessProfileAssignmentStatus.Rejected)
+        {
+            throw new AccessProfileAssignmentRejectedException(AccessProfileAssignmentRules.NotPending, "A rejected assignment cannot be renewed; assign it again.");
+        }
+
         AccessProfileAssignmentRules.ValidateApprover(profile, existing, approvedBy);
         var renewed = existing with
         {
-            AssignedAt = now, ExpiresAt = newExpiresAt, ApprovedBy = approvedBy.Trim(), ApprovedAt = now, RenewalCount = existing.RenewalCount + 1
+            AssignedAt = now, ExpiresAt = newExpiresAt, ApprovedBy = approvedBy.Trim(), ApprovedAt = now, RenewalCount = existing.RenewalCount + 1,
+            Status = AccessProfileAssignmentStatus.Approved
         };
         AccessProfileAssignmentRules.ValidateForAssignment(profile, renewed, now, _grantLimits);
         await UpsertAssignmentAsync(scope.Connection, tx, tenantId, profileId, renewed, ct).ConfigureAwait(false);
@@ -440,7 +674,9 @@ internal sealed class AccessProfileStore(
             ("@profileId", profileId), ("@tenantId", tenantId.Value), ("@subject", a.Subject.Trim()), ("@subjectType", a.SubjectType.ToString()),
             ("@subjectNorm", ConsentSubjectFilter.Normalize(a.Subject.Trim())), ("@assignedAt", Ts(a.AssignedAt)), ("@expiresAt", Ts(a.ExpiresAt)),
             ("@createdBy", a.CreatedBy), ("@approvedBy", a.ApprovedBy), ("@approvedAt", Ts(a.ApprovedAt)), ("@justification", a.Justification),
-            ("@kind", a.Kind.ToString()), ("@renewalCount", a.RenewalCount));
+            ("@kind", a.Kind.ToString()), ("@renewalCount", a.RenewalCount),
+            ("@assignmentId", a.Id == Guid.Empty ? Guid.NewGuid() : a.Id), ("@status", StatusToWire(a.Status)), ("@rejectedBy", a.RejectedBy),
+            ("@rejectedAt", Ts(a.RejectedAt)), ("@rejectReason", a.RejectReason));
 
     private Task<int> DeleteAssignmentAsync(DbConnection conn, DbTransaction tx, TenantId tenantId, string profileId, AccessProfileSubjectType type, string subject, CancellationToken ct) =>
         ExecAsync(conn, tx,
@@ -468,14 +704,16 @@ internal sealed class AccessProfileStore(
             USING (SELECT @tenantId AS tenant_id, @profileId AS profile_id, @subjectType AS subject_type, @subjectNorm AS subject_norm) AS s
               ON t.tenant_id = s.tenant_id AND t.profile_id = s.profile_id AND t.subject_type = s.subject_type AND t.subject_norm = s.subject_norm
             WHEN MATCHED THEN UPDATE SET assigned_at = @assignedAt, expires_at = @expiresAt, created_by = @createdBy,
-                approved_by = @approvedBy, approved_at = @approvedAt, justification = @justification, kind = @kind, renewal_count = @renewalCount, deactivated_reason = NULL
-            WHEN NOT MATCHED THEN INSERT (profile_id, tenant_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count)
-                VALUES (@profileId, @tenantId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount);"
-        : @"INSERT INTO ACCESS_PROFILE_ASSIGNMENTS (profile_id, tenant_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count)
-            VALUES (@profileId, @tenantId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount)
+                approved_by = @approvedBy, approved_at = @approvedAt, justification = @justification, kind = @kind, renewal_count = @renewalCount, deactivated_reason = NULL,
+                assignment_id = @assignmentId, status = @status, rejected_by = @rejectedBy, rejected_at = @rejectedAt, reject_reason = @rejectReason
+            WHEN NOT MATCHED THEN INSERT (profile_id, tenant_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count, assignment_id, status, rejected_by, rejected_at, reject_reason)
+                VALUES (@profileId, @tenantId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount, @assignmentId, @status, @rejectedBy, @rejectedAt, @rejectReason);"
+        : @"INSERT INTO ACCESS_PROFILE_ASSIGNMENTS (profile_id, tenant_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count, assignment_id, status, rejected_by, rejected_at, reject_reason)
+            VALUES (@profileId, @tenantId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount, @assignmentId, @status, @rejectedBy, @rejectedAt, @rejectReason)
             ON CONFLICT (tenant_id, profile_id, subject_type, subject_norm) DO UPDATE SET assigned_at = excluded.assigned_at,
                 expires_at = excluded.expires_at, created_by = excluded.created_by, approved_by = excluded.approved_by, approved_at = excluded.approved_at,
-                justification = excluded.justification, kind = excluded.kind, renewal_count = excluded.renewal_count, deactivated_reason = NULL";
+                justification = excluded.justification, kind = excluded.kind, renewal_count = excluded.renewal_count, deactivated_reason = NULL,
+                assignment_id = excluded.assignment_id, status = excluded.status, rejected_by = excluded.rejected_by, rejected_at = excluded.rejected_at, reject_reason = excluded.reject_reason";
 
     /// <summary>The database value of a timestamp: a UTC <see cref="DateTimeOffset"/>.</summary>
     private object Ts(DateTimeOffset? value) => value is not { } v
@@ -672,7 +910,12 @@ internal sealed class AccessProfileStore(
         ApprovedAt = ReadTs(reader, o + 6),
         Justification = reader.IsDBNull(o + 7) ? null : reader.GetString(o + 7),
         Kind = ReadKind(reader.GetString(o + 8)),
-        RenewalCount = reader.GetInt32(o + 9)
+        RenewalCount = reader.GetInt32(o + 9),
+        Id = reader.GetGuid(o + 10),
+        Status = ParseStatus(reader.GetString(o + 11)),
+        RejectedBy = reader.IsDBNull(o + 12) ? null : reader.GetString(o + 12),
+        RejectedAt = ReadTs(reader, o + 13),
+        RejectReason = reader.IsDBNull(o + 14) ? null : reader.GetString(o + 14)
     };
 
     internal AccessProfileAssignmentKind ReadKind(string rawKind)

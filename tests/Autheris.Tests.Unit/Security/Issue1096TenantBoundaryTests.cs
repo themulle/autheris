@@ -1,3 +1,4 @@
+using Autheris.Tests.Unit.TestSupport;
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
@@ -224,13 +225,14 @@ public sealed class Issue1096TenantBoundaryTests
             NullFake.Create<IConsentRepository>(),
             NullFake.Create<IAuditWriter>(),
             new GovernanceAdminCapabilities(),
-            timeProvider: new FakeTimeProvider(Now));
+            timeProvider: new FakeTimeProvider(Now),
+            columnStore: new LegacyRepositoryTableStore(domainRepo));
         var gov = GovAdmin(TenantA);
 
         var assign = await service.AssignTablesAsync(gov, TenantA, domainId, [meta.Table.Id]);
         assign.Status.ShouldBe(DomainServiceStatus.NotFound);
 
-        var prot = await service.SetTableProtectionAsync(gov, TenantA, meta.Table.Id.ToString("D"), ProtectionClass.Secret, null);
+        var prot = await service.SetTableProtectionAsync(TableCallers.Manual(gov), TenantA, meta.Table.Id.ToString("D"), ProtectionClass.Secret, null);
         prot.Status.ShouldBe(DomainServiceStatus.NotFound);
     }
 

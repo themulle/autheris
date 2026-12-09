@@ -31,7 +31,7 @@ public sealed record AnalyzeQueriesHttpRequest(
     string? TargetScope = null);
 
 /// <summary>
-/// HTTP request payload for <c>POST /api/v1/governance/consents/bundle</c> (Issue #79).
+/// HTTP request payload for <c>POST /api/v1/consents/bundle</c> (Issue #79).
 /// </summary>
 public sealed record SubmitBundledConsentHttpRequest(
     IReadOnlyList<RequestableConsentItem> Items,
@@ -66,7 +66,7 @@ public static class QueryAnalysisAndProfilingEndpoints
                 .WithAudit(AuditLevel.Summarized, AuditEventTypes.QueryAnalysisEvaluated);
         }
 
-        app.MapPost("/api/v1/governance/consents/bundle", HandleSubmitBundledConsentAsync)
+        app.MapPost("/api/v1/consents/bundle", HandleSubmitBundledConsentAsync)
             .WithName("SubmitBundledConsentRequest")
             .RequireAuthorization()
             .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRequested);
@@ -313,8 +313,16 @@ public static class QueryAnalysisAndProfilingEndpoints
         [FromQuery] int? count,
         HttpContext httpContext,
         IMcpDatasetCatalog mcpCatalog,
+        [FromServices] Autheris.Application.DataSources.IDataSourceTransportGate transportGate,
         CancellationToken ct)
     {
+        // The client names the source in the dataset id: a disabled and an unknown source are denied alike by the transport gate,
+        // before the catalog (which would hide the table and answer with the generic access denial).
+        if (Autheris.Application.Mcp.Services.McpDatasetCatalog.TryParseDatasetId(dataset, out var requested))
+        {
+            await transportGate.EnsureCatalogSourceAsync(requested.Domain, ct).ConfigureAwait(false);
+        }
+
         try
         {
             var result = await mcpCatalog.SampleRowsAsync(

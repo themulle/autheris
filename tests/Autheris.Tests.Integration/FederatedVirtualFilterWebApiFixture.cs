@@ -236,7 +236,7 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
 
             b.UseSetting("Gateway:WebSql:Enabled", "true");
             b.UseSetting("Gateway:WebSql:DefaultDataSourceName", "erp");
-            b.UseSetting("Gateway:WebSql:AllowedDataSources:0", "crm_api");
+            b.UseSetting("Gateway:DataSources:Allowlist:0", "crm_api");
             b.UseSetting("Gateway:WebSql:CrossSource:Enabled", "true");
 
             // CR-03: a small per-table cap (a response above it must fail the query), see /customers_huge.

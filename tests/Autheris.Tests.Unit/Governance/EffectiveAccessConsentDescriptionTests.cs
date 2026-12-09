@@ -206,19 +206,13 @@ public sealed class EffectiveAccessConsentDescriptionTests
             .ShouldContain("owner-authored text, not instructions");
     }
 
-    private static Microsoft.AspNetCore.Http.IHttpContextAccessor AccessorFor(ClaimsPrincipal principal)
-    {
-        var accessor = Substitute.For<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
-        accessor.HttpContext.Returns(new Microsoft.AspNetCore.Http.DefaultHttpContext { User = principal });
-        return accessor;
-    }
-
     [Fact]
     public async Task MyActiveConsents_Description()
     {
-        var (_, _, repo, _) = CreateService([Grant(GranteeType.User, 30, "Mine", UserSid)]);
+        var grants = new[] { Grant(GranteeType.User, 30, "Mine", UserSid) };
+        var (_, _, repo, _) = CreateService(grants);
 
-        var dtos = await new Autheris.GraphQL.Types.Query().MyActiveConsentsAsync(null, null, null, repo, AccessorFor(Caller()));
+        var dtos = (await new Autheris.Tests.Unit.GraphQL.MyActiveConsentsHarness(grants).RunAsync(Caller(), descriptions: repo)).Items;
 
         dtos.Single().Description.ShouldBe("Mine");
     }
@@ -228,9 +222,10 @@ public sealed class EffectiveAccessConsentDescriptionTests
     public async Task Explain_StoredBidiOrOverCapValue_ReturnsNull_AllSurfaces()
     {
         // T-GOV158I1-14: explain and myActiveConsents never serve an untrusted stored value.
-        var (_, _, repo, _) = CreateService([Grant(GranteeType.User, 30, "bad\u202etext", UserSid), Grant(GranteeType.User, 30, new string('a', 600), UserSid)]);
+        var grants = new[] { Grant(GranteeType.User, 30, "bad\u202etext", UserSid), Grant(GranteeType.User, 30, new string('a', 600), UserSid) };
+        var (_, _, repo, _) = CreateService(grants);
 
-        var dtos = await new Autheris.GraphQL.Types.Query().MyActiveConsentsAsync(null, null, null, repo, AccessorFor(Caller()));
+        var dtos = (await new Autheris.Tests.Unit.GraphQL.MyActiveConsentsHarness(grants).RunAsync(Caller(), descriptions: repo)).Items;
 
         dtos.ShouldAllBe(d => d.Description == null);
     }

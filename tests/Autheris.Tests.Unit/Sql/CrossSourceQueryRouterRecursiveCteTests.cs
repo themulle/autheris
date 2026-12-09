@@ -59,10 +59,9 @@ public sealed class CrossSourceQueryRouterRecursiveCteTests
         {
             Enabled = true,
             DefaultDataSourceName = "crm",
-            AllowedDataSources = ["crm", "logistics"],
             AllowRecursiveCte = allowRecursive
         };
-        return (new CrossSourceQueryRouter(repo, new CrossSourceOptions { Enabled = crossSource }, webSql), repo);
+        return (new CrossSourceQueryRouter(repo, new CrossSourceOptions { Enabled = crossSource }, new GatewayOptions { WebSql = webSql, DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "logistics"] } }), repo);
     }
 
     private static Task<QueryRoutingDecision> Route(CrossSourceQueryRouter router, string sql) =>

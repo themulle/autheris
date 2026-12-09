@@ -10,10 +10,13 @@ using System.Threading.Tasks;
 using Autheris.Application.Catalog.OpenMetadata;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Classification;
+using Autheris.Application.Governance.Domains;
 using Autheris.Application.Lineage;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Autheris.Modules.Dbt;
 using Autheris.Modules.OpenMetadata;
 using Autheris.Tests;
@@ -46,6 +49,32 @@ public sealed class ClassificationIngestionSyncTests
         metaRepo.Seed(meta);
         return meta;
     }
+
+    private static InMemoryColumnClassificationService ColumnService(TestInMemoryClassificationStore classRepo, CountingBatchTableMetadataRepository metaRepo) =>
+        new(classRepo.ColumnClassifications, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()));
+
+    private static DbtMetadataIngestionService DbtService(
+        TestInMemoryClassificationStore classRepo, CountingBatchTableMetadataRepository metaRepo, AdjustableClassificationTimeProvider time, IColumnClassificationService columns) =>
+        new(
+            new FakeDbtProposalRepository(), metaRepo, new FakeLineageGraphStore(), epochRepository: null,
+            Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } }),
+            sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
+            tagImport: null, artifactStore: null, testTargetMap: null,
+            NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
+            classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(columns));
+
+    private static string Manifest(string columnsJson) => $$"""
+        {
+          "metadata": { "dbt_version": "1.8.0" },
+          "nodes": {
+            "model.analytics.customers": {
+              "name": "customers", "database": "crm", "schema": "analytics",
+              "config": { "materialized": "table" }, "tags": [], "meta": {},
+              "columns": {{columnsJson}}
+            }
+          }
+        }
+        """;
 
     [Fact]
     public async Task Dbt_meta_maps_to_global_ingestion_and_preserves_owner_and_admin_rows_on_reingest()
@@ -82,7 +111,7 @@ public sealed class ClassificationIngestionSyncTests
             options, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
-            classificationRepository: classRepo, timeProvider: time);
+            classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         const string manifest = """
         {
@@ -108,16 +137,20 @@ public sealed class ClassificationIngestionSyncTests
         var result = await svc.IngestManifestStreamAsClusterAdminAsync(stream, dryRun: false, CancellationToken.None);
         result.ShouldNotBeNull();
 
+        // The OWNER row outranks ingestion: the column is skipped as a whole, so dbt adds no INGESTION row next to it.
         var emailRows = classRepo.ColumnClassifications.Where(c => c.TableColumnId == emailColId.ToString()).ToList();
-        emailRows.ShouldContain(c => c.Scope == ClassificationScopes.Global && c.Code == ClassificationScopes.PiiSpecialCode && c.Source == "OWNER");
-        emailRows.ShouldContain(c => c.Scope == ClassificationScopes.Global && c.Code == ClassificationScopes.PiiCode && c.Source == "INGESTION");
+        emailRows.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            c => c.Code.ShouldBe(ClassificationScopes.PiiSpecialCode),
+            c => c.Source.ShouldBe("OWNER"));
+        result.SkippedByPrecedenceCount.ShouldBeGreaterThanOrEqualTo(1);
+        result.Warnings.ShouldContain(w => w.Contains("customers.email", StringComparison.Ordinal) && w.Contains("takes precedence", StringComparison.Ordinal));
 
         // Re-ingestion preserves ADMIN CREDENTIALS row untouched and never widens/deletes it.
         var tokenRows = classRepo.ColumnClassifications.Where(c => c.TableColumnId == secretColId.ToString()).ToList();
         tokenRows.ShouldContain(c => c.Code == ClassificationScopes.CredentialsCode && c.Source == "ADMIN");
         await using var stream2 = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
         await svc.IngestManifestStreamAsClusterAdminAsync(stream2, dryRun: false, CancellationToken.None);
-        classRepo.ColumnClassifications.Count(c => c.TableColumnId == emailColId.ToString() && c.Code == ClassificationScopes.PiiCode).ShouldBe(1);
+        classRepo.ColumnClassifications.Count(c => c.TableColumnId == emailColId.ToString()).ShouldBe(1);
     }
 
     [Fact]
@@ -167,7 +200,7 @@ public sealed class ClassificationIngestionSyncTests
             options, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
-            classificationRepository: classRepo, timeProvider: time);
+            classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         // Re-ingestion where the source dropped every classification, or downgrades it to PUBLIC, must never remove
         // OWNER / ADMIN / MANUAL / DBT / MIGRATION rows, while pruning the dropped INGESTION row.
@@ -198,7 +231,8 @@ public sealed class ClassificationIngestionSyncTests
                 c.TableColumnId == column.ToString() && c.Code == code && c.Source == source && c.Scope == ClassificationScopes.Global);
         }
 
-        classRepo.ColumnClassifications.ShouldNotContain(c =>
+        // A column with any non-INGESTION row is skipped as a whole, so even its own stale INGESTION row stays untouched.
+        classRepo.ColumnClassifications.ShouldContain(c =>
             c.TableColumnId == emailColId.ToString() && c.Code == ClassificationScopes.PiiCode && c.Source == "INGESTION");
     }
 
@@ -212,33 +246,13 @@ public sealed class ClassificationIngestionSyncTests
         var classRepo = new TestInMemoryClassificationStore("tenant-a");
         var time = new AdjustableClassificationTimeProvider(FixedNow);
 
-        // Preserve non-INGESTION classifications (MANUAL and DBT from governance import) on the same column.
-        await classRepo.AssignColumnClassificationAsync(new ColumnClassification
-        {
-            Scope = ClassificationScopes.Global,
-            TableColumnId = emailColId.ToString(),
-            Code = ClassificationScopes.FinancialCode,
-            Source = "MANUAL",
-            AssignedBy = "owner-1",
-            AssignedAt = FixedNow.AddDays(-2)
-        });
-        await classRepo.AssignColumnClassificationAsync(new ColumnClassification
-        {
-            Scope = ClassificationScopes.Global,
-            TableColumnId = emailColId.ToString(),
-            Code = ClassificationScopes.PiiSpecialCode,
-            Source = "DBT",
-            AssignedBy = "gov-import",
-            AssignedAt = FixedNow.AddDays(-2)
-        });
-
         var options = Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } });
         var svc = new DbtMetadataIngestionService(
             new FakeDbtProposalRepository(), metaRepo, new FakeLineageGraphStore(), epochRepository: null,
             options, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
-            classificationRepository: classRepo, timeProvider: time);
+            classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         // Step 1: Sync manifest with unknown (malformed) classification "02_internal" -> warning + fail-closed CONFIDENTIAL / INGESTION.
         const string manifestWithUnknown = """
@@ -342,7 +356,7 @@ public sealed class ClassificationIngestionSyncTests
         classRepo.ColumnClassifications.ShouldContain(c =>
             c.TableColumnId == emailColId.ToString() && c.Code == ClassificationScopes.ConfidentialCode && c.Source == "INGESTION");
 
-        // Step 3: Live sync prunes "classification", removes CONFIDENTIAL / INGESTION, preserves MANUAL / DBT and ProtectedMetaKeys.
+        // Step 3: Live sync prunes "classification", removes CONFIDENTIAL / INGESTION, preserves the ProtectedMetaKeys.
         await using (var s2 = new MemoryStream(Encoding.UTF8.GetBytes(manifestWithoutClassification)))
         {
             var r2 = await svc.IngestManifestStreamAsClusterAdminAsync(s2, dryRun: false, CancellationToken.None);
@@ -363,10 +377,6 @@ public sealed class ClassificationIngestionSyncTests
 
         classRepo.ColumnClassifications.ShouldNotContain(c =>
             c.TableColumnId == emailColId.ToString() && c.Code == ClassificationScopes.ConfidentialCode && c.Source == "INGESTION");
-        classRepo.ColumnClassifications.ShouldContain(c =>
-            c.TableColumnId == emailColId.ToString() && c.Code == ClassificationScopes.FinancialCode && c.Source == "MANUAL");
-        classRepo.ColumnClassifications.ShouldContain(c =>
-            c.TableColumnId == emailColId.ToString() && c.Code == ClassificationScopes.PiiSpecialCode && c.Source == "DBT");
 
         // Step 4: Re-syncing the unchanged manifest never resurrects CONFIDENTIAL / INGESTION and emits no warning.
         await using (var s3 = new MemoryStream(Encoding.UTF8.GetBytes(manifestWithoutClassification)))
@@ -398,7 +408,7 @@ public sealed class ClassificationIngestionSyncTests
             dbtOptions, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
-            classificationRepository: classRepo, timeProvider: time);
+            classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         const string manifestUnknown = """
         {
@@ -450,7 +460,8 @@ public sealed class ClassificationIngestionSyncTests
         });
         var omSvc = new OpenMetadataSyncService(
             new FakeOpenMetadataClient([omTable]), metaRepo, new TestInMemoryConsentRepository([]), new FakeEpochRepository(),
-            omOptions, NullLogger<OpenMetadataSyncService>.Instance, classificationRepo: classRepo, timeProvider: time);
+            omOptions, NullLogger<OpenMetadataSyncService>.Instance, classificationRepo: classRepo, timeProvider: time,
+            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         var omRes = await omSvc.SyncPermissionsAsync(dryRun: false, ct: CancellationToken.None);
         omRes.Warnings.ShouldContain(w => w.Contains("MYSTERY_TIER", StringComparison.Ordinal));
@@ -463,6 +474,122 @@ public sealed class ClassificationIngestionSyncTests
         classRepo.ColumnClassifications.Where(c => c.TableColumnId == rawCol.Id.ToString()).ShouldNotContain(c => c.Code == ClassificationScopes.PublicCode);
         classRepo.ColumnClassifications.ShouldContain(c => c.TableColumnId == rawCol.Id.ToString() && c.Code == ClassificationScopes.ConfidentialCode && c.Source == "INGESTION");
     }
+
+    private static async Task<(InMemoryColumnClassificationService Columns, TestInMemoryClassificationStore Rows, CountingBatchTableMetadataRepository Meta, Guid EmailColumn, Guid TokenColumn, DbtMetadataIngestionService Service)> SeedAsync(
+        params (string Column, string Code, string Source)[] seeds)
+    {
+        var emailColId = Guid.NewGuid();
+        var tokenColId = Guid.NewGuid();
+        var metaRepo = new CountingBatchTableMetadataRepository();
+        SeedExistingTable(metaRepo, "crm", "analytics", "customers", emailColId, tokenColId);
+        var classRepo = new TestInMemoryClassificationStore("tenant-a");
+        foreach (var (column, code, source) in seeds)
+        {
+            await classRepo.AssignColumnClassificationAsync(new ColumnClassification
+            {
+                Scope = ClassificationScopes.Global,
+                TableColumnId = (column == "email" ? emailColId : tokenColId).ToString(),
+                Code = code,
+                Source = source,
+                AssignedBy = "seed",
+                AssignedAt = FixedNow.AddDays(-2)
+            });
+        }
+
+        var columns = ColumnService(classRepo, metaRepo);
+        var service = DbtService(classRepo, metaRepo, new AdjustableClassificationTimeProvider(FixedNow), columns);
+        return (columns, classRepo, metaRepo, emailColId, tokenColId, service);
+    }
+
+    private static async Task<DbtSyncResult> IngestAsync(DbtMetadataIngestionService service, string columnsJson, bool dryRun)
+    {
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(Manifest(columnsJson)));
+        var result = await service.IngestManifestStreamAsClusterAdminAsync(stream, dryRun, CancellationToken.None);
+        result.ShouldNotBeNull();
+        return result;
+    }
+
+    private const string PiiColumns = """
+        { "email": { "name": "email", "data_type": "varchar", "tags": [], "meta": { "pii": "true" } },
+          "token": { "name": "token", "data_type": "varchar", "tags": [], "meta": {} } }
+        """;
+
+    [Fact]
+    public async Task Ingestion_ManualColumn_SkippedWithWarning()
+    {
+        var (_, rows, _, emailCol, _, service) = await SeedAsync(("email", ClassificationScopes.FinancialCode, "ADMIN"));
+
+        var result = await IngestAsync(service, PiiColumns, dryRun: false);
+
+        result.Success.ShouldBeTrue();
+        result.SkippedByPrecedenceCount.ShouldBe(1);
+        rows.ColumnClassifications.Where(c => c.TableColumnId == emailCol.ToString()).ShouldHaveSingleItem().Source.ShouldBe("ADMIN");
+        var warning = result.Warnings.Single(w => w.Contains("takes precedence", StringComparison.Ordinal));
+        warning.ShouldContain("crm.analytics.customers.email");
+        warning.ShouldNotContain(ClassificationScopes.FinancialCode);
+        warning.ShouldNotContain("system:");
+    }
+
+    [Fact]
+    public async Task Ingestion_PrunesOnlyOwnRows()
+    {
+        var (_, rows, _, emailCol, tokenCol, service) = await SeedAsync(
+            ("email", ClassificationScopes.PiiCode, "INGESTION"),
+            ("email", ClassificationScopes.ConfidentialCode, "INGESTION"),
+            ("token", ClassificationScopes.CredentialsCode, "OWNER"),
+            ("token", ClassificationScopes.PiiCode, "INGESTION"));
+
+        var result = await IngestAsync(service, """{ "email": { "name": "email", "data_type": "varchar", "tags": [], "meta": {} }, "token": { "name": "token", "data_type": "varchar", "tags": [], "meta": {} } }""", dryRun: false);
+
+        result.Success.ShouldBeTrue();
+        rows.ColumnClassifications.Where(c => c.TableColumnId == emailCol.ToString()).ShouldBeEmpty("the INGESTION-only column is pruned");
+        rows.ColumnClassifications.Where(c => c.TableColumnId == tokenCol.ToString()).Select(c => (c.Code, c.Source)).OrderBy(c => c.Code).ToList().ShouldBe(
+            [(ClassificationScopes.CredentialsCode, "OWNER"), (ClassificationScopes.PiiCode, "INGESTION")],
+            "a column with a manual row is skipped as a whole, even its own stale row stays");
+        result.SkippedByPrecedenceCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task DryRun_ReportsSkippedCount()
+    {
+        var (columns, rows, _, emailCol, _, service) = await SeedAsync(("email", ClassificationScopes.FinancialCode, "ADMIN"));
+        var before = rows.ColumnClassifications.ToList();
+
+        var result = await IngestAsync(service, PiiColumns, dryRun: true);
+
+        result.SkippedByPrecedenceCount.ShouldBe(1);
+        result.Warnings.ShouldContain(w => w.Contains("crm.analytics.customers.email", StringComparison.Ordinal) && w.Contains("takes precedence", StringComparison.Ordinal));
+        rows.ColumnClassifications.ShouldBe(before, "a dry run writes nothing");
+        columns.Calls.ShouldNotBeEmpty();
+        columns.Calls.ShouldAllBe(c => c.DryRun);
+        columns.Calls.Single(c => c.ColumnId == emailCol.ToString()).Outcome.ShouldBe(ColumnWriteOutcome.SkippedByPrecedence);
+    }
+
+    [Fact]
+    public async Task Ingestion_CannotLowerSecret()
+    {
+        var f = ColumnClassificationFixture.Create(columnOverride: ProtectionClass.Secret);
+        var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync", ColumnClassificationFixture.TenantA);
+
+        var result = await f.Service.ApplyAsync(
+            caller,
+            ColumnRef.ById(ColumnClassificationFixture.ColumnId.ToString()),
+            new ColumnClassificationEdit(null, null, null, new ProtectionEdit(ProtectionClass.Confidential, null)),
+            dryRun: false);
+
+        result.Status.ShouldBe(DomainServiceStatus.Invalid);
+        result.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
+        f.Store.Writes.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("dbt-sync")]
+    [InlineData("user:dbt-sync")]
+    [InlineData("system:")]
+    public void Ingestion_ActorWithoutSystemPrefix_Throws(string? actor) =>
+        Should.Throw<ArgumentException>(() => ColumnClassificationCaller.Ingestion(actor!, ColumnClassificationFixture.TenantA));
 
     private sealed class FakeDbtProposalRepository : IDbtProposalRepository
     {

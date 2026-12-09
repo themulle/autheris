@@ -105,7 +105,6 @@ public sealed class WebSqlPagingTests
             {
                 Enabled = true,
                 DefaultDataSourceName = "crm",
-                AllowedDataSources = withDemoSource ? ["crm", "demo"] : [],
                 Paging = paging ?? new WebSqlPagingOptions
                 {
                     MaxOffset = 10_000,
@@ -114,6 +113,7 @@ public sealed class WebSqlPagingTests
             },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = withDemoSource ? ["crm", "demo"] : [],
                 Connections =
                 {
                     ["crm"] = new DataSourceConnectionOptions

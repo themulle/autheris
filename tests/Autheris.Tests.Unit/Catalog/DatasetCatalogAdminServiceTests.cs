@@ -26,7 +26,13 @@ public sealed class DatasetCatalogAdminServiceTests
     private readonly IContainerOwnership _owners = Substitute.For<IContainerOwnership>();
     private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
     private readonly TestTime _time = new();
-    private DatasetCatalogSettings _state = new([]);
+    private readonly DatasetSettingsFakeStore _store = new(Orders) { Columns = ["col1", "col2"] };
+
+    private DatasetCatalogSettings _state
+    {
+        get => _store.Catalog;
+        set => _store.Catalog = value;
+    }
 
     private sealed class TestTime : TimeProvider
     {
@@ -38,40 +44,7 @@ public sealed class DatasetCatalogAdminServiceTests
     {
         _tables.GetActiveTableIdentifierAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(ci => ci.Arg<TableIdentifier>().Equals(Orders) ? Orders : (TableIdentifier?)null);
-        _tables.GetDatasetCatalogSettingsAsync(Orders, true, Arg.Any<CancellationToken>()).Returns(_ => _state);
-        _tables.ReplaceDatasetTagsAsync(Orders, Arg.Any<IReadOnlyList<string>>(), DatasetTagSource.Admin, Arg.Any<Sid>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                var before = _state;
-                var tags = ci.Arg<IReadOnlyList<string>>().Select(t => new DatasetTag(t, DatasetTagSource.Admin))
-                    .Concat(before.Tags.Where(t => t.Source == DatasetTagSource.Dbt)).ToList();
-                _state = before with { Tags = tags };
-                return new DatasetCatalogChange(Orders, before, _state);
-            });
-        _tables.ChangeDatasetTagsAsync(Orders, Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                var before = _state;
-                var remove = ci.ArgAt<IReadOnlyList<string>>(2).ToHashSet();
-                var tags = before.Tags.Where(t => !(t.Source == DatasetTagSource.Admin && remove.Contains(t.Tag))).ToList();
-                foreach (var a in ci.ArgAt<IReadOnlyList<string>>(1))
-                {
-                    if (tags.All(t => t.Tag != a)) tags.Add(new DatasetTag(a, DatasetTagSource.Admin));
-                }
-
-                _state = before with { Tags = tags };
-                return new DatasetCatalogChange(Orders, before, _state);
-            });
-        _tables.SetDatasetDiscoveryAsync(Orders, Arg.Any<bool?>(), Arg.Any<bool?>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<Sid>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                var before = _state;
-                var dh = ci.ArgAt<bool?>(1) ?? before.DiscoveryHidden;
-                var sd = ci.ArgAt<bool?>(2) ?? before.SamplesDisabled;
-                var hc = ci.ArgAt<IReadOnlyList<string>?>(3) ?? before.HiddenColumns;
-                _state = before with { DiscoveryHidden = dh, SamplesDisabled = sd, HiddenColumns = hc };
-                return new DatasetCatalogChange(Orders, before, _state);
-            });
+        _store.Install(_tables);
         _tables.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>())
             .Returns(new TableMetadata
             {
@@ -162,7 +135,7 @@ public sealed class DatasetCatalogAdminServiceTests
         unknown.ShouldBe(known);
         garbage.ShouldBe(known);
         await _owners.Received(3).IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>());
-        await _tables.DidNotReceiveWithAnyArgs().ReplaceDatasetTagsAsync(default!, default!, default, default, default);
+        _store.Writes.ShouldBeEmpty();
     }
 
     [Trait("Category", "Security")]
@@ -253,7 +226,7 @@ public sealed class DatasetCatalogAdminServiceTests
         (await svc.ApplyAsync(null, "sales.dbo.orders", Vis("Full"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
         (await svc.ApplyAsync(new ClaimsPrincipal(new ClaimsIdentity()), "sales.dbo.orders", Vis("Full"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
         (await svc.ApplyAsync(forwardAuth, "sales.dbo.orders", Vis("Full"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
-        await _tables.DidNotReceiveWithAnyArgs().ReplaceDatasetTagsAsync(default!, default!, default, default, default);
+        _store.Writes.ShouldBeEmpty();
     }
 
     [Trait("Category", "Security")]
@@ -263,7 +236,7 @@ public sealed class DatasetCatalogAdminServiceTests
         var result = await Create().ApplyAsync(Admin(), "sales.dbo.orders", new DatasetCatalogEdit(["ok", "no spaces"], null, null), "admin", default);
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.InvalidTag);
-        await _tables.DidNotReceiveWithAnyArgs().ReplaceDatasetTagsAsync(default, default!, default, default, default);
+        _store.Writes.ShouldBeEmpty();
     }
 
     [Fact]
@@ -284,12 +257,12 @@ public sealed class DatasetCatalogAdminServiceTests
     [Fact]
     public async Task SEC_111_09_StrictReadFails_IsUnavailable_NothingWritten_NoAudit()
     {
-        _tables.GetDatasetCatalogSettingsAsync(Orders, true, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("db"));
+        DatasetSettingsFakeStore.Fail(_tables, new InvalidOperationException("db"));
 
         var result = await Create().ApplyAsync(Admin(), "sales.dbo.orders", Vis("Summary"), "admin", default);
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.Unavailable);
-        await _tables.DidNotReceiveWithAnyArgs().ReplaceDatasetTagsAsync(default!, default!, default, default, default);
+        _store.Writes.ShouldBeEmpty();
         await _audit.DidNotReceiveWithAnyArgs().RecordRequiredAsync(default!, default);
     }
 
@@ -304,17 +277,18 @@ public sealed class DatasetCatalogAdminServiceTests
         ok.Settings!.Tags.Single().Tag.ShouldBe("pii");
         (await svc.GetAsync(Stranger(), "sales.dbo.orders", default)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
 
-        _tables.GetDatasetCatalogSettingsAsync(Orders, true, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("db"));
+        DatasetSettingsFakeStore.Fail(_tables, new InvalidOperationException("db"));
         (await svc.GetAsync(Admin(), "sales.dbo.orders", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Unavailable);
     }
 
     [Fact]
-    public async Task GuidDatasetId_IsResolvedThroughTheRepository()
+    public async Task GuidDatasetId_IsNotFoundWithoutRepositoryLookup()
     {
         var id = Guid.NewGuid();
-        _tables.GetActiveTableIdentifierByIdAsync(id, Arg.Any<CancellationToken>()).Returns(Orders);
 
-        (await Create().ApplyAsync(Admin(), id.ToString("D"), Vis("Summary"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        (await Create().ApplyAsync(Admin(), id.ToString("D"), Vis("Summary"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
+        await _tables.DidNotReceiveWithAnyArgs().GetActiveTableIdentifierByIdAsync(default, default);
+        await _tables.DidNotReceiveWithAnyArgs().GetActiveTableIdentifierAsync(default, default);
     }
 
     [Trait("Category", "Security")]
@@ -351,15 +325,15 @@ public sealed class DatasetCatalogAdminServiceTests
 
     [Trait("Category", "Security")]
     [Fact]
-    public async Task SEC_111_08_GuidPath_StoreFault_IsUnavailable_AndOwnershipStoreDown_Is503Too()
+    public async Task SEC_111_08_StoreFault_IsUnavailable_AndOwnershipStoreDown_Is503Too()
     {
-        var id = Guid.NewGuid().ToString("D");
-        _tables.GetActiveTableIdentifierByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("db"));
+        const string id = "sales.dbo.orders";
+        _tables.GetActiveTableIdentifierAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("db"));
 
         (await Create().ApplyAsync(Admin(), id, Vis("Summary"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Unavailable);
         (await Create().ApplyAsync(Stranger(), id, Vis("Summary"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Unavailable);
 
-        _tables.GetActiveTableIdentifierByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((TableIdentifier?)null);
+        _tables.GetActiveTableIdentifierAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns((TableIdentifier?)null);
         _owners.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("db"));
         (await Create().ApplyAsync(Stranger(), id, Vis("Summary"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Unavailable);
@@ -429,7 +403,7 @@ public sealed class DatasetCatalogAdminServiceTests
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.Forbidden);
         _state.SamplesDisabled.ShouldBeTrue();
-        await _tables.DidNotReceiveWithAnyArgs().SetDatasetDiscoveryAsync(default!, default, default, default, default!, default);
+        _store.Writes.ShouldBeEmpty();
         await _audit.Received(1).RecordBestEffortAsync(Arg.Is<AuditLogEntry>(e =>
             e.EventType == AuditEventTypes.CatalogVisibilityChanged && e.Decision == "DENY" && e.TargetTable == Orders.ToString() &&
             e.DetailsJson.Contains("\"reason\":\"loosening_requires_admin\"") && e.DetailsJson.Contains("\"loosened\":[\"samplesDisabled\"]")),
@@ -453,7 +427,7 @@ public sealed class DatasetCatalogAdminServiceTests
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.Forbidden);
         _state.HiddenColumns.ShouldBe(["col1", "col2"]);
-        await _tables.DidNotReceiveWithAnyArgs().SetDatasetDiscoveryAsync(default!, default, default, default, default!, default);
+        _store.Writes.ShouldBeEmpty();
     }
 
     [Fact]
@@ -517,12 +491,26 @@ public sealed class DatasetCatalogAdminServiceTests
         var tighten = new DatasetCatalogEdit(null, null, null, HiddenColumns: ["col1", "col2"]);
 
         (await Create().ApplyAsync(Owner(), "sales.dbo.orders", tighten, "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
-        await _tables.Received(1).SetDatasetDiscoveryAsync(Orders, null, null, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<Sid>(), true, Arg.Any<CancellationToken>());
+        _store.Writes.ShouldHaveSingleItem().AllowUnhide.ShouldBeFalse();
 
-        _tables.ClearReceivedCalls();
+        _store.Writes.Clear();
         var loosen = new DatasetCatalogEdit(null, null, null, HiddenColumns: ["col2"]);
         (await Create().ApplyAsync(Admin(), "sales.dbo.orders", loosen, "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
-        await _tables.Received(1).SetDatasetDiscoveryAsync(Orders, null, null, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<Sid>(), false, Arg.Any<CancellationToken>());
+        _store.Writes.ShouldHaveSingleItem().AllowUnhide.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Store_refuses_an_owner_loosening_against_the_locked_state()
+    {
+        // The service check passed on an older read; the locked row now holds a protection an administrator added in between.
+        var write = new DatasetSettingsWrite(Orders, new Sid("S-1-5-21-owner"), HiddenColumns: ["col2"]);
+        _state = new DatasetCatalogSettings([], HiddenColumns: ["col1"]);
+
+        var change = await _tables.ApplyDatasetSettingsAsync(write, default);
+
+        change.ShouldNotBeNull().Status.ShouldBe(DatasetSettingsWriteStatus.UnhideRefused);
+        _state.HiddenColumns.ShouldBe(["col1"]);
     }
 
     [Theory]
@@ -577,23 +565,96 @@ public sealed class DatasetCatalogAdminServiceTests
         (await svc.ApplyAsync(Stranger(), "sales.dbo.orders", Vis("Summary"), "manifest", default, dryRun: true)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
 
         _state.Tags.ShouldBeEmpty();
-        await _tables.DidNotReceiveWithAnyArgs().ReplaceDatasetTagsAsync(default, default!, default, default, default);
-        await _tables.DidNotReceiveWithAnyArgs().ChangeDatasetTagsAsync(default, default!, default!, default, default);
+        _store.Commits.ShouldBe(0);
         await _audit.DidNotReceiveWithAnyArgs().RecordRequiredAsync(default!, default);
     }
 
     [Trait("Category", "Security")]
     [Fact]
-    public async Task SEC_111_12_TagChangeAudit_SurvivesAFailingVisibilityWrite()
+    public async Task SEC_111_12_FailingStore_CommitsNothing_AuditsNothing()
     {
-        _tables.SetDatasetPrivacyAsync(Orders, Arg.Any<int?>(), Arg.Any<bool?>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new InvalidOperationException("db"));
+        // All categories are one transaction: a failing write leaves the hide, the privacy settings and the tags untouched.
+        _store.Fault = new InvalidOperationException("db");
 
-        await Should.ThrowAsync<InvalidOperationException>(() =>
-            Create().ApplyAsync(Admin(), "sales.dbo.orders", new DatasetCatalogEdit(["pii"], null, null, "5"), "admin", default));
+        var result = await Create().ApplyAsync(Admin(), "sales.dbo.orders", new DatasetCatalogEdit(["pii"], null, null, "5", DiscoveryHidden: true), "admin", default);
 
-        _state.Tags.Single().Tag.ShouldBe("pii");
-        await _audit.Received(1).RecordRequiredAsync(Arg.Is<AuditLogEntry>(e => e.EventType == AuditEventTypes.CatalogTagsChanged), CancellationToken.None);
+        result.Outcome.ShouldBe(DatasetCatalogOutcome.Unavailable);
+        _state.DiscoveryHidden.ShouldBeFalse();
+        _state.MinGroupSize.ShouldBeNull();
+        _state.Tags.ShouldBeEmpty();
+        await _audit.DidNotReceiveWithAnyArgs().RecordRequiredAsync(default!, default);
     }
 
+    private List<string> TrackOrder()
+    {
+        var log = new List<string>();
+        _audit.When(a => a.RecordRequiredAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>()))
+            .Do(ci => log.Add("audit:" + ci.Arg<AuditLogEntry>().EventType));
+        return log;
+    }
+
+    private static DatasetCatalogEdit Combined() => new(["pii"], null, null, MinGroupSize: "5", NonPersonal: true, DiscoveryHidden: true);
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public async Task Failure_Mid_Write_Returns_NonApplied()
+    {
+        _store.Fault = new InvalidOperationException("privacy store down");
+
+        var result = await Create().ApplyAsync(Admin(), "sales.dbo.orders", Combined(), "admin", default);
+
+        result.Outcome.ShouldBe(DatasetCatalogOutcome.Unavailable);
+        result.Settings.ShouldBeNull();
+        _state.DiscoveryHidden.ShouldBeFalse();
+        _state.MinGroupSize.ShouldBeNull();
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public async Task OneStoreCall_AuditsEveryChangedCategory_AfterTheCommit()
+    {
+        var log = TrackOrder();
+
+        var result = await Create().ApplyAsync(Admin(), "sales.dbo.orders", Combined(), "admin", default);
+
+        result.Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        _store.Writes.Count.ShouldBe(1);
+        _store.Commits.ShouldBe(1);
+        log.ShouldBe(
+        [
+            "audit:" + AuditEventTypes.CatalogVisibilityChanged,
+            "audit:" + AuditEventTypes.CatalogMinGroupSizeChanged,
+            "audit:" + AuditEventTypes.CatalogTagsChanged
+        ]);
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public async Task DiscoveryAuditSurvives_EventBusFailure()
+    {
+        var log = TrackOrder();
+        var bus = new FailingBus();
+        var svc = new DatasetCatalogAdminService(_tables, _owners, _audit,
+            new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Catalog = new DataCatalogOptions { MaxTagsPerDataset = 32 } }), _time, bus);
+
+        var result = await svc.ApplyAsync(Admin(), "sales.dbo.orders", Combined(), "admin", default);
+
+        result.Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        log.ShouldContain("audit:" + AuditEventTypes.CatalogVisibilityChanged);
+        log.ShouldContain("audit:" + AuditEventTypes.CatalogMinGroupSizeChanged);
+        log.ShouldContain("audit:" + AuditEventTypes.CatalogTagsChanged);
+    }
+
+    private sealed class FailingBus : IEventBus
+    {
+        public event Action? ConnectionRestored { add { } remove { } }
+
+        public Task PublishAsync<T>(string channel, T message, CancellationToken ct = default) => throw new InvalidOperationException("bus down");
+
+        public IDisposable Subscribe<T>(string channel, Func<T, Task> handler) => throw new NotSupportedException();
+
+        public Task<long> IncrementCounterAsync(string key, CancellationToken ct = default) => Task.FromResult(0L);
+
+        public Task<long> GetCounterAsync(string key, CancellationToken ct = default) => Task.FromResult(0L);
+    }
 }

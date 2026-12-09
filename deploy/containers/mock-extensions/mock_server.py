@@ -121,7 +121,7 @@ class MockExtensionsHandler(http.server.BaseHTTPRequestHandler):
             return
 
         # 6. dbt: Exposures Endpoint
-        if path == "/modules/dbt/exposures":
+        if path == "/api/v1/integrations/dbt/exposures":
             exposures_yaml = """version: 2
 exposures:
   - name: executive_sales_dashboard
@@ -145,8 +145,8 @@ exposures:
             return
 
         # 7. dbt: Proposals Endpoint
-        if path == "/modules/dbt/proposals":
-            self.send_json(200, DBT_PROPOSALS)
+        if path == "/api/v1/integrations/dbt/proposals":
+            self.send_json(200, {"items": DBT_PROPOSALS, "nextCursor": None})
             return
 
         # 8. Azure Blob Storage Mock Emulation
@@ -194,27 +194,25 @@ exposures:
             })
             return
 
-        # 3. dbt: Contract Validation Gate
-        if path == "/modules/dbt/validate-contract":
-            self.send_json(200, {
-                "isCompatible": True,
-                "violations": [],
-                "breakingChangesCount": 0,
-                "message": "All dbt model contracts are compatible with GqlGateway schema."
-            })
-            return
-
-        # 4. dbt: Sync Manifest Endpoint
-        if path == "/modules/dbt/sync":
-            self.send_json(200, {
+        # 3. dbt: Sync Manifest Endpoint (?dryRun=true plans and carries the contract validation gate)
+        if path == "/api/v1/integrations/dbt/sync":
+            body = {
                 "modelsIngested": 2,
                 "proposalsCreated": 1,
                 "status": "success"
-            })
+            }
+            if urllib.parse.parse_qs(parsed.query).get("dryRun") == ["true"]:
+                body["contractValidation"] = {
+                    "isCompatible": True,
+                    "validatedModelsCount": 0,
+                    "breakingChanges": [],
+                    "warnings": []
+                }
+            self.send_json(200, body)
             return
 
         # 5. dbt: Proposal Approval
-        if path.startswith("/modules/dbt/proposals/") and path.endswith("/approve"):
+        if path.startswith("/api/v1/integrations/dbt/proposals/") and path.endswith("/decision"):
             prop_id = path.split("/")[-2]
             self.send_json(200, {
                 "id": prop_id,
@@ -227,7 +225,7 @@ exposures:
         # 6. Trigger Webhook directly to GqlGateway
         if path == "/trigger/webhook":
             import urllib.request
-            target_url = payload.get("target_url", "http://gqlgateway-api:5050/api/webhooks/catalog")
+            target_url = payload.get("target_url", "http://gqlgateway-api:5050/api/v1/webhooks/openmetadata")
             headers = payload.get("headers", {"Content-Type": "application/json"})
             data = json.dumps(payload.get("data", {})).encode("utf-8")
             req = urllib.request.Request(target_url, data=data, headers=headers, method="POST")

@@ -287,7 +287,7 @@ public class ReadOnlyTokenTests
     [InlineData("POST", "/api/v1/governance/queries/analyze", true)]
     [InlineData("POST", "/api/v1/governance/queries/analyze/", true)]
     [InlineData("POST", "/api/v1/governance/queries/analyze/sub", false)]
-    [InlineData("POST", "/api/v1/governance/consents/bundle", false)]
+    [InlineData("POST", "/api/v1/consents/bundle", false)]
     [InlineData("GET", "/api/v1/catalog/objects/facets", true)]
     [InlineData("GET", "/api/governance/sunsetting/rules", true)]
     public async Task ReadOnlyToken_HttpRequest_IsLimitedToQueryEndpoints(string method, string path, bool expectedPassed)
@@ -296,6 +296,25 @@ public class ReadOnlyTokenTests
 
         passed.ShouldBe(expectedPassed);
         if (!expectedPassed) status.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("POST", "/api/v1/me/2fa/enroll")]
+    [InlineData("POST", "/api/v1/me/2fa/verify-enrollment")]
+    [InlineData("POST", "/api/v1/consents/requests")]
+    [InlineData("POST", "/api/v1/consents/requests/00000000-0000-0000-0000-000000000001/decision")]
+    [InlineData("POST", "/api/v1/consents/self-grants")]
+    [InlineData("POST", "/api/v1/consents/bulk")]
+    [InlineData("POST", "/api/v1/consents/bundle")]
+    [InlineData("POST", "/api/v1/governance/consent-manifests/apply")]
+    public async Task ReadOnlyToken_DeniedOnMe2faPostAndConsentsWrites(string method, string path)
+    {
+        // SEC-1624-07: a read-only token reaches none of the moved write routes.
+        var (passed, status) = await InvokeMiddlewareAsync(ReadOnlyPrincipal(), method, path);
+
+        passed.ShouldBeFalse();
+        status.ShouldBe(StatusCodes.Status403Forbidden);
     }
 
     [Fact]

@@ -20,34 +20,42 @@ using Microsoft.Extensions.Options;
 
 public static partial class VirtualFilterEndpoints
 {
-    internal static async Task<IResult> PlanSyncAsync(HttpContext context, VirtualFilterAdministrationService service)
-    {
-        var security = EndpointSecurity.GetSecurityContext(context);
-        if (!security.HasRole(GatewayRole.FilterSync) && !security.HasRole(GatewayRole.FilterAdmin))
-        {
-            return Forbidden();
-        }
-
-        return await MapErrorsAsync(async () =>
-        {
-            var request = await ReadSyncRequestAsync(context, security).ConfigureAwait(false);
-            return request == null ? Forbidden() : Results.Ok(await service.PlanSyncAsync(request, context.RequestAborted).ConfigureAwait(false));
-        }, context).ConfigureAwait(false);
-    }
-
     /// <summary>
     /// Applies the file repository state. FilterSync applies; a sync that removes many bindings (see
     /// <c>VirtualFilters:MaxRemovals</c>) only goes through with <c>?force=true</c>, which needs FilterAdmin.
     /// </summary>
     internal static async Task<IResult> ApplySyncAsync(HttpContext context, VirtualFilterAdministrationService service)
     {
-        var security = EndpointSecurity.GetSecurityContext(context);
-        bool force = string.Equals(context.Request.Query["force"], "true", StringComparison.OrdinalIgnoreCase);
-        // SR15-07: Sync requires FilterSync role; force=true requires BOTH FilterSync AND FilterAdmin roles
-        if (!security.HasRole(GatewayRole.FilterSync) || (force && !security.HasRole(GatewayRole.FilterAdmin)))
+        if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
         {
+            return dryRunError!;
+        }
+
+        if (!DryRunQuery.TryReadFlag(context, "force", out var force, out var forceError))
+        {
+            return forceError!;
+        }
+
+        if (dryRun && force)
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "force cannot be combined with dryRun.", context);
+        }
+
+        var security = EndpointSecurity.GetSecurityContext(context);
+        if (dryRun)
+        {
+            if (!security.HasRole(GatewayRole.FilterSync) && !security.HasRole(GatewayRole.FilterAdmin))
+            {
+                return Forbidden();
+            }
+        }
+        else if (!security.HasRole(GatewayRole.FilterSync) || (force && !security.HasRole(GatewayRole.FilterAdmin)))
+        {
+            // Sync requires the FilterSync role; force=true requires both FilterSync and FilterAdmin.
             return Forbidden();
         }
+
+        DryRunQuery.MarkAudit(context, dryRun);
 
         return await MapErrorsAsync(async () =>
         {
@@ -55,6 +63,11 @@ public static partial class VirtualFilterEndpoints
             if (request == null)
             {
                 return Forbidden();
+            }
+
+            if (dryRun)
+            {
+                return Results.Ok(await service.PlanSyncAsync(request, context.RequestAborted).ConfigureAwait(false));
             }
 
             var actor = new VirtualFilterActor(security.UserSid, IsSync: true, context.User?.GetUserIdentifiers());
@@ -227,22 +240,18 @@ public static partial class VirtualFilterEndpoints
     private static async Task<VirtualFilterSyncRequest?> ReadSyncRequestAsync(HttpContext context, SecurityPrincipalContext security)
     {
         var body = await ReadAsync<SyncBody>(context).ConfigureAwait(false);
-        var tenant = ResolveTenant(security, body.Tenant);
-        if (tenant == null)
-        {
-            return null;
-        }
+        var tenant = EndpointSecurity.GetRequestTenant(context);
 
         if (string.IsNullOrWhiteSpace(body.Path) || string.IsNullOrWhiteSpace(body.Commit))
         {
             throw new ArgumentException("A sync needs the path and commit of the file repository.");
         }
 
-        var profiles = (body.Profiles ?? []).Select(p => p.Value.ToModel(p.Key, tenant.Value)).ToList();
+        var profiles = (body.Profiles ?? []).Select(p => p.Value.ToModel(p.Key, tenant)).ToList();
         return new VirtualFilterSyncRequest(
-            tenant.Value,
+            tenant,
             new ManagedBy(body.Path, body.Commit),
-            (body.Filters ?? []).Select(p => p.Value.ToModel(p.Key, tenant.Value)).ToList(),
+            (body.Filters ?? []).Select(p => p.Value.ToModel(p.Key, tenant)).ToList(),
             profiles)
         {
             ExplicitKeyBudgets = ExplicitKeyBudgets((body.Profiles ?? []).Select(p => p.Value), profiles)
@@ -262,7 +271,6 @@ public static partial class VirtualFilterEndpoints
 
     internal sealed class SyncBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
         [JsonPropertyName("path")] public string Path { get; set; } = string.Empty;
         [JsonPropertyName("commit")] public string Commit { get; set; } = string.Empty;
         [JsonPropertyName("filters")] public Dictionary<string, FilterBody>? Filters { get; set; }

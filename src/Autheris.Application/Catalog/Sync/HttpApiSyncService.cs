@@ -773,7 +773,7 @@ public sealed partial class HttpApiSyncService(
                     }
                 },
                 Columns = resolved.Columns,
-                ColumnClassifications = ClassificationMetadata.AssignPii(resolved.FlaggedColumns, "OPENAPI")
+                ColumnClassifications = ClassificationMetadata.AssignPii(resolved.FlaggedColumns, Autheris.Domain.Model.ClassificationSource.Ingestion)
             };
 
             results.Add(metadata);

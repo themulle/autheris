@@ -424,7 +424,8 @@ public sealed class ExternalCatalogSemanticCubeTests
             protectionProvider: protectionProvider,
             containerVisibility: visibilityProvider,
             semanticCatalog: semanticCatalog,
-            productRepository: products);
+            productRepository: products,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var mcpCatalog = new McpDatasetCatalog(
             tables,

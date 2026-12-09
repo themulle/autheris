@@ -186,11 +186,13 @@ public sealed class StepSqlLintTests
     }
 
     [Fact]
-    public void ShippedCatalogues_HoldNoStepAfterTheRebaseline()
+    public void ShippedCatalogues_HoldContiguousForwardStepsAfterTheRebaseline()
     {
-        foreach (var engine in new[] { "postgresql", "sqlserver" })
-        {
-            SqlMigrationStep.LoadEmbedded(engine).ShouldBeEmpty($"{engine} ships only the governance base until the first forward step is added");
-        }
+        // The base is version 0001; forward steps start at 0002 without gaps and both engines ship the same (version, name) pairs.
+        var postgres = SqlMigrationStep.LoadEmbedded("postgresql").Select(static s => (s.Version, s.Name)).ToList();
+        var sqlServer = SqlMigrationStep.LoadEmbedded("sqlserver").Select(static s => (s.Version, s.Name)).ToList();
+
+        postgres.Select(static s => s.Version).ShouldBe(Enumerable.Range(2, postgres.Count));
+        sqlServer.ShouldBe(postgres);
     }
 }

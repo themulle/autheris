@@ -44,6 +44,11 @@ public static class DataContractEndpoints
         HttpContext context,
         IDataContractEngine contractEngine)
     {
+        if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
         var isPrivileged = EndpointSecurity.IsGlobalGovernanceAdmin(context.User);
         if (!isPrivileged)
         {
@@ -69,14 +74,20 @@ public static class DataContractEndpoints
                 return ApiProblems.BadRequest(ApiErrorCodes.DataContractInvalid, "The contract payload is invalid.");
             }
 
-            await contractEngine.RegisterContractAsync(contract, context.RequestAborted);
+            DryRunQuery.MarkAudit(context, dryRun);
+            if (!dryRun)
+            {
+                await contractEngine.RegisterContractAsync(contract, context.RequestAborted);
+            }
+
             return Results.Ok(new
             {
                 success = true,
                 contractId = contract.Id,
                 table = contract.Table.ToString(),
                 assertionsCount = contract.Assertions.Count,
-                isHealthy = contract.IsHealthy
+                isHealthy = contract.IsHealthy,
+                dryRun
             });
         }
         catch (Exception ex) when (ex is ArgumentException or JsonException or ValidationException)

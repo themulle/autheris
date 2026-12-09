@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\tests\Autheris.Tests.Unit\TestDoubles\NullAuditLogRepository.cs" Link="TestDoubles\NullAuditLogRepository.cs" />
+    <Compile Include="..\..\tests\Autheris.Tests.Unit\Governance\Classification\InMemoryColumnClassificationService.cs" Link="TestSupport\InMemoryColumnClassificationService.cs" />
     <Compile Include="..\..\tests\Autheris.Tests.Unit\Dbt\SemanticImportGovernanceHelper.cs" Link="TestSupport\SemanticImportGovernanceHelper.cs" />
     <Compile Include="..\..\tests\Autheris.Tests.Unit\Dbt\SemanticCatalogTestKit.cs" Link="TestSupport\SemanticCatalogTestKit.cs" />
     <Compile Include="..\..\tests\Autheris.Tests.Unit\TestSupport\CatalogVisibilityTestFactory.cs" Link="TestSupport\CatalogVisibilityTestFactory.cs" />

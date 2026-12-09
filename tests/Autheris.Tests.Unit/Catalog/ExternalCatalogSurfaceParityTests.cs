@@ -104,7 +104,7 @@ public sealed class ExternalCatalogSurfaceParityTests
 
         (await harness.GetObjectByIdAsync(user, hiddenUnowned.Identifier.ToString())).StatusCode.ShouldBe(404);
         (await harness.GetObjectByIdAsync(user, foreignUnconsented.Identifier.ToString())).StatusCode.ShouldBe(404);
-        (await harness.GetObjectByIdAsync(user, hiddenUnowned.Table.Id.ToString())).StatusCode.ShouldBe(404);
+        (await harness.GetObjectByIdAsync(user, hiddenUnowned.Identifier.ToString())).StatusCode.ShouldBe(404);
     }
 
     [Fact]
@@ -303,7 +303,8 @@ public sealed class ExternalCatalogSurfaceParityTests
             changeStore,
             options,
             artifacts,
-            snapshotProvider: snapshotProvider);
+            snapshotProvider: snapshotProvider,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var app = ExternalCatalogTestHarness.BuildAppPrincipal(TenantA, "wf-client");
         var list = await reader.ListObjectsAsync(app, new TenantId(TenantA), new ExternalCatalogListQuery());

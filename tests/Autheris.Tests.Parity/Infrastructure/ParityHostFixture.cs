@@ -83,8 +83,8 @@ public sealed class ParityHostFixture : IAsyncLifetime, IParityHost
         b.UseSetting("Gateway:WebSql:DefaultDataSourceName", "default");
         // Federated scenarios (Robin #131) join the sources "default" and "second".
         b.UseSetting("Gateway:WebSql:CrossSource:Enabled", "true");
-        b.UseSetting("Gateway:WebSql:AllowedDataSources:0", "default");
-        b.UseSetting("Gateway:WebSql:AllowedDataSources:1", "second");
+        b.UseSetting("Gateway:DataSources:Allowlist:0", "default");
+        b.UseSetting("Gateway:DataSources:Allowlist:1", "second");
     });
 
     private static readonly (string Name, string Type)[] SalesColumns =

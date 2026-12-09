@@ -20,7 +20,7 @@ public sealed class UsageCsvWriterTests
             MultiCounted: false,
             MultiCountedNote: null,
             TenantTotal: null,
-            Rows:
+            Items:
             [
                 new UsageReportRowDto(
                     Key: "u, \"1\"",
@@ -30,7 +30,7 @@ public sealed class UsageCsvWriterTests
                     GroupName: null,
                     BillingGroup: null,
                     DataSource: null,
-                    TableId: null,
+                    DatasetId: null,
                     Transport: null,
                     Application: null,
                     ClientId: null,
@@ -60,8 +60,7 @@ public sealed class UsageCsvWriterTests
                     ],
                     TariffMissing: false)
             ],
-            NextCursor: null,
-            Truncated: false);
+            NextCursor: null);
 
         string csv = UsageCsvWriter.Write(report);
         string[] lines = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
@@ -85,7 +84,7 @@ public sealed class UsageCsvWriterTests
             MultiCounted: false,
             MultiCountedNote: null,
             TenantTotal: null,
-            Rows:
+            Items:
             [
                 new UsageReportRowDto(
                     Key: "pg-main",
@@ -95,7 +94,7 @@ public sealed class UsageCsvWriterTests
                     GroupName: null,
                     BillingGroup: null,
                     DataSource: "pg-main",
-                    TableId: null,
+                    DatasetId: null,
                     Transport: null,
                     Application: null,
                     ClientId: null,
@@ -121,8 +120,7 @@ public sealed class UsageCsvWriterTests
                     Cost: [],
                     TariffMissing: false)
             ],
-            NextCursor: null,
-            Truncated: false);
+            NextCursor: null);
 
         string csv = UsageCsvWriter.Write(report);
         string[] lines = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
@@ -143,9 +141,8 @@ public sealed class UsageCsvWriterTests
             MultiCounted: true,
             MultiCountedNote: "multi-counted: a user in N groups is counted in each group",
             TenantTotal: null,
-            Rows: [],
-            NextCursor: null,
-            Truncated: false);
+            Items: [],
+            NextCursor: null);
 
         string csv = UsageCsvWriter.Write(report);
         csv.ShouldStartWith("# multi-counted: a user in N groups is counted in each group\r\nkey,");

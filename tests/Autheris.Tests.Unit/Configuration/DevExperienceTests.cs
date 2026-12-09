@@ -77,7 +77,7 @@ public sealed class DevExperienceTests
 
         personas.Count.ShouldBe(2);
         personas[0].Sid.ShouldBe("S-1-5-21-1000-1000-1000-1001");
-        personas[0].LoginUrl.ShouldBe("/api/dev/login/owner");
+        personas[0].LoginUrl.ShouldBe("/api/v1/dev/login/owner");
         personas[1].Sid.ShouldBe("S-1-5-21-BASIC-ANALYST-B");
         personas[1].Tenant.ShouldBe("tenant-b");
         JsonSerializer.Serialize(personas).ShouldNotContain("s3cret-pw");
@@ -119,7 +119,7 @@ public sealed class DevExperienceTests
     }
 
     [Fact]
-    public async Task Login_UnknownPersona_Returns404WithAvailableNames()
+    public async Task Login_UnknownPersona_Returns404WithConstantText()
     {
         var context = ContextWithAuth(out var auth);
 
@@ -127,7 +127,7 @@ public sealed class DevExperienceTests
         await result.ExecuteAsync(context);
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
-        (await BodyAsync(context)).ShouldContain("owner");
+        (await BodyAsync(context)).ShouldNotContain("owner", Case.Insensitive);
         await auth.DidNotReceiveWithAnyArgs().SignInAsync(default!, default, default!, default);
     }
 
@@ -170,7 +170,7 @@ public sealed class DevExperienceTests
         var banner = DevStartupBanner.Build(["http://localhost:5031", "https://localhost:7214"], options, Env("Development"));
 
         banner.ShouldContain("https://localhost:7214/graphql");
-        banner.ShouldContain("https://localhost:7214/api/dev/login/owner?redirect=/graphql");
+        banner.ShouldContain("https://localhost:7214/api/v1/dev/login/owner?redirect=/graphql");
         banner.ShouldNotContain("s3cret-pw");
         banner.ShouldContain("<hidden>");
         banner.ShouldContain("<hashed>");
@@ -203,7 +203,7 @@ public sealed class DevExperienceTests
         var banner = DevStartupBanner.Build(["http://0.0.0.0:5031"], CreateOptions(session: false), Env("Development"));
 
         banner.ShouldContain("http://localhost:5031/");
-        banner.ShouldNotContain("/api/dev/login/");
+        banner.ShouldNotContain("/api/v1/dev/login/");
         banner.ShouldContain("session cookie inactive");
     }
 
@@ -311,7 +311,7 @@ public sealed class DevExperienceTests
         var banner = DevStartupBanner.Build(["https://localhost:7214"], options, Env("Development"));
 
         banner.ShouldContain("https://localhost:7214/ui/bcp");
-        banner.ShouldContain("https://localhost:7214/api/dev/login/owner?redirect=/ui/bcp");
+        banner.ShouldContain("https://localhost:7214/api/v1/dev/login/owner?redirect=/ui/bcp");
     }
 
     [Fact]
@@ -372,5 +372,40 @@ public sealed class DevExperienceTests
             csp.ShouldBe(strictCsp);
             csp.ShouldNotContain("unsafe-inline");
         }
+    }
+
+    private sealed class DevRouteHost(string environment) : IEndpointRouteBuilder, IDisposable
+    {
+        private readonly ServiceProvider _provider = new ServiceCollection()
+            .AddRouting()
+            .AddLogging()
+            .AddSingleton(Env(environment))
+            .BuildServiceProvider();
+
+        public IServiceProvider ServiceProvider => _provider;
+        public ICollection<EndpointDataSource> DataSources { get; } = new List<EndpointDataSource>();
+        public Microsoft.AspNetCore.Builder.IApplicationBuilder CreateApplicationBuilder() => new Microsoft.AspNetCore.Builder.ApplicationBuilder(ServiceProvider);
+        public void Dispose() => _provider.Dispose();
+
+        public IReadOnlyList<string> Patterns() =>
+            DataSources.SelectMany(ds => ds.Endpoints).OfType<RouteEndpoint>().Select(e => e.RoutePattern.RawText ?? string.Empty).OrderBy(p => p, StringComparer.Ordinal).ToList();
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    [InlineData("")]
+    public void V1DevRoutes_AbsentWhenNotDevelopment(string environment)
+    {
+        // SEC-1624-10: the helper routes exist only while development features are on; elsewhere they are not mapped at all.
+        var options = CreateOptions();
+        using var development = new DevRouteHost("Development");
+        development.MapDevEndpoints(options);
+        development.Patterns().ShouldBe(["/api/v1/dev/info", "/api/v1/dev/login/{persona}", "/api/v1/dev/personas"]);
+
+        using var other = new DevRouteHost(environment);
+        other.MapDevEndpoints(options);
+        other.Patterns().ShouldBeEmpty();
     }
 }

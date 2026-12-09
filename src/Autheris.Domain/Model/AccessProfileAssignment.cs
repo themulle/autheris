@@ -18,12 +18,26 @@ public enum AccessProfileAssignmentKind
     Standard = 0
 }
 
+/// <summary>The decision state of an assignment: waiting for an approver, approved, or refused by an approver (a refused assignment never grants anything).</summary>
+public enum AccessProfileAssignmentStatus
+{
+    Pending = 0,
+    Approved = 1,
+    Rejected = 2
+}
+
 /// <summary>
 /// One row of <c>ACCESS_PROFILE_ASSIGNMENTS</c>. <see cref="AssignedAt"/> is the start of the current grant period (set by the repository, a
 /// renewal restarts it). <see cref="CreatedBy"/> is the requester, <see cref="ApprovedBy"/> the one approver (a single decision, issue #1132).
 /// </summary>
 public sealed record AccessProfileAssignment
 {
+    /// <summary>Server-generated identity of the assignment (stable across renewal); never taken from a client.</summary>
+    public Guid Id { get; init; }
+    public AccessProfileAssignmentStatus Status { get; init; } = AccessProfileAssignmentStatus.Pending;
+    public string? RejectedBy { get; init; }
+    public DateTimeOffset? RejectedAt { get; init; }
+    public string? RejectReason { get; init; }
     public required string Subject { get; init; }
     public AccessProfileSubjectType SubjectType { get; init; } = AccessProfileSubjectType.User;
     public DateTimeOffset AssignedAt { get; init; } = DateTimeOffset.UtcNow;
@@ -42,6 +56,13 @@ public sealed record AccessProfileAssignment
 public sealed class AccessProfileAssignmentRejectedException(string code, string message) : InvalidOperationException(message)
 {
     public string Code { get; } = code;
+}
+
+/// <summary>An approval was committed but the cache invalidation after it failed; <see cref="Decided"/> is the committed row (the decision stands, the caller must fail closed).</summary>
+public sealed class AccessProfileInvalidationFailedException(AccessProfileAssignment decided, Exception inner)
+    : InvalidOperationException("The decision was stored but the access profile cache could not be invalidated.", inner)
+{
+    public AccessProfileAssignment Decided { get; } = decided;
 }
 
 /// <summary>
@@ -65,6 +86,15 @@ public static class AccessProfileAssignmentRules
     public const string SelfRenewal = "RENEWAL_BY_GRANTEE_FORBIDDEN";
     public const string KindConflict = "ASSIGNMENT_KIND_CONFLICT";
     public const string RoleSubjectUnsupported = "ROLE_ASSIGNEE_UNSUPPORTED";
+    /// <summary>The assignment is not waiting for a decision (already decided, or its profile needs no approval).</summary>
+    public const string NotPending = "ASSIGNMENT_NOT_PENDING";
+
+    /// <summary>Only an <c>Unmasked</c> profile needs an approver; every other mode can only tighten access.</summary>
+    public static bool NeedsApproval(AccessProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return profile.MaskingMode == MaskingPolicyMode.Unmasked;
+    }
 
     private static bool Same(string? a, string? b) => a != null && b != null && string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
@@ -180,6 +210,11 @@ public static class AccessProfileAssignmentRules
     /// <summary>Whether <paramref name="a"/> grants <paramref name="profile"/> at <paramref name="now"/>. Anything doubtful is not effective (fail closed).</summary>
     public static bool IsEffective(AccessProfile profile, AccessProfileAssignment a, DateTimeOffset now, IIndividualGrantLimits limits)
     {
+        if (a.Status == AccessProfileAssignmentStatus.Rejected)
+        {
+            return false;
+        }
+
         if (!Enum.IsDefined(a.Kind))
         {
             return false;

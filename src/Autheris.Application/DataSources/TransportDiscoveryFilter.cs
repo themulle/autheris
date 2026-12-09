@@ -36,8 +36,33 @@ public static class TransportDiscoveryFilter
 
         try
         {
-            var canonical = resolver.CanonicalName(logicalSource);
-            return DataSourceTransportGate.Decide(resolver, canonical, transport, catalogKnown: true).IsAllowed;
+            return DataSourceTransportGate.Decide(resolver, logicalSource, transport, catalogKnown: true).IsAllowed;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Enablement-only form for listings that run without an ingress transport (service layer): a table whose logical source is not enabled
+    /// (default data source or <c>DataSources:Allowlist</c>) is hidden. The reserved product source and the tenant semantic domain are exempt.
+    /// No resolver leaves the list unfiltered; every doubt (blank source, resolver failure) hides.
+    /// </summary>
+    public static IReadOnlyList<TableMetadata> ApplyEnablement(IDataSourceOptionsResolver? resolver, IReadOnlyList<TableMetadata> tables)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        return resolver is null ? tables : tables.Where(t => IsSourceEnabledForListing(resolver, t)).ToList();
+    }
+
+    private static bool IsSourceEnabledForListing(IDataSourceOptionsResolver resolver, TableMetadata table)
+    {
+        try
+        {
+            var source = DataSourceAllowlistGuard.LogicalDataSource(table);
+            return Autheris.Application.Products.ProductSource.IsProductSource(source) ||
+                   Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IsInSemanticDomain(table.Identifier) ||
+                   (!string.IsNullOrWhiteSpace(source) && resolver.IsEnabled(source));
         }
         catch (Exception)
         {

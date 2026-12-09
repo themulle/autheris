@@ -90,11 +90,11 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                DefaultDataSourceName = DataSource,
-                AllowedDataSources = [DataSource]
+                DefaultDataSourceName = DataSource
             },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = [DataSource],
                 TenantColumnExemptTables = [archiveId.ToString(), archiveId.ToQualifiedName()],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
@@ -164,11 +164,11 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                DefaultDataSourceName = DataSource,
-                AllowedDataSources = [DataSource]
+                DefaultDataSourceName = DataSource
             },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = [DataSource],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     [DataSource] = new() { Provider = "PostgreSql", ConnectionString = "Host=localhost;Database=testdb" }

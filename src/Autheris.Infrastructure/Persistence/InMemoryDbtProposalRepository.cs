@@ -32,6 +32,17 @@ public sealed class InMemoryDbtProposalRepository : IDbtProposalRepository
         return Task.FromResult<IReadOnlyList<DbtMetadataProposal>>(query.ToList());
     }
 
+    public Task<IReadOnlyList<DbtMetadataProposal>> GetPendingProposalsAsync(TableIdentifier? table, int maxRows, CancellationToken ct)
+    {
+        var query = _proposals.Values.Where(p => p.Status == DbtProposalStatus.PendingReview);
+        if (table.HasValue)
+        {
+            query = query.Where(p => p.Table == table.Value);
+        }
+
+        return Task.FromResult<IReadOnlyList<DbtMetadataProposal>>([.. query.Take(maxRows)]);
+    }
+
     public Task<DbtMetadataProposal?> GetProposalByIdAsync(Guid proposalId, CancellationToken ct = default)
     {
         _proposals.TryGetValue(proposalId, out var proposal);

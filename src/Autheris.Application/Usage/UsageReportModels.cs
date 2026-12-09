@@ -3,6 +3,7 @@ namespace Autheris.Application.Usage;
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using Autheris.Application.Common.Paging;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options.DataSources;
 
@@ -40,7 +41,7 @@ public sealed record UsageReportRowDto(
     string? GroupName,
     string? BillingGroup,
     string? DataSource,
-    string? TableId,
+    string? DatasetId,
     string? Transport,
     string? Application,
     string? ClientId,
@@ -76,9 +77,8 @@ public sealed record UsageReportResponse(
     bool MultiCounted,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MultiCountedNote,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UsageReportRowDto? TenantTotal,
-    IReadOnlyList<UsageReportRowDto> Rows,
-    string? NextCursor,
-    bool Truncated);
+    IReadOnlyList<UsageReportRowDto> Items,
+    string? NextCursor) : Page<UsageReportRowDto>(Items, NextCursor);
 
 /// <summary>Audit context attached to audited usage reports and user erasure requests.</summary>
 public sealed record UsageReportAuditContext(

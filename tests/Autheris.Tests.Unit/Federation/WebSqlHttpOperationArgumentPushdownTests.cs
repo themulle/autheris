@@ -114,6 +114,7 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
 
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["jobs"] },
             Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions { Enabled = true, CrossSource = new CrossSourceOptions { Enabled = true } }
         };

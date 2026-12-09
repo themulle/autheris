@@ -49,10 +49,6 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization()
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        group.MapGet("/domains", ListBusinessDomainsAsync)
-        .RequireAuthorization()
-        .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
         group.MapGet("/containers", ListContainersAsync)
         .RequireAuthorization()
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
@@ -125,11 +121,6 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
-        // Also expose on /api/governance/datasources (R-54)
-        app.MapPost("/api/governance/datasources", RegisterDatasourceHandler)
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-
         group.MapGet("/search", (
             string? q,
             string? domain,
@@ -142,8 +133,8 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization()
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        // R-61: GET /api/governance/principals?q=
-        app.MapGet("/api/governance/principals", async (
+        // R-61: GET /api/v1/governance/principals?q=
+        app.MapGet("/api/v1/governance/principals", async (
             string? q,
             IPrincipalResolverService resolverService,
             HttpContext httpContext,
@@ -192,54 +183,29 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Delegated, AuditEventTypes.DatasourceTested);
 
-        // B-15: PUT /api/v1/catalog/datasets/{id}/state
-        group.MapPut("/datasets/{id}/state", SetDatasetStateHandler)
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApplied);
-
-        // Issue #94: PUT /api/v1/catalog/datasets/{id}/keys (and /api/catalog/datasets/{id}/keys)
-        group.MapPut("/datasets/{id}/keys", SetDatasetKeysHandler)
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged);
-
-        // PUT /api/v1/catalog/datasets/{id}/definition
-        group.MapPut("/datasets/{id}/definition", PutDatasetDefinitionHandler)
+        // PUT /api/v1/catalog/datasets/{datasetId}/definition
+        group.MapPut("/datasets/{datasetId}/definition", PutDatasetDefinitionHandler)
         .WithRequestBodyLimit(1024 * 1024)
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged);
 
-        app.MapPut("/api/catalog/datasets/{id}/keys", SetDatasetKeysHandler)
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged);
-
-        // Issue #221: PUT /api/v1/catalog/datasets/{id}/required-filters (and /api/catalog/datasets/{id}/required-filters)
-        group.MapPut("/datasets/{id}/required-filters", SetDatasetRequiredFiltersHandler)
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-
-        app.MapPut("/api/catalog/datasets/{id}/required-filters", SetDatasetRequiredFiltersHandler)
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-
         // Discovery Artifacts (samples + column/table statistics)
-        group.MapPut("/datasets/{id}/discovery-artifacts", PutDiscoveryArtifactsHandler)
+        group.MapPut("/datasets/{datasetId}/discovery-artifacts", PutDiscoveryArtifactsHandler)
         .WithRequestBodyLimit(Autheris.Application.Catalog.Services.CatalogDiscoverySettings.HardMaxArtifactBytes)
         .RequireAuthorization()
         .WithAudit(AuditLevel.Delegated, AuditEventTypes.CatalogDiscoveryArtifactsChanged);
 
-        group.MapDelete("/datasets/{id}/discovery-artifacts", DeleteDiscoveryArtifactsHandler)
+        group.MapDelete("/datasets/{datasetId}/discovery-artifacts", DeleteDiscoveryArtifactsHandler)
         .RequireAuthorization()
         .WithAudit(AuditLevel.Delegated, AuditEventTypes.CatalogDiscoveryArtifactsChanged);
 
-        group.MapGet("/datasets/{id}/samples", GetDiscoverySamplesHandler)
+        group.MapGet("/datasets/{datasetId}/samples", GetDiscoverySamplesHandler)
         .RequireAuthorization()
         .WithAudit(AuditLevel.Delegated, AuditEventTypes.MetadataSampleRead);
 
         // Issue #111: dataset tags and discovery flags. RequireAuthorization() only: owners must reach the routes, so the
         // decision (admin class, owner or delegate) is taken inside DatasetCatalogAdminService.
         MapDatasetCatalogRoutes(group);
-        var legacyCatalog = app.MapGroup("/api/catalog").WithIngressTransport(DataSourceTransportFlags.Rest);
-        MapDatasetCatalogRoutes(legacyCatalog);
 
         group.MapPut("/relations/{relationId:guid}/cross-data-source", SetRelationCrossDataSourceAsync)
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
@@ -257,7 +223,7 @@ public static partial class CatalogApiEndpoints
     {
         if (!EndpointSecurity.IsCanonicalClusterAdmin(context.User))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         var updated = await relationRepo.SetRelationCrossDataSourceOptInAsync(relationId, request.AllowCrossDataSource, ct);
@@ -270,102 +236,96 @@ public static partial class CatalogApiEndpoints
 
     private static void MapDatasetCatalogRoutes(IEndpointRouteBuilder group)
     {
-        group.MapGet("/datasets/{id}/catalog-settings", GetDatasetCatalogSettingsHandler)
+        group.MapGet("/datasets/{datasetId}/catalog-settings", GetDatasetCatalogSettingsHandler)
         .RequireAuthorization()
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        group.MapPut("/datasets/{id}/tags", PutDatasetTagsHandler)
+        group.MapPatch("/datasets/{datasetId}/catalog-settings", PatchDatasetCatalogSettingsHandler)
+        .WithRequestBodyLimit(PatchBodyLimitBytes)
         .RequireAuthorization()
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogTagsChanged);
-
-        group.MapPost("/datasets/{id}/tags", PostDatasetTagsHandler)
-        .RequireAuthorization()
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogTagsChanged);
-
-        group.MapPut("/datasets/{id}/discovery", PutDatasetDiscoveryHandler)
-        .RequireAuthorization()
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogVisibilityChanged);
-
-        group.MapPut("/datasets/{id}/privacy", PutDatasetPrivacyHandler)
-        .RequireAuthorization()
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogMinGroupSizeChanged);
+        .WithIfMatch()
+        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogSettingsChanged);
     }
 
-    internal static async Task<IResult> PutDatasetPrivacyHandler(
-        string id,
-        SetDatasetPrivacyDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
-        HttpContext httpContext,
-        CancellationToken ct)
+    /// <summary>
+    /// The one strict parse of a routed dataset address. A malformed value (a table GUID included) answers a fixed 400 that never echoes the input,
+    /// and the audit target is a fixed literal; a valid value sets the canonical form as the audit target.
+    /// </summary>
+    internal static bool TryParseDatasetRoute(string? datasetId, HttpContext httpContext, out string canonical, out IResult? problem) =>
+        TryParseDatasetRoute(datasetId, httpContext, out _, out canonical, out problem);
+
+    /// <summary>The same strict parse, also returning the parsed identifier.</summary>
+    internal static bool TryParseDatasetRoute(string? datasetId, HttpContext httpContext, out TableIdentifier parsed, out string canonical, out IResult? problem)
     {
-        var edit = request is null || (request.MinGroupSize is null && !request.NonPersonal.HasValue)
-            ? new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null) { Malformed = true }
-            : new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null, request.MinGroupSize, request.NonPersonal);
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct).ConfigureAwait(false));
+        var audit = httpContext.Features.Get<AuditContext>();
+        if (!DatasetId.TryParse(datasetId, out parsed))
+        {
+            audit?.Describe(InvalidIdentifierAuditTarget);
+            canonical = string.Empty;
+            problem = ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
+            return false;
+        }
+
+        canonical = DatasetId.Format(parsed);
+        audit?.Describe(canonical);
+        problem = null;
+        return true;
     }
+
+    internal const string InvalidIdentifierAuditTarget = "invalid-identifier";
 
     internal static async Task<IResult> GetDatasetCatalogSettingsHandler(
-        string id,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
-        HttpContext httpContext,
-        CancellationToken ct)
-        => MapCatalogResult(await service.GetAsync(httpContext.User, id, ct).ConfigureAwait(false));
-
-    internal static async Task<IResult> PutDatasetTagsHandler(
-        string id,
-        SetDatasetTagsDto? request,
+        string datasetId,
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
         HttpContext httpContext,
         CancellationToken ct)
     {
-        var edit = request?.Tags is null
-            ? new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null) { Malformed = true }
-            : new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(request.Tags, null, null);
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct).ConfigureAwait(false));
+        if (!TryParseDatasetRoute(datasetId, httpContext, out var dataset, out var invalid))
+        {
+            return invalid!;
+        }
+
+        return MapCatalogResult(await service.GetAsync(httpContext.User, dataset, ct).ConfigureAwait(false), httpContext);
     }
 
-    internal static async Task<IResult> PostDatasetTagsHandler(
-        string id,
-        ChangeDatasetTagsDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        var edit = request is null || (request.Add is null && request.Remove is null)
-            ? new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null) { Malformed = true }
-            : new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, request.Add, request.Remove);
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct).ConfigureAwait(false));
-    }
-
-    internal static async Task<IResult> PutDatasetDiscoveryHandler(
-        string id,
-        SetDatasetDiscoveryDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        var edit = request is null || (!request.Hidden.HasValue && request.HiddenColumns is null && !request.SamplesDisabled.HasValue)
-            ? new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null) { Malformed = true }
-            : new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null, null, null, request.Hidden, request.HiddenColumns, request.SamplesDisabled);
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct).ConfigureAwait(false));
-    }
-
-    /// <summary>One mapping for all four routes; NotFound has one fixed body so unknown, inactive and non-manageable datasets cannot be told apart.</summary>
-    private static IResult MapCatalogResult(Autheris.Application.Governance.Interfaces.DatasetCatalogResult result)
+    /// <summary>
+    /// One mapping for GET and PATCH catalog-settings; NotFound has one fixed body so unknown, inactive and non-manageable datasets cannot be told
+    /// apart. Every outcome is mapped explicitly: an unknown outcome is a 500, never a 200.
+    /// </summary>
+    private static IResult MapCatalogResult(Autheris.Application.Governance.Interfaces.DatasetCatalogResult result, HttpContext httpContext)
     {
         switch (result.Outcome)
         {
             case Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Applied:
             case Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Unchanged:
                 var settings = result.Settings!;
+                if (result.ETag is not null)
+                {
+                    httpContext.Response.Headers.ETag = IfMatchPrecondition.ToETag(result.ETag);
+                }
+
+                // The structural members go only to a caller that holds governance capacity; everyone else gets the catalog members alone.
+                var snapshot = result.StructuralVisible ? result.Snapshot : null;
                 return Results.Ok(new DatasetCatalogSettingsDto(
                     result.Table!.Value.ToString(),
                     [.. settings.Tags.OrderBy(t => t.Tag, StringComparer.Ordinal).Select(t => new DatasetTagDto(t.Tag, t.Source == DatasetTagSource.Dbt ? "dbt" : "admin"))],
                     settings.MinGroupSize,
                     settings.NonPersonal,
-                    result.Warning));
+                    result.Warning,
+                    snapshot?.RequiredFilters.Columns,
+                    snapshot?.RequiredFilters.Groups,
+                    snapshot?.State,
+                    snapshot is null ? null : Autheris.Application.Governance.Interfaces.DatasetSettingsView.Keys(snapshot.Keys)));
             case Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Forbidden:
-                return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Access to the dataset is denied.");
+                return result.RequiredPolicy is { } policy
+                    ? ApiProblems.Problem(
+                        StatusCodes.Status403Forbidden,
+                        ApiErrorCodes.AccessDenied,
+                        "Access to the dataset is denied.",
+                        httpContext,
+                        title: "Forbidden",
+                        extraExtensions: new Dictionary<string, object?> { ["requiredPolicy"] = policy })
+                    : ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Access to the dataset is denied.");
             case Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.InvalidTag:
                 return ApiProblems.BadRequest(ApiErrorCodes.InvalidTag, "The tag is invalid.");
             case Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.TagLimitExceeded:
@@ -374,48 +334,20 @@ public static partial class CatalogApiEndpoints
                 return ApiProblems.BadRequest(ApiErrorCodes.InvalidColumns, "One or more column names are invalid.");
             case Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.InvalidRequest:
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The request is invalid.");
+            case Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.InvalidKeyDefinition:
+                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The table key or index definition is invalid.", httpContext);
+            case Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.PreconditionFailed:
+                return IfMatchPrecondition.Failed(httpContext);
             case Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Unavailable:
                 return ApiProblems.ServiceUnavailable();
-            default:
+            case Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.NotFound:
                 return ApiProblems.Indistinguishable(StatusCodes.Status404NotFound, ApiErrorCodes.ResourceNotFound, "The dataset was not found.");
+            default:
+                return ApiProblems.Problem(StatusCodes.Status500InternalServerError, ApiErrorCodes.InternalError, "The request could not be completed.", httpContext);
         }
-    }
-
-    /// <summary>
-    /// A key or required-filter change reaches only a table of the request tenant. A table without an owner tenant (shared catalog) is changed by a
-    /// canonical ClusterAdmin or by the catalog owner tenant. This is broader than discovery artifact mutations, which allow only the catalog owner
-    /// tenant: a ClusterAdmin is global, and an owned table of another tenant still needs that tenant selected. Foreign and unknown tables answer alike.
-    /// </summary>
-    private static bool MayMutateTable(HttpContext httpContext, TableMetadata table)
-    {
-        var requestTenant = EndpointSecurity.GetRequestTenant(httpContext);
-        if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
-        {
-            return SemanticVirtualTables.BelongsToTenant(table, requestTenant);
-        }
-
-        if (!string.IsNullOrWhiteSpace(table.OwnerTenantId))
-        {
-            return string.Equals(table.OwnerTenantId, requestTenant.Value, StringComparison.OrdinalIgnoreCase);
-        }
-
-        if (EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User))
-        {
-            return true;
-        }
-
-        var gatewayOptions = (httpContext.RequestServices?.GetService(typeof(IOptions<GatewayOptions>)) as IOptions<GatewayOptions>)?.Value ?? new GatewayOptions();
-        return CallerScopeResolver.IsOwner(requestTenant, TenantResolver.EffectiveDefaultOf(gatewayOptions.Tenancy));
     }
 
     private static IResult DatasetKeysNotFound() => ApiProblems.Indistinguishable(StatusCodes.Status404NotFound, ApiErrorCodes.ResourceNotFound, "The dataset was not found.");
-
-    /// <summary>Resolves an active dataset by table id or domain.schema.table (shared with the row filter strategy endpoints).</summary>
-    private static Task<TableIdentifier?> ResolveActiveDatasetAsync(
-        string? id,
-        Autheris.Application.Common.Interfaces.ITableMetadataRepository metadataRepository,
-        CancellationToken ct)
-        => Autheris.Application.Governance.Services.DatasetIdResolver.ResolveActiveAsync(id, metadataRepository, ct);
 
     /// <summary>Resolves the tenant a governance admin is confined to (null for global scope); returns a denial result when the tenant cannot be resolved.</summary>
     private static IResult? ResolveTenantRestriction(HttpContext httpContext, out TenantId? restrictToTenant)
@@ -443,273 +375,18 @@ public static partial class CatalogApiEndpoints
         return null;
     }
 
-    internal static async Task<IResult> SetDatasetKeysHandler(
-        string id,
-        SetDatasetKeysDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Common.Interfaces.ITableMetadataRepository metadataRepository,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Audit.IAuditWriter auditWriter,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        if (httpContext.User.GetUserSid() is not { } actorSid)
-        {
-            // Fail closed: a change without an identifiable actor is never written (no placeholder SID in the HMAC-chained audit).
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-
-        if (request == null)
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The key definition payload is required.", httpContext);
-        }
-
-        var tableId = await ResolveActiveDatasetAsync(id, metadataRepository, ct).ConfigureAwait(false);
-        if (tableId is null)
-        {
-            return DatasetKeysNotFound();
-        }
-
-        TableMetadata? keysTarget;
-        try
-        {
-            keysTarget = await metadataRepository.GetTableMetadataAsync(tableId.Value, ct).ConfigureAwait(false);
-        }
-        catch (TableMetadataUnavailableException)
-        {
-            // A corrupt stored key definition must stay repairable through this route. The owner is then unknown, so the table is judged
-            // as shared: only a canonical ClusterAdmin or the deployment's default tenant may write it (never broader than a shared table).
-            keysTarget = new TableMetadata { Identifier = tableId.Value };
-        }
-
-        if (keysTarget is null || !MayMutateTable(httpContext, keysTarget))
-        {
-            return DatasetKeysNotFound();
-        }
-
-        var pkColumns = request.PrimaryKey ?? request.PrimaryKeyColumns ?? Array.Empty<string>();
-
-        // Issue #390 (I390-SC-06/13): directions are the closed strings ASC/DESC with exactly one entry per column. Any other value or a count mismatch
-        // is refused before anything is persisted, with the generic message (the value is never echoed).
-        IReadOnlyList<KeyColumnDirection>? pkDirections = null;
-        if (request.PrimaryKeyDirections is not null && !TryParseDirections(request.PrimaryKeyDirections, pkColumns.Count, out pkDirections))
-        {
-            return InvalidKeyDefinition(httpContext);
-        }
-
-        if (request.Indexes != null && System.Linq.Enumerable.Any(request.Indexes, i => i is { Unique: not null, IsUnique: not null } && i.Unique != i.IsUnique))
-        {
-            // `unique` is canonical, `isUnique` an accepted alias; contradicting values are refused with the generic message.
-            return InvalidKeyDefinition(httpContext);
-        }
-
-        var indexList = new System.Collections.Generic.List<TableIndexDefinition>();
-        if (request.Indexes != null)
-        {
-            foreach (var i in request.Indexes)
-            {
-                IReadOnlyList<KeyColumnDirection>? indexDirections = null;
-                if (i?.Directions is not null && !TryParseDirections(i.Directions, i.Columns?.Count ?? 0, out indexDirections))
-                {
-                    return InvalidKeyDefinition(httpContext);
-                }
-
-                indexList.Add(new TableIndexDefinition(
-                    i?.Name ?? string.Empty,
-                    i?.Columns ?? Array.Empty<string>(),
-                    i?.Unique ?? i?.IsUnique ?? false,
-                    indexDirections));
-            }
-        }
-
-        System.Collections.Generic.IReadOnlyList<TableIndexDefinition> indexes = indexList;
-
-        // The caps are enforced by the validator inside the repository before anything is allocated per element.
-        TableKeyDefinitionChange? change;
-        try
-        {
-            change = await metadataRepository.ReplaceTableKeyDefinitionAsync(tableId.Value, pkColumns, indexes, pkDirections, ct).ConfigureAwait(false);
-        }
-        catch (TableDefinitionException)
-        {
-            return InvalidKeyDefinition(httpContext);
-        }
-
-        if (change is null)
-        {
-            return DatasetKeysNotFound();
-        }
-
-        // a changed definition is traceable in the HMAC-chained audit log (identifiers only, no data). Post-commit: a client
-        // disconnect must not drop the record; an unavailable audit store surfaces as 503 through the exception handler (fail closed).
-        await auditWriter.RecordRequiredAsync(new AuditLogEntry
-        {
-            TenantId = EndpointSecurity.GetRequestTenant(httpContext),
-            EventType = AuditEventTypes.CatalogKeyDefinitionChanged,
-            ActorSid = actorSid,
-            TargetTable = tableId.Value.ToString(),
-            Decision = "ALLOW",
-            TraceId = httpContext.TraceIdentifier,
-            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                datasetId = tableId.Value.ToString(),
-                before = change.BeforeUnavailable
-                    ? (object)new { unavailable = true }
-                    : KeyDefinitionAuditView(change.Before),
-                after = KeyDefinitionAuditView(change.After)
-            })
-        }, CancellationToken.None).ConfigureAwait(false);
-
-        var response = KeyDefinitionAuditView(change.After);
-        response["datasetId"] = tableId.Value.ToString();
-        return Results.Ok(response);
-    }
-
-    /// <summary>Parses <c>ASC</c>/<c>DESC</c> strings (ignoring case); false for any other value, a count other than <paramref name="expectedCount"/> or more than the key column limit.</summary>
-    private static bool TryParseDirections(
-        System.Collections.Generic.IReadOnlyList<string?> values,
-        int expectedCount,
-        out IReadOnlyList<KeyColumnDirection>? directions)
-    {
-        directions = null;
-        if (values.Count != expectedCount || values.Count > TableKeyDefinitionValidator.MaxColumnsPerKey)
-        {
-            return false;
-        }
-
-        var parsed = new KeyColumnDirection[values.Count];
-        for (var n = 0; n < parsed.Length; n++)
-        {
-            if (!KeyDirections.TryParse(values[n], out parsed[n]))
-            {
-                return false;
-            }
-        }
-
-        directions = parsed;
-        return true;
-    }
-
-    private static IResult InvalidKeyDefinition(HttpContext httpContext) =>
-        ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The table key or index definition is invalid.", httpContext);
-
-    /// <summary>
-    /// Audit view of a key definition (identifiers only). Issue #390: <c>primaryKeyDirections</c> appears only when a column is descending, as the
-    /// closed strings <c>ASC</c>/<c>DESC</c>, so the details of a table without a declared direction are unchanged; index directions serialize with the index.
-    /// </summary>
-    private static System.Collections.Generic.Dictionary<string, object> KeyDefinitionAuditView(TableKeyDefinition definition)
-    {
-        var view = new System.Collections.Generic.Dictionary<string, object>
-        {
-            ["primaryKey"] = definition.PrimaryKey,
-            ["indexes"] = definition.Indexes
-        };
-        if (KeyDirections.AnyDescending(definition.PrimaryKeyDirections))
-        {
-            view["primaryKeyDirections"] = KeyDirections.ToWire(definition.PrimaryKeyDirections);
-        }
-
-        return view;
-    }
-
-    internal static async Task<IResult> SetDatasetRequiredFiltersHandler(
-        string id,
-        SetDatasetRequiredFiltersDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Common.Interfaces.ITableMetadataRepository metadataRepository,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Audit.IAuditWriter auditWriter,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        var tableId = await ResolveActiveDatasetAsync(id, metadataRepository, ct).ConfigureAwait(false);
-        if (tableId is null)
-        {
-            return DatasetKeysNotFound();
-        }
-
-        var meta = await metadataRepository.GetTableMetadataAsync(tableId.Value, ct).ConfigureAwait(false);
-        if (meta is null || !MayMutateTable(httpContext, meta))
-        {
-            return DatasetKeysNotFound();
-        }
-
-        var reqCols = request?.RequiredFilterColumns?.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToImmutableArray()
-            ?? ImmutableArray<string>.Empty;
-
-        var reqGroupsList = new List<ImmutableArray<string>>();
-        if (request?.RequiredFilterColumnGroups is not null)
-        {
-            foreach (var g in request.RequiredFilterColumnGroups)
-            {
-                if (g is not null)
-                {
-                    var groupCols = g.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToImmutableArray();
-                    if (groupCols.Length > 0)
-                    {
-                        reqGroupsList.Add(groupCols);
-                    }
-                }
-            }
-        }
-        var reqGroups = reqGroupsList.ToImmutableArray();
-
-        var colNames = new HashSet<string>(meta.Columns.Select(c => c.ColumnName), StringComparer.OrdinalIgnoreCase);
-        foreach (var c in reqCols)
-        {
-            if (!colNames.Contains(c))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "A referenced column does not exist on the table.", httpContext);
-            }
-        }
-        foreach (var group in reqGroups)
-        {
-            foreach (var c in group)
-            {
-                if (!colNames.Contains(c))
-                {
-                    return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "A referenced column does not exist on the table.", httpContext);
-                }
-            }
-        }
-
-        var updatedTable = meta.Table with
-        {
-            RequiredFilterColumns = reqCols,
-            RequiredFilterColumnGroups = reqGroups
-        };
-
-        var updatedMeta = meta with { Table = updatedTable };
-        await metadataRepository.UpsertTableMetadataAsync(updatedMeta, ct).ConfigureAwait(false);
-
-        var actorSid = httpContext.User.GetUserSid()?.Value ?? httpContext.User.Identity?.Name ?? "system-admin";
-        await auditWriter.RecordRequiredAsync(new AuditLogEntry
-        {
-            TenantId = EndpointSecurity.GetRequestTenant(httpContext),
-            EventType = AuditEventTypes.AuditConfigChanged,
-            ActorSid = actorSid,
-            TargetTable = tableId.Value.ToString(),
-            Decision = "ALLOW",
-            TraceId = httpContext.TraceIdentifier,
-            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                datasetId = tableId.Value.ToString(),
-                requiredFilterColumns = reqCols,
-                requiredFilterColumnGroups = reqGroups
-            })
-        }, CancellationToken.None).ConfigureAwait(false);
-
-        return Results.Ok(new
-        {
-            datasetId = tableId.Value.ToString(),
-            requiredFilterColumns = reqCols,
-            requiredFilterColumnGroups = reqGroups
-        });
-    }
-
     internal static async Task<IResult> PutDiscoveryArtifactsHandler(
-        string id,
+        string datasetId,
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Catalog.Discovery.IDiscoveryArtifactService artifactService,
         [Microsoft.AspNetCore.Mvc.FromServices] Microsoft.Extensions.Options.IOptions<Autheris.Application.Catalog.Services.CatalogDiscoveryOptions>? discoveryOptions,
         HttpContext httpContext,
         CancellationToken ct)
     {
+        if (!TryParseDatasetRoute(datasetId, httpContext, out var dataset, out var invalid))
+        {
+            return invalid!;
+        }
+
         var configuredMax = discoveryOptions?.Value.Discovery.MaxArtifactBytes ?? Autheris.Application.Catalog.Services.CatalogDiscoverySettings.HardMaxArtifactBytes;
         var hardCap = Math.Clamp(configuredMax, 1L, Autheris.Application.Catalog.Services.CatalogDiscoverySettings.HardMaxArtifactBytes);
         var (rawBytes, limitExceeded) = await ReadBoundedBodyAsync(httpContext.Request.Body, hardCap, ct).ConfigureAwait(false);
@@ -722,30 +399,40 @@ public static partial class CatalogApiEndpoints
                 new Dictionary<string, object?> { ["violation"] = "BODY_TOO_LARGE" });
         }
 
-        var result = await artifactService.UpsertAsync(httpContext.User, id, rawBytes, source: "rest", ct).ConfigureAwait(false);
+        var result = await artifactService.UpsertAsync(httpContext.User, dataset, rawBytes, source: "rest", ct).ConfigureAwait(false);
         return MapArtifactWriteResult(result, httpContext);
     }
 
     internal static async Task<IResult> DeleteDiscoveryArtifactsHandler(
-        string id,
+        string datasetId,
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Catalog.Discovery.IDiscoveryArtifactService artifactService,
         HttpContext httpContext,
         CancellationToken ct)
     {
-        var result = await artifactService.DeleteAsync(httpContext.User, id, source: "rest", ct).ConfigureAwait(false);
+        if (!TryParseDatasetRoute(datasetId, httpContext, out var dataset, out var invalid))
+        {
+            return invalid!;
+        }
+
+        var result = await artifactService.DeleteAsync(httpContext.User, dataset, source: "rest", ct).ConfigureAwait(false);
         return MapArtifactWriteResult(result, httpContext);
     }
 
     internal static async Task<IResult> GetDiscoverySamplesHandler(
-        string id,
+        string datasetId,
         [Microsoft.AspNetCore.Mvc.FromQuery] int? limit,
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Catalog.Discovery.IDiscoveryArtifactService artifactService,
         HttpContext httpContext,
         CancellationToken ct)
     {
+        if (!TryParseDatasetRoute(datasetId, httpContext, out var dataset, out var invalid))
+        {
+            return invalid!;
+        }
+
         var result = await artifactService.GetSamplesAsync(
             httpContext.User,
-            id,
+            dataset,
             limit,
             Autheris.Application.Catalog.Discovery.DiscoverySurface.Rest,
             ct).ConfigureAwait(false);
@@ -812,34 +499,6 @@ public static partial class CatalogApiEndpoints
 
             ms.Write(buffer, 0, read);
         }
-    }
-
-    internal static async Task<IResult> SetDatasetStateHandler(
-        string id,
-        AdminSetDatasetStateDto? request,
-        Autheris.Application.Governance.Interfaces.IAccessPlanningService accessPlanningService,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        if (request == null || string.IsNullOrWhiteSpace(request.State))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The state is required.", httpContext);
-        }
-
-        if (ResolveTenantRestriction(httpContext, out var restrictToTenant) is { } denied)
-        {
-            return denied;
-        }
-
-        var adminSid = httpContext.User.GetUserSid()?.Value ?? httpContext.User.Identity?.Name ?? "system-admin";
-        var planningRequest = new AdminSetDatasetStateRequest(id, request.State, request.Reason);
-        var result = await accessPlanningService.SetDatasetStateAsync(planningRequest, adminSid, EndpointSecurity.GetRequestTenant(httpContext).Value, restrictToTenant, ct);
-        if (!result.Success)
-        {
-            return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The dataset was not found.", httpContext);
-        }
-
-        return Results.Ok(result);
     }
 
     internal static async Task<IResult> RegisterDatasourceHandler(
