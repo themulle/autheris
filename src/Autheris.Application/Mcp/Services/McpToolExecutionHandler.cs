@@ -420,6 +420,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 accessStatus = h.AccessStatus,
                 matched_terms = h.MatchedTerms.Select(t => DiscoveryTextSanitizer.SanitizeRequiredText(t, string.Empty, DiscoveryTextSanitizer.MaxDisplayNameRunes)).ToList(),
                 matched_columns = h.RelevantColumns,
+                matched_metrics = h.MatchedMetrics,
                 columns = h.RelevantColumns.Select(c => new { name = c, sqlName = c }).ToList(),
                 join_relations = h.RelatedJoinPaths.Select(r => new
                 {
@@ -934,10 +935,13 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         return JsonSerializer.Serialize(envelope([]), JsonOpts);
     }
 
-    private ClaimsPrincipal BuildUserPrincipal(McpSessionContext session)
+    private ClaimsPrincipal BuildUserPrincipal(McpSessionContext session) => BuildUserPrincipal(session, _timeProvider);
+
+    /// <summary>The principal a tool executes as; the guardrail decides with the same principal.</summary>
+    internal static ClaimsPrincipal BuildUserPrincipal(McpSessionContext session, TimeProvider timeProvider)
     {
         // SR-M-08: same principal as the other MCP paths (user SID, groups, claims, read-only marker); app-only sessions stay marked as such.
-        var principal = McpProtocolHandler.BuildPrincipalFromSession(session, _timeProvider)!;
+        var principal = McpProtocolHandler.BuildPrincipalFromSession(session, timeProvider)!;
         if (!string.IsNullOrWhiteSpace(session.TenantId) && principal.Identity is ClaimsIdentity identity)
         {
             identity.AddClaim(new Claim("tid", session.TenantId));

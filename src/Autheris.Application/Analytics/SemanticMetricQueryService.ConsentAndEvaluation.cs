@@ -27,246 +27,33 @@ public sealed partial class SemanticMetricQueryService
         TableMetadata tableMetadata,
         IReadOnlyList<DbtMetric> metrics,
         CancellationToken ct) =>
-        ResolveMetricAndTableDecisionCoreAsync(principal, userSid, tenantId, tableMetadata, metrics, semanticModelName: null, ct);
+        ResolveMetricAndTableDecisionCoreAsync(principal, userSid, tenantId, tableMetadata, metrics, inputMetrics: [], semanticModelName: null, ct);
 
-    private async Task<(TableAccessDecision Decision, bool HasMetricConsent)> ResolveMetricAndTableDecisionCoreAsync(
+    private Task<(TableAccessDecision Decision, bool HasMetricConsent)> ResolveMetricAndTableDecisionCoreAsync(
         ClaimsPrincipal principal,
         Sid userSid,
         TenantId tenantId,
         TableMetadata tableMetadata,
         IReadOnlyList<DbtMetric> metrics,
+        IReadOnlyList<DbtMetric> inputMetrics,
         string? semanticModelName,
-        CancellationToken ct)
-    {
-        var table = tableMetadata.Identifier;
-        var allSids = principal.GetAllUserSids();
-        var groupSids = principal.GetGroupSids();
-        var roles = principal.GetUserRoles();
-        var subjects = (allSids.Count > 0 ? allSids : (IEnumerable<Sid>)[userSid])
-            .Concat(groupSids)
-            .Distinct()
-            .ToList();
+        CancellationToken ct) =>
+        AccessDecider.DecideAsync(principal, userSid, tenantId, tableMetadata, metrics, inputMetrics, semanticModelName, ct);
 
-        // 1. Check standard table-level decision first
-        var secCtx = SecurityPrincipalContext.FromPrincipal(principal, tenantId);
-        var tableDecision = await _pdp.DecideReadAsync(tableMetadata, secCtx, AccessTransport.Analytics, requestedColumns: null, _logger, ct).ConfigureAwait(false);
+    private SemanticModelAccessDecider AccessDecider =>
+        _accessDecider ??= new SemanticModelAccessDecider(_pdp, _consentRepository, _grantLimits, _timeProvider, _logger);
 
-        // Any non-ConsentMissing denial on the backing table (DENY consent, contract, virtual filter, plugin, profile source)
-        // is final; the kind is typed, never matched on reason text.
-        if (!tableDecision.IsAllowed && tableDecision is not { DenialKind: TableAccessDenialKind.ConsentMissing })
-        {
-            return (tableDecision, false);
-        }
+    private static bool MatchesMetricIdentifier(TableIdentifier id, string metricName) =>
+        SemanticModelAccessDecider.MatchesMetricIdentifier(id, metricName);
 
-        // 2. Check metric-scoped consents ("metric:<metricName>") and semantic-object consents ("semantic.<tenant>.<model>").
-        // Explicit Deny on any involved semantic object or metric always overrides a permissive table-level Allow (fail closed).
-        if (_consentRepository != null)
-        {
-            var now = _timeProvider.GetUtcNow();
-            var allSubjectConsents = (await _consentRepository.GetAllActiveConsentsForSubjectsAsync(subjects, roles, now, tenantId, ct).ConfigureAwait(false))
-                .Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits))
-                .ToList();
+    private static IEnumerable<TableIdentifier> CandidateMetricIdentifiers(TableIdentifier baseTable, string metricName) =>
+        SemanticModelAccessDecider.CandidateMetricIdentifiers(baseTable, metricName);
 
-            var matchedMetricConsents = new List<Consent>();
+    private static bool MatchesSemanticObjectIdentifier(TableIdentifier id, TenantId tenantId, string modelName) =>
+        SemanticModelAccessDecider.MatchesSemanticObjectIdentifier(id, tenantId, modelName);
 
-            // Check semantic-object-level consents if a model name is known.
-            var semanticObjectConsents = new List<Consent>();
-            if (!string.IsNullOrWhiteSpace(semanticModelName))
-            {
-                foreach (var c in allSubjectConsents)
-                {
-                    if (MatchesSemanticObjectIdentifier(c.TableIdentifier, tenantId, semanticModelName))
-                    {
-                        semanticObjectConsents.Add(c);
-                    }
-                }
-
-                foreach (var candidateId in CandidateSemanticObjectIdentifiers(tenantId, semanticModelName))
-                {
-                    var specific = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, candidateId, now, tenantId, ct).ConfigureAwait(false);
-                    foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits)))
-                    {
-                        if (semanticObjectConsents.All(existing => existing.Id != c.Id))
-                        {
-                            semanticObjectConsents.Add(c);
-                        }
-                    }
-                }
-
-                if (semanticObjectConsents.Any(c => c.Effect == ConsentEffect.Deny))
-                {
-                    return (TableAccessDecision.Denied(table, $"Explicit Deny consent for semantic object '{semanticModelName}'.") with { DenialKind = TableAccessDenialKind.ConsentDeny }, false);
-                }
-            }
-
-            bool hasSemanticObjectAllow = semanticObjectConsents.Any(c => c.Effect == ConsentEffect.Allow);
-            bool allMetricsPermitted = true;
-
-            foreach (var metric in metrics)
-            {
-                var metricConsents = new List<Consent>();
-                foreach (var c in allSubjectConsents)
-                {
-                    if (MatchesMetricIdentifier(c.TableIdentifier, metric.Name))
-                    {
-                        metricConsents.Add(c);
-                    }
-                }
-
-                // Also probe GetActiveConsentsForSubjectsAsync for standard metric table identifiers
-                foreach (var candidateId in CandidateMetricIdentifiers(table, metric.Name))
-                {
-                    var specific = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, candidateId, now, tenantId, ct).ConfigureAwait(false);
-                    foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits)))
-                    {
-                        if (metricConsents.All(existing => existing.Id != c.Id))
-                        {
-                            metricConsents.Add(c);
-                        }
-                    }
-                }
-
-                if (metricConsents.Any(c => c.Effect == ConsentEffect.Deny))
-                {
-                    return (TableAccessDecision.Denied(table, $"Explicit Deny consent for metric '{metric.Name}'.") with { DenialKind = TableAccessDenialKind.ConsentDeny }, false);
-                }
-
-                if (tableDecision.IsAllowed)
-                {
-                    continue;
-                }
-
-                if (!metricConsents.Any(c => c.Effect == ConsentEffect.Allow) && !hasSemanticObjectAllow)
-                {
-                    allMetricsPermitted = false;
-                    // Continue scanning remaining metrics so an explicit ConsentEffect.Deny is never skipped.
-                    continue;
-                }
-
-                matchedMetricConsents.AddRange(metricConsents);
-            }
-
-            if (tableDecision.IsAllowed)
-            {
-                return (tableDecision, false);
-            }
-
-            if (hasSemanticObjectAllow)
-            {
-                foreach (var sc in semanticObjectConsents)
-                {
-                    if (matchedMetricConsents.All(existing => existing.Id != sc.Id))
-                    {
-                        matchedMetricConsents.Add(sc);
-                    }
-                }
-            }
-
-            if (allMetricsPermitted && matchedMetricConsents.Count > 0)
-            {
-                // Project metric consents onto the base table so ConsentResolutionService computes their RLS row filters and column rules!
-                var projectedConsents = matchedMetricConsents
-                    .Select(c => new Consent
-                    {
-                        Id = c.Id,
-                        TableId = tableMetadata.Table.Id,
-                        TableIdentifier = table,
-                        ConsentRequestId = c.ConsentRequestId,
-                        Effect = c.Effect,
-                        TenantId = c.TenantId,
-                        GranteeType = c.GranteeType,
-                        GranteeSid = c.GranteeSid,
-                        ValidFrom = c.ValidFrom,
-                        ValidTo = c.ValidTo,
-                        IsRevoked = c.IsRevoked,
-                        ColumnRules = c.ColumnRules,
-                        RowFilters = c.RowFilters
-                    })
-                    .ToList();
-
-                // MISC-06: the projected metric consents join the repository consents inside the full PDP pipeline (contract,
-                // hooks, virtual filters, profiles), so virtual-filter predicates and row filters still apply.
-                var metricDecision = await _pdp.DecideReadAsync(tableMetadata, secCtx, AccessTransport.Analytics, requestedColumns: null, _logger, ct, supplementalConsents: projectedConsents).ConfigureAwait(false);
-
-                if (metricDecision is { IsAllowed: true })
-                {
-                    return (metricDecision, true);
-                }
-            }
-        }
-
-        return (tableDecision, false);
-    }
-
-    private static bool MatchesMetricIdentifier(TableIdentifier id, string metricName)
-    {
-        var metricToken = $"metric:{metricName}";
-        if (string.Equals(id.TableName, metricToken, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(id.TableName, metricName, StringComparison.OrdinalIgnoreCase) && string.Equals(id.Domain, "metric", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(id.TableName, metricName, StringComparison.OrdinalIgnoreCase) && string.Equals(id.Schema, "metric", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(id.ToString(), metricToken, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(id.ToQualifiedName(), $"metric.{metricName}", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        return false;
-    }
-
-    private static IEnumerable<TableIdentifier> CandidateMetricIdentifiers(TableIdentifier baseTable, string metricName)
-    {
-        yield return new TableIdentifier(baseTable.Domain, baseTable.Schema, $"metric:{metricName}");
-        yield return new TableIdentifier("metric", "default", $"metric:{metricName}");
-        yield return new TableIdentifier("metric", "default", metricName);
-        yield return new TableIdentifier("default", "metric", metricName);
-        yield return new TableIdentifier("default", "default", $"metric:{metricName}");
-    }
-
-    private static bool MatchesSemanticObjectIdentifier(TableIdentifier id, TenantId tenantId, string modelName)
-    {
-        var normalizedModel = modelName.Trim();
-        if (tenantId.Value is not null &&
-            string.Equals(id.Domain, Autheris.Application.Products.ProductSource.Name, StringComparison.OrdinalIgnoreCase) &&
-            Autheris.Application.Products.ProductSource.TryParse(id, tenantId, out var productSchema, out var productName) &&
-            string.Equals(productSchema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(productName, normalizedModel, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (!string.Equals(id.Domain, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (!string.Equals(id.TableName, normalizedModel, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (tenantId.Value is not null &&
-            string.Equals(id.Schema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(tenantId), StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        return string.Equals(id.Schema, "default", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static IEnumerable<TableIdentifier> CandidateSemanticObjectIdentifiers(TenantId tenantId, string modelName)
-    {
-        var normalizedModel = modelName.Trim();
-        if (tenantId.Value is not null)
-        {
-            yield return Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IdentifierFor(tenantId, normalizedModel);
-            yield return Autheris.Application.Products.ProductSource.ObjectOf(
-                tenantId,
-                Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain,
-                normalizedModel.ToLowerInvariant());
-        }
-
-        yield return new TableIdentifier(Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, "default", normalizedModel);
-    }
+    private static IEnumerable<TableIdentifier> CandidateSemanticObjectIdentifiers(TenantId tenantId, string modelName) =>
+        SemanticModelAccessDecider.CandidateSemanticObjectIdentifiers(tenantId, modelName);
 
     private static AggregateFunction ParseAggregateFunction(string? agg) =>
         (agg ?? "sum").Trim().ToLowerInvariant() switch

@@ -96,7 +96,7 @@ Sensitivity levels are fully declarative and configurable via `GatewayOptions.Cl
 ```mermaid
 flowchart LR
     GITOPS["1. GitOps & Ingestion<br/>(dbt schema.yml, OpenMetadata)"] --> ENGINE["F-GOV-13 Classification Engine"]
-    REST_API["2. REST Governance API<br/>(PUT /api/v1/governance/...)"] --> ENGINE
+    REST_API["2. REST Governance API<br/>(/api/v1/governance/..., /api/v1/catalog/columns/...)"] --> ENGINE
     GQL_MUT["3. GraphQL Mutations<br/>(with 4-Eyes SoD Workflow)"] --> ENGINE
     MCP_ADMIN["4. MCP Admin Tools<br/>(admin_classify_table/column)"] --> ENGINE
     SCANNER["5. Smart Data Profiler<br/>(Regex / Luhn / IBAN Auto-Scan)"] --> ENGINE
@@ -135,39 +135,35 @@ models:
 
 ---
 
-### Channel 2: REST Governance API (`/api/v1/governance/classification/*`)
+### Channel 2: REST Governance API
 
-Enables CI/CD pipelines, internal developer portals, and catalog sync daemons to manage classifications programmatically:
+Enables CI/CD pipelines, internal developer portals, and catalog sync daemons to manage classifications programmatically. Datasets are addressed as `domain.schema.table` and columns as `domain.schema.table.column`.
 
-#### 1. Classify a Table:
+#### 1. Set the Protection Class of a Table:
 ```http
-PUT /api/v1/governance/tables/550e8400-e29b-41d4-a716-446655440000/classification
+PUT /api/v1/governance/objects/finance.dbo.customers/protection
 Content-Type: application/json
 Authorization: Bearer <DataOwner-Token>
 
 {
-  "sensitivity": "RESTRICTED",
-  "dataOwner": "steward-team@corp.local",
-  "governanceTier": "Tier-1",
-  "tags": ["Finance", "CoreBanking"],
-  "justification": "Annual GDPR Data Protection Impact Assessment audit alignment"
+  "protectionClass": "CONFIDENTIAL",
+  "maskCategory": "PII"
 }
 ```
 
 #### 2. Classify a Column:
 ```http
-PUT /api/v1/governance/columns/7c9e6679-7425-40de-944b-e07fc1f90ae7/classification
+PATCH /api/v1/catalog/columns/finance.dbo.customers.iban/classification
 Content-Type: application/json
 Authorization: Bearer <DataOwner-Token>
 
 {
-  "piiType": "PII_DIRECT",
-  "sensitivityOverride": "CONFIDENTIAL",
-  "regulatoryTags": ["GDPR", "Art6"],
-  "autoMaskRule": "PARTIAL_MASK",
-  "justification": "IBAN column classification"
+  "codes": { "add": ["PII_DIRECT"] },
+  "protection": { "class": "CONFIDENTIAL", "maskCategory": "PII" }
 }
 ```
+
+`codes` takes `set` (replace) or `add` / `remove`; `protection` takes `class` (`PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`), `maskCategory`, or `clear: true`. Any other member is `400`. `?dryRun=true` computes the result without writing, and `?scope=global` (canonical `ClusterAdmin` only) addresses the global classification instead of the tenant one. Classification codes and their mask rules are administered under `/api/v1/governance/classifications/{code}`; column-level mask overrides under `/api/v1/catalog/columns/{columnId}/mask-overrides/{code}`.
 
 ---
 
@@ -235,24 +231,23 @@ To classify existing databases containing hundreds of untagged legacy columns, A
   - **Email Addresses**: RFC 5322 compliance checking.
   - **IP Addresses**: Strict IPv4 and IPv6 parsing.
   - **Geodata**: Latitude range `[-90, +90]` and Longitude range `[-180, +180]`.
-- **Batch Profiling Endpoint (`POST /api/v1/governance/classification/scan/{tableId}`)**:
-  Produces classification suggestions with confidence scores (`0.85` – `1.0`) that data stewards can confirm with a single click.
+- **Table Pre-Classification Endpoint (`POST /api/v1/governance/classification/classify-table`)** (`GovernanceAdmin`):
+  Produces a classification proposal with confidence scores (`0.85` – `1.0`) that data stewards confirm through the proposal decision below. A low-risk proposal that qualifies for zero-touch approval is approved by policy at once.
 
 ### 3.6 Web Cockpit Review Inbox, REST Workflows & OpenTelemetry Instrumentation
 
 Autheris exposes dedicated REST endpoints designed for enterprise governance cockpits (React, Angular, Blazor) and automation pipelines (Airflow, ServiceNow, n8n):
 
-1. **Pending Proposal Inbox (`GET /api/governance/classification/proposals/pending`)**:
-   - Queries `IClassificationProposalStore` with role-based filtering (`role=DATA_OWNER` or `role=DATA_GOVERNANCE_REVIEWER`) and optional owner SID (`owner=S-1-5-21-...`).
-   - Powers the Data Steward and Compliance inbox views, highlighting disputed columns (`is_disputed = true`) and high sensitivity ranks.
-2. **Proposal Inspection (`GET /api/governance/classification/proposals/{proposalId}`)**:
-   - Returns full column-level proposals, proposed masking rules, confidence levels, and automated reasoning notes.
-3. **1-Click Review Approval (`POST /api/governance/classification/proposals/{proposalId}/approve`)**:
-   - Accepts human review decisions, optional column-level overrides, and reviewer comments.
-   - Enforces two-person dual sign-off (Four-Eyes SoD): Stage 1 Data Owner approval advances proposal to `PENDING_GOVERNANCE_REVIEW`; Stage 2 Compliance Reviewer signs off and seals as `CLASSIFIED`.
+1. **Pending Proposal Inbox (`GET /api/v1/me/inbox`)**:
+   - The approval inbox of the caller lists the pending classification proposals of the caller's tenant for which the caller resolves as reviewer (Data Governance member or the data owner of the table), next to the other approval kinds.
+2. **Proposal Inspection (`GET /api/v1/governance/classification/proposals/{proposalId}`)**:
+   - Returns full column-level proposals, proposed masking rules, confidence levels, and automated reasoning notes. Only a reviewer of the proposal may read it.
+3. **Proposal Decision (`POST /api/v1/governance/classification/proposals/{proposalId}/decision`)**:
+   - Body `{ "action": "APPROVE" | "REJECT", "columnDecisions", "reason", "overallComment", "justification", "stepUpAuthToken" }`. The reviewer identity and role are derived from the authenticated principal; a body that supplies a different `reviewerSid` or `reviewerRole` is `400`. A `REJECT` needs a `reason` or `overallComment`.
+   - Enforces two-person dual sign-off (Four-Eyes SoD): Stage 1 Data Owner approval advances proposal to `PENDING_GOVERNANCE_REVIEW`; Stage 2 Compliance Reviewer signs off and seals as `CLASSIFIED`. A rejection transitions the proposal to `REJECTED` with an immutable audit justification.
    - Blocks self-approval (`SOD_ANTI_SELF_APPROVAL_VIOLATION`) and enforces Step-Up MFA tokens (`STEP_UP_AUTH_REQUIRED`) on high sensitivity tiers.
-4. **Proposal Rejection (`POST /api/governance/classification/proposals/{proposalId}/reject`)**:
-   - Transitions state machine to `REJECTED` with an immutable audit justification.
+4. **Configuration Hash (`GET /api/v1/governance/classification/config-hash`)**:
+   - Returns the hash of the active governance WORM configuration.
 5. **OpenTelemetry Telemetry & Metrics (`Autheris.Governance.Classification`)**:
    - `autheris.classification.proposals.created`: Tracks proposals generated by strategy (`status`, `mode`).
    - `autheris.classification.transitions`: Tracks workflow transitions (`action`, `reviewer_role`, `outcome`).

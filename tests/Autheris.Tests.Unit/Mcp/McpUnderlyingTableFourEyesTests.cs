@@ -79,7 +79,8 @@ public sealed class McpUnderlyingTableFourEyesTests
         IMcpQueryExecutor executor,
         InMemoryProcedureRegistry? procedures = null,
         InMemorySemanticCatalog? semanticCatalog = null,
-        bool withMetadata = true) =>
+        bool withMetadata = true,
+        Autheris.Application.Analytics.ISemanticMetricAccessEvaluator? semanticMetricAccess = null) =>
         new(
             new McpToolRegistry(Options.Create(new GatewayOptions()), new NoDemo()),
             Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } }),
@@ -89,7 +90,8 @@ public sealed class McpUnderlyingTableFourEyesTests
             tableMetadataRepository: withMetadata ? MetadataRepo() : null,
             procedureRegistry: procedures,
             semanticCatalog: semanticCatalog,
-            decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
+            decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
+            semanticMetricAccess: semanticMetricAccess);
 
     private static McpSessionContext Session() =>
         new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["DataAnalyst"]);
@@ -269,6 +271,58 @@ public sealed class McpUnderlyingTableFourEyesTests
         return catalog;
     }
 
+    private static async Task<InMemorySemanticCatalog> CatalogWithComputedMetricsOver(TableIdentifier baseTable)
+    {
+        var model = new DbtSemanticModel(
+            Name: "orders",
+            Description: "Orders",
+            NodeRelation: baseTable.ToString(),
+            Entities: [],
+            Measures: [new DbtMeasure("revenue_sum", "sum", "amount", "Revenue"), new DbtMeasure("order_cnt", "count", "id", "Orders")],
+            Dimensions: [new DbtDimension("region", "categorical", "Region")]);
+        var orders = new DbtMetric("order_count", "simple", null, null, null, null, ["region"], ["order_cnt"], new Dictionary<string, string>());
+        var ratio = new DbtMetric(
+            "revenue_per_order", "ratio", null, null, null, null, ["region"], [], new Dictionary<string, string>(),
+            Numerator: new DbtMetricInput("revenue"),
+            Denominator: new DbtMetricInput("order_count"));
+        var derived = new DbtMetric(
+            "revenue_doubled", "derived", null, null, null, "revenue * 2", ["region"], [], new Dictionary<string, string>(),
+            InputMetrics: [new DbtMetricInput("revenue")]);
+        var catalog = new InMemorySemanticCatalog();
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([model], [Revenue, orders, ratio, derived], "1.0"), new TenantId("tenant-a"));
+        return catalog;
+    }
+
+    [Theory]
+    [InlineData("""{"metrics":["revenue_per_order"]}""")]
+    [InlineData("""{"metrics":["revenue_doubled"]}""")]
+    [InlineData("""{"metrics":["revenue","revenue_per_order"]}""")]
+    public async Task QueryMetrics_RatioAndDerivedMetrics_ResolveTheirInputTables(string args)
+    {
+        var executor = Executor();
+        var guardrail = Guardrail(executor, semanticCatalog: await CatalogWithComputedMetricsOver(Pub));
+
+        var result = await QueryMetrics(guardrail, args);
+
+        result.IsSuccess.ShouldBeTrue(result.ErrorMessage);
+        await executor.ReceivedWithAnyArgs(1).ExecuteOperationAsync(default!, default!, default!, default);
+    }
+
+    [Theory]
+    [InlineData("""{"metrics":["revenue_per_order"]}""")]
+    [InlineData("""{"metrics":["revenue_doubled"]}""")]
+    public async Task QueryMetrics_RatioAndDerivedMetrics_OverAnInactiveBaseTable_FailClosed(string args)
+    {
+        var executor = Executor();
+        var guardrail = Guardrail(executor, semanticCatalog: await CatalogWithComputedMetricsOver(Inactive));
+
+        var result = await QueryMetrics(guardrail, args);
+
+        result.IsSuccess.ShouldBeFalse();
+        Autheris.Tests.Unit.Mcp.McpErrorEnvelopeAssert.Code(result).ShouldBe("METRIC_NOT_FOUND");
+        await executor.DidNotReceiveWithAnyArgs().ExecuteOperationAsync(default!, default!, default!, default);
+    }
+
     private static ValueTask<McpToolCallResult> QueryMetrics(AiDataGuardrailService guardrail, string args) =>
         guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(McpSemanticTools.QueryMetrics, args), Session());
 
@@ -344,5 +398,72 @@ public sealed class McpUnderlyingTableFourEyesTests
 
         result.IsSuccess.ShouldBeFalse();
         Autheris.Tests.Unit.Mcp.McpErrorEnvelopeAssert.Code(result).ShouldBe("METRIC_NOT_FOUND");
+    }
+
+    private sealed class FixedMetricAccess(Func<Autheris.Application.Analytics.SemanticMetricAccessEvaluation> answer) : Autheris.Application.Analytics.ISemanticMetricAccessEvaluator
+    {
+        public Task<Autheris.Application.Analytics.SemanticMetricAccessEvaluation> EvaluateAccessAsync(
+            System.Security.Claims.ClaimsPrincipal principal, Autheris.Application.Analytics.MetricQueryRequest request, CancellationToken ct = default) =>
+            Task.FromResult(answer());
+    }
+
+    private static TableMetadata ActiveTable(TableIdentifier id) =>
+        new() { Identifier = id, Table = new Table { TableName = id.TableName, IsActive = true } };
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task QueryMetrics_MetricAccessDenied_IsAnsweredLikeAnUnknownMetric_WithoutExecuting()
+    {
+        var executor = Executor();
+        var denied = new FixedMetricAccess(() => new([new(ActiveTable(Pub), TableAccessDecision.Denied(Pub, "denied"))]));
+        var unknown = new FixedMetricAccess(() => throw new KeyNotFoundException("Metric 'x' was not found."));
+
+        var deniedResult = await QueryMetrics(Guardrail(executor, semanticCatalog: await CatalogOver(Pub), semanticMetricAccess: denied), """{"metrics":["revenue"]}""");
+        var unknownResult = await QueryMetrics(Guardrail(executor, semanticCatalog: await CatalogOver(Pub), semanticMetricAccess: unknown), """{"metrics":["x"]}""");
+
+        Autheris.Tests.Unit.Mcp.McpErrorEnvelopeAssert.Code(deniedResult).ShouldBe("METRIC_NOT_FOUND");
+        deniedResult.ContentJson.ShouldBe(unknownResult.ContentJson);
+        deniedResult.ContentJson.ShouldNotContain("revenue");
+        await executor.DidNotReceiveWithAnyArgs().ExecuteOperationAsync(default!, default!, default!, default);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task QueryMetrics_MetricAccessEvaluationFailure_FailsClosed()
+    {
+        var executor = Executor();
+        var failing = new FixedMetricAccess(() => throw new InvalidOperationException("catalog unavailable"));
+
+        var result = await QueryMetrics(Guardrail(executor, semanticCatalog: await CatalogOver(Pub), semanticMetricAccess: failing), """{"metrics":["revenue"]}""");
+
+        result.IsSuccess.ShouldBeFalse();
+        Autheris.Tests.Unit.Mcp.McpErrorEnvelopeAssert.Code(result).ShouldBe("METRIC_NOT_FOUND");
+        await executor.DidNotReceiveWithAnyArgs().ExecuteOperationAsync(default!, default!, default!, default);
+    }
+
+    [Fact]
+    public async Task QueryMetrics_InvalidMetricRequest_IsAnsweredLikeTheExecutorAnswersIt()
+    {
+        var executor = Executor();
+        var invalid = new FixedMetricAccess(() => throw new ArgumentException("Dimension 'x' is not declared."));
+
+        var result = await QueryMetrics(Guardrail(executor, semanticCatalog: await CatalogOver(Pub), semanticMetricAccess: invalid), """{"metrics":["revenue"],"groupBy":["x"]}""");
+
+        Autheris.Tests.Unit.Mcp.McpErrorEnvelopeAssert.Code(result).ShouldBe("INVALID_METRIC_QUERY");
+        result.ContentJson.ShouldNotContain("Dimension");
+        await executor.DidNotReceiveWithAnyArgs().ExecuteOperationAsync(default!, default!, default!, default);
+    }
+
+    [Fact]
+    public async Task QueryMetrics_AllowedMetricAccess_GatesTheEvaluatedTables()
+    {
+        var executor = Executor();
+        var allowed = new FixedMetricAccess(() => new([new(ActiveTable(Inactive), TableAccessDecision.Allowed(Inactive, new Dictionary<string, ColumnAccessLevel>()))]));
+
+        // The evaluation decides access; the inactive gate still runs on the tables it returns (catalog metadata says inactive).
+        var result = await QueryMetrics(Guardrail(executor, semanticCatalog: await CatalogOver(Pub), semanticMetricAccess: allowed), """{"metrics":["revenue"]}""");
+
+        Autheris.Tests.Unit.Mcp.McpErrorEnvelopeAssert.Code(result).ShouldBe("METRIC_NOT_FOUND");
+        await executor.DidNotReceiveWithAnyArgs().ExecuteOperationAsync(default!, default!, default!, default);
     }
 }

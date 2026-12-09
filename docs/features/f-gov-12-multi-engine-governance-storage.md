@@ -113,7 +113,7 @@ The consent lookup of the request path (`GetActiveConsentsForSubjectsAsync`) fil
 - The SQL filter is only a prefilter: the validity check and the exact subject comparison stay in C#, so results are identical to a full in-memory filter.
 - Subject lists are chunked at 1,000 parameters per statement (SQL Server allows 2,100); PostgreSQL uses `= ANY(@array)`.
 - `CONSENTS.renewal_count` and `access_profile_assignments.renewal_count` count approved renewals of individual grants ([F-GOV-22](f-gov-22-time-bound-individual-grants.md)).
-- Keyset paging of consents (`GET /api/v1/governance/grants`) and audit rows (`GET /api/v1/governance/audit`) uses these indexes and the audit sequence.
+- Keyset paging of consents (`GET /api/v1/grants`) and audit rows (`GET /api/v1/governance/audit`) uses these indexes and the audit sequence.
 
 ---
 

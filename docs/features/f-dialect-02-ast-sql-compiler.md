@@ -230,7 +230,7 @@ The tenant predicate is `col = value AND <byte-exact equality>`; the plain equal
 - A registry that cannot decide denies the request: 503 `TENANT_REGISTRY_UNAVAILABLE`.
 - `Enabled = false` is the explicit opt-out; the configured-tenant guard stays active either way.
 
-**Resolving a collision.** `POST /api/admin/tenant-registry/{tenantId}/resolve-collision` (canonical ClusterAdmin) sets the spelling to keep for a collided group. It changes only a group that carries the collision mark.
+**Resolving a collision.** `POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision` (canonical ClusterAdmin) sets the spelling to keep for a collided group. It changes only a group that carries the collision mark.
 
 | Request / outcome | Response |
 |---|---|

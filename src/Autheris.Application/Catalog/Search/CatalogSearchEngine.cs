@@ -32,6 +32,7 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
     private readonly TimeProvider _timeProvider;
     private readonly CatalogSearchEmbeddingCache _documentEmbeddingCache;
     private readonly IClassificationRepository? _classificationRepository;
+    private readonly Autheris.Application.Catalog.Semantic.ISemanticCatalogService? _semanticCatalog;
     private readonly object _statusLock = new();
     private readonly Lock _stateLock = new();
 
@@ -97,7 +98,8 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
         ILogger<CatalogSearchEngine> logger,
         TimeProvider? timeProvider = null,
         CatalogSearchEmbeddingCache? documentEmbeddingCache = null,
-        IClassificationRepository? classificationRepository = null)
+        IClassificationRepository? classificationRepository = null,
+        Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null)
     {
         _embeddingGenerator = embeddingGenerator ?? throw new ArgumentNullException(nameof(embeddingGenerator));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -105,6 +107,7 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
         _timeProvider = timeProvider ?? TimeProvider.System;
         _documentEmbeddingCache = documentEmbeddingCache ?? new CatalogSearchEmbeddingCache();
         _classificationRepository = classificationRepository;
+        _semanticCatalog = semanticCatalog;
     }
 
     public CatalogSearchIndexStatus GetStatus(DateTimeOffset? utcNow = null)
@@ -365,6 +368,8 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
 
     private async Task<PreparedDocument[]> PrepareDocumentsAsync(IReadOnlyList<TableMetadata> tables, CancellationToken ct)
     {
+        // Issue #1753: a semantic model is indexed with the texts of its metrics (in memory only, per owner tenant).
+        tables = await Autheris.Application.Catalog.Semantic.SemanticMetricSearch.EnrichAsync(tables, _semanticCatalog, onlyTenant: null, ct).ConfigureAwait(false);
         var docs = new PreparedDocument[tables.Count];
         var hiddenResolver = new ClassificationAccessResolver.IndexingHiddenTextResolver(_classificationRepository);
         // Issue #1043: the column rows of all tables in set-based statements instead of two reads per table.
@@ -855,7 +860,10 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
                     // The root field is known only to the GraphQL catalog schema; CatalogDiscoveryService sets it (#682).
                     SuggestedGraphQlField: null,
                     EffectiveMode: effectiveMode,
-                    Language: query.Language
+                    Language: query.Language,
+                    MatchedMetrics: meta is { SemanticMetrics.Count: > 0 }
+                        ? Autheris.Application.Catalog.Semantic.SemanticMetricSearch.MatchedMetricNames(meta.SemanticMetrics, kvp.Value.Terms)
+                        : null
                 );
             })
             .ToList();

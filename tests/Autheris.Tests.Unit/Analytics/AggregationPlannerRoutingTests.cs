@@ -321,6 +321,33 @@ public sealed class AggregationPlannerRoutingTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task Aggregation_PdpPreEvaluatedDecision_IsHandedToThePlannedRead_ForThatTableOnly()
+    {
+        var executor = new CountingExecutor(0, DataSourceType.Sql);
+        var (service, _, requests) = Create([SqlRow("A", 5)], executor);
+        var query = Query();
+
+        await service.ExecuteAggregationAsync(Principal(), query);
+
+        var planned = requests.Single().PlannedTableDecisions.ShouldNotBeNull();
+        planned.Keys.ShouldBe([TableId]);
+        planned[TableId].ShouldBeSameAs(query.PreEvaluatedDecision);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Aggregation_DecisionWithoutPdpProvenance_IsNeverHandedToThePlannedRead()
+    {
+        var executor = new CountingExecutor(0, DataSourceType.Sql);
+        var (service, _, requests) = Create([SqlRow("A", 5)], executor);
+
+        await Should.ThrowAsync<Exception>(() => service.ExecuteAggregationAsync(Principal(), Query() with { PreEvaluatedDecision = Decision() }));
+
+        requests.ShouldAllBe(r => r.PlannedTableDecisions == null);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Aggregation_WithoutWhere_SendsNoGatewayParameters()
     {
         var executor = new CountingExecutor(0, DataSourceType.Sql);

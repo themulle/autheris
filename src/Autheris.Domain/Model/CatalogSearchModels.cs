@@ -75,7 +75,8 @@ public sealed record CatalogSearchHit(
     string? DatasetId = null,
     string? EffectiveMode = null,
     string? Language = null,
-    string? AccessStatus = null);
+    string? AccessStatus = null,
+    IReadOnlyList<string>? MatchedMetrics = null);
 
 /// <summary>
 /// Typed key uniquely identifying an entity in the catalog index.

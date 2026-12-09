@@ -146,62 +146,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         TenantId tenantId,
         CancellationToken ct)
     {
-        if (user.Identity?.IsAuthenticated != true)
-        {
-            throw new GatewayUnauthorizedException("Authentication is required to query the semantic layer.");
-        }
-
-        var (catalogMetrics, catalogModels, _) = await LoadTenantCatalogAsync(user, ct).ConfigureAwait(false);
-        var parsed = SemanticWebSqlParser.Parse(request, catalogMetrics, catalogModels);
-
-        // Enforce aggregate-only semantic surface: raw row reads without metrics are refused with the same indistinguishable error.
-        if (parsed.RequestedMetrics.Count == 0)
-        {
-            throw new WebSqlTableDeniedException("Access denied.");
-        }
-
-        // If an explicit model was named (semantic.<model>), verify it exists in the tenant's semantic catalog (no existence oracle).
-        if (!string.IsNullOrWhiteSpace(parsed.ExplicitModelName) &&
-            !catalogModels.Any(m => string.Equals(m.Name, parsed.ExplicitModelName, StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new WebSqlTableDeniedException("Access denied.");
-        }
-
-        // Execute governed semantic metric query (enforces consent, RLS, masking, minimum group size, joins, backend pushdown, result cache, audit).
-        MetricQueryResult metricResult;
-        try
-        {
-            var metricRequest = new MetricQueryRequest(
-                Metrics: parsed.RequestedMetrics,
-                GroupBy: parsed.GroupByDimensions.Count > 0 ? parsed.GroupByDimensions : null,
-                Where: parsed.InnerWhere,
-                TimeGranularity: parsed.TimeGranularity,
-                OrderBy: parsed.InnerPushableOrderBy,
-                Limit: parsed.InnerPushableLimit)
-            {
-                ResultCache = request.ResultCache,
-                PreferredBackend = parsed.PreferredBackend
-            };
-
-            metricResult = await _metricQueryService.QueryMetricsAsync(user, metricRequest, ct).ConfigureAwait(false);
-        }
-        catch (SemanticTimeGrainNotAllowedException ex)
-        {
-            throw new WebSqlPolicyException(ex.Message, SemanticWebSqlParser.TimeGrainNotAllowedCode);
-        }
-        catch (GatewayInvalidQueryException ex)
-        {
-            throw new WebSqlPolicyException(ex.Message, ex.ErrorCode);
-        }
-        catch (Exception ex) when (ex is KeyNotFoundException or GatewayForbiddenException or TableNotFoundException)
-        {
-            // No existence oracle: unknown metric, missing backing table, and denied access return one indistinguishable refusal.
-            throw new WebSqlTableDeniedException("Access denied.");
-        }
-        catch (MaskedAggregationException ex)
-        {
-            throw new WebSqlPolicyException(ex.Message, MaskedAggregationException.ErrorCodeConst);
-        }
+        var (parsed, metricResult) = await PlanAndQueryAsync(request, user, planOnly: false, ct).ConfigureAwait(false);
 
         // Project columns, compute ad-hoc expressions & window post-processing (rank, dense_rank, row_number, share of total).
         var projectedRows = SemanticPostProcessor.ProjectAndPostProcess(
@@ -254,6 +199,103 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
 
         var (finalRows, truncated) = ApplyPagingAndLimits(projectedRows, request, parsed);
         return (outputColumns, finalRows, truncated, metadata, metricResult.DatasetFacts ?? [], false);
+    }
+
+    /// <summary>
+    /// The WebSQL dry run of a semantic statement: the statement is parsed and planned on the execution path (catalog, consent, column access,
+    /// masking, negated-filter guard, backend routing) with <see cref="MetricQueryRequest.PlanOnly"/>, so a refusal is the exception the
+    /// execution throws and no source, result cache or time spine is read.
+    /// </summary>
+    public async Task<SemanticWebSqlDryRunResult> DryRunAsync(
+        GovernedSqlQueryRequest request,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(user);
+
+        var (parsed, metricResult) = await PlanAndQueryAsync(request, user, planOnly: true, ct).ConfigureAwait(false);
+        return new SemanticWebSqlDryRunResult(EstimateCost(parsed), BuildMetadata(parsed, metricResult));
+    }
+
+    /// <summary>
+    /// The static cost of a semantic statement, priced like a governed aggregation (<see cref="AggregationCostCalculator"/>): the base weight,
+    /// one weight per grouping dimension and one per requested metric.
+    /// </summary>
+    internal static int EstimateCost(ParsedSemanticWebSql parsed)
+    {
+        double cost = AggregationOptions.DefaultAggregateFieldCostWeight +
+                      (parsed.GroupByDimensions.Count * AggregationCostCalculator.GroupByColumnWeight) +
+                      (Math.Max(1, parsed.RequestedMetrics.Count) * AggregationCostCalculator.AggregateSelectionWeight);
+        return (int)Math.Ceiling(cost);
+    }
+
+    private async Task<(ParsedSemanticWebSql Parsed, MetricQueryResult MetricResult)> PlanAndQueryAsync(
+        GovernedSqlQueryRequest request,
+        ClaimsPrincipal user,
+        bool planOnly,
+        CancellationToken ct)
+    {
+        if (user.Identity?.IsAuthenticated != true)
+        {
+            throw new GatewayUnauthorizedException("Authentication is required to query the semantic layer.");
+        }
+
+        var (catalogMetrics, catalogModels, _) = await LoadTenantCatalogAsync(user, ct).ConfigureAwait(false);
+        var parsed = SemanticWebSqlParser.Parse(request, catalogMetrics, catalogModels);
+
+        // Enforce aggregate-only semantic surface: raw row reads without metrics are refused with the same indistinguishable error.
+        if (parsed.RequestedMetrics.Count == 0)
+        {
+            throw new WebSqlTableDeniedException("Access denied.");
+        }
+
+        // If an explicit model was named (semantic.<model>), verify it exists in the tenant's semantic catalog (no existence oracle).
+        if (!string.IsNullOrWhiteSpace(parsed.ExplicitModelName) &&
+            !catalogModels.Any(m => string.Equals(m.Name, parsed.ExplicitModelName, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new WebSqlTableDeniedException("Access denied.");
+        }
+
+        // Execute (or, for a dry run, only plan) the governed semantic metric query (enforces consent, RLS, masking, minimum group size, joins, backend pushdown, result cache, audit).
+        MetricQueryResult metricResult;
+        try
+        {
+            var metricRequest = new MetricQueryRequest(
+                Metrics: parsed.RequestedMetrics,
+                GroupBy: parsed.GroupByDimensions.Count > 0 ? parsed.GroupByDimensions : null,
+                Where: parsed.InnerWhere,
+                TimeGranularity: parsed.TimeGranularity,
+                OrderBy: parsed.InnerPushableOrderBy,
+                Limit: parsed.InnerPushableLimit)
+            {
+                ResultCache = planOnly ? null : request.ResultCache,
+                PreferredBackend = parsed.PreferredBackend,
+                PlanOnly = planOnly
+            };
+
+            metricResult = await _metricQueryService.QueryMetricsAsync(user, metricRequest, ct).ConfigureAwait(false);
+        }
+        catch (SemanticTimeGrainNotAllowedException ex)
+        {
+            throw new WebSqlPolicyException(ex.Message, SemanticWebSqlParser.TimeGrainNotAllowedCode);
+        }
+        catch (GatewayInvalidQueryException ex)
+        {
+            throw new WebSqlPolicyException(ex.Message, ex.ErrorCode);
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or GatewayForbiddenException or TableNotFoundException)
+        {
+            // No existence oracle: unknown metric, missing backing table, and denied access return one indistinguishable refusal.
+            throw new WebSqlTableDeniedException("Access denied.");
+        }
+        catch (MaskedAggregationException ex)
+        {
+            throw new WebSqlPolicyException(ex.Message, MaskedAggregationException.ErrorCodeConst);
+        }
+
+        return (parsed, metricResult);
     }
 
     private static (List<Dictionary<string, object?>> PageRows, bool Truncated) ApplyPagingAndLimits(

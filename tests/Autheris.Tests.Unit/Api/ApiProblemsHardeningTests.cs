@@ -119,6 +119,42 @@ public sealed class ApiProblemsHardeningTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void Findings_extension_admits_only_the_typed_bounded_list()
+    {
+        // Issue #1755: the errors extension carries typed findings only, at most MaxFindings of them; errorCount is numeric only.
+        var listed = new[] { new Autheris.Modules.Abstractions.ModuleProblemFinding("TEMPLATE_INVALID", "metrics[0]", "m", "revenue") };
+        var accepted = ApiProblems.Problem(400, "DBT_MANIFEST_INVALID", "x", extraExtensions: new Dictionary<string, object?>
+        {
+            ["errors"] = listed,
+            ["errorCount"] = 1,
+            ["errorsTruncated"] = false
+        }).ShouldBeOfType<ProblemHttpResult>().ProblemDetails;
+
+        accepted.Extensions["errors"].ShouldBeSameAs(listed);
+        accepted.Extensions["errorCount"].ShouldBe(1);
+        accepted.Extensions["errorsTruncated"].ShouldBe(false);
+
+        foreach (var forged in new object?[]
+        {
+            new[] { new { code = "x", path = "$", message = "m", leak = "z" } },
+            new List<Autheris.Modules.Abstractions.ModuleProblemFinding>(listed),
+            new[] { "TEMPLATE_INVALID" },
+            Enumerable.Repeat(listed[0], Autheris.Modules.Abstractions.ModuleProblemFinding.MaxFindings + 1).ToArray()
+        })
+        {
+            var dropped = ApiProblems.Problem(400, "DBT_MANIFEST_INVALID", "x", extraExtensions: new Dictionary<string, object?>
+            {
+                ["errors"] = forged,
+                ["errorCount"] = "1"
+            }).ShouldBeOfType<ProblemHttpResult>().ProblemDetails;
+
+            dropped.Extensions.ContainsKey("errors").ShouldBeFalse();
+            dropped.Extensions.ContainsKey("errorCount").ShouldBeFalse();
+        }
+    }
+
+    [Fact]
     public void Problem_Extensions_Outside_Allowlist_Are_Dropped()
     {
         // NL-T-29 / NL-SC-27

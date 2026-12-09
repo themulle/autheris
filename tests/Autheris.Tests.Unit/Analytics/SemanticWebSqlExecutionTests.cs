@@ -192,6 +192,7 @@ public sealed class SemanticWebSqlExecutionTests
             MakeUser(), DefaultTenant);
         filteredResult.RowCount.ShouldBe(1);
         filteredResult.Rows[0]["region"].ShouldBe("EU");
+        metricService.LastRequest!.Where.ShouldNotBeNull().SqlPredicate.ShouldNotContain("EU");
 
         // 3. Omitted parameter fails closed with SQL_PARAMETER_MISSING.
         var ex = await Should.ThrowAsync<GovernedSqlException>(() =>
@@ -509,7 +510,10 @@ public sealed class SemanticWebSqlExecutionTests
             }
 
             IEnumerable<AggregationGroupRow> filtered = rows;
-            if (request.Where is not null && request.Where.SqlPredicate.Contains("'EU'", StringComparison.OrdinalIgnoreCase))
+            // A literal stays in the predicate text; a bound parameter value travels in the clause parameters, never in the text.
+            if (request.Where is not null &&
+                (request.Where.SqlPredicate.Contains("'EU'", StringComparison.OrdinalIgnoreCase) ||
+                 request.Where.Parameters.Values.Any(v => string.Equals(v as string, "EU", StringComparison.OrdinalIgnoreCase))))
             {
                 filtered = rows.Where(r => string.Equals(r.GroupKey.GetValueOrDefault("region")?.ToString(), "EU", StringComparison.OrdinalIgnoreCase));
             }

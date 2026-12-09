@@ -338,7 +338,7 @@ For interactive filter/sort/group/page follow-up queries (for example AG-Grid se
 
 ### 4.5.11 Semantic Layer Surface (`semantic.metrics`)
 
-When a dbt semantic manifest (`semantic_manifest.json`, including dbt 1.12 manifests written by `dbt parse`) is imported via `POST /modules/dbt/semantic-manifest`, clients can query governed metrics directly over WebSQL (`POST /api/v1/sql`) and MCP (`query_sql`) against `semantic.metrics` (or `semantic.<model_name>`).
+When a dbt semantic manifest (`semantic_manifest.json`, including dbt 1.12 manifests written by `dbt parse`) is imported via `POST /api/v1/integrations/dbt/semantic-manifest`, clients can query governed metrics directly over WebSQL (`POST /api/v1/sql`) and MCP (`query_sql`) against `semantic.metrics` (or `semantic.<model_name>`).
 
 ```json
 {
@@ -355,7 +355,8 @@ When a dbt semantic manifest (`semantic_manifest.json`, including dbt 1.12 manif
   - **Entity and dimension `expr`**: Joins, `GROUP BY`, `SELECT`, and `WHERE` resolve each entity and dimension to its declared `expr` (falling back to `name` when `expr` is absent).
 - **Per-metric filter isolation and fan-out protection**: Metrics with distinct filters are evaluated per filter set and merged by group key so filters never leak across sibling metrics or ratio/derived inputs. Joins follow declared `primary`/`unique` entity relationships; one-to-many joins from a primary/unique entity to a foreign entity that would duplicate measure rows are refused.
 - **Certification, post-processing, and `view`**: Direct metric and dimension projections are reported as `certified: true`; ad-hoc arithmetic and post-processing window functions (`RANK`, `DENSE_RANK`, `ROW_NUMBER`, `SUM(...) OVER (...)`) are marked `certified: false` with `uncertifiedColumns`. Structured `view.filter`, `view.orderBy`, and ungrouped `view.totalCount` work over `semantic.*`; `view.groupBy` and `view.aggregates` are refused with `400 SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED` (specify the desired grain directly in the semantic query's `GROUP BY`).
-- **Governance**: Every involved backing model enforces tenant isolation, table or metric-scoped consent, caller RLS row filters, masked-column aggregation refusal (`403 AGGREGATION_ON_MASKED_COLUMN`), minimum group size suppression, and audit logging.
+- **Governance**: Every involved backing model enforces tenant isolation, table or metric-scoped consent, caller RLS row filters, masked-column aggregation refusal (`403 AGGREGATION_ON_MASKED_COLUMN`), minimum group size suppression, and audit logging. An explicit Deny on an input metric of a ratio or derived metric denies that metric as well. REST (`/api/v1/analytics/metrics/query`), GraphQL, OData and MCP `query_metrics` use the same metric query and access evaluation, so a caller reaches the same metrics on every surface.
+- **Bound parameters**: `@name` parameters work in `WHERE` (including the optional-filter form `(@p IS NULL OR col = @p)`), `HAVING`, and the outer `view` filter. A parameter value in `WHERE` is never written into the SQL sent to the source: it is bound as a parameter of the planned read, so row filters and masking apply exactly as for the same statement with a literal. `LIMIT @n`, `OFFSET @o` and `FETCH FIRST @n ROWS ONLY` take a non-negative integer (any other value answers `400 SQL_SYNTAX_ERROR`). A list value (JSON array) has no position on the semantic surface (`400 SQL_LIST_PARAM_POSITION`), and an omitted parameter answers `400 SQL_PARAMETER_MISSING`.
 
 ### 4.5.12 Result Cache (`resultCache`)
 
@@ -400,6 +401,7 @@ POST /api/v1/sql
 
 - A denied statement is still `200` with `verdict: "DENIED"`, the code and fixed message of the first blocking diagnostic in `errorCode`/`message` (`SQL_POLICY_DENIED` when no diagnostic names the reason) and the `diagnostics` list (`code`, `message`, `location`, `function`, `construct`, `hint`). Hidden tables are never named.
 - `dryRun` cannot be combined with a `CALL` statement, `view`, `next` or `materialize` (400 `INVALID_QUERY`). Without an analysis service the answer is 501 `NOT_IMPLEMENTED`.
+- **Semantic statements** (`semantic.metrics`, `semantic.<model>`, `MEASURE()`, see 4.5.11) are planned on their execution path with the request `parameters`: metric resolution, consent, column access and masking of the grouped, measured and filtered columns, the negated-filter guard and backend routing. No source, result cache or time spine is read and no step-up ticket is opened. A refusal answers `verdict: "DENIED"` with the code and fixed message the execution of the same statement answers (for example `SQL_POLICY_DENIED`, `AGGREGATION_ON_MASKED_COLUMN`, `SQL_PARAMETER_MISSING`) and one `diagnostics` entry; a failure that is not a refusal (throttling, an unavailable service) is answered as by the execution. An admitted statement answers `ALLOWED` with `costEstimate.estimatedCost` priced like a governed aggregation (base weight, plus one weight per grouping dimension and per metric; `maxAllowedCost` is the installation statement ceiling) and a `semantic` object (`certified`, `backend`, `enforcement`, `uncertifiedColumns`, `minimumGroupSize`, `manifestVersion`).
 - The request is audited as a WebSQL request with the detail `dry_run`.
 
 ---

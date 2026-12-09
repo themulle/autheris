@@ -18,7 +18,7 @@ Modern enterprise data architectures require governance systems that integrate s
 ```mermaid
 flowchart TD
     subgraph GitOps["Declarative GitOps Pipeline"]
-        Manifest["consent-policies.json (Manifest)"] --> ApplyApi["POST /api/v1/governance/consents/apply?dryRun=true/false"]
+        Manifest["consent-policies.json (Manifest)"] --> ApplyApi["POST /api/v1/governance/consent-manifests/apply?dryRun=true/false"]
         ApplyApi --> ApplySvc["DeclarativeConsentApplyService"]
         ApplySvc --> GovRepo["PostgreSql / SqlServer Governance Repositories"]
         ApplySvc --> WormAudit["Immutable WORM Audit Trail (GITOPS_CONSENT_APPLY)"]
@@ -119,7 +119,7 @@ A literal row filter (`valueSource` `LITERAL` or omitted) uses one of the operat
 
 Dry-run validation:
 ```bash
-curl -X POST "https://gateway.internal/api/v1/governance/consents/apply?dryRun=true" \
+curl -X POST "https://gateway.internal/api/v1/governance/consent-manifests/apply?dryRun=true" \
   -H "Authorization: Bearer <gitops-admin-token>" \
   -H "Content-Type: application/json" \
   -d @consent-policies.json
@@ -182,7 +182,7 @@ The same `Allow` policies for a `Group` grantee are accepted, `Clear` rules and 
 To give individual test or demo users clear-text or sensitive access declaratively:
 
 - **One group per test user (recommended for declarative seeding):** create a directory group per test user (for example `autheris-test-alice`), make the user its only member, and grant the policies to that group (`granteeType: "Group"`, `granteeRef` = group SID). The test user's token or group resolution must list the group, and the applying principal must not be a member of it (self-grant rule). The policies are applied unchanged, including `Clear` rules and sensitive tables. Use this for test and demo data only: a group grant is standing access and is not subject to the individual class limits, four-eyes approval or individual recertification, so it must not stand in for individual access to real data.
-- **Consent request and approval workflow:** the test user requests access with `POST /api/v1/consent/requests` and an approver decides with `POST /api/v1/consent/requests/{id}/decision` (a second independent approver for tables that require four-eyes approval). The workflow records the approvals that a manifest cannot carry.
+- **Consent request and approval workflow:** the test user requests access with `POST /api/v1/consents/requests` and an approver decides with `POST /api/v1/consents/requests/{id}/decision` (a second independent approver for tables that require four-eyes approval). The workflow records the approvals that a manifest cannot carry.
 - **Individual manifest policies** remain suitable for `Mask`-only access on non-sensitive tables and for `Deny` policies.
 
 ### Secret Data Needs Two Approvals
@@ -300,7 +300,7 @@ query CheckGovernanceStatus {
 2. **Monotonic Hardening (Non-Escalation Guarantee):**
    - Scope-specific rules (`ApplicableScopes`) can only restrict access (e.g. `Clear` -> `Mask` or `Mask` -> `Deny`). A scope rule cannot elevate a base `Deny` to `Clear`, preventing malicious or compromised clients from escalating privileges via arbitrary delegated scopes.
 3. **Immutable Audit Verification:**
-   - Applying declarative policies via `/api/v1/governance/consents/apply` records a WORM audit event sealed into the SHA-256 HMAC chain, attributing the action to the calling actor's SID, tenant, and timestamp.
+   - Applying declarative policies via `/api/v1/governance/consent-manifests/apply` records a WORM audit event sealed into the SHA-256 HMAC chain, attributing the action to the calling actor's SID, tenant, and timestamp.
 4. **All-or-Nothing Apply:**
    - A manifest is applied in one transaction with one epoch bump; a failure or a refused individual grant leaves the consent store unchanged.
 5. **Tenant Isolation:**

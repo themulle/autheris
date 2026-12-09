@@ -74,65 +74,13 @@ The object level is not tied to a rule: it applies as the default for the table'
 
 ## 4. REST Administration
 
-All endpoints require the `GovernanceAdmin` policy. Request bodies are limited to 4 KiB and bound strictly: `strategy` must be the exact string `Exists` or `KeySetCache` (no numbers, other casings or whitespace), `durationSeconds` and `maxKeys` are integers, unknown properties, arrays, `null` and malformed JSON are a curated 400 without parser text. Omitted values mean "inherit".
-
-| Verb | Route | Purpose |
-| :--- | :--- | :--- |
-| `GET` | `/api/v1/governance/row-filters/{id}/evaluation` | Read rule-level settings (`id` is the row filter GUID, format `D`) |
-| `PUT` | `/api/v1/governance/row-filters/{id}/evaluation` | Replace rule-level settings |
-| `GET` | `/api/v1/catalog/datasets/{id}/row-filter-strategy` | Read object-level settings (`id` is the table GUID or `domain.schema.table`) |
-| `PUT` | `/api/v1/catalog/datasets/{id}/row-filter-strategy` | Replace object-level settings |
-| `DELETE` | `/api/v1/catalog/datasets/{id}/row-filter-strategy` | Clear the object level (all inherit) |
-
-Request body of both `PUT` routes:
-
-```json
-{ "strategy": "KeySetCache", "durationSeconds": 120, "maxKeys": 500 }
-```
-
-Response of every successful call (200):
-
-```json
-{
-  "level": "rule",
-  "id": "<row filter GUID or table identifier>",
-  "stored": { "strategy": "KeySetCache", "durationSeconds": 120, "maxKeys": 500 },
-  "effective": { "strategy": "KeySetCache", "strategySource": "Rule", "durationSeconds": 120, "maxKeys": 500 }
-}
-```
-
-`stored` holds the values at that level (null = inherit); `effective` is the resolved, clamped result. For a rule, the effective value is resolved with the table's object level and the global options. An undefined stored strategy is shown as `Invalid`, never as a number.
-
-| Status | Condition |
-| :--- | :--- |
-| 400 | Malformed or non-strict body, strategy name unknown, value not positive, value above the current cap, rule not eligible (section 2.1) |
-| 403 | Missing `GovernanceAdmin`, or the caller has no user SID (fail closed, no placeholder actor is audited) |
-| 404 | Unknown id, unparseable id, inactive dataset, or a row filter of another tenant. The body is a fixed text without the id, identical for unknown and foreign-tenant rules |
-| 413 | Body larger than 4 KiB |
-
-The rule level requires the consent's tenant to equal the caller's tenant. The object level is not tenant scoped (a table has one object-level setting); the caller's tenant is used for the audit entry.
+No REST route administers these settings. The rule-level route `/api/v1/governance/row-filters/{id}/evaluation` and the object-level route `/api/v1/catalog/datasets/{datasetId}/row-filter-strategy` are not mapped and answer `404`. Key-set evaluation is configured per virtual filter through `PUT /api/v1/governance/virtual-filters/{name}` (body fields `evaluation_mode: "KEY_SET"`, `key_set_max_age_seconds`, `key_set_max_keys`); see [F-GOV-09](f-gov-09-virtual-filters.md) and [F-GOV-14](f-gov-14-federated-virtual-filters.md).
 
 ---
 
 ## 5. MCP Administration
 
-Both tools are admin tools (available to cluster-admin sessions only) and reject unknown arguments.
-
-| Tool | Purpose |
-| :--- | :--- |
-| `admin_plan_row_filter_evaluation` | Validates a change and stores a plan; no mutation |
-| `admin_apply_row_filter_evaluation` | Applies a confirmed plan |
-
-**Plan.** Arguments: exactly one of `rowFilterId` (rule level, an eligible rule of the caller's tenant) or `datasetId` (object level, table id or `domain.schema.table`), plus `strategy`, `durationSeconds`, `maxKeys` and an optional `reason`. All values are replaced as given; an object-level plan with no values clears the object level. The result contains the `planId`, level, target, `before` and `after` settings, warnings (a `KeySetCache` plan warns about bounded staleness of dependent data) and the expiry. The plan is stored with `PlanKind = RowFilterEvaluation`, bound to the planning administrator and tenant, and counts toward the per-administrator pending plan limit.
-
-**Confirm.** The plan is confirmed with the existing two-phase confirmation (TOTP step-up, ADR-03/ADR-05), which issues an HMAC-signed confirmation token.
-
-**Apply.** Arguments: `planId`, `confirmationToken`. Apply accepts only plans of its own kind: an access plan cannot be applied through it and a row filter evaluation plan cannot be applied through the access apply, in both directions. It also checks that the plan is unexpired, belongs to the confirming administrator and tenant, and that the token matches the confirmed token and is consumed once cluster-wide. Before the token is consumed:
-
-- the change is **re-validated against the current caps** (a cap lowered since planning rejects the plan), and
-- **optimistic concurrency** is checked: the currently stored settings must equal the plan's `Before`, otherwise apply fails and a new plan is required.
-
-The repository write itself is not conditional on `Before`; after the write the returned previous settings are compared with the plan and a Warning without values is logged on mismatch (an admin-versus-admin race between the check and the write, both changes are audited). A rule or dataset that does not exist, or a rule of another tenant, produces the same fixed text.
+No MCP tool administers these settings; `admin_plan_row_filter_evaluation` and `admin_apply_row_filter_evaluation` are not registered.
 
 ---
 

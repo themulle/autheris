@@ -412,7 +412,7 @@ public static class DiscoveryAccessMapper
             "WRITE_TRANSPORT_NOT_WIRED");
     }
 
-    private static (DiscoveryAccessState Access, DiscoveryRowScope? RowScope) MapAccessAndRowScope(
+    internal static (DiscoveryAccessState Access, DiscoveryRowScope? RowScope) MapAccessAndRowScope(
         TableAccessDecision decision,
         bool isPendingRequest,
         bool isRecentlyExpired)

@@ -63,6 +63,8 @@ public sealed class IndividualGrantLimitsCompositionTests
         "Autheris.Infrastructure.Persistence.InMemoryAccessProfileRepository",
         // analytics composition (AddAutherisAnalytics) is outside this host slice; type-activated (no factory)
         "Autheris.Application.Analytics.SemanticMetricQueryService",
+        // per-call value built from the limits of its (reached) owner: DiscoveryService or SemanticMetricQueryService
+        "Autheris.Application.Analytics.SemanticModelAccessDecider",
     };
 
     [Fact]

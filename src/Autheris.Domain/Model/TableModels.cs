@@ -341,6 +341,13 @@ public sealed record TableMetadata
     /// <summary>Issue #111: persisted dataset tags (admin and dbt source), overlaid by the repositories. <see cref="Table.Tags"/> is never written by repositories; tags are not policy inputs.</summary>
     public IReadOnlyList<string> CatalogTags { get; init; } = Array.Empty<string>();
 
+    /// <summary>
+    /// Issue #1753: the search texts of the metrics of a semantic model (its virtual table), filled in memory for catalog search only.
+    /// Never persisted and never serialized; empty for every other table.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<SemanticMetricSearchText> SemanticMetrics { get; init; } = Array.Empty<SemanticMetricSearchText>();
+
     /// <summary>Write intent: the upsert replaces the stored key/index definition only when true; otherwise it keeps it.</summary>
     public bool ReplaceKeyDefinition { get; init; }
 

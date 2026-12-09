@@ -345,6 +345,7 @@ public sealed partial class McpDatasetCatalog
         var procedureParameters = isProcedure ? MapProcedureParameters(obj.Parameters) : null;
         var procedureOutputs = isProcedure ? MapProcedureOutputs(obj.Outputs) : null;
         var procedureAccess = isProcedure && !brief ? ProcedureAccessPaths(obj) : null;
+        var isSemanticModel = obj.Kind == DiscoveryObjectKind.SemanticModel;
         var operationArguments = MapOperationArguments(obj.OperationArguments);
 
         if (obj.Columns.Count == 0)
@@ -362,7 +363,7 @@ public sealed partial class McpDatasetCatalog
                 Columns: [],
                 Examples: [],
                 GraphQl: null,
-                OtherAccess: procedureAccess,
+                OtherAccess: isSemanticModel && !brief ? SemanticModelAccess(obj.Name, obj) : procedureAccess,
                 Tags: obj.Tags,
                 DataOwner: dataOwner,
                 DataOwnerDelegates: delegates,
@@ -445,7 +446,11 @@ public sealed partial class McpDatasetCatalog
 
         long examplesMs = 0;
         IReadOnlyList<McpDatasetExample> examples = [];
-        if (!isProcedure && !brief && (narrowing is null || narrowing.WantsExamples))
+        if (isSemanticModel && !brief && (narrowing is null || narrowing.WantsExamples))
+        {
+            examples = SemanticModelExamples(obj.Name, obj);
+        }
+        else if (!isProcedure && !brief && (narrowing is null || narrowing.WantsExamples))
         {
             var examplesStart = Stopwatch.GetTimestamp();
             examples = await LoadExamplesAsync(principal, id, graphQl, graphQlColumns, ExampleHiddenColumns(hiddenCols, graphQl, obj), ct).ConfigureAwait(false);
@@ -474,7 +479,7 @@ public sealed partial class McpDatasetCatalog
             columns,
             examples,
             graphQlAccess,
-            brief ? null : (isProcedure ? procedureAccess : DatasetAccess(id)),
+            brief ? null : (isProcedure ? procedureAccess : isSemanticModel ? SemanticModelAccess(obj.Name, obj) : DatasetAccess(id)),
             Tags: obj.Tags,
             DataOwner: dataOwner,
             DataOwnerDelegates: delegates,

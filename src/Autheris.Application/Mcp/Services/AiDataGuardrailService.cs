@@ -60,6 +60,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
     private readonly TimeProvider _timeProvider;
     private readonly Autheris.Application.Security.IHitLStepUpEnforcer _stepUpEnforcer;
     private readonly Autheris.Application.Security.IHitLStepUpTicketContext? _stepUpTicketContext;
+    private readonly Autheris.Application.Analytics.ISemanticMetricAccessEvaluator? _semanticMetricAccess;
 
     private static readonly TimeSpan DefaultRegexTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly Regex EmailRegex = new(@"\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, DefaultRegexTimeout);
@@ -96,9 +97,11 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         TimeProvider? timeProvider = null,
         IProtectionSnapshotProvider? protectionProvider = null,
         Autheris.Application.Security.IHitLStepUpEnforcer? stepUpEnforcer = null,
-        Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null)
+        Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null,
+        Autheris.Application.Analytics.ISemanticMetricAccessEvaluator? semanticMetricAccess = null)
     {
         _stepUpTicketContext = stepUpTicketContext;
+        _semanticMetricAccess = semanticMetricAccess;
         _docLinkReader = docLinkReader;
         _toolRegistry = toolRegistry ?? throw new ArgumentNullException(nameof(toolRegistry));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -516,7 +519,21 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         // the inactive / metadata gate below runs on the real tables behind the call instead, failing closed if unresolvable.
         IReadOnlyList<TableIdentifier>? gatedTables = resolvedTables;
         var gatesUnderlyingTables = checksUnderlyingTables && readsThroughUnderlyingTables;
-        if (gatesUnderlyingTables)
+        if (gatesUnderlyingTables && !isQuerySqlProcedureCall && !_options.Value.IsMcpAuthBypassed && _semanticMetricAccess != null &&
+            tool.Name.Equals(McpSemanticTools.QueryMetrics, StringComparison.OrdinalIgnoreCase))
+        {
+            // query_metrics is decided by the metric query path itself (ratio and derived inputs, semantic-object and metric consents,
+            // owner grants, explicit Deny), so an agent reaches exactly what the caller reaches over REST and WebSQL.
+            var (metricTables, metricDenied) = await DecideMetricQueryAsync(
+                activity, tool, request.ArgumentsJson, sessionContext, deniedTargetCode, decisionsByTable, cancellationToken).ConfigureAwait(false);
+            if (metricDenied != null)
+            {
+                return metricDenied;
+            }
+
+            gatedTables = metricTables;
+        }
+        else if (gatesUnderlyingTables)
         {
             gatedTables = isQuerySqlProcedureCall
                 ? ResolveProcedureTablesByName(querySqlProcedureName, sessionContext)
@@ -735,6 +752,13 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             return (null, policyDecision);
         }
 
+        return (await DenyByDecisionAsync(activity, tool, sessionContext, table, policyDecision, deniedCode, cancellationToken).ConfigureAwait(false), policyDecision);
+    }
+
+    /// <summary>The audited deny result of a decision point denial on one table.</summary>
+    private async ValueTask<McpToolCallResult> DenyByDecisionAsync(
+        Activity? activity, McpToolDefinition tool, McpSessionContext sessionContext, TableIdentifier table, TableAccessDecision policyDecision, string deniedCode, CancellationToken cancellationToken)
+    {
         activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
         McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
         var reasonCodes = ReasonCodesOf(policyDecision);
@@ -751,7 +775,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 ReasonCode: PolicyDeniedEvent.DefaultReasonCode), cancellationToken).ConfigureAwait(false);
         }
 
-        return (McpToolError.Fail(deniedCode), policyDecision);
+        return McpToolError.Fail(deniedCode);
     }
 
     public async ValueTask<McpToolCallResult> ReadResourceWithGuardrailAsync(

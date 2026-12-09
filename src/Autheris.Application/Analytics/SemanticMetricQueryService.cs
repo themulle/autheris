@@ -44,6 +44,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     private readonly IConsentRepository? _consentRepository;
     private readonly IAccessDecisionPoint _pdp;
     private readonly ILogger<SemanticMetricQueryService>? _logger;
+    private SemanticModelAccessDecider? _accessDecider;
     private readonly IAuditWriter? _auditWriter;
     private readonly SemanticTenancy _tenancy;
     private readonly IPolicyExpressionParser _policyParser;
@@ -56,6 +57,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     private readonly IGovernedSqlExecutionService? _sqlExecutionService;
     private readonly TimeProvider _timeProvider;
     private readonly Autheris.Application.Security.IHitLStepUpEnforcer? _hitlStepUpEnforcer;
+    private readonly IProtectionSnapshotProvider? _protectionProvider;
 
     [ActivatorUtilitiesConstructor]
     public SemanticMetricQueryService(
@@ -99,6 +101,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _auditWriter = auditWriter ?? new AuditWriter(auditLogRepository, NullLogger<AuditWriter>.Instance);
         _sqlExecutionService = sqlExecutionService;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _protectionProvider = protectionProvider;
         _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions, protectionProvider);
     }
 
@@ -141,6 +144,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _auditWriter = auditWriter ?? (metadataRepository is IAuditLogRepository repoAudit ? new AuditWriter(repoAudit, NullLogger<AuditWriter>.Instance) : null);
         _sqlExecutionService = sqlExecutionService;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _protectionProvider = protectionProvider;
         _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions, protectionProvider);
     }
 
@@ -171,115 +175,21 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         MetricQueryRequest request,
         CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        if (principal == null || principal.Identity?.IsAuthenticated != true)
-        {
-            throw new GatewayUnauthorizedException("Authentication is required to query semantic metrics.");
-        }
-
-        if (request.Metrics is not { Count: > 0 })
-        {
-            throw new ArgumentException("At least one metric name must be specified.", nameof(request));
-        }
-
-        var userSid = principal.GetUserSid()
-            ?? throw new GatewayUnauthorizedException("No valid user SID in the authentication token.");
-        if (request.TypedWhere is not null && request.Where is not null)
-        {
-            throw new ArgumentException("Specify either a typed filter or a text filter, not both.", nameof(request));
-        }
-
-        var preferredBackend = NormalizePreferredBackend(request.PreferredBackend);
-
-        var tenantId = principal.GetTenantId();
-
-        // A1-3: a caller without catalog standing (no tenant claim in Multi) gets the same answer as an unknown metric.
-        var catalogTenant = _tenancy.ResolveCallerTenant(principal);
-
-        var resolvedMetrics = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase);
-        foreach (var rawName in request.Metrics)
-        {
-            if (string.IsNullOrWhiteSpace(rawName))
-            {
-                throw new ArgumentException("Metric name must not be empty.", nameof(request));
-            }
-
-            var metric = (catalogTenant is { } ct0 ? await _catalogService.GetMetricAsync(rawName.Trim(), ct0, ct).ConfigureAwait(false) : null)
-                ?? throw new KeyNotFoundException($"Metric '{rawName}' was not found in the semantic catalog.");
-            resolvedMetrics[metric.Name] = metric;
-        }
-
-        var catalogVersion = await _catalogService.GetManifestVersionAsync(catalogTenant!.Value, ct).ConfigureAwait(false);
-        var allModels = await _catalogService.ListSemanticModelsAsync(catalogTenant.Value, ct).ConfigureAwait(false);
-        var allCatalogMetricsList = await _catalogService.ListMetricsAsync(null, catalogTenant.Value, ct).ConfigureAwait(false);
-        var catalogMetrics = allCatalogMetricsList.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
-        foreach (var (k, v) in resolvedMetrics)
-        {
-            catalogMetrics[k] = v;
-        }
-
-        int? metricOrMeasureMinGroupSize = null;
-        foreach (var metric in resolvedMetrics.Values)
-        {
-            ValidateTimeGranularities(metric, request.TimeGranularity, request.GroupBy, request.Where, allModels);
-            ValidateRequestedDimensions(metric, request.GroupBy, allModels);
-
-            if (metric.MinGroupSize.HasValue)
-            {
-                metricOrMeasureMinGroupSize = metricOrMeasureMinGroupSize.HasValue
-                    ? Math.Max(metricOrMeasureMinGroupSize.Value, metric.MinGroupSize.Value)
-                    : metric.MinGroupSize.Value;
-            }
-        }
-
-        var evalPlan = SemanticMetricUnitPlanner.Plan(
-            resolvedMetrics.Values.ToList(),
-            allModels,
-            catalogMetrics);
-
-        EnsureTimeDimensionForOffsets(evalPlan, request.GroupBy, allModels);
-
-        var filterColumns = request.Where?.ReferencedColumns;
-        var filterGroupPlans = new List<(SemanticFilterExecutionGroup Group, SemanticJoinPlan JoinPlan)>(evalPlan.FilterGroups.Count);
-        var allInvolvedModelsByName = new Dictionary<string, DbtSemanticModel>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var fg in evalPlan.FilterGroups)
-        {
-            var fgJoinPlan = SemanticEntityJoinPlanner.BuildPlanForFilterGroup(
-                fg,
-                resolvedMetrics.Values.ToList(),
-                allModels,
-                evalPlan.AllDependencyMetrics,
-                request.GroupBy,
-                filterColumns);
-            filterGroupPlans.Add((fg, fgJoinPlan));
-
-            foreach (var mdl in fgJoinPlan.InvolvedModels)
-            {
-                allInvolvedModelsByName.TryAdd(mdl.Name, mdl);
-            }
-        }
-
+        var planned = await PlanMetricQueryAsync(principal, request, ct).ConfigureAwait(false);
+        var userSid = planned.UserSid;
+        var tenantId = planned.TenantId;
+        TenantId? catalogTenant = planned.CatalogTenant;
+        var preferredBackend = planned.PreferredBackend;
+        var resolvedMetrics = planned.ResolvedMetrics;
+        var catalogVersion = planned.CatalogVersion;
+        var allModels = planned.AllModels;
+        var allCatalogMetricsList = planned.AllCatalogMetrics;
+        var evalPlan = planned.EvalPlan;
+        var filterGroupPlans = planned.FilterGroupPlans;
+        var allInvolvedModels = planned.InvolvedModels;
+        var metricOrMeasureMinGroupSize = planned.MinGroupSize;
+        var inputMetrics = planned.InputMetrics;
         var primaryJoinPlan = filterGroupPlans[0].JoinPlan;
-        var allInvolvedModels = allInvolvedModelsByName.Values.ToList();
-
-        ValidateInvolvedModelTimeGranularities(
-            evalPlan.AllDependencyMetrics.Values,
-            allInvolvedModels,
-            request.TimeGranularity,
-            request.GroupBy,
-            request.Where);
-
-        foreach (var rm in evalPlan.AllRequiredMeasures.Values)
-        {
-            if (rm.Measure.MinGroupSize.HasValue)
-            {
-                metricOrMeasureMinGroupSize = metricOrMeasureMinGroupSize.HasValue
-                    ? Math.Max(metricOrMeasureMinGroupSize.Value, rm.Measure.MinGroupSize.Value)
-                    : rm.Measure.MinGroupSize.Value;
-            }
-        }
-
         var targetModel = primaryJoinPlan.AnchorModel;
         var resolvedTables = new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase);
         foreach (var model in allInvolvedModels)
@@ -325,6 +235,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                 tenantId,
                 meta,
                 resolvedMetrics.Values.ToList(),
+                inputMetrics,
                 semanticModelName: model.Name,
                 ct).ConfigureAwait(false);
 
@@ -353,7 +264,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             anyMetricConsent |= modelMetricConsent;
         }
 
-        if (_hitlStepUpEnforcer is not null && allInvolvedModels.Count > 0)
+        if (_hitlStepUpEnforcer is not null && !request.PlanOnly && allInvolvedModels.Count > 0)
         {
             var targets = allInvolvedModels
                 .Select(m => new Autheris.Application.Security.HitLStepUpTableTarget(
@@ -405,6 +316,24 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             executionWhere,
             deferLimitToPostEval,
             ct).ConfigureAwait(false);
+
+        if (request.PlanOnly)
+        {
+            return await BuildPlanOnlyResultAsync(
+                tenantId,
+                catalogTenant.Value,
+                request,
+                resolvedMetrics,
+                catalogVersion,
+                allInvolvedModels,
+                primaryJoinPlan,
+                resolvedTables,
+                tableDecisions,
+                tableMetadata,
+                evalPlan,
+                preparedGroups,
+                ct).ConfigureAwait(false);
+        }
 
         var cacheTables = new Dictionary<string, TableMetadata>(resolvedTables, StringComparer.OrdinalIgnoreCase);
         foreach (var pg in preparedGroups)

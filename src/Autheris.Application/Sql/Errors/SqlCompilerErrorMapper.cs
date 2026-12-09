@@ -388,6 +388,8 @@ public static class SqlCompilerErrorMapper
         GovernedSqlErrorCodes.UnknownColumn => Of(400, code),
         // #321: a provider set-operation column-count error, classified by provider code in the sanitizer.
         GovernedSqlErrorCodes.SyntaxError => Of(400, code),
+        // A statement parameter the caller did not supply (the semantic surface checks the names before planning).
+        GovernedSqlErrorCodes.ParameterMissing => Of(400, code),
         GovernedSqlErrorCodes.CheckedExecutionRequired => Of(500, code),
         // An unknown governed code is a gateway defect: fail closed.
         _ => Of(500, GovernedSqlErrorCodes.CompilerInvariant)

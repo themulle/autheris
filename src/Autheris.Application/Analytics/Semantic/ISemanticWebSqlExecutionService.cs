@@ -37,4 +37,17 @@ public interface ISemanticWebSqlExecutionService
         ClaimsPrincipal user,
         TenantId tenantId,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// WebSQL <c>dryRun</c> of a semantic statement: planned on the execution path without reading data. A refusal throws the exception the
+    /// execution of the same statement throws; an admitted statement returns its static cost and the semantic metadata.
+    /// </summary>
+    Task<SemanticWebSqlDryRunResult> DryRunAsync(
+        GovernedSqlQueryRequest request,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        CancellationToken ct = default);
 }
+
+/// <summary>The admitted dry run of a semantic statement: its static cost and the metadata the execution would report (no rows).</summary>
+public sealed record SemanticWebSqlDryRunResult(int EstimatedCost, SemanticExecutionMetadata Metadata);

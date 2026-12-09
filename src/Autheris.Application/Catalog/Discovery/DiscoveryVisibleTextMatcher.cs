@@ -167,6 +167,15 @@ internal static class DiscoveryVisibleTextMatcher
                 if (!string.IsNullOrWhiteSpace(entry.Description)) yield return entry.Description;
             }
         }
+
+        // Issue #1753: the metrics of a semantic model are model-level text, shown to every caller who can discover the model.
+        foreach (var metric in table.SemanticMetrics)
+        {
+            foreach (var text in Semantic.SemanticMetricSearch.AllTexts(metric))
+            {
+                yield return text;
+            }
+        }
     }
 
     private static IEnumerable<string> DirectNonHiddenFields(TableMetadata table)
@@ -298,6 +307,14 @@ internal static class DiscoveryVisibleTextMatcher
                 if (!string.IsNullOrWhiteSpace(entry.DisplayName)) yield return entry.DisplayName;
                 if (!string.IsNullOrWhiteSpace(entry.Description)) yield return entry.Description;
                 if (!string.IsNullOrWhiteSpace(entry.LongDescription)) yield return entry.LongDescription;
+            }
+        }
+
+        foreach (var metric in table.SemanticMetrics)
+        {
+            foreach (var text in Semantic.SemanticMetricSearch.AllTexts(metric))
+            {
+                yield return text;
             }
         }
 
