@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
+using Autheris.Application.Catalog;
 using Autheris.Application.DataSources.Interfaces;
 using Autheris.Application.Common.Serialization;
 using Autheris.Application.Sql;
@@ -123,16 +124,18 @@ public static class ArrowExportEndpoints
         TableIdentifier? tableId = null;
         if (!string.IsNullOrWhiteSpace(table))
         {
-            try
-            {
-                var norm = RequestCatalogNames.Expand(httpContext, TableIdentifierNormalizer.Normalize(table));
-                tableId = norm;
-                table = norm.ToQualifiedName();
-            }
-            catch
+            // The strict dataset id of every channel (domain.schema.table or semantic.<model>, short product names for the request tenant);
+            // a shorter name is never completed with a default domain or schema.
+            if (!RequestCatalogNames.TryParseRoute(httpContext, table, out var parsed))
             {
                 return ApiProblems.Problem(StatusCodes.Status400BadRequest, ApiErrorCodes.BadRequest, "Invalid table identifier.", httpContext, "Bad Request");
             }
+
+            tableId = parsed;
+            // The download name uses the client-visible name, never the tenant schema of a product or semantic model.
+            table = CatalogObjectNames.TryShortParts(parsed, out var shortSchema, out var shortName)
+                ? (shortSchema is null ? shortName : $"{shortSchema}.{shortName}")
+                : parsed.ToQualifiedName();
         }
 
         // The decision point decides a read of the named table and of every table the SQL references
@@ -324,7 +327,8 @@ public static class ArrowExportEndpoints
                     return false;
                 }
 
-                targets.Add(normalized);
+                // A short product name is decided on the request tenant's object, the one the execution reads.
+                targets.Add(RequestCatalogNames.Expand(httpContext, normalized));
             }
         }
 
