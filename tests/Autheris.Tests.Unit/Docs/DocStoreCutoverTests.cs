@@ -218,7 +218,7 @@ public sealed class DocStoreCutoverTests
             new() { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "t-doc" },
             tenantUser, """{"title":"Runbook","content":"# Stale"}""", ifMatch: "\"1\"");
         stale.Status.ShouldBe(StatusCodes.Status412PreconditionFailed);
-        stale.Body.ShouldContain("VERSION_MISMATCH");
+        stale.Body.ShouldContain("PRECONDITION_FAILED");
 
         var missing = await InvokeEndpointAsync(sp, routes, "PUT", route,
             new() { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "missing" },

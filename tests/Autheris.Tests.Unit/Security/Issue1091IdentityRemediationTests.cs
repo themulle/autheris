@@ -506,7 +506,7 @@ public sealed class Issue1091IdentityRemediationTests
             return Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(tenant, opts));
         }
 
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 

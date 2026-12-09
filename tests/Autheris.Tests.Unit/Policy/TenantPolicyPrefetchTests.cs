@@ -153,7 +153,7 @@ public sealed class TenantPolicyPrefetchTests
             return Task.FromResult(policy);
         }
 
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
             throw new NotImplementedException();
     }
 }

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -18,7 +19,10 @@ public enum ClassificationAdminStatus
     NotFound,
     Forbidden,
     Invalid,
-    Conflict
+    Conflict,
+
+    /// <summary>The <c>If-Match</c> precondition did not match the current version; nothing was written.</summary>
+    PreconditionFailed
 }
 
 /// <summary>Result of a classification administration use case; failures carry a stable error code.</summary>
@@ -94,14 +98,18 @@ public interface IClassificationAdminService
     Task<ClassificationAdminResult<IReadOnlyList<DataClassification>>> ListClassificationsAsync(
         ClassificationAdminCaller caller, ClassificationAdminScope scope, CancellationToken ct = default);
 
+    /// <param name="ifMatch">Entity tags (row versions) the write is conditional on; null writes unconditionally.</param>
+    /// <param name="dryRun">Validates and authorizes exactly like the write and returns the row it would store, without writing.</param>
     Task<ClassificationAdminResult<DataClassification>> UpsertClassificationAsync(
-        ClassificationAdminCaller caller, string code, ClassificationDefinitionInput input, ClassificationAdminScope scope, CancellationToken ct = default);
+        ClassificationAdminCaller caller, string code, ClassificationDefinitionInput input, ClassificationAdminScope scope,
+        IReadOnlyList<string>? ifMatch = null, bool dryRun = false, CancellationToken ct = default);
 
     Task<ClassificationAdminResult<ClassificationMaskRule>> GetMaskRuleAsync(
         ClassificationAdminCaller caller, string code, ClassificationAdminScope scope, CancellationToken ct = default);
 
     Task<ClassificationAdminResult<ClassificationMaskRule>> UpsertMaskRuleAsync(
-        ClassificationAdminCaller caller, string code, MaskRuleInput input, ClassificationAdminScope scope, CancellationToken ct = default);
+        ClassificationAdminCaller caller, string code, MaskRuleInput input, ClassificationAdminScope scope,
+        IReadOnlyList<string>? ifMatch = null, bool dryRun = false, CancellationToken ct = default);
 
     /// <param name="code">Classification code, or <c>null</c> for the column-wide override (<c>_all</c>).</param>
     Task<ClassificationAdminResult<ColumnMaskOverride>> UpsertMaskOverrideAsync(
@@ -167,7 +175,8 @@ public sealed class ClassificationAdminService(
     }
 
     public async Task<ClassificationAdminResult<DataClassification>> UpsertClassificationAsync(
-        ClassificationAdminCaller caller, string code, ClassificationDefinitionInput input, ClassificationAdminScope scope, CancellationToken ct = default)
+        ClassificationAdminCaller caller, string code, ClassificationDefinitionInput input, ClassificationAdminScope scope,
+        IReadOnlyList<string>? ifMatch = null, bool dryRun = false, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(input);
         var resolved = ResolveVocabularyScope<DataClassification>(caller, scope, write: true);
@@ -191,6 +200,10 @@ public sealed class ClassificationAdminService(
         }
 
         var existing = await _repository.GetClassificationAsync(resolved.Scope!, code, ct).ConfigureAwait(false);
+        if (!EntityTagMatch.Matches(ifMatch, existing is null ? null : EntityTag(existing.Version)))
+        {
+            return PreconditionFailed<DataClassification>();
+        }
 
         // Retiring (deactivating) a category that a column classification or a mask category still names is refused: the columns
         // would otherwise be denied as unknown. A failing reference check throws, so the change is refused as well (fail closed).
@@ -217,6 +230,15 @@ public sealed class ClassificationAdminService(
 
         try
         {
+            if (dryRun)
+            {
+                // The hierarchy check the store runs inside its write, against the same effective vocabulary.
+                var scopeFilter = ClassificationScopes.IsGlobal(resolved.Scope!) ? null : resolved.Scope;
+                var rows = await _repository.GetClassificationsAsync(scopeFilter, includeInactive: true, ct).ConfigureAwait(false);
+                ClassificationHierarchyValidator.ValidateDefinition(candidate, EffectiveVocabulary(rows, resolved.Scope!));
+                return ClassificationAdminResults.Ok(candidate);
+            }
+
             var stored = await _repository.UpsertClassificationAsync(candidate, ct).ConfigureAwait(false);
             return ClassificationAdminResults.Ok(stored);
         }
@@ -247,7 +269,8 @@ public sealed class ClassificationAdminService(
     }
 
     public async Task<ClassificationAdminResult<ClassificationMaskRule>> UpsertMaskRuleAsync(
-        ClassificationAdminCaller caller, string code, MaskRuleInput input, ClassificationAdminScope scope, CancellationToken ct = default)
+        ClassificationAdminCaller caller, string code, MaskRuleInput input, ClassificationAdminScope scope,
+        IReadOnlyList<string>? ifMatch = null, bool dryRun = false, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(input);
         var resolved = ResolveVocabularyScope<ClassificationMaskRule>(caller, scope, write: true);
@@ -262,9 +285,14 @@ public sealed class ClassificationAdminService(
         }
 
         var existing = await _repository.GetClassificationMaskRuleAsync(resolved.Scope!, code, ct).ConfigureAwait(false);
+        if (!EntityTagMatch.Matches(ifMatch, existing is null ? null : EntityTag(existing.Version)))
+        {
+            return PreconditionFailed<ClassificationMaskRule>();
+        }
+
         try
         {
-            var stored = await _repository.UpsertClassificationMaskRuleAsync(new ClassificationMaskRule
+            var candidate = new ClassificationMaskRule
             {
                 Scope = resolved.Scope!,
                 Code = code,
@@ -275,7 +303,13 @@ public sealed class ClassificationAdminService(
                 Version = (existing?.Version ?? 0) + 1,
                 UpdatedBy = caller.ActorSid,
                 UpdatedAt = _time.GetUtcNow()
-            }, ct).ConfigureAwait(false);
+            };
+            if (dryRun)
+            {
+                return ClassificationAdminResults.Ok(candidate);
+            }
+
+            var stored = await _repository.UpsertClassificationMaskRuleAsync(candidate, ct).ConfigureAwait(false);
             return ClassificationAdminResults.Ok(stored);
         }
         catch (ArgumentException ex)
@@ -340,6 +374,32 @@ public sealed class ClassificationAdminService(
         return removed
             ? ClassificationAdminResults.Ok(true)
             : NotFound<bool>();
+    }
+
+    /// <summary>The strong entity tag of a classification or mask rule: its row version.</summary>
+    public static string EntityTag(int version) => version.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static ClassificationAdminResult<T> PreconditionFailed<T>() =>
+        ClassificationAdminResults.Fail<T>(ClassificationAdminStatus.PreconditionFailed, "PRECONDITION_FAILED", "The resource was changed in the meantime.");
+
+    /// <summary>The global rows overlaid by the rows of <paramref name="scope"/>, as the store validates a definition against them.</summary>
+    private static Dictionary<string, DataClassification> EffectiveVocabulary(IReadOnlyList<DataClassification> rows, string scope)
+    {
+        var map = new Dictionary<string, DataClassification>(StringComparer.Ordinal);
+        foreach (var row in rows.Where(static r => ClassificationScopes.IsGlobal(r.Scope)))
+        {
+            map[row.Code] = row;
+        }
+
+        if (!ClassificationScopes.IsGlobal(scope))
+        {
+            foreach (var row in rows.Where(r => string.Equals(r.Scope, scope, StringComparison.Ordinal)))
+            {
+                map[row.Code] = row;
+            }
+        }
+
+        return map;
     }
 
     private async ValueTask<bool> IsReferencedAsync(string scope, string code, CancellationToken ct)

@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
+using Autheris.Application.Common;
 using Autheris.Application.Products;
 using Autheris.Application.Products.Sync;
 using Autheris.Domain.Audit;
@@ -50,10 +51,12 @@ public static partial class ProductEndpoints
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapPut("{productId}", (string productId, HttpContext context, DataProductService service) => PutAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
-            .WithRequestBodyLimit(MaxBodyBytes);
+            .WithRequestBodyLimit(MaxBodyBytes)
+            .WithIfMatch();
         group.MapPut("{productId}/owner-group", (string productId, HttpContext context, DataProductService service) => SetOwnerGroupAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithRequestBodyLimit(MaxBodyBytes)
+            .WithIfMatch()
             .WithAudit(AuditLevel.Full, AuditEventTypes.OwnerGroupAssigned);
         group.MapPost("{productId}/retire", (string productId, HttpContext context, DataProductService service) => RetireAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
@@ -61,6 +64,7 @@ public static partial class ProductEndpoints
         group.MapPut("{productId}/settings", (string productId, HttpContext context, DataProductService service) => SettingsAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithRequestBodyLimit(MaxBodyBytes)
+            .WithIfMatch()
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductSettingsChanged);
         group.MapPost("{productId}/columns/{column}/classification", (string productId, string column, HttpContext context, DataProductService service) => ClassifyAsync(productId, column, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
@@ -151,6 +155,10 @@ public static partial class ProductEndpoints
                 _ when ex.Code == ProductErrorCodes.OwnerMustDiffer => ApiProblems.Unprocessable(ex.Code, "The product owner must differ from the creator.", context),
                 _ => ApiProblems.Forbidden(ex.Code, "The caller is not allowed to perform this data product operation.", context)
             };
+        }
+        catch (ResourcePreconditionFailedException)
+        {
+            return IfMatchPrecondition.Failed(context);
         }
         catch (ProductSyncRejectedException ex)
         {

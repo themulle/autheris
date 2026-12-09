@@ -187,7 +187,8 @@ public sealed partial class VirtualFilterAdministrationService
 
     public Task<VirtualFilterSnapshot> GetSnapshotAsync(CancellationToken ct = default) => _repository.LoadSnapshotAsync(ct);
 
-    public async Task<VirtualFilter> SaveFilterAsync(VirtualFilter filter, VirtualFilterActor actor, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
+    /// <param name="dryRun">Runs every check of the save and returns the filter it would store, without writing or auditing a change.</param>
+    public async Task<VirtualFilter> SaveFilterAsync(VirtualFilter filter, VirtualFilterActor actor, IReadOnlyList<string>? expectedHashes = null, bool dryRun = false, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(actor);
@@ -234,6 +235,10 @@ public sealed partial class VirtualFilterAdministrationService
             DeletionRequestedBy = null,
             ReferencedContainers = await RecordReferencedContainersAsync(filter, ct).ConfigureAwait(false)
         };
+        if (dryRun)
+        {
+            return direct;
+        }
 
         var evt = existing == null ? "VIRTUAL_FILTER_CREATED" : "VIRTUAL_FILTER_UPDATED";
         // Fail closed: the audit entry (hashes only) is written in the transaction of the change; a failing audit rolls the change back.

@@ -673,6 +673,25 @@ public sealed class VirtualFilterSingleApprovalTests
     }
 
     /// <summary>Models the store transaction: the writes and the audit entries of a change set commit together or not at all.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DryRun_writes_nothing_and_needs_same_authorization()
+    {
+        var owners = new InMemoryOwnershipRepo();
+        owners.Allow(ClientTable, PartialOwner);
+        var repo = new InMemoryFilterRepo();
+        var audit = new Autheris.Tests.Common.Fakes.InMemoryAuditLogRepository();
+        var service = CreateService(repo, owners, audit);
+
+        var preview = await service.SaveFilterAsync(VirtualFilterTestData.DavidFilter("structured_one"), FilterAdminActor, dryRun: true);
+
+        preview.Status.ShouldBe(FilterApprovalStatus.Active);
+        (await repo.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
+        audit.Entries.ShouldBeEmpty();
+        await Should.ThrowAsync<UnauthorizedAccessException>(() => service.SaveFilterAsync(SqlPolicy(), PartialOwnerActor, dryRun: true));
+        (await repo.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
+    }
+
     private sealed class InMemoryFilterRepo : IVirtualFilterRepository
     {
         private readonly List<VirtualFilter> _filters = [];

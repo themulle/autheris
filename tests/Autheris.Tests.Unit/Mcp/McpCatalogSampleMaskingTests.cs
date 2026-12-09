@@ -209,7 +209,7 @@ public sealed class McpCatalogSampleMaskingTests
     private sealed class StubPolicyProvider(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
     {
         public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     private sealed class CapturingExecutionService(Func<ClaimsPrincipal?, TableIdentifier, (IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows, TableAccessDecision Decision)> execute) : IGatewayExecutionService

@@ -44,7 +44,7 @@ public static partial class GovernanceEndpoints
         app.MapGet("/api/v1/governance/consent-manifests/proposals/{id:guid}", GetManifestProposalAsync)
             .RequireAuthorization(GatewayPolicies.AdminOnly).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         app.MapPost("/api/v1/governance/consent-manifests/proposals/{id:guid}/decision", DecideManifestProposalAsync)
-            .RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ManifestProposalConfirmed);
+            .RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ManifestProposalConfirmed).WithIdempotencyKey();
 
         return app;
     }

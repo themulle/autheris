@@ -473,7 +473,7 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
     private sealed class StubPolicyProvider(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
     {
         public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenantId, CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenantId, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenantId, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class NoopExecutionService : IGatewayExecutionService

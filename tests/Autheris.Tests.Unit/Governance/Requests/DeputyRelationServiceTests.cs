@@ -219,6 +219,58 @@ public sealed class DeputyRelationServiceTests
     }
 
     [Fact]
+    public async Task Deputy_stale_if_match_returns_412_without_write()
+    {
+        var service = Service();
+        var created = (await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("1", Alice, Bob))).Created.ShouldHaveSingleItem();
+        var applyCalls = _relations.ApplyCalls;
+
+        var stale = await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("1", Alice, Bob, toDays: 3), ifMatch: ["0123456789abcdef0123456789abcdef"]);
+        var starOnMissing = await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("9", Carol, Bob), ifMatch: ["*"]);
+
+        stale.Outcome.ShouldBe(DeputyRelationOutcome.PreconditionFailed);
+        starOnMissing.Outcome.ShouldBe(DeputyRelationOutcome.PreconditionFailed);
+        _relations.ApplyCalls.ShouldBe(applyCalls);
+        _relations.Rows.ShouldHaveSingleItem().ValidTo.ShouldBe(created.ValidTo);
+    }
+
+    [Fact]
+    public async Task Deputy_matching_if_match_updates_and_the_tag_follows_the_content()
+    {
+        var service = Service();
+        var created = (await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("1", Alice, Bob))).Created.ShouldHaveSingleItem();
+
+        var updated = await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("1", Alice, Bob, toDays: 3), ifMatch: [DeputyRelationService.EntityTag(created)]);
+
+        var after = updated.Updated.ShouldHaveSingleItem().After;
+        DeputyRelationService.EntityTag(after).ShouldNotBe(DeputyRelationService.EntityTag(created));
+    }
+
+    [Fact]
+    public async Task Deputy_unauthorized_caller_gets_403_not_412()
+    {
+        var result = await Service().UpsertAsync(SyncIdentity(), TenantA, holdsSyncRight: false, "hr", Entry("1", Alice, Bob), ifMatch: ["0123456789abcdef0123456789abcdef"]);
+
+        result.Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
+    }
+
+    [Fact]
+    public async Task Deputy_upsert_dry_run_writes_nothing_and_needs_same_authorization()
+    {
+        var service = Service();
+
+        var preview = await service.UpsertAsync(SyncIdentity(), TenantA, true, "hr", Entry("1", Alice, Bob), dryRun: true);
+        var denied = await service.UpsertAsync(SyncIdentity(), TenantA, holdsSyncRight: false, "hr", Entry("1", Alice, Bob), dryRun: true);
+
+        preview.DryRun.ShouldBeTrue();
+        preview.Created.ShouldHaveSingleItem();
+        denied.Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
+        _relations.Rows.ShouldBeEmpty();
+        _relations.ApplyCalls.ShouldBe(0);
+        _relations.Audit.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Owner_reads_the_effective_deputies_of_its_container_only()
     {
         _relations.Rows.Add(Relation(Alice, Bob, Now.AddDays(-1), Now.AddDays(5)));

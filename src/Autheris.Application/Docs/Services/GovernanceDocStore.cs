@@ -552,7 +552,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         DocWriteStatus.QuotaExceeded => new DepositDocResult(
             false, null, "Tenant documentation quota has been exceeded.", "DOC_QUOTA_EXCEEDED", Sanitized: wasSanitized),
         DocWriteStatus.VersionMismatch => new DepositDocResult(
-            false, null, "The document version does not match the expected If-Match version.", "VERSION_MISMATCH", Sanitized: wasSanitized),
+            false, null, "The document version does not match the expected If-Match version.", "PRECONDITION_FAILED", Sanitized: wasSanitized),
         DocWriteStatus.NotFound => new DepositDocResult(
             false, null, "The requested document was not found.", "DOC_NOT_FOUND", Sanitized: wasSanitized),
         _ => new DepositDocResult(
