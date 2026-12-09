@@ -62,7 +62,9 @@ public static class McpCatalogWire
             description.Parameters,
             description.Outputs,
             description.Warnings,
-            description.OperationArguments);
+            description.OperationArguments,
+            description.SourceDialect,
+            description.SourceVersion);
     }
 
     /// <summary>Id, display name (when it differs from the table name), first-sentence description, sensitivity and access status.</summary>
@@ -136,7 +138,11 @@ public sealed record McpBriefDatasetDescription(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<string>? Warnings = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<McpOperationArgumentInfo>? OperationArguments = null);
+    IReadOnlyList<McpOperationArgumentInfo>? OperationArguments = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? SourceDialect = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? SourceVersion = null);
 
 /// <summary>Issue #799: one entry of <c>search_catalog(format: "compact")</c>.</summary>
 public sealed record McpCompactDatasetSummary(

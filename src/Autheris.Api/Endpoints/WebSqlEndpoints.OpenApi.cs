@@ -327,7 +327,7 @@ public static partial class WebSqlEndpoints
                     ("required", new[] { "table", "reason", "helpfulIndexColumns" }),
                     ("properties", Obj(
                         ("table", Prim("string")),
-                        ("reason", Obj(("type", "string"), ("example", "NO_USABLE_INDEX"))),
+                        ("reason", Obj(("type", "string"), ("description", "NO_USABLE_INDEX (the declared indexes do not serve the filter or grouping) or INDEXES_UNKNOWN (the catalog declares no index beyond the key)."), ("example", "NO_USABLE_INDEX"))),
                         ("helpfulIndexColumns", Obj(("type", "array"), ("items", Prim("string")))))))))))));
 
         // Members: the problem fields plus the allow-listed extension members (see ApiProblems). Optional members are not required.

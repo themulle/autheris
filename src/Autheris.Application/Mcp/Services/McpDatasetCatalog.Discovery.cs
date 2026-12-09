@@ -466,6 +466,8 @@ public sealed partial class McpDatasetCatalog
             graphQlMs = (long)Stopwatch.GetElapsedTime(graphQlStart).TotalMilliseconds;
         }
 
+        // The object is visible to the caller here; its catalog row only supplies the source dialect.
+        var sourceTable = isProcedure || isSemanticModel ? null : await TryReadSourceTableAsync(id, ct).ConfigureAwait(false);
         var (shownDomain, shownSchema, shownTable) = ShownParts(id);
         var fullResult = new McpDatasetDescription(
             datasetId,
@@ -501,6 +503,8 @@ public sealed partial class McpDatasetCatalog
             DocumentsTruncated = linked.Truncated,
             SourceDescription = obj.SourceDescription,
             SourceMeta = brief ? null : obj.SourceMeta,
+            SourceDialect = SourceDialectOf(sourceTable),
+            SourceVersion = SourceVersionOf(sourceTable, options?.Value),
             Outputs = procedureOutputs,
             Semantic = obj.Semantic,
             Warnings = obj.Warnings,
@@ -509,6 +513,19 @@ public sealed partial class McpDatasetCatalog
 
         LogDescribeTiming(brief, examplesMs, graphQlMs, totalStart, graphQlAccess?.Relations.Count ?? 0, examples.Count);
         return narrowing is null ? fullResult : McpDescribeNarrowing.Apply(fullResult, narrowing);
+    }
+
+    private async Task<TableMetadata?> TryReadSourceTableAsync(TableIdentifier id, CancellationToken ct)
+    {
+        try
+        {
+            return await _metadataRepository.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The dialect is optional information: a failed read leaves it out and never fails the description.
+            return null;
+        }
     }
 
     private static IReadOnlyList<McpProcedureParameterInfo> MapProcedureParameters(IReadOnlyList<DiscoveryProcedureParameter>? parameters) =>

@@ -230,7 +230,10 @@ public static class SqlStatementCostEstimator
                     bool anyDenied = denied != null && helpful.Any(c => denied.Contains(c));
 
                     IReadOnlyList<string> helpfulColumns = anyDenied ? Array.Empty<string>() : helpful.AsReadOnly();
-                    indexHints.Add(new WebSqlIndexHint(target.TableName, "NO_USABLE_INDEX", helpfulColumns));
+                    // A table that declares no index beyond its key says nothing about the source's real indexes: a distinct reason, so the
+                    // caller does not rewrite a statement that the source may serve well. The cost surcharge stays (fail safe).
+                    var reason = tableMeta.Indexes.Count == 0 ? WebSqlIndexHint.IndexesUnknownReason : WebSqlIndexHint.NoUsableIndexReason;
+                    indexHints.Add(new WebSqlIndexHint(target.TableName, reason, helpfulColumns));
                 }
             }
         }
