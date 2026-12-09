@@ -105,6 +105,7 @@ public class PostgreSqlGovernanceProviderTests
                 MultiNodeClusterMode = true,
                 Replicas = 3
             },
+            DataProtection = new DataProtectionKeyRingOptions { KeyDirectory = "/var/lib/autheris/keys" },
             Caching = new CachingOptions
             {
                 Redis = new RedisOptions

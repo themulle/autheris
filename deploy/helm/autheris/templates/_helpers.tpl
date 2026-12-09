@@ -383,6 +383,20 @@ and the Kerberos keytab location. Rendered as the entries of a container "env" l
 */}}
 {{- define "autheris.appEnv" -}}
 {{- include "autheris.auditSignerEnv" . }}
+{{- $dpClaim := include "autheris.dataProtectionClaim" . }}
+{{- if $dpClaim }}
+# Shared Data Protection key ring: every replica seals and opens cursors, webhook URLs, TOTP secrets and cookies with the same keys.
+- name: Gateway__DataProtection__KeyDirectory
+  value: {{ include "autheris.dataProtectionKeyDirectory" . | quote }}
+{{- end }}
+{{- $autoscalingValues := .Values.autoscaling | default dict }}
+{{- if eq (toString (default false $autoscalingValues.enabled)) "true" }}
+- name: Gateway__HighAvailability__Replicas
+  value: {{ max 2 (int (default 2 $autoscalingValues.minReplicas)) | quote }}
+{{- else if gt (int .Values.replicaCount) 1 }}
+- name: Gateway__HighAvailability__Replicas
+  value: {{ int .Values.replicaCount | quote }}
+{{- end }}
 {{- $scratchClaim := include "autheris.sharedScratchClaim" . }}
 {{- if $scratchClaim }}
 # Shared scratch volume: only a claim can turn the shared flag on, so a node-local directory never claims to be shared.
@@ -437,6 +451,22 @@ Cleaned mount path of the shared scratch claim (only meaningful, and validated, 
 {{- $ha := .Values.highAvailability | default dict -}}
 {{- $scratch := $ha.sharedScratch | default dict -}}
 {{- clean ($scratch.mountPath | default "" | toString | trim) -}}
+{{- end }}
+
+{{/*
+Trimmed name of the Data Protection key ring PersistentVolumeClaim, empty when none is configured.
+*/}}
+{{- define "autheris.dataProtectionClaim" -}}
+{{- $dp := .Values.gateway.dataProtection | default dict -}}
+{{- $dp.existingClaim | default "" | toString | trim -}}
+{{- end }}
+
+{{/*
+Cleaned mount path of the Data Protection key ring claim (Gateway:DataProtection:KeyDirectory).
+*/}}
+{{- define "autheris.dataProtectionKeyDirectory" -}}
+{{- $dp := .Values.gateway.dataProtection | default dict -}}
+{{- clean ($dp.keyDirectory | default "" | toString | trim) -}}
 {{- end }}
 
 {{/*
@@ -503,8 +533,25 @@ Each failure names the values path to set and never prints a value. Renders noth
 {{- if or (ne (toString (default false $redis.enabled)) "true") (not $secret) (not $key) -}}
 {{- fail "gateway.redis.enabled must be true with gateway.redis.existingSecret and gateway.redis.configurationSecretKey set when replicaCount is above 1 or autoscaling.enabled is true (shared state, revocation and rate limits need Redis)" -}}
 {{- end -}}
+{{- $dpClaim := include "autheris.dataProtectionClaim" . -}}
+{{- if not $dpClaim -}}
+{{- fail "gateway.dataProtection.existingClaim (ReadWriteMany) is required when replicaCount is above 1 or autoscaling.enabled is true (every replica must share one Data Protection key ring)" -}}
+{{- end -}}
 {{- if and (not $claim) (not $affinity) -}}
 {{- fail "highAvailability.sharedScratch.existingClaim (ReadWriteMany) or highAvailability.sessionAffinity.enabled=true is required when replicaCount is above 1 or autoscaling.enabled is true (async job results must be reachable from every replica)" -}}
+{{- end -}}
+{{- end -}}
+{{- $dpClaimSet := include "autheris.dataProtectionClaim" . -}}
+{{- if $dpClaimSet -}}
+{{- $dpDir := include "autheris.dataProtectionKeyDirectory" . -}}
+{{- $dpRaw := (.Values.gateway.dataProtection | default dict).keyDirectory | default "" | toString | trim -}}
+{{- if or (not (hasPrefix "/" $dpRaw)) (eq $dpDir "/") (contains ".." $dpRaw) -}}
+{{- fail "gateway.dataProtection.keyDirectory must be an absolute directory without '..' (and not /) when gateway.dataProtection.existingClaim is set" -}}
+{{- end -}}
+{{- range $reserved := list "/app" "/app/data" "/tmp" -}}
+{{- if or (eq $dpDir $reserved) (hasPrefix (printf "%s/" $reserved) $dpDir) (hasPrefix (printf "%s/" $dpDir) $reserved) -}}
+{{- fail "gateway.dataProtection.keyDirectory must not equal, contain or lie inside /app, /app/data or /tmp (the key ring must survive restarts)" -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end }}
@@ -558,7 +605,7 @@ An empty or whitespace-only string counts as missing. Renders nothing.
 {{- /* Explicit env beats envFrom, so every ConfigMap key is protected as well. */ -}}
 {{- $configKeys := printf "\n%s\n" (include "autheris.configDataEntries" .) | lower -}}
 {{- $reserved := list "aspnetcore_environment" "dotnet_environment" "autheris_allow_dev_in_container" "gateway__governancedb__migrations__mode" -}}
-{{- $reservedPrefixes := list "gateway__datamasking__" "gateway__hosting__" "gateway__authentication__" "authentication__" "gateway__audit__" "gateway__tenancy__" "gateway__datasources__" "gateway__governancedb__" "gateway__asyncjobs__" "gateway__caching__redis__" -}}
+{{- $reservedPrefixes := list "gateway__datamasking__" "gateway__hosting__" "gateway__authentication__" "authentication__" "gateway__audit__" "gateway__tenancy__" "gateway__datasources__" "gateway__governancedb__" "gateway__asyncjobs__" "gateway__dataprotection__" "gateway__highavailability__replicas" "gateway__caching__redis__" -}}
 {{- range $i, $entry := .Values.extraEnv -}}
 {{- $name := required (printf "extraEnv[%d].name is required" $i) $entry.name | toString | trim | lower -}}
 {{- if has $name $reserved -}}

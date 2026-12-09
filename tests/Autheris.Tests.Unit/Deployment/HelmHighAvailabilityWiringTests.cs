@@ -148,6 +148,39 @@ public sealed class HelmHighAvailabilityWiringTests
         script.ShouldContain("NF-HA-01b");
     }
 
+    [Fact]
+    public void Chart_WiresSharedDataProtectionKeyRing()
+    {
+        var helpers = Read("templates/_helpers.tpl");
+        var deployment = Read("templates/deployment.yaml");
+        var values = Read("values.yaml");
+
+        helpers.ShouldContain("name: Gateway__DataProtection__KeyDirectory");
+        helpers.ShouldContain("name: Gateway__HighAvailability__Replicas");
+        helpers.ShouldContain("gateway.dataProtection.existingClaim (ReadWriteMany) is required when replicaCount is above 1 or autoscaling.enabled is true");
+        helpers.ShouldContain("\"gateway__dataprotection__\"");
+        deployment.ShouldContain("claimName: {{ $dpClaim }}");
+        deployment.ShouldContain("name: data-protection-keys");
+
+        // the default values (2 replicas, autoscaling) name a claim, so the default render is valid
+        Regex.IsMatch(values, @"^\s*dataProtection:\s*\n\s*existingClaim:\s*""[^""\s]+""", RegexOptions.Multiline).ShouldBeTrue();
+        Regex.IsMatch(values, @"^\s*keyDirectory:\s*""/var/lib/autheris/dataprotection""", RegexOptions.Multiline).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Render_MultiReplicaWithoutDataProtectionClaim_Fails() =>
+        AssertRenderFails("--set gateway.dataProtection.existingClaim=", "gateway.dataProtection.existingClaim (ReadWriteMany) is required");
+
+    [Fact]
+    public void VerifyHardeningScript_AssertsDataProtectionGuard()
+    {
+        var script = File.ReadAllText(Path.Combine(RepoRoot(), "deploy", "scripts", "verify-hardening.sh"));
+
+        script.ShouldContain("autoscaling without Data Protection claim");
+        script.ShouldContain("replicas 2 without Data Protection claim");
+        script.ShouldContain("Gateway__DataProtection__KeyDirectory");
+    }
+
     private static (int Drain, int Shutdown, int Query, int Grace) Resolve(string file)
     {
         // values.production.yaml overrides values.yaml; keys it does not set fall back to the base file
