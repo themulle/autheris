@@ -116,7 +116,7 @@ public sealed class McpResourceProvider : IMcpResourceProvider
 
     /// <summary>
     /// The ABAC objects a native resource discloses, the same as the equivalent tool call: the dataset of a schema resource
-    /// (<c>get_table_schema</c>), the catalog for the summary (<c>list_datasets</c>), the data sources object (<c>list_datasources</c>),
+    /// (<c>describe_dataset</c> compact), the catalog for the summary (<c>search_catalog</c>), the data sources object (<c>list_datasources</c>),
     /// the self-access object (<c>describe_my_access</c>) and the API description object (<c>describe_api</c>). Null for a URI that names
     /// no native resource (including a schema URI without a valid dataset id): such a read is answered as not found without reading.
     /// </summary>

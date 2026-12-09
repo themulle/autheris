@@ -304,16 +304,15 @@ public sealed class McpResourceSwitchTests
     public async Task SEC_1209_Catalog_summary_tip_names_only_enabled_tools()
     {
         var all = await SummaryAsync(SwitchesOf());
-        all.ShouldContain("`find_relevant_tables` or `search_catalog`");
+        all.ShouldContain("`search_catalog`");
         all.ShouldContain("`describe_dataset`");
         all.ShouldNotContain("brief");
 
-        var schemaOnly = await SummaryAsync(SwitchesOf(disabled: ["find_relevant_tables", "search_catalog", "describe_dataset"]));
-        schemaOnly.ShouldContain("`get_table_schema`");
-        schemaOnly.ShouldNotContain("find_relevant_tables");
-        schemaOnly.ShouldNotContain("describe_dataset");
+        var schemaOnly = await SummaryAsync(SwitchesOf(disabled: ["search_catalog"]));
+        schemaOnly.ShouldContain("`describe_dataset`");
+        schemaOnly.ShouldNotContain("search_catalog");
 
-        var none = await SummaryAsync(SwitchesOf(disabled: ["find_relevant_tables", "search_catalog", "describe_dataset", "get_table_schema"]));
+        var none = await SummaryAsync(SwitchesOf(disabled: ["search_catalog", "describe_dataset"]));
         none.ShouldNotContain("Tip");
         none.ShouldContain("Total Datasets: 51");
 
@@ -328,7 +327,7 @@ public sealed class McpResourceSwitchTests
         ["all groups off", new McpToolGroupOptions { Catalog = false, Query = false, Api = false, Access = false }, Array.Empty<string>(), true],
         ["access off", Off(McpToolGroup.Access), Array.Empty<string>(), true],
         ["sql only", new McpToolGroupOptions(), new[] { "query_graphql", "query_dataset" }, true],
-        ["no discovery or schema tools", new McpToolGroupOptions(), new[] { "describe_dataset", "get_my_permissions", "find_relevant_tables", "get_table_schema", "sample_rows", "get_data_lineage", "search_catalog" }, true],
+        ["no discovery or schema tools", new McpToolGroupOptions(), new[] { "describe_dataset", "describe_my_access", "sample_rows", "get_data_lineage", "search_catalog" }, true],
         ["rest data endpoint off", new McpToolGroupOptions(), Array.Empty<string>(), false]
     ];
 

@@ -37,8 +37,8 @@ using Xunit;
 
 public sealed class McpEffectiveToolSetTests
 {
-    private const string CatalogOnlySelection = "list_datasets,search_catalog,describe_dataset,describe_my_access";
-    private const string CatalogPlusGraphQlSelection = "list_datasets,search_catalog,describe_dataset,describe_my_access,query_graphql";
+    private const string CatalogOnlySelection = "list_containers,search_catalog,describe_dataset,describe_my_access";
+    private const string CatalogPlusGraphQlSelection = "list_containers,search_catalog,describe_dataset,describe_my_access,query_graphql";
 
     private static GatewayOptions DefaultGatewayOptions(McpOptions? mcp = null, bool webSql = true) => new()
     {
@@ -98,22 +98,22 @@ public sealed class McpEffectiveToolSetTests
         var none = ClientToolSelection.FromRequest(false, null, false, null);
         none.HasSelection.ShouldBeFalse();
 
-        var fromHeader = ClientToolSelection.FromHeader(" List_Datasets , search_catalog ");
+        var fromHeader = ClientToolSelection.FromHeader(" List_Containers , search_catalog ");
         fromHeader.HasSelection.ShouldBeTrue();
-        fromHeader.SelectedTools!.SetEquals(["list_datasets", "search_catalog"]).ShouldBeTrue();
+        fromHeader.SelectedTools!.SetEquals(["list_containers", "search_catalog"]).ShouldBeTrue();
 
-        var fromRepeated = ClientToolSelection.FromHeader("list_datasets", "search_catalog,describe_dataset");
-        fromRepeated.SelectedTools!.SetEquals(["list_datasets", "search_catalog", "describe_dataset"]).ShouldBeTrue();
+        var fromRepeated = ClientToolSelection.FromHeader("list_containers", "search_catalog,describe_dataset");
+        fromRepeated.SelectedTools!.SetEquals(["list_containers", "search_catalog", "describe_dataset"]).ShouldBeTrue();
 
         var intersected = ClientToolSelection.FromRequest(
             hasHeader: true,
-            headerValues: ["list_datasets,search_catalog,query_graphql"],
+            headerValues: ["list_containers,search_catalog,query_graphql"],
             hasQuery: true,
             queryValues: ["search_catalog,describe_dataset,query_graphql"]);
         intersected.HasSelection.ShouldBeTrue();
         intersected.SelectedTools!.SetEquals(["search_catalog", "query_graphql"]).ShouldBeTrue();
 
-        var disjoint = ClientToolSelection.FromRequest(true, ["list_datasets"], true, ["describe_dataset"]);
+        var disjoint = ClientToolSelection.FromRequest(true, ["list_containers"], true, ["describe_dataset"]);
         disjoint.HasSelection.ShouldBeTrue();
         disjoint.SelectedTools!.ShouldBeEmpty();
 
@@ -133,9 +133,9 @@ public sealed class McpEffectiveToolSetTests
         tooManyTokens.HasSelection.ShouldBeTrue();
         tooManyTokens.SelectedTools!.ShouldBeEmpty();
 
-        var mixedMalformed = ClientToolSelection.FromHeader("list_datasets, bad token!, <script>, describe_dataset");
+        var mixedMalformed = ClientToolSelection.FromHeader("list_containers, bad token!, <script>, describe_dataset");
         mixedMalformed.HasSelection.ShouldBeTrue();
-        mixedMalformed.SelectedTools!.SetEquals(["list_datasets", "describe_dataset"]).ShouldBeTrue();
+        mixedMalformed.SelectedTools!.SetEquals(["list_containers", "describe_dataset"]).ShouldBeTrue();
     }
 
     [Theory]
@@ -152,7 +152,7 @@ public sealed class McpEffectiveToolSetTests
         await GatewayMcpServer.ConfigureSessionOptionsAsync(httpContext, serverOptions, CancellationToken.None);
 
         var effective = httpContext.Items[Autheris.Application.Mcp.McpTransportItems.EffectiveToolSetKey].ShouldBeOfType<McpEffectiveToolSet>();
-        effective.AllowedTools.SetEquals(["list_datasets", "search_catalog", "describe_dataset", "describe_my_access"]).ShouldBeTrue();
+        effective.AllowedTools.SetEquals(["list_containers", "search_catalog", "describe_dataset", "describe_my_access"]).ShouldBeTrue();
 
         // 1. ServerInstructions
         var instructions = serverOptions.ServerInstructions!;
@@ -161,7 +161,7 @@ public sealed class McpEffectiveToolSetTests
 
         // 2. tools/list + descriptions + input schemas
         var listTools = await GatewayMcpServer.ListToolsAsync(fixture.Context("tools/list", new ListToolsRequestParams()), CancellationToken.None);
-        listTools.Tools.Select(t => t.Name).ShouldBe(["describe_dataset", "describe_my_access", "list_datasets", "search_catalog"]);
+        listTools.Tools.Select(t => t.Name).ShouldBe(["describe_dataset", "describe_my_access", "list_containers", "search_catalog"]);
         foreach (var tool in listTools.Tools)
         {
             AssertNoExcludedTerms(tool.Description!, includeResourceScheme: true, includeGraphQlWord: true);
@@ -213,7 +213,7 @@ public sealed class McpEffectiveToolSetTests
         AssertNoExcludedTerms(toolsDoc, includeResourceScheme: true, includeGraphQlWord: true);
 
         var nextStep = McpToolExecutionHandler.RecommendedNextStepFor(
-            [new McpUseCaseCandidate("sales.dbo.orders", "sales", "Orders", 0.9, ["id"], [], "GRANTED")],
+            ["GRANTED"],
             effective);
         AssertNoExcludedTerms(nextStep, includeResourceScheme: true, includeGraphQlWord: true);
         nextStep.ShouldContain("describe_dataset");
@@ -237,7 +237,7 @@ public sealed class McpEffectiveToolSetTests
         instructions.ShouldNotContain(McpDatasetTools.SampleRows);
 
         var listTools = await GatewayMcpServer.ListToolsAsync(fixture.Context("tools/list", new ListToolsRequestParams()), CancellationToken.None);
-        listTools.Tools.Select(t => t.Name).ShouldBe(["describe_dataset", "describe_my_access", "list_datasets", "query_graphql", "search_catalog"]);
+        listTools.Tools.Select(t => t.Name).ShouldBe(["describe_dataset", "describe_my_access", "list_containers", "query_graphql", "search_catalog"]);
 
         var describe = listTools.Tools.Single(t => t.Name == McpDatasetTools.DescribeDataset);
         describe.Description!.ShouldContain("GraphQL");
@@ -269,7 +269,7 @@ public sealed class McpEffectiveToolSetTests
     [Fact]
     public async Task SqlOnlySelection_IncludesSqlGuideWithoutGraphQlOrSampleRows()
     {
-        var httpContext = HttpContextFor(repeatedHeaders: ["list_datasets,describe_dataset", "query_sql"]);
+        var httpContext = HttpContextFor(repeatedHeaders: ["list_containers,describe_dataset", "query_sql"]);
         await using var fixture = new TestFixture(httpContext);
 
         var serverOptions = new McpServerOptions();
@@ -391,11 +391,11 @@ public sealed class McpEffectiveToolSetTests
     [Trait("Category", "Security")]
     public async Task SEC_1347_01_ReadOnly_token_selecting_request_access_or_admin_tools_is_denied_and_hidden()
     {
-        var httpContext = HttpContextFor(headerValue: "list_datasets,request_access,admin_plan_access", readOnly: true, clusterAdmin: true);
+        var httpContext = HttpContextFor(headerValue: "list_containers,request_access,admin_plan_access", readOnly: true, clusterAdmin: true);
         await using var fixture = new TestFixture(httpContext);
 
         var listTools = await GatewayMcpServer.ListToolsAsync(fixture.Context("tools/list", new ListToolsRequestParams()), CancellationToken.None);
-        listTools.Tools.Select(t => t.Name).ShouldBe([McpDatasetTools.ListDatasets]);
+        listTools.Tools.Select(t => t.Name).ShouldBe([McpDatasetTools.ListContainers]);
 
         var requestAccess = await GatewayMcpServer.CallGuardedToolAsync(fixture.Services, McpDatasetTools.RequestAccess, "{}", CancellationToken.None);
         var adminPlan = await GatewayMcpServer.CallGuardedToolAsync(fixture.Services, McpAdminTools.PlanAccess, "{}", CancellationToken.None);
@@ -410,11 +410,11 @@ public sealed class McpEffectiveToolSetTests
     [Trait("Category", "Security")]
     public async Task SEC_1347_02_NonAdmin_requesting_admin_tool_is_denied_even_when_selected()
     {
-        var httpContext = HttpContextFor(headerValue: "admin_plan_access,list_datasets", readOnly: false, clusterAdmin: false);
+        var httpContext = HttpContextFor(headerValue: "admin_plan_access,list_containers", readOnly: false, clusterAdmin: false);
         await using var fixture = new TestFixture(httpContext);
 
         var listTools = await GatewayMcpServer.ListToolsAsync(fixture.Context("tools/list", new ListToolsRequestParams()), CancellationToken.None);
-        listTools.Tools.Select(t => t.Name).ShouldBe([McpDatasetTools.ListDatasets]);
+        listTools.Tools.Select(t => t.Name).ShouldBe([McpDatasetTools.ListContainers]);
 
         var denied = await GatewayMcpServer.CallGuardedToolAsync(fixture.Services, McpAdminTools.PlanAccess, "{}", CancellationToken.None);
         var unknown = await GatewayMcpServer.CallGuardedToolAsync(fixture.Services, "never_registered_tool_xyz", "{}", CancellationToken.None);
@@ -427,11 +427,11 @@ public sealed class McpEffectiveToolSetTests
     public async Task SEC_1347_03_Config_disabled_tool_in_selection_never_reappears()
     {
         var opts = DefaultGatewayOptions(new McpOptions { Enabled = true, DisabledTools = [McpDatasetTools.SampleRows] });
-        var httpContext = HttpContextFor(headerValue: "sample_rows,list_datasets");
+        var httpContext = HttpContextFor(headerValue: "sample_rows,list_containers");
         await using var fixture = new TestFixture(httpContext, opts);
 
         var listTools = await GatewayMcpServer.ListToolsAsync(fixture.Context("tools/list", new ListToolsRequestParams()), CancellationToken.None);
-        listTools.Tools.Select(t => t.Name).ShouldBe([McpDatasetTools.ListDatasets]);
+        listTools.Tools.Select(t => t.Name).ShouldBe([McpDatasetTools.ListContainers]);
 
         var denied = await GatewayMcpServer.CallGuardedToolAsync(fixture.Services, McpDatasetTools.SampleRows, """{"dataset":"a.b.c"}""", CancellationToken.None);
         var unknown = await GatewayMcpServer.CallGuardedToolAsync(fixture.Services, "never_registered_tool_xyz", "{}", CancellationToken.None);
@@ -456,10 +456,10 @@ public sealed class McpEffectiveToolSetTests
         var listTools = await GatewayMcpServer.ListToolsAsync(fixture.Context("tools/list", new ListToolsRequestParams()), CancellationToken.None);
         listTools.Tools.ShouldBeEmpty();
 
-        var denied = await GatewayMcpServer.CallGuardedToolAsync(fixture.Services, McpDatasetTools.ListDatasets, "{}", CancellationToken.None);
+        var denied = await GatewayMcpServer.CallGuardedToolAsync(fixture.Services, McpDatasetTools.ListContainers, "{}", CancellationToken.None);
         var unknown = await GatewayMcpServer.CallGuardedToolAsync(fixture.Services, "never_registered_tool_xyz", "{}", CancellationToken.None);
         AssertByteIdenticalToolNotAvailable(denied, unknown);
-        fixture.Audit.Entries.ShouldContain(e => e.Decision == "DENY" && e.TargetTable == McpDatasetTools.ListDatasets);
+        fixture.Audit.Entries.ShouldContain(e => e.Decision == "DENY" && e.TargetTable == McpDatasetTools.ListContainers);
     }
 
     [Fact]
@@ -467,7 +467,7 @@ public sealed class McpEffectiveToolSetTests
     public async Task SEC_1347_05_Header_and_query_intersection_prevents_widening_and_never_echoes_raw_tokens()
     {
         const string payloadToken = "evil_injected_token_marker_1347";
-        var httpContext = HttpContextFor(headerValue: "list_datasets,query_graphql", queryValue: $"describe_dataset,{payloadToken}");
+        var httpContext = HttpContextFor(headerValue: "list_containers,query_graphql", queryValue: $"describe_dataset,{payloadToken}");
         await using var fixture = new TestFixture(httpContext);
 
         var serverOptions = new McpServerOptions();
@@ -477,7 +477,7 @@ public sealed class McpEffectiveToolSetTests
         var listTools = await GatewayMcpServer.ListToolsAsync(fixture.Context("tools/list", new ListToolsRequestParams()), CancellationToken.None);
         listTools.Tools.ShouldBeEmpty();
 
-        var denied = await GatewayMcpServer.CallGuardedToolAsync(fixture.Services, McpDatasetTools.ListDatasets, "{}", CancellationToken.None);
+        var denied = await GatewayMcpServer.CallGuardedToolAsync(fixture.Services, McpDatasetTools.ListContainers, "{}", CancellationToken.None);
         var unknown = await GatewayMcpServer.CallGuardedToolAsync(fixture.Services, "never_registered_tool_xyz", "{}", CancellationToken.None);
         AssertByteIdenticalToolNotAvailable(denied, unknown);
 

@@ -177,20 +177,19 @@ public sealed class McpCatalogChannelsWp0Tests
     }
 
     [Fact]
-    public async Task SearchAndGetMyPermissionsTools_ShowOnlyConsentedColumns_AndSameAnswerForUnknownAndUnconsented()
+    public async Task SearchAndCompactDescribeTools_ShowOnlyConsentedColumns_AndSameAnswerForUnknownAndUnconsented()
     {
         var h = Create(Wp0.Options(TenancyShape.Multi), AllowA("S-A-USER"));
         var user = Session("S-A-USER", "tenant-a");
         var other = Session("S-B-USER", "tenant-b");
 
-        var perms = await ToolAsync(h, user, McpDatasetTools.GetMyPermissions, """{"dataset":"sales.dbo.orders_a"}""");
-        perms.ShouldContain("amount");
-        perms.ShouldNotContain("secret_note");
+        var schema = await ToolAsync(h, user, McpDatasetTools.DescribeDataset, """{"format":"compact","dataset":"sales.dbo.orders_a"}""");
+        schema.ShouldContain("amount");
+        schema.ShouldNotContain("secret_note");
 
-        var unconsented = await ToolAsync(h, other, McpDatasetTools.GetMyPermissions, """{"dataset":"sales.dbo.orders_a"}""");
-        var unknown = await ToolAsync(h, other, McpDatasetTools.GetMyPermissions, """{"dataset":"sales.dbo.nothing"}""");
-        JsonDocument.Parse(unconsented).RootElement.GetProperty("message").GetString()
-            .ShouldBe(JsonDocument.Parse(unknown).RootElement.GetProperty("message").GetString());
+        var unconsented = await ToolAsync(h, other, McpDatasetTools.DescribeDataset, """{"format":"compact","dataset":"sales.dbo.orders_a"}""");
+        var unknown = await ToolAsync(h, other, McpDatasetTools.DescribeDataset, """{"format":"compact","dataset":"sales.dbo.nothing"}""");
+        unconsented.ShouldBe(unknown);
 
         var search = await ToolAsync(h, user, McpDatasetTools.SearchCatalog, """{"query":"orders"}""");
         search.ShouldContain("orders_a");

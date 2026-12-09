@@ -183,13 +183,13 @@ public sealed class McpResultEmptyMembersTests
     }
 
     [Fact]
-    public async Task ListDatasets_EmptyResult_KeepsTheListsPresent()
+    public async Task SearchCatalogListing_EmptyResult_KeepsTheListsPresent()
     {
         var catalog = Substitute.For<IMcpDatasetCatalog>();
         catalog.ListDatasetsAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new McpDatasetList([], 0, false, Guidance: null, Endpoints: []));
 
-        var json = await Executor(catalog).ExecuteOperationAsync(Tool("list_datasets"), "{}", Session());
+        var json = await Executor(catalog).ExecuteOperationAsync(Tool("search_catalog"), "{}", Session());
 
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;

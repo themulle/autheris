@@ -34,7 +34,7 @@ public class DemoDataSwitchTests
 
         names.ShouldNotContain("query_customers");
         names.ShouldNotContain("query_invoices");
-        names.ShouldContain("query_data_catalog");
+        names.ShouldNotContain("query_data_catalog");
         names.ShouldContain("simulate_query");
         names.ShouldContain("get_golden_queries");
     }

@@ -104,25 +104,25 @@ public sealed class DiscoveryColumnVisibilityTests
     private static CatalogDatasetDetail DetailOf(DiscoveryObject obj) => CatalogDiscoveryProjection.ToDatasetDetail(obj, null);
 
     [Fact]
-    public async Task GetTableSchema_NoAccessColumn_IsNotListed()
+    public async Task DescribeCompact_NoAccessColumn_IsNotListed()
     {
         var (discovery, _) = Create(Mode.DenyOneColumn);
         var detail = DetailOf(await ObjectAsync(discovery, Patients, User()));
 
-        var result = await RunAsync(Handler(detail), McpDatasetTools.GetTableSchema, $$"""{"dataset":"{{DatasetId}}"}""");
+        var result = await RunAsync(Handler(detail), McpDatasetTools.DescribeDataset, $$"""{"format":"compact","dataset":"{{DatasetId}}"}""");
 
         SchemaColumns(result).ShouldBe(["id", "fullname", "email"], ignoreOrder: true);
         result.GetRawText().ShouldNotContain(Denied);
     }
 
     [Fact]
-    public async Task GetTableSchema_UngrantedTable_ListsNoColumns()
+    public async Task DescribeCompact_UngrantedTable_ListsNoColumns()
     {
         var (discovery, _) = Create(Mode.NoConsent);
         var detail = DetailOf(await ObjectAsync(discovery, Patients));
         detail.Columns.ShouldBeEmpty("an ungranted table lists no column on the REST detail either");
 
-        var result = await RunAsync(Handler(detail), McpDatasetTools.GetTableSchema, $$"""{"dataset":"{{DatasetId}}"}""");
+        var result = await RunAsync(Handler(detail), McpDatasetTools.DescribeDataset, $$"""{"format":"compact","dataset":"{{DatasetId}}"}""");
 
         SchemaColumns(result).ShouldBeEmpty();
         result.GetRawText().ShouldNotContain(Denied);
@@ -130,49 +130,25 @@ public sealed class DiscoveryColumnVisibilityTests
     }
 
     [Fact]
-    public async Task GetTableSchema_And_DescribeDataset_ReturnSameColumnSet()
+    public async Task DescribeCompact_And_DescribeDataset_ReturnSameColumnSet()
     {
         var (discovery, repo) = Create(Mode.DenyOneColumn);
         var detail = DetailOf(await ObjectAsync(discovery, Patients));
         var described = await CatalogOf(discovery, repo).DescribeDatasetAsync(User(), DatasetId, language: null, brief: false);
 
-        var schema = await RunAsync(Handler(detail), McpDatasetTools.GetTableSchema, $$"""{"dataset":"{{DatasetId}}"}""");
+        var schema = await RunAsync(Handler(detail), McpDatasetTools.DescribeDataset, $$"""{"format":"compact","dataset":"{{DatasetId}}"}""");
 
         SchemaColumns(schema).ShouldBe(described.Columns.Select(c => c.Name), ignoreOrder: true);
         described.Columns.ShouldNotContain(c => c.Name == Denied);
     }
 
     [Fact]
-    public async Task GetMyPermissions_NoAccessColumn_IsNotListed()
+    public async Task DescribeCompact_GrantedColumn_ListedWithClearOrMaskAccess()
     {
         var (discovery, _) = Create(Mode.DenyOneColumn);
         var detail = DetailOf(await ObjectAsync(discovery, Patients));
 
-        var result = await RunAsync(Handler(detail), McpDatasetTools.GetMyPermissions, $$"""{"dataset":"{{DatasetId}}"}""");
-
-        var names = result.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString()).ToList();
-        names.ShouldBe(["id", "fullname", "email"], ignoreOrder: true);
-        result.GetRawText().ShouldNotContain(Denied);
-    }
-
-    [Fact]
-    public async Task GetMyPermissions_UngrantedTable_ListsNoColumns()
-    {
-        var (discovery, _) = Create(Mode.NoConsent);
-        var detail = DetailOf(await ObjectAsync(discovery, Patients));
-
-        var result = await RunAsync(Handler(detail), McpDatasetTools.GetMyPermissions, $$"""{"dataset":"{{DatasetId}}"}""");
-
-        result.GetProperty("columns").GetArrayLength().ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task GetTableSchema_GrantedColumn_ListedWithClearOrMaskAccess()
-    {
-        var (discovery, _) = Create(Mode.DenyOneColumn);
-        var detail = DetailOf(await ObjectAsync(discovery, Patients));
-
-        var result = await RunAsync(Handler(detail), McpDatasetTools.GetTableSchema, $$"""{"dataset":"{{DatasetId}}"}""");
+        var result = await RunAsync(Handler(detail), McpDatasetTools.DescribeDataset, $$"""{"format":"compact","dataset":"{{DatasetId}}"}""");
 
         var access = result.GetProperty("tables")[0].GetProperty("columns").EnumerateArray()
             .ToDictionary(c => c.GetProperty("name").GetString()!, c => c.GetProperty("access").GetString());

@@ -112,13 +112,9 @@ public sealed class McpToolAnnotationsTests
     }
 
     [Theory]
-    [InlineData("list_datasets")]
     [InlineData("describe_dataset")]
     [InlineData("search_catalog")]
-    [InlineData("find_relevant_tables")]
-    [InlineData("get_table_schema")]
     [InlineData("describe_my_access")]
-    [InlineData("get_my_permissions")]
     [InlineData("query_graphql")]
     [InlineData("query_dataset")]
     [InlineData("sample_rows")]
@@ -135,7 +131,7 @@ public sealed class McpToolAnnotationsTests
     [InlineData("some_dynamic_tool")]
     [InlineData("list_orders")]
     [InlineData("")]
-    [InlineData("list_datasets\0")]
+    [InlineData("search_catalog\0")]
     [Trait("Category", "Security")]
     public void An_unclassified_name_is_state_changing_and_destructive(string name)
     {
@@ -148,7 +144,7 @@ public sealed class McpToolAnnotationsTests
     [Fact]
     public void Sdk_tool_carries_the_hints()
     {
-        var read = GatewayMcpServer.ToTool(new McpToolDefinition(McpDatasetTools.ListDatasets, "d", "{}", "op"), readOnlySession: false, sqlDmlAllowed: false);
+        var read = GatewayMcpServer.ToTool(new McpToolDefinition(McpDatasetTools.SearchCatalog, "d", "{}", "op"), readOnlySession: false, sqlDmlAllowed: false);
         read.Annotations.ShouldNotBeNull();
         read.Annotations!.ReadOnlyHint.ShouldBe(true);
         read.Annotations.DestructiveHint.ShouldBeNull();

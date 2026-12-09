@@ -28,8 +28,7 @@ public sealed class McpAccessHintTests
 
     private static readonly string[] HintedTools =
     [
-        "query_graphql", "query_sql", "query_dataset", "sample_rows", "describe_dataset", "find_relevant_tables",
-        "search_catalog", "get_table_schema"
+        "query_graphql", "query_sql", "query_dataset", "sample_rows", "describe_dataset", "search_catalog"
     ];
 
     private static GatewayOptions Opts(bool query = true, bool catalog = true, bool webSql = true, params string[] disabled) => new()
@@ -82,7 +81,7 @@ public sealed class McpAccessHintTests
             ["Guidance"] = list.Guidance ?? string.Empty,
             ["Endpoints"] = JsonSerializer.Serialize(list.Endpoints ?? []),
             ["DatasetAccess"] = JsonSerializer.Serialize(description.OtherAccess ?? []),
-            ["ListDescription"] = McpDatasetTools.Definitions(sw).Single(t => t.Name == McpDatasetTools.ListDatasets).Description,
+            ["ListDescription"] = McpDatasetTools.Definitions(sw).Single(t => t.Name == McpDatasetTools.SearchCatalog).Description,
             ["Instructions"] = McpDatasetTools.BuildServerInstructions(sw),
             ["QueryGraphQlDescription"] = McpDatasetTools.Definitions(sw).Single(t => t.Name == McpDatasetTools.QueryGraphQl).Description
         };

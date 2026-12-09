@@ -231,12 +231,12 @@ public static partial class GatewayMcpServer
     internal static List<ResourceTemplate> NativeResourceTemplateList(IReadPathSwitches? switches = null)
     {
         var hasGraphQl = switches is null || switches.IsToolEnabled(McpDatasetTools.QueryGraphQl);
-        var hasListDatasets = switches is null || switches.IsToolEnabled(McpDatasetTools.ListDatasets);
+        var hasListDatasets = switches is null || switches.IsToolEnabled(McpDatasetTools.SearchCatalog);
         var datasetDetails = hasGraphQl
             ? "columns, types, GraphQL field and example query."
             : "columns, keys, sensitivity and relations.";
         var datasetSource = hasListDatasets
-            ? " {dataset} is a dataset id from list_datasets (domain.schema.table)."
+            ? " {dataset} is a dataset id from search_catalog (domain.schema.table)."
             : " {dataset} is a dataset id (domain.schema.table).";
 
         return

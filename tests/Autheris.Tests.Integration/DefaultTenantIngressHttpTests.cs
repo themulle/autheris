@@ -34,7 +34,7 @@ public sealed class DefaultTenantIngressHttpTests : IClassFixture<DefaultTenantI
         { "POST", "/api/v1/sql", """{"sql":"SELECT 1"}""" },
         { "GET", "/api/v1/governance/audit", null },
         { "GET", "/api/v1/grants", null },
-        { "POST", "/mcp", """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_datasets","arguments":{}}}""" },
+        { "POST", "/mcp", """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search_catalog","arguments":{}}}""" },
         { "POST", "/api/v1/consents/bulk", """{"subject":"user:a","tables":[]}""" },
         { "GET", "/modules/lakehouse/iceberg/v1/p/namespaces", null },
     };

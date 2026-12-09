@@ -228,7 +228,7 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 #### 4.5.1 Entry points
 
 - HTTP: `POST /api/v1/sql` with a JSON body `{ "sql", "parameters", "dataSource", "view", "page", "next", "resultCache" }`, or the statement alone as `text/plain` or `application/sql`. Optional `resultCache` accepts `{ "maxAgeSeconds"?: <int >= 0>, "store"?: <bool> }`, `"default"`, or deprecated `"bypass"` (alias for `{ "maxAgeSeconds": 0 }`).
-- MCP: `query_sql` takes `query` and optional `limit` and `cursor`; it takes no `parameters` and has no `resultCache`. While `hasMore` is true, call it again with the returned `cursor`. `list_datasets` returns each table's `sqlName` (`<catalog>.<schema>.<table>`).
+- MCP: `query_sql` takes `query` and optional `limit` and `cursor`; it takes no `parameters` and has no `resultCache`. While `hasMore` is true, call it again with the returned `cursor`. `search_catalog` returns each table's `sqlName` (`<catalog>.<schema>.<table>`).
 
 #### 4.5.2 Dialect and names
 

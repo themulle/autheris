@@ -97,13 +97,13 @@ public sealed class McpOpenFindingsSecurityTests
         new McpToolRegistry(Options.Create(new GatewayOptions()), new NoDemo()).FindTool(name)
         ?? throw new InvalidOperationException($"Tool '{name}' is not registered.");
 
-    // ---- 1. get_table_schema: every requested dataset is an ABAC target -------------------------------------------------------
+    // ---- 1. describe_dataset (compact): every requested dataset is an ABAC target -------------------------------------------------------
 
     [Fact]
-    public void GetTableSchema_ResolvesTheSingleDatasetAndEveryBatchEntry()
+    public void CompactDescribe_ResolvesTheSingleDatasetAndEveryBatchEntry()
     {
         var tables = AiDataGuardrailService.ParseTablesFromTool(
-            Tool(McpDatasetTools.GetTableSchema), """{"dataset":"sales.public.orders","datasets":["hr.public.payroll","SALES.public.orders"]}""");
+            Tool(McpDatasetTools.DescribeDataset), """{"format":"compact","dataset":"sales.public.orders","datasets":["hr.public.payroll","SALES.public.orders"]}""");
 
         tables.ShouldNotBeNull();
         tables.Count.ShouldBe(2);
@@ -112,28 +112,28 @@ public sealed class McpOpenFindingsSecurityTests
     }
 
     [Fact]
-    public void GetTableSchema_WithoutADataset_IsCheckedAsACatalogCall()
+    public void CompactDescribe_WithoutADataset_IsCheckedAsACatalogCall()
     {
-        AiDataGuardrailService.ParseTablesFromTool(Tool(McpDatasetTools.GetTableSchema), "{}")!
+        AiDataGuardrailService.ParseTablesFromTool(Tool(McpDatasetTools.DescribeDataset), """{"format":"compact"}""")!
             .ShouldHaveSingleItem().ShouldBe(McpDatasetTools.CatalogTable);
     }
 
     [Theory]
-    [InlineData("""{"datasets":["sales.public.orders","payroll"]}""")]
-    [InlineData("""{"datasets":["sales.public.orders",42]}""")]
-    [InlineData("""{"datasets":"hr.public.payroll"}""")]
-    [InlineData("""{"dataset":7}""")]
-    [InlineData("""{"dataset":"sales.public.orders","Dataset":"hr.public.payroll"}""")]
-    [InlineData("""{"datasets":["sales.public.orders"],"DATASETS":["hr.public.payroll"]}""")]
+    [InlineData("""{"format":"compact","datasets":["sales.public.orders","payroll"]}""")]
+    [InlineData("""{"format":"compact","datasets":["sales.public.orders",42]}""")]
+    [InlineData("""{"format":"compact","datasets":"hr.public.payroll"}""")]
+    [InlineData("""{"format":"compact","dataset":7}""")]
+    [InlineData("""{"format":"compact","dataset":"sales.public.orders","Dataset":"hr.public.payroll"}""")]
+    [InlineData("""{"format":"compact","datasets":["sales.public.orders"],"DATASETS":["hr.public.payroll"]}""")]
     [InlineData("not json")]
-    public void GetTableSchema_MalformedOrUnresolvableTargets_FailClosed(string args)
+    public void CompactDescribe_MalformedOrUnresolvableTargets_FailClosed(string args)
     {
-        AiDataGuardrailService.ParseTablesFromTool(Tool(McpDatasetTools.GetTableSchema), args).ShouldBeNull();
+        AiDataGuardrailService.ParseTablesFromTool(Tool(McpDatasetTools.DescribeDataset), args).ShouldBeNull();
         McpDatasetTools.TryGetTableSchemaDatasets(args, out _).ShouldBeFalse();
     }
 
     [Fact]
-    public void GetTableSchema_TooManyDatasets_FailClosed()
+    public void CompactDescribe_TooManyDatasets_FailClosed()
     {
         var names = Enumerable.Range(0, McpDatasetTools.MaxTableSchemaDatasets + 1).Select(i => $"sales.public.t{i}");
         var args = JsonSerializer.Serialize(new { datasets = names });
@@ -142,13 +142,13 @@ public sealed class McpOpenFindingsSecurityTests
     }
 
     [Fact]
-    public async Task GetTableSchema_ADeniedBatchEntry_DeniesTheWholeCall_AndNothingIsRead()
+    public async Task CompactDescribe_ADeniedBatchEntry_DeniesTheWholeCall_AndNothingIsRead()
     {
         var policy = PolicyDenying(Payroll);
         var executor = Executor();
 
         var result = await Guardrail(policy, executor).ExecuteToolWithGuardrailAsync(
-            new McpToolCallRequest(McpDatasetTools.GetTableSchema, """{"dataset":"sales.public.orders","datasets":["hr.public.payroll"]}"""),
+            new McpToolCallRequest(McpDatasetTools.DescribeDataset, """{"format":"compact","dataset":"sales.public.orders","datasets":["hr.public.payroll"]}"""),
             UserSession());
 
         result.IsSuccess.ShouldBeFalse();
@@ -157,13 +157,13 @@ public sealed class McpOpenFindingsSecurityTests
     }
 
     [Fact]
-    public async Task GetTableSchema_UnresolvableBatchEntry_IsDenied_BeforeAnyPolicyOrRead()
+    public async Task CompactDescribe_UnresolvableBatchEntry_IsDenied_BeforeAnyPolicyOrRead()
     {
         var policy = PolicyDenying();
         var executor = Executor();
 
         var result = await Guardrail(policy, executor).ExecuteToolWithGuardrailAsync(
-            new McpToolCallRequest(McpDatasetTools.GetTableSchema, """{"dataset":"sales.public.orders","datasets":["payroll"]}"""),
+            new McpToolCallRequest(McpDatasetTools.DescribeDataset, """{"format":"compact","dataset":"sales.public.orders","datasets":["payroll"]}"""),
             UserSession());
 
         result.IsSuccess.ShouldBeFalse();
@@ -172,12 +172,27 @@ public sealed class McpOpenFindingsSecurityTests
     }
 
     [Fact]
-    public async Task GetTableSchema_AllowedBatch_ChecksEveryTable()
+    public async Task CompactDescribe_AllowedBatch_ChecksEveryTable()
     {
         var policy = PolicyDenying();
 
         var result = await Guardrail(policy).ExecuteToolWithGuardrailAsync(
-            new McpToolCallRequest(McpDatasetTools.GetTableSchema, """{"dataset":"sales.public.orders","datasets":["hr.public.payroll"]}"""),
+            new McpToolCallRequest(McpDatasetTools.DescribeDataset, """{"format":"compact","dataset":"sales.public.orders","datasets":["hr.public.payroll"]}"""),
+            UserSession());
+
+        result.IsSuccess.ShouldBeTrue(result.ErrorMessage);
+        await policy.Received(1).DecideAsync(Arg.Is<Autheris.Application.Policy.Pdp.AccessRequest>(c => c.Object.Identifier == Orders), Arg.Any<CancellationToken>());
+        await policy.Received(1).DecideAsync(Arg.Is<Autheris.Application.Policy.Pdp.AccessRequest>(c => c.Object.Identifier == Payroll), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task CompactDescribe_BatchWithoutDataset_ChecksEveryTable()
+    {
+        var policy = PolicyDenying();
+
+        var result = await Guardrail(policy).ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest(McpDatasetTools.DescribeDataset, """{"format":"compact","datasets":["sales.public.orders","hr.public.payroll"]}"""),
             UserSession());
 
         result.IsSuccess.ShouldBeTrue(result.ErrorMessage);
@@ -201,23 +216,23 @@ public sealed class McpOpenFindingsSecurityTests
     }
 
     [Fact]
-    public async Task Executor_GetTableSchema_ReadsExactlyTheParsedTables()
+    public async Task Executor_CompactDescribe_ReadsExactlyTheParsedTables()
     {
         var (handler, discovery) = Handler();
 
-        await handler.ExecuteToolAsync(Tool(McpDatasetTools.GetTableSchema),
-            """{"dataset":"sales.public.orders","datasets":["hr.public.payroll","sales.public.orders"]}""", UserSession());
+        await handler.ExecuteToolAsync(Tool(McpDatasetTools.DescribeDataset),
+            """{"format":"compact","dataset":"sales.public.orders","datasets":["hr.public.payroll","sales.public.orders"]}""", UserSession());
 
         await discovery.Received(1).GetDatasetDetailAsync(Orders, Arg.Any<RequestContext>(), Arg.Any<CancellationToken>());
         await discovery.Received(1).GetDatasetDetailAsync(Payroll, Arg.Any<RequestContext>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Executor_GetTableSchema_MalformedBatch_IsAStructuredErrorAndReadsNothing()
+    public async Task Executor_CompactDescribe_MalformedBatch_IsAStructuredErrorAndReadsNothing()
     {
         var (handler, discovery) = Handler();
 
-        var json = await handler.ExecuteToolAsync(Tool(McpDatasetTools.GetTableSchema), """{"datasets":["sales.public.orders","payroll"]}""", UserSession());
+        var json = await handler.ExecuteToolAsync(Tool(McpDatasetTools.DescribeDataset), """{"format":"compact","datasets":["sales.public.orders","payroll"]}""", UserSession());
 
         AiDataGuardrailService.TryGetExecutorError(json, out var code).ShouldBeTrue();
         code.ShouldBe("INVALID_PARAMS");
@@ -657,7 +672,7 @@ public sealed class McpOpenFindingsSecurityTests
         var executor = new global::Autheris.Tests.Common.Fakes.StubMcpQueryExecutor("""{"tenantId":"tenant-a","tool":"query_dataset","isError":true,"error":{"code":"INVALID_PARAMS","message":"Missing or invalid required argument 'dataset'."}}""");
 
         var result = await Guardrail(audit: audit, executor: executor).ExecuteToolWithGuardrailAsync(
-            new McpToolCallRequest(McpDatasetTools.GetTableSchema, "{}"), UserSession());
+            new McpToolCallRequest(McpDatasetTools.DescribeDataset, """{"format":"compact"}"""), UserSession());
 
         result.IsSuccess.ShouldBeFalse();
         audit.Entries.Count(e => e.Decision == "DENY").ShouldBe(1);
@@ -679,7 +694,6 @@ public sealed class McpOpenFindingsSecurityTests
 
     [Theory]
     [InlineData(McpDatasetTools.SearchCatalog, "query")]
-    [InlineData(McpDatasetTools.FindRelevantTables, "use_case")]
     public async Task CatalogSearch_TooLongQuery_IsAnInvalidParamsToolError_WithoutEcho(string tool, string argument)
     {
         var (handler, discovery) = Handler();

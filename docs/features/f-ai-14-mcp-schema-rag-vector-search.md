@@ -6,7 +6,7 @@
 
 ## 1. Overview
 
-Large catalogs hold thousands of tables and columns. Passing whole schemas into an LLM context during MCP agent sessions overflows the context window and wastes tokens. F-AI-14 is an in-process catalog search that returns a short, authorized list of candidate tables for a query from users (REST) and AI agents (MCP `search_catalog`, `find_relevant_tables`).
+Large catalogs hold thousands of tables and columns. Passing whole schemas into an LLM context during MCP agent sessions overflows the context window and wastes tokens. F-AI-14 is an in-process catalog search that returns a short, authorized list of candidate tables for a query from users (REST) and AI agents (MCP `search_catalog`).
 
 **What the default search is.** With the default configuration (`Gateway:CatalogSearch:EmbeddingProvider = None`) the search is **lexical**: Okapi BM25 over tokenized table, column and description text. It has no notion of synonyms beyond the tokenizer's normalization, so a query for "client" finds a `customer` table only if the term occurs in its metadata. A request for `mode=hybrid` or `mode=semantic` falls back to keyword ranking; each hit carries the effective mode (`keyword`).
 
@@ -58,7 +58,8 @@ AI agents connected via the official Model Context Protocol server can invoke `s
   "arguments": {
     "query": "customer sales invoices and billing items",
     "limit": 5,
-    "mode": "hybrid"
+    "mode": "hybrid",
+    "includeJoins": true
   }
 }
 ```
@@ -80,7 +81,7 @@ AI agents connected via the official Model Context Protocol server can invoke `s
       "join_relations": [
         {
           "target_table": "sales.public.customers",
-          "direction": "outgoing",
+          "direction": "OUTGOING",
           "join_condition": "invoices.customer_id = customers.id"
         }
       ]
@@ -91,7 +92,7 @@ AI agents connected via the official Model Context Protocol server can invoke `s
 
 A semantic model is also found by its metrics: the name, label, short label, synonyms, group path and description of each metric of the model (ratio and derived metrics included) are part of its search document, weighted like column names and column descriptions. A hit on a semantic model lists the matched metrics in `matched_metrics` (REST: `matchedMetrics`), at most five, those matching the most query terms. The metric texts are read from the tenant's semantic catalog when the index is built and are never stored in the catalog; a hit appears only for a model the caller may discover.
 
-`table` and `target_table` are the `domain.schema.table` dataset ids of `list_datasets`; they can be passed to `describe_dataset` unchanged. `find_relevant_tables` uses the same ids (`candidates[].dataset`, `candidates[].relations[].targetTable`).
+`table` and `target_table` are the `domain.schema.table` dataset ids of the `search_catalog` listing; they can be passed to `describe_dataset` unchanged. `join_relations` (with `target_table`, `direction` `OUTGOING`/`INCOMING` and `join_condition`) and `recommended_next_step` are returned only with `includeJoins: true`.
 
 ---
 

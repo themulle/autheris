@@ -41,7 +41,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
     private const string ForbiddenCode = "FORBIDDEN";
     private const string InvalidSearchQueryMessage = "The search query is invalid or too long.";
 
-    /// <summary>Documented maximum and default of the candidate tables search_catalog / find_relevant_tables return.</summary>
+    /// <summary>Documented maximum and default of the candidate tables search_catalog return.</summary>
     internal const int MaxCatalogSearchResults = 20;
     internal const int DefaultCatalogSearchResults = 5;
 
@@ -137,9 +137,6 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         string.Equals(toolName, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.QueryDataset, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.SearchCatalog, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(toolName, McpDatasetTools.FindRelevantTables, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(toolName, McpDatasetTools.GetTableSchema, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(toolName, McpDatasetTools.GetMyPermissions, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.ListDatasources, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.ListContainers, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.GetDataLineage, StringComparison.OrdinalIgnoreCase) ||
@@ -152,16 +149,16 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         McpSemanticTools.IsSemanticTool(toolName);
 
     private const string QueryNextStep =
-        "Call get_table_schema(datasets: [...]) to inspect required columns and join conditions, then generate query using query_sql or query_dataset.";
+        "Call describe_dataset(format: \"compact\", datasets: [...]) to inspect required columns and join conditions, then generate query using query_sql or query_dataset.";
 
     /// <summary>
     /// Issue #804: the next step names the query tools only for candidates the caller can read; for the others it asks for an access
     /// request first. Built from the caller's own <c>accessStatus</c> values only; a candidate without a status keeps the query step.
     /// </summary>
-    internal static string RecommendedNextStepFor(IReadOnlyList<McpUseCaseCandidate> candidates, IReadPathSwitches? switches = null)
+    internal static string RecommendedNextStepFor(IReadOnlyList<string?> accessStatuses, IReadPathSwitches? switches = null)
     {
-        var notReadable = candidates.Count(static c =>
-            c.AccessStatus is not null && !string.Equals(c.AccessStatus, CatalogAccessStatus.Granted, StringComparison.Ordinal));
+        var notReadable = accessStatuses.Count(static status =>
+            status is not null && !string.Equals(status, CatalogAccessStatus.Granted, StringComparison.Ordinal));
         if (switches is null)
         {
             if (notReadable == 0)
@@ -169,16 +166,14 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 return QueryNextStep;
             }
 
-            return notReadable == candidates.Count
+            return notReadable == accessStatuses.Count
                 ? "None of these tables is readable for you (accessStatus is not GRANTED): request access to the tables you need before querying them; describe_my_access explains your current access."
-                : "Call get_table_schema(datasets: [...]) for the candidates with accessStatus GRANTED to inspect required columns and join conditions, then generate query using query_sql or query_dataset. Request access to the other candidates before querying them.";
+                : "Call describe_dataset(format: \"compact\", datasets: [...]) for the candidates with accessStatus GRANTED to inspect required columns and join conditions, then generate query using query_sql or query_dataset. Request access to the other candidates before querying them.";
         }
 
-        string? schemaStep = switches.IsToolEnabled(McpDatasetTools.GetTableSchema)
-            ? "get_table_schema(datasets: [...])"
-            : switches.IsToolEnabled(McpDatasetTools.DescribeDataset)
-                ? "describe_dataset(dataset: ...)"
-                : null;
+        string? schemaStep = switches.IsToolEnabled(McpDatasetTools.DescribeDataset)
+            ? "describe_dataset(format: \"compact\", datasets: [...])"
+            : null;
 
         var queryTools = new List<string>(3);
         if (switches.IsToolEnabled(McpDatasetTools.QueryGraphQl)) queryTools.Add(McpDatasetTools.QueryGraphQl);
@@ -210,7 +205,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
 
         var canRequestAccess = switches.IsToolEnabled(McpDatasetTools.RequestAccess);
         var canDescribeAccess = switches.IsToolEnabled(McpDatasetTools.DescribeMyAccess);
-        if (notReadable == candidates.Count)
+        if (notReadable == accessStatuses.Count)
         {
             var msg = "None of these tables is readable for you (accessStatus is not GRANTED)";
             if (canRequestAccess)
@@ -353,10 +348,11 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         {
             var query = root.TryGetProperty("query", out var qProp) ? qProp.GetString() ?? "" : "";
             var domain = root.TryGetProperty("domain", out var dProp) ? dProp.GetString() : null;
-            // The limit is caller-controlled: clamped to the documented maximum (default 5, max 20), like find_relevant_tables.
+            // The limit is caller-controlled: clamped to the documented maximum of the search (default 5, max 20).
             var limit = root.TryGetProperty("limit", out var lProp) && lProp.TryGetInt32(out var l) ? Math.Clamp(l, 1, MaxCatalogSearchResults) : DefaultCatalogSearchResults;
             var modeStr = root.TryGetProperty("mode", out var mProp) ? mProp.GetString() : "hybrid";
             var language = root.TryGetProperty("language", out var langProp) ? langProp.GetString() : null;
+            var includeJoins = root.TryGetProperty("includeJoins", out var joinsProp) && joinsProp.ValueKind == JsonValueKind.True;
 
             var mode = modeStr?.ToLowerInvariant() switch
             {
@@ -422,73 +418,39 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 matched_columns = h.RelevantColumns,
                 matched_metrics = h.MatchedMetrics,
                 columns = h.RelevantColumns.Select(c => new { name = c, sqlName = c }).ToList(),
-                join_relations = h.RelatedJoinPaths.Select(r => new
-                {
-                    target_table = McpDatasetCatalog.DatasetId(r.ToTable),
-                    direction = r.Incoming ? "incoming" : "outgoing",
-                    join_condition = $"{h.TableIdentifier.TableName}.{r.FromColumn} = {r.ToTable.TableName}.{r.ToColumn}"
-                })
+                join_relations = includeJoins
+                    ? h.RelatedJoinPaths.Select(r => new
+                    {
+                        target_table = McpDatasetCatalog.DatasetId(r.ToTable),
+                        direction = r.Incoming ? "INCOMING" : "OUTGOING",
+                        join_condition = $"{h.TableIdentifier.TableName}.{r.FromColumn} = {r.ToTable.TableName}.{r.ToColumn}"
+                    }).ToList()
+                    : null
             }).ToList();
 
+            // With includeJoins the answer also names the next step, built from the caller's own accessStatus values only.
+            var nextStep = includeJoins
+                ? RecommendedNextStepFor(results.Select(static h => h.AccessStatus).ToList(), (sessionContext.EffectiveSwitches as IReadPathSwitches) ?? _switches)
+                : null;
             return SerializeBoundedList(payloadItems, items => new
             {
                 contentNotice = McpDocTools.UntrustedContentNotice,
                 total_hits = results.Count,
                 query,
                 mode = effectiveMode,
-                datasets = items
+                datasets = items,
+                recommended_next_step = nextStep
             });
         }
 
-        if (string.Equals(tool.Name, McpDatasetTools.FindRelevantTables, StringComparison.OrdinalIgnoreCase))
+        if (McpDatasetTools.IsCompactDescribe(tool.Name, argumentsJson))
         {
-            var useCase = root.TryGetProperty("use_case", out var ucProp) ? ucProp.GetString() ?? "" :
-                          (root.TryGetProperty("query", out var qProp) ? qProp.GetString() ?? "" : "");
-            var domain = root.TryGetProperty("domain", out var dProp) ? dProp.GetString() : null;
-            var limit = root.TryGetProperty("limit", out var lProp) && lProp.TryGetInt32(out var l) ? Math.Clamp(l, 1, MaxCatalogSearchResults) : DefaultCatalogSearchResults;
-            var language = root.TryGetProperty("language", out var langProp) ? langProp.GetString() : null;
-            if (!TryReadAccessFilter(root, out var accessFilter))
+            // describe_dataset names a dataset by id only in the compact shape: graphQlField and sqlName select the full description.
+            if (root.TryGetProperty("graphQlField", out _) || root.TryGetProperty("sqlName", out _))
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, CatalogAccessStatus.InvalidFilterMessage);
+                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "The compact format names datasets by 'dataset' or 'datasets'.");
             }
 
-            var searchQuery = new CatalogSearchQuery(useCase, domain, limit, CatalogSearchMode.Hybrid, ExpandRelations: true, Language: language, AccessStatus: accessFilter);
-            IReadOnlyList<CatalogSearchHit> results;
-            try
-            {
-                results = await _catalogDiscoveryService.SearchCatalogDetailedAsync(searchQuery, requestContext, ct).ConfigureAwait(false);
-            }
-            catch (GatewayInvalidQueryException)
-            {
-                // Fixed text (e.g. CATALOG_SEARCH_QUERY_TOO_LONG): the use case is never echoed.
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, InvalidSearchQueryMessage);
-            }
-
-            var candidates = results.Select(h => new McpUseCaseCandidate(
-                Dataset: McpDatasetCatalog.DatasetIdOf(h),
-                Domain: h.Domain ?? h.TableIdentifier.Domain ?? "",
-                Description: DiscoveryTextSanitizer.SanitizeText(h.Description, DiscoveryTextSanitizer.MaxDescriptionRunes),
-                RelevanceScore: Math.Round(h.CombinedScore, 4),
-                MatchedColumns: h.RelevantColumns,
-                Relations: h.RelatedJoinPaths.Select(r => new McpTableRelation(
-                    TargetTable: McpDatasetCatalog.DatasetId(r.ToTable),
-                    FromColumn: r.FromColumn,
-                    ToColumn: r.ToColumn)).ToList(),
-                AccessStatus: h.AccessStatus
-            )).ToList();
-
-            return SerializeBoundedList(candidates, items => new
-            {
-                contentNotice = McpDocTools.UntrustedContentNotice,
-                UseCase = useCase,
-                TotalCandidates = results.Count,
-                Candidates = items,
-                RecommendedNextStep = RecommendedNextStepFor(candidates, (sessionContext.EffectiveSwitches as IReadPathSwitches) ?? _switches)
-            });
-        }
-
-        if (string.Equals(tool.Name, McpDatasetTools.GetTableSchema, StringComparison.OrdinalIgnoreCase))
-        {
             // Same parser as the guardrail's ABAC targets (McpDatasetTools.TableSchemaTargets): only the tables that were checked are read.
             if (!McpDatasetTools.TryGetTableSchemaDatasets(argumentsJson, out var requestedTables))
             {
@@ -500,8 +462,9 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Missing required argument 'dataset' or 'datasets'.");
             }
 
-            // Default true, as the input schema documents; only a JSON false turns relations off.
-            var includeRelations = !(root.TryGetProperty("include_relations", out var irProp) && irProp.ValueKind == JsonValueKind.False);
+            // Relations are returned unless an include list leaves them out, as the input schema documents.
+            var includeRelations = !root.TryGetProperty("include", out var includeProp) || includeProp.ValueKind != JsonValueKind.Array
+                || includeProp.EnumerateArray().Any(static i => i.ValueKind == JsonValueKind.String && string.Equals(i.GetString(), "relations", StringComparison.OrdinalIgnoreCase));
             var visibleDetails = new Dictionary<TableIdentifier, CatalogDatasetDetail?>();
             var briefSchemas = new List<McpTableBriefSchema>();
             foreach (var tableId in requestedTables)
@@ -554,37 +517,6 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
             }
 
             return JsonSerializer.Serialize(new McpTableSchemaResult(briefSchemas.Count, briefSchemas), JsonOpts);
-        }
-
-        if (string.Equals(tool.Name, McpDatasetTools.GetMyPermissions, StringComparison.OrdinalIgnoreCase))
-        {
-            var dataset = root.TryGetProperty("dataset", out var dsProp) ? dsProp.GetString() : null;
-            if (string.IsNullOrWhiteSpace(dataset) || !McpDatasetCatalog.TryParseDatasetId(dataset, out var tableId))
-            {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Missing or invalid required argument 'dataset'.");
-            }
-
-            var detail = await _catalogDiscoveryService.GetDatasetDetailAsync(tableId, requestContext, ct).ConfigureAwait(false);
-            if (detail == null)
-            {
-                return JsonSerializer.Serialize(new { dataset, allowed = false, message = "Access denied or dataset not found." }, JsonOpts);
-            }
-
-            return JsonSerializer.Serialize(new
-            {
-                dataset = detail.DatasetId,
-                allowed = true,
-                isActive = detail.IsActive,
-                sensitivity = detail.Sensitivity,
-                columns = DiscoveryColumnVisibility.VisibleColumns(detail).Select(c => new
-                {
-                    name = c.Name,
-                    type = c.Type,
-                    masking = c.MaskingState,
-                    isPrimaryKey = c.IsPrimaryKey,
-                    isPii = c.IsPiiIndicator
-                })
-            }, JsonOpts);
         }
 
         if (string.Equals(tool.Name, McpDatasetTools.ListDatasources, StringComparison.OrdinalIgnoreCase))

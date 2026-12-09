@@ -82,18 +82,18 @@ public sealed class McpQueryGuideSqlTests
     }
 
     [Fact]
-    public void Issue1201_SqlSection_NamesQuerySqlAndListDatasetsOnlyWhenEnabled()
+    public void Issue1201_SqlSection_NamesQuerySqlAndSearchCatalogOnlyWhenEnabled()
     {
         var all = Build(Enabled());
         all.ShouldContain("**MCP Tool:** `query_sql`");
-        all.ShouldContain("**Table Names:** `list_datasets`");
+        all.ShouldContain("**Table Names:** `search_catalog`");
 
-        var queryOff = Build(Enabled(), new GatewayOptions { Mcp = new McpOptions { DisabledTools = ["query_sql", "list_datasets"] } });
+        var queryOff = Build(Enabled(), new GatewayOptions { Mcp = new McpOptions { DisabledTools = ["query_sql", "search_catalog"] } });
         queryOff.ShouldContain(Heading);
         queryOff.ShouldNotContain("**MCP Tool:**");
         queryOff.ShouldNotContain("**Table Names:**");
         queryOff.ShouldNotContain("query_sql");
-        queryOff.ShouldNotContain("list_datasets");
+        queryOff.ShouldNotContain("search_catalog");
     }
 
     [Fact]

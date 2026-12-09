@@ -200,7 +200,11 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         CancellationToken cancellationToken)
     {
         // Hybrid tools: SQL, dataset REST, catalog discovery, permissions, datasources, lineage, dynamic API
-        if (_toolExecutionHandler != null && _toolExecutionHandler.CanHandle(tool.Name))
+        // search_catalog without a query browses the catalog (dataset path below); describe_dataset in the compact format is the
+        // multi-dataset schema of the handler.
+        if (_toolExecutionHandler != null
+            && ((_toolExecutionHandler.CanHandle(tool.Name) && !McpDatasetTools.IsCatalogBrowse(tool.Name, argumentsJson))
+                || McpDatasetTools.IsCompactDescribe(tool.Name, argumentsJson)))
         {
             try
             {
@@ -225,12 +229,6 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         if (McpDatasetTools.IsDatasetTool(tool.Name))
         {
             return await ExecuteDatasetToolAsync(tool, principal, sessionContext, variables, argumentsJson, cancellationToken).ConfigureAwait(false);
-        }
-
-        // 4b.2: Query Data Catalog Metadata using dataset catalog
-        if (tool.Name.Equals("query_data_catalog", StringComparison.OrdinalIgnoreCase))
-        {
-            return await ExecuteQueryDataCatalogAsync(tool, principal, sessionContext, variables, cancellationToken).ConfigureAwait(false);
         }
 
         // Fast-path / Specialized execution for registered tables if tool declares TargetTable
@@ -407,7 +405,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             // Issues #798 / #804: a present accessStatus is a known status string; non-string, blank and unknown values are rejected with
             // the fixed text of the search tools (the value is never echoed).
             string? accessStatus = null;
-            if (string.Equals(tool.Name, McpDatasetTools.ListDatasets, StringComparison.OrdinalIgnoreCase)
+            if (string.Equals(tool.Name, McpDatasetTools.SearchCatalog, StringComparison.OrdinalIgnoreCase)
                 && variables.TryGetValue("accessStatus", out var rawAccessStatus) && rawAccessStatus is not null)
             {
                 if (rawAccessStatus is not string accessText || !Autheris.Application.Catalog.Discovery.CatalogAccessStatus.TryParseFilter(accessText, out _))
@@ -437,15 +435,15 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
                 ? preNarrowed
                 : tool.Name.ToLowerInvariant() switch
                 {
-                    McpDatasetTools.ListDatasets => Text("graphQlField") is { } listGraphQlField
-                        ? await _datasetCatalog.ListDatasetsAsync(principal, Text("search"), Text("domain"), Number("offset"), Number("limit"), Text("tag"), Text("language"), Bool("overview"), Text("format"), accessStatus, listGraphQlField, cancellationToken).ConfigureAwait(false)
+                    McpDatasetTools.SearchCatalog => Text("graphQlField") is { } listGraphQlField
+                        ? await _datasetCatalog.ListDatasetsAsync(principal, (string?)null, Text("domain"), Number("offset"), Number("limit"), Text("tag"), Text("language"), Bool("overview"), Text("format"), accessStatus, listGraphQlField, cancellationToken).ConfigureAwait(false)
                         : accessStatus is not null
-                        ? await _datasetCatalog.ListDatasetsAsync(principal, Text("search"), Text("domain"), Number("offset"), Number("limit"), Text("tag"), Text("language"), Bool("overview"), Text("format"), accessStatus, cancellationToken).ConfigureAwait(false)
+                        ? await _datasetCatalog.ListDatasetsAsync(principal, (string?)null, Text("domain"), Number("offset"), Number("limit"), Text("tag"), Text("language"), Bool("overview"), Text("format"), accessStatus, cancellationToken).ConfigureAwait(false)
                         : (Text("language") != null || Bool("overview") != null || Text("format") != null)
-                        ? await _datasetCatalog.ListDatasetsAsync(principal, Text("search"), Text("domain"), Number("offset"), Number("limit"), Text("tag"), Text("language"), Bool("overview"), Text("format"), cancellationToken).ConfigureAwait(false)
+                        ? await _datasetCatalog.ListDatasetsAsync(principal, (string?)null, Text("domain"), Number("offset"), Number("limit"), Text("tag"), Text("language"), Bool("overview"), Text("format"), cancellationToken).ConfigureAwait(false)
                         : (Number("offset") != null || Number("limit") != null || Text("tag") != null)
-                            ? await _datasetCatalog.ListDatasetsAsync(principal, Text("search"), Text("domain"), Number("offset"), Number("limit"), Text("tag"), cancellationToken).ConfigureAwait(false)
-                            : await _datasetCatalog.ListDatasetsAsync(principal, Text("search"), Text("domain"), cancellationToken).ConfigureAwait(false),
+                            ? await _datasetCatalog.ListDatasetsAsync(principal, (string?)null, Text("domain"), Number("offset"), Number("limit"), Text("tag"), cancellationToken).ConfigureAwait(false)
+                            : await _datasetCatalog.ListDatasetsAsync(principal, (string?)null, Text("domain"), cancellationToken).ConfigureAwait(false),
                     McpDatasetTools.DescribeDataset => Text("sqlName") != null
                         ? await _datasetCatalog.DescribeDatasetAsync(principal, Text("dataset"), Text("graphQlField"), Text("sqlName"), Text("language"), Bool("brief") ?? false, cancellationToken).ConfigureAwait(false)
                         : Text("graphQlField") != null || Text("dataset") == null
@@ -519,37 +517,6 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
 
             return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.ExecutionFailed, "Tool execution failed.");
         }
-    }
-
-    private async Task<string> ExecuteQueryDataCatalogAsync(
-        McpToolDefinition tool,
-        ClaimsPrincipal principal,
-        McpSessionContext sessionContext,
-        Dictionary<string, object?> variables,
-        CancellationToken cancellationToken)
-    {
-        if (_datasetCatalog == null)
-        {
-            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.NotAvailable, "The dataset catalog is not available.");
-        }
-
-        using var effectiveScope = McpEffectiveSwitchScope.Enter(sessionContext.EffectiveSwitches as IReadPathSwitches);
-
-        string? tableName = variables.TryGetValue("tableName", out var tn) ? tn as string : null;
-        var list = await _datasetCatalog.ListDatasetsAsync(principal, search: tableName, domain: null, ct: cancellationToken).ConfigureAwait(false);
-
-        var datasets = list?.Datasets ?? Array.Empty<McpDatasetSummary>();
-        // Only catalog data is reported. The summary carries no owner, so the field is omitted (never a fabricated
-        // address), and tags come from the catalog record or are omitted.
-        var assets = datasets.Select(d => new
-        {
-            tableName = d.Id,
-            sensitivity = d.Sensitivity,
-            classification = d.Sensitivity,
-            tags = d.Tags is { Count: > 0 } ? d.Tags : null
-        }).ToList();
-
-        return JsonSerializer.Serialize(new { tenantId = sessionContext.TenantId, assets }, CamelCaseJsonOptions);
     }
 
     /// <summary>

@@ -42,10 +42,10 @@ public sealed class ReadPathSwitchesTests
     }
 
     [Theory]
-    [InlineData(McpToolGroup.Catalog, "list_datasets")]
+    [InlineData(McpToolGroup.Catalog, "search_catalog")]
     [InlineData(McpToolGroup.Query, "query_sql")]
     [InlineData(McpToolGroup.Api, "invoke_api")]
-    [InlineData(McpToolGroup.Access, "get_my_permissions")]
+    [InlineData(McpToolGroup.Access, "describe_my_access")]
     public void Group_off_disables_its_members_only(McpToolGroup group, string member)
     {
         var tools = new McpToolGroupOptions
@@ -68,7 +68,7 @@ public sealed class ReadPathSwitchesTests
         var s = From(new McpToolGroupOptions { Query = false });
 
         s.IsToolEnabled("anything_dynamic").ShouldBeFalse();
-        s.IsToolEnabled("list_datasets").ShouldBeTrue();
+        s.IsToolEnabled("search_catalog").ShouldBeTrue();
     }
 
     [Fact]

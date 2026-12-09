@@ -53,7 +53,7 @@ public class McpDatasetToolsIntegrationTests : IClassFixture<McpDatasetToolsInte
         var tools = await mcp.ListToolsAsync();
 
         var names = tools.Select(t => t.Name).ToList();
-        names.ShouldContain("list_datasets");
+        names.ShouldContain("search_catalog");
         names.ShouldContain("describe_dataset");
         names.ShouldContain("sample_rows");
     }
@@ -63,7 +63,7 @@ public class McpDatasetToolsIntegrationTests : IClassFixture<McpDatasetToolsInte
     {
         var client = _factory.CreateClient();
 
-        var (listError, list) = await CallAsync(client, "list_datasets", new { });
+        var (listError, list) = await CallAsync(client, "search_catalog", new { });
         listError.ShouldBeFalse(list.ToString());
         var datasets = list.GetProperty("datasets");
         datasets.GetArrayLength().ShouldBeGreaterThan(0);
@@ -85,7 +85,7 @@ public class McpDatasetToolsIntegrationTests : IClassFixture<McpDatasetToolsInte
     public async Task Five_to_nine_char_justification_rejected()
     {
         var client = _factory.CreateClient();
-        var (_, list) = await CallAsync(client, "list_datasets", new { });
+        var (_, list) = await CallAsync(client, "search_catalog", new { });
         var datasets = list.GetProperty("datasets");
         var id = datasets[0].GetProperty("id").GetString()!;
 
