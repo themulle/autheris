@@ -226,6 +226,8 @@ gateway:
   # existingClaim: a ReadWriteMany PersistentVolumeClaim you create before installing (the default name is a placeholder, like the
   # default Redis Secret). The directory holds key material: restrict access to the claim. Set existingClaim to "" only for a single
   # replica without autoscaling; the key ring is then per process and lost on restart.
+  # A missing claim shows as a Pending pod / FailedMount event. Scaling outside the chart (kubectl scale, own manifests) must set
+  # Gateway:HighAvailability:Replicas yourself; with gateway.production.enforceRequiredSettings=false extraEnv can mask that value.
   dataProtection:
     existingClaim: "autheris-dataprotection-keys"
     # Absolute path inside the container where the claim is mounted; not /, /app, /app/data, /tmp or a path above or below them.

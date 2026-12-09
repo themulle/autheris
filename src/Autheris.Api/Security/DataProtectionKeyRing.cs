@@ -39,6 +39,26 @@ public static class DataProtectionKeyRing
         return gateway ?? legacy;
     }
 
+    /// <summary>
+    /// Creates the key directory when missing and proves it is writable by writing and deleting a temp file, so a read-only or root-owned
+    /// volume fails the start instead of the first protected value. The message names the directory only.
+    /// </summary>
+    public static void EnsureWritable(string directory)
+    {
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var probe = System.IO.Path.Combine(directory, ".write-probe-" + Guid.NewGuid().ToString("N"));
+            File.WriteAllText(probe, "probe");
+            File.Delete(probe);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            throw new ValidationException(
+                $"Gateway:DataProtection:KeyDirectory '{directory}' is not writable by the gateway process; the key ring needs a writable shared volume (check ownership and mode for the container user).");
+        }
+    }
+
     /// <summary>Registers Data Protection once, with the shared application name and, when configured, a persisted key ring.</summary>
     public static IServiceCollection AddAutherisDataProtection(this IServiceCollection services, GatewayOptions options)
     {

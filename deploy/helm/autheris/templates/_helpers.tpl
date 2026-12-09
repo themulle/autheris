@@ -553,6 +553,23 @@ Each failure names the values path to set and never prints a value. Renders noth
 {{- fail "gateway.dataProtection.keyDirectory must not equal, contain or lie inside /app, /app/data or /tmp (the key ring must survive restarts)" -}}
 {{- end -}}
 {{- end -}}
+{{- $otherMounts := list -}}
+{{- if $claim -}}
+{{- $otherMounts = append $otherMounts (include "autheris.sharedScratchMountPath" .) -}}
+{{- end -}}
+{{- $anchorPvc := .Values.gateway.audit.anchor.persistentVolumeClaim | default dict -}}
+{{- if ($anchorPvc.existingClaim | default "" | toString | trim) -}}
+{{- $otherMounts = append $otherMounts (clean ($anchorPvc.mountPath | default "" | toString | trim)) -}}
+{{- end -}}
+{{- $keytabValues := .Values.gateway.authentication.kerberos.keytab | default dict -}}
+{{- if and .Values.gateway.authentication.kerberos.enabled ($keytabValues.existingSecret | default "" | toString | trim) -}}
+{{- $otherMounts = append $otherMounts (clean ($keytabValues.mountPath | default "" | toString | trim)) -}}
+{{- end -}}
+{{- range $other := $otherMounts -}}
+{{- if and $other (or (eq $dpDir $other) (hasPrefix (printf "%s/" $other) $dpDir) (hasPrefix (printf "%s/" $dpDir) $other)) -}}
+{{- fail "gateway.dataProtection.keyDirectory must not equal, contain or lie inside the shared scratch, audit anchor or Kerberos keytab mount path" -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 
