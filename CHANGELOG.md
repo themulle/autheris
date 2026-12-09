@@ -22,21 +22,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Client migration
-Everything an API client has to change when upgrading from 2.7.0. All changes ship without aliases; old names answer `404` or `400 INVALID_QUERY`, never a silent fallback. Details are in the **Breaking** entries.
+Everything an API client has to change when upgrading from 2.7.0. All changes ship without aliases. Removed and moved routes answer `404`; an old query parameter answers `400 INVALID_QUERY` on the routes that validate their parameters and is ignored on the others; the old tenant selectors are always ignored (see *Tenant selection*). Details are in the **Breaking** entries.
 
 | Area | Old | New |
 |---|---|---|
 | Route prefix (#1624) | `/api/governance/...`, `/api/auth/...`, `/api/admin/...`, `/api/webhooks/...`, `/api/dev/...` | same path under `/api/v1/...`; `GET /api/auth/session` is `GET /api/v1/me/session` |
-| Module routes (#1624) | `/modules/dbt/...`, `/modules/events/v1/cdc/...` | `/api/v1/integrations/dbt/...`, `/api/v1/cdc/...` |
+| Module routes (#1624) | `/modules/dbt/...`, `/modules/events/v1/cdc/...`, `/modules/lineage/...` | `/api/v1/integrations/dbt/...`, `/api/v1/cdc/...`, `/api/v1/lineage/...` (e.g. `/api/v1/lineage/openlineage/sync`) |
 | Consent and self-service routes (#1624) | `/api/v1/consent/...`, `/api/v1/governance/consents/{apply,proposals}`, `/api/v1/governance/consents/bundle`, `/api/v1/usage/me`, `/api/v1/governance/2fa/...` | `/api/v1/consents/...`, `/api/v1/governance/consent-manifests/...`, `/api/v1/consents/bundle`, `/api/v1/me/usage`, `/api/v1/me/2fa/...` |
 | Grant listings (#1691) | `/api/v1/governance/grants`, `/api/v1/authz/objects/{datasetId}/grants`, `GET /api/v1/consent/grants` | `GET /api/v1/grants` |
 | WebSQL and OData twins (#1628) | `POST /api/sql`, `/api/sql/statements/{id}`, `/odata/...`, `GET .../$batch` | `/api/v1/sql...`, `/odata/v4/...` (no `GET $batch`) |
 | Other moved routes (#1628) | `.../{table}/change-token` | `.../{table}/changes/token` |
+| OData errors (#1628) | PascalCase `error.code` (`AccessDenied`, `ResourceNotFound`, ...); an unknown entity set answered `404` | UPPER_SNAKE `error.code` (`ACCESS_DENIED`, `RESOURCE_NOT_FOUND`, ...); an unknown entity set answers `403 ACCESS_DENIED` like a hidden one, in every environment |
 | Paging (#1620) | `pageSize`, `since`, `changedSince`, `truncated`, `rows`/`objects`/`changes`, `nextSince`; GraphQL `after: Int` | `limit`, `cursor`/`nextCursor` (signed), `sinceSeq`/`nextSinceSeq`, list body `items`; GraphQL `offset`, approval inbox `after` cursor (#1730) |
 | Enum values (#1627) | lower, camel or Pascal case (`table`, `foreign_key`, `DataProduct`), integer enums in MCP | UPPER_SNAKE (`TABLE`, `FOREIGN_KEY`, `DATA_PRODUCT`, `APPLIED`, ...) Silent change: compare case-sensitive code against the new values, including `container.kind` and `datasetFacts.container.kind` (`DATA_PRODUCT`, `DOMAIN`) in generated WebSQL app code |
 | Query parameters (#1627) | consent requests `table`; grant proof `grantee`, `table`; audit `targetTable` | `tableName`; `granteeRef.id`, `objectId`; `objectId` (also in audit items) |
 | Addressing (#1684, #1737) | table GUIDs, `tableId`, slash or two-part dataset ids, `/products/{schema}/{name}` | `datasetId` = `domain.schema.table` (or `products.<schema>.<name>`, `semantic.<model>`), `columnId` = `datasetId.column`, `/api/v1/products/{schema.name}` |
-| Tenant selection (#1625) | `?tenant=`, `?tenantId=`, body `tenantId` | header `X-Tenant-ID`, honoured only for a canonical ClusterAdmin (own tenant is a no-op) |
+| Tenant selection (#1625) | `?tenant=`, `?tenantId=`, body `tenantId` | ignored (not rejected): the tenant stays server-resolved from the caller's identity. Only header `X-Tenant-ID` from a canonical ClusterAdmin selects another tenant (own tenant is a no-op) |
 | Configuration (#1640) | `Gateway:WebSql:AllowedDataSources` | `Gateway:DataSources:Allowlist` (one list for every channel; the old key fails the start) |
 | MCP tools (#1629, #1690) | `list_datasets`, `find_relevant_tables`, `get_table_schema`, `get_my_permissions`, `query_data_catalog`, `admin_set_dataset_state` | `search_catalog` (with/without `query`, `includeJoins`), `describe_dataset` (`format: "compact"`), `describe_my_access`, `admin_set_dataset_catalog`. An old name in `Mcp:DisabledTools` stops the start |
 | Async jobs (#1623) | `GET /api/v1/jobs/{id}/status`, `jobId`, `resultDownloadUrl`, `invalid_format` | `202` + `Location`/`Retry-After`, `GET /api/v1/jobs/{id}` with `id`, `kind`, `state`, `links.{self,result,cancel}`, `INVALID_FORMAT`; MCP `statusUrl` is `/api/v1/jobs/{id}`; `GET /api/v1/jobs` lists own jobs. Synchronous `POST /api/v1/sql` is unchanged |

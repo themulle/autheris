@@ -545,7 +545,7 @@ public static class McpDatasetTools
 
         yield return new McpToolDefinition(
             Name: GetQueryJob,
-            Description: "Returns the status of one of your async query jobs: 'state' (Queued, Running, Completed, Failed, Cancelled), timestamps, 'rowsProduced', 'bytesProduced', a fixed 'errorMessage' when it failed, and 'resultDownloadUrl' once it is Completed. Only the user who submitted a job can see it." + McpErrorCodes.ErrorsSentence("JOB_NOT_FOUND"),
+            Description: "Returns the status of one of your async query jobs: 'state' (QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED), timestamps, 'rowsProduced', 'bytesProduced', a fixed 'errorMessage' when it failed, and 'resultDownloadUrl' once it is COMPLETED. Only the user who submitted a job can see it." + McpErrorCodes.ErrorsSentence("JOB_NOT_FOUND"),
             InputJsonSchema: """
             {
               "type": "object",
