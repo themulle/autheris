@@ -220,6 +220,17 @@ gateway:
   # Entries: exact host, host:port, or *.suffix. /health* is exempt, so pod-IP probes keep working.
   allowedHosts: []
 
+  # Data Protection key ring (Gateway:DataProtection:KeyDirectory): one ring shared by all replicas, so list cursors, webhook URLs,
+  # TOTP secrets and session cookies sealed by one replica open on every other. Required for replicas > 1 or autoscaling (the render
+  # fails otherwise, and the application refuses to start with several replicas and no directory).
+  # existingClaim: a ReadWriteMany PersistentVolumeClaim you create before installing (the default name is a placeholder, like the
+  # default Redis Secret). The directory holds key material: restrict access to the claim. Set existingClaim to "" only for a single
+  # replica without autoscaling; the key ring is then per process and lost on restart.
+  dataProtection:
+    existingClaim: "autheris-dataprotection-keys"
+    # Absolute path inside the container where the claim is mounted; not /, /app, /app/data, /tmp or a path above or below them.
+    keyDirectory: "/var/lib/autheris/dataprotection"
+
   # Audit chain anchor. Production needs a persistent anchor: an external signer key, a persistent volume claim, or both.
   audit:
     anchor:

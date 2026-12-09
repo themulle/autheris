@@ -20,6 +20,10 @@ public static class DataProtectionKeyRing
         "Data Protection keys are per process; protected values (list cursors, webhook URLs, TOTP secrets) do not survive a restart or work across replicas. " +
         "Set Gateway:DataProtection:KeyDirectory to a shared directory.";
 
+    public const string MultiReplicaFailure =
+        "Gateway:DataProtection:KeyDirectory is required with HighAvailability:Replicas above 1 or MultiNodeClusterMode: " +
+        "every replica must share one Data Protection key ring, otherwise protected cursors, webhook URLs, TOTP secrets and cookies fail across replicas.";
+
     /// <summary>The configured key directory, or null when the key ring is per process. Throws when the two settings name different directories.</summary>
     public static string? ResolveKeyDirectory(GatewayOptions options)
     {

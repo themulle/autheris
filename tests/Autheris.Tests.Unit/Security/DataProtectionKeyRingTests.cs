@@ -3,7 +3,9 @@ namespace Autheris.Tests.Unit.Security;
 using System;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
+using Autheris.Api.Extensions.DependencyInjection.StartupChecks;
 using Autheris.Api.Security;
+using Autheris.Tests.Common;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.Security;
 using Microsoft.AspNetCore.DataProtection;
@@ -97,4 +99,55 @@ public sealed class DataProtectionKeyRingTests : IDisposable
         DataProtectionKeyRing.ResolveKeyDirectory(Options(null, null)).ShouldBeNull();
         DataProtectionKeyRing.ResolveKeyDirectory(Options("  ", "/keys/b")).ShouldBe("/keys/b");
     }
+
+    private static void RunCheck(GatewayOptions options, string environment) =>
+        GatewayStartupChecks.DataProtectionKeyRing(new StartupCheckContext(options, new TestHostEnvironment(environment), _ => null, null));
+
+    private static GatewayOptions WithTopology(string? directory, int replicas, bool multiNode, string? legacyDirectory = null)
+    {
+        var baseOptions = Options(directory, legacyDirectory);
+        return new GatewayOptions
+        {
+            DataProtection = baseOptions.DataProtection,
+            Authentication = baseOptions.Authentication,
+            HighAvailability = new HighAvailabilityOptions { Replicas = replicas, MultiNodeClusterMode = multiNode },
+        };
+    }
+
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData(2, false, "Production")]
+    [InlineData(3, false, "Development")]
+    [InlineData(1, true, "Production")]
+    [InlineData(1, true, "Development")]
+    public void MultipleReplicasWithoutDirectory_FailClosed(int replicas, bool multiNode, string environment)
+    {
+        var ex = Should.Throw<ValidationException>(() => RunCheck(WithTopology(null, replicas, multiNode), environment));
+
+        ex.Message.ShouldBe(DataProtectionKeyRing.MultiReplicaFailure);
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void BlankDirectoryWithMultipleReplicas_FailsClosed() =>
+        Should.Throw<ValidationException>(() => RunCheck(WithTopology("  ", 2, false), "Production"));
+
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    public void MultipleReplicasWithDirectory_Start(int replicas, bool multiNode) =>
+        Should.NotThrow(() => RunCheck(WithTopology("/keys/shared", replicas, multiNode), "Production"));
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void LegacyDirectoryAlsoSatisfiesMultipleReplicas() =>
+        Should.NotThrow(() => RunCheck(WithTopology(null, 2, false, "/keys/legacy"), "Production"));
+
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Development")]
+    public void SingleInstanceWithoutDirectory_OnlyWarns(string environment) =>
+        Should.NotThrow(() => RunCheck(WithTopology(null, 1, false), environment));
 }
