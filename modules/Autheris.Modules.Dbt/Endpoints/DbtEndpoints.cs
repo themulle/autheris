@@ -713,6 +713,11 @@ internal static partial class DbtEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
+        if (!TryParseStrictFlag(context, "dryRun", out var dryRun))
+        {
+            return requestContext.BadRequest("INVALID_QUERY", "Query parameter 'dryRun' must be 'true' or 'false'.", context);
+        }
+
         var (payload, tooLarge) = await requestContext.TryReadBodyAsync(
             context.Request,
             10 * 1024 * 1024,
@@ -727,11 +732,13 @@ internal static partial class DbtEndpoints
         {
             try
             {
-                var manifest = await ingestionService.ParseAndIngestAsync(
+                var outcome = await ingestionService.ImportAsync(
                     payload,
                     tenantId,
                     caller,
+                    dryRun,
                     context.RequestAborted);
+                var manifest = outcome.Manifest;
 
                 // M-5: version, content hash and counts go into the audit entry; never the manifest text.
                 if (context.Features.Get<Autheris.Domain.Audit.AuditContext>() is { } auditContext)
@@ -740,15 +747,21 @@ internal static partial class DbtEndpoints
                     auditContext.AdditionalDetails["content_hash"] = SemanticManifestJson.ComputeHash(SemanticManifestJson.Serialize(manifest));
                     auditContext.AdditionalDetails["models_count"] = manifest.SemanticModels.Count;
                     auditContext.AdditionalDetails["metrics_count"] = manifest.Metrics.Count;
+                    auditContext.AdditionalDetails["dry_run"] = outcome.DryRun;
+                    auditContext.AdditionalDetails["removed_models_count"] = outcome.RemovedModelsCount;
                 }
 
                 return Results.Ok(new
                 {
                     success = true,
+                    dryRun = outcome.DryRun,
                     modelsCount = manifest.SemanticModels.Count,
                     metricsCount = manifest.Metrics.Count,
                     diagnostics = manifest.ImportDiagnostics ?? [],
-                    metricViewDiagnostics = manifest.MetricViewDiagnostics ?? []
+                    metricViewDiagnostics = manifest.MetricViewDiagnostics ?? [],
+                    baseTables = outcome.BaseTables,
+                    removedModels = outcome.RemovedModels,
+                    removedModelsCount = outcome.RemovedModelsCount
                 });
             }
             catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
@@ -765,12 +778,33 @@ internal static partial class DbtEndpoints
             catch (SemanticManifestInvalidException ex)
             {
                 LogFailure(context, ex, "DBT_MANIFEST_INVALID");
-                return requestContext.BadRequest("DBT_MANIFEST_INVALID", "The semantic manifest is invalid.", context);
+                var (findings, total) = SemanticManifestFindings.From(ex);
+                return requestContext.Problem(
+                    StatusCodes.Status400BadRequest,
+                    "DBT_MANIFEST_INVALID",
+                    "The semantic manifest is invalid.",
+                    context,
+                    new Dictionary<string, object?>
+                    {
+                        ["errors"] = findings,
+                        ["errorCount"] = total,
+                        ["errorsTruncated"] = total > findings.Length
+                    });
             }
             catch (JsonException ex)
             {
                 LogFailure(context, ex, "DBT_MANIFEST_INVALID");
-                return requestContext.BadRequest("DBT_MANIFEST_INVALID", "The semantic manifest payload is not valid JSON.", context);
+                return requestContext.Problem(
+                    StatusCodes.Status400BadRequest,
+                    "DBT_MANIFEST_INVALID",
+                    "The semantic manifest payload is not valid JSON.",
+                    context,
+                    new Dictionary<string, object?>
+                    {
+                        ["errors"] = new[] { SemanticManifestFindings.FromJson(ex) },
+                        ["errorCount"] = 1,
+                        ["errorsTruncated"] = false
+                    });
             }
             catch (SemanticManifestPartialException ex)
             {

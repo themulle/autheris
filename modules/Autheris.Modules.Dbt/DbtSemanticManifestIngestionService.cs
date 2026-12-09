@@ -37,11 +37,24 @@ public sealed class SemanticManifestInvalidException : Exception
         MetricDiagnostics = metricDiagnostics ?? [];
     }
 
+    public SemanticManifestInvalidException(SemanticManifestValidationResult validation)
+        : this(validation.Errors, validation.MetricDiagnostics)
+    {
+        ModelDiagnostics = validation.ModelDiagnostics ?? [];
+        ManifestErrorCodes = validation.ManifestErrors ?? [];
+    }
+
     /// <summary>Fixed validation codes (for the log), never names or template text.</summary>
     public IReadOnlyList<string> ErrorCodes { get; }
 
     /// <summary>Per-metric validation diagnostics (fixed codes per metric index) for operator diagnostics.</summary>
     public IReadOnlyList<SemanticManifestMetricDiagnostic> MetricDiagnostics { get; }
+
+    /// <summary>Per-model validation diagnostics (fixed codes per model index).</summary>
+    public IReadOnlyList<SemanticManifestModelDiagnostic> ModelDiagnostics { get; } = [];
+
+    /// <summary>Codes of the manifest as a whole (counts, size, version, time spines).</summary>
+    public IReadOnlyList<string> ManifestErrorCodes { get; } = [];
 }
 
 /// <summary>The manifest was persisted and swapped in, but a virtual-table upsert failed; a re-import repairs it (M-4).</summary>
@@ -73,6 +86,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
     private readonly ProductAuthorityService? _productAuthority;
     private readonly IGovernanceCapabilities? _capabilities;
     private readonly IGovernanceDomainRepository? _domainRepository;
+    private readonly IReadOnlyDictionary<string, string>? _databaseMappings;
     private const int MaxMetricViewConsistencyDiagnostics = 200;
     private static readonly string?[] SemanticModelTags = ["dbt", "semantic-model"];
 
@@ -113,6 +127,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         _productAuthority = productAuthority;
         _capabilities = capabilities;
         _domainRepository = domainRepository;
+        _databaseMappings = gatewayOptions?.Value.Dbt?.DatabaseMappings;
     }
 
     /// <summary>Parses, validates and persists the manifest of <paramref name="tenantId"/>.</summary>
@@ -142,11 +157,36 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         return ParseAndIngestCoreAsync(manifestJson, tenantId, caller.Sid.Value, caller, cancellationToken);
     }
 
+    public Task<SemanticManifestImportOutcome> ImportAsync(
+        string manifestJson,
+        TenantId tenantId,
+        ProductCaller caller,
+        bool dryRun,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        if (caller.Tenant != tenantId)
+        {
+            throw new GatewayForbiddenException();
+        }
+
+        return ImportCoreAsync(manifestJson, tenantId, caller.Sid.Value, caller, dryRun, cancellationToken);
+    }
+
     private async Task<DbtSemanticManifest> ParseAndIngestCoreAsync(
         string manifestJson,
         TenantId tenantId,
         string? importedBy,
         ProductCaller caller,
+        CancellationToken cancellationToken) =>
+        (await ImportCoreAsync(manifestJson, tenantId, importedBy, caller, dryRun: false, cancellationToken).ConfigureAwait(false)).Manifest;
+
+    private async Task<SemanticManifestImportOutcome> ImportCoreAsync(
+        string manifestJson,
+        TenantId tenantId,
+        string? importedBy,
+        ProductCaller caller,
+        bool dryRun,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestJson);
@@ -157,12 +197,14 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         }
 
         var manifest = Parse(manifestJson);
+        var resolvedBaseTables = await ResolveModelBaseTablesAsync(manifest, tenantId, cancellationToken).ConfigureAwait(false);
+        manifest = PinMappedRelations(manifest, resolvedBaseTables);
         var baseTables = await ResolveBaseTablesAsync(manifest, tenantId, cancellationToken).ConfigureAwait(false);
         var validation = _validator.Validate(manifest, baseTables);
         if (!validation.IsValid)
         {
             _logger.LogWarning("Rejected a semantic manifest import of tenant {TenantId} ({ErrorCodes}).", tenantId.Value, string.Join(',', validation.Errors));
-            throw new SemanticManifestInvalidException(validation.Errors, validation.MetricDiagnostics);
+            throw new SemanticManifestInvalidException(validation);
         }
 
         var metricViewDiagnostics = await CheckMetricViewConsistencyAsync(manifest, tenantId, cancellationToken).ConfigureAwait(false);
@@ -171,9 +213,26 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
             manifest = manifest with { MetricViewDiagnostics = metricViewDiagnostics };
         }
 
-        var modelBaseObjects = await ResolveAllModelBaseObjectsAsync(manifest, tenantId, cancellationToken).ConfigureAwait(false);
-        var (productPlans, modelProductState, productDiagnostics) = await PlanSemanticModelProductsAsync(
-            manifest, tenantId, caller, modelBaseObjects, cancellationToken).ConfigureAwait(false);
+        var unresolvedModels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var productDiagnostics = new List<SemanticImportDiagnostic>();
+        if (resolvedBaseTables is not null)
+        {
+            foreach (var model in manifest.SemanticModels)
+            {
+                if (!string.IsNullOrWhiteSpace(model.Name) && !resolvedBaseTables.ContainsKey(model.Name) && unresolvedModels.Add(model.Name))
+                {
+                    productDiagnostics.Add(new SemanticImportDiagnostic(
+                        "BASE_TABLE_UNRESOLVED",
+                        $"Semantic model '{model.Name}': no visible catalog table matches its relation_name; the model stays hidden.",
+                        ModelName: model.Name));
+                }
+            }
+        }
+
+        var modelBaseObjects = ResolveAllModelBaseObjects(resolvedBaseTables);
+        var (productPlans, modelProductState, planDiagnostics) = await PlanSemanticModelProductsAsync(
+            manifest, tenantId, caller, modelBaseObjects, unresolvedModels, cancellationToken).ConfigureAwait(false);
+        productDiagnostics.AddRange(planDiagnostics);
 
         if (productDiagnostics.Count > 0)
         {
@@ -199,12 +258,26 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
             }
         }
 
+        var removedModels = await FindRemovedModelsAsync(manifest, tenantId, cancellationToken).ConfigureAwait(false);
+        var outcome = new SemanticManifestImportOutcome(
+            manifest,
+            dryRun,
+            BuildBaseTableReport(manifest, resolvedBaseTables),
+            [.. removedModels.Take(MaxReportedRemovedModels).Select(static t => t.Identifier.TableName)],
+            removedModels.Count);
+        if (dryRun)
+        {
+            // Everything above is read only; a dry run ends before the first write.
+            return outcome;
+        }
+
         // Persist and swap the catalog first (atomic, all or nothing); the product & virtual-table upserts follow (M-4).
         await _metricImport.ImportAsync(manifest, tenantId, importedBy, cancellationToken).ConfigureAwait(false);
 
         try
         {
             await SyncProductsAndUpsertVirtualTablesAsync(manifest, tenantId, productPlans, modelProductState, cancellationToken).ConfigureAwait(false);
+            await DeactivateRemovedModelsAsync(removedModels, tenantId, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -215,7 +288,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         _logger.LogInformation("Successfully ingested dbt semantic manifest with {ModelCount} models and {MetricCount} metrics",
             manifest.SemanticModels.Count, manifest.Metrics.Count);
 
-        return manifest;
+        return outcome;
     }
 
     private async Task<IReadOnlyDictionary<string, TableMetadata>> ResolveBaseTablesAsync(DbtSemanticManifest manifest, TenantId tenantId, CancellationToken ct)
@@ -233,7 +306,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         }
 
         var isVisible = await BuildVisibilityAsync(tenantId, ct).ConfigureAwait(false);
-        var resolver = new SemanticBaseTableResolver(_tableRepository);
+        var resolver = new SemanticBaseTableResolver(_tableRepository, _databaseMappings);
         foreach (var model in manifest.SemanticModels)
         {
             if (string.IsNullOrWhiteSpace(model.Name))

@@ -56,4 +56,41 @@ public interface IDbtSemanticManifestIngestionService
         ProductCaller caller,
         CancellationToken cancellationToken = default) =>
         ParseAndIngestAsync(manifestJson, tenantId, caller.Sid.Value, cancellationToken);
+
+    /// <summary>
+    /// Imports the manifest (replacing the tenant's semantic catalog and deactivating models that left it) or, with
+    /// <paramref name="dryRun"/>, runs parsing, validation, base-table resolution and product authorization and reports the outcome
+    /// without writing anything.
+    /// </summary>
+    async Task<SemanticManifestImportOutcome> ImportAsync(
+        string manifestJson,
+        TenantId tenantId,
+        ProductCaller caller,
+        bool dryRun,
+        CancellationToken cancellationToken = default)
+    {
+        if (dryRun)
+        {
+            throw new System.NotSupportedException("This ingestion service has no dry run.");
+        }
+
+        var manifest = await ParseAndIngestAsync(manifestJson, tenantId, caller, cancellationToken).ConfigureAwait(false);
+        return new SemanticManifestImportOutcome(manifest, DryRun: false, BaseTables: [], RemovedModels: [], RemovedModelsCount: 0);
+    }
 }
+
+/// <summary>The base table a semantic model resolved to (<c>domain.schema.table</c>), or <c>null</c> when it did not resolve.</summary>
+public sealed record SemanticModelBaseTable(string Model, string? Table);
+
+/// <summary>Outcome of a semantic manifest import or dry run.</summary>
+/// <param name="Manifest">The parsed manifest with its import diagnostics.</param>
+/// <param name="DryRun">True when nothing was written.</param>
+/// <param name="BaseTables">The base table per model.</param>
+/// <param name="RemovedModels">Models of the tenant's catalog that the manifest no longer contains (capped list).</param>
+/// <param name="RemovedModelsCount">The uncapped number of removed models.</param>
+public sealed record SemanticManifestImportOutcome(
+    DbtSemanticManifest Manifest,
+    bool DryRun,
+    IReadOnlyList<SemanticModelBaseTable> BaseTables,
+    IReadOnlyList<string> RemovedModels,
+    int RemovedModelsCount);

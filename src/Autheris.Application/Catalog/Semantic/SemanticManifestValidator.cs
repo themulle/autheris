@@ -19,11 +19,24 @@ public sealed record SemanticManifestMetricDiagnostic(
     string? SafeMetricName,
     IReadOnlyList<string> ErrorCodes);
 
+/// <summary>Per-model validation errors collected during manifest import (fixed codes only; the name only when it is a valid model name).</summary>
+public sealed record SemanticManifestModelDiagnostic(
+    int ModelIndex,
+    string? SafeModelName,
+    IReadOnlyList<string> ErrorCodes);
+
 /// <summary>Outcome of <see cref="SemanticManifestValidator.Validate"/>. Errors are fixed codes: no name, column or template text is ever echoed.</summary>
+/// <param name="IsValid">True when the manifest has no error.</param>
+/// <param name="Errors">Every distinct error code.</param>
+/// <param name="MetricDiagnostics">Codes per metric.</param>
+/// <param name="ModelDiagnostics">Codes per semantic model.</param>
+/// <param name="ManifestErrors">Codes of the manifest as a whole (counts, size, version, time spines).</param>
 public sealed record SemanticManifestValidationResult(
     bool IsValid,
     IReadOnlyList<string> Errors,
-    IReadOnlyList<SemanticManifestMetricDiagnostic>? MetricDiagnostics = null)
+    IReadOnlyList<SemanticManifestMetricDiagnostic>? MetricDiagnostics = null,
+    IReadOnlyList<SemanticManifestModelDiagnostic>? ModelDiagnostics = null,
+    IReadOnlyList<string>? ManifestErrors = null)
 {
     public static readonly SemanticManifestValidationResult Valid = new(true, [], []);
 }
@@ -90,89 +103,112 @@ public sealed partial class SemanticManifestValidator
             }
         }
 
+        var manifestErrors = new List<string>();
+        void FailManifest(string code)
+        {
+            Fail(code);
+            if (!manifestErrors.Contains(code))
+            {
+                manifestErrors.Add(code);
+            }
+        }
+
         if (manifest.SemanticModels.Count > MaxModels)
         {
-            Fail("MODEL_COUNT");
+            FailManifest("MODEL_COUNT");
         }
 
         if (manifest.Metrics.Count > MaxMetrics)
         {
-            Fail("METRIC_COUNT");
+            FailManifest("METRIC_COUNT");
         }
 
         if (errors.Count > 0)
         {
-            return new SemanticManifestValidationResult(false, errors);
+            return new SemanticManifestValidationResult(false, errors, ManifestErrors: manifestErrors);
         }
 
-        CheckText(manifest.Version, Fail, required: false);
+        CheckText(manifest.Version, FailManifest, required: false);
         if (manifest.TimeSpines is { Count: > 0 })
         {
             foreach (var spine in manifest.TimeSpines)
             {
-                CheckText(spine.NodeRelation, Fail, required: true);
-                CheckText(spine.ColumnName, Fail, required: true);
+                CheckText(spine.NodeRelation, FailManifest, required: true);
+                CheckText(spine.ColumnName, FailManifest, required: true);
                 if (!StandardGranularities.Contains(spine.TimeGranularity ?? string.Empty))
                 {
-                    Fail("GRANULARITY");
+                    FailManifest("GRANULARITY");
                 }
             }
         }
 
         if (SemanticManifestJson.Serialize(manifest).Length > MaxPersistedJsonBytes)
         {
-            Fail("MANIFEST_SIZE");
+            FailManifest("MANIFEST_SIZE");
         }
 
         var modelNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var measureNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dimensionNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "metric_time" };
-        foreach (var model in manifest.SemanticModels)
+        var modelDiagnostics = new List<SemanticManifestModelDiagnostic>();
+        for (int modelIdx = 0; modelIdx < manifest.SemanticModels.Count; modelIdx++)
         {
-            if (model.Name is null || !ModelNamePattern().IsMatch(model.Name))
+            var model = manifest.SemanticModels[modelIdx];
+            var modelErrors = new List<string>();
+            void FailModel(string code)
             {
-                Fail("MODEL_NAME");
-            }
-            else if (!modelNames.Add(model.Name))
-            {
-                Fail("MODEL_DUPLICATE");
+                Fail(code);
+                if (!modelErrors.Contains(code))
+                {
+                    modelErrors.Add(code);
+                }
             }
 
-            CheckText(model.Description, Fail, required: false);
-            CheckText(model.NodeRelation, Fail, required: false);
-            CheckText(model.DefaultAggTimeDimension, Fail, required: false);
+            bool hasValidModelName = model.Name is not null && ModelNamePattern().IsMatch(model.Name);
+            if (!hasValidModelName)
+            {
+                FailModel("MODEL_NAME");
+            }
+            else if (!modelNames.Add(model.Name!))
+            {
+                FailModel("MODEL_DUPLICATE");
+            }
+
+            CheckText(model.Description, FailModel, required: false);
+            CheckText(model.NodeRelation, FailModel, required: false);
+            CheckText(model.DefaultAggTimeDimension, FailModel, required: false);
             foreach (var entity in model.Entities)
             {
-                CheckText(entity.Name, Fail, required: true);
-                CheckText(entity.Type, Fail, required: false);
-                CheckText(entity.Role, Fail, required: false);
-                CheckText(entity.Expr, Fail, required: false);
+                CheckText(entity.Name, FailModel, required: true);
+                CheckText(entity.Type, FailModel, required: false);
+                CheckText(entity.Role, FailModel, required: false);
+                CheckText(entity.Expr, FailModel, required: false);
                 dimensionNames.Add(entity.Name ?? string.Empty);
             }
 
             foreach (var measure in model.Measures)
             {
-                CheckText(measure.Name, Fail, required: true);
-                CheckText(measure.Aggregation, Fail, required: false);
-                CheckText(measure.Expr, Fail, required: false);
-                CheckText(measure.Description, Fail, required: false);
-                CheckText(measure.Unit, Fail, required: false);
-                CheckMinGroupSize(measure.MinGroupSize, Fail);
+                CheckText(measure.Name, FailModel, required: true);
+                CheckText(measure.Aggregation, FailModel, required: false);
+                CheckText(measure.Expr, FailModel, required: false);
+                CheckText(measure.Description, FailModel, required: false);
+                CheckText(measure.Unit, FailModel, required: false);
+                CheckMinGroupSize(measure.MinGroupSize, FailModel);
                 measureNames.Add(measure.Name ?? string.Empty);
             }
 
             foreach (var dimension in model.Dimensions)
             {
-                CheckText(dimension.Name, Fail, required: true);
-                CheckText(dimension.Type, Fail, required: false);
-                CheckText(dimension.Description, Fail, required: false);
-                CheckText(dimension.Expr, Fail, required: false);
-                CheckText(dimension.TimeGranularity, Fail, required: false);
+                CheckText(dimension.Name, FailModel, required: true);
+                CheckText(dimension.Type, FailModel, required: false);
+                CheckText(dimension.Description, FailModel, required: false);
+                CheckText(dimension.Expr, FailModel, required: false);
+                CheckText(dimension.TimeGranularity, FailModel, required: false);
                 if (!string.IsNullOrWhiteSpace(dimension.TimeGranularity) && !StandardGranularities.Contains(dimension.TimeGranularity.Trim()))
                 {
-                    Fail("GRANULARITY");
+                    FailModel("GRANULARITY");
                 }
-                CheckGranularities(dimension.AllowedTimeGranularities, Fail);
+                CheckGranularities(dimension.AllowedTimeGranularities, FailModel);
                 dimensionNames.Add(dimension.Name ?? string.Empty);
             }
 
@@ -180,13 +216,18 @@ public sealed partial class SemanticManifestValidator
             {
                 foreach (var (key, value) in model.Meta)
                 {
-                    CheckText(key, Fail, required: true);
-                    CheckText(value, Fail, required: false);
+                    CheckText(key, FailModel, required: true);
+                    CheckText(value, FailModel, required: false);
                     if (!AllowedPrivacyKeys.Contains(key) && PrivacyKeyFragments.Any(f => key.Contains(f, StringComparison.OrdinalIgnoreCase)))
                     {
-                        Fail("PRIVACY_KEY");
+                        FailModel("PRIVACY_KEY");
                     }
                 }
+            }
+
+            if (modelErrors.Count > 0)
+            {
+                modelDiagnostics.Add(new SemanticManifestModelDiagnostic(modelIdx, hasValidModelName ? model.Name : null, modelErrors));
             }
         }
 
@@ -349,7 +390,7 @@ public sealed partial class SemanticManifestValidator
 
         return errors.Count == 0
             ? SemanticManifestValidationResult.Valid
-            : new SemanticManifestValidationResult(false, errors, metricDiagnostics);
+            : new SemanticManifestValidationResult(false, errors, metricDiagnostics, modelDiagnostics, manifestErrors);
     }
 
     private static void CheckText(string? value, Action<string> fail, bool required)

@@ -205,4 +205,30 @@ public sealed class SemanticManifestValidatorTests
         string.Join(' ', result.Errors).ShouldNotContain("topsecret");
         string.Join(' ', result.Errors).ShouldNotContain("bad name");
     }
+
+    [Fact]
+    public void Errors_AreAttributedToTheirModel_WithTheNameOnlyWhenItIsValid()
+    {
+        var result = Run([Model(), Model("orders"), Model("bad name!")], [Metric()]);
+
+        result.IsValid.ShouldBeFalse();
+        result.ModelDiagnostics.ShouldNotBeNull();
+        result.ModelDiagnostics!.ShouldContain(d => d.ModelIndex == 1 && d.SafeModelName == "orders" && d.ErrorCodes.Contains("MODEL_DUPLICATE"));
+        result.ModelDiagnostics!.ShouldContain(d => d.ModelIndex == 2 && d.SafeModelName == null && d.ErrorCodes.Contains("MODEL_NAME"));
+        result.ModelDiagnostics!.ShouldNotContain(d => d.ModelIndex == 0);
+        (result.ManifestErrors ?? []).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ManifestLevelErrors_AreReportedSeparately()
+    {
+        var spines = new List<DbtTimeSpine> { new("analytics.public.spine", "date_day", "fortnight") };
+        var manifest = new DbtSemanticManifest([Model()], [Metric()], "v1", TimeSpines: spines);
+
+        var result = Validator().Validate(manifest, new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase) { ["orders"] = Orders() });
+
+        result.IsValid.ShouldBeFalse();
+        result.ManifestErrors.ShouldBe(["GRANULARITY"]);
+        (result.ModelDiagnostics ?? []).ShouldBeEmpty();
+    }
 }

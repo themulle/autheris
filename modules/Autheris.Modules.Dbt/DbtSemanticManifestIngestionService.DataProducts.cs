@@ -22,57 +22,6 @@ using Microsoft.Extensions.Logging;
 
 public sealed partial class DbtSemanticManifestIngestionService
 {
-    private async Task<IReadOnlyDictionary<string, IReadOnlyList<TableIdentifier>>> ResolveAllModelBaseObjectsAsync(
-        DbtSemanticManifest manifest,
-        TenantId tenantId,
-        CancellationToken ct)
-    {
-        var result = new Dictionary<string, IReadOnlyList<TableIdentifier>>(StringComparer.OrdinalIgnoreCase);
-        if (_tableRepository is null || _productRepository is null)
-        {
-            return result;
-        }
-
-        var isVisible = await BuildOriginVisibilityAsync(tenantId, ct).ConfigureAwait(false);
-        var resolver = new SemanticBaseTableResolver(_tableRepository);
-        var primaryByModel = new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var model in manifest.SemanticModels)
-        {
-            if (string.IsNullOrWhiteSpace(model.Name))
-            {
-                continue;
-            }
-
-            if (await resolver.TryResolveAsync(model, isVisible, ct).ConfigureAwait(false) is { } table)
-            {
-                primaryByModel[model.Name] = table.Identifier;
-            }
-        }
-
-        foreach (var model in manifest.SemanticModels)
-        {
-            if (string.IsNullOrWhiteSpace(model.Name))
-            {
-                continue;
-            }
-
-            var list = new List<TableIdentifier>();
-            var seen = new HashSet<TableIdentifier>();
-            if (primaryByModel.TryGetValue(model.Name, out var ownBase) && seen.Add(ownBase))
-            {
-                list.Add(ownBase);
-            }
-
-            if (list.Count > 0)
-            {
-                result[model.Name] = list;
-            }
-        }
-
-        return result;
-    }
-
     private async Task<Func<TableMetadata, bool>> BuildOriginVisibilityAsync(TenantId tenantId, CancellationToken ct)
     {
         var baseFilter = await BuildVisibilityAsync(tenantId, ct).ConfigureAwait(false);
@@ -305,6 +254,7 @@ public sealed partial class DbtSemanticManifestIngestionService
         TenantId tenantId,
         ProductCaller caller,
         IReadOnlyDictionary<string, IReadOnlyList<TableIdentifier>> modelBaseObjects,
+        IReadOnlySet<string> unresolvedModels,
         CancellationToken ct)
     {
         var plans = new List<SemanticProductPlan>();
@@ -322,9 +272,10 @@ public sealed partial class DbtSemanticManifestIngestionService
             }
 
             var parsedMeta = ExtractProductMetadata(model);
+            var unresolved = unresolvedModels.Contains(model.Name);
             if (_productRepository is null)
             {
-                modelProductState[model.Name] = new ModelProductState(null, parsedMeta.DiscoveryHidden, false);
+                modelProductState[model.Name] = new ModelProductState(null, parsedMeta.DiscoveryHidden || unresolved, false);
                 continue;
             }
 
@@ -343,6 +294,13 @@ public sealed partial class DbtSemanticManifestIngestionService
                     model.Name,
                     existingProduct.Kind);
                 modelProductState[model.Name] = new ModelProductState(null, true, false);
+                continue;
+            }
+
+            if (unresolved)
+            {
+                // Fail closed: a model without a resolved base table stays hidden and its product is left unchanged.
+                modelProductState[model.Name] = new ModelProductState(existingProduct?.Id ?? existingTable?.Table.Id, DiscoveryHidden: true, NewlyOnboarded: false);
                 continue;
             }
 
@@ -485,7 +443,9 @@ public sealed partial class DbtSemanticManifestIngestionService
             }
 
             bool defChanged = existingProduct.DefinitionHash != defHash || !SameObjects(existingProduct.BaseObjects, baseObjects);
-            bool metaChanged = ownerChanged ||
+            // A product the import invalidated when its model left the manifest becomes active again once the model is back.
+            bool revived = existingProduct.Status == DataProductStatus.Invalid;
+            bool metaChanged = ownerChanged || revived ||
                                existingProduct.Visibility != parsedMeta.Visibility ||
                                existingProduct.DefaultClass != effectiveClass ||
                                !string.Equals(existingProduct.Description, string.IsNullOrWhiteSpace(model.Description) ? null : model.Description, StringComparison.Ordinal);
@@ -501,6 +461,7 @@ public sealed partial class DbtSemanticManifestIngestionService
                     OwnerGroupSid = approvedOwnerSid,
                     DefaultClass = effectiveClass,
                     Visibility = parsedMeta.Visibility,
+                    Status = revived ? DataProductStatus.Active : existingProduct.Status,
                     Version = existingProduct.Version + 1,
                     UpdatedAt = now
                 };
@@ -537,7 +498,7 @@ public sealed partial class DbtSemanticManifestIngestionService
                     NotifyChanged: false));
             }
 
-            modelProductState[model.Name] = new ModelProductState(existingProduct.Id, parsedMeta.DiscoveryHidden, NewlyOnboarded: false);
+            modelProductState[model.Name] = new ModelProductState(existingProduct.Id, parsedMeta.DiscoveryHidden, NewlyOnboarded: false, Reactivate: revived);
         }
 
         return (plans, modelProductState, diagnostics);
@@ -554,7 +515,8 @@ public sealed partial class DbtSemanticManifestIngestionService
         await UpsertVirtualTablesAsync(manifest.SemanticModels, tenantId, modelProductState, ct).ConfigureAwait(false);
     }
 
-    private sealed record ModelProductState(Guid? ProductId, bool DiscoveryHidden, bool NewlyOnboarded);
+    /// <param name="Reactivate">The model is back after the import deactivated it (its product was invalidated by that import).</param>
+    private sealed record ModelProductState(Guid? ProductId, bool DiscoveryHidden, bool NewlyOnboarded, bool Reactivate = false);
 
     private async Task ApplyProductPlansAsync(
         DbtSemanticManifest manifest,
@@ -796,6 +758,13 @@ public sealed partial class DbtSemanticManifestIngestionService
             };
 
             var existingMeta = await _tableRepository.GetTableMetadataAsync(tableMeta.Identifier, cancellationToken).ConfigureAwait(false);
+            if (productState.Reactivate && existingMeta is { Table.IsActive: false } && SemanticVirtualTables.BelongsToTenant(existingMeta, tenantId))
+            {
+                // Only an entry this import path deactivated (its product was invalidated with it) comes back; a deactivation by anyone else
+                // stays, since the merge keeps an inactive entry inactive.
+                existingMeta = existingMeta with { Table = existingMeta.Table with { IsActive = true } };
+            }
+
             if (existingMeta is not null && productState.NewlyOnboarded && !productState.DiscoveryHidden)
             {
                 existingMeta = existingMeta with { Table = existingMeta.Table with { DiscoveryHidden = false } };
