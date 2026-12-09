@@ -1,8 +1,10 @@
 namespace Autheris.Application.OData;
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,8 +31,8 @@ public sealed partial class ODataHandler : IODataHandler
     private const int UnavailableRetryAfterSeconds = 5;
     private const int TimeoutRetryAfterSeconds = 5;
 
-    /// <summary>The entity name index is keyed by the catalog version, so its longer lifetime only bounds memory, not staleness.</summary>
-    private static readonly TimeSpan EntityNameIndexLifetime = TimeSpan.FromMinutes(10);
+    /// <summary>The entity name index is keyed by the catalog version, so its idle lifetime only bounds memory, not staleness.</summary>
+    private static readonly TimeSpan EntityNameIndexIdleLifetime = TimeSpan.FromMinutes(10);
 
     // G3 / RR-L3: detailed denial and not-found messages are only returned in Development (fail-closed when unknown).
     private readonly bool _verboseErrors;
@@ -466,7 +468,9 @@ public sealed partial class ODataHandler : IODataHandler
 
     /// <summary>
     /// The principal-independent entity name index of the current catalog version. One catalog read per catalog version serves every
-    /// caller; a cold entry is rebuilt with the same content, so the names never depend on the cache state.
+    /// caller; a cold entry is rebuilt with the same content, so the names never depend on the cache state. Concurrent cold callers of
+    /// one version share a single build (each caller only stops waiting when it is cancelled), and an index in use stays cached while
+    /// its version is current instead of being rebuilt on a fixed interval.
     /// </summary>
     private async Task<ODataEntityNameIndex> GetEntityNameIndexAsync(CancellationToken ct)
     {
@@ -477,19 +481,44 @@ public sealed partial class ODataHandler : IODataHandler
             return cached;
         }
 
-        var allTables = await CatalogTablePageReader.ReadAllAsync(
-            _metadataRepo,
-            new CatalogTableQuery(IncludeInactive: false),
-            static t => t.Table.IsActive,
-            ct: ct).ConfigureAwait(false);
-        var index = ODataEntityNameIndex.For(allTables);
-        _memoryCache.Set(cacheKey, index, new MemoryCacheEntryOptions
-        {
-            AbsoluteExpirationRelativeToNow = EntityNameIndexLifetime,
-            Size = 256L + index.GroupedTableCount * 1024L
-        });
+        var inFlight = EntityNameIndexBuilds.GetValue(_memoryCache, static _ => new ConcurrentDictionary<string, Lazy<Task<ODataEntityNameIndex>>>(StringComparer.Ordinal));
+        var build = inFlight.GetOrAdd(
+            cacheKey,
+            key => new Lazy<Task<ODataEntityNameIndex>>(() => BuildEntityNameIndexAsync(key, inFlight), LazyThreadSafetyMode.ExecutionAndPublication));
+        return await build.Value.WaitAsync(ct).ConfigureAwait(false);
+    }
 
-        return index;
+    // The builds in flight per memory cache (the cache is the scope the index is shared in; the handler itself is scoped).
+    private static readonly ConditionalWeakTable<IMemoryCache, ConcurrentDictionary<string, Lazy<Task<ODataEntityNameIndex>>>> EntityNameIndexBuilds = new();
+
+    private async Task<ODataEntityNameIndex> BuildEntityNameIndexAsync(string cacheKey, ConcurrentDictionary<string, Lazy<Task<ODataEntityNameIndex>>> inFlight)
+    {
+        try
+        {
+            if (_memoryCache.TryGetValue(cacheKey, out ODataEntityNameIndex? cached) && cached != null)
+            {
+                return cached;
+            }
+
+            // The shared build is detached from the caller that started it, so its cancellation never fails the other waiters.
+            var allTables = await CatalogTablePageReader.ReadAllAsync(
+                _metadataRepo,
+                new CatalogTableQuery(IncludeInactive: false),
+                static t => t.Table.IsActive,
+                ct: CancellationToken.None).ConfigureAwait(false);
+            var index = ODataEntityNameIndex.For(allTables);
+            _memoryCache.Set(cacheKey, index, new MemoryCacheEntryOptions
+            {
+                SlidingExpiration = EntityNameIndexIdleLifetime,
+                Size = 256L + index.GroupedTableCount * 1024L
+            });
+
+            return index;
+        }
+        finally
+        {
+            inFlight.TryRemove(cacheKey, out _);
+        }
     }
 
     /// <summary>
