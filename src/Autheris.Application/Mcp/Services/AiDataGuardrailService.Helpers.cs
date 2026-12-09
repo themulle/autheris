@@ -648,8 +648,7 @@ public sealed partial class AiDataGuardrailService
         }
 
         var models = await _semanticCatalog.ListSemanticModelsAsync(tenant, ct).ConfigureAwait(false);
-        var resolver = new Autheris.Application.Catalog.Semantic.SemanticBaseTableResolver(_tableMetadataRepository);
-        var tables = new List<TableIdentifier>();
+        var requested = new List<DbtMetric>(metricNames.Count);
         foreach (var metricName in metricNames)
         {
             var metric = await _semanticCatalog.GetMetricAsync(metricName.Trim(), tenant, ct).ConfigureAwait(false);
@@ -658,17 +657,42 @@ public sealed partial class AiDataGuardrailService
                 return null;
             }
 
-            DbtSemanticModel model;
-            try
+            requested.Add(metric);
+        }
+
+        // Planned like the metric query service plans it, so ratio and derived metrics resolve through their input metrics.
+        var catalogMetrics = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in await _semanticCatalog.ListMetricsAsync(null, tenant, ct).ConfigureAwait(false))
+        {
+            catalogMetrics[m.Name] = m;
+        }
+
+        foreach (var m in requested)
+        {
+            catalogMetrics[m.Name] = m;
+        }
+
+        Autheris.Application.Analytics.Semantic.SemanticMetricEvaluationPlan plan;
+        try
+        {
+            plan = Autheris.Application.Analytics.Semantic.SemanticMetricUnitPlanner.Plan(requested, models, catalogMetrics);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
+
+        var resolver = new Autheris.Application.Catalog.Semantic.SemanticBaseTableResolver(_tableMetadataRepository);
+        var tables = new List<TableIdentifier>();
+        var seenModels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var measure in plan.AllRequiredMeasures.Values)
+        {
+            if (!seenModels.Add(measure.Model.Name))
             {
-                (model, _) = Autheris.Application.Analytics.SemanticMetricQueryService.ResolveModelAndMeasures(metric, models);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
-            {
-                return null;
+                continue;
             }
 
-            var baseTable = await resolver.TryResolveAsync(model, isVisible: null, ct).ConfigureAwait(false);
+            var baseTable = await resolver.TryResolveAsync(measure.Model, isVisible: null, ct).ConfigureAwait(false);
             if (baseTable == null)
             {
                 return null;
@@ -680,7 +704,7 @@ public sealed partial class AiDataGuardrailService
             }
         }
 
-        return tables;
+        return tables.Count > 0 ? tables : null;
     }
 
     private static TableIdentifier? ParseTableIdentifierFromTool(McpToolDefinition tool, string? argumentsJson = null)

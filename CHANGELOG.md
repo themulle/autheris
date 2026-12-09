@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- MCP `query_metrics` now decides access with the semantic metric query's own evaluation, so a caller reaches the same metrics as over REST and WebSQL: a consent on the semantic model product (`semantic.<tenant>.<model>`, `products.<tenant>.semantic__<model>`), a `metric:<name>` consent and the product owner grant open it, an explicit Deny closes it, and a denied metric answers like an unknown one (`METRIC_NOT_FOUND`) (#1754).
+- MCP `query_metrics` computes ratio and derived metrics (alone or mixed with simple metrics) through their input metrics, as WebSQL `MEASURE()` does, instead of answering `METRIC_NOT_FOUND`; the tool description names the supported metric types (#1759).
+- Semantic metric queries on every surface deny a ratio or derived metric when one of its input metrics carries an explicit Deny for the caller, so a denied metric cannot be computed through a metric built on it (#1754).
+
 ## [2.7.0] - 2026-12-08
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. No new governance schema steps. This release closes the v2.7.0 feature freeze (#1589); the API unification work (#1570) is not part of it.

@@ -68,7 +68,7 @@ public static class McpSemanticTools
 
         yield return new McpToolDefinition(
             Name: QueryMetrics,
-            Description: "Executes one or more governed dbt Semantic Layer business metrics with optional dimensions (groupBy), filter predicate, and time granularity. Enforces caller RLS, column masking, and k-anonymity minimum group size." + McpErrorCodes.ErrorsSentence("METRIC_NOT_FOUND", "INVALID_METRIC_QUERY", "TOKEN_BUDGET_EXCEEDED"),
+            Description: "Executes one or more governed dbt Semantic Layer business metrics with optional dimensions (groupBy), filter predicate, and time granularity. Supports simple, cumulative, ratio and derived metrics (a ratio or derived metric computes its input metrics under the same governance). Enforces caller RLS, column masking, and k-anonymity minimum group size." + McpErrorCodes.ErrorsSentence("METRIC_NOT_FOUND", "INVALID_METRIC_QUERY", "TOKEN_BUDGET_EXCEEDED"),
             InputJsonSchema: """
             {
               "type": "object",
@@ -213,22 +213,28 @@ public static class McpSemanticTools
         return metrics;
     }
 
-    public static async Task<string> ExecuteQueryMetricsAsync(
-        ISemanticMetricQueryService metricQueryService,
-        ClaimsPrincipal principal,
-        string? argumentsJson,
-        int rowCap = McpRowCap.DefaultCap,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(metricQueryService);
-        ArgumentNullException.ThrowIfNull(principal);
+    /// <summary>The parsed arguments of a <c>query_metrics</c> call.</summary>
+    internal sealed record QueryMetricsArguments(
+        IReadOnlyList<string> Metrics,
+        IReadOnlyList<string>? GroupBy,
+        string? Where,
+        string? TimeGranularity,
+        int? Limit,
+        string? PreferredBackend);
 
+    /// <summary>
+    /// Parses the arguments of a <c>query_metrics</c> call. Shared by the executor and the guardrail, so both decide the same request.
+    /// Returns the error result for arguments the executor refuses without reading data, otherwise null.
+    /// </summary>
+    internal static string? TryParseQueryMetricsArguments(string? argumentsJson, out QueryMetricsArguments arguments)
+    {
         var metrics = new List<string>();
         List<string>? groupBy = null;
         string? whereSql = null;
         string? timeGranularity = null;
         int? limit = null;
         string? preferredBackend = null;
+        arguments = new QueryMetricsArguments(metrics, null, null, null, null, null);
 
         if (!string.IsNullOrWhiteSpace(argumentsJson))
         {
@@ -283,12 +289,44 @@ public static class McpSemanticTools
             return McpToolError.Serialize("INVALID_PARAMS", "Argument 'metrics' is required.");
         }
 
+        arguments = new QueryMetricsArguments(metrics, groupBy, whereSql, timeGranularity, limit, preferredBackend);
+        return null;
+    }
+
+    /// <summary>The governed metric request of parsed <c>query_metrics</c> arguments; an invalid filter throws.</summary>
+    internal static MetricQueryRequest ToMetricQueryRequest(QueryMetricsArguments arguments, int? limit)
+    {
+        TableFilterClause? whereClause = !string.IsNullOrWhiteSpace(arguments.Where)
+            ? TableFilterClause.FromTrinoText(arguments.Where, Array.Empty<string>())
+            : null;
+        return new MetricQueryRequest(arguments.Metrics, arguments.GroupBy, whereClause, arguments.TimeGranularity, Limit: limit)
+        {
+            PreferredBackend = arguments.PreferredBackend
+        };
+    }
+
+    /// <summary>Whether a <c>query_metrics</c> failure is answered with a stable metric code (anything else propagates).</summary>
+    internal static bool IsMappedMetricQueryFailure(Exception ex) =>
+        ex is not TransportNotAllowedException and (GatewaySecurityException or GatewayInvalidQueryException or KeyNotFoundException or ArgumentException);
+
+    public static async Task<string> ExecuteQueryMetricsAsync(
+        ISemanticMetricQueryService metricQueryService,
+        ClaimsPrincipal principal,
+        string? argumentsJson,
+        int rowCap = McpRowCap.DefaultCap,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(metricQueryService);
+        ArgumentNullException.ThrowIfNull(principal);
+
+        if (TryParseQueryMetricsArguments(argumentsJson, out var arguments) is { } argumentError)
+        {
+            return argumentError;
+        }
+
+        var limit = arguments.Limit;
         try
         {
-            TableFilterClause? whereClause = !string.IsNullOrWhiteSpace(whereSql)
-                ? TableFilterClause.FromTrinoText(whereSql, Array.Empty<string>())
-                : null;
-
             // Mcp:MaxResultRows bounds the groups like the rows of the other tools: a client limit lowers the cap, never raises it,
             // and an absent or non-positive limit means the cap, never unbounded.
             var cap = Math.Max(1, rowCap);
@@ -296,10 +334,7 @@ public static class McpSemanticTools
             var capSetLimit = limit is not > 0 || limit.Value > cap;
             var result = await metricQueryService.QueryMetricsAsync(
                 principal,
-                new MetricQueryRequest(metrics, groupBy, whereClause, timeGranularity, Limit: effectiveLimit)
-                {
-                    PreferredBackend = preferredBackend
-                },
+                ToMetricQueryRequest(arguments, effectiveLimit),
                 ct).ConfigureAwait(false);
 
             // Aggregation on a masked column is refused by the governed service, so a returned result carries no masked values.
@@ -315,7 +350,7 @@ public static class McpSemanticTools
             node["rowCap"] = cap;
             return node.ToJsonString(IndentedOptions);
         }
-        catch (Exception ex) when (ex is not TransportNotAllowedException and (GatewaySecurityException or GatewayInvalidQueryException or KeyNotFoundException or ArgumentException))
+        catch (Exception ex) when (IsMappedMetricQueryFailure(ex))
         {
             // The stable code only: unknown, denied and unresolvable metrics are one answer, and the exception message never reaches the result.
             return McpToolError.MapMetricQueryFailure(ex);
