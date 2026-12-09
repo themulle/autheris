@@ -171,6 +171,12 @@ public sealed class HelmHighAvailabilityWiringTests
     public void Render_MultiReplicaWithoutDataProtectionClaim_Fails() =>
         AssertRenderFails("--set gateway.dataProtection.existingClaim=", "gateway.dataProtection.existingClaim (ReadWriteMany) is required");
 
+    [Theory]
+    [InlineData("--set replicaCount=2 --set autoscaling.enabled=false --set-string gateway.dataProtection.existingClaim=\"   \"", "gateway.dataProtection.existingClaim (ReadWriteMany) is required")]
+    [InlineData("--set gateway.dataProtection.keyDirectory=/tmp", "gateway.dataProtection.keyDirectory must not equal, contain or lie inside /app")]
+    [InlineData("--set gateway.dataProtection.keyDirectory=relative", "gateway.dataProtection.keyDirectory must be an absolute directory")]
+    public void Render_DataProtectionGuards_FailClosed(string extra, string expected) => AssertRenderFails(extra, expected);
+
     [Fact]
     public void Render_AutoscalingMinReplicasOne_RendersTwoReplicasForTheApplication()
     {
@@ -192,6 +198,7 @@ public sealed class HelmHighAvailabilityWiringTests
 
         script.ShouldContain("autoscaling without Data Protection claim");
         script.ShouldContain("replicas 2 without Data Protection claim");
+        script.ShouldContain("extraEnv replica count is reserved");
         script.ShouldContain("Gateway__DataProtection__KeyDirectory");
     }
 

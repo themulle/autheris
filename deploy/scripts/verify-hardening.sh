@@ -431,6 +431,8 @@ if command -v helm >/dev/null 2>&1; then
         --set gateway.dataProtection.keyDirectory=/etc/autheris/krb5
     expect_failure "extraEnv Data Protection key directory is reserved" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
         --set 'extraEnv[0].name=Gateway__DataProtection__KeyDirectory' --set-string 'extraEnv[0].value=/tmp/k'
+    expect_failure "extraEnv replica count is reserved" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=Gateway__HighAvailability__Replicas' --set-string 'extraEnv[0].value=1'
     expect_failure_no_leak "HA without shared scratch and without affinity" "${HA_AFF_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" "${NO_AFF[@]}"
     expect_failure_no_leak "string false affinity does not count" "${HA_AFF_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" --set-string highAvailability.sessionAffinity.enabled=false
     expect_failure_no_leak "sticky cookie Secure disabled" "cookie.secure and .httpOnly must stay true" "" "${BASE[@]}" "${ENTRA[@]}" --set highAvailability.sessionAffinity.cookie.secure=false

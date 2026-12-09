@@ -177,4 +177,34 @@ public sealed class DataProtectionKeyRingTests : IDisposable
         ex.Message.ShouldContain(blocker);
         ex.Message.ShouldContain("not writable");
     }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void UnwritableDirectory_FailureLeaksNoExceptionDetail()
+    {
+        Directory.CreateDirectory(_root);
+        var blocker = Path.Combine(_root, "blocked");
+        File.WriteAllText(blocker, "x");
+
+        var ex = Should.Throw<ValidationException>(() => DataProtectionKeyRing.EnsureWritable(blocker));
+
+        // fixed text plus the configured directory: no inner exception, no OS error text, no probe file name
+        ex.InnerException.ShouldBeNull();
+        ex.Message.ShouldBe(
+            $"Gateway:DataProtection:KeyDirectory '{blocker}' is not writable by the gateway process; the key ring needs a writable shared volume (check ownership and mode for the container user).");
+        ex.Message.ShouldNotContain(".write-probe-");
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void MultiReplicaFailure_NamesOnlyConfigurationKeys()
+    {
+        var options = WithTopology(null, 3, false, legacyDirectory: "   ");
+
+        var ex = Should.Throw<ValidationException>(() => RunCheck(options, "Production"));
+
+        ex.Message.ShouldBe(DataProtectionKeyRing.MultiReplicaFailure);
+        ex.InnerException.ShouldBeNull();
+        ex.Message.ShouldNotContain("3");
+    }
 }
