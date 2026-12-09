@@ -56,4 +56,6 @@ Following the security review rechecks and remediation of SQL governance gaps (R
 
 ## Write Procedures (`mode: write`)
 
-Write stored procedures (`kind: procedure` only; TVFs are excluded) require an explicit data-product binding (`schema` and `owner_group_sid` or `product_owner`) and are authorized against `AccessOperation.ExecuteWrite` with optional declared business `error_codes` (`number` 50000–59999 or five-character `sqlstate`).
+Write stored procedures (`kind: procedure` only; TVFs are excluded; SQL Server data sources only) require an explicit data-product binding (`schema` and `owner_group_sid` or `product_owner`) and are authorized against `AccessOperation.ExecuteWrite` with optional declared business `error_codes` (`number` 50000–59999 or five-character `sqlstate`).
+
+A write procedure on a PostgreSQL data source is refused wherever a definition is admitted (Git product sync, the procedures directory, restart reconcile and the connection provider at call time). The product sync answers `422 PRODUCT_SYNC_REJECTED` with `reason: PROCEDURE_WRITE_DIALECT_UNSUPPORTED`. Verifying a PostgreSQL routine signature (OUT and VARIADIC arguments, overloads, `SECURITY DEFINER`) would need a read of `pg_catalog`, and Autheris never reads source metadata. PostgreSQL remains admitted for read table-valued functions.

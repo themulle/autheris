@@ -13,6 +13,7 @@ using Autheris.Application.Procedures.Services;
 using Autheris.Application.Products;
 using Autheris.Application.Products.Sync;
 using Autheris.Application.VirtualFilters;
+using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -42,6 +43,8 @@ public sealed class ProductSyncProcedureTests : IDisposable
         "integrity:\n" +
         "  ddl_hash: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
 
+    private const string PgConnectionString = "Host=pg-secret-host.internal;Database=ledger;Username=writer;Password=PgSecretValue";
+
     private readonly string _emptyProcDir = Path.Combine(Path.GetTempPath(), "autheris-sync-proc-" + Guid.NewGuid().ToString("N"));
     private readonly ProductHarness _h = new();
     private readonly InMemoryProcedureRegistry _registry = new();
@@ -63,7 +66,9 @@ public sealed class ProductSyncProcedureTests : IDisposable
             Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
             {
                 ["procedures"] = new() { Provider = "SqlServer", ConnectionString = "Server=.;Database=proc;" },
-                ["ora"] = new() { Provider = "Oracle", ConnectionString = "Data Source=ora;" }
+                ["ora"] = new() { Provider = "Oracle", ConnectionString = "Data Source=ora;" },
+                ["pgproc"] = new() { Provider = "PostgreSql", ConnectionString = PgConnectionString },
+                ["pghidden"] = new() { Provider = "PostgreSql", ConnectionString = PgConnectionString }
             }
         };
         _options = Options.Create(new GatewayOptions
@@ -77,7 +82,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
                     Directory = _emptyProcDir,
                     ConnectionName = "procedures",
                     AllowedSchemas = ["api"],
-                    AllowedDataSources = ["ora"],
+                    AllowedDataSources = ["ora", "pgproc"],
                     RequireDdlHashForDeclared = true,
                     MaxTimeoutSeconds = 60
                 }
@@ -199,6 +204,62 @@ public sealed class ProductSyncProcedureTests : IDisposable
 
         ex.Reason.ShouldBe(expectedReason);
         _registry.TryGet("orders_proc", out _).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("procedure")]
+    [InlineData("tvf")]
+    public async Task Sync_rejects_write_procedure_on_postgresql_with_dedicated_reason(string kind)
+    {
+        var yaml = ValidProcYaml
+            .Replace("data_source: procedures\n", "data_source: pgproc\n", StringComparison.Ordinal)
+            .Replace("mode: read\n", $"mode: write\nkind: {kind}\n", StringComparison.Ordinal);
+        var file = new ProductSyncFile("sales/orders_proc.proc.yaml", yaml);
+
+        var planEx = await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.PlanAsync(Request("abcdef1", file)));
+        var applyEx = await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.ApplyAsync(Request("abcdef1", file)));
+
+        planEx.Reason.ShouldBe(ProductSyncReasons.ProcedureWriteDialectUnsupported);
+        applyEx.Reason.ShouldBe(ProductSyncReasons.ProcedureWriteDialectUnsupported);
+        applyEx.FileIndex.ShouldBe(0);
+        applyEx.Message.ShouldBe(ProductSyncRejectedException.StableCode);
+        _registry.TryGet("orders_proc", out _).ShouldBeFalse();
+        (await _procRepo.ListActiveAsync()).ShouldBeEmpty();
+        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc")).ShouldBeNull();
+        _h.Audit.Entries.ShouldContain(e =>
+            e.EventType == AuditEventTypes.ProductSyncRejected &&
+            e.Decision == "DENY" &&
+            e.DetailsJson != null &&
+            e.DetailsJson.Contains(ProductSyncReasons.ProcedureWriteDialectUnsupported, StringComparison.Ordinal));
+        _h.Audit.Entries.ShouldAllBe(e => e.DetailsJson == null ||
+            (!e.DetailsJson.Contains("pg-secret-host", StringComparison.Ordinal) && !e.DetailsJson.Contains("PgSecretValue", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Sync_write_procedure_on_non_allowlisted_postgresql_source_keeps_policy_reason()
+    {
+        // the dedicated reason must not reveal the dialect of a source that procedures may not use
+        var yaml = ValidProcYaml
+            .Replace("data_source: procedures\n", "data_source: pghidden\n", StringComparison.Ordinal)
+            .Replace("mode: read\n", "mode: write\n", StringComparison.Ordinal);
+
+        var ex = await Should.ThrowAsync<ProductSyncRejectedException>(() =>
+            _sync.PlanAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", yaml))));
+
+        ex.Reason.ShouldBe(ProductSyncReasons.ProcedurePolicyRejected);
+    }
+
+    [Fact]
+    public async Task Sync_read_procedure_on_postgresql_is_not_refused_as_write()
+    {
+        var yaml = ValidProcYaml
+            .Replace("data_source: procedures\n", "data_source: pgproc\n", StringComparison.Ordinal)
+            .Replace("mode: read\n", "mode: read\nkind: procedure\n", StringComparison.Ordinal);
+
+        var ex = await Should.ThrowAsync<ProductSyncRejectedException>(() =>
+            _sync.PlanAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", yaml))));
+
+        ex.Reason.ShouldBe(ProductSyncReasons.ProcedurePolicyRejected);
     }
 
     [Fact]

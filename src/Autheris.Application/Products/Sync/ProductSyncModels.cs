@@ -3,6 +3,7 @@ namespace Autheris.Application.Products.Sync;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Autheris.Application.Procedures.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
@@ -59,6 +60,9 @@ public static class ProductSyncReasons
     public const string ProcedureNotBound = "PROCEDURE_NOT_BOUND";
     public const string ProcedureNotEnabled = "PROCEDURE_NOT_ENABLED";
     public const string ProcedurePolicyRejected = "PROCEDURE_POLICY_REJECTED";
+
+    /// <summary>A <c>mode: write</c> procedure names a PostgreSQL data source; write procedure products need SQL Server.</summary>
+    public const string ProcedureWriteDialectUnsupported = "PROCEDURE_WRITE_DIALECT_UNSUPPORTED";
     public const string ProcedureContractIncomplete = "PROCEDURE_CONTRACT_INCOMPLETE";
     public const string ProcedureTableNotRegistered = "PROCEDURE_TABLE_NOT_REGISTERED";
     public const string CommitInvalid = "COMMIT_INVALID";
@@ -76,6 +80,12 @@ public static class ProductSyncReasons
     public const string PlanHashMismatch = "PLAN_HASH_MISMATCH";
     public const string StaleCommit = "STALE_COMMIT";
     public const string ExpectedPreviousCommitMismatch = "EXPECTED_PREVIOUS_COMMIT_MISMATCH";
+
+    /// <summary>The reason of a procedure policy rejection: the dedicated write dialect reason, otherwise the generic policy reason.</summary>
+    internal static string ForProcedurePolicy(string rejection) =>
+        string.Equals(rejection, ProcedureConnectionProvider.WriteDialectUnsupportedMessage, StringComparison.Ordinal)
+            ? ProcedureWriteDialectUnsupported
+            : ProcedurePolicyRejected;
 }
 
 /// <summary>The whole commit is refused; nothing was written. <see cref="Reason"/> and <see cref="FileIndex"/> never echo file content.</summary>

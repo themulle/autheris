@@ -38,8 +38,8 @@ public sealed class ProcedureConnectionProvider
             throw new InvalidOperationException($"No connection string is configured for the procedure data source '{name}'.");
         }
 
-        // closed dialect set (SQL Server, PostgreSQL); PostgreSQL only with table-valued functions.
-        string? rejection = CheckAdmission(_options.Value, name, definition.Kind);
+        // closed dialect set (SQL Server, PostgreSQL); PostgreSQL only with read table-valued functions.
+        string? rejection = CheckAdmission(_options.Value, name, definition.Kind, definition.Mode);
         if (rejection != null)
         {
             throw new InvalidOperationException(rejection);
@@ -57,10 +57,17 @@ public sealed class ProcedureConnectionProvider
         $"Stored procedure endpoints support SQL Server and PostgreSQL only (data source '{dataSourceName}').";
 
     /// <summary>
-    /// null when the data source exists with an admitted dialect (and, for PostgreSQL, the declared kind is a
-    /// table-valued function); otherwise the fixed rejection text. Shared by startup, loader and connection provider.
+    /// Fixed rejection text of a write procedure on PostgreSQL. Write procedure products need SQL Server: the PostgreSQL routine signature
+    /// (OUT and VARIADIC arguments, overloads, SECURITY DEFINER) could only be verified by reading the source catalog, which Autheris never does.
+    /// The text names no data source.
     /// </summary>
-    public static string? CheckAdmission(GatewayOptions options, string dataSourceName, ProcedureKind? kind = null)
+    public const string WriteDialectUnsupportedMessage = "Write procedures are supported on SQL Server data sources only; PostgreSQL write procedures are not supported.";
+
+    /// <summary>
+    /// null when the data source exists with an admitted dialect (and, for PostgreSQL, the declared kind is a
+    /// table-valued function in read mode); otherwise the fixed rejection text. Shared by startup, loader and connection provider.
+    /// </summary>
+    public static string? CheckAdmission(GatewayOptions options, string dataSourceName, ProcedureKind? kind = null, ProcedureMode? mode = null)
     {
         var connections = options.DataSources?.Connections;
         if (connections == null || !connections.TryGetValue(dataSourceName, out var conn) || string.IsNullOrWhiteSpace(conn.ConnectionString) ||
@@ -69,7 +76,17 @@ public sealed class ProcedureConnectionProvider
             return UnsupportedDialectMessage(dataSourceName);
         }
 
-        return dialect == Autheris.Domain.Common.DatabaseDialect.PostgreSql && kind is { } k && k != ProcedureKind.TableValuedFunction
+        if (dialect != Autheris.Domain.Common.DatabaseDialect.PostgreSql)
+        {
+            return null;
+        }
+
+        if (mode == ProcedureMode.Write)
+        {
+            return WriteDialectUnsupportedMessage;
+        }
+
+        return kind is { } k && k != ProcedureKind.TableValuedFunction
             ? $"PostgreSQL procedure endpoints support table-valued functions only (data source '{dataSourceName}')."
             : null;
     }

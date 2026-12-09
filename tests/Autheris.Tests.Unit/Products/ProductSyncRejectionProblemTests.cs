@@ -108,6 +108,24 @@ public sealed class ProductSyncRejectionProblemTests
         problem.GetRawText().ShouldNotContain("broken.product.yaml");
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Write_procedure_on_postgresql_answers_dedicated_reason_without_source_details()
+    {
+        // the dedicated reason belongs to the closed set, so it reaches the client; the answer carries nothing but code, reason and file index
+        var problem = Serialize(ApiProblems.Unprocessable(
+            ApiErrorCodes.ProductSyncRejected,
+            "The commit was rejected; nothing was applied.",
+            null,
+            SyncRejectionProblem.Extensions(ProductSyncReasons.ProcedureWriteDialectUnsupported, 2)));
+
+        problem.GetProperty("code").GetString().ShouldBe("PRODUCT_SYNC_REJECTED");
+        problem.GetProperty("reason").GetString().ShouldBe("PROCEDURE_WRITE_DIALECT_UNSUPPORTED");
+        problem.GetProperty("fileIndex").GetInt32().ShouldBe(2);
+        problem.GetRawText().ShouldNotContain("Host=");
+        problem.GetRawText().ShouldNotContain("PostgreSql");
+    }
+
     [Theory]
     [Trait("Category", "Security")]
     [InlineData("<script>alert(1)</script>")]

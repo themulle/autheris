@@ -900,9 +900,10 @@ public sealed partial class ProductSyncService(
             ? declared with { TimeoutSeconds = maxTimeout }
             : declared;
 
-        if (_procedureLoader.CheckPolicy(effective) is not null)
+        var policyRejection = _procedureLoader.CheckPolicy(effective);
+        if (policyRejection is not null)
         {
-            throw new ProductSyncRejectedException(ProductSyncReasons.ProcedurePolicyRejected, entry.FileIndex);
+            throw new ProductSyncRejectedException(ProductSyncReasons.ForProcedurePolicy(policyRejection), entry.FileIndex);
         }
 
         var outcome = await ProcedureContractValidator.ValidateAsync(effective, _tableMetadata, filterSnapshot, ct).ConfigureAwait(false);
