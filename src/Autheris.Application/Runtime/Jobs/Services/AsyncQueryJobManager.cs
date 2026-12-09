@@ -834,12 +834,16 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         return Task.CompletedTask;
     }
 
+    /// <summary>True when the id can name a job: not blank and free of path traversal sequences and separators.</summary>
+    public static bool IsWellFormedJobId(string? jobId) =>
+        !string.IsNullOrWhiteSpace(jobId) &&
+        !jobId.Contains("..", StringComparison.Ordinal) &&
+        !jobId.Contains('/', StringComparison.Ordinal) &&
+        !jobId.Contains('\\', StringComparison.Ordinal);
+
     private static void ValidateJobId(string jobId)
     {
-        if (string.IsNullOrWhiteSpace(jobId) ||
-            jobId.Contains("..", StringComparison.Ordinal) ||
-            jobId.Contains('/', StringComparison.Ordinal) ||
-            jobId.Contains('\\', StringComparison.Ordinal))
+        if (!IsWellFormedJobId(jobId))
         {
             throw new ArgumentException("Invalid jobId. Path traversal sequences and separators are forbidden.", nameof(jobId));
         }

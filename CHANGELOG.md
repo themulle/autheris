@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - CI duration budget: `ciPrWallClockMedianMinutes` drops from the interim 240 to 20 minutes, the median active pull request run time since the CI speed-ups of #1725 (14.1 minutes over 14 runs) plus 20 %, rounded up to 5 minutes (#1686).
 
 ### Fixed
+- A blank or whitespace-only route id (for example `%0D`) answers like an unknown id instead of `500`: access profiles (read, delete, assignment decision), consent workflow routes (read, delete), async jobs (status, result, cancel), WebSQL and Trino statements (poll, cancel) and CDC subscriptions (delete) answer the unknown-id `404`; the Iceberg namespace table list and credential vending answer `400 BAD_REQUEST` like the table route (#1767).
 - Footprint & CI duration nightly: the governed-query benchmark accepts the UPPER_SNAKE `"status":"SAVED"` answer of the catalog definition PUT (compared case-insensitively) instead of failing the catalog push (#1768).
 - dbt semantic manifest import: a model binds only to the table its `relation_name` names, after the `Gateway:Dbt:DatabaseMappings` database mapping; the search by table name that could bind a same-named table of another source is gone. An unresolved model stays hidden with `BASE_TABLE_UNRESOLVED` (#1756).
 - dbt semantic manifest import: models missing from the new manifest are deactivated in the same import (catalog entry inactive, product invalid), so they are no longer listed or described; a later import that contains them again restores them (#1757).

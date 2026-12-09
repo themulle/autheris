@@ -150,6 +150,13 @@ public static partial class TrinoProtocolEndpoints
         if (caller == null) return;
         var (owner, tenantId) = caller.Value;
 
+        // A whitespace-only id names no statement: answer like an unknown one instead of reaching the manager's guard.
+        if (string.IsNullOrWhiteSpace(statementId))
+        {
+            await StatementNotFoundAsync(httpContext);
+            return;
+        }
+
         var waitTimeout = TrinoQueryResultsWriter.ParseWaitTimeout(httpContext.Request);
 
         try
@@ -192,6 +199,12 @@ public static partial class TrinoProtocolEndpoints
         var caller = await RequireCallerAsync(httpContext, ct);
         if (caller == null) return;
         var (owner, tenantId) = caller.Value;
+
+        if (string.IsNullOrWhiteSpace(statementId))
+        {
+            await StatementNotFoundAsync(httpContext);
+            return;
+        }
 
         try
         {

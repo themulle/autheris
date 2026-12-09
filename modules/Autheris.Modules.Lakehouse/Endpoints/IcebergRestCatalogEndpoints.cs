@@ -67,7 +67,17 @@ public static class IcebergRestCatalogEndpoints
             CancellationToken ct) =>
         {
             var tenant = RequireTenant(requestContext, context);
-            var tables = await catalogService.ListTablesAsync(tenant, @namespace, context.User, ct);
+            IReadOnlyList<string> tables;
+            try
+            {
+                tables = await catalogService.ListTablesAsync(tenant, @namespace, context.User, ct);
+            }
+            catch (ArgumentException ex)
+            {
+                // A whitespace-only namespace is a bad request (as on the table route), never a 500.
+                return HandleIcebergError(context, ex);
+            }
+
             var response = new IcebergListTablesResponse(
                 tables.Select(t => new IcebergRestTableIdentifier(new[] { @namespace }, t)).ToList());
             return Results.Ok(response);
@@ -126,6 +136,10 @@ public static class IcebergRestCatalogEndpoints
                 return HandleIcebergError(context, ex);
             }
             catch (NotSupportedException ex)
+            {
+                return HandleIcebergError(context, ex);
+            }
+            catch (ArgumentException ex)
             {
                 return HandleIcebergError(context, ex);
             }

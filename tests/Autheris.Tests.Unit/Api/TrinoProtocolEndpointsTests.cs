@@ -290,6 +290,68 @@ public sealed class TrinoProtocolEndpointsTests
             Arg.Any<CancellationToken>());
     }
 
+    private static async Task<(int Status, string Body)> ResponseOf(DefaultHttpContext context)
+    {
+        context.Response.Body.Position = 0;
+        using var reader = new StreamReader(context.Response.Body, leaveOpen: true);
+        return (context.Response.StatusCode, await reader.ReadToEndAsync());
+    }
+
+    private static void StubUnknownAndBlank(IWebSqlStatementManager statementManager)
+    {
+        // Same guards as the real manager: an unknown id is not found, a blank id throws.
+        statementManager.GetStatusOrWaitAsync(
+            Arg.Is<string>(id => string.IsNullOrWhiteSpace(id)), Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<TenantId>(),
+            Arg.Any<TimeSpan>(), Arg.Any<DataSourceTransportFlags>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ArgumentException("The statement id is blank."));
+        statementManager.GetStatusOrWaitAsync(
+            "stmt-unknown", Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<TenantId>(),
+            Arg.Any<TimeSpan>(), Arg.Any<DataSourceTransportFlags>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new System.Collections.Generic.KeyNotFoundException());
+        statementManager.CancelStatementAsync(
+            Arg.Is<string>(id => string.IsNullOrWhiteSpace(id)), Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ArgumentException("The statement id is blank."));
+        statementManager.CancelStatementAsync(
+            "stmt-unknown", Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(false));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("\r")]
+    [InlineData(" ")]
+    public async Task Poll_BlankStatementId_ByteIdenticalToUnknownId(string blankId)
+    {
+        var (unknownContext, statementManager, _) = CreateContext();
+        StubUnknownAndBlank(statementManager);
+        await TrinoProtocolEndpoints.HandleTrinoPoll("stmt-unknown", 0, unknownContext, statementManager, NullLoggerFactory.Instance);
+        var (blankContext, _, _) = CreateContext();
+        blankContext.TraceIdentifier = unknownContext.TraceIdentifier;
+        await TrinoProtocolEndpoints.HandleTrinoPoll(blankId, 0, blankContext, statementManager, NullLoggerFactory.Instance);
+
+        var unknown = await ResponseOf(unknownContext);
+        unknown.Status.ShouldBe(StatusCodes.Status404NotFound);
+        (await ResponseOf(blankContext)).ShouldBe(unknown);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("\r")]
+    [InlineData(" ")]
+    public async Task Cancel_BlankStatementId_ByteIdenticalToUnknownId(string blankId)
+    {
+        var (unknownContext, statementManager, _) = CreateContext();
+        StubUnknownAndBlank(statementManager);
+        await TrinoProtocolEndpoints.HandleTrinoCancel("stmt-unknown", 0, unknownContext, statementManager);
+        var (blankContext, _, _) = CreateContext();
+        blankContext.TraceIdentifier = unknownContext.TraceIdentifier;
+        await TrinoProtocolEndpoints.HandleTrinoCancel(blankId, 0, blankContext, statementManager);
+
+        var unknown = await ResponseOf(unknownContext);
+        unknown.Status.ShouldBe(StatusCodes.Status404NotFound);
+        (await ResponseOf(blankContext)).ShouldBe(unknown);
+    }
+
     [Fact]
     public async Task Cancel_OnExecutingNextUri_Returns204()
     {

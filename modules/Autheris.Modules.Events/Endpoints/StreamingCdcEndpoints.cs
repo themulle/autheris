@@ -421,7 +421,8 @@ public static class StreamingCdcEndpoints
         }
 
         var store = context.RequestServices.GetRequiredService<ICloudEventSubscriptionStore>();
-        var removed = await store.RemoveSubscriptionAsync(ResolveTenant(context), id, context.RequestAborted);
+        // A whitespace-only id names no subscription: it answers like an unknown one instead of reaching the store's guard.
+        var removed = !string.IsNullOrWhiteSpace(id) && await store.RemoveSubscriptionAsync(ResolveTenant(context), id, context.RequestAborted);
         return removed ? Results.NoContent() : Results.NotFound();
     }
 
