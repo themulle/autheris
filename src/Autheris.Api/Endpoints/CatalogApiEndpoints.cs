@@ -266,6 +266,8 @@ public static partial class CatalogApiEndpoints
             return false;
         }
 
+        // A short product or semantic-model name names the object of the request tenant.
+        parsed = RequestCatalogNames.Resolve(httpContext, datasetId, parsed);
         canonical = DatasetId.Format(parsed);
         audit?.Describe(canonical);
         problem = null;

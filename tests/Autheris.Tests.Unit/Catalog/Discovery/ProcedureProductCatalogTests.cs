@@ -666,7 +666,7 @@ public sealed partial class ProcedureProductCatalogTests
 
         list.Datasets.Count.ShouldBe(1);
         var summary = list.Datasets[0];
-        summary.Id.ShouldBe(procMeta.Identifier.ToString());
+        summary.Id.ShouldBe(Autheris.Application.Catalog.CatalogObjectNames.ShortName(procMeta.Identifier));
         summary.Kind.ShouldBe("procedure");
         summary.SqlName.ShouldBeNull();
         summary.GraphQlField.ShouldBeNull();

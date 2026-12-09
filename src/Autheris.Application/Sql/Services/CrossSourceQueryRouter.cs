@@ -124,7 +124,8 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
                 ? target.Catalog
                 : (requestedDataSource ?? _webSqlOptions.DefaultDataSourceName);
             var schema = !string.IsNullOrWhiteSpace(target.Schema) ? target.Schema : "public";
-            var tableId = new TableIdentifier(domain, schema, target.TableName);
+            // A short product name (products.<schema>.<name>) names the product object of the request tenant.
+            var tableId = Autheris.Application.Catalog.CatalogObjectNames.Expand(new TableIdentifier(domain, schema, target.TableName), tenantId);
 
             // SR-H-06: same data-source allowlists as the single-catalog path, for every referenced catalog,
             // before any metadata lookup or data read.

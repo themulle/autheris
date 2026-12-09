@@ -97,6 +97,12 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
         Autheris.Application.Common.Quota.ScopeExecutionLease lease,
         CancellationToken ct)
     {
+        // A short product name names the product object of the request tenant (never of another tenant).
+        var expanded = Autheris.Application.Catalog.CatalogObjectNames.Expand(request.Table, context.TenantId);
+        if (!expanded.Equals(request.Table))
+        {
+            request = request with { Table = expanded };
+        }
 
         // 1. Resolve table metadata from repository or virtual system tables
         TableMetadata? metadata;

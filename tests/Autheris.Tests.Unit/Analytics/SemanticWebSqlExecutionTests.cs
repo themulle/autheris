@@ -423,6 +423,39 @@ public sealed class SemanticWebSqlExecutionTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Issue1762_FullForm_OwnTenantSchemaAccepted_ForeignHashAnswersLikeUnknownModel()
+    {
+        var (_, _, webSql) = await CreateHarnessAsync();
+        var own = SemanticVirtualTables.TenantSchema(DefaultTenant);
+        var foreign = SemanticVirtualTables.TenantSchema(new TenantId("tenant-b"));
+
+        var ownResult = await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest($"SELECT region, MEASURE(total_revenue) AS rev FROM semantic.{own}.orders GROUP BY region"),
+            MakeUser(), DefaultTenant);
+        var shortResult = await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest("SELECT region, MEASURE(total_revenue) AS rev FROM semantic.orders GROUP BY region"),
+            MakeUser(), DefaultTenant);
+        ownResult.RowCount.ShouldBe(shortResult.RowCount);
+
+        var foreignEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
+            webSql.ExecuteQueryBufferedAsync(
+                new GovernedSqlQueryRequest($"SELECT region, MEASURE(total_revenue) AS rev FROM semantic.{foreign}.orders GROUP BY region"),
+                MakeUser(), DefaultTenant));
+        var foreignMetricsEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
+            webSql.ExecuteQueryBufferedAsync(
+                new GovernedSqlQueryRequest($"SELECT region, MEASURE(total_revenue) AS rev FROM semantic.{foreign}.metrics GROUP BY region"),
+                MakeUser(), DefaultTenant));
+        var unknownEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
+            webSql.ExecuteQueryBufferedAsync(
+                new GovernedSqlQueryRequest("SELECT region, MEASURE(total_revenue) AS rev FROM semantic.nonexistent_model GROUP BY region"),
+                MakeUser(), DefaultTenant));
+
+        foreignEx.Message.ShouldBe(unknownEx.Message);
+        foreignMetricsEx.Message.ShouldBe(unknownEx.Message);
+    }
+
+    [Fact]
     public async Task DiscoveryEnricherAndMetricSummary_ExposeBackendEnforcementUnitsAndAllowedTimeGrains()
     {
         var (catalog, _, _) = await CreateHarnessAsync();

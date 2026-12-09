@@ -209,7 +209,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
 
         var tableClass = await ResolveTableSensitivityLabelAsync(context.TenantId, metadata, ct).ConfigureAwait(false);
         return Autheris.Application.DataSources.Services.RequiredFilterColumnProjection.WithRequiredFilters(metadata, new CatalogDatasetDetail(
-            DatasetId: metadata.Identifier.ToString(), Domain: metadata.Identifier.Domain, Schema: metadata.Identifier.Schema, Table: metadata.Identifier.TableName,
+            DatasetId: CatalogObjectNames.ShortName(metadata.Identifier), Domain: metadata.Identifier.Domain, Schema: metadata.Identifier.Schema, Table: metadata.Identifier.TableName,
             Columns: columnDetails, PrimaryKeys: keys.PrimaryKeyColumns, Sensitivity: tableClass, IsActive: metadata.Table.IsActive,
             Indexes: keys.Indexes, DisplayName: tableDisplayName, Description: tableDescription, LongDescription: tableLongDescription, Language: lang,
             // Issue #390: parallel to PrimaryKeys; null unless a column is descending, and never for a key with a hidden column (Restrict drops it).
@@ -746,7 +746,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
     {
         var resolved = !string.IsNullOrWhiteSpace(language) ? table.Table.Texts.Resolve(language) : null;
         return new(
-            DatasetId: table.Identifier.ToString(),
+            DatasetId: CatalogObjectNames.ShortName(table.Identifier),
             Domain: table.Identifier.Domain,
             Schema: table.Identifier.Schema,
             Table: table.Identifier.TableName,

@@ -465,12 +465,19 @@ public sealed class McpDatasetCatalogTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("orders")]
     [InlineData("sales.orders")]
+    [InlineData("procedure-orders")]
     [InlineData("a.b.c.d")]
     public async Task DescribeDataset_RejectsIdsThatAreNotDomainSchemaTable(string dataset)
     {
         await Should.ThrowAsync<ArgumentException>(() => Catalog().DescribeDatasetAsync(User(), dataset));
+    }
+
+    [Fact]
+    public async Task DescribeDataset_UnknownBareModelName_IsNotFound()
+    {
+        // #1762: one token names a semantic model of the caller's tenant; an unknown one is not found like any unknown dataset.
+        await Should.ThrowAsync<TableNotFoundException>(() => Catalog().DescribeDatasetAsync(User(), "orders"));
     }
 
     [Fact]

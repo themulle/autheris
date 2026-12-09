@@ -37,6 +37,7 @@ public sealed class FederatedProductTransportGateTests
     private const string DenialMessage = "Cross-catalog queries across multiple data sources are not supported in WebSQL.";
     private static readonly TenantId Tenant = new("tenant_test");
     private static readonly TableIdentifier ProductId = ProductSource.ObjectOf(Tenant, "sales", "orders_view");
+    private static readonly TableIdentifier ForeignProductId = ProductSource.ObjectOf(new TenantId("tenant_other"), "sales", "orders_view");
     private static readonly string ProductSql = $"SELECT id FROM {ProductId.Domain}.{ProductId.Schema}.{ProductId.TableName}";
     private static readonly string MixedSql = $"SELECT p.id FROM {ProductId.Domain}.{ProductId.Schema}.{ProductId.TableName} p JOIN crm.public.orders o ON o.id = p.id";
     private const string CrossSql = "SELECT o.id, s.id FROM crm.public.orders o JOIN logistics.v1.shipments s ON o.id = s.id";
@@ -60,6 +61,7 @@ public sealed class FederatedProductTransportGateTests
         var tables = new InMemoryTableMetadataRepository(
         [
             Meta(ProductId, ProductSource.Name, DataSourceType.Sql),
+            Meta(ForeignProductId, ProductSource.Name, DataSourceType.Sql),
             Meta(new TableIdentifier("crm", "public", "orders"), "crm", DataSourceType.Sql),
             Meta(new TableIdentifier("logistics", "v1", "shipments"), "logistics", DataSourceType.Sql)
         ]);
@@ -164,6 +166,39 @@ public sealed class FederatedProductTransportGateTests
         validate.ShouldBe(webSqlValidate);
         exec.ShouldNotContain(DenialMessage);
         validate.ShouldNotContain(DenialMessage);
+    }
+
+    [Theory]
+    [InlineData(SqlTransports.WebSql)]
+    [InlineData(SqlTransports.Mcp)]
+    [InlineData(SqlTransports.ArrowExport)]
+    public async Task Issue1762_ShortProductName_SameOutcomeAsFullForm(string transport)
+    {
+        var h = CreateHarness();
+
+        var full = await ExecuteOutcomeAsync(h, ProductSql, transport);
+        var shortName = await ExecuteOutcomeAsync(h, "SELECT id FROM products.sales.orders_view", transport);
+
+        shortName.ShouldBe(full);
+        shortName.ShouldNotContain("access denied");
+    }
+
+    [Fact]
+    public async Task Issue1762_ForeignHashProduct_AnswersLikeUnknownProduct()
+    {
+        var h = CreateHarness();
+        var foreignName = ForeignProductId.ToString();
+        var unknownName = ProductSource.ObjectOf(new TenantId("tenant_other"), "sales", "missing_view").ToString();
+
+        var foreign = await ExecuteOutcomeAsync(h, $"SELECT id FROM {foreignName}", SqlTransports.WebSql);
+        var unknown = await ExecuteOutcomeAsync(h, $"SELECT id FROM {unknownName}", SqlTransports.WebSql);
+        var unknownShort = await ExecuteOutcomeAsync(h, "SELECT id FROM products.sales.missing_view", SqlTransports.WebSql);
+
+        foreign.ShouldNotBe("ok");
+        foreign.Replace(foreignName, "<table>", StringComparison.Ordinal)
+            .ShouldBe(unknown.Replace(unknownName, "<table>", StringComparison.Ordinal));
+        unknownShort.Replace("products.sales.missing_view", "<table>", StringComparison.Ordinal)
+            .ShouldBe(unknown.Replace(unknownName, "<table>", StringComparison.Ordinal));
     }
 
     [Theory]
