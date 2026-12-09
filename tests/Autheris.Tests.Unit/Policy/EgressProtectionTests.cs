@@ -355,7 +355,7 @@ public sealed partial class EgressProtectionTests
     {
         public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default)
             => Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(tenant, new AccessPolicyOptions()));
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, CancellationToken ct = default)
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default)
             => throw new NotSupportedException();
     }
 

@@ -507,6 +507,46 @@ public sealed class UsageTariffSecurityTests
         harness.Repo.CallCount.ShouldBe(0);
     }
 
+    [Fact]
+    public async Task Tariff_stale_if_match_returns_412_without_write()
+    {
+        var harness = new TariffHarness();
+        harness.Repo.Versions.Add(Seed("tenant-a", "pg-main"));
+        harness.Repo.Versions.Add(Seed("*", "pg-main") with { Version = 9 });
+
+        var read = harness.CreateHttpContext("TenantAdmin", "tenant-a");
+        await ExecuteAsync(await UsageEndpoints.HandleGetTariffVersionsAsync("pg-main", read, harness.Service), read);
+        read.Response.Headers.ETag.ToString().ShouldBe("\"1\"", "the tag is the tenant's own latest version, never the platform default's");
+
+        var stale = harness.CreateHttpContext("TenantAdmin", "tenant-a");
+        stale.Request.Headers.IfMatch = "\"9\"";
+        var (status, body) = await ExecuteAsync(await UsageEndpoints.HandleAddTariffVersionAsync("pg-main", NewVersion(), stale, harness.Service), stale);
+
+        status.ShouldBe(StatusCodes.Status412PreconditionFailed);
+        body.ShouldContain("PRECONDITION_FAILED");
+        harness.Repo.Versions.Count.ShouldBe(2);
+        harness.Audit.Entries.ShouldBeEmpty();
+
+        var current = harness.CreateHttpContext("TenantAdmin", "tenant-a");
+        current.Request.Headers.IfMatch = read.Response.Headers.ETag.ToString();
+        (await ExecuteAsync(await UsageEndpoints.HandleAddTariffVersionAsync("pg-main", NewVersion(), current, harness.Service), current))
+            .Status.ShouldBe(StatusCodes.Status201Created);
+        current.Response.Headers.ETag.ToString().ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task Tariff_star_on_missing_version_list_returns_412_and_creates_nothing()
+    {
+        var harness = new TariffHarness();
+        var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a");
+        ctx.Request.Headers.IfMatch = "*";
+
+        var (status, _) = await ExecuteAsync(await UsageEndpoints.HandleAddTariffVersionAsync("pg-main", NewVersion(), ctx, harness.Service), ctx);
+
+        status.ShouldBe(StatusCodes.Status412PreconditionFailed);
+        harness.Repo.Versions.ShouldBeEmpty();
+    }
+
     private static UsageTariffVersion Seed(string tenant, string dataSource) =>
         new(tenant, dataSource, 1, Today.AddDays(-30), null, 0.1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "seed", Now, "seed");
 

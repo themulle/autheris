@@ -186,7 +186,7 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
         public int UpdateCalls { get; private set; }
         public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, CancellationToken ct = default)
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default)
         {
             UpdateCalls++;
             return Task.FromResult(new AccessPolicyUpdateResult(AccessPolicyUpdateStatus.Updated));

@@ -167,7 +167,33 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
         run.Repository.DefinitionSaves.ShouldBe(1);
     }
 
-    private static async Task<PutRun> PutDefinitionAsync(string? ifMatch, bool allowed, string description = "v1", string? liveHashAtSave = null)
+    [Fact]
+    public async Task DryRun_writes_nothing_and_needs_same_authorization()
+    {
+        var preview = await PutDefinitionAsync(ifMatch: null, allowed: true, description: "v2", query: "?dryRun=true");
+        var denied = await PutDefinitionAsync(ifMatch: null, allowed: false, description: "v2", query: "?dryRun=true");
+        var stale = await PutDefinitionAsync(ifMatch: "\"" + new string('a', 64) + "\"", allowed: true, query: "?dryRun=true");
+
+        preview.Context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        preview.Repository.DefinitionSaves.ShouldBe(0);
+        preview.Audit.Entries.ShouldBeEmpty();
+        denied.Context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        stale.Context.Response.StatusCode.ShouldBe(StatusCodes.Status412PreconditionFailed);
+        stale.Repository.DefinitionSaves.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("?dryRun=yes")]
+    [InlineData("?dryRun=true&dryRun=false")]
+    public async Task Invalid_dryRun_returns_400_and_never_applies(string query)
+    {
+        var run = await PutDefinitionAsync(ifMatch: null, allowed: true, description: "v2", query: query);
+
+        run.Context.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        run.Repository.DefinitionSaves.ShouldBe(0);
+    }
+
+    private static async Task<PutRun> PutDefinitionAsync(string? ifMatch, bool allowed, string description = "v1", string? liveHashAtSave = null, string query = "")
     {
         var repo = new StoredRepository(CallerAttributeTestSupport.Definition() with { Status = FilterApprovalStatus.Active }) { LiveHashAtSave = liveHashAtSave };
         var audit = new InMemoryAuditLogRepository();
@@ -193,6 +219,7 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
             ctx.Request.Headers.IfMatch = ifMatch;
         }
 
+        ctx.Request.QueryString = new QueryString(query);
         ctx.Request.ContentType = "application/json";
         ctx.Request.Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new
         {

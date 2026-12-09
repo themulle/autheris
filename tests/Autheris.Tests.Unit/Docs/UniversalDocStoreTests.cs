@@ -97,7 +97,7 @@ public sealed class UniversalDocStoreTests
             request with { Content = "# Failover Runbook\n\n## NewStep\nUse new script." },
             expectedVersion: 99);
         wrongVersion.Success.ShouldBeFalse();
-        wrongVersion.ErrorCode.ShouldBe("VERSION_MISMATCH");
+        wrongVersion.ErrorCode.ShouldBe("PRECONDITION_FAILED");
 
         var replaced = await _docStore.ReplaceAsync(
             TenantAWriter,

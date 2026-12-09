@@ -232,6 +232,13 @@ public static class GovernanceDomainEndpoints
             return ApiProblems.Unauthorized(httpContext: http);
         }
 
+        if (!DryRunQuery.TryRead(http, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
+        DryRunQuery.MarkAudit(http, dryRun);
+
         if (!AccessPolicyEndpoints.TryParseIfMatchVersion(http, allowZero: false, out var expectedVersion, out var ifMatchErr))
         {
             return ifMatchErr!;
@@ -254,6 +261,7 @@ public static class GovernanceDomainEndpoints
             id,
             expectedVersion,
             new UpdateGovernanceDomainInput(request.Name, request.Description, request.Contact, defaultClass, visibility),
+            dryRun,
             ct).ConfigureAwait(false);
 
         return ToResult(result, http, d =>
@@ -297,6 +305,13 @@ public static class GovernanceDomainEndpoints
             return ApiProblems.Unauthorized(httpContext: http);
         }
 
+        if (!DryRunQuery.TryRead(http, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
+        DryRunQuery.MarkAudit(http, dryRun);
+
         int? expectedVersion = null;
         if (http.Request.Headers.ContainsKey("If-Match"))
         {
@@ -308,7 +323,7 @@ public static class GovernanceDomainEndpoints
             expectedVersion = parsedVersion;
         }
 
-        var result = await service.AssignOwnerGroupAsync(sec, sec.TenantId, id, request?.OwnerGroupSid, expectedVersion, ct).ConfigureAwait(false);
+        var result = await service.AssignOwnerGroupAsync(sec, sec.TenantId, id, request?.OwnerGroupSid, expectedVersion, dryRun, ct).ConfigureAwait(false);
         return ToResult(result, http, d =>
         {
             http.Response.Headers.ETag = FormatETag(d.Version);
@@ -329,13 +344,20 @@ public static class GovernanceDomainEndpoints
             return ApiProblems.Unauthorized(httpContext: http);
         }
 
+        if (!DryRunQuery.TryRead(http, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
+        DryRunQuery.MarkAudit(http, dryRun);
+
         if (request?.DatasetIds is not { } datasetIds)
         {
             return ApiProblems.BadRequest(ApiErrorCodes.InvalidTable, "The datasetIds list is required.", http);
         }
 
         // The service applies the per-request cap, the governance authorization and then the strict parse of every entry.
-        var result = await service.AssignTablesAsync(sec, sec.TenantId, id, tableIds: null, datasetIds, ct).ConfigureAwait(false);
+        var result = await service.AssignTablesAsync(sec, sec.TenantId, id, tableIds: null, datasetIds, dryRun, ct).ConfigureAwait(false);
         if (result is { Status: DomainServiceStatus.Invalid, ErrorCode: ApiErrorCodes.InvalidTable })
         {
             return ApiProblems.BadRequest(ApiErrorCodes.InvalidTable, result.ErrorMessage ?? "Dataset identifiers must use 'domain.schema.table' format.", http);
@@ -374,7 +396,7 @@ public static class GovernanceDomainEndpoints
             DomainServiceStatus.Forbidden => ApiProblems.Forbidden(result.ErrorCode ?? ApiErrorCodes.AccessDenied, result.ErrorMessage ?? "Forbidden.", http),
             DomainServiceStatus.NotFound => ApiProblems.NotFound(result.ErrorCode ?? ApiErrorCodes.ResourceNotFound, result.ErrorMessage ?? "Not found.", http),
             DomainServiceStatus.Conflict => ApiProblems.Conflict(result.ErrorCode ?? ApiErrorCodes.Conflict, result.ErrorMessage ?? "Conflict.", http),
-            DomainServiceStatus.VersionMismatch => ApiProblems.Problem(StatusCodes.Status412PreconditionFailed, ApiErrorCodes.VersionMismatch, result.ErrorMessage ?? "Version mismatch.", http, title: "Precondition Failed"),
+            DomainServiceStatus.VersionMismatch => ApiProblems.Problem(StatusCodes.Status412PreconditionFailed, ApiErrorCodes.PreconditionFailed, result.ErrorMessage ?? "Version mismatch.", http, title: "Precondition Failed"),
             _ => ApiProblems.Unprocessable(result.ErrorCode ?? ApiErrorCodes.UnprocessableEntity, result.ErrorMessage ?? "Validation failed.", http)
         };
 

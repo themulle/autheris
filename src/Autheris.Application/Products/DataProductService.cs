@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
+using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.ConsentRequests.Events;
 using Autheris.Application.Governance.Caching;
@@ -37,7 +38,8 @@ public sealed record ProductPutRequest(
     ProtectionClass? DefaultClass = null,
     CatalogVisibilityMode? Visibility = null,
     ProcedureDefinition? Procedure = null,
-    IReadOnlyDictionary<string, string>? SourceMeta = null);
+    IReadOnlyDictionary<string, string>? SourceMeta = null,
+    IReadOnlyList<string>? IfMatch = null);
 
 /// <summary>
 /// Administration of data products: creation authority, container owner-group rules, base-owner notification and column classification.
@@ -146,6 +148,9 @@ public sealed partial class DataProductService(
             throw await DenyAsync(caller, schema, name, decision.ErrorCode!, failure, ct).ConfigureAwait(false);
         }
 
+        // Judged on the version the replace below compares and sets, so the check and the write are one decision.
+        EnsurePrecondition(command.IfMatch, existing);
+
         var now = _time.GetUtcNow();
         var hash = ProductDefinitions.Hash(command.Definition);
         // A declassification belongs to one definition: any change of the definition falls back to the lineage default.
@@ -205,6 +210,21 @@ public sealed partial class DataProductService(
         return stored;
     }
 
+    /// <summary>The strong entity tag of a product: its row version, which every replace compares and sets.</summary>
+    public static string EntityTag(DataProduct product)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        return product.Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static void EnsurePrecondition(IReadOnlyList<string>? ifMatch, DataProduct? current)
+    {
+        if (!EntityTagMatch.Matches(ifMatch, current is null ? null : EntityTag(current)))
+        {
+            throw new ResourcePreconditionFailedException();
+        }
+    }
+
     /// <summary>Retires the product (it stays in the store as a tombstone). Allowed for owner-group members and creation-authority holders.</summary>
     public async Task<DataProduct> RetireAsync(ProductCaller caller, string schema, string name, CancellationToken ct = default)
     {
@@ -252,7 +272,8 @@ public sealed partial class DataProductService(
     }
 
     /// <summary>Assigns or replaces the container owner group; only <c>DataProductAdmin</c> or Data Governance, never to caller's own SID.</summary>
-    public async Task<DataProduct> SetOwnerGroupAsync(ProductCaller caller, string schema, string name, Sid newOwnerGroupSid, CancellationToken ct = default)
+    public async Task<DataProduct> SetOwnerGroupAsync(
+        ProductCaller caller, string schema, string name, Sid newOwnerGroupSid, IReadOnlyList<string>? ifMatch = null, bool dryRun = false, CancellationToken ct = default)
     {
         var product = await LoadAsync(caller, schema, name, ct).ConfigureAwait(false);
         var decision = _authority.AuthorizeOwnerGroupChange(caller, product, newOwnerGroupSid);
@@ -267,10 +288,15 @@ public sealed partial class DataProductService(
             throw new ProductException(ProductFailure.Conflict, ProductErrorCodes.Retired);
         }
 
+        EnsurePrecondition(ifMatch, product);
         var now = _time.GetUtcNow();
-        var updated = await ReplaceAsync(
-            product with { OwnerGroupSid = decision.OwnerGroupSid, UpdatedAt = now, Version = product.Version + 1 },
-            product.Version, ct).ConfigureAwait(false);
+        var candidate = product with { OwnerGroupSid = decision.OwnerGroupSid, UpdatedAt = now, Version = product.Version + 1 };
+        if (dryRun)
+        {
+            return candidate;
+        }
+
+        var updated = await ReplaceAsync(candidate, product.Version, ct).ConfigureAwait(false);
         var ownerChanged = !OwnerGrantSynchronizer.SameOwner(product.OwnerGroupSid, updated.OwnerGroupSid);
         var grantSyncAttempted = false;
         try
@@ -306,7 +332,8 @@ public sealed partial class DataProductService(
     }
 
     /// <summary>The owner group changes the description and the load mode; the definition stays with the creation-authority holders.</summary>
-    public async Task<DataProduct> UpdateSettingsAsync(ProductCaller caller, string schema, string name, string? description, LoadSettings? load, CancellationToken ct = default)
+    public async Task<DataProduct> UpdateSettingsAsync(
+        ProductCaller caller, string schema, string name, string? description, LoadSettings? load, IReadOnlyList<string>? ifMatch = null, bool dryRun = false, CancellationToken ct = default)
     {
         var product = await LoadAsync(caller, schema, name, ct).ConfigureAwait(false);
         if (!await _authority.IsProductOwnerAsync(caller, product, ct).ConfigureAwait(false))
@@ -325,9 +352,14 @@ public sealed partial class DataProductService(
         }
 
         var now = _time.GetUtcNow();
-        var updated = await ReplaceAsync(
-            product with { Description = description ?? product.Description, Load = load is null ? product.Load : ValidatedLoad(product.Kind, load), UpdatedAt = now, Version = product.Version + 1 },
-            product.Version, ct).ConfigureAwait(false);
+        var candidate = product with { Description = description ?? product.Description, Load = load is null ? product.Load : ValidatedLoad(product.Kind, load), UpdatedAt = now, Version = product.Version + 1 };
+        EnsurePrecondition(ifMatch, product);
+        if (dryRun)
+        {
+            return candidate;
+        }
+
+        var updated = await ReplaceAsync(candidate, product.Version, ct).ConfigureAwait(false);
         await PersistCatalogAsync(updated, ct).ConfigureAwait(false);
         await AuditAsync(AuditEventTypes.ProductSettingsChanged, caller, updated, new { loadMode = updated.Load.Mode.ToString() }, now, ct).ConfigureAwait(false);
         return updated;

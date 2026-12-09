@@ -20,7 +20,6 @@ internal sealed class IfMatchMetadata
 /// </summary>
 internal static class IfMatchPrecondition
 {
-    internal const string PreconditionFailedCode = "PRECONDITION_FAILED";
     internal const int MaxHeaderLength = 2048;
     internal const int MaxTagCount = 16;
     internal const int MaxTagLength = 128;
@@ -63,10 +62,21 @@ internal static class IfMatchPrecondition
         return true;
     }
 
+    /// <summary>
+    /// Reads the header for a write whose authorization runs in the service. A malformed header is not answered here: it becomes a list
+    /// that never matches, so the service answers 412 only after its authorization and the precondition never reveals whether the
+    /// resource exists.
+    /// </summary>
+    internal static IReadOnlyList<string>? ReadDeferred(HttpContext context) =>
+        TryRead(context, required: false, out var expected, out _) ? expected : NeverMatches;
+
+    /// <summary>A precondition list that matches no entity tag (an entity tag is never empty).</summary>
+    internal static readonly IReadOnlyList<string> NeverMatches = [string.Empty];
+
     internal static IResult Failed(HttpContext? context) =>
         ApiProblems.Problem(
             StatusCodes.Status412PreconditionFailed,
-            PreconditionFailedCode,
+            ApiErrorCodes.PreconditionFailed,
             "The resource was changed in the meantime.",
             context,
             title: "Precondition Failed");

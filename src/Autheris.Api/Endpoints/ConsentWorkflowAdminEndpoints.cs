@@ -11,6 +11,7 @@ using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
+using Autheris.Application.Common;
 using Autheris.Application.ConsentRequests;
 using Autheris.Application.ConsentRequests.Routing;
 using Autheris.Application.Security;
@@ -42,12 +43,12 @@ public static partial class ConsentWorkflowAdminEndpoints
         group.MapGet("/routes", ListRoutesAsync)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        group.MapPut("/routes/{scopeKind}/{scopeRef}", UpsertRouteAsync);
+        group.MapPut("/routes/{scopeKind}/{scopeRef}", UpsertRouteAsync).WithIfMatch();
         group.MapGet("/routes/{scopeKind}/{scopeRef}", GetRouteAsync)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapDelete("/routes/{scopeKind}/{scopeRef}", DeleteRouteAsync);
 
-        group.MapPut("/external-systems/{id:guid}", UpsertExternalSystemAsync);
+        group.MapPut("/external-systems/{id:guid}", UpsertExternalSystemAsync).WithIfMatch();
         group.MapGet("/external-systems/{id:guid}", GetExternalSystemAsync)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapPost("/external-systems/{id:guid}/disable", DisableExternalSystemAsync);
@@ -71,6 +72,16 @@ public static partial class ConsentWorkflowAdminEndpoints
         TimeProvider? timeProvider,
         CancellationToken ct)
     {
+        if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
+        if (!IfMatchPrecondition.TryRead(context, required: false, out var ifMatch, out var ifMatchError))
+        {
+            return ifMatchError!;
+        }
+
         if (body is null)
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Request body is required.");
@@ -151,6 +162,15 @@ public static partial class ConsentWorkflowAdminEndpoints
             }
         }
 
+        if (ifMatch is not null)
+        {
+            var current = await adminRepo.GetWorkflowRouteAsync(tenantId, parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
+            if (!EntityTagMatch.Matches(ifMatch, current is null ? null : RouteETag(current)))
+            {
+                return IfMatchPrecondition.Failed(context);
+            }
+        }
+
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         var route = new ConsentWorkflowRoute(
             tenantId.Value,
@@ -164,6 +184,12 @@ public static partial class ConsentWorkflowAdminEndpoints
             actorSid,
             now);
 
+        DryRunQuery.MarkAudit(context, dryRun);
+        if (dryRun)
+        {
+            return RouteResult(context, route);
+        }
+
         ConsentWorkflowRoute saved;
         try
         {
@@ -174,7 +200,7 @@ public static partial class ConsentWorkflowAdminEndpoints
             return SafeErrorResults.Problem(StatusCodes.Status409Conflict, ex.ErrorCode, RouteTargetConflictDetail, context);
         }
 
-        return Results.Ok(ToRouteResponse(saved));
+        return RouteResult(context, saved);
     }
 
     /// <summary>Hard cap of routes in the list response; the response says so when it is exceeded.</summary>
@@ -218,7 +244,7 @@ public static partial class ConsentWorkflowAdminEndpoints
         var route = await adminRepo.GetWorkflowRouteAsync(tenantId, parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
         return route is null
             ? ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Workflow route was not found.")
-            : Results.Ok(ToRouteResponse(route));
+            : RouteResult(context, route);
     }
 
     internal static async Task<IResult> DeleteRouteAsync(
@@ -257,6 +283,16 @@ public static partial class ConsentWorkflowAdminEndpoints
         TimeProvider? timeProvider,
         CancellationToken ct)
     {
+        if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
+        if (!IfMatchPrecondition.TryRead(context, required: false, out var ifMatch, out var ifMatchError))
+        {
+            return ifMatchError!;
+        }
+
         if (body is null
             || string.IsNullOrWhiteSpace(body.Name)
             || string.IsNullOrWhiteSpace(body.ClientId))
@@ -277,6 +313,12 @@ public static partial class ConsentWorkflowAdminEndpoints
 
         var (tenantId, actorSid) = ResolveTenantAndActor(context);
         var existing = await configRepo.GetExternalWorkflowSystemAsync(tenantId, id, ct).ConfigureAwait(false);
+
+        // The read is tenant-scoped: a system of another tenant and an unknown id give the same answer.
+        if (!EntityTagMatch.Matches(ifMatch, existing is null ? null : ExternalSystemETag(existing)))
+        {
+            return IfMatchPrecondition.Failed(context);
+        }
 
         ExternalWorkflowSystemRole role;
         try
@@ -368,6 +410,12 @@ public static partial class ConsentWorkflowAdminEndpoints
             (body.Enabled ?? true) ? null : existing?.DisabledAt ?? now,
             role);
 
+        DryRunQuery.MarkAudit(context, dryRun);
+        if (dryRun)
+        {
+            return ExternalSystemResult(context, system);
+        }
+
         ExternalWorkflowSystem saved;
         try
         {
@@ -378,7 +426,7 @@ public static partial class ConsentWorkflowAdminEndpoints
             return SafeErrorResults.Problem(StatusCodes.Status409Conflict, ex.ErrorCode, ExternalSystemRoleConflictDetail, context);
         }
 
-        return Results.Ok(ToExternalSystemResponse(saved));
+        return ExternalSystemResult(context, saved);
     }
 
     internal static async Task<IResult> GetExternalSystemAsync(
@@ -391,7 +439,7 @@ public static partial class ConsentWorkflowAdminEndpoints
         var system = await configRepo.GetExternalWorkflowSystemAsync(tenantId, id, ct).ConfigureAwait(false);
         return system is null
             ? ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "External workflow system was not found.")
-            : Results.Ok(ToExternalSystemResponse(system));
+            : ExternalSystemResult(context, system);
     }
 
     internal static async Task<IResult> DisableExternalSystemAsync(
@@ -545,6 +593,41 @@ public static partial class ConsentWorkflowAdminEndpoints
                 mode = default;
                 return false;
         }
+    }
+
+    /// <summary>Entity tag of a route: its stored fields without the timestamp the store may round.</summary>
+    internal static string RouteETag(ConsentWorkflowRoute route) => ContentEntityTag.Of(
+        route.TenantId,
+        route.ScopeKind.ToSqlString(),
+        route.ScopeRef,
+        route.Mode.ToSqlString(),
+        route.ExternalSystemId?.ToString("D"),
+        ContentEntityTag.Format(route.MaxDurationDays),
+        ContentEntityTag.Format(route.RequestTimeoutDays),
+        route.RequireResolvableApprover ? "1" : "0",
+        route.UpdatedBy);
+
+    /// <summary>Entity tag of an external system; the protected webhook secret enters only the one-way hash.</summary>
+    internal static string ExternalSystemETag(ExternalWorkflowSystem system) => ContentEntityTag.Of(
+        system.Id.ToString("D"),
+        system.TenantId,
+        system.Name,
+        system.ClientId,
+        system.WebhookUrl,
+        system.WebhookSecretProtected,
+        system.Enabled ? "1" : "0",
+        system.Role.ToApiString());
+
+    private static IResult RouteResult(HttpContext context, ConsentWorkflowRoute route)
+    {
+        context.Response.Headers.ETag = IfMatchPrecondition.ToETag(RouteETag(route));
+        return Results.Ok(ToRouteResponse(route));
+    }
+
+    private static IResult ExternalSystemResult(HttpContext context, ExternalWorkflowSystem system)
+    {
+        context.Response.Headers.ETag = IfMatchPrecondition.ToETag(ExternalSystemETag(system));
+        return Results.Ok(ToExternalSystemResponse(system));
     }
 
     private static object ToRouteResponse(ConsentWorkflowRoute route) => new

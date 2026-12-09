@@ -54,7 +54,7 @@ public static class HitLEndpoints
     {
         // One decision sub-resource per ticket: the action is part of the body, the gate is shared by both outcomes.
         app.MapPost("/api/v1/governance/hitl/tickets/{ticketId}/decision", DecideTicketAsync)
-            .RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
+            .RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved).WithIdempotencyKey();
 
         return app;
     }

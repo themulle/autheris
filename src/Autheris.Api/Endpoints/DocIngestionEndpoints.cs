@@ -172,7 +172,7 @@ public static class DocIngestionEndpoints
             {
                 if (!TryParseETagVersion(ifMatchHeader, out var parsedVersion))
                 {
-                    return ApiProblems.Problem(StatusCodes.Status412PreconditionFailed, ApiErrorCodes.VersionMismatch, "Invalid If-Match ETag header.", httpContext);
+                    return ApiProblems.Problem(StatusCodes.Status412PreconditionFailed, ApiErrorCodes.PreconditionFailed, "Invalid If-Match ETag header.", httpContext);
                 }
 
                 expectedVersion = parsedVersion;
@@ -414,7 +414,7 @@ public static class DocIngestionEndpoints
             "DOC_ID_RESERVED" => ApiProblems.Conflict(ApiErrorCodes.DocIdReserved, result.Message, httpContext),
             "DOC_EXISTS" => ApiProblems.Conflict(ApiErrorCodes.DocExists, result.Message, httpContext),
             "DOC_QUOTA_EXCEEDED" => ApiProblems.Conflict(ApiErrorCodes.DocQuotaExceeded, result.Message, httpContext),
-            "VERSION_MISMATCH" => ApiProblems.Problem(StatusCodes.Status412PreconditionFailed, ApiErrorCodes.VersionMismatch, result.Message, httpContext),
+            ApiErrorCodes.PreconditionFailed => ApiProblems.Problem(StatusCodes.Status412PreconditionFailed, ApiErrorCodes.PreconditionFailed, result.Message, httpContext),
             "DOC_NOT_FOUND" => ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The requested document was not found.", httpContext),
             "DOC_TOO_LARGE" => ApiProblems.PayloadTooLarge(result.Message, httpContext, ApiErrorCodes.DocTooLarge),
             "DOC_EMPTY" => ApiProblems.BadRequest(ApiErrorCodes.DocEmpty, result.Message, httpContext),

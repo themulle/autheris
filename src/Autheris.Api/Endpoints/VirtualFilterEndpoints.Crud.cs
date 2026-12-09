@@ -58,14 +58,23 @@ public static partial class VirtualFilterEndpoints
         var tenant = EndpointSecurity.GetRequestTenant(context);
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
         var profile = snapshot.Profiles.FirstOrDefault(p => p.TenantId == tenant && string.Equals(p.Name, name, StringComparison.Ordinal));
-        return profile is null
-            ? ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The requested resource was not found.")
-            : Results.Ok(ProfileView(profile));
+        if (profile is null)
+        {
+            return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The requested resource was not found.");
+        }
+
+        context.Response.Headers.ETag = IfMatchPrecondition.ToETag(profile.ComputeDefinitionHash());
+        return Results.Ok(ProfileView(profile));
     }
 
     internal static Task<IResult> PutFilterAsync(string name, HttpContext context, VirtualFilterAdministrationService service) =>
         ExecuteAsync(context, requiredRole: null, async (security, actor) =>
         {
+            if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
+            {
+                return dryRunError!;
+            }
+
             var body = await ReadAsync<FilterBody>(context).ConfigureAwait(false);
             var requiredRole = body.Sql != null ? GatewayRole.GovernanceAdmin : GatewayRole.FilterAdmin;
             if (!security.HasRole(requiredRole))
@@ -80,7 +89,8 @@ public static partial class VirtualFilterEndpoints
                 return preconditionError!;
             }
 
-            var saved = await service.SaveFilterAsync(body.ToModel(name, tenant), actor, expected, context.RequestAborted).ConfigureAwait(false);
+            DryRunQuery.MarkAudit(context, dryRun);
+            var saved = await service.SaveFilterAsync(body.ToModel(name, tenant), actor, expected, dryRun, context.RequestAborted).ConfigureAwait(false);
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(saved.ComputeDefinitionHash());
             return Results.Ok(FilterView(saved));
         });
@@ -95,6 +105,11 @@ public static partial class VirtualFilterEndpoints
     internal static Task<IResult> PutProfileAsync(string name, HttpContext context, VirtualFilterAdministrationService service) =>
         ExecuteAsync(context, GatewayRole.GovernanceAdmin, async (security, actor) =>
         {
+            if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
+            {
+                return dryRunError!;
+            }
+
             var body = await ReadAsync<ProfileBody>(context).ConfigureAwait(false);
             var tenant = EndpointSecurity.GetRequestTenant(context);
 
@@ -110,7 +125,8 @@ public static partial class VirtualFilterEndpoints
             }
 
             var model = body.ToModel(name, tenant);
-            var saved = await service.SaveProfileAsync(model, actor with { IsDataGovernance = true }, body.ExplicitKeyBudgets(model), expected, context.RequestAborted).ConfigureAwait(false);
+            DryRunQuery.MarkAudit(context, dryRun);
+            var saved = await service.SaveProfileAsync(model, actor with { IsDataGovernance = true }, body.ExplicitKeyBudgets(model), expected, dryRun, context.RequestAborted).ConfigureAwait(false);
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(saved.ComputeDefinitionHash());
             return Results.Ok(ProfileView(saved));
         });

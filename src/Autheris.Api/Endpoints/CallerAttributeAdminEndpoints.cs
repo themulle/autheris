@@ -112,6 +112,11 @@ public static class CallerAttributeAdminEndpoints
     internal static Task<IResult> PutDefinitionAsync(string name, HttpContext context, CallerAttributeAdministrationService service) =>
         ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
         {
+            if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
+            {
+                return dryRunError!;
+            }
+
             var body = await ReadAsync<DefinitionBody>(context).ConfigureAwait(false);
             var tenant = EndpointSecurity.GetRequestTenant(context);
 
@@ -121,7 +126,8 @@ public static class CallerAttributeAdminEndpoints
             }
 
             var definition = body.ToModel(name, tenant);
-            await service.SaveDefinitionAsync(definition, actor, expected, context.RequestAborted).ConfigureAwait(false);
+            DryRunQuery.MarkAudit(context, dryRun);
+            await service.SaveDefinitionAsync(definition, actor, expected, dryRun, context.RequestAborted).ConfigureAwait(false);
             var hash = definition.ComputeDefinitionHash();
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(hash);
             return Results.Ok(new { name, status = "Active", hash });
@@ -167,6 +173,11 @@ public static class CallerAttributeAdminEndpoints
     internal static Task<IResult> PutServiceSetAsync(HttpContext context, CallerAttributeAdministrationService service) =>
         ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
         {
+            if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
+            {
+                return dryRunError!;
+            }
+
             var body = await ReadAsync<ServiceSetBody>(context).ConfigureAwait(false);
             var tenant = EndpointSecurity.GetRequestTenant(context);
 
@@ -175,7 +186,8 @@ public static class CallerAttributeAdminEndpoints
                 return preconditionError!;
             }
 
-            await service.SaveServiceSetAsync(tenant, body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, expected, context.RequestAborted).ConfigureAwait(false);
+            DryRunQuery.MarkAudit(context, dryRun);
+            await service.SaveServiceSetAsync(tenant, body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, expected, dryRun, context.RequestAborted).ConfigureAwait(false);
             var applied = new ServiceAttributeSet(Guid.Empty, tenant, CallerAttributeNameRules.CanonicalApplicationId(body.ApplicationId ?? string.Empty), body.Attribute ?? string.Empty, body.Values ?? [], FilterApprovalStatus.Active);
             var setHash = applied.ComputeValuesHash();
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(setHash);
