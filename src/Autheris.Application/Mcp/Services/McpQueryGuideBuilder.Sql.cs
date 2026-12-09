@@ -5,6 +5,8 @@ using System.Text;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Sql;
 using Autheris.Domain.Options;
+using TrinoSqlEngine;
+using TrinoSqlEngine.Ast.Emit;
 
 /// <summary>The WebSQL section of the agent query guide. Rendered only while WebSQL is enabled.</summary>
 public static partial class McpQueryGuideBuilder
@@ -27,6 +29,7 @@ public static partial class McpQueryGuideBuilder
 
         AppendSqlEntryPoints(sb, switches);
         AppendSqlDialect(sb, webSql, switches?.ProceduresEnabled == true);
+        AppendSqlLanguageRules(sb);
         AppendSqlParameters(sb, webSql);
         AppendSqlPaging(sb, webSql);
         AppendSqlView(sb, Tool(switches, McpDatasetTools.QuerySql));
@@ -78,6 +81,21 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine();
     }
 
+    /// <summary>Language rules agents otherwise learn by trial and error; each is pinned by a test against the parser or the rewriter.</summary>
+    private static void AppendSqlLanguageRules(StringBuilder sb)
+    {
+        sb.AppendLine("### Language Rules");
+        sb.AppendLine("- **Every statement names a table.** A statement without a table (`SELECT <expression>` without `FROM`) is refused (403 `" + GovernedSqlErrorCodes.PolicyViolation + "`, with a `hint`), so a function cannot be probed on its own and such a refusal says nothing about any data source. Probe on a table of the source (`SELECT <expression> FROM <source>.<schema>.<table> LIMIT 1`) or ask `SHOW FUNCTIONS FROM <source>`.");
+        sb.AppendLine("- **Fixed instants:** `TIMESTAMP '2026-10-01 00:00:00'` (also with `T`), `DATE '2026-10-01'` and `TIME '08:30:00'`, written in ISO form without a zone. A zone or offset inside the literal (`TIMESTAMP '2026-10-01 00:00:00 UTC'`) is refused (422 `" + GovernedSqlErrorCodes.ConstructNotSupported + "`); use `convert_timezone` instead.");
+        sb.AppendLine("- **Relative instants:** `CURRENT_TIMESTAMP - INTERVAL '30' DAY`, `current_date - INTERVAL '1' MONTH`. An interval has one field and a non-negative integer (`INTERVAL '-30' DAY` is refused; subtract instead).");
+        sb.AppendLine("- **Date parts:** `EXTRACT(field FROM x)` works on every source with the fields `YEAR`, `QUARTER`, `MONTH`, `WEEK` (ISO week), `DAY`, `DAY_OF_WEEK` (ISO: Monday = 1 ... Sunday = 7), `DAY_OF_YEAR`, `HOUR`, `MINUTE`, `SECOND` (Oracle: no `DAY_OF_WEEK`; SQL Server and Oracle: no `YEAR_OF_WEEK`). `date_trunc('month', x)`, `date_add('day', n, x)` and `year(x)` ... `second(x)` are translated for every source. Remainders: `mod(a, b)` or `a % b`.");
+        sb.AppendLine("- **No `FORMAT`:** `format`, `date_format` and `to_char` are not general functions (refused with 403 `" + GovernedSqlErrorCodes.FunctionNotPermitted + "` where the source has no such function). Build labels from `EXTRACT(...)`, `date_trunc(...)` or `CAST(x AS varchar)` with `concat(...)`; on SQL Server also `datename(month, x)`.");
+        sb.AppendLine("- **Quoted names:** names with umlauts, spaces or other characters go in double quotes (`\"Menge kg\"`; a double quote inside is doubled). A dot or control character inside a quoted name is refused (400 `" + GovernedSqlErrorCodes.SyntaxError + "`), and any name starting with `" + ReservedIdentifierException.Prefix + "`, quoted or not, is reserved (400 `" + GovernedSqlErrorCodes.ReservedIdentifier + "`).");
+        sb.AppendLine("- **Selectable sort:** `" + SelectableSortPattern + "`: one `CASE` per sort column (columns of different types in one `CASE` do not mix), ending with a unique column. A masked column in any branch is refused (403 `" + GovernedSqlErrorCodes.FilterOnMaskedColumn + "`).");
+        sb.AppendLine("- **Tables with a row policy:** whether a row policy applies depends on the caller, not on the statement. On such a table an expression that could raise an error on a hidden row (a `CAST` that can fail, a division, arithmetic that can overflow) is refused (422 `" + GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed + "`, with a `hint`) on every SQL surface (HTTP, MCP and the Trino transport). Write `TRY_CAST(x AS ...)` instead of `CAST` and `a / NULLIF(b, 0)` as divisor, so a statement works for every caller.");
+        sb.AppendLine();
+    }
+
     private static void AppendSqlParameters(StringBuilder sb, WebSqlOptions webSql)
     {
         sb.AppendLine("### Parameters");
@@ -99,7 +117,9 @@ public static partial class McpQueryGuideBuilder
             $"- For the following page send the same `sql`, `parameters` and `dataSource` with `\"next\": \"<token>\"`. `page` may be left out; if sent, its `size` must match. The token is signed and bound to the statement, the parameter values, the caller, the tenant, the data source and the transport, and it expires after {webSql.Paging.TokenLifetimeMinutes} minutes. Otherwise: 400 `SQL_PAGING_TOKEN_INVALID`.");
         sb.AppendLine("- A paged statement needs a top-level `ORDER BY` and no `LIMIT` or `OFFSET` of its own. End the `ORDER BY` with a unique column (for example the primary key); the gateway adds no ordering.");
         sb.AppendLine(CultureInfo.InvariantCulture,
-            $"- `pagingUnavailable` says why there is no `next`: `order_by_required`, `statement_has_limit` or `federated` (the rows come back unpaged under the normal row limit); `offset_limit` (the next offset would exceed {webSql.Paging.MaxOffset}); `caller_not_bindable` (the caller has no stable identity).");
+            $"- `pagingUnavailable` says why there is no `next`: `order_by_required`, `statement_has_limit` or `federated` (the rows come back unpaged under the normal row limit); `offset_limit` (the next offset would exceed {webSql.Paging.MaxOffset} and the statement does not qualify for key continuation); `caller_not_bindable` (the caller has no stable identity).");
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
+            $"- **Beyond {webSql.Paging.MaxOffset} rows:** `next` continues by key (no offset limit) when the statement reads a single table with no `JOIN`, `WITH`, `GROUP BY`, `HAVING`, `DISTINCT`, window function or own `LIMIT`/`OFFSET`, and its `ORDER BY` has plain columns (or `CASE @sort WHEN ... THEN <column> END` items) that end with the full key: the primary key, else a unique index without NULLs (at most {KeysetLimits.MaxKeyColumns} items; on Oracle not a text key). Every `ORDER BY` column is in the `SELECT`, unmasked and not renamed by an alias."));
         sb.AppendLine("- Paging is refused together with `wait_timeout` and for statements other than `SELECT` (400 `SQL_PAGING_UNSUPPORTED`).");
         sb.AppendLine();
     }
@@ -134,7 +154,7 @@ public static partial class McpQueryGuideBuilder
             $"- Statements up to {webSql.MaxQueryLength} characters; request bodies up to 2 MB. Execution stops after {webSql.ExecutionTimeoutSeconds} s (504 `SQL_TIMEOUT`).");
         sb.AppendLine(CultureInfo.InvariantCulture,
             $"- Without `LIMIT` at most {webSql.DefaultMaxRows} rows; a `LIMIT` above {webSql.MaxAllowedRows} is capped. `truncated: true` (and the header `X-Autheris-Truncated: true`) means that more rows existed.");
-        sb.AppendLine("- Response: `columns` (`name`, `type` as a Trino type name such as `integer`, `varchar`, `decimal(12,2)` or `timestamp(3) with time zone`, `nullable`, `masked`), `rows` (objects by column name; arrays in column order with `?format=arrays`), `rowCount`, `truncated`, and when present `page`, `next`, `pagingUnavailable`, `resultCache` (`status`, `ageSeconds`, `reason` including `max_age` and `store_disabled`) and `indexHints`. `indexHints` lists tables read without a usable index (`reason: NO_USABLE_INDEX`) and the columns an index would help with.");
+        sb.AppendLine("- Response: `columns` (`name`, `type` as a Trino type name such as `integer`, `varchar`, `decimal(12,2)` or `timestamp(3) with time zone`, `nullable`, `masked`), `rows` (objects by column name; arrays in column order with `?format=arrays`), `rowCount`, `truncated`, and when present `page`, `next`, `pagingUnavailable`, `resultCache` (`status`, `ageSeconds`, `reason` including `max_age` and `store_disabled`) and `indexHints`. `indexHints` lists tables read without a usable index and the columns an index would help with: `reason: NO_USABLE_INDEX` when the declared indexes do not fit, `INDEXES_UNKNOWN` when the catalog declares no index beyond the key (the source may still have one; do not rewrite a statement for that alone).");
         sb.AppendLine();
     }
 
