@@ -161,7 +161,7 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
 
         if (options.Top is < 0)
         {
-            return Error(400, "InvalidQueryOption", "The query parameter '$top' must be a non-negative integer.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$top' must be a non-negative integer.");
         }
 
         // $select picks the dimensions to group by; without it the set groups by every dimension it declares.
@@ -171,7 +171,7 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
             var fields = options.Select.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (fields.Length == 0)
             {
-                return Error(400, "InvalidQueryOption", "The query parameter '$select' must specify at least one property.");
+                return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$select' must specify at least one property.");
             }
 
             foreach (var field in fields)
@@ -183,7 +183,7 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
 
                 if (entitySet.FindDimension(field) is not { } dimension)
                 {
-                    return Error(400, "InvalidQueryOption", "The query parameter '$select' names a property the entity set does not have.");
+                    return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$select' names a property the entity set does not have.");
                 }
 
                 if (!selectedDimensions.Contains(dimension))
@@ -202,7 +202,7 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
         {
             if (!TryParseOrderBy(options.OrderBy, out var parsedOrder, out var orderError))
             {
-                return Error(400, "InvalidQueryOption", orderError);
+                return Error(400, ODataErrorCodes.InvalidQueryOption, orderError);
             }
 
             var ordered = new List<TableOrderBy>(parsedOrder.Count);
@@ -218,7 +218,7 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
                 }
                 else
                 {
-                    return Error(400, "InvalidQueryOption", "The query parameter '$orderby' names a property the result does not have.");
+                    return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$orderby' names a property the result does not have.");
                 }
             }
 
@@ -236,14 +236,14 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Invalid OData $filter expression for metric entity set {EntitySet}.", entitySet.EntitySetName);
-                return Error(400, "InvalidQueryOption", "Invalid $filter expression.");
+                return Error(400, ODataErrorCodes.InvalidQueryOption, "Invalid $filter expression.");
             }
 
             foreach (var column in where.ReferencedColumns)
             {
                 if (entitySet.FindDimension(column) is null)
                 {
-                    return Error(400, "InvalidQueryOption", "The query parameter '$filter' may only reference dimension properties of the entity set.");
+                    return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$filter' may only reference dimension properties of the entity set.");
                 }
             }
         }

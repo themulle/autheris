@@ -8,22 +8,12 @@ namespace Autheris.Tests.Architecture;
 /// </summary>
 internal static class ApiNamespaceMoves
 {
-    /// <summary>Retired prefixes; no mapped route may start with one of them (the temporary allowlist covers the sunsetting, EU AI Act and GDPR routes).</summary>
+    /// <summary>Retired prefixes; no mapped route may start with one of them.</summary>
     internal static readonly string[] RetiredPrefixes =
     [
         "/api/governance", "/api/auth", "/api/admin", "/api/webhooks", "/api/dev",
         "/modules/dbt", "/modules/events",
         "/api/v1/consent", "/api/v1/governance/consents", "/api/v1/usage/me", "/api/v1/governance/2fa",
-    ];
-
-    /// <summary>Routes that stay under <c>/api/governance</c> for now (moved together with the SQL statement routes).</summary>
-    internal static readonly string[] TemporaryUnmovedRoutes =
-    [
-        "GET /api/governance/sunsetting/rules",
-        "POST /api/governance/sunsetting/rules",
-        "POST /api/governance/sunsetting/evaluate",
-        "GET /api/governance/eu-ai-act/article-10-certificate",
-        "GET /api/governance/gdpr/export-pdf",
     ];
 
     /// <summary>
@@ -51,6 +41,11 @@ internal static class ApiNamespaceMoves
         ("GET /api/governance/system/metrics", "/api/v1/governance/system/metrics"),
         ("GET /api/governance/system/health", "/api/v1/governance/system/health"),
         ("GET /api/governance/system/resource-groups", "/api/v1/governance/system/resource-groups"),
+        ("GET /api/governance/sunsetting/rules", "/api/v1/governance/sunsetting/rules"),
+        ("POST /api/governance/sunsetting/rules", "/api/v1/governance/sunsetting/rules"),
+        ("POST /api/governance/sunsetting/evaluate", "/api/v1/governance/sunsetting/evaluate"),
+        ("GET /api/governance/eu-ai-act/article-10-certificate", "/api/v1/governance/eu-ai-act/article-10-certificate"),
+        ("GET /api/governance/gdpr/export-pdf", "/api/v1/governance/gdpr/export-pdf"),
         ("GET /api/auth/login", "/api/v1/auth/login"),
         ("POST /api/auth/login", "/api/v1/auth/login"),
         ("POST /api/auth/logout", "/api/v1/auth/logout"),

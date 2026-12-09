@@ -55,7 +55,7 @@ public sealed partial class ODataHandler
             case Autheris.Domain.Exceptions.TableNotFoundException nfEx:
                 _logger.LogWarning("OData query for {Table} not found: {Message}", table, nfEx.Message);
                 // Same answer as for a denied table outside Development: no existence oracle.
-                return _verboseErrors ? Error(404, "NOT_FOUND", nfEx.Message) : Error(403, "ACCESS_DENIED", GenericDenied);
+                return _verboseErrors ? Error(404, ODataErrorCodes.ResourceNotFound, nfEx.Message) : Error(403, "ACCESS_DENIED", GenericDenied);
             case Autheris.Domain.Exceptions.GatewayUnauthorizedException unEx:
                 _logger.LogWarning("OData query for {Table} unauthorized: {Message}", table, unEx.Message);
                 return Error(401, "UNAUTHORIZED", ODataErrorCodes.UnauthorizedMessage);

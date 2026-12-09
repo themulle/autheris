@@ -67,18 +67,18 @@ public sealed class GovernanceAdvancedMoatsIntegrationTests : IClassFixture<Gove
         );
 
         // 1. Register rule
-        var registerResponse = await client.PostAsJsonAsync("/api/governance/sunsetting/rules", rule);
+        var registerResponse = await client.PostAsJsonAsync("/api/v1/governance/sunsetting/rules", rule);
         registerResponse.StatusCode.ShouldBe(HttpStatusCode.Created);
 
         // 2. Query rules
-        var getRulesResponse = await client.GetAsync("/api/governance/sunsetting/rules");
+        var getRulesResponse = await client.GetAsync("/api/v1/governance/sunsetting/rules");
         getRulesResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var rules = await getRulesResponse.Content.ReadFromJsonAsync<FieldSunsettingRule[]>(WireJson);
         rules.ShouldNotBeNull();
         rules.ShouldContain(r => r.TargetTable == "Customers" && r.FieldName == "old_identifier");
 
         // 3. Evaluate during Warning phase (now - 5 days)
-        var evalWarningResponse = await client.PostAsJsonAsync("/api/governance/sunsetting/evaluate", new EvaluateFieldSunsettingRequest(
+        var evalWarningResponse = await client.PostAsJsonAsync("/api/v1/governance/sunsetting/evaluate", new EvaluateFieldSunsettingRequest(
             TargetTable: "Customers",
             FieldName: "old_identifier",
             EvaluationDate: baseTime.AddDays(-5)
@@ -91,7 +91,7 @@ public sealed class GovernanceAdvancedMoatsIntegrationTests : IClassFixture<Gove
         evalResult.DeprecationNotice.ShouldContain("new_uuid");
 
         // 4. Evaluate after SunsetAt (Hard Sunset) -> 410 Gone
-        var evalHardSunsetResponse = await client.PostAsJsonAsync("/api/governance/sunsetting/evaluate", new EvaluateFieldSunsettingRequest(
+        var evalHardSunsetResponse = await client.PostAsJsonAsync("/api/v1/governance/sunsetting/evaluate", new EvaluateFieldSunsettingRequest(
             TargetTable: "Customers",
             FieldName: "old_identifier",
             EvaluationDate: baseTime.AddDays(15)

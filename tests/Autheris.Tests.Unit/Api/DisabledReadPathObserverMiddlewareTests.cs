@@ -84,7 +84,7 @@ public sealed class DisabledReadPathObserverMiddlewareTests
     [InlineData("/api/v1/data", true)]
     [InlineData("/api/v1/data/x", true)]
     [InlineData("/API/V1/DATA/d/s/t", true)]
-    [InlineData("/api/v1/data/d/s/t/change-token", true)]
+    [InlineData("/api/v1/data/d/s/t/changes/token", true)]
     [InlineData("/api/v1/catalog/datasets/a.b.c/sample-rows", true)]
     [InlineData("/api/v1/database", false)]
     [InlineData("/api/v1/data-nonexistent", false)]

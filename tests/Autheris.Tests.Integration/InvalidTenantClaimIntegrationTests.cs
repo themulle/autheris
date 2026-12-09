@@ -40,7 +40,7 @@ public sealed class InvalidTenantClaimIntegrationTests : IClassFixture<InvalidTe
         client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin");
         client.DefaultRequestHeaders.Add("X-Test-Tenant", "evil<script>tenant");
 
-        var response = await client.GetAsync("/api/governance/sunsetting/rules");
+        var response = await client.GetAsync("/api/v1/governance/sunsetting/rules");
         var body = await response.Content.ReadAsStringAsync();
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);

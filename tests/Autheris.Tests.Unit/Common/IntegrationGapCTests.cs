@@ -494,7 +494,8 @@ public sealed class IntegrationGapCTests
 
     private static GovernedSqlExecutionService CreateSqlService(
         List<string> allowedDataSources,
-        Dictionary<string, List<string>> tenantAllowlist)
+        Dictionary<string, List<string>> tenantAllowlist,
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
     {
         var options = new GatewayOptions
         {
@@ -544,7 +545,8 @@ public sealed class IntegrationGapCTests
             environment: devEnv,
             logger: NullLogger<GovernedSqlExecutionService>.Instance,
             consentRepository: consentRepository,
-            secretProvider: null);
+            secretProvider: null,
+            liveEnablement: liveEnablement);
     }
 
     private static Task ExecuteAsync(GovernedSqlExecutionService service, string? dataSource) =>
@@ -564,6 +566,28 @@ public sealed class IntegrationGapCTests
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "hr_prod"));
         ex.Message.ShouldBe(SqlDataSourceResolver.DataSourceNotEnabledMessage);
 
+        await Should.NotThrowAsync(() => ExecuteAsync(service, "analytics"));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task C03_SourceRemovedAtRuntime_AnswersLikeUnknown_ThroughTheGovernedPipeline()
+    {
+        // The configured options still list "hr_prod"; the hot-reloaded allowlist (the transport gate's snapshot) no longer does.
+        var live = new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["analytics"] } };
+        using var enablement = new Autheris.Application.DataSources.HierarchicalDataSourceOptionsResolver(
+            new Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.FixedMonitor<Autheris.Domain.Options.DataSources.DataSourceConfigurationOptions>(new()),
+            new Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.FixedMonitor<GatewayOptions>(live));
+        var service = CreateSqlService(
+            ["analytics", "hr_prod"],
+            new Dictionary<string, List<string>> { [Tenant] = ["analytics", "hr_prod"] },
+            enablement);
+
+        var removed = await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "hr_prod"));
+        var unknown = await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "never_enabled"));
+
+        removed.Message.ShouldBe(unknown.Message);
+        removed.Message.ShouldBe(SqlDataSourceResolver.DataSourceNotEnabledMessage);
         await Should.NotThrowAsync(() => ExecuteAsync(service, "analytics"));
     }
 

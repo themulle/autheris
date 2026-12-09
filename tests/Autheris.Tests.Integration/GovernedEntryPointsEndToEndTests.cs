@@ -273,12 +273,12 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
         var submit = await client.PostAsJsonAsync("/api/v1/jobs/query", new { query = "SELECT id, name FROM main.ep_orders ORDER BY id", format = "json" });
         submit.StatusCode.ShouldBe(HttpStatusCode.Accepted, await submit.Content.ReadAsStringAsync());
         using var accepted = JsonDocument.Parse(await submit.Content.ReadAsStringAsync());
-        var jobId = accepted.RootElement.GetProperty("jobId").GetString()!;
+        var jobId = accepted.RootElement.GetProperty("id").GetString()!;
 
         string? result = null;
         for (var attempt = 0; attempt < 60 && result is null; attempt++)
         {
-            var status = await client.GetAsync($"/api/v1/jobs/{jobId}/status");
+            var status = await client.GetAsync($"/api/v1/jobs/{jobId}");
             using var statusJson = JsonDocument.Parse(await status.Content.ReadAsStringAsync());
             var state = statusJson.RootElement.GetProperty("state").ToString();
             if (state is "COMPLETED")

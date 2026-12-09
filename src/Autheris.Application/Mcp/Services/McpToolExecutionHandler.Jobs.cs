@@ -149,7 +149,7 @@ public sealed partial class McpToolExecutionHandler
             jobId = job.JobId,
             state = job.State.ToString(),
             createdAt = job.CreatedAt,
-            statusUrl = $"{JobsRoute}/{job.JobId}/status",
+            statusUrl = $"{JobsRoute}/{job.JobId}",
             resultDownloadUrl = $"{JobsRoute}/{job.JobId}/result",
             next = $"Call {McpDatasetTools.GetQueryJob} with this jobId until state is Completed, then download resultDownloadUrl over HTTP with the same bearer token.",
         }, JsonOpts);

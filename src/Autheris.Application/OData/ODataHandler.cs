@@ -17,7 +17,7 @@ using Microsoft.Extensions.Logging;
 
 public sealed partial class ODataHandler : IODataHandler
 {
-    private const string GenericDenied = "Access denied.";
+    private const string GenericDenied = ODataErrorCodes.AccessDeniedMessage;
 
     /// <summary>
     /// O6: Upper bound for $skip. Larger offsets make the database read and discard that many filtered rows per page;
@@ -567,17 +567,17 @@ public sealed partial class ODataHandler : IODataHandler
 
         if (top.HasValue && top.Value < 0)
         {
-            return Error(400, "InvalidQueryOption", "The query parameter '$top' must be a non-negative integer.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$top' must be a non-negative integer.");
         }
 
         if (skip.HasValue && skip.Value < 0)
         {
-            return Error(400, "InvalidQueryOption", "The query parameter '$skip' must be a non-negative integer.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$skip' must be a non-negative integer.");
         }
 
         if (skip.HasValue && skip.Value > MaxSkip)
         {
-            return Error(400, "InvalidQueryOption", $"The query parameter '$skip' must not exceed {MaxSkip}.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, $"The query parameter '$skip' must not exceed {MaxSkip}.");
         }
 
         // 4a.3: $orderby is a comma separated list of "property [asc|desc]".
@@ -586,7 +586,7 @@ public sealed partial class ODataHandler : IODataHandler
         {
             if (!TryParseOrderBy(orderBy, out var parsedOrder, out var orderError))
             {
-                return Error(400, "InvalidQueryOption", orderError);
+                return Error(400, ODataErrorCodes.InvalidQueryOption, orderError);
             }
 
             orderByColumns = parsedOrder;
@@ -601,7 +601,7 @@ public sealed partial class ODataHandler : IODataHandler
         var skipToken = extensions.SkipToken;
         if (skipToken is not null && (skip.HasValue || orderByColumns is not null))
         {
-            return Error(400, "InvalidQueryOption", "The query option '$skiptoken' cannot be combined with '$skip' or '$orderby'.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, "The query option '$skiptoken' cannot be combined with '$skip' or '$orderby'.");
         }
 
         IReadOnlyList<string>? expandNames = null;
@@ -629,7 +629,7 @@ public sealed partial class ODataHandler : IODataHandler
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Invalid OData $filter expression for {Table}.", table);
-                return Error(400, "InvalidQueryOption", "Invalid $filter expression.");
+                return Error(400, ODataErrorCodes.InvalidQueryOption, "Invalid $filter expression.");
             }
         }
 
@@ -731,7 +731,7 @@ public sealed partial class ODataHandler : IODataHandler
 
                 if (includeCount && totalCount == null)
                 {
-                    return Error(501, "NotImplemented", "The total row count cannot be determined for this data source.");
+                    return Error(501, ODataErrorCodes.NotImplemented, "The total row count cannot be determined for this data source.");
                 }
 
                 // A token is honoured only while the key is still readable in clear text and still the caller's read order.
@@ -791,7 +791,7 @@ public sealed partial class ODataHandler : IODataHandler
         {
             // Issue #94 (D-10): without an orderable clear column the pages cannot be positioned deterministically. Refuse
             // instead of returning a page that the next one may duplicate or skip. The text names no column.
-            return Error(400, "InvalidQueryOption", Autheris.Application.DataSources.Services.GovernedTableReadPlanner.NoOrderableColumnMessage);
+            return Error(400, ODataErrorCodes.InvalidQueryOption, Autheris.Application.DataSources.Services.GovernedTableReadPlanner.NoOrderableColumnMessage);
         }
 
         if (effectiveTop == 0)
@@ -830,20 +830,20 @@ public sealed partial class ODataHandler : IODataHandler
         fields = [];
         if (string.IsNullOrWhiteSpace(select))
         {
-            return Error(400, "InvalidQueryOption", "The query parameter '$select' must specify at least one property.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$select' must specify at least one property.");
         }
 
         var parts = select.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length == 0)
         {
-            return Error(400, "InvalidQueryOption", "The query parameter '$select' must specify at least one property.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$select' must specify at least one property.");
         }
 
         foreach (var field in parts)
         {
             if (!SqlIdentifierGuard.IsValidIdentifier(field, maxLength: null))
             {
-                return Error(400, "InvalidQueryOption", $"The column '{field}' in '$select' contains invalid characters.");
+                return Error(400, ODataErrorCodes.InvalidQueryOption, $"The column '{field}' in '$select' contains invalid characters.");
             }
         }
 

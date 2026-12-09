@@ -133,7 +133,7 @@ public sealed class ErrorCodeRegistryCoverageTests
     [Fact]
     public void Registry_ResolvesTheCodesOfEveryChannel()
     {
-        foreach (var code in new[] { "EXECUTION_FAILED", "PERMISSION_DENIED", "OLAP_ACCESS_DENIED", "QUERY_COST_QUOTA_EXCEEDED", "InvalidQueryOption", "GRAPHQL_PARSE_FAILED" })
+        foreach (var code in new[] { "EXECUTION_FAILED", "PERMISSION_DENIED", "OLAP_ACCESS_DENIED", "QUERY_COST_QUOTA_EXCEEDED", "INVALID_QUERY_OPTION", "GRAPHQL_PARSE_FAILED" })
         {
             ErrorCodeRegistry.Instance.Contains(code).ShouldBeTrue(code);
         }

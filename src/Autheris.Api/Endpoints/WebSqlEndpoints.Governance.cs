@@ -12,7 +12,9 @@ using System.Threading.Tasks;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Errors;
 using Autheris.Application.Sql.Interfaces;
+using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
+using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -223,13 +225,26 @@ public static partial class WebSqlEndpoints
         return TimeSpan.FromSeconds(5);
     }
 
+    /// <summary>
+    /// Writes a statement answer. A statement that is still queued or running answers its submit with 202, <c>Location</c> and
+    /// <c>Retry-After</c>, and its polls with 200 and <c>Retry-After</c>; a terminal answer is 200 without <c>Retry-After</c>.
+    /// </summary>
     internal static async Task WriteWebSqlStatementResponseAsync(
         HttpContext httpContext,
         StatementExecutionStatus status,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool isSubmit = false)
     {
-        httpContext.Response.StatusCode = StatusCodes.Status200OK;
+        var active = status.State is "QUEUED" or "RUNNING";
+        var self = $"/api/v1/sql/statements/{status.StatementId}";
+        httpContext.Response.StatusCode = isSubmit && active ? StatusCodes.Status202Accepted : StatusCodes.Status200OK;
         httpContext.Response.ContentType = "application/json; charset=utf-8";
+        if (isSubmit && active)
+        {
+            httpContext.Response.Headers.Location = self;
+        }
+
+        AsyncOperationPolling.SetRetryAfterWhileActive(httpContext, active);
 
         // WebSQL findings 2.2: the type (and client type signature) of every column; varchar when unknown.
         var trinoColumns = status.Columns?.Select((name, i) =>
@@ -268,13 +283,17 @@ public static partial class WebSqlEndpoints
         var responseObj = new Dictionary<string, object?>
         {
             ["id"] = status.StatementId,
+            ["kind"] = AsyncOperationKind.SqlStatement.ToWire(),
+            ["state"] = status.State,
+            ["createdAt"] = status.CreatedAt,
+            ["links"] = new AsyncOperationLinks(self, Cancel: active ? self : null),
             ["infoUri"] = $"/ui/query.html?{status.StatementId}",
             ["stats"] = trinoStats
         };
 
-        if (status.State is "QUEUED" or "RUNNING")
+        if (active)
         {
-            responseObj["nextUri"] = $"/api/v1/sql/statements/{status.StatementId}";
+            responseObj["nextUri"] = self;
         }
 
         if (trinoColumns != null)

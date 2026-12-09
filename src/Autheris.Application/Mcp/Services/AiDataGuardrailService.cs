@@ -61,6 +61,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
     private readonly Autheris.Application.Security.IHitLStepUpEnforcer _stepUpEnforcer;
     private readonly Autheris.Application.Security.IHitLStepUpTicketContext? _stepUpTicketContext;
     private readonly Autheris.Application.Analytics.ISemanticMetricAccessEvaluator? _semanticMetricAccess;
+    private readonly Autheris.Application.DataSources.IDataSourceOptionsResolver? _liveEnablement;
 
     private static readonly TimeSpan DefaultRegexTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly Regex EmailRegex = new(@"\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, DefaultRegexTimeout);
@@ -98,8 +99,10 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         IProtectionSnapshotProvider? protectionProvider = null,
         Autheris.Application.Security.IHitLStepUpEnforcer? stepUpEnforcer = null,
         Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null,
-        Autheris.Application.Analytics.ISemanticMetricAccessEvaluator? semanticMetricAccess = null)
+        Autheris.Application.Analytics.ISemanticMetricAccessEvaluator? semanticMetricAccess = null,
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
     {
+        _liveEnablement = liveEnablement;
         _stepUpTicketContext = stepUpTicketContext;
         _semanticMetricAccess = semanticMetricAccess;
         _docLinkReader = docLinkReader;
@@ -416,7 +419,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                     && !string.IsNullOrWhiteSpace(requestedSource))
                 {
                     if (!Autheris.Domain.Common.TenantId.TryParse(sessionContext.TenantId, out var sourceTenant)
-                        || !new Autheris.Application.Sql.Services.SqlDataSourceResolver(_options).TryResolveAllowedDataSource(requestedSource, sourceTenant, out var canonicalSource))
+                        || !new Autheris.Application.Sql.Services.SqlDataSourceResolver(_options, liveEnablement: _liveEnablement).TryResolveAllowedDataSource(requestedSource, sourceTenant, out var canonicalSource))
                     {
                         activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
                         McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);

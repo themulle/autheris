@@ -11,6 +11,7 @@ using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Materialization;
 using Autheris.Domain.Common;
+using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,7 +20,11 @@ using Microsoft.Extensions.Options;
 
 public static partial class WebSqlEndpoints
 {
-    private static async Task HandleWebSqlMaterializeRequest(
+    /// <summary>
+    /// Materializes a governed result. The created handle is returned as a value result so an <c>Idempotency-Key</c> replay can serve it;
+    /// every refusal is written directly by the WebSQL error writer (a started response is never stored).
+    /// </summary>
+    private static async Task<IResult> HandleWebSqlMaterializeRequest(
         HttpContext httpContext,
         IWebSqlMaterializationService materializationService,
         IOptions<GatewayOptions> gatewayOptions,
@@ -33,7 +38,7 @@ public static partial class WebSqlEndpoints
         if (transport == null)
         {
             await WriteWebSqlErrorAsync(httpContext, new Autheris.Domain.Exceptions.TransportNotAllowedException(null, ingress), logger, ct);
-            return;
+            return Results.Empty;
         }
 
         var (rawBody, bodyError) = await EndpointSecurity.TryReadBodyAsync(
@@ -41,7 +46,7 @@ public static partial class WebSqlEndpoints
         if (bodyError != null)
         {
             await bodyError.ExecuteAsync(httpContext).ConfigureAwait(false);
-            return;
+            return Results.Empty;
         }
 
         WebSqlRequestDto? bodyDto;
@@ -53,26 +58,26 @@ public static partial class WebSqlEndpoints
         {
             logger.Warning(ex, "WebSQL materialize request body is not valid JSON. TraceId={TraceId}", httpContext.TraceIdentifier);
             await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.InvalidJson, InvalidRequestBodyMessage, ct);
-            return;
+            return Results.Empty;
         }
 
         if (string.IsNullOrWhiteSpace(bodyDto?.Sql))
         {
             await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.MissingRequiredField, MissingSqlMessage, ct);
-            return;
+            return Results.Empty;
         }
 
         if (HasCaseOnlyDuplicateParameterNames(bodyDto.Parameters))
         {
             await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.BadRequest, DuplicateParameterNameMessage, ct);
-            return;
+            return Results.Empty;
         }
 
         var user = httpContext.User;
         var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
         var tenantId = securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(httpContext);
 
-        await ExecuteMaterializeCoreAsync(
+        return await ExecuteMaterializeCoreAsync(
             httpContext,
             materializationService,
             bodyDto.Sql,
@@ -106,10 +111,14 @@ public static partial class WebSqlEndpoints
             httpContext.Response.ContentType = "application/json; charset=utf-8";
             await using var writer = new Utf8JsonWriter(httpContext.Response.Body);
             writer.WriteStartObject();
+            writer.WriteString("kind", AsyncOperationKind.Materialization.ToWire());
             writer.WriteString("expiresAt", status.ExpiresAt.ToUniversalTime().ToString("O"));
             writer.WriteNumber("rowCount", status.RowCount);
             writer.WriteBoolean("truncated", status.Truncated);
             writer.WriteString("nodeId", status.NodeId);
+            writer.WriteStartObject("links");
+            writer.WriteString("self", MaterializationSelf(handle));
+            writer.WriteEndObject();
             writer.WriteEndObject();
             await writer.FlushAsync(ct).ConfigureAwait(false);
         }
@@ -123,7 +132,7 @@ public static partial class WebSqlEndpoints
         }
     }
 
-    private static async Task ExecuteMaterializeCoreAsync(
+    private static async Task<IResult> ExecuteMaterializeCoreAsync(
         HttpContext httpContext,
         IWebSqlMaterializationService? materializationService,
         string sql,
@@ -139,7 +148,7 @@ public static partial class WebSqlEndpoints
         if (materializationService is null)
         {
             await WriteWebSqlErrorAsync(httpContext, new WebSqlPolicyException("Result materialization is not enabled."), logger, ct).ConfigureAwait(false);
-            return;
+            return Results.Empty;
         }
 
         try
@@ -157,33 +166,45 @@ public static partial class WebSqlEndpoints
             };
             var created = await materializationService.MaterializeAsync(req, user, tenantId, ct).ConfigureAwait(false);
 
-            httpContext.Response.StatusCode = StatusCodes.Status200OK;
-            httpContext.Response.ContentType = "application/json; charset=utf-8";
-            await using var writer = new Utf8JsonWriter(httpContext.Response.Body);
-            writer.WriteStartObject();
-            writer.WriteString("handle", created.Handle);
-            writer.WriteString("expiresAt", created.ExpiresAt.ToUniversalTime().ToString("O"));
-            writer.WriteNumber("rowCount", created.RowCount);
-            writer.WriteBoolean("truncated", created.Truncated);
-            writer.WriteString("nodeId", created.NodeId);
-            writer.WriteStartArray("columns");
+            var columns = new List<MaterializedColumnView>(created.Columns.Count);
             foreach (var col in created.Columns)
             {
-                writer.WriteStartObject();
-                writer.WriteString("name", col.Name);
-                writer.WriteString("type", col.DataType);
-                writer.WriteEndObject();
+                columns.Add(new MaterializedColumnView(col.Name, col.DataType));
             }
 
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-            await writer.FlushAsync(ct).ConfigureAwait(false);
+            return Results.Json(
+                new MaterializationCreatedView(
+                    created.Handle,
+                    AsyncOperationKind.Materialization.ToWire(),
+                    created.ExpiresAt.ToUniversalTime().ToString("O"),
+                    created.RowCount,
+                    created.Truncated,
+                    created.NodeId,
+                    columns,
+                    new AsyncOperationLinks(MaterializationSelf(created.Handle))),
+                contentType: "application/json; charset=utf-8",
+                statusCode: StatusCodes.Status200OK);
         }
         catch (Exception ex)
         {
             await WriteWebSqlErrorAsync(httpContext, ex, logger, ct).ConfigureAwait(false);
+            return Results.Empty;
         }
     }
+
+    private static string MaterializationSelf(string handle) => "/api/v1/sql/materializations/" + Uri.EscapeDataString(handle);
+
+    private sealed record MaterializedColumnView(string Name, string Type);
+
+    private sealed record MaterializationCreatedView(
+        string Handle,
+        string Kind,
+        string ExpiresAt,
+        long RowCount,
+        bool Truncated,
+        string NodeId,
+        IReadOnlyList<MaterializedColumnView> Columns,
+        AsyncOperationLinks Links);
 
     private static async Task ExecuteMaterializedFollowUpAsync(
         HttpContext httpContext,

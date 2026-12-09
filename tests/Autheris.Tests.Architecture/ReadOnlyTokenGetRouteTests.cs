@@ -126,8 +126,8 @@ public sealed class ReadOnlyTokenGetRouteTests
     [Trait("Category", "Security")]
     [InlineData("GET", "/api/v1/catalog/tables", "X-Original-Method", "POST", false)]
     [InlineData("HEAD", "/api/v1/catalog/tables", "X-Forwarded-Method", "DELETE", false)]
-    [InlineData("POST", "/api/governance/sunsetting/rules", "X-Original-Method", "GET", false)]
-    [InlineData("POST", "/api/governance/sunsetting/rules", "X-Forwarded-Method", "HEAD", false)]
+    [InlineData("POST", "/api/v1/governance/sunsetting/rules", "X-Original-Method", "GET", false)]
+    [InlineData("POST", "/api/v1/governance/sunsetting/rules", "X-Forwarded-Method", "HEAD", false)]
     [InlineData("GET", "/api/v1/catalog/tables", "X-Original-Method", "GET", true)]
     public async Task ReadOnlyTokenMiddleware_OriginalAndForwardedMethodHeaders_CanOnlyRestrict(
         string httpMethod,

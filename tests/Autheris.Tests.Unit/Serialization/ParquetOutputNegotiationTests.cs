@@ -667,7 +667,7 @@ public sealed class ParquetOutputNegotiationTests
     {
         var options = CreateOptions();
         using var services = BuildServices(options);
-        var context = CreateHttpContext(services, ParquetAccept, path: "/api/sql");
+        var context = CreateHttpContext(services, ParquetAccept, path: "/api/v1/sql");
         context.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(new ParquetOutputSupportedMetadata()), "websql"));
         var nextInvoked = false;
 
@@ -742,7 +742,7 @@ public sealed class ParquetOutputNegotiationTests
 
     private static DefaultHttpContext CreateWebSqlContext(IServiceProvider services, string accept)
     {
-        var context = CreateHttpContext(services, accept, path: "/api/sql");
+        var context = CreateHttpContext(services, accept, path: "/api/v1/sql");
         context.Request.ContentType = "text/plain";
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("SELECT id, name, ssn FROM employees"));
         return context;

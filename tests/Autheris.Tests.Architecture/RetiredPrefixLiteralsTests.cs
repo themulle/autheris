@@ -12,16 +12,6 @@ namespace Autheris.Tests.Architecture;
 /// </summary>
 public sealed partial class RetiredPrefixLiteralsTests
 {
-    /// <summary>Files that still name <c>/api/governance</c> until the sunsetting, EU AI Act and GDPR routes and the SQL routes move.</summary>
-    private static readonly HashSet<string> TemporaryGovernanceFiles = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "src/Autheris.Api/Endpoints/GovernanceEndpoints.Audit.cs",
-        "src/Autheris.Api/Endpoints/GovernanceEndpoints.SimulationSunsetting.cs",
-        "src/Autheris.Api/Endpoints/AdminOpenApiScope.cs",
-        "src/Autheris.Api/Middleware/AgentOutputGuardMiddleware.cs",
-        "src/Autheris.Api/Middleware/GatewayExceptionHandler.cs",
-    };
-
     [GeneratedRegex("\"(?:[^\"\\\\\\r\\n]|\\\\.)*\"")]
     private static partial Regex StringLiteral();
 
@@ -55,11 +45,6 @@ public sealed partial class RetiredPrefixLiteralsTests
                 {
                     var hit = RetiredPrefix().Match(literal.Value);
                     if (!hit.Success)
-                    {
-                        continue;
-                    }
-
-                    if (hit.Groups[1].Value == "governance" && TemporaryGovernanceFiles.Contains(file))
                     {
                         continue;
                     }

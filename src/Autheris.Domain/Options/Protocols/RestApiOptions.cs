@@ -13,7 +13,7 @@ public sealed class RestApiOptions
 }
 
 /// <summary>
-/// Switch for the REST data family: <c>/api/v1/data/*</c> (GET, change-token, POST changes) and the sample-rows route.
+/// Switch for the REST data family: <c>/api/v1/data/*</c> (GET, changes/token, POST changes) and the sample-rows route.
 /// Off means the routes are not mapped (router 404).
 /// </summary>
 public sealed class RestDataEndpointOptions

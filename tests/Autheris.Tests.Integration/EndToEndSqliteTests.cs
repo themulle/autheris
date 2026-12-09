@@ -206,12 +206,12 @@ public sealed class EndToEndSqliteTests : IClassFixture<EndToEndSqliteTests.Fixt
     }
 
     [Fact]
-    public async Task WebSql_LegacyAlias_ApiSql_Works()
+    public async Task WebSql_LegacyAlias_ApiSql_IsRemoved()
     {
         await RegisterCatalogAsync();
+        // The unversioned alias was removed without a redirect; only /api/v1/sql serves WebSQL.
         var r = await Client().PostAsJsonAsync("/api/sql", new { sql = "SELECT COUNT(*) AS n FROM e2e_cranes" });
-        r.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await r.Content.ReadAsStringAsync()).ShouldContain("4");
+        r.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -326,7 +326,7 @@ public sealed class EndToEndSqliteTests : IClassFixture<EndToEndSqliteTests.Fixt
     // ---------- 9. Admin-/Rollen-Endpunkte (Zugriffsschutz) ----------
     [Theory]
     [InlineData("GET", "/api/v1/integrations/dbt/exposures")]
-    [InlineData("GET", "/api/governance/sunsetting/rules")]
+    [InlineData("GET", "/api/v1/governance/sunsetting/rules")]
     [InlineData("GET", "/api/v1/cdc/subscriptions")]
     public async Task RoleProtectedEndpoints_RejectPlainReader_AcceptAdmin(string method, string path)
     {

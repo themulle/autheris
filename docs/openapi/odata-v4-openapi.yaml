@@ -200,22 +200,22 @@ paths:
                 $ref: '#/components/schemas/ODataErrorResponse'
               example:
                 error:
-                  code: "InvalidQueryOption"
+                  code: "INVALID_QUERY_OPTION"
                   message: "The query parameter '$top' must be a non-negative integer."
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
         '404':
-          description: Target table or entity set was not found in the metadata catalog.
+          description: The path names no entity set (for example a `$` segment). An unknown entity set or table answers `403 ACCESS_DENIED` like a table the caller may not read.
           content:
             application/json;odata.metadata=minimal;charset=utf-8:
               schema:
                 $ref: '#/components/schemas/ODataErrorResponse'
               example:
                 error:
-                  code: "ResourceNotFound"
-                  message: "Entity set 'finance/dbo/unknown_table' was not found in the catalog."
+                  code: "RESOURCE_NOT_FOUND"
+                  message: "The requested entity set was not found."
 
 components:
   securitySchemes:
@@ -246,15 +246,15 @@ components:
               code: "Unauthorized"
               message: "Authentication token missing, expired, or invalid."
     ForbiddenError:
-      description: ABAC policy denied access or zero-trust consent approval required.
+      description: Access denied by policy, or the entity set does not exist (both answer identically, in every environment).
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ODataErrorResponse'
           example:
             error:
-              code: "ConsentRequired"
-              message: "Access to 'finance.dbo.invoices' requires an active 4-eyes consent approval (ITSM Ticket #SEC-9921)."
+              code: "ACCESS_DENIED"
+              message: "Access denied."
 
   schemas:
     ODataServiceDocument:

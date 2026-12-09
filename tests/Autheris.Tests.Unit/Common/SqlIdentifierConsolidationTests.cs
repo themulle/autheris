@@ -45,7 +45,7 @@ public sealed class SqlIdentifierConsolidationTests
 
         selectResult.Success.ShouldBeFalse();
         selectResult.StatusCode.ShouldBe(400);
-        selectResult.ErrorCode.ShouldBe("InvalidQueryOption");
+        selectResult.ErrorCode.ShouldBe("INVALID_QUERY_OPTION");
 
         ODataHandler.TryParseOrderBy(invalidIdentifier, out _, out var orderError).ShouldBeFalse();
         orderError.ShouldNotBeNullOrWhiteSpace();

@@ -48,14 +48,14 @@ public static partial class ODataEndpoints
             if (key.StartsWith('$', StringComparison.Ordinal) && !MetricSystemQueryOptions.Contains(key))
             {
                 var shownKey = key.Length > 64 ? key[..64] : key;
-                return ODataError(StatusCodes.Status501NotImplemented, "NotImplemented", $"The query option '{shownKey}' is not supported for metric entity sets.");
+                return ODataError(StatusCodes.Status501NotImplemented, ODataErrorCodes.NotImplemented, $"The query option '{shownKey}' is not supported for metric entity sets.");
             }
         }
 
         if (ParquetContentNegotiation.IsParquetRequested(context.Request) ||
             (query.TryGetValue("$format", out var format) && !format.ToString().Contains("json", StringComparison.OrdinalIgnoreCase)))
         {
-            return ODataError(StatusCodes.Status501NotImplemented, "NotImplemented", "Metric entity sets are served as OData JSON only.");
+            return ODataError(StatusCodes.Status501NotImplemented, ODataErrorCodes.NotImplemented, "Metric entity sets are served as OData JSON only.");
         }
 
         int? top = null;
@@ -63,7 +63,7 @@ public static partial class ODataEndpoints
         {
             if (!int.TryParse(topVal, NumberStyles.None, CultureInfo.InvariantCulture, out var t))
             {
-                return ODataError(StatusCodes.Status400BadRequest, "InvalidQueryOption", "The query parameter '$top' must be a non-negative integer.");
+                return ODataError(StatusCodes.Status400BadRequest, ODataErrorCodes.InvalidQueryOption, "The query parameter '$top' must be a non-negative integer.");
             }
 
             top = t;

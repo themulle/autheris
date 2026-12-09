@@ -79,7 +79,7 @@ public sealed class ApiDispatcherSwitchTests
         string[] methods = ["GET", "POST", "PUT", "DELETE"];
         string[] dataEndpoints =
         [
-            "/api/v1/data/d.s.t", "/api/v1/data/d/s/t/change-token", "/API/V1/Data/x", " /api/v1/data/x ", "/api/v1/data/d.s.t?x=1", "/api/v1/database"
+            "/api/v1/data/d.s.t", "/api/v1/data/d/s/t/changes/token", "/API/V1/Data/x", " /api/v1/data/x ", "/api/v1/data/d.s.t?x=1", "/api/v1/database"
         ];
 
         foreach (var m in methods)

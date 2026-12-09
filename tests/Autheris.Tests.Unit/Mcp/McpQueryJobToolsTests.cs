@@ -75,7 +75,7 @@ public sealed class McpQueryJobToolsTests : IDisposable
         Guid.TryParseExact(jobId, "D", out _).ShouldBeTrue();
         root.GetProperty("state").GetString().ShouldBe("Queued");
         root.GetProperty("resultDownloadUrl").GetString().ShouldBe($"/api/v1/jobs/{jobId}/result");
-        root.GetProperty("statusUrl").GetString().ShouldBe($"/api/v1/jobs/{jobId}/status");
+        root.GetProperty("statusUrl").GetString().ShouldBe($"/api/v1/jobs/{jobId}");
         root.EnumerateObject().Select(p => p.Name)
             .ShouldBe(["jobId", "state", "createdAt", "statusUrl", "resultDownloadUrl", "next"], ignoreOrder: true);
         json.ShouldNotContain("customers");

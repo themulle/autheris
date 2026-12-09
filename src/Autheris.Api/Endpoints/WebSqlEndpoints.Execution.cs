@@ -340,7 +340,8 @@ public static partial class WebSqlEndpoints
         var materializationService = httpContext.RequestServices?.GetService<Autheris.Application.Sql.Materialization.IWebSqlMaterializationService>();
         if (bodyDto?.Materialize == true)
         {
-            await ExecuteMaterializeCoreAsync(httpContext, materializationService, sql, parameters, dataSource, transport, user, tenantId, logger, ct).ConfigureAwait(false);
+            var materialized = await ExecuteMaterializeCoreAsync(httpContext, materializationService, sql, parameters, dataSource, transport, user, tenantId, logger, ct).ConfigureAwait(false);
+            await materialized.ExecuteAsync(httpContext).ConfigureAwait(false);
             return;
         }
 
@@ -504,7 +505,7 @@ public static partial class WebSqlEndpoints
                     httpContext.Response.Body = capture;
                     try
                     {
-                        await WriteWebSqlStatementResponseAsync(httpContext, status, ct);
+                        await WriteWebSqlStatementResponseAsync(httpContext, status, ct, isSubmit: true);
                     }
                     finally
                     {
@@ -522,7 +523,7 @@ public static partial class WebSqlEndpoints
                     return;
                 }
 
-                await WriteWebSqlStatementResponseAsync(httpContext, status, ct);
+                await WriteWebSqlStatementResponseAsync(httpContext, status, ct, isSubmit: true);
                 return;
             }
             catch (Exception ex)

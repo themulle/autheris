@@ -289,7 +289,8 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         {
             return new StatementExecutionStatus(
                 session.StatementId, "FAILED", null, null, session.Stopwatch.ElapsedMilliseconds,
-                Failure: new SqlFailure(SqlFailureKind.TransportDenied, "Access to the data source is not allowed over this transport.", Autheris.Domain.Exceptions.TransportNotAllowedException.Code));
+                Failure: new SqlFailure(SqlFailureKind.TransportDenied, "Access to the data source is not allowed over this transport.", Autheris.Domain.Exceptions.TransportNotAllowedException.Code),
+                CreatedAt: session.CreatedAt);
         }
     }
 
@@ -341,7 +342,10 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         return BuildStatus(session);
     }
 
-    private StatementExecutionStatus BuildStatus(StatementSession session)
+    private StatementExecutionStatus BuildStatus(StatementSession session) =>
+        BuildStatusCore(session) with { CreatedAt = session.CreatedAt };
+
+    private StatementExecutionStatus BuildStatusCore(StatementSession session)
     {
         long elapsedMillis = session.Stopwatch.ElapsedMilliseconds;
 

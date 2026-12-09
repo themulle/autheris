@@ -11,7 +11,7 @@ Legend: **Yes** implemented · **Partial** implemented with restrictions (see no
 | Column | Channel |
 |---|---|
 | REST | Table read `GET /api/v1/data/...` |
-| OData | `/odata` and `/odata/v4` |
+| OData | `/odata/v4` |
 | GraphQL | Queries, mutations and subscriptions (CDC) |
 | WebSQL | `POST /api/v1/sql` (statements and materializations) |
 | Trino | Trino wire protocol `/v1/statement` |
@@ -39,7 +39,7 @@ Legend: **Yes** implemented · **Partial** implemented with restrictions (see no
 | Agent output guard | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | n/a (refused) | n/a (withheld) | Yes |
 | `Mcp:MaxResultRows` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | Partial (not `query_graphql`, not `query_metrics`) |
 
-Change detection (`/api/v1/data/.../change-token` and `.../changes`) does not apply per-scope limits.
+Change detection (`/api/v1/data/.../changes/token` and `.../changes`) does not apply per-scope limits.
 
 ## Capabilities
 

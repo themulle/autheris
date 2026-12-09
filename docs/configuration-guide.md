@@ -1027,8 +1027,8 @@ Autheris supports the native Trino REST client protocol, so standard Trino tools
 
 - **Endpoints:**
   - `POST /v1/statement` (or `POST /api/v1/sql`): Accepts the query in the request body (text or JSON).
-  - `GET /v1/statement/queued/{id}` (or `GET /api/sql/statements/{id}`): Polls the status of long-running queries.
-  - `DELETE /v1/statement/{id}` (or `DELETE /api/sql/statements/{id}`): Cancels a running query (`204 No Content`).
+  - `GET /v1/statement/queued/{id}` (or `GET /api/v1/sql/statements/{id}`): Polls the status of long-running queries.
+  - `DELETE /v1/statement/{id}` (or `DELETE /api/v1/sql/statements/{id}`): Cancels a running query (`204 No Content`).
 - **Synchronous Fast-Path via `X-Trino-Wait-Timeout`:**
   - If a timeout is passed (e.g. `X-Trino-Wait-Timeout: 5s` or URL parameter `?wait_timeout=5s`) and the query finishes within this window, the gateway responds immediately with HTTP 200 and status `FINISHED`, including all rows.
 - **Asynchronous Continuation Path:**
