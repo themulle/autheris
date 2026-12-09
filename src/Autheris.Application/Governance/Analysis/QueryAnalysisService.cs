@@ -222,7 +222,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         }
 
         var callerTenant = callerPrincipal.GetTenantId();
-        var tableLookup = await ResolveReferencedTablesAsync(queries, callerTenant, ct).ConfigureAwait(false);
         var activeConsents = await LoadActiveConsentsAsync(effectivePrincipal, effectiveSid.Value, resolvedSimulatedGroups, ct).ConfigureAwait(false);
         var sunsetRules = await LoadSunsettingRulesAsync(ct).ConfigureAwait(false);
 
@@ -245,6 +244,23 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             targetImpersonated,
             isReadOnly);
 
+        // A table hidden from the effective principal (no grant, not owner, not administrator) is no candidate: the check answers it exactly
+        // like a name that does not exist, also for unqualified names, so the answer never tells a hidden dataset from a missing one.
+        var tableLookup = await ResolveReferencedTablesAsync(
+            queries,
+            callerTenant,
+            async table =>
+            {
+                if (!table.Table.DiscoveryHidden || isAdmin)
+                {
+                    return true;
+                }
+
+                var (hasTableGrant, isOwner) = await ResolveTableAccessFlagsAsync(table, effectiveSid.Value, isAdmin, scopeContext, activeConsents, ct).ConfigureAwait(false);
+                return hasTableGrant || isOwner;
+            },
+            ct).ConfigureAwait(false);
+
         var diagnostics = new List<QueryValidationDiagnostic>();
         var outputColumns = new List<AnalyzedOutputColumn>();
         var outputColumnKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -262,7 +278,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         var hasRowFilters = false;
         var hasMandatoryVirtualFilters = false;
         var isBlockedByMandatoryFilter = false;
-        var hiddenMissingDatasetsCount = 0;
         var totalEstimatedCost = 0;
         int? totalEstimatedRows = null;
         var aggregatedRootFieldCosts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -335,7 +350,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     ref hasRowFilters,
                     ref hasMandatoryVirtualFilters,
                     ref isBlockedByMandatoryFilter,
-                    ref hiddenMissingDatasetsCount,
                     ref totalEstimatedCost,
                     ref totalEstimatedRows,
                     federatedTables,
@@ -385,7 +399,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     ref hasRowFilters,
                     ref hasMandatoryVirtualFilters,
                     ref isBlockedByMandatoryFilter,
-                    ref hiddenMissingDatasetsCount,
                     ref totalEstimatedCost,
                     ref totalEstimatedRows,
                     federatedTables,
@@ -435,7 +448,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                         ref hasRowFilters,
                         ref hasMandatoryVirtualFilters,
                         ref isBlockedByMandatoryFilter,
-                        ref hiddenMissingDatasetsCount,
                         ref totalEstimatedCost,
                         ref totalEstimatedRows,
                         federatedTables,
@@ -472,7 +484,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                         ref hasRowFilters,
                         ref hasMandatoryVirtualFilters,
                         ref isBlockedByMandatoryFilter,
-                        ref hiddenMissingDatasetsCount,
                         ref totalEstimatedCost,
                         ref totalEstimatedRows,
                         federatedTables,
@@ -511,7 +522,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     ref hasRowFilters,
                     ref hasMandatoryVirtualFilters,
                     ref isBlockedByMandatoryFilter,
-                    ref hiddenMissingDatasetsCount,
                     ref totalEstimatedCost,
                     ref totalEstimatedRows,
                     federatedTables,
@@ -628,15 +638,9 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             !string.Equals(d.Code, QueryDiagnosticCodes.QueryTooComplex, StringComparison.OrdinalIgnoreCase) &&
             !d.BlocksExecution);
 
-        var hiddenHint = hiddenMissingDatasetsCount > 0
-            ? $"{hiddenMissingDatasetsCount} restricted dataset(s) referenced by this query require administrator or Data Owner discovery approval."
-            : null;
-
         var accessRequirements = new QueryAccessRequirementsReport(
             MissingConsents: missingConsents,
-            IsBlockedByMandatoryFilter: isBlockedByMandatoryFilter,
-            HiddenMissingDatasetsCount: hiddenMissingDatasetsCount,
-            HiddenDatasetsHint: hiddenHint);
+            IsBlockedByMandatoryFilter: isBlockedByMandatoryFilter);
 
         var validationReport = new QueryValidationReport(
             IsValid: isValid,
@@ -670,7 +674,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     isValid,
                     isFullyAuthorized = accessRequirements.IsFullyAuthorized,
                     missingConsentsCount = missingConsents.Count,
-                    hiddenMissingDatasetsCount,
                     sourceDatabaseReads = 0
                 })
             }, ct).ConfigureAwait(false);

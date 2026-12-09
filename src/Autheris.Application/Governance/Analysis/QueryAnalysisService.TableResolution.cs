@@ -18,9 +18,16 @@ public sealed partial class QueryAnalysisService
     private const int MaxUnqualifiedResolutionPages = 5;
     private const int MaxDistinctUnqualifiedLookups = 50;
 
+    /// <summary>
+    /// The catalog tables the statements name, keyed by the caller's spelling and the canonical id. Only tables listed for the caller
+    /// (<paramref name="isListed"/>: not hidden from the effective principal) are candidates, so a hidden table is resolved, counted and
+    /// answered exactly like a name that does not exist. A three-part short product name is expanded with the caller's tenant first, as
+    /// the execution expands it.
+    /// </summary>
     private async Task<Dictionary<string, TableMetadata>> ResolveReferencedTablesAsync(
         IReadOnlyList<QueryAnalysisItem> queries,
         TenantId callerTenant,
+        Func<TableMetadata, ValueTask<bool>> isListed,
         CancellationToken ct)
     {
         var rawNames = await ExtractReferencedDatasetNamesAsync(queries, ct).ConfigureAwait(false);
@@ -46,7 +53,7 @@ public sealed partial class QueryAnalysisService
             if (parts.Length == 3 &&
                 TableIdentifier.TryCreate(parts[0].Trim(), parts[1].Trim(), parts[2].Trim(), out var tid))
             {
-                threePart.Add((rawName, tid));
+                threePart.Add((rawName, CatalogObjectNames.Expand(tid, callerTenant)));
             }
             else if (parts.Length == 2 &&
                      !string.IsNullOrWhiteSpace(parts[0]) &&
@@ -60,14 +67,15 @@ public sealed partial class QueryAnalysisService
             }
         }
 
-        await ResolveThreePartTablesAsync(threePart, callerTenant, lookup, ct).ConfigureAwait(false);
-        await ResolvePartialTablesAsync(onePart, twoPart, callerTenant, lookup, ct).ConfigureAwait(false);
+        await ResolveThreePartTablesAsync(threePart, callerTenant, isListed, lookup, ct).ConfigureAwait(false);
+        await ResolvePartialTablesAsync(onePart, twoPart, callerTenant, isListed, lookup, ct).ConfigureAwait(false);
         return lookup;
     }
 
     private async Task ResolveThreePartTablesAsync(
         List<(string RawName, TableIdentifier Identifier)> threePart,
         TenantId callerTenant,
+        Func<TableMetadata, ValueTask<bool>> isListed,
         Dictionary<string, TableMetadata> lookup,
         CancellationToken ct)
     {
@@ -94,7 +102,8 @@ public sealed partial class QueryAnalysisService
 
             foreach (var meta in resolvedBatch)
             {
-                if (CatalogTenantOwnership.IsEligibleTargetInTenant(meta, callerTenant, allowDiscoveryHidden: true))
+                if (CatalogTenantOwnership.IsEligibleTargetInTenant(meta, callerTenant, allowDiscoveryHidden: true) &&
+                    await isListed(meta!).ConfigureAwait(false))
                 {
                     resolvedById[meta!.Identifier] = meta;
                 }
@@ -115,6 +124,7 @@ public sealed partial class QueryAnalysisService
         List<(string RawName, string Table)> onePart,
         List<(string RawName, string Schema, string Table)> twoPart,
         TenantId callerTenant,
+        Func<TableMetadata, ValueTask<bool>> isListed,
         Dictionary<string, TableMetadata> lookup,
         CancellationToken ct)
     {
@@ -141,7 +151,7 @@ public sealed partial class QueryAnalysisService
                 }
 
                 queryBudget--;
-                candidates = await QueryEligibleMatchesAsync(schema: null, tableName, callerTenant, ct).ConfigureAwait(false);
+                candidates = await QueryEligibleMatchesAsync(schema: null, tableName, callerTenant, isListed, ct).ConfigureAwait(false);
                 byTableNameCache[tableName] = candidates;
             }
 
@@ -151,7 +161,8 @@ public sealed partial class QueryAnalysisService
                 .Select(g => g.First())
                 .ToList();
 
-            // Ambiguity-safe: only resolve an unqualified name when exactly one eligible table in the caller's tenant matches.
+            // Ambiguity-safe: only resolve an unqualified name when exactly one table listed for the caller in the caller's tenant matches
+        // (a hidden namesake is no candidate, so it never turns a visible name into an ambiguous one).
             if (exactMatches.Count == 1)
             {
                 var match = exactMatches[0];
@@ -184,7 +195,7 @@ public sealed partial class QueryAnalysisService
                 }
 
                 queryBudget--;
-                candidates = await QueryEligibleMatchesAsync(schemaName, tableName, callerTenant, ct).ConfigureAwait(false);
+                candidates = await QueryEligibleMatchesAsync(schemaName, tableName, callerTenant, isListed, ct).ConfigureAwait(false);
                 bySchemaTableCache[(schemaName, tableName)] = candidates;
             }
 
@@ -208,6 +219,7 @@ public sealed partial class QueryAnalysisService
         string? schema,
         string tableName,
         TenantId callerTenant,
+        Func<TableMetadata, ValueTask<bool>> isListed,
         CancellationToken ct)
     {
         var matches = new List<TableMetadata>();
@@ -231,7 +243,8 @@ public sealed partial class QueryAnalysisService
             foreach (var item in page.Items)
             {
                 if (string.Equals(item.Identifier.TableName, tableName, StringComparison.OrdinalIgnoreCase) &&
-                    CatalogTenantOwnership.IsEligibleTargetInTenant(item, callerTenant, allowDiscoveryHidden: true))
+                    CatalogTenantOwnership.IsEligibleTargetInTenant(item, callerTenant, allowDiscoveryHidden: true) &&
+                    await isListed(item).ConfigureAwait(false))
                 {
                     matches.Add(item);
                 }

@@ -35,6 +35,12 @@ public sealed class WebSqlDryRunTests
 
     private async Task<(int Status, JsonElement Body)> RunAsync(string body, IQueryAnalysisService? analysis = null, ISemanticWebSqlExecutionService? semantic = null)
     {
+        var (status, raw) = await RunRawAsync(body, analysis, semantic);
+        return (status, JsonDocument.Parse(raw).RootElement.Clone());
+    }
+
+    private async Task<(int Status, string Raw)> RunRawAsync(string body, IQueryAnalysisService? analysis = null, ISemanticWebSqlExecutionService? semantic = null, ClaimsPrincipal? user = null)
+    {
         var services = new ServiceCollection().AddLogging();
         if (analysis is not null)
         {
@@ -50,14 +56,14 @@ public sealed class WebSqlDryRunTests
         context.Request.ContentType = "application/json";
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Response.Body = new MemoryStream();
-        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "u1"), new Claim("tenant", "default")], "Bearer"));
+        context.User = user ?? new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "u1"), new Claim("tenant", "default")], "Bearer"));
 
         var options = new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, DefaultMaxRows = 100, MaxAllowedRows = 1000 } };
         await WebSqlEndpoints.HandleWebSqlRequest(context, _sql, Options.Create(options), NullLoggerFactory.Instance);
 
         context.Response.Body.Position = 0;
         var raw = await new StreamReader(context.Response.Body).ReadToEndAsync();
-        return (context.Response.StatusCode, JsonDocument.Parse(raw).RootElement.Clone());
+        return (context.Response.StatusCode, raw);
     }
 
     private void Analyze(QueryAnalysisResult result) => _analysis.Result = result;
@@ -99,6 +105,26 @@ public sealed class WebSqlDryRunTests
         body.GetProperty("verdict").GetString().ShouldBe("DENIED");
         body.GetProperty("errorCode").GetString().ShouldBe(expected.ErrorCode);
         body.GetProperty("diagnostics")[0].GetProperty("code").GetString().ShouldBe("SQL_FUNCTION_NOT_ALLOWED");
+        _sql.Calls.ShouldBe(0);
+    }
+
+    /// <summary>#1772: a dataset hidden from the caller and a name that does not exist give the same dry-run body, byte for byte.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DryRun_HiddenAndMissingDataset_AnswerByteIdentical()
+    {
+        var orders = Autheris.Tests.Unit.Catalog.Wp0.Table("sales", "orders", "Orders", ["id"]);
+        var payroll = Autheris.Tests.Unit.Catalog.Wp0.Table("hr", "payroll", "Secret", ["id", "salary"]);
+        payroll = payroll with { Table = payroll.Table with { DiscoveryHidden = true } };
+        var user = Autheris.Tests.Unit.Catalog.Wp0.User("S-NOBODY", "tenant-a");
+        const string body = "{\"sql\":\"SELECT id, salary FROM hr.dbo.payroll WHERE id = 1\",\"dryRun\":true}";
+
+        var hidden = await RunRawAsync(body, new QueryAnalysisService(Autheris.Tests.Unit.Catalog.Wp0.Tables(orders, payroll), Autheris.Tests.Unit.Catalog.Wp0.Consents()), user: user);
+        var missing = await RunRawAsync(body, new QueryAnalysisService(Autheris.Tests.Unit.Catalog.Wp0.Tables(orders), Autheris.Tests.Unit.Catalog.Wp0.Consents()), user: user);
+
+        hidden.Status.ShouldBe(200);
+        hidden.Raw.ShouldBe(missing.Raw);
+        hidden.Raw.ShouldContain("UNKNOWN_TABLE");
         _sql.Calls.ShouldBe(0);
     }
 

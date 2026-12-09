@@ -199,7 +199,8 @@ public sealed record RequestableConsentItem(
 
 /// <summary>
 /// Issue #79: Output 2 of static query analysis — access requirements report.
-/// Hidden tables are never named; they are counted only in <see cref="HiddenMissingDatasetsCount"/>.
+/// A dataset hidden from the principal is answered exactly like a name that does not exist (an <c>UNKNOWN_TABLE</c> diagnostic), so
+/// <see cref="HiddenMissingDatasetsCount"/> is always 0 and <see cref="HiddenDatasetsHint"/> always null; both stay for contract stability.
 /// </summary>
 public sealed record QueryAccessRequirementsReport(
     IReadOnlyList<RequestableConsentItem> MissingConsents,

@@ -265,15 +265,17 @@ public sealed class QueryAnalysisAndValueProfilingTests
         result.AccessRequirements.MaskedColumnExceptions.Should().ContainSingle(m =>
             m.Dataset == "crm.public.customers" && m.Column == "email" && m.RequestedLevel == "READ_CLEARTEXT");
 
-        // Hidden table must NEVER be named in MissingConsents, OutputColumns, or Diagnostics
-        result.AccessRequirements.HiddenMissingDatasetsCount.Should().Be(1);
+        // #1772: the hidden table is answered exactly like a name that does not exist (the caller's own spelling, no hidden count);
+        // it is never requestable and contributes no output column.
+        result.AccessRequirements.HiddenMissingDatasetsCount.Should().Be(0);
+        result.AccessRequirements.HiddenDatasetsHint.Should().BeNull();
         result.AccessRequirements.MissingConsents.Should().NotContain(m =>
             m.Dataset.Contains("secret_salaries", StringComparison.OrdinalIgnoreCase));
         result.ValidationReport.OutputColumns.Should().NotContain(c =>
             c.Dataset.Contains("secret_salaries", StringComparison.OrdinalIgnoreCase));
-        result.ValidationReport.Diagnostics.Should().NotContain(d =>
-            (d.Dataset ?? string.Empty).Contains("secret_salaries", StringComparison.OrdinalIgnoreCase) ||
-            d.Message.Contains("secret_salaries", StringComparison.OrdinalIgnoreCase));
+        result.ValidationReport.Diagnostics.Where(d => d.QueryName == "q_hidden").Should().ContainSingle(d =>
+            d.Code == QueryDiagnosticCodes.UnknownTable &&
+            d.Message == "Dataset 'hr.private.secret_salaries' does not exist in the catalog.");
     }
 
     // =========================================================================
