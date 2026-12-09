@@ -115,11 +115,21 @@ public sealed partial class ODataHandler : IODataHandler
 
     /// <summary>
     /// DT-A-7: the default tenant is the catalog owner and may see every active table as a candidate (each still passes the table access
-    /// check); every other tenant only its domain and the shared <c>default</c> domain. An unresolved tenant (no claim, no default,
+    /// check); every other tenant only its domain, the shared <c>default</c> domain and its own data products. Another tenant's data products are
+    /// never candidates. An unresolved tenant (no claim, no default,
     /// invalid claim) has no candidates (fail closed).
     /// </summary>
     internal static bool IsExposableObjectKind(DiscoveryObjectKind kind) =>
         kind is not (DiscoveryObjectKind.MetricView or DiscoveryObjectKind.Procedure or DiscoveryObjectKind.SemanticModel);
+
+    /// <summary>
+    /// A data product object of another tenant (reserved product source, a tenant schema that is not the caller's). It is never a candidate,
+    /// not even for the owner tenant, so no document shows another tenant's catalog identity.
+    /// </summary>
+    internal static bool IsForeignProduct(TableIdentifier id, TenantId tenant) =>
+        Autheris.Application.Products.ProductSource.IsProductSource(id.Domain) &&
+        Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IsTenantSchemaName(id.Schema) &&
+        !string.Equals(id.Schema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(tenant), StringComparison.OrdinalIgnoreCase);
 
     private List<Autheris.Domain.Model.TableMetadata> CandidateTablesFor(
         ClaimsPrincipal principal, IEnumerable<Autheris.Domain.Model.TableMetadata> allTables)
@@ -140,9 +150,11 @@ public sealed partial class ODataHandler : IODataHandler
         return Autheris.Application.Services.CatalogVisibility.DropForeignVirtualTables(allTables, tenant)
             .Where(t => t.Table.IsActive &&
                         IsExposableObjectKind(t.Table.ObjectKind) &&
+                        !IsForeignProduct(t.Identifier, tenant) &&
                         (isOwner ||
                          string.Equals(t.Identifier.Domain, tenant.Value, StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(t.Identifier.Domain, "default", StringComparison.OrdinalIgnoreCase)) &&
+                         string.Equals(t.Identifier.Domain, "default", StringComparison.OrdinalIgnoreCase) ||
+                         Autheris.Application.Products.ProductSource.TryParse(t.Identifier, tenant, out _, out _)) &&
                         Autheris.Application.DataSources.TransportDiscoveryFilter.IsVisible(_transportResolver, transport, t))
             .ToList();
     }

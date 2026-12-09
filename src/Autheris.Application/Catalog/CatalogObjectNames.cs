@@ -33,6 +33,26 @@ public static class CatalogObjectNames
     }
 
     /// <summary>
+    /// The semantic model a two-part reference <c>semantic.&lt;model&gt;</c> of a semantic WebSQL statement names for <paramref name="tenant"/>.
+    /// The SQL target resolver qualifies the reference with the default data source (<paramref name="defaultDataSource"/>, or <c>default</c>), so
+    /// exactly <c>&lt;defaultDataSource&gt;.semantic.&lt;model&gt;</c> is mapped; the unified <c>semantic.metrics</c> table, a full form with a tenant
+    /// schema (also a foreign one) and every other identifier pass through unchanged.
+    /// </summary>
+    public static TableIdentifier ExpandSemanticSqlReference(TableIdentifier id, string? defaultDataSource, TenantId tenant)
+    {
+        var qualifier = string.IsNullOrWhiteSpace(defaultDataSource) ? "default" : defaultDataSource;
+        if (string.IsNullOrWhiteSpace(tenant.Value) ||
+            !string.Equals(id.Schema, SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(id.Domain, qualifier, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(id.TableName, Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.UnifiedMetricsTable, StringComparison.OrdinalIgnoreCase))
+        {
+            return id;
+        }
+
+        return SemanticVirtualTables.IdentifierFor(tenant, id.TableName);
+    }
+
+    /// <summary>
     /// Parses a client dataset name for <paramref name="tenant"/>: <c>domain.schema.table</c> (expanded with <see cref="Expand"/>),
     /// <c>semantic.&lt;model&gt;</c> and, with <paramref name="allowBareModelName"/>, a bare <c>&lt;model&gt;</c> (only a semantic model is ever
     /// addressed by one name). Anything else, and a short semantic name without a tenant, is no dataset name.

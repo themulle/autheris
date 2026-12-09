@@ -205,6 +205,22 @@ public sealed partial class AiDataGuardrailService
         return expanded ?? tables;
     }
 
+    /// <summary>The resolved targets of a semantic statement with every <c>semantic.&lt;model&gt;</c> reference mapped to the tenant's semantic model.</summary>
+    private static IReadOnlyList<TableIdentifier> ExpandSemanticSqlReferences(IReadOnlyList<TableIdentifier> tables, string? defaultDataSource, TenantId tenant)
+    {
+        var expanded = new List<TableIdentifier>(tables.Count);
+        foreach (var table in tables)
+        {
+            var id = Autheris.Application.Catalog.CatalogObjectNames.ExpandSemanticSqlReference(table, defaultDataSource, tenant);
+            if (!expanded.Contains(id))
+            {
+                expanded.Add(id);
+            }
+        }
+
+        return expanded;
+    }
+
     /// <summary>Reason codes of a denied decision for the audit trail: codes only, never predicate values or policy text.</summary>
     private static string ReasonCodesOf(TableAccessDecision decision) =>
         decision.Reasons.Count == 0 ? "DEFAULT_DENY" : string.Join(';', decision.Reasons.Select(r => r.Code));

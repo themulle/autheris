@@ -465,6 +465,15 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         if (resolvedTables is { Count: > 0 } && Autheris.Domain.Common.TenantId.TryParse(sessionContext.TenantId, out var targetTenant))
         {
             resolvedTables = ExpandShortNames(resolvedTables, targetTenant);
+
+            // A semantic statement (FROM semantic.<model>) is decided on the session tenant's semantic model, as the WebSQL semantic route
+            // resolves it; the tenant schema is never taken from the request.
+            if (string.Equals(tool.Name, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase) &&
+                McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "sql", out var semanticSql) &&
+                Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(semanticSql))
+            {
+                resolvedTables = ExpandSemanticSqlReferences(resolvedTables, _options.Value.WebSql?.DefaultDataSourceName, targetTenant);
+            }
         }
 
         if (string.Equals(sqlSyntaxError, McpDataTargetResolver.ConstructNotSupportedMarker, StringComparison.Ordinal))
