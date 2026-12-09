@@ -21,6 +21,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Client migration
+Everything an API client has to change when upgrading from 2.7.0. All changes ship without aliases; old names answer `404` or `400 INVALID_QUERY`, never a silent fallback. Details are in the **Breaking** entries.
+
+| Area | Old | New |
+|---|---|---|
+| Route prefix (#1624) | `/api/governance/...`, `/api/auth/...`, `/api/admin/...`, `/api/webhooks/...`, `/api/dev/...` | same path under `/api/v1/...`; `GET /api/auth/session` is `GET /api/v1/me/session` |
+| Module routes (#1624) | `/modules/dbt/...`, `/modules/events/v1/cdc/...` | `/api/v1/integrations/dbt/...`, `/api/v1/cdc/...` |
+| Consent and self-service routes (#1624) | `/api/v1/consent/...`, `/api/v1/governance/consents/{apply,proposals}`, `/api/v1/governance/consents/bundle`, `/api/v1/usage/me`, `/api/v1/governance/2fa/...` | `/api/v1/consents/...`, `/api/v1/governance/consent-manifests/...`, `/api/v1/consents/bundle`, `/api/v1/me/usage`, `/api/v1/me/2fa/...` |
+| Grant listings (#1691) | `/api/v1/governance/grants`, `/api/v1/authz/objects/{datasetId}/grants`, `GET /api/v1/consent/grants` | `GET /api/v1/grants` |
+| WebSQL and OData twins (#1628) | `POST /api/sql`, `/api/sql/statements/{id}`, `/odata/...`, `GET .../$batch` | `/api/v1/sql...`, `/odata/v4/...` (no `GET $batch`) |
+| Other moved routes (#1628) | `.../{table}/change-token` | `.../{table}/changes/token` |
+| Paging (#1620) | `pageSize`, `since`, `changedSince`, `truncated`, `rows`/`objects`/`changes`, `nextSince`; GraphQL `after: Int` | `limit`, `cursor`/`nextCursor` (signed), `sinceSeq`/`nextSinceSeq`, list body `items`; GraphQL `offset`, approval inbox `after` cursor (#1730) |
+| Enum values (#1627) | lower, camel or Pascal case (`table`, `foreign_key`, `DataProduct`), integer enums in MCP | UPPER_SNAKE (`TABLE`, `FOREIGN_KEY`, `DATA_PRODUCT`, `APPLIED`, ...) Silent change: compare case-sensitive code against the new values, including `container.kind` and `datasetFacts.container.kind` (`DATA_PRODUCT`, `DOMAIN`) in generated WebSQL app code |
+| Query parameters (#1627) | consent requests `table`; grant proof `grantee`, `table`; audit `targetTable` | `tableName`; `granteeRef.id`, `objectId`; `objectId` (also in audit items) |
+| Addressing (#1684, #1737) | table GUIDs, `tableId`, slash or two-part dataset ids, `/products/{schema}/{name}` | `datasetId` = `domain.schema.table` (or `products.<schema>.<name>`, `semantic.<model>`), `columnId` = `datasetId.column`, `/api/v1/products/{schema.name}` |
+| Tenant selection (#1625) | `?tenant=`, `?tenantId=`, body `tenantId` | header `X-Tenant-ID`, honoured only for a canonical ClusterAdmin (own tenant is a no-op) |
+| Configuration (#1640) | `Gateway:WebSql:AllowedDataSources` | `Gateway:DataSources:Allowlist` (one list for every channel; the old key fails the start) |
+| MCP tools (#1629, #1690) | `list_datasets`, `find_relevant_tables`, `get_table_schema`, `get_my_permissions`, `query_data_catalog`, `admin_set_dataset_state` | `search_catalog` (with/without `query`, `includeJoins`), `describe_dataset` (`format: "compact"`), `describe_my_access`, `admin_set_dataset_catalog`. An old name in `Mcp:DisabledTools` stops the start |
+| Async jobs (#1623) | `GET /api/v1/jobs/{id}/status`, `jobId`, `resultDownloadUrl`, `invalid_format` | `202` + `Location`/`Retry-After`, `GET /api/v1/jobs/{id}` with `id`, `kind`, `state`, `links.{self,result,cancel}`, `INVALID_FORMAT`; MCP `statusUrl` is `/api/v1/jobs/{id}`; `GET /api/v1/jobs` lists own jobs. Synchronous `POST /api/v1/sql` is unchanged |
+| Dataset settings (#1690, #1715) | `PUT .../governance/objects/{datasetId}/protection`, separate state, keys and required-filter routes | members of `PATCH /api/v1/catalog/datasets/{datasetId}/catalog-settings` |
+| Optimistic concurrency (#1619) | `412 VERSION_MISMATCH`; no `If-Match` on most governance writes | `412 PRECONDITION_FAILED`; send the `ETag` of the read as `If-Match` on governance writes now: it is optional in this release and **required in the next release (#1771)** |
+
 ### Added
 - Optional `If-Match` on the remaining governance writes: data products (`PUT /api/v1/products/{productId}`, `/owner-group`, `/settings`; tag = row version), classifications and mask rules (`PUT /api/v1/governance/classifications/{code}[/mask-rule]`; tag = row version), consent workflow routes and external systems (`PUT /api/v1/admin/consent/routes/{scopeKind}/{scopeRef}`, `/external-systems/{id}`), deputy relations (`PUT /api/v1/governance/deputies/sources/{source}/relations/{externalId}`) and tariff versions (`POST /api/v1/usage/tariffs/{dataSource}/versions`, tag = latest version of the list). The reads answer the `ETag` (deputy relations: `etag` per listed relation), a stale tag or `If-Match: *` on a missing resource answers `412 PRECONDITION_FAILED` after the authorization and writes nothing. **Notice:** `If-Match` stays optional in this release and becomes required on these routes in the next release (#1771) (#1619).
 - `?dryRun=true` on every governance `PUT` (virtual filters, access profiles, caller attributes, service sets, classifications, mask rules, access policy, governance domains incl. `owner-group` and `tables`, deputy relations, consent workflow routes and external systems, data products incl. `owner-group` and `settings`): same authorization, `If-Match` and validation as the write, same response document, nothing written and no change audit entry; the access audit record carries `dry_run=true` (#1619).
