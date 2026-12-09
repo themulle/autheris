@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Http;
 using Shouldly;
 using Xunit;
 
-/// <summary>WebSQL statements follow the async operation polling model: 202 + Location + Retry-After on an unfinished submit, Retry-After only while active.</summary>
+/// <summary>WebSQL statements follow the async operation polling model: 200 (synchronous contract unchanged) + Location + Retry-After on an unfinished submit, Retry-After only while active.</summary>
 public sealed class WebSqlStatementOperationShapeTests
 {
     private static readonly DateTimeOffset Created = DateTimeOffset.Parse("2026-12-01T10:00:00Z");
@@ -32,11 +32,11 @@ public sealed class WebSqlStatementOperationShapeTests
     [Theory]
     [InlineData("QUEUED")]
     [InlineData("RUNNING")]
-    public async Task UnfinishedSubmit_Returns202LocationRetryAfter(string state)
+    public async Task UnfinishedSubmit_Returns200LocationRetryAfter(string state)
     {
         var (response, body) = await WriteAsync(state, isSubmit: true);
 
-        response.StatusCode.ShouldBe(StatusCodes.Status202Accepted);
+        response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         response.Headers.Location.ToString().ShouldBe("/api/v1/sql/statements/stmt-1");
         response.Headers.RetryAfter.ToString().ShouldBe("2");
         body.GetProperty("id").GetString().ShouldBe("stmt-1");

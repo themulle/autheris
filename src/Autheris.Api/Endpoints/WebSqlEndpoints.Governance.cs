@@ -226,8 +226,9 @@ public static partial class WebSqlEndpoints
     }
 
     /// <summary>
-    /// Writes a statement answer. A statement that is still queued or running answers its submit with 202, <c>Location</c> and
-    /// <c>Retry-After</c>, and its polls with 200 and <c>Retry-After</c>; a terminal answer is 200 without <c>Retry-After</c>.
+    /// Writes a statement answer, always with 200: the synchronous <c>POST /api/v1/sql</c> contract with <c>nextUri</c> polling stays
+    /// unchanged (#1623 scope decision). A statement that is still queued or running additionally carries <c>Retry-After</c>, and its
+    /// submit answer a <c>Location</c> header; a terminal answer has neither.
     /// </summary>
     internal static async Task WriteWebSqlStatementResponseAsync(
         HttpContext httpContext,
@@ -237,7 +238,7 @@ public static partial class WebSqlEndpoints
     {
         var active = status.State is "QUEUED" or "RUNNING";
         var self = $"/api/v1/sql/statements/{status.StatementId}";
-        httpContext.Response.StatusCode = isSubmit && active ? StatusCodes.Status202Accepted : StatusCodes.Status200OK;
+        httpContext.Response.StatusCode = StatusCodes.Status200OK;
         httpContext.Response.ContentType = "application/json; charset=utf-8";
         if (isSubmit && active)
         {
