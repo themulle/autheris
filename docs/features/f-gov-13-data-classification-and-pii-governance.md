@@ -140,14 +140,14 @@ models:
 Enables CI/CD pipelines, internal developer portals, and catalog sync daemons to manage classifications programmatically. Datasets are addressed as `domain.schema.table` and columns as `domain.schema.table.column`.
 
 #### 1. Set the Protection Class of a Table:
+The table protection is the `protection` member of the dataset catalog settings PATCH. It is written in the same transaction as the other members of the body and is part of the settings entity tag; a missing class or mask clears that part of the table row. MCP `admin_set_dataset_catalog` accepts the same member.
 ```http
-PUT /api/v1/governance/objects/finance.dbo.customers/protection
+PATCH /api/v1/catalog/datasets/finance.dbo.customers/catalog-settings
 Content-Type: application/json
 Authorization: Bearer <DataOwner-Token>
 
 {
-  "protectionClass": "CONFIDENTIAL",
-  "maskCategory": "PII"
+  "protection": { "protectionClass": "CONFIDENTIAL", "maskCategory": "PII" }
 }
 ```
 

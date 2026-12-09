@@ -195,6 +195,7 @@ public sealed class McpDatasetCatalogAdminToolTests
         using var doc = System.Text.Json.JsonDocument.Parse(result.ContentJson);
         var protection = doc.RootElement.GetProperty("protection");
         protection.GetProperty("tableClass").GetString().ShouldBe("INTERNAL");
+        protection.GetProperty("outcome").GetString().ShouldBe("Applied");
         protection.GetProperty("keptColumns")[0].GetString().ShouldBe("email");
     }
 

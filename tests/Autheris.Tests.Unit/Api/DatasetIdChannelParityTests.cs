@@ -50,6 +50,22 @@ public sealed class DatasetIdChannelParityTests
         Autheris.Domain.Common.DatasetId.TryParse(raw, out _).ShouldBeFalse();
     }
 
+    [Theory]
+    [MemberData(nameof(Malformed))]
+    [InlineData(" semantic.orders_kpis")]
+    [InlineData("semantic.orders_kpis ")]
+    [InlineData("products.sales.orders ")]
+    public void Short_Name_Parsers_Refuse_Alike_On_Rest_And_Mcp(string raw)
+    {
+        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim("tenant_id", "tenant-a")], "MCP"));
+        var ctx = Ctx();
+        ctx.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new Autheris.Domain.Common.TenantId("tenant-a");
+
+        McpDatasetCatalog.TryParseDatasetFor(principal, raw, out _).ShouldBeFalse();
+        RequestCatalogNames.TryParseRoute(ctx, raw, out _).ShouldBeFalse();
+    }
+
     [Fact]
     public void Mcp_Parser_Accepts_The_Canonical_Form_Unchanged()
     {

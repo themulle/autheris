@@ -63,7 +63,7 @@ public sealed class GovernanceWriteAuthorizationTests
         yield return ["DELETE domains/{id}"];
         yield return ["PUT domains/{id}/owner-group"];
         yield return ["PUT domains/{id}/tables"];
-        yield return ["PUT objects/{id}/protection"];
+        yield return ["PATCH catalog/datasets/{id}/catalog-settings (protection)"];
         yield return ["DELETE objects/{id}/import-samples"];
         yield return ["PUT access-policy"];
         yield return ["PUT products/{productId}/owner-group"];

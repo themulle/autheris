@@ -180,6 +180,7 @@ public sealed class CatalogSettingsPatchEndpointTests
         protection.GetProperty("tableClass").GetString().ShouldBe("INTERNAL");
         protection.GetProperty("looserThanContainer").GetBoolean().ShouldBeTrue();
         protection.GetProperty("keptColumns")[0].GetString().ShouldBe("email");
+        protection.GetProperty("outcome").GetString().ShouldBe("Applied");
         System.Text.Json.JsonDocument.Parse(bodyWithout).RootElement.TryGetProperty("protection", out _).ShouldBeFalse();
     }
 
