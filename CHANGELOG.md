@@ -50,6 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The access state of a semantic model (`describe_dataset.accessStatus`, catalog `callerState.access`, the `access` list filter) follows the semantic query decision: the backing-table read or a semantic-object grant, an explicit Deny wins. A grant on the virtual table alone no longer shows the model as granted (#1761).
 - The owner of a data product or semantic model is named like on tables: the contact of its base table's governance domain when that domain is owned by the same group, otherwise the SCIM group name; it was often empty (#1761).
 - Catalog facets count semantic models in the `semantic` domain as well as under their origin tables (#1761).
+- Discovery treats a table with a tenant column as row-restricted for every caller: stored samples (uploaded samples and the import preview), the uploaded row count and size, and value statistics (distinct counts, lengths, min, max, top values) are no longer shown for it, since they describe the rows of every tenant while governed reads return only the caller's tenant rows (#1778).
 
 ## [2.7.0] - 2026-12-08
 
