@@ -62,8 +62,21 @@ public sealed class AsyncJobEndpointTests
                 CreatedAt: DateTimeOffset.UtcNow));
         }
 
+        /// <summary>Same id guard as the real manager: a blank id or one with separators throws.</summary>
+        private static void Guard(string jobId)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+            if (jobId.Contains("..", StringComparison.Ordinal) || jobId.Contains('/', StringComparison.Ordinal) || jobId.Contains('\\', StringComparison.Ordinal))
+            {
+                throw new ArgumentException("Invalid jobId.", nameof(jobId));
+            }
+        }
+
         public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default)
-            => Task.FromResult(StoredJob);
+        {
+            Guard(jobId);
+            return Task.FromResult(StoredJob);
+        }
 
         public Task<Stream?> GetJobResultStreamAsync(
             string jobId,
@@ -73,7 +86,10 @@ public sealed class AsyncJobEndpointTests
             ITableMetadataRepository metadataRepository,
             TrinoSqlEngine.ISqlEngine? sqlEngine = null,
             CancellationToken ct = default)
-            => Task.FromResult<Stream?>(new MemoryStream(ResultBytes));
+        {
+            Guard(jobId);
+            return Task.FromResult<Stream?>(StoredJob is null ? null : new MemoryStream(ResultBytes));
+        }
 
         public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default)
             => Task.FromResult(false);
@@ -175,6 +191,31 @@ public sealed class AsyncJobEndpointTests
         var json = await ReadJsonAsync(badCtx.Response);
         json.GetProperty("status").GetInt32().ShouldBe(StatusCodes.Status500InternalServerError);
         json.ToString().ShouldNotContain("../evil");
+    }
+
+    [Theory]
+    [InlineData("\r")]
+    [InlineData(" ")]
+    [InlineData("a/../b")]
+    public async Task Malformed_job_id_answers_like_unknown_job(string jobId)
+    {
+        var manager = new FakeAsyncQueryJobManager();
+
+        foreach (var handler in new Func<string, HttpContext, Task<IResult>>[]
+        {
+            (id, ctx) => AsyncJobEndpoints.GetJobStatusHandler(id, manager, ctx, CancellationToken.None),
+            (id, ctx) => AsyncJobEndpoints.DownloadJobResultHandler(id, manager, ctx, CancellationToken.None),
+        })
+        {
+            var unknownCtx = NewContext();
+            await (await handler("job-unknown", unknownCtx)).ExecuteAsync(unknownCtx);
+            var malformedCtx = NewContext();
+            await (await handler(jobId, malformedCtx)).ExecuteAsync(malformedCtx);
+
+            unknownCtx.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
+            malformedCtx.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
+            malformedCtx.Response.Body.Length.ShouldBe(unknownCtx.Response.Body.Length);
+        }
     }
 
     [Fact]

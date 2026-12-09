@@ -1,6 +1,7 @@
 namespace Autheris.Tests.Unit.Api;
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Claims;
 using System.Text;
@@ -64,6 +65,13 @@ public sealed class WebSqlStatementTransportTests
             DataSourceTransportFlags ingress = DataSourceTransportFlags.None,
             CancellationToken ct = default)
         {
+            // Same guards as the real manager: a blank id throws, an unknown id is not found.
+            ArgumentException.ThrowIfNullOrWhiteSpace(statementId);
+            if (statementId == UnknownStatementId)
+            {
+                throw new KeyNotFoundException();
+            }
+
             return Task.FromResult(StatusToReturn ?? new StatementExecutionStatus(statementId, "RUNNING", null, null, 0));
         }
 
@@ -74,8 +82,52 @@ public sealed class WebSqlStatementTransportTests
             TenantId tenantId,
             CancellationToken ct = default)
         {
-            return Task.FromResult(true);
+            ArgumentException.ThrowIfNullOrWhiteSpace(statementId);
+            return Task.FromResult(statementId != UnknownStatementId);
         }
+    }
+
+    private const string UnknownStatementId = "stmt-unknown";
+
+    private static async Task<(int Status, string Body)> ResponseOf(DefaultHttpContext context)
+    {
+        context.Response.Body.Position = 0;
+        using var reader = new StreamReader(context.Response.Body, Encoding.UTF8, leaveOpen: true);
+        return (context.Response.StatusCode, await reader.ReadToEndAsync());
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("\r")]
+    [InlineData(" ")]
+    public async Task WebSqlPoll_BlankStatementId_ByteIdenticalToUnknownId(string blankId)
+    {
+        var (unknownContext, unknownManager, _) = CreateTestContext(DataSourceTransportFlags.WebSql);
+        await WebSqlEndpoints.HandleWebSqlStatementPollRequest(UnknownStatementId, unknownContext, unknownManager, NullLoggerFactory.Instance);
+        var (blankContext, blankManager, _) = CreateTestContext(DataSourceTransportFlags.WebSql);
+        blankContext.TraceIdentifier = unknownContext.TraceIdentifier;
+        await WebSqlEndpoints.HandleWebSqlStatementPollRequest(blankId, blankContext, blankManager, NullLoggerFactory.Instance);
+
+        var unknown = await ResponseOf(unknownContext);
+        unknown.Status.ShouldBe(StatusCodes.Status404NotFound);
+        (await ResponseOf(blankContext)).ShouldBe(unknown);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("\r")]
+    [InlineData(" ")]
+    public async Task WebSqlCancel_BlankStatementId_ByteIdenticalToUnknownId(string blankId)
+    {
+        var (unknownContext, unknownManager, _) = CreateTestContext(DataSourceTransportFlags.WebSql);
+        await WebSqlEndpoints.HandleWebSqlStatementCancelRequest(UnknownStatementId, unknownContext, unknownManager);
+        var (blankContext, blankManager, _) = CreateTestContext(DataSourceTransportFlags.WebSql);
+        blankContext.TraceIdentifier = unknownContext.TraceIdentifier;
+        await WebSqlEndpoints.HandleWebSqlStatementCancelRequest(blankId, blankContext, blankManager);
+
+        var unknown = await ResponseOf(unknownContext);
+        unknown.Status.ShouldBe(StatusCodes.Status404NotFound);
+        (await ResponseOf(blankContext)).ShouldBe(unknown);
     }
 
     private sealed class RecordingSqlExecutionService : IGovernedSqlExecutionService

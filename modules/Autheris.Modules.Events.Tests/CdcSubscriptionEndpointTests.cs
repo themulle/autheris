@@ -364,6 +364,20 @@ public sealed class CdcSubscriptionEndpointTests
         (await owner.Store.GetSubscriptionAsync("tenant-a", id)).ShouldNotBeNull();
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("\r")]
+    [InlineData(" ")]
+    public async Task Delete_BlankId_AnswersLikeUnknownId_AndDeletesNothing(string blankId)
+    {
+        var h = Create();
+        await StreamingCdcEndpoints.CreateSubscriptionAsync(h.Ctx, Body());
+
+        (await StreamingCdcEndpoints.DeleteSubscriptionAsync("no-such-subscription", h.Ctx)).ShouldBeOfType<NotFound>();
+        (await StreamingCdcEndpoints.DeleteSubscriptionAsync(blankId, h.Ctx)).ShouldBeOfType<NotFound>();
+        await SingleStored(h);
+    }
+
     [Fact]
     public async Task Post_CustomHeaders_AreProtectedAtRest_AndRedactedInResponses()
     {

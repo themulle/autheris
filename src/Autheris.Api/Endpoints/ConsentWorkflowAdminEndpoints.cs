@@ -209,6 +209,12 @@ public static partial class ConsentWorkflowAdminEndpoints
 
         var (tenantId, _) = ResolveTenantAndActor(context);
         var normalizedScopeRef = parsedScope == WorkflowRouteScopeKind.Tenant ? "*" : scopeRef.Trim();
+        if (normalizedScopeRef.Length == 0)
+        {
+            // A whitespace-only scopeRef names no route: answer like an unknown route instead of reaching the repository guard.
+            return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Workflow route was not found.");
+        }
+
         var route = await adminRepo.GetWorkflowRouteAsync(tenantId, parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
         return route is null
             ? ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Workflow route was not found.")
@@ -229,6 +235,12 @@ public static partial class ConsentWorkflowAdminEndpoints
 
         var (tenantId, _) = ResolveTenantAndActor(context);
         var normalizedScopeRef = parsedScope == WorkflowRouteScopeKind.Tenant ? "*" : scopeRef.Trim();
+        if (normalizedScopeRef.Length == 0)
+        {
+            // A whitespace-only scopeRef names no route: answer like an unknown route instead of reaching the repository guard.
+            return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Workflow route was not found.");
+        }
+
         var deleted = await adminRepo.DeleteWorkflowRouteAsync(tenantId, parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
         return deleted
             ? Results.NoContent()

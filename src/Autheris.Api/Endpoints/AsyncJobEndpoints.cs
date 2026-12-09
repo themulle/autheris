@@ -61,7 +61,9 @@ public static class AsyncJobEndpoints
             bool cancelled;
             try
             {
-                cancelled = await jobManager.CancelJobAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
+                // A malformed id (blank, path separators) names no job: it answers like an unknown job instead of reaching the manager's guard.
+                cancelled = AsyncQueryJobManager.IsWellFormedJobId(jobId)
+                    && await jobManager.CancelJobAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
             }
             catch (ClusterStateUnavailableException)
             {
@@ -98,7 +100,10 @@ public static class AsyncJobEndpoints
         AsyncJobDescriptor? job;
         try
         {
-            job = await jobManager.GetJobAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
+            // A malformed id (blank, path separators) names no job: it answers like an unknown job instead of reaching the manager's guard.
+            job = AsyncQueryJobManager.IsWellFormedJobId(jobId)
+                ? await jobManager.GetJobAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false)
+                : null;
         }
         catch (ClusterStateUnavailableException)
         {
@@ -235,8 +240,9 @@ public static class AsyncJobEndpoints
                     detail: "Async job result re-authorization services are unavailable.");
             }
 
-            stream = await jobManager.GetJobResultStreamAsync(
-                jobId, tenantId, httpContext.User, pdp, metadataRepo, sqlEngine, ct).ConfigureAwait(false);
+            stream = AsyncQueryJobManager.IsWellFormedJobId(jobId)
+                ? await jobManager.GetJobResultStreamAsync(jobId, tenantId, httpContext.User, pdp, metadataRepo, sqlEngine, ct).ConfigureAwait(false)
+                : null;
 
             if (stream == null)
             {
