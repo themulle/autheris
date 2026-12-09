@@ -315,8 +315,8 @@ internal sealed class ConsentInboxSource : IApprovalInboxSource
 }
 
 /// <summary>
-/// Pending access-profile assignments the caller may approve: the items the decision route would accept (the shared decider gate, approve semantics),
-/// so the caller's own requests and assignments granted to the caller never appear. An application identity has no inbox.
+/// Pending access-profile assignments the caller may approve: the items the decision route would accept (its GovernanceAdmin policy, then the shared
+/// decider gate with approve semantics), so the caller's own requests and assignments granted to the caller never appear. An application identity has no inbox.
 /// </summary>
 internal sealed class ProfileAssignmentInboxSource : IApprovalInboxSource
 {
@@ -327,7 +327,9 @@ internal sealed class ProfileAssignmentInboxSource : IApprovalInboxSource
         var (_, userSid, _, isServicePrincipal, _, _) = ConsentApiEndpoints.ResolveCaller(context);
         var tenantId = EndpointSecurity.GetRequestTenant(context);
         var callerSid = context.User.GetUserSid()?.Value ?? userSid?.Value;
-        if (isServicePrincipal || string.IsNullOrWhiteSpace(callerSid))
+        // Only a caller who passes the decision route's GovernanceAdmin policy may decide; anyone else learns no profile or assignment id
+        // and causes no store or catalog read.
+        if (isServicePrincipal || string.IsNullOrWhiteSpace(callerSid) || !GatewayPolicies.SatisfiesGovernanceAdminPolicy(context))
         {
             return InboxSourceResult.Empty;
         }

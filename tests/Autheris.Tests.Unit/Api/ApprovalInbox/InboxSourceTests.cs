@@ -468,10 +468,10 @@ public sealed class ProfileAssignmentInboxSourceTests
 {
     private const string Caller = "S-1-5-21-APPROVER";
     private const string Creator = "S-1-5-21-CREATOR";
-    private const string Grantee = "S-1-5-21-GRANTEE";
-    private static readonly TenantId TenantA = new(InboxTestSupport.Tenant);
+    internal const string Grantee = "S-1-5-21-GRANTEE";
+    internal static readonly TenantId TenantA = new(InboxTestSupport.Tenant);
 
-    private sealed class OwnerStub(bool isOwner) : IContainerOwnership
+    internal sealed class OwnerStub(bool isOwner) : IContainerOwnership
     {
         public int Asked { get; private set; }
 
@@ -485,13 +485,13 @@ public sealed class ProfileAssignmentInboxSourceTests
         }
     }
 
-    private static AccessProfileAssignment Pending(Guid id, string subject, AccessProfileSubjectType type = AccessProfileSubjectType.Group, string createdBy = Creator, int ageMinutes = 0) => new()
+    internal static AccessProfileAssignment Pending(Guid id, string subject, AccessProfileSubjectType type = AccessProfileSubjectType.Group, string createdBy = Creator, int ageMinutes = 0) => new()
     {
         Id = id, Subject = subject, SubjectType = type, Status = AccessProfileAssignmentStatus.Pending, CreatedBy = createdBy,
         Justification = "secret justification text", AssignedAt = InboxTestSupport.T0.AddMinutes(-ageMinutes), ExpiresAt = InboxTestSupport.T0.AddDays(3)
     };
 
-    private static async Task<InMemoryAccessProfileRepository> SeedAsync(string profileId, TenantId tenant, string[] tables, params AccessProfileAssignment[] assignments)
+    internal static async Task<InMemoryAccessProfileRepository> SeedAsync(string profileId, TenantId tenant, string[] tables, params AccessProfileAssignment[] assignments)
     {
         var repo = new InMemoryAccessProfileRepository();
         await AddProfileAsync(repo, profileId, tenant, tables, assignments);
@@ -507,7 +507,10 @@ public sealed class ProfileAssignmentInboxSourceTests
     private static async Task<Guid> IdOfAsync(InMemoryAccessProfileRepository repo, string profileId, string subject) =>
         (await repo.GetProfileAsync(TenantA, profileId))!.Assignments.Single(a => a.Subject == subject).Id;
 
-    private static DefaultHttpContext Build(IAccessProfileRepository repo, OwnerStub? owners = null, bool withTables = true, params Claim[] extra)
+    private static DefaultHttpContext Build(IAccessProfileRepository repo, OwnerStub? owners = null, bool withTables = true, params Claim[] extra) =>
+        BuildAs("GovernanceAdmin", repo, owners, withTables, extra);
+
+    internal static DefaultHttpContext BuildAs(string role, IAccessProfileRepository repo, OwnerStub? owners = null, bool withTables = true, params Claim[] extra)
     {
         var services = new ServiceCollection().AddSingleton(repo);
         if (owners is not null && withTables)
@@ -521,7 +524,7 @@ public sealed class ProfileAssignmentInboxSourceTests
             services.AddSingleton<IContainerOwnership>(owners).AddSingleton(tables);
         }
 
-        return SourceTestSupport.Http(services, Caller, "GovernanceAdmin", InboxTestSupport.Tenant, extra);
+        return SourceTestSupport.Http(services, Caller, role, InboxTestSupport.Tenant, extra);
     }
 
     [Fact]
