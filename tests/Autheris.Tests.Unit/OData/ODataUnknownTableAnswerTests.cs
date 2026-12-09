@@ -49,4 +49,56 @@ public sealed class ODataUnknownTableAnswerTests
 
         System.Text.Json.JsonSerializer.Serialize(disabled.Payload).ShouldBe(System.Text.Json.JsonSerializer.Serialize(missing.Payload));
     }
+
+    private static Task<ODataQueryResult> ReadAsync(string environment, Exception failure, out Task<ODataQueryResult> missing)
+    {
+        var execService = new StubGatewayExecutionService
+        {
+            OnExecutePage = (_, table, _, _) => table.TableName == "missing"
+                ? Task.FromException<TableQueryPage>(new Autheris.Domain.Exceptions.TableNotFoundException(new TableIdentifier("acme", "dbo", "missing")))
+                : Task.FromException<TableQueryPage>(failure)
+        };
+        var handler = ODataHandlerTestFactory.Create(new InMemoryTableMetadataRepository(), execService, NullLogger<ODataHandler>.Instance, new TestHostEnvironment(environment));
+        missing = handler.ExecuteEntitySetQueryAsync(null, "https://gateway/odata/v4", new TableIdentifier("acme", "dbo", "missing"), 10, 0, null, false, null);
+        return handler.ExecuteEntitySetQueryAsync(null, "https://gateway/odata/v4", new TableIdentifier("src_off", "dbo", "orders"), 10, 0, null, false, null);
+    }
+
+    /// <summary>
+    /// #1772 (orchestrator add-on): the transport gate's denial of a source that is not usable (removed from DataSources:Allowlist, unknown)
+    /// answers byte-identically to an unknown entity set in every environment, so it is no existence oracle.
+    /// </summary>
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public async Task DisabledSourceTransportDenial_AnswersLikeAnUnknownEntitySet(string environment)
+    {
+        var disabledTask = ReadAsync(
+            environment,
+            new Autheris.Domain.Exceptions.TransportNotAllowedException("src_off", Autheris.Domain.Options.DataSources.DataSourceTransportFlags.OData) { SourceNotUsable = true },
+            out var missingTask);
+        var disabled = await disabledTask;
+        var missing = await missingTask;
+
+        disabled.StatusCode.ShouldBe(missing.StatusCode);
+        disabled.ErrorCode.ShouldBe(ODataErrorCodes.AccessDenied);
+        disabled.ErrorMessage.ShouldBe(missing.ErrorMessage);
+        var payload = System.Text.Json.JsonSerializer.Serialize(disabled.Payload);
+        payload.ShouldBe(System.Text.Json.JsonSerializer.Serialize(missing.Payload));
+        payload.ShouldNotContain("TRANSPORT_NOT_ALLOWED");
+        payload.ShouldNotContain("src_off");
+    }
+
+    /// <summary>A transport refusal of an enabled source (reached only after an allowed access decision) keeps its stable code.</summary>
+    [Fact]
+    public async Task TransportRefusalOfAnEnabledSource_KeepsItsCode()
+    {
+        var refused = await ReadAsync(
+            "Production",
+            new Autheris.Domain.Exceptions.TransportNotAllowedException("src_on", Autheris.Domain.Options.DataSources.DataSourceTransportFlags.OData),
+            out _);
+
+        refused.StatusCode.ShouldBe(403);
+        refused.ErrorCode.ShouldBe(Autheris.Domain.Exceptions.TransportNotAllowedException.Code);
+        System.Text.Json.JsonSerializer.Serialize(refused.Payload).ShouldNotContain("src_on");
+    }
 }

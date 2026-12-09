@@ -95,9 +95,8 @@ public sealed partial class TransportEnforcementTests
         // the profile allows every transport; only enablement denies, exactly like a source that was never configured, with no row data
         await AssertSameDenialAsUnknownAsync(client, RestData);
         await AssertSameDenialAsUnknownAsync(client, source => WebSql($"SELECT id, name FROM {source}.main.s_items"));
-
-        // OData decides the transport gate first (#1640, unchanged by #1628): the gate's stable denial, which it also gives an unknown source
-        await AssertForbiddenCodeAsync(await client.GetAsync("/odata/v4/src_s/main/s_items"));
+        // #1772: OData answers the gate's denial of a disabled source like an unknown entity set (no existence oracle)
+        await AssertSameDenialAsUnknownAsync(client, source => new HttpRequestMessage(HttpMethod.Get, $"/odata/v4/{source}/main/s_items"));
 
         var trino = await BodyAsync(await client.SendAsync(Trino("SELECT id, name FROM src_s.main.s_items")));
         var trinoUnknown = await BodyAsync(await client.SendAsync(Trino($"SELECT id, name FROM {UnknownSource}.main.s_items")));
