@@ -28,7 +28,8 @@ public sealed class ContainerOwnership(
     TenantId? catalogOwnerTenant = null,
     IDataProductRepository? products = null) : IContainerOwnership, ITenantScopedContainerOwnership
 {
-    private readonly record struct Resolved(TenantId Tenant, ContainerDefaults Container, Sid OwnerGroup);
+    /// <param name="ProductBaseObjects">The base objects of a data product container (owner contact lookup only); null for a domain.</param>
+    private readonly record struct Resolved(TenantId Tenant, ContainerDefaults Container, Sid OwnerGroup, IReadOnlyList<TableIdentifier>? ProductBaseObjects = null);
 
     public Task<IReadOnlyList<ContainerOwnerEntry>> GetDataOwnersForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
         GetDataOwnersForTableCoreAsync(table, callerTenant: null, ct);
@@ -267,23 +268,26 @@ public sealed class ContainerOwnership(
 
     private async Task<ContainerOwnerEntry> OwnerEntryAsync(Resolved r, Dictionary<(TenantId, Guid), string?> contacts, Dictionary<(TenantId, string), string> names, CancellationToken ct)
     {
-        string? contact = null;
-        if (r.Container.Container.Kind == ContainerKind.Domain)
+        // The contact per container (domain or product; both ids are unique): a product's base-domain lookup runs once per call.
+        var containerKey = (r.Tenant, r.Container.Container.Id);
+        if (!contacts.TryGetValue(containerKey, out var contact))
         {
-            var key = (r.Tenant, r.Container.Container.Id);
-            if (!contacts.TryGetValue(key, out contact))
+            var contactDomain = r.Container.Container.Kind == ContainerKind.Domain
+                ? r.Container.Container.Id
+                : await ProductContactDomainAsync(r, ct).ConfigureAwait(false);
+            if (contactDomain is { } contactDomainId && contactDomainId != Guid.Empty)
             {
                 try
                 {
-                    contact = (await domains.GetAsync(r.Tenant, r.Container.Container.Id, ct).ConfigureAwait(false))?.Contact;
+                    contact = (await domains.GetAsync(r.Tenant, contactDomainId, ct).ConfigureAwait(false))?.Contact;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     contact = null;
                 }
-
-                contacts[key] = contact;
             }
+
+            contacts[containerKey] = contact;
         }
 
         var group = r.OwnerGroup;
@@ -297,6 +301,55 @@ public sealed class ContainerOwnership(
             Email = contact is not null && contact.Contains('@', StringComparison.Ordinal) ? contact : string.Empty,
             IsActive = true
         };
+    }
+
+    /// <summary>
+    /// Issue #1761: a data product has no contact of its own. It shows the contact of the governance domain of one of its base tables, but
+    /// only when that domain is owned by the same group as the product: the group then reads the same as on its tables. A domain owned by
+    /// another group never lends its contact (null).
+    /// </summary>
+    private async Task<Guid?> ProductContactDomainAsync(Resolved r, CancellationToken ct)
+    {
+        if (r.ProductBaseObjects is not { Count: > 0 } baseObjects)
+        {
+            return null;
+        }
+
+        try
+        {
+            var metas = await tables.GetStructuralTableMetadataBatchAsync(baseObjects.Distinct().ToList(), ct).ConfigureAwait(false);
+            var tableIds = new List<Guid>(metas.Count);
+            foreach (var meta in metas)
+            {
+                if (meta is { Table.IsActive: true } && meta.Table.Id != Guid.Empty && !Autheris.Application.Catalog.CatalogTenantOwnership.IsOwnedByAnotherTenant(meta, r.Tenant))
+                {
+                    tableIds.Add(meta.Table.Id);
+                }
+            }
+
+            if (tableIds.Count == 0)
+            {
+                return null;
+            }
+
+            var containers = await domains.GetContainersForTablesAsync(r.Tenant, tableIds.Distinct().ToList(), ct).ConfigureAwait(false);
+            foreach (var tableId in tableIds)
+            {
+                if (containers.TryGetValue(tableId, out var c) &&
+                    c is { IsValid: true, Container.Kind: ContainerKind.Domain } &&
+                    c.OwnerGroupSid is { } domainGroup &&
+                    string.Equals(domainGroup.Value, r.OwnerGroup.Value, StringComparison.OrdinalIgnoreCase))
+                {
+                    return c.Container.Id;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+
+        return null;
     }
 
     private async Task<string> GroupNameAsync(TenantId tenant, Sid group, Dictionary<(TenantId, string), string> names, CancellationToken ct)
@@ -420,7 +473,7 @@ public sealed class ContainerOwnership(
                                 product.DefaultClass,
                                 product.Visibility,
                                 IsValid: true);
-                            target[table] = new Resolved(tenant, containerDefaults, pg);
+                            target[table] = new Resolved(tenant, containerDefaults, pg, product.BaseObjects);
                         }
 
                         continue;

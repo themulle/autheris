@@ -149,7 +149,7 @@ public static partial class SemanticCubeBuilder
             Examples: examples);
     }
 
-    private static List<DbtMetric> SelectModelMetrics(
+    internal static List<DbtMetric> SelectModelMetrics(
         DbtSemanticModel model,
         IReadOnlyList<DbtSemanticModel> allModels,
         IReadOnlyList<DbtMetric> allMetrics)

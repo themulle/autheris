@@ -93,11 +93,23 @@ public sealed partial class DiscoveryService
             memo.Expired ??= await LoadRecentlyExpiredTablesAsync(sid, caller.Tenant, ct).ConfigureAwait(false);
         }
 
+        var semanticReads = await DecideSemanticModelReadsAsync(caller, tables, ct).ConfigureAwait(false);
         var granted = new HashSet<TableIdentifier>();
         lock (_memoLock)
         {
             foreach (var table in tables)
             {
+                // Issue #1761: a semantic model counts as granted exactly when the per-object state says so (same decision).
+                if (semanticReads.TryGetValue(table.Identifier, out var semanticRead))
+                {
+                    if (semanticRead is { IsAllowed: true })
+                    {
+                        granted.Add(table.Identifier);
+                    }
+
+                    continue;
+                }
+
                 if (memo.TryGetAllowed(table.Identifier, out var allowed) && allowed)
                 {
                     granted.Add(table.Identifier);
@@ -420,6 +432,7 @@ public sealed partial class DiscoveryService
         var originsByTable = await ProductOriginResolver
             .ResolveBatchAsync(uncachedTables, caller.Tenant, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
             .ConfigureAwait(false);
+        var semanticReads = await DecideSemanticModelReadsAsync(caller, uncachedTables, ct).ConfigureAwait(false);
 
         for (var i = 0; i < uncached.Count; i++)
         {
@@ -480,6 +493,18 @@ public sealed partial class DiscoveryService
             if (docLinks.TryGetValue(table.Identifier, out var linkView))
             {
                 mapped = linkView.ApplyTo(mapped);
+            }
+
+            if (semanticReads.TryGetValue(table.Identifier, out var semanticRead))
+            {
+                // Issue #1761: a semantic model is read through its backing table; its access state is the semantic query decision.
+                var semanticAllowed = semanticRead is { IsAllowed: true };
+                var semanticPending = !semanticAllowed && pendingTables.Contains(table.Identifier);
+                var semanticExpired = !semanticAllowed && !semanticPending && expiredTables.Contains(table.Identifier);
+                var (semanticAccess, semanticRowScope) = semanticAllowed
+                    ? DiscoveryAccessMapper.MapAccessAndRowScope(semanticRead!, semanticPending, semanticExpired)
+                    : (DiscoveryAccessMapper.AccessStateOf(false, semanticPending, semanticExpired), (DiscoveryRowScope?)null);
+                mapped = mapped with { Access = semanticAccess, RowScope = semanticRowScope };
             }
 
             if (Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IsVirtualTable(table) ||

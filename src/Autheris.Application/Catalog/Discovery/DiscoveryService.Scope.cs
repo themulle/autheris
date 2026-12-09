@@ -261,6 +261,13 @@ public sealed partial class DiscoveryService
             result = await ScopeCandidatesWithContainersAsync(active, caller, sid, ct).ConfigureAwait(false);
         }
 
+        // Issue #1753: the caller's semantic models carry their metric texts, so search matches a metric by name, label or synonym.
+        var withMetrics = await Semantic.SemanticMetricSearch.EnrichAsync(result.VisibleTables, _semanticCatalog, caller.Tenant, ct).ConfigureAwait(false);
+        if (!ReferenceEquals(withMetrics, result.VisibleTables))
+        {
+            result = result with { VisibleTables = withMetrics };
+        }
+
         if (_snapshotProvider is not null || isUnfilteredQuery)
         {
             lock (_memoLock)

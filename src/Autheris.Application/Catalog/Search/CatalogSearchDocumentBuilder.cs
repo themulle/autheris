@@ -76,6 +76,12 @@ internal static class CatalogSearchDocumentBuilder
                 foreach (var (_, colEntry) in c.Texts.Entries) Append(colEntry.DisplayName);
             }
         }
+        foreach (var metric in t.SemanticMetrics)
+        {
+            Append(metric.Name, scrub: false);
+            Append(metric.Label);
+            Append(metric.ShortLabel);
+        }
         return sb.ToString().Trim();
     }
 
@@ -148,6 +154,25 @@ internal static class CatalogSearchDocumentBuilder
                 Add(Bm25Field.ColumnNames, colEntry.DisplayName);
                 Add(Bm25Field.ColumnDescriptions, colEntry.Description);
             }
+        }
+
+        // Issue #1753: the metrics of a semantic model weigh like column display names; their descriptions like column descriptions.
+        foreach (var metric in t.SemanticMetrics)
+        {
+            Add(Bm25Field.ColumnNames, metric.Name, scrub: false);
+            Add(Bm25Field.ColumnNames, metric.Label);
+            Add(Bm25Field.ColumnNames, metric.ShortLabel);
+            foreach (var synonym in metric.Synonyms)
+            {
+                Add(Bm25Field.ColumnNames, synonym);
+            }
+
+            foreach (var group in metric.Group)
+            {
+                Add(Bm25Field.ColumnNames, group);
+            }
+
+            Add(Bm25Field.ColumnDescriptions, metric.Description);
         }
 
         var doc = new Bm25Document(

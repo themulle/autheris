@@ -104,6 +104,17 @@ public sealed record DbtMetric(
 );
 
 /// <summary>
+/// The searchable texts of one semantic metric (#1753): name, label, short label, synonyms, description and group path.
+/// </summary>
+public sealed record SemanticMetricSearchText(
+    string Name,
+    string? Label,
+    string? ShortLabel,
+    IReadOnlyList<string> Synonyms,
+    string? Description,
+    IReadOnlyList<string> Group);
+
+/// <summary>
 /// Measure representation from dbt Semantic Layer.
 /// </summary>
 public sealed record DbtMeasure(

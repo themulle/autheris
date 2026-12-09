@@ -676,7 +676,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
             columns,
             examples,
             graphQlAccess,
-            DatasetAccess(id),
+            table.Table.ObjectKind == DiscoveryObjectKind.SemanticModel ? SemanticModelAccess(id.TableName, obj: null) : DatasetAccess(id),
             Tags: table.CatalogTags,
             DataOwner: dataOwner,
             DataOwnerDelegates: dataOwnerDelegates,

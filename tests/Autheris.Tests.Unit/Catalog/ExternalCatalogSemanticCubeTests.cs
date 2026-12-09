@@ -39,7 +39,7 @@ using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
 
-public sealed class ExternalCatalogSemanticCubeTests
+public sealed partial class ExternalCatalogSemanticCubeTests
 {
     private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid ProductOwnerGroup = new("S-1-5-21-900-100-512");
@@ -343,7 +343,7 @@ public sealed class ExternalCatalogSemanticCubeTests
             }
         });
 
-    private static CatalogRig BuildRig()
+    private static CatalogRig BuildRig(Autheris.Application.Policy.Pdp.IAccessDecisionPoint? decisionPoint = null, bool webSql = false)
     {
         var orders = MakeBaseTable("public", "orders", ("order_id", "varchar"), ("customer_id", "varchar"), ("amount", "decimal"), ("order_date", "date"), ("fiscal_year", "int"), ("region", "varchar"), ("status", "varchar"));
         var customers = MakeBaseTable("public", "customers", ("customer_id", "varchar"), ("customer_segment", "varchar"));
@@ -379,7 +379,8 @@ public sealed class ExternalCatalogSemanticCubeTests
         var gatewayOptions = Options.Create(new GatewayOptions
         {
             Tenancy = TenancyShape.Multi.Options(),
-            Mcp = new McpOptions { Enabled = true }
+            Mcp = new McpOptions { Enabled = true },
+            WebSql = new WebSqlOptions { Enabled = webSql }
         });
 
         var epochs = new GovernanceEpochProvider(domains, Options.Create(new GovernanceCacheSettings { EpochPollSeconds = 60 }), notifier, time);
@@ -399,7 +400,7 @@ public sealed class ExternalCatalogSemanticCubeTests
 
         var discovery = new DiscoveryService(
             tables,
-            FakeAccessDecisionPoint.DenyAll(),
+            decisionPoint ?? FakeAccessDecisionPoint.DenyAll(),
             consents,
             new FakeDiscoveryApprovalRepository(),
             ownership,
@@ -410,7 +411,8 @@ public sealed class ExternalCatalogSemanticCubeTests
             protectionProvider: protectionProvider,
             containerVisibility: visibilityProvider,
             semanticCatalog: semanticCatalog,
-            productRepository: products);
+            productRepository: products,
+            timeProvider: time);
 
         var externalReader = new ExternalCatalogReader(
             tables,
@@ -438,6 +440,7 @@ public sealed class ExternalCatalogSemanticCubeTests
         return new CatalogRig
         {
             Tables = tables,
+            Consents = consents,
             SemanticCatalog = semanticCatalog,
             Products = products,
             Ingestion = ingestion,
@@ -623,6 +626,7 @@ public sealed class ExternalCatalogSemanticCubeTests
     private sealed class CatalogRig : IDisposable
     {
         public required InMemoryTableMetadataRepository Tables { get; init; }
+        public required TestConsentRepository Consents { get; init; }
         public required InMemorySemanticCatalog SemanticCatalog { get; init; }
         public required InMemoryDataProductRepository Products { get; init; }
         public required DbtSemanticManifestIngestionService Ingestion { get; init; }
