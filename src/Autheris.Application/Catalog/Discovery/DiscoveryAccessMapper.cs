@@ -61,9 +61,7 @@ public static class DiscoveryAccessMapper
         foreach (var col in visibleCols)
         {
             var (colState, clearInSomeRows) = MapColumnState(table, decision, col.ColumnName);
-            bool hideText = colState != DiscoveryColumnState.Clear &&
-                (decision.IsCatalogTextHidden(col.ColumnName, table) ||
-                 (hideMaskedTextForRestrictedScopes && decision.ScopeClearance is not null));
+            bool hideText = HidesColumnText(colState, table, decision, col.ColumnName, hideMaskedTextForRestrictedScopes);
             IReadOnlyList<ColumnClassification>? overrideRows = null;
             repoColumnClassifications?.TryGetValue(col.ColumnName, out overrideRows);
             var (pii, clearSep, classifications, clearRequestable) = ResolveColumnClassifications(
@@ -459,6 +457,20 @@ public static class DiscoveryAccessMapper
         decision.ConsentFilterRecipe is not null ||
         !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql) ||
         !string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql);
+
+    /// <summary>
+    /// Whether the catalog text (title, descriptions) of a column in state <paramref name="state"/> is withheld from the caller: a column that is
+    /// not Clear whose text the decision hides, or, with <c>Catalog:Discovery:HideMaskedColumnCatalogTextForRestrictedScopes</c>, any such column
+    /// of a caller with a restricted token scope. The one rule of <c>describe_dataset</c>, the catalog search and the golden queries.
+    /// </summary>
+    internal static bool HidesColumnText(
+        DiscoveryColumnState state, TableMetadata table, TableAccessDecision decision, string column, bool hideMaskedTextForRestrictedScopes) =>
+        state != DiscoveryColumnState.Clear &&
+        (decision.IsCatalogTextHidden(column, table) || (hideMaskedTextForRestrictedScopes && decision.ScopeClearance is not null));
+
+    /// <summary>The <see cref="HidesColumnText(DiscoveryColumnState, TableMetadata, TableAccessDecision, string, bool)"/> rule for a column whose state is not known yet.</summary>
+    internal static bool HidesColumnText(TableMetadata table, TableAccessDecision decision, string column, bool hideMaskedTextForRestrictedScopes) =>
+        HidesColumnText(MapColumnState(table, decision, column).State, table, decision, column, hideMaskedTextForRestrictedScopes);
 
     internal static (DiscoveryColumnState State, bool ClearInSomeRows) MapColumnState(
         TableMetadata table,
