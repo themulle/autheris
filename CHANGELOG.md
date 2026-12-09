@@ -27,6 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - dbt semantic manifest import: a model binds only to the table its `relation_name` names, after the `Gateway:Dbt:DatabaseMappings` database mapping; the search by table name that could bind a same-named table of another source is gone. An unresolved model stays hidden with `BASE_TABLE_UNRESOLVED` (#1756).
 - dbt semantic manifest import: models missing from the new manifest are deactivated in the same import (catalog entry inactive, product invalid), so they are no longer listed or described; a later import that contains them again restores them (#1757).
+- MCP `query_metrics` now decides access with the semantic metric query's own evaluation, so a caller reaches the same metrics as over REST and WebSQL: a consent on the semantic model product (`semantic.<tenant>.<model>`, `products.<tenant>.semantic__<model>`), a `metric:<name>` consent and the product owner grant open it, an explicit Deny closes it, and a denied metric answers like an unknown one (`METRIC_NOT_FOUND`) (#1754).
+- MCP `query_metrics` computes ratio and derived metrics (alone or mixed with simple metrics) through their input metrics, as WebSQL `MEASURE()` does, instead of answering `METRIC_NOT_FOUND`; the tool description names the supported metric types (#1759).
+- Semantic metric queries on every surface deny a ratio or derived metric when one of its input metrics carries an explicit Deny for the caller, so a denied metric cannot be computed through a metric built on it (#1754).
 
 ## [2.7.0] - 2026-12-08
 

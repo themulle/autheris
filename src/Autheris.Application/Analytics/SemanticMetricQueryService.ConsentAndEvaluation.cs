@@ -27,7 +27,7 @@ public sealed partial class SemanticMetricQueryService
         TableMetadata tableMetadata,
         IReadOnlyList<DbtMetric> metrics,
         CancellationToken ct) =>
-        ResolveMetricAndTableDecisionCoreAsync(principal, userSid, tenantId, tableMetadata, metrics, semanticModelName: null, ct);
+        ResolveMetricAndTableDecisionCoreAsync(principal, userSid, tenantId, tableMetadata, metrics, inputMetrics: [], semanticModelName: null, ct);
 
     private async Task<(TableAccessDecision Decision, bool HasMetricConsent)> ResolveMetricAndTableDecisionCoreAsync(
         ClaimsPrincipal principal,
@@ -35,6 +35,7 @@ public sealed partial class SemanticMetricQueryService
         TenantId tenantId,
         TableMetadata tableMetadata,
         IReadOnlyList<DbtMetric> metrics,
+        IReadOnlyList<DbtMetric> inputMetrics,
         string? semanticModelName,
         CancellationToken ct)
     {
@@ -96,6 +97,16 @@ public sealed partial class SemanticMetricQueryService
                 if (semanticObjectConsents.Any(c => c.Effect == ConsentEffect.Deny))
                 {
                     return (TableAccessDecision.Denied(table, $"Explicit Deny consent for semantic object '{semanticModelName}'.") with { DenialKind = TableAccessDenialKind.ConsentDeny }, false);
+                }
+            }
+
+            // A ratio or derived metric computes its input metrics: an explicit Deny on an input denies the requested metric too, so a
+            // denied metric is never reachable through a metric that is built on it. An Allow on the requested metric covers its inputs.
+            foreach (var input in inputMetrics)
+            {
+                if (await HasExplicitMetricDenyAsync(allSubjectConsents, subjects, table, input.Name, now, tenantId, ct).ConfigureAwait(false))
+                {
+                    return (TableAccessDecision.Denied(table, $"Explicit Deny consent for input metric '{input.Name}'.") with { DenialKind = TableAccessDenialKind.ConsentDeny }, false);
                 }
             }
 
@@ -196,6 +207,32 @@ public sealed partial class SemanticMetricQueryService
         }
 
         return (tableDecision, false);
+    }
+
+    private async Task<bool> HasExplicitMetricDenyAsync(
+        IReadOnlyList<Consent> allSubjectConsents,
+        IReadOnlyList<Sid> subjects,
+        TableIdentifier baseTable,
+        string metricName,
+        DateTimeOffset now,
+        TenantId tenantId,
+        CancellationToken ct)
+    {
+        if (allSubjectConsents.Any(c => c.Effect == ConsentEffect.Deny && MatchesMetricIdentifier(c.TableIdentifier, metricName)))
+        {
+            return true;
+        }
+
+        foreach (var candidateId in CandidateMetricIdentifiers(baseTable, metricName))
+        {
+            var specific = await _consentRepository!.GetActiveConsentsForSubjectsAsync(subjects, candidateId, now, tenantId, ct).ConfigureAwait(false);
+            if (specific.Any(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits) && c.Effect == ConsentEffect.Deny))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool MatchesMetricIdentifier(TableIdentifier id, string metricName)

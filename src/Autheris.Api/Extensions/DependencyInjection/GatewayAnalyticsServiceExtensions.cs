@@ -36,6 +36,10 @@ public static class GatewayAnalyticsServiceExtensions
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ISemanticQueryBackend, DatabricksMetricViewSemanticBackend>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ISemanticQueryBackend, SqlEngineSemanticBackend>());
         services.TryAddScoped<ISemanticMetricQueryService, SemanticMetricQueryService>();
+        // MCP query_metrics is decided by the access evaluation of the metric query service that runs the query (same scoped instance).
+        services.TryAddScoped<ISemanticMetricAccessEvaluator>(sp =>
+            sp.GetRequiredService<ISemanticMetricQueryService>() as ISemanticMetricAccessEvaluator
+            ?? ActivatorUtilities.CreateInstance<SemanticMetricQueryService>(sp));
         services.TryAddScoped<ISemanticWebSqlExecutionService, SemanticWebSqlExecutionService>();
         services.TryAddScoped(sp => new System.Lazy<ISemanticWebSqlExecutionService>(() => sp.GetRequiredService<ISemanticWebSqlExecutionService>()));
         return services;
