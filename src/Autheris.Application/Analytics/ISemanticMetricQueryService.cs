@@ -35,6 +35,13 @@ public sealed record MetricQueryRequest(
     /// When set to a concrete backend, routing fails closed if that backend cannot or is not allowed to serve the query.
     /// </summary>
     public string? PreferredBackend { get; init; }
+
+    /// <summary>
+    /// Plans the query without reading data (the WebSQL dry run): metric resolution, consent, column access, masking, the negated-filter
+    /// guard and backend routing run exactly as for an execution and refuse with the same exceptions; then no backend, cache or time spine
+    /// is contacted, no step-up ticket is opened and the result carries no groups.
+    /// </summary>
+    public bool PlanOnly { get; init; }
 }
 
 /// <summary>

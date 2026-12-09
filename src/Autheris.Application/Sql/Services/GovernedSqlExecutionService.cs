@@ -733,7 +733,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             ? FrozenSet<string>.Empty
             : gatewayParameters.Keys.Select(GatewayParameterAlias).ToFrozenSet(StringComparer.Ordinal);
 
-    private static bool IsGatewayScalar(object? value) =>
+    internal static bool IsGatewayScalar(object? value) =>
         value is null or string or decimal or Guid or DateTime or DateTimeOffset or DateOnly or TimeOnly or TimeSpan ||
         (value.GetType() is { IsPrimitive: true } or { IsEnum: true });
 
