@@ -35,3 +35,12 @@ An action on a resource is a sub-path verb of the resource: `POST /api/v1/consen
 ## The `{domain}` path segment
 
 In `/api/v1/data/{domain}/...` and `/odata/{domain}/...`, `{domain}` is the **data-source namespace** (the name of the registered data source). It is not a governance domain and not a catalog container. The OpenAPI description of these routes says so.
+
+## Catalog identity and short names
+
+A data product and a semantic model belong to one tenant. Their catalog identity carries a tenant hash (`products.t_<hash>.<schema>__<name>`, `semantic.t_<hash>.<model>`); clients address and see them by their short names `products.<schema>.<name>` and `semantic.<model>`, which the gateway resolves in the caller's own tenant only.
+
+- `datasetId` and `sqlName` are the client-facing names. They carry the short name of a data product or semantic model and are what a client stores and sends.
+- The structural discovery fields `domain`, `schema` and `name` (REST discovery and `GET /api/v1/catalog/objects`) and the external `objectId` are the **internal catalog identity**. For a data product or semantic model they contain the tenant schema. A client must not compose names from them; it uses `datasetId` or `sqlName`.
+- OData names a data product by its short name (`products_<schema>_<name>`) in `$metadata`, the service document and the flat entity set route, and lists only the caller's own tenant's data products.
+- The GraphQL catalog schema is shared by all tenants; a product root field name contains the catalog identity. Introspection is off in production, so the field names are not listed to clients there; `describe_dataset` names the caller's own field.
