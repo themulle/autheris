@@ -64,3 +64,20 @@ public sealed class WebSqlTableDeniedException : WebSqlPolicyException
     {
     }
 }
+
+/// <summary>
+/// A statement that names no table (for example <c>SELECT 1</c> or a function probe without <c>FROM</c>). Decided from the parse alone, so the
+/// answer is the same for every caller and catalog state: <c>SQL_POLICY_VIOLATION</c> with the fixed <see cref="Hint"/>.
+/// </summary>
+public sealed class WebSqlTablelessStatementException : WebSqlPolicyException
+{
+    /// <summary>The fixed way out: no function can be probed without a table, and the permitted functions of a source are listed.</summary>
+    public const string Hint =
+        "A statement without a table is not permitted, so a function cannot be probed on its own and the refusal says nothing about any data source. " +
+        "Name a table of the source (for example SELECT <expression> FROM <source>.<schema>.<table> LIMIT 1) or list the permitted functions with SHOW FUNCTIONS FROM <source>.";
+
+    public WebSqlTablelessStatementException()
+        : base("WebSQL statements must reference at least one governed catalog table. Table-less statements (e.g. standalone function calls) are not permitted.")
+    {
+    }
+}
