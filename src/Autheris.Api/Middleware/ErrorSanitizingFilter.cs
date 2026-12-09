@@ -156,6 +156,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "REQUIRED_ROW_FILTER_MISSING",
         "PRIMARY_KEY_REQUIRED",
         "DML_WRITE_CONNECTION_MISSING",
+        "DML_NOT_SUPPORTED_FOR_SOURCE",
         "WRITE_BUDGET_EXHAUSTED",
         "STEP_UP_REQUIRED",
         // #1615: request gate refusals (subscription admission, dbt quarantine, schema sunsetting, change stream lag); fixed text.
@@ -252,6 +253,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         ["REQUIRED_ROW_FILTER_MISSING"] = "This table requires an active row-level security filter before writes are permitted.",
         ["PRIMARY_KEY_REQUIRED"] = "Primary key columns are required for this write operation.",
         ["DML_WRITE_CONNECTION_MISSING"] = "The data source does not have a dedicated write connection configured.",
+        ["DML_NOT_SUPPORTED_FOR_SOURCE"] = TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.DmlNotSupportedForSource),
         ["WRITE_BUDGET_EXHAUSTED"] = "The write rate or row budget has been exceeded. Retry later.",
         ["STEP_UP_REQUIRED"] = Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage,
         // The thrower's text carries row counts, limits, relation, join key and table names of both sides of a relation.

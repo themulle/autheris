@@ -22,6 +22,7 @@ using Autheris.Application.Policy;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Policy.WriteGrants;
 using Autheris.Application.Services;
+using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Audit;
@@ -329,7 +330,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         }
 
         var connOptions = SqlDataSourceResolver.ResolveConnectionOptions(_options.Value, dsName);
-        if (connOptions is null || string.IsNullOrWhiteSpace(connOptions.WriteConnectionString))
+        if (connOptions is null)
         {
             throw new BoundedRowWriteException("DML_WRITE_CONNECTION_MISSING", "The target data source does not have a dedicated write connection configured.");
         }
@@ -340,6 +341,21 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         }
 
         var targetDialect = MapToEngineDialect(dbDialect);
+
+        // A source without a transaction (Databricks) can neither bound the affected rows nor roll back: a policy refusal before any
+        // budget, row check or connection, recorded as such.
+        if (!GovernedDmlSupport.IsTransactional(targetDialect))
+        {
+            await TryAuditDenialAsync(validTenant, secContext.UserSid, table, operation, transport, BoundedRowWriteErrorCodes.DmlNotSupportedForSource, trimmedKey, ct).ConfigureAwait(false);
+            throw new BoundedRowWriteException(
+                BoundedRowWriteErrorCodes.DmlNotSupportedForSource,
+                GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.DmlNotSupportedForSource));
+        }
+
+        if (string.IsNullOrWhiteSpace(connOptions.WriteConnectionString))
+        {
+            throw new BoundedRowWriteException("DML_WRITE_CONNECTION_MISSING", "The target data source does not have a dedicated write connection configured.");
+        }
 
         // Pre-execution SELECT-RLS check for Insert and Upsert BEFORE touching the database!
         if (operation is BoundedRowWriteOperation.Insert or BoundedRowWriteOperation.Upsert &&
@@ -424,7 +440,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         int affectedRows = await ExecuteBuiltCommandAsync(
             writeConnOptions,
             dbDialect,
-            targetDialect,
             builtCommand,
             validTenant,
             secContext.UserSid,
@@ -449,7 +464,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
     private async Task<int> ExecuteBuiltCommandAsync(
         DataSourceConnectionOptions writeConnOptions,
         DatabaseDialect dbDialect,
-        TargetSqlDialect targetDialect,
         BuiltBoundedWriteCommand builtCommand,
         TenantId tenantId,
         Sid userSid,
@@ -461,13 +475,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         CancellationToken ct)
     {
         int timeoutSeconds = Math.Max(1, _options.Value.WebSql.ExecutionTimeoutSeconds);
-        bool isDatabricks = targetDialect == TargetSqlDialect.Databricks;
-
-        if (isDatabricks)
-        {
-            // Non-transactional Delta: record fail-closed pre-write audit intent before touching Databricks.
-            await RecordWriteAuditAsync(tenantId, userSid, table, operation, transport, "ALLOW_INTENT", null, idempotencyKey, ct).ConfigureAwait(false);
-        }
 
         await using var connection = await _connectionFactory!.CreateOpenConnectionAsync(writeConnOptions, ct).ConfigureAwait(false);
         DbTransaction? tx = null;
@@ -479,13 +486,11 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
                 tenantId,
                 userSid: userSid.Value,
                 purpose: "bounded_row_write",
-                requireTransaction: !isDatabricks,
+                requireTransaction: true,
                 ct: ct).ConfigureAwait(false);
 
-            if (!isDatabricks && tx is null)
-            {
-                tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-            }
+            // Only transactional sources reach this point: the budget check and the outcome audit run before the commit.
+            tx ??= await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
             async Task<int> RunCommandAsync()
             {

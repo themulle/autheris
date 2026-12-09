@@ -40,6 +40,34 @@ public sealed partial class GovernedSqlExecutor
         return connOptions.ForWriteExecution(connOptions.WriteConnectionString);
     }
 
+    /// <summary>
+    /// A source without a transaction (Databricks) cannot enforce the affected-row cap or roll back: its DML is a policy refusal,
+    /// decided and audited (<c>WEBSQL_DML_REJECTED</c>) before the write connection, the write budget, the intent record and any
+    /// connection exist.
+    /// </summary>
+    private async Task RefuseDmlWithoutTransactionAsync(
+        TenantId tenantId,
+        ClaimsPrincipal user,
+        string dsName,
+        DmlAuditContext dmlContext,
+        CompiledSql compiled,
+        TrinoSqlEngine.TargetSqlDialect dialect)
+    {
+        if (!dmlContext.IsDml || GovernedDmlSupport.IsTransactional(dialect))
+        {
+            return;
+        }
+
+        var refusal = new WebSqlPolicyException(
+            GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.DmlNotSupportedForSource),
+            GovernedSqlErrorCodes.DmlNotSupportedForSource)
+        {
+            AuditDenyCode = DmlDenyCodes.DmlNotSupportedForSource
+        };
+        await RecordUnauditedDmlStopAsync(tenantId, user, dsName, dmlContext, compiled, refusal, refusal, intentRecorded: false).ConfigureAwait(false);
+        throw refusal;
+    }
+
     [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.WriteBudget)]
     private async Task<long> PrepareDmlExecutionLimitsAsync(
         TenantId tenantId,

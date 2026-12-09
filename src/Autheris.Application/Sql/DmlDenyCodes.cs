@@ -86,6 +86,9 @@ public static class DmlDenyCodes
     /// <summary>The data source has no <c>WriteConnectionString</c>.</summary>
     public const string WriteConnectionMissing = "WRITE_CONNECTION_MISSING";
 
+    /// <summary>The data source has no transaction (Databricks), so governed DML is not admitted on it.</summary>
+    public const string DmlNotSupportedForSource = "DML_NOT_SUPPORTED_FOR_SOURCE";
+
     /// <summary>A refusal that no rule above classifies.</summary>
     public const string Unclassified = "UNCLASSIFIED";
 

@@ -53,7 +53,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         {
             Id = ParamsTableId,
             SourceName = "analytics",
-            SourceType = "Databricks",
+            SourceType = "SqlServer",
             PhysicalDatabaseName = "prod",
             SchemaName = "main",
             TableName = "report_params",
@@ -121,7 +121,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
-    private static PolicyPredicateRowPolicy BuildDepartmentSelectRls(string department, TargetSqlDialect dialect = TargetSqlDialect.Databricks)
+    private static PolicyPredicateRowPolicy BuildDepartmentSelectRls(string department, TargetSqlDialect dialect = TargetSqlDialect.SqlServer)
     {
         var expr = new BinaryExpression(
             new ColumnReference(new SqlQualifiedName([new SqlIdentifier("department_id", IsQuoted: true)])),
@@ -355,7 +355,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             stamped: new Dictionary<string, string> { ["updated_by_sid"] = TableWriteServerStampKinds.CallerSid });
         await policyRepo.UpsertAsync(policy);
 
-        var financeRls = BuildDepartmentSelectRls("FINANCE", TargetSqlDialect.Databricks);
+        var financeRls = BuildDepartmentSelectRls("FINANCE", TargetSqlDialect.SqlServer);
         var pdp = new FakeAccessDecisionPoint(_ => BuildAllowedWriteDecision(policy, financeRls));
         var audit = new RecordingAuditWriter();
         var conn = new RecordingDbConnection();
@@ -370,9 +370,9 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
                 {
                     ["analytics"] = new DataSourceConnectionOptions
                     {
-                        Provider = "Databricks",
-                        ConnectionString = "Host=read.databricks.example",
-                        WriteConnectionString = "Host=write.databricks.example"
+                        Provider = "SqlServer",
+                        ConnectionString = "Host=read.sql.example",
+                        WriteConnectionString = "Host=write.sql.example"
                     }
                 }
             }
@@ -393,7 +393,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         var upsertRes = await service.UpsertRowAsync(alice, TenantA, ParamsTable, okRow, "idem-1");
         upsertRes.AffectedRows.ShouldBe(1);
         upsertRes.Replayed.ShouldBeFalse();
-        conn.LastConnectionString.ShouldBe("Host=write.databricks.example");
+        conn.LastConnectionString.ShouldBe("Host=write.sql.example");
         conn.ExecutedCommands.Count.ShouldBe(1);
         conn.ExecutedCommands[0].Sql.ShouldContain("MERGE INTO");
         conn.ExecutedCommands[0].Parameters.ShouldContain(AliceSid);
@@ -409,7 +409,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             service.UpsertRowAsync(alice, TenantA, ParamsTable, diffRow, "idem-1"));
         conflict.Code.ShouldBe("IDEMPOTENCY_CONFLICT");
 
-        // 4. Cross-department upsert ('HR') is rejected BEFORE touching Databricks!
+        // 4. Cross-department upsert ('HR') is rejected BEFORE touching the database!
         var hrRow = new Dictionary<string, object?>(okRow) { ["department_id"] = "HR" };
         var rlsFail = await Should.ThrowAsync<BoundedRowWriteException>(() =>
             service.UpsertRowAsync(alice, TenantA, ParamsTable, hrRow, "idem-hr"));
@@ -465,8 +465,8 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
                 {
                     ["analytics"] = new DataSourceConnectionOptions
                     {
-                        Provider = "Databricks",
-                        ConnectionString = "Host=read-only.databricks.example",
+                        Provider = "SqlServer",
+                        ConnectionString = "Host=read-only.sql.example",
                         WriteConnectionString = null
                     }
                 }

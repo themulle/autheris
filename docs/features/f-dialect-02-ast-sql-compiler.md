@@ -120,12 +120,12 @@ Tables read by a policy subquery (dependent tables) are governed like primary ta
 | SQL Server | Production | yes | Session options pinned |
 | Oracle | Production | yes | `BindByName`, TCPS, NLS pins; driver license (section 9) |
 | DuckDB | Production | no (not a data source dialect) | Engine of federated (cross-source) plans |
-| Databricks | Production | yes | Non-transactional executor; Delta DML limits (section 3.2) |
+| Databricks | Production | reads only | No transaction: every DML statement is refused with 403 `DML_NOT_SUPPORTED_FOR_SOURCE` (see below) |
 | Snowflake, ANSI | none | no | No capability entry: `Compile` throws `SqlCompileNotSupportedException(Dialect)` (501 `SQL_DIALECT_NOT_SUPPORTED`); the generators are reachable only from tests |
 
 Admission (`SqlDialectMapper.IsExecutable`) is derived, not listed: a dialect is executable when it maps to an AST dialect, `SqlConnectionFactory` can open a connection for it and its capability entry has the tier `Production`. The admitted set is exactly {PostgreSQL, SQL Server, Oracle, Databricks} (pinned by the test `Admission_ExactSet`). Because a tier change admits a dialect, `DialectCapabilityTable.cs` is under security CODEOWNERS. `ToTargetDialect` throws for an unmapped dialect (never a default). Rejection messages list the admitted dialects from the table. Tables of a data source whose dialect is not admitted appear in the startup report with the code `DIALECT_NOT_ADMITTED` (section 6.3).
 
-For Databricks, `CheckedExecutorFor(Databricks)` is non-transactional: it refuses `RequiresRowCountCheck` and refuses any DML while `WebSql:MaxAffectedRows > 0`.
+**DML admission.** Governed DML needs a transaction: the affected-row cap (`WebSql:MaxAffectedRows`, required whenever `WebSql:AllowDml` is `true`), the INSERT check option, the write budget and the pre-commit outcome audit roll back a statement that breaks them. `GovernedDmlSupport.IsTransactional` admits DML only on SQL Server, PostgreSQL, Oracle and DuckDB (an allowlist). Databricks (Delta) has no transaction, so every DML statement on a Databricks source is refused as a policy decision with 403 `DML_NOT_SUPPORTED_FOR_SOURCE` ("DML is not supported on this data source: it has no transactional affected-row check."), independent of `MaxAffectedRows`. The refusal happens after the compile and before the write connection, the write budget, the `WEBSQL_DML_INTENT` record and any connection; it is audited as `WEBSQL_DML_REJECTED` with decision `DENY` and `denyCode` `DML_NOT_SUPPORTED_FOR_SOURCE`. The REST row routes and the GraphQL row mutations refuse Databricks targets with the same code (section 2.2 of `f-data-06-governed-rest-data-api.md`). `CheckedExecutorFor(Databricks)` stays non-transactional and refuses `RequiresRowCountCheck` and any DML while `WebSql:MaxAffectedRows > 0` as a second line of defence; the governed path never reaches it with a DML statement.
 
 ### 3.2 Statement matrix
 
@@ -135,7 +135,7 @@ For Databricks, `CheckedExecutorFor(Databricks)` is non-transactional: it refuse
 | PostgreSQL | yes | yes | yes | yes | yes |
 | Oracle | yes | yes | yes | yes | at most one `UPDATE` and one `INSERT` clause; a `DELETE` clause or a repeated clause kind is rejected |
 | DuckDB | yes | yes | yes | yes | yes |
-| Databricks (Delta) | yes | yes, without the INSERT check option | yes, no subquery in the condition | yes, no subquery in the condition | yes |
+| Databricks (Delta) | yes | compiles without the INSERT check option; not executed (`DML_NOT_SUPPORTED_FOR_SOURCE`) | compiles, no subquery in the condition; not executed | compiles, no subquery in the condition; not executed | compiles; not executed |
 
 DML needs `WebSql:AllowDml`, explicit approved `WriteRules` on consents/access profiles and the matching bit in `CompileRequest.Statements` (default `ReadOnly`). Not supported on any dialect and rejected at parse time: `RETURNING`/`OUTPUT`, `UPDATE ... FROM`, `DELETE ... USING`, joins in `UPDATE`/`DELETE`, `MERGE ... BY SOURCE` and `BY TARGET`.
 
@@ -288,6 +288,7 @@ The client message is always the fixed message of the code; it never contains `E
 | `GovernedSqlException` `SQL_DATA_ERROR` | 422 | `SQL_DATA_ERROR` |
 | `GovernedSqlException` `SQL_PROVIDER_ERROR` | 502 | `SQL_PROVIDER_ERROR` |
 | `CheckedExecutionRequiredException` (gateway defect) | 500 | `DML_CHECKED_EXECUTION_REQUIRED` |
+| `WebSqlPolicyException` `DML_NOT_SUPPORTED_FOR_SOURCE` (DML on a source without a transaction, Databricks) | 403 | `DML_NOT_SUPPORTED_FOR_SOURCE` |
 | `GovernedSqlException` with an unknown code (gateway defect) | 500 | `SQL_COMPILER_INVARIANT` |
 | `SqlSourceUnavailableException` (default schema missing or pin not verified) | 503 | `SQL_SOURCE_UNAVAILABLE` |
 | Execution timeout / source unavailable (`DataAccessErrorClassifier`, after all rules) | 504 / 503 | `SQL_TIMEOUT` / `SQL_SOURCE_UNAVAILABLE` |
@@ -440,7 +441,7 @@ On a pull request the `sql-compiler-gate` job starts in parallel with the other 
 - Client-named parameters are not supported in federated (cross-source) queries; such a statement fails closed.
 - The GraphQL tree compiler and the OLAP/staging reads (section 2.1) do not run through `Compile`; they render the typed policy model.
 - Oracle uses `Oracle.ManagedDataAccess.Core` under the Oracle Free Use Terms and Conditions; the license review is a release gate for announcing Oracle as supported.
-- Databricks is admitted to WebSQL with these limits: the bind budget of 1,000 is provisional, Delta has no INSERT check option and no subqueries in `UPDATE`/`DELETE` conditions, and Databricks DML is refused while `MaxAffectedRows > 0`.
+- Databricks is admitted to WebSQL with these limits: the bind budget of 1,000 is provisional, Delta has no INSERT check option and no subqueries in `UPDATE`/`DELETE` conditions, and every Databricks DML statement is refused with `DML_NOT_SUPPORTED_FOR_SOURCE` (no transaction, so no affected-row cap or rollback).
 - Snowflake and ANSI have no capability entry.
 - The compile result is cached per canonical request; a catalog change is detected through table fingerprints, not through events.
 
