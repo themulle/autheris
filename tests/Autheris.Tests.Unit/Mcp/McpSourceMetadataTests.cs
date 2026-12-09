@@ -193,6 +193,43 @@ public sealed class McpSourceMetadataTests
             () => legacyDeniedCatalog.DescribeDatasetAsync(Principal(), CustomersId.ToString(), language: null, brief: false));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task DescribeDataset_NamesSourceDialectAndConfiguredVersion_FullAndBrief(bool withDiscovery, bool brief)
+    {
+        var table = MakeSourceTable(sourceDescription: null, sourceMeta: null);
+        table = table with { Table = new Table
+        {
+            Id = table.Table.Id, SourceName = "crm", SchemaName = "public", TableName = "customers", DataSourceType = DataSourceType.Sql,
+            SourceType = "SqlServer", IsActive = true
+        } };
+        var sources = new SqlDataSourceOptions();
+        sources.Connections["crm"] = new DataSourceConnectionOptions { Provider = "SqlServer", ConnectionString = "Server=x", SqlServerVersion = "2019" };
+        var catalog = CreateCatalog([table], withDiscovery, dataSources: sources);
+
+        var desc = await catalog.DescribeDatasetAsync(Principal(), CustomersId.ToString(), language: null, brief: brief);
+
+        desc.SourceDialect.ShouldBe("sqlserver");
+        desc.SourceVersion.ShouldBe("2019");
+        var json = brief ? JsonSerializer.Serialize(McpCatalogWire.Brief(desc), McpResultJson.Options) : JsonSerializer.Serialize(desc, McpResultJson.Options);
+        json.ShouldContain("\"sourceDialect\":\"sqlserver\"");
+        json.ShouldContain("\"sourceVersion\":\"2019\"");
+    }
+
+    [Fact]
+    public void SourceDialect_OnlyForExecutableSqlTables()
+    {
+        var sql = MakeSourceTable(null, null);
+        McpDatasetCatalog.SourceDialectOf(sql with { Table = new Table { DataSourceType = DataSourceType.Sql, SourceType = "PostgreSql" } }).ShouldBe("postgresql");
+        McpDatasetCatalog.SourceDialectOf(sql with { Table = new Table { DataSourceType = DataSourceType.HttpDeclarative, SourceType = "PostgreSql" } }).ShouldBeNull();
+        McpDatasetCatalog.SourceDialectOf(sql with { Table = new Table { DataSourceType = DataSourceType.Sql, SourceType = "nonsense" } }).ShouldBeNull();
+        McpDatasetCatalog.SourceVersionOf(sql with { Table = new Table { DataSourceType = DataSourceType.Sql, SourceType = "PostgreSql" } }, new GatewayOptions()).ShouldBeNull();
+        McpDatasetCatalog.SourceDialectOf(null).ShouldBeNull();
+    }
+
     private static ClaimsPrincipal Principal() => DiscoveryTestBuilder.User(UserSid, Tenant);
 
     private static TableMetadata MakeSourceTable(
@@ -224,13 +261,15 @@ public sealed class McpSourceMetadataTests
     private static McpDatasetCatalog CreateCatalog(
         TableMetadata[] tables,
         bool withDiscovery,
-        bool grantConsent = true)
+        bool grantConsent = true,
+        SqlDataSourceOptions? dataSources = null)
     {
         var opts = new GatewayOptions
         {
             Tenancy = TenancyShape.Multi.Options(),
             Mcp = new McpOptions { Enabled = true },
-            Catalog = new DataCatalogOptions()
+            Catalog = new DataCatalogOptions(),
+            DataSources = dataSources ?? new SqlDataSourceOptions()
         };
         var gwOpts = Options.Create(opts);
 

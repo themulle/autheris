@@ -26,7 +26,7 @@ using Xunit;
 
 public sealed class WebSqlIndexHintTests
 {
-    private static TableMetadata CreateOrdersMetadata(bool indexCustomerId = false)
+    private static TableMetadata CreateOrdersMetadata(bool indexCustomerId = false, bool declaresIndexes = true)
     {
         return new TableMetadata
         {
@@ -50,8 +50,26 @@ public sealed class WebSqlIndexHintTests
             PrimaryKeyColumns = ["id"],
             Indexes = indexCustomerId
                 ? [new TableIndexDefinition("idx_orders_customer", ["customer_id"], false, null)]
-                : []
+                : declaresIndexes ? [new TableIndexDefinition("idx_orders_total", ["total"], false, null)] : []
         };
+    }
+
+    [Fact]
+    public void Table_without_declared_indexes_reports_indexes_unknown_and_keeps_the_surcharge()
+    {
+        var metadata = FastSqlEngine.Default.Analyze("SELECT customer_id, count(*) FROM orders GROUP BY customer_id".AsMemory());
+        var costOptions = new QueryCostOptions { UnindexedRootListSurchargeMultiplier = 2.0 };
+        var rowLimit = new SqlRowLimit(1000, 10000);
+
+        var (unknownCost, unknown) = SqlStatementCostEstimator.EstimateCostWithHints(
+            metadata, rowLimit, costOptions, new QueryAnalysisOptions(), new WebSqlCostOptions(), getTableMetadata: _ => CreateOrdersMetadata(declaresIndexes: false));
+        var (declaredCost, declared) = SqlStatementCostEstimator.EstimateCostWithHints(
+            metadata, rowLimit, costOptions, new QueryAnalysisOptions(), new WebSqlCostOptions(), getTableMetadata: _ => CreateOrdersMetadata());
+
+        unknown.Should().ContainSingle().Which.Reason.Should().Be(WebSqlIndexHint.IndexesUnknownReason);
+        unknown[0].HelpfulIndexColumns.Should().ContainSingle().Which.Should().Be("customer_id");
+        declared.Should().ContainSingle().Which.Reason.Should().Be(WebSqlIndexHint.NoUsableIndexReason);
+        unknownCost.Should().Be(declaredCost);
     }
 
     [Fact]

@@ -76,10 +76,10 @@ public sealed class GovernedSqlExecutionServiceShowFunctionsTests
             {
                 for (var i = 0; i < reader.FieldCount; i++) columns.Add(reader.GetName(i));
                 while (await reader.ReadAsync(token)) rows++;
-                info.Columns.Count.ShouldBe(7);
+                info.Columns.Count.ShouldBe(8);
             });
 
-        columns.ShouldBe(["Function", "Return Type", "Argument Types", "Function Type", "Deterministic", "Description", "Scope"]);
+        columns.ShouldBe(["Function", "Return Type", "Argument Types", "Function Type", "Deterministic", "Description", "Scope", "Example"]);
         rows.ShouldBeGreaterThan(0);
     }
 

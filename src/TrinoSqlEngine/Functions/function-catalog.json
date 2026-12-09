@@ -282,13 +282,32 @@
     {
       "name": "dateadd",
       "kind": "scalar",
-      "description": "Adds a number of date parts (unit, number, date) to a date or timestamp.",
+      "description": "Adds a number of date parts (unit, number, date) to a date or timestamp; unit is year, quarter, month, week, day, hour, minute or second.",
+      "signatures": [
+        { "args": ["unit", "bigint", "timestamp"], "returns": "timestamp" }
+      ],
       "example": "dateadd(day, 1, created_at)"
     },
     {
       "name": "datediff",
       "kind": "scalar",
-      "description": "Difference between two dates in units; argument order and unit handling depend on the source."
+      "description": "Difference between two dates; argument order and unit handling depend on the source (SHOW FUNCTIONS FROM <source> shows its form).",
+      "dialects": {
+        "sqlserver": {
+          "description": "Number of unit boundaries crossed from start to end (unit first: year, quarter, month, week, day, hour, minute, second).",
+          "signatures": [
+            { "args": ["unit", "timestamp", "timestamp"], "returns": "bigint" }
+          ],
+          "example": "datediff(day, created_at, current_timestamp)"
+        },
+        "databricks": {
+          "description": "Number of days from start to end (end first).",
+          "signatures": [
+            { "args": ["date", "date"], "returns": "bigint" }
+          ],
+          "example": "datediff(current_date, created_at)"
+        }
+      }
     },
     {
       "name": "datediff_big",
@@ -308,13 +327,19 @@
     {
       "name": "datename",
       "kind": "scalar",
-      "description": "Name of a date part as text.",
+      "description": "Name of a date part as text (for example the month or weekday name in the server language); unit as for datepart.",
+      "signatures": [
+        { "args": ["unit", "timestamp"], "returns": "varchar" }
+      ],
       "example": "datename(month, created_at)"
     },
     {
       "name": "datepart",
       "kind": "scalar",
-      "description": "A date part of a date or timestamp as number.",
+      "description": "A date part of a date or timestamp as number; unit is year, quarter, month, week, iso_week, dayofyear, day, weekday, hour, minute or second (weekday depends on the server's first day of week: EXTRACT(DAY_OF_WEEK FROM x) is always ISO).",
+      "signatures": [
+        { "args": ["unit", "timestamp"], "returns": "bigint" }
+      ],
       "example": "datepart(month, created_at)"
     },
     {
@@ -396,7 +421,11 @@
     {
       "name": "eomonth",
       "kind": "scalar",
-      "description": "Last day of the month of a date.",
+      "description": "Last day of the month of a date, optionally shifted by a number of months.",
+      "signatures": [
+        { "args": ["date"], "returns": "date" },
+        { "args": ["date", "bigint"], "returns": "date" }
+      ],
       "example": "eomonth(created_at)"
     },
     {
@@ -416,12 +445,21 @@
     {
       "name": "extract",
       "kind": "scalar",
-      "description": "Extracts a field (year, month, day, hour, ...) from a date or timestamp (written EXTRACT(field FROM x)).",
+      "description": "Extracts a field from a date or timestamp, written EXTRACT(field FROM x). Fields: YEAR, QUARTER, MONTH, WEEK (ISO week), DAY, DAY_OF_WEEK (ISO: Monday = 1 ... Sunday = 7; also DOW), DAY_OF_YEAR (also DOY), YEAR_OF_WEEK, HOUR, MINUTE, SECOND; not every source supports every field.",
       "signatures": [
         { "args": ["date"], "returns": "bigint" },
         { "args": ["timestamp"], "returns": "bigint" }
       ],
-      "example": "extract(year FROM created_at)"
+      "example": "extract(year FROM created_at)",
+      "dialects": {
+        "sqlserver": {
+          "description": "Extracts a field from a date or timestamp, written EXTRACT(field FROM x) (compiled to DATEPART). Fields: YEAR, QUARTER, MONTH, WEEK (ISO week), DAY, DAY_OF_WEEK (ISO: Monday = 1 ... Sunday = 7, independent of the server's first day of week; also DOW), DAY_OF_YEAR (also DOY), HOUR, MINUTE, SECOND, MILLISECOND, MICROSECOND.",
+          "example": "extract(day_of_week FROM created_at)"
+        },
+        "oracle": {
+          "description": "Extracts a field from a date or timestamp, written EXTRACT(field FROM x). Fields: YEAR, QUARTER, MONTH, WEEK (ISO week), DAY, DAY_OF_YEAR (also DOY), HOUR, MINUTE, SECOND; DAY_OF_WEEK is not supported (it depends on the session language)."
+        }
+      }
     },
     {
       "name": "first_value",
