@@ -44,6 +44,10 @@ log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal wit
 ## Warnings_DevelopmentNoDataProtectionWarning [Development]
 outcome: OK
 log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
+## Warnings_DevelopmentUnencryptedKeyRing [Development]
+outcome: OK
+log: Warning: The persisted Data Protection key ring is not encrypted at rest (allowed in Development only). Set Gateway:DataProtection:Certificate:Path before running outside Development.
+log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 ## Warnings_ProductionWarnFlags [Production]
 outcome: OK
 log: Warning: Data Protection keys are per process; protected values (list cursors, webhook URLs, TOTP secrets) do not survive a restart or work across replicas. Set Gateway:DataProtection:KeyDirectory to a shared directory.

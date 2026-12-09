@@ -388,6 +388,19 @@ and the Kerberos keytab location. Rendered as the entries of a container "env" l
 # Shared Data Protection key ring: every replica seals and opens cursors, webhook URLs, TOTP secrets and cookies with the same keys.
 - name: Gateway__DataProtection__KeyDirectory
   value: {{ include "autheris.dataProtectionKeyDirectory" . | quote }}
+{{- if include "autheris.dataProtectionCertificateSecret" . }}
+# The key ring is encrypted at rest with the mounted certificate; previous certificates only decrypt keys written before a rotation.
+- name: Gateway__DataProtection__Certificate__Path
+  value: "/etc/autheris/dataprotection/current/tls.crt"
+- name: Gateway__DataProtection__Certificate__KeyPath
+  value: "/etc/autheris/dataprotection/current/tls.key"
+{{- end }}
+{{- range $index, $previous := (.Values.gateway.dataProtection | default dict).previousCertificates | default list }}
+- name: Gateway__DataProtection__DecryptionCertificates__{{ $index }}__Path
+  value: {{ printf "/etc/autheris/dataprotection/previous-%d/tls.crt" $index | quote }}
+- name: Gateway__DataProtection__DecryptionCertificates__{{ $index }}__KeyPath
+  value: {{ printf "/etc/autheris/dataprotection/previous-%d/tls.key" $index | quote }}
+{{- end }}
 {{- end }}
 {{- $autoscalingValues := .Values.autoscaling | default dict }}
 {{- if eq (toString (default false $autoscalingValues.enabled)) "true" }}
@@ -459,6 +472,17 @@ Trimmed name of the Data Protection key ring PersistentVolumeClaim, empty when n
 {{- define "autheris.dataProtectionClaim" -}}
 {{- $dp := .Values.gateway.dataProtection | default dict -}}
 {{- $dp.existingClaim | default "" | toString | trim -}}
+{{- end }}
+
+{{/*
+Trimmed name of the kubernetes.io/tls Secret that encrypts the Data Protection key ring at rest, empty when none is configured.
+*/}}
+{{- define "autheris.dataProtectionCertificateSecret" -}}
+{{- $dp := .Values.gateway.dataProtection | default dict -}}
+{{- $cert := $dp.certificate | default dict -}}
+{{- if kindIs "string" $cert.existingSecret -}}
+{{- trim $cert.existingSecret -}}
+{{- end -}}
 {{- end }}
 
 {{/*
@@ -553,7 +577,19 @@ Each failure names the values path to set and never prints a value. Renders noth
 {{- fail "gateway.dataProtection.keyDirectory must not equal, contain or lie inside /app, /app/data or /tmp (the key ring must survive restarts)" -}}
 {{- end -}}
 {{- end -}}
-{{- $otherMounts := list -}}
+{{- if not (include "autheris.dataProtectionCertificateSecret" .) -}}
+{{- fail "gateway.dataProtection.certificate.existingSecret (kubernetes.io/tls Secret with an RSA key) is required when gateway.dataProtection.existingClaim is set (the shared key ring must be encrypted at rest)" -}}
+{{- end -}}
+{{- $previousCertificates := (.Values.gateway.dataProtection | default dict).previousCertificates | default list -}}
+{{- if not (kindIs "slice" $previousCertificates) -}}
+{{- fail "gateway.dataProtection.previousCertificates must be a list of kubernetes.io/tls Secret names" -}}
+{{- end -}}
+{{- range $previous := $previousCertificates -}}
+{{- if or (not (kindIs "string" $previous)) (not (trim (toString $previous))) -}}
+{{- fail "gateway.dataProtection.previousCertificates entries must be non-empty kubernetes.io/tls Secret names" -}}
+{{- end -}}
+{{- end -}}
+{{- $otherMounts := list "/etc/autheris/dataprotection" -}}
 {{- if $claim -}}
 {{- $otherMounts = append $otherMounts (include "autheris.sharedScratchMountPath" .) -}}
 {{- end -}}
@@ -567,7 +603,7 @@ Each failure names the values path to set and never prints a value. Renders noth
 {{- end -}}
 {{- range $other := $otherMounts -}}
 {{- if and $other (or (eq $dpDir $other) (hasPrefix (printf "%s/" $other) $dpDir) (hasPrefix (printf "%s/" $dpDir) $other)) -}}
-{{- fail "gateway.dataProtection.keyDirectory must not equal, contain or lie inside the shared scratch, audit anchor or Kerberos keytab mount path" -}}
+{{- fail "gateway.dataProtection.keyDirectory must not equal, contain or lie inside the shared scratch, audit anchor, Kerberos keytab or Data Protection certificate mount path" -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

@@ -46,7 +46,9 @@ public static partial class GatewayGovernanceServiceExtensions
 
     public static IServiceCollection AddAutherisGovernance(
         this IServiceCollection services,
-        GatewayOptions gatewayOptions)
+        GatewayOptions gatewayOptions,
+        Microsoft.Extensions.Hosting.IHostEnvironment? environment = null,
+        Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
     {
         AddAuditRetention(services);
         AddCatalogAndRowFilterAdministration(services);
@@ -60,7 +62,7 @@ public static partial class GatewayGovernanceServiceExtensions
         AddTriageAndContracts(services);
         AddIdentityAndAccessGovernance(services);
         AddDataProducts(services);
-        services.AddAutherisDataProtection(gatewayOptions);
+        services.AddAutherisDataProtection(gatewayOptions, environment, configuration);
         AddAccessPolicyAndDomainServices(services);
         AddGovernanceProtectionCaching(services);
 

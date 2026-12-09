@@ -2,6 +2,8 @@
 {{- include "autheris.highAvailabilityGuards" . -}}
 {{- $scratchClaim := include "autheris.sharedScratchClaim" . }}
 {{- $dpClaim := include "autheris.dataProtectionClaim" . }}
+{{- $dpCertSecret := include "autheris.dataProtectionCertificateSecret" . }}
+{{- $dpPreviousCerts := (.Values.gateway.dataProtection | default dict).previousCertificates | default list }}
 {{- $pvc := .Values.gateway.audit.anchor.persistentVolumeClaim | default dict }}
 {{- $pvcClaim := $pvc.existingClaim | default "" | toString | trim }}
 {{- $keytab := .Values.gateway.authentication.kerberos.keytab | default dict }}
@@ -122,6 +124,16 @@ spec:
             {{- if $dpClaim }}
             - name: data-protection-keys
               mountPath: {{ include "autheris.dataProtectionKeyDirectory" . | quote }}
+            {{- if $dpCertSecret }}
+            - name: data-protection-certificate
+              mountPath: /etc/autheris/dataprotection/current
+              readOnly: true
+            {{- end }}
+            {{- range $index, $previous := $dpPreviousCerts }}
+            - name: {{ printf "data-protection-certificate-previous-%d" $index }}
+              mountPath: {{ printf "/etc/autheris/dataprotection/previous-%d" $index | quote }}
+              readOnly: true
+            {{- end }}
             {{- end }}
             {{- if $scratchClaim }}
             - name: shared-scratch
@@ -159,6 +171,28 @@ spec:
         - name: data-protection-keys
           persistentVolumeClaim:
             claimName: {{ $dpClaim }}
+        {{- if $dpCertSecret }}
+        - name: data-protection-certificate
+          secret:
+            secretName: {{ $dpCertSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+        {{- end }}
+        {{- range $index, $previous := $dpPreviousCerts }}
+        - name: {{ printf "data-protection-certificate-previous-%d" $index }}
+          secret:
+            secretName: {{ trim (toString $previous) | quote }}
+            defaultMode: 0400
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+        {{- end }}
         {{- end }}
         {{- if $scratchClaim }}
         - name: shared-scratch
