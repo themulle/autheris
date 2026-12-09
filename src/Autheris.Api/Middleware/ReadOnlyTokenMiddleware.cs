@@ -27,7 +27,6 @@ public sealed class ReadOnlyTokenMiddleware
             graphQlPath,
             mcpPath,
             "/api/v1/sql",
-            "/api/sql",
             "/api/v1/queries",
             "/api/v1/export/arrow",
             "/v1/statement"
@@ -215,13 +214,12 @@ public sealed class ReadOnlyTokenMiddleware
 
     private const string GovernanceQueryAnalyzePath = "/api/v1/governance/queries/analyze";
     private const string ApiV1SqlStatementsPrefix = "/api/v1/sql/statements";
-    private const string ApiSqlStatementsPrefix = "/api/sql/statements";
     private const string V1StatementQueuedPrefix = "/v1/statement/queued";
     private const string V1StatementExecutingPrefix = "/v1/statement/executing";
 
     /// <summary>
     /// #484: DELETE is permitted only on statement cancel paths:
-    /// raw path equals /api/v1/sql/statements/{seg}, /api/sql/statements/{seg},
+    /// raw path equals /api/v1/sql/statements/{seg},
     /// or /v1/statement/(queued|executing)/{seg}/{seg}, where each seg is non-empty,
     /// has no '/', ';', '%2F', '.' or '..'.
     /// </summary>
@@ -232,8 +230,7 @@ public sealed class ReadOnlyTokenMiddleware
             return false;
         }
 
-        if (TryGetSingleSegmentRemainder(path, ApiV1SqlStatementsPrefix, out var seg1) ||
-            TryGetSingleSegmentRemainder(path, ApiSqlStatementsPrefix, out seg1))
+        if (TryGetSingleSegmentRemainder(path, ApiV1SqlStatementsPrefix, out var seg1))
         {
             return IsValidStatementSegment(seg1);
         }

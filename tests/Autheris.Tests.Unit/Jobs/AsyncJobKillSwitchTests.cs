@@ -57,6 +57,11 @@ public sealed class AsyncJobKillSwitchTests
             CancellationToken ct = default) =>
             throw new InvalidOperationException("GetResult should not be invoked when disabled.");
 
+        public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default) =>
+
+            throw new InvalidOperationException("List should not be invoked when disabled.");
+
+
         public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string callerUserSid, CancellationToken ct = default) =>
             throw new InvalidOperationException("Cancel should not be invoked when disabled.");
 
@@ -155,7 +160,7 @@ public sealed class AsyncJobKillSwitchTests
         var routes = new RouteBuilder(provider);
         routes.MapAsyncJobEndpoints();
         var endpoints = routes.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
-        endpoints.Count.ShouldBe(4);
+        endpoints.Count.ShouldBe(5);
 
         foreach (var endpoint in endpoints)
         {

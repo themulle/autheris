@@ -31,7 +31,8 @@ public sealed record GovernedSqlRewriteDependencies(
     Autheris.Application.Common.Interfaces.IProtectionSnapshotProvider? ProtectionProvider = null,
     Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? ServicePresence = null,
     IHitLStepUpEnforcer? HitLStepUpEnforcer = null,
-    SqlStage1AnalysisCache? AnalysisCache = null);
+    SqlStage1AnalysisCache? AnalysisCache = null,
+    Autheris.Application.DataSources.IDataSourceOptionsResolver? LiveEnablement = null);
 
 /// <summary>Optional collaborators of the governed database execution (forwarded to <c>GovernedSqlExecutor</c>).</summary>
 public sealed record GovernedSqlExecutionDependencies(
@@ -47,4 +48,5 @@ public sealed record GovernedSqlExecutionDependencies(
     Autheris.Application.Policy.WriteGrants.IWriteBudgetStore? WriteBudgetStore = null,
     Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? ScopeGuard = null,
     Autheris.Application.Sql.ResultCache.IWebSqlResultCache? ResultCache = null,
-    System.Lazy<Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService>? FunctionReference = null);
+    System.Lazy<Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService>? FunctionReference = null,
+    Autheris.Application.DataSources.IDataSourceOptionsResolver? LiveEnablement = null);

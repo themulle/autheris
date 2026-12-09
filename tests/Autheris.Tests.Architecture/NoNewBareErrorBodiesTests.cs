@@ -40,10 +40,9 @@ public sealed partial class NoNewBareErrorBodiesTests(ITestOutputHelper output)
     internal static readonly IReadOnlyList<(string Path, string SitePrefix, int Count, string Spec)> ProtocolAllowlist =
     [
         ("src/Autheris.Api/Endpoints/McpEndpoints.cs", "new { jsonrpc = \"2.0\"", 1, "JSON-RPC 2.0 section 5.1 error object"),
-        ("src/Autheris.Api/Endpoints/ODataEndpoints.Query.cs", "new { error = new { code", 6, "OData v4 JSON section 21 error object"),
+        ("src/Autheris.Api/Endpoints/ODataEndpoints.Query.cs", "new { error = new { code", 1, "OData v4 JSON section 21 error object"),
         ("src/Autheris.Application/OData/ODataResponseFormatter.cs", "new { error = new { code, message }", 1, "OData v4 JSON section 21 error object"),
         ("src/Autheris.Api/Security/BasicAuthenticationHandler.cs", "new { error = new { code = \"UNAUTHORIZED\"", 1, "OData v4 JSON error object for the OData basic-auth challenge"),
-        ("src/Autheris.Api/Endpoints/ODataEndpoints.cs", "new { error = new { code = \"NotFound\"", 1, "OData v4 JSON error object (reshaped, fixed message)"),
         ("src/Autheris.Api/Endpoints/EnvoyExtAuthzEndpoints.cs", "new { error = safeBody, status = statusCode }", 1, "Envoy ext_authz denied-response pass-through"),
         ("src/Autheris.Api/Endpoints/WebSqlEndpoints.Governance.cs", "[\"error\"] = webSqlError", 1, "WebSQL in-protocol error member of statement status"),
         ("src/Autheris.Api/Endpoints/TrinoQueryResultsWriter.cs", "[\"error\"] = trinoError", 1, "Trino in-protocol QueryResults.error (a spec member of a 200 result, not an HTTP-level error body)")

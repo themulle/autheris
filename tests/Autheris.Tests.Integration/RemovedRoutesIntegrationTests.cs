@@ -82,15 +82,15 @@ public sealed class RemovedRoutesIntegrationTests : IClassFixture<RemovedRoutesI
     }
 
     /// <summary>
-    /// The removed OData aliases sit under the authenticated OData entity-set routes (<c>/odata/v4/{entitySetName}</c> and
-    /// <c>/odata/{domain}/{schema}/{tableName}</c>), so an anonymous caller is challenged exactly as for any unknown OData
-    /// name. The challenge must be indistinguishable from the control path, so it reveals neither that the alias existed nor
-    /// that it was removed.
+    /// A removed OData alias answers exactly like an unknown OData path of the same shape: <c>/odata/v4/$swagger</c> sits under the
+    /// authenticated flat entity-set route (<c>/odata/v4/{entitySetName}</c>), so an anonymous caller is challenged as for any unknown
+    /// name; a two-segment path matches no OData route at all and answers the bare 404 of an unmatched path. The answer must be
+    /// indistinguishable from the control path, so it reveals neither that the alias existed nor that it was removed.
     /// </summary>
     [Theory]
     [Trait("Category", "Security")]
     [InlineData("/odata/v4/$swagger", "/odata/v4/never-existed")]
-    [InlineData("/odata/v4/$openapi/index", "/odata/v4/never-existed/index/rows")]
+    [InlineData("/odata/v4/$openapi/index", "/odata/v4/never-existed/index")]
     public async Task RemovedODataAliases_Anonymous_AreIndistinguishableFromUnknownODataNames(string removedPath, string controlPath)
     {
         var client = _factory.CreateClient();

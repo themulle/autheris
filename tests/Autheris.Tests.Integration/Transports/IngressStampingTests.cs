@@ -163,7 +163,7 @@ public sealed class IngressStampingTests : IClassFixture<IngressStampingTests.Fi
     [Fact]
     public async Task AsyncJobRoute_StampsIngress_WebSql()
     {
-        (await SendAsync(HttpMethod.Get, $"/api/v1/jobs/{Guid.NewGuid():D}/status")).ShouldBe([DataSourceTransportFlags.WebSql]);
+        (await SendAsync(HttpMethod.Get, $"/api/v1/jobs/{Guid.NewGuid():D}")).ShouldBe([DataSourceTransportFlags.WebSql]);
     }
 
     [Fact]
@@ -277,7 +277,6 @@ public sealed class IngressStampingTests : IClassFixture<IngressStampingTests.Fi
     [Trait("Category", "Security")]
     [Theory]
     [InlineData("/api/v1/sql", DataSourceTransportFlags.WebSql)]
-    [InlineData("/api/sql", DataSourceTransportFlags.WebSql)]
     [InlineData("/api/v1/sql/statements/{statementId}", DataSourceTransportFlags.WebSql)]
     [InlineData("/v1/statement", DataSourceTransportFlags.Trino)]
     [InlineData("/v1/statement/executing/{statementId}/{token:long:min(0)}", DataSourceTransportFlags.Trino)]

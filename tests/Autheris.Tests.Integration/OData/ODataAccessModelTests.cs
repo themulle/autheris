@@ -270,10 +270,12 @@ public sealed class ODataAccessModelTests : IClassFixture<ODataAccessModelTests.
         countResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         // The flat name resolves only within the caller's authorized table set, so a denied caller cannot address the table at all.
-        // The test host runs in Development, where an unresolved flat name answers 404 (403 ACCESS_DENIED elsewhere).
+        // An unresolved flat name answers 403 ACCESS_DENIED in every environment, exactly like a denied table.
         var flatResponse = await deniedClient.GetAsync("/odata/v4/erp_main_customers");
-        flatResponse.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await flatResponse.Content.ReadAsStringAsync()).ShouldNotContain("customers", Case.Insensitive);
+        flatResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var flatBody = await flatResponse.Content.ReadAsStringAsync();
+        flatBody.ShouldContain("ACCESS_DENIED");
+        flatBody.ShouldNotContain("customers", Case.Insensitive);
 
         using var scope = _factory.Services.CreateScope();
         var auditRepo = scope.ServiceProvider.GetRequiredService<IAuditLogRepository>();

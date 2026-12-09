@@ -20,7 +20,8 @@ public sealed record StatementExecutionStatus(
     long ElapsedTimeMillis,
     SqlFailure? Failure = null,
     bool Truncated = false,
-    IReadOnlyList<TrinoColumnType>? ColumnTypes = null)
+    IReadOnlyList<TrinoColumnType>? ColumnTypes = null,
+    DateTimeOffset? CreatedAt = null)
 {
     public string? ErrorMessage => Failure?.FixedMessage;
     public string? ErrorCode => Failure?.Code;

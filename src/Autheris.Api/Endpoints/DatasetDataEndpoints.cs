@@ -253,12 +253,12 @@ public static class DatasetDataEndpoints
         catch (TableNotFoundException ex)
         {
             logger.LogInformation("Table not found: {Table}", ex.Table);
-            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, GenericForbiddenMessage, httpContext.RequestAborted).ConfigureAwait(false);
+            await WriteDeniedAsync(httpContext).ConfigureAwait(false);
         }
         catch (UnauthorizedAccessException ex)
         {
             logger.LogWarning("Access forbidden to {Table}: {Message}", tableId, ex.Message);
-            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, GenericForbiddenMessage, httpContext.RequestAborted).ConfigureAwait(false);
+            await WriteDeniedAsync(httpContext).ConfigureAwait(false);
         }
         catch (ArgumentException ex)
         {
@@ -271,7 +271,7 @@ public static class DatasetDataEndpoints
             // Policy denials from the SQL/federation layer (e.g. cross-source disabled, incomplete HTTP response,
             // WebSQL policy) are fail-closed 403s, never 500s. Details stay in the log, not in the response.
             logger.LogWarning("Governed data query denied for {Table}: {Message}", tableId, ex.Message);
-            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, GenericForbiddenMessage, httpContext.RequestAborted).ConfigureAwait(false);
+            await WriteDeniedAsync(httpContext).ConfigureAwait(false);
         }
         catch (TimeoutException ex)
         {
@@ -288,6 +288,13 @@ public static class DatasetDataEndpoints
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status500InternalServerError, ApiErrorCodes.InternalError, "An internal error occurred executing the governed query.", httpContext.RequestAborted).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// A hidden, unknown or denied dataset: fixed bytes (no path, trace or correlation id), so a missing dataset cannot be told apart
+    /// from one the caller may not see.
+    /// </summary>
+    private static Task WriteDeniedAsync(HttpContext httpContext) =>
+        ApiProblems.Indistinguishable(StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, GenericForbiddenMessage).ExecuteAsync(httpContext);
 
     private const string InvalidQueryMessage = "The query parameters are invalid.";
     private const string InvalidCursorMessage = "The supplied cursor is invalid.";

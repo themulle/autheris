@@ -53,23 +53,7 @@ public static partial class ODataEndpoints
             return Results.Content(xml, "application/xml;charset=utf-8");
         }
 
-        ingress.MapGet("/odata", HandleServiceDocumentAsync)
-            .RequireAuthorization()
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
         ingress.MapGet("/odata/v4", HandleServiceDocumentAsync)
-            .RequireAuthorization()
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        ingress.MapGet("/odata/$batch", HandleBatchMethodNotAllowed)
-            .RequireAuthorization()
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        ingress.MapGet("/odata/v4/$batch", HandleBatchMethodNotAllowed)
-            .RequireAuthorization()
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        ingress.MapGet("/odata/$metadata", HandleMetadataAsync)
             .RequireAuthorization()
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
@@ -96,7 +80,9 @@ public static partial class ODataEndpoints
                 return null;
             }
             // challenge (WWW-Authenticate) instead of a bare 401, so Kerberos/Negotiate clients can authenticate.
-            return context.User?.Identity?.IsAuthenticated == true ? Results.Forbid() : Results.Challenge();
+            return context.User?.Identity?.IsAuthenticated == true
+                ? ODataError(StatusCodes.Status403Forbidden, ODataErrorCodes.AccessDenied, ODataErrorCodes.AccessDeniedMessage)
+                : Results.Challenge();
         }
 
         RouteHandlerBuilder ConfigureOpenApiAuth(RouteHandlerBuilder builder)
@@ -132,9 +118,7 @@ public static partial class ODataEndpoints
                 if (json == null)
                 {
                     // OData v4 error object (protocol allowlist, NL-SC-29): fixed message, no table-name echo.
-                    return Results.Json(
-                        new { error = new { code = "NotFound", message = "The requested entity set was not found." } },
-                        statusCode: StatusCodes.Status404NotFound);
+                    return ODataError(StatusCodes.Status404NotFound, ODataErrorCodes.ResourceNotFound, ODataErrorCodes.FixedMessage(ODataErrorCodes.ResourceNotFound)!);
                 }
 
                 return ConditionalGet.Respond(context, System.Text.Encoding.UTF8.GetBytes(json), "application/json;charset=utf-8");
@@ -169,30 +153,14 @@ public static partial class ODataEndpoints
             ServeSwagger(path, gatewayOptions, context, env))
             .AllowAnonymous().WithPublicDocument().WithAuditExemption("Developer swagger documentation and static assets");
 
-        ingress.MapGet("/odata/{domain}/{schema}/{tableName}", HandleEntitySetRequestAsync)
-           .WithDescription(DatasetDataEndpoints.DomainSegmentDescription)
-           .WithMetadata(new ParquetOutputSupportedMetadata())
-           .RequireAuthorization()
-           .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
-
         ingress.MapGet("/odata/v4/{domain}/{schema}/{tableName}", HandleEntitySetRequestAsync)
            .WithDescription(DatasetDataEndpoints.DomainSegmentDescription)
            .WithMetadata(new ParquetOutputSupportedMetadata())
            .RequireAuthorization()
            .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
 
-        ingress.MapGet("/odata/{domain}/{schema}/{tableName}/$count", HandleCountRequestAsync)
-           .WithDescription(DatasetDataEndpoints.DomainSegmentDescription)
-           .RequireAuthorization()
-           .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
-
         ingress.MapGet("/odata/v4/{domain}/{schema}/{tableName}/$count", HandleCountRequestAsync)
            .WithDescription(DatasetDataEndpoints.DomainSegmentDescription)
-           .RequireAuthorization()
-           .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
-
-        ingress.MapGet("/odata/{entitySetName}", HandleFlatEntitySetRequestAsync)
-           .WithMetadata(new ParquetOutputSupportedMetadata())
            .RequireAuthorization()
            .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
 

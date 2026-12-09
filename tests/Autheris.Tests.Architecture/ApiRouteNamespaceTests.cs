@@ -29,12 +29,7 @@ public sealed partial class ApiRouteNamespaceTests
         ("/scim/v2/", "SCIM protocol"),
         ("/v1/statement", "Trino client protocol"),
         ("/modules/lakehouse/iceberg/v1/", "Iceberg REST catalog protocol"),
-        // Temporary entries; each is removed when its prefix moves under /api/v1.
-        ("/api/sql", "temporary: SQL statement routes move with the remaining prefix moves"),
     ];
-
-    /// <summary>Governance routes that stay at their old prefix until the SQL and audit prefix move.</summary>
-    private static readonly HashSet<string> TemporaryGovernanceRoutes = new(ApiNamespaceMoves.TemporaryUnmovedRoutes, StringComparer.Ordinal);
 
     /// <summary>Classification of the routes under <c>/api/v1/admin</c> against the Helm ingress deny rules.</summary>
     private static readonly (string Prefix, bool IngressDenied, string Reason)[] AdminClassification =
@@ -74,9 +69,6 @@ public sealed partial class ApiRouteNamespaceTests
         return routes;
     }
 
-    private static bool IsTemporaryGovernanceRoute((string Methods, string Pattern) route) =>
-        TemporaryGovernanceRoutes.Contains($"{route.Methods} {route.Pattern}");
-
     [Fact]
     [Trait("Category", "Security")]
     public void EveryRouteIsV1OrAllowlistedRoot()
@@ -85,7 +77,6 @@ public sealed partial class ApiRouteNamespaceTests
         var offenders = Routes()
             .Where(r => !r.Pattern.StartsWith("/api/v1/", StringComparison.Ordinal))
             .Where(r => !AllowedRoots.Any(a => r.Pattern.StartsWith(a.Root, StringComparison.Ordinal)))
-            .Where(r => !IsTemporaryGovernanceRoute(r))
             .Select(r => $"{r.Methods} {r.Pattern}")
             .ToList();
 
@@ -101,15 +92,10 @@ public sealed partial class ApiRouteNamespaceTests
         var offenders = Routes()
             .Where(r => ApiNamespaceMoves.RetiredPrefixes.Any(p => r.Pattern.Equals(p, StringComparison.OrdinalIgnoreCase)
                                                                    || r.Pattern.StartsWith(p + "/", StringComparison.OrdinalIgnoreCase)))
-            .Where(r => !IsTemporaryGovernanceRoute(r))
             .Select(r => $"{r.Methods} {r.Pattern}")
             .ToList();
 
         offenders.ShouldBeEmpty("Routes under a retired prefix:\n" + string.Join("\n", offenders));
-
-        // The temporary allowlist must not rot: every entry is still mapped.
-        var mapped = Routes().Select(r => $"{r.Methods} {r.Pattern}").ToHashSet(StringComparer.Ordinal);
-        ApiNamespaceMoves.TemporaryUnmovedRoutes.Where(t => !mapped.Contains(t)).ShouldBeEmpty("Stale temporary allowlist entries.");
     }
 
     [Fact]

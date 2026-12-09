@@ -106,9 +106,9 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
     }
 
     /// <summary>
-    /// The per-domain OData documents are gone. Their paths still fit the authenticated entity-set pattern (<c>/odata/{domain}/{schema}/{tableName}</c>
-    /// reads <c>v4</c> as the domain), so an anonymous caller is challenged like for any unknown OData name, and a caller that is signed in gets a
-    /// plain not-found: a segment that can never name a table is never a server error.
+    /// The per-domain OData documents are gone. Their paths match no OData route (the unversioned <c>/odata/{domain}/{schema}/{tableName}</c>
+    /// twin is removed as well), so every caller gets the bare not-found of an unmatched path: a segment that can never name a table is never a
+    /// server error.
     /// </summary>
     [Theory]
     [Trait("Category", "Security")]

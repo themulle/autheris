@@ -11,7 +11,7 @@ public static class AsyncQueryJobFormat
     public const string CsvContentType = "text/csv";
     public const string JsonExtension = ".json";
     public const string CsvExtension = ".csv";
-    public const string InvalidFormatCode = "invalid_format";
+    public const string InvalidFormatCode = "INVALID_FORMAT";
 
     /// <summary>
     /// Validates and normalizes <paramref name="rawFormat"/> against the allow-list (<c>json</c> or <c>csv</c>,

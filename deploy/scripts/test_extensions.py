@@ -128,24 +128,24 @@ def test_odata():
     log("Testing OData v4 direct protocol adapter and CSDL generation...")
 
     # 1. Service Root
-    status, _, body = http_req(f"{BASE_URL}/odata", method="GET", expect_status=200)
+    status, _, body = http_req(f"{BASE_URL}/odata/v4", method="GET", expect_status=200)
     root = json.loads(body)
     if "value" not in root:
         raise RuntimeError("OData service root response missing 'value' array.")
     log(f"OData Service Root: Found {len(root['value'])} EntitySets.")
 
     # 2. CSDL Metadata ($metadata)
-    status, headers, csdl = http_req(f"{BASE_URL}/odata/$metadata", method="GET", expect_status=200)
+    status, headers, csdl = http_req(f"{BASE_URL}/odata/v4/$metadata", method="GET", expect_status=200)
     if "edmx:Edmx" not in csdl or "EntityType" not in csdl:
         raise RuntimeError("OData $metadata did not return valid EDMX CSDL XML schema.")
     log("OData $metadata CSDL XML Schema verified.")
 
     # 3. EntitySet Direct Query with Pagination
-    status, _, orders_body = http_req(f"{BASE_URL}/odata/orders?$top=5", method="GET", expect_status=200)
+    status, _, orders_body = http_req(f"{BASE_URL}/odata/v4/orders?$top=5", method="GET", expect_status=200)
     orders = json.loads(orders_body)
     if "@odata.context" not in orders or "value" not in orders:
-        raise RuntimeError("OData /odata/orders response missing @odata.context or value.")
-    log_success(f"OData /odata/orders verified: {len(orders['value'])} entities returned.")
+        raise RuntimeError("OData /odata/v4/orders response missing @odata.context or value.")
+    log_success(f"OData /odata/v4/orders verified: {len(orders['value'])} entities returned.")
     return True
 
 # ------------------------------------------------------------------------------

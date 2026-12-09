@@ -558,7 +558,7 @@ public sealed partial class RobinScenarios
     {
         "GraphQl" => _robin.AssertUnauthorizedAsync(HttpMethod.Post, "/graphql", "{\"query\":\"{ default_main_parity_sales(first: 1) { id } }\"}"),
         "Rest" => _robin.AssertUnauthorizedAsync(HttpMethod.Get, RestPath(Sales, "select=id")),
-        "OData" => _robin.AssertUnauthorizedAsync(HttpMethod.Get, "/odata/default/main/parity_sales?$select=id"),
+        "OData" => _robin.AssertUnauthorizedAsync(HttpMethod.Get, "/odata/v4/default/main/parity_sales?$select=id"),
         _ => _robin.AssertUnauthorizedAsync(HttpMethod.Post, "/api/v1/sql", "{\"sql\":\"SELECT id FROM parity_sales\"}"),
     });
 
@@ -609,7 +609,7 @@ public sealed partial class RobinScenarios
     {
         var byRegion = variant == "region_eq";
         var r = channel == "OData"
-            ? await _robin.ODataAsync("/odata/default/main/parity_sales?$select=id&$orderby=id&$filter=" +
+            ? await _robin.ODataAsync("/odata/v4/default/main/parity_sales?$select=id&$orderby=id&$filter=" +
                 Uri.EscapeDataString(byRegion ? "region eq 'North'" : "amount gt 100") + (byRegion ? string.Empty : "&$top=3"))
             : byRegion
                 ? await RestIds(Sales, "region eq 'North'")

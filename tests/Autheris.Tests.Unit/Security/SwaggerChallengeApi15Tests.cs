@@ -70,8 +70,8 @@ public sealed class SwaggerChallengeApi15Tests
         };
         var result = ODataEndpoints.CheckSwaggerAuth(new GatewayOptions(), Env(Environments.Production), nonAdmin);
 
-        result.ShouldNotBeNull();
-        result.GetType().Name.ShouldContain("Forbid");
+        // A governed 403 problem body (no auth-handler forbid, so the answer carries a code).
+        result.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
     }
 
     [Fact]

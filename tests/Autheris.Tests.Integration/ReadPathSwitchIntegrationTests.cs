@@ -86,7 +86,7 @@ public sealed class ReadPathRestSwitchOffIntegrationTests : IClassFixture<ReadPa
         "GET /api/v1/data/d/s/t",
         "GET /api/v1/data/d/s/t/1",
         "GET /api/v1/data/d.s.t",
-        "GET /api/v1/data/d/s/t/change-token",
+        "GET /api/v1/data/d/s/t/changes/token",
         "POST /api/v1/data/d/s/t/changes",
         "GET /api/v1/catalog/datasets/a.b.c/sample-rows"
     ];
@@ -237,7 +237,7 @@ public sealed class ReadPathRestSwitchDefaultIntegrationTests : IClassFixture<Re
         patterns.ShouldContain("/api/v1/data/{domain}/{schema}/{table}");
         patterns.ShouldContain("/api/v1/data/{domain}/{schema}/{table}/{id}");
         patterns.ShouldContain("/api/v1/data/{datasetId}");
-        patterns.ShouldContain("/api/v1/data/{domain}/{schema}/{table}/change-token");
+        patterns.ShouldContain("/api/v1/data/{domain}/{schema}/{table}/changes/token");
         patterns.ShouldContain("/api/v1/data/{domain}/{schema}/{table}/changes");
         patterns.ShouldContain("/api/v1/catalog/datasets/{dataset}/sample-rows");
         patterns.ShouldContain("/api/v1/analytics/aggregate");
@@ -553,12 +553,12 @@ public sealed class ReadPathAsyncJobWebSqlOffIntegrationTests : IClassFixture<Re
         }
 
         using var accepted = JsonDocument.Parse(await submit.Content.ReadAsStringAsync());
-        var jobId = accepted.RootElement.GetProperty("jobId").GetString()!;
+        var jobId = accepted.RootElement.GetProperty("id").GetString()!;
 
         string? terminal = null;
         for (var attempt = 0; attempt < 80 && terminal is null; attempt++)
         {
-            var status = await client.GetAsync($"/api/v1/jobs/{jobId}/status");
+            var status = await client.GetAsync($"/api/v1/jobs/{jobId}");
             var text = await status.Content.ReadAsStringAsync();
             using var json = JsonDocument.Parse(text);
             var state = json.RootElement.GetProperty("state").ToString();

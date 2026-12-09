@@ -70,11 +70,9 @@ public sealed class ReadOnlyTokenStatementTests
 
     [Theory]
     [InlineData("/api/v1/sql/statements/stmt-123")]
-    [InlineData("/api/sql/statements/stmt-123")]
     [InlineData("/v1/statement/queued/stmt-123/token-456")]
     [InlineData("/v1/statement/executing/stmt-123/token-456")]
     [InlineData("/API/V1/SQL/STATEMENTS/stmt-123")]
-    [InlineData("/API/SQL/STATEMENTS/stmt-123")]
     [InlineData("/V1/STATEMENT/QUEUED/stmt-123/token-456")]
     [InlineData("/V1/STATEMENT/EXECUTING/stmt-123/token-456")]
     [Trait("Category", "Security")]
@@ -90,6 +88,9 @@ public sealed class ReadOnlyTokenStatementTests
     // Non-statement paths
     [InlineData("/api/v1/sql")]
     [InlineData("/api/sql")]
+    // The retired unversioned statement route is no cancel path
+    [InlineData("/api/sql/statements/stmt-123")]
+    [InlineData("/API/SQL/STATEMENTS/stmt-123")]
     [InlineData("/v1/statement")]
     [InlineData("/v1/statement/")]
     [InlineData("/api/v1/queries")]
@@ -153,11 +154,11 @@ public sealed class ReadOnlyTokenStatementTests
 
     [Theory]
     [InlineData("X-Original-Method", "/api/v1/sql/statements/stmt-123", true)]
-    [InlineData("X-Original-Method", "/api/sql/statements/stmt-123", true)]
+    [InlineData("X-Original-Method", "/api/sql/statements/stmt-123", false)]
     [InlineData("X-Original-Method", "/v1/statement/queued/stmt-123/token-1", true)]
     [InlineData("X-Original-Method", "/v1/statement/executing/stmt-123/token-1", true)]
     [InlineData("X-Forwarded-Method", "/api/v1/sql/statements/stmt-123", true)]
-    [InlineData("X-Forwarded-Method", "/api/sql/statements/stmt-123", true)]
+    [InlineData("X-Forwarded-Method", "/api/sql/statements/stmt-123", false)]
     [InlineData("X-Forwarded-Method", "/v1/statement/queued/stmt-123/token-1", true)]
     [InlineData("X-Forwarded-Method", "/v1/statement/executing/stmt-123/token-1", true)]
     [InlineData("X-Original-Method", "/api/v1/sql", false)]

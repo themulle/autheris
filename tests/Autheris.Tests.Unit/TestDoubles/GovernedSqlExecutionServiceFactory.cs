@@ -60,13 +60,15 @@ public static class GovernedSqlExecutionServiceFactory
         Autheris.Application.Sql.ResultCache.IWebSqlResultCache? resultCache = null,
         Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null,
         Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService? functionReference = null,
-        Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
+        Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
     {
         var rewrite = new GovernedSqlRewriteDependencies( consentResolution, tableRepository, clientIpResolver, consentRepository, sqlEngine, policyFactory,
             sqlSecurityValidator, consentCache, mandatoryFilters, contractManager, accessProfileRepository,
-            memoryCache, typedPolicies, timeZoneState, accessDecisionPoint);
+            memoryCache, typedPolicies, timeZoneState, accessDecisionPoint, LiveEnablement: liveEnablement);
         var execution = new GovernedSqlExecutionDependencies(connectionFactory, environment, concurrencyGate, sessionInitializer, secretProvider, auditDigester, PageTokenCodec: pageTokenCodec, CostQuota: costQuota, ScopeGuard: scopeGuard, WriteBudgetStore: writeBudgetStore, ResultCache: resultCache,
-            FunctionReference: functionReference is null ? null : new Lazy<Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService>(() => functionReference));
+            FunctionReference: functionReference is null ? null : new Lazy<Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService>(() => functionReference),
+            LiveEnablement: liveEnablement);
         var lazyFederated = federatedExecutionService is null ? null : new Lazy<IFederatedQueryExecutionService>(() => federatedExecutionService);
         return new GovernedSqlExecutionService(options, auditWriter ?? new AuditWriter(auditLogRepository, NullLogger<AuditWriter>.Instance), executionGuard, rewrite, execution, lazyFederated, logger);
     }

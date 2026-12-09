@@ -159,6 +159,8 @@ public static class ApiErrorCodes
     public const string ZipSlipAttempt = "ZIP_SLIP_ATTEMPT";
     public const string TargetNotWritable = "TARGET_NOT_WRITABLE";
     public const string StepUpRequired = "STEP_UP_REQUIRED";
+    public const string InvalidFormat = Autheris.Application.Runtime.Jobs.Services.AsyncQueryJobFormat.InvalidFormatCode;
+    public const string AsyncJobResultNodeLocal = Autheris.Application.Runtime.Jobs.Services.AsyncJobResultUnavailableException.Code;
 
     // Git sync commit rejections (#1636): fixed codes; the specific cause travels in the closed-set "reason" extension.
     public const string ProductSyncRejected = Autheris.Application.Products.Sync.ProductSyncRejectedException.StableCode;

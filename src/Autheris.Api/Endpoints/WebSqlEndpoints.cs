@@ -62,32 +62,13 @@ public static partial class WebSqlEndpoints
            .RequireAuthorization()
            .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
 
-        webSql.MapPost("/api/sql", HandleWebSqlRequest)
-           .WithName("ExecuteGovernedWebSql")
-           .WithMetadata(new ParquetOutputSupportedMetadata())
-           .WithReadOnlyTokenAccess(HttpMethods.Post)
-           .WithRequestBodyLimit(2 * 1024 * 1024)
-           .RequireAuthorization()
-           .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
-
         webSql.MapGet("/api/v1/sql/statements/{statementId}", HandleWebSqlStatementPollRequest)
            .WithName("GetWebSqlStatementV1")
            .RequireAuthorization()
            .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
 
-        webSql.MapGet("/api/sql/statements/{statementId}", HandleWebSqlStatementPollRequest)
-           .WithName("GetWebSqlStatement")
-           .RequireAuthorization()
-           .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
-
         webSql.MapDelete("/api/v1/sql/statements/{statementId}", HandleWebSqlStatementCancelRequest)
            .WithName("CancelWebSqlStatementV1")
-           .WithReadOnlyTokenAccess(HttpMethods.Delete, strictRawPath: true)
-           .RequireAuthorization()
-           .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
-
-        webSql.MapDelete("/api/sql/statements/{statementId}", HandleWebSqlStatementCancelRequest)
-           .WithName("CancelWebSqlStatement")
            .WithReadOnlyTokenAccess(HttpMethods.Delete, strictRawPath: true)
            .RequireAuthorization()
            .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
@@ -98,7 +79,8 @@ public static partial class WebSqlEndpoints
            .WithReadOnlyTokenAccess(HttpMethods.Post)
            .WithRequestBodyLimit(2 * 1024 * 1024)
            .RequireAuthorization()
-           .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
+           .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery)
+           .WithIdempotencyKey();
 
         webSql.MapGet("/api/v1/sql/materializations/{handle}", HandleWebSqlMaterializationStatusRequest)
            .WithName("GetWebSqlMaterializationStatusV1")

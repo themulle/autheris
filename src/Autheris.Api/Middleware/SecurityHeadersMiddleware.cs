@@ -72,7 +72,7 @@ public sealed class SecurityHeadersMiddleware
                 context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
                 context.Response.Headers.Allow = "GET, HEAD, OPTIONS";
                 var payload = Autheris.Application.OData.ODataResponseFormatter.FormatErrorResponse(
-                    "MethodNotAllowed",
+                    Autheris.Application.OData.ODataErrorCodes.MethodNotAllowed,
                     "OData write operations and $batch write requests are not permitted. The gateway OData surface is strictly read-only.");
                 return context.Response.WriteAsJsonAsync(
                     payload,

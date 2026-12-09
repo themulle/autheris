@@ -69,6 +69,11 @@ public sealed class AsyncJobEndpointClusterStateTests : IClassFixture<AsyncJobEn
             CancellationToken ct = default) =>
             jobId.StartsWith("nodelocal", StringComparison.Ordinal) ? throw new AsyncJobResultUnavailableException() : throw new ClusterStateUnavailableException();
 
+        public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default) =>
+
+            throw new ClusterStateUnavailableException();
+
+
         public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) =>
             throw new ClusterStateUnavailableException();
 
@@ -90,7 +95,8 @@ public sealed class AsyncJobEndpointClusterStateTests : IClassFixture<AsyncJobEn
         var client = Client();
         var id = Guid.NewGuid().ToString("D");
 
-        (await client.GetAsync($"/api/v1/jobs/{id}/status")).StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (await client.GetAsync($"/api/v1/jobs/{id}")).StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (await client.GetAsync("/api/v1/jobs")).StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         (await client.GetAsync($"/api/v1/jobs/{id}/result")).StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         (await client.DeleteAsync($"/api/v1/jobs/{id}")).StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         (await client.PostAsJsonAsync("/api/v1/jobs/query", new AsyncQueryJobRequest("SELECT 1"))).StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
@@ -112,12 +118,15 @@ public sealed class AsyncJobEndpointClusterStateTests : IClassFixture<AsyncJobEn
 
         response.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
         response.Headers.RetryAfter.ShouldNotBeNull();
+        var body = await response.Content.ReadAsStringAsync();
+        body.ShouldContain("TOO_MANY_REQUESTS");
+        body.ShouldContain("retryAfterSeconds");
     }
 
     [Fact]
     public async Task StateUnavailable_Endpoint_SetsRetryAfter()
     {
-        var response = await Client().GetAsync($"/api/v1/jobs/{Guid.NewGuid():D}/status");
+        var response = await Client().GetAsync($"/api/v1/jobs/{Guid.NewGuid():D}");
 
         response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         response.Headers.RetryAfter.ShouldNotBeNull();

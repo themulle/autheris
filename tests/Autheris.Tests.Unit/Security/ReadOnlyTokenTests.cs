@@ -273,7 +273,7 @@ public class ReadOnlyTokenTests
     // ---------------------------------------------------------------- HTTP
 
     [Theory]
-    [InlineData("POST", "/api/governance/sunsetting/rules", false)]
+    [InlineData("POST", "/api/v1/governance/sunsetting/rules", false)]
     [InlineData("DELETE", "/api/governance/grants/abc", false)]
     [InlineData("POST", "/api/v1/procedures/close_period", true)] // INC-2 D-6: governed procedures are read-only
     [InlineData("POST", "/graphqlx", false)]
@@ -289,7 +289,7 @@ public class ReadOnlyTokenTests
     [InlineData("POST", "/api/v1/governance/queries/analyze/sub", false)]
     [InlineData("POST", "/api/v1/consents/bundle", false)]
     [InlineData("GET", "/api/v1/catalog/objects/facets", true)]
-    [InlineData("GET", "/api/governance/sunsetting/rules", true)]
+    [InlineData("GET", "/api/v1/governance/sunsetting/rules", true)]
     public async Task ReadOnlyToken_HttpRequest_IsLimitedToQueryEndpoints(string method, string path, bool expectedPassed)
     {
         var (passed, status) = await InvokeMiddlewareAsync(ReadOnlyPrincipal(), method, path);
@@ -320,7 +320,7 @@ public class ReadOnlyTokenTests
     [Fact]
     public async Task RegularToken_WriteRequest_PassesThrough()
     {
-        var (passed, _) = await InvokeMiddlewareAsync(UserToken("user_impersonation"), "POST", "/api/governance/sunsetting/rules");
+        var (passed, _) = await InvokeMiddlewareAsync(UserToken("user_impersonation"), "POST", "/api/v1/governance/sunsetting/rules");
 
         passed.ShouldBeTrue();
     }

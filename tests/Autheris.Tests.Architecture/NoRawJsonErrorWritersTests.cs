@@ -24,8 +24,7 @@ public sealed partial class NoRawJsonErrorWritersTests
     internal static readonly IReadOnlyList<(string Path, int Count, string Reason)> Allowed =
     [
         ("src/Autheris.Api/Endpoints/McpEndpoints.cs", 1, "JSON-RPC 2.0 batch error object (protocol allowlist)"),
-        ("src/Autheris.Api/Endpoints/ODataEndpoints.Query.cs", 6, "OData v4 JSON error object (protocol allowlist)"),
-        ("src/Autheris.Api/Endpoints/ODataEndpoints.cs", 1, "OData v4 JSON error object, fixed message (protocol allowlist)"),
+        ("src/Autheris.Api/Endpoints/ODataEndpoints.Query.cs", 1, "OData v4 JSON error object (protocol allowlist)"),
         ("src/Autheris.Api/Security/BasicAuthenticationHandler.cs", 2, "OData basic-auth challenge object and the fixed-text diagnostics problem of the auth handler"),
         ("src/Autheris.Api/Endpoints/ScimFilterGuard.cs", 1, "SCIM 2.0 Error message (RFC 7644 section 3.12), fixed text (protocol allowlist)"),
         ("src/Autheris.Api/Endpoints/ScimMassChangeResult.cs", 1, "SCIM 2.0 Error message (RFC 7644 section 3.12), fixed text with Retry-After (protocol allowlist)"),

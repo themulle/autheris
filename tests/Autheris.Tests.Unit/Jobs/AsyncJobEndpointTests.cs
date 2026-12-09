@@ -91,6 +91,9 @@ public sealed class AsyncJobEndpointTests
             return Task.FromResult<Stream?>(StoredJob is null ? null : new MemoryStream(ResultBytes));
         }
 
+        public Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<AsyncJobDescriptor>>(StoredJob is null ? [] : [StoredJob]);
+
         public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default)
             => Task.FromResult(false);
 
@@ -142,7 +145,7 @@ public sealed class AsyncJobEndpointTests
         ctx.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         manager.SubmitCalled.ShouldBeFalse();
         var json = await ReadJsonAsync(ctx.Response);
-        json.GetProperty("code").GetString().ShouldBe("invalid_format");
+        json.GetProperty("code").GetString().ShouldBe("INVALID_FORMAT");
     }
 
     [Fact]
@@ -161,7 +164,7 @@ public sealed class AsyncJobEndpointTests
         ctx.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         manager.SubmitCalled.ShouldBeFalse();
         var json = await ReadJsonAsync(ctx.Response);
-        json.GetProperty("code").GetString().ShouldBe("invalid_format");
+        json.GetProperty("code").GetString().ShouldBe("INVALID_FORMAT");
     }
 
     [Fact]

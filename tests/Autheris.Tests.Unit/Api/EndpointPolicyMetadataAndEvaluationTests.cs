@@ -191,6 +191,23 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
     }
 
     [Fact]
+    public void AsyncOperationSubmits_HonourTheIdempotencyKey()
+    {
+        var endpoints = MapAndGetEndpoints(b => { b.MapAsyncJobEndpoints(); b.MapWebSqlEndpoints(); });
+
+        foreach (var pattern in new[] { "/api/v1/jobs/query", "/api/v1/sql/materializations" })
+        {
+            endpoints.Single(e => e.RoutePattern.RawText == pattern
+                                  && (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains("POST") ?? false))
+                .Metadata.GetMetadata<IdempotencyKeyMetadata>().ShouldNotBeNull(pattern + " takes the optional idempotency key");
+        }
+
+        endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/sql");
+        endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/sql/statements/{statementId}");
+        endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/jobs/{jobId}/status");
+    }
+
+    [Fact]
     public void GovernanceEndpoints_AttachExpectedNamedPolicies_AndNoBareRequireAuthorization()
     {
         var endpoints = MapAndGetEndpoints(b => { b.MapGovernanceEndpoints(); b.MapGrantListEndpoints(); });
@@ -213,11 +230,11 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consent-manifests/proposals/{id:guid}/decision", GatewayPolicies.GovernanceAdmin);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/audit", GatewayPolicies.AuthenticatedCaller);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/grants", GatewayPolicies.ConsentRead);
-        AssertProtectedRoutePolicy(endpoints, "GET", "/api/governance/sunsetting/rules", GatewayPolicies.SunsettingRead);
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/governance/sunsetting/rules", GatewayPolicies.ClusterAdmin);
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/governance/sunsetting/evaluate", GatewayPolicies.SunsettingEvaluate);
-        AssertProtectedRoutePolicy(endpoints, "GET", "/api/governance/eu-ai-act/article-10-certificate", GatewayPolicies.ComplianceCertificateRead);
-        AssertProtectedRoutePolicy(endpoints, "GET", "/api/governance/gdpr/export-pdf", GatewayPolicies.AuthenticatedCaller);
+        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/sunsetting/rules", GatewayPolicies.SunsettingRead);
+        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/sunsetting/rules", GatewayPolicies.ClusterAdmin);
+        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/sunsetting/evaluate", GatewayPolicies.SunsettingEvaluate);
+        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/eu-ai-act/article-10-certificate", GatewayPolicies.ComplianceCertificateRead);
+        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/gdpr/export-pdf", GatewayPolicies.AuthenticatedCaller);
     }
 
     [Fact]

@@ -182,7 +182,7 @@ public static partial class GovernanceEndpoints
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditRead);
 
         // P11: Automated Schema Deprecation & Client-Impact Sunsetting (Smart Sunsetting Engine)
-        app.MapGet("/api/governance/sunsetting/rules", async (
+        app.MapGet("/api/v1/governance/sunsetting/rules", async (
             ISchemaSunsettingService sunsettingService,
             HttpContext context) =>
         {
@@ -196,25 +196,25 @@ public static partial class GovernanceEndpoints
             return Results.Ok(rules);
         }).RequireAuthorization(GatewayPolicies.SunsettingRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        app.MapPost("/api/governance/sunsetting/rules", (
+        app.MapPost("/api/v1/governance/sunsetting/rules", (
             FieldSunsettingRule? rule,
             ISchemaSunsettingService sunsettingService,
             HttpContext context) => RegisterSunsettingRuleAsync(rule, sunsettingService, context))
             .RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
-        app.MapPost("/api/governance/sunsetting/evaluate", (
+        app.MapPost("/api/v1/governance/sunsetting/evaluate", (
             EvaluateFieldSunsettingRequest? request,
             ISchemaSunsettingService sunsettingService,
             HttpContext context) => EvaluateSunsettingAsync(request, sunsettingService, context)).RequireAuthorization(GatewayPolicies.SunsettingEvaluate).WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
 
         // F-AI-12-B: EU AI Act Article 10 Compliance Certificate Endpoint
-        app.MapGet("/api/governance/eu-ai-act/article-10-certificate", (
+        app.MapGet("/api/v1/governance/eu-ai-act/article-10-certificate", (
             IEuAiActAuditExporter exporter,
             HttpContext context) => GetArticle10CertificateAsync(exporter, context)).RequireAuthorization(GatewayPolicies.ComplianceCertificateRead)
           .WithAudit(AuditLevel.Full, AuditEventTypes.MetadataExport);
 
         // GDPR Article 15 PDF Export for Data Protection Officers (DSB)
-        app.MapGet("/api/governance/gdpr/export-pdf", (
+        app.MapGet("/api/v1/governance/gdpr/export-pdf", (
             string? domain,
             string? schema,
             string? table,

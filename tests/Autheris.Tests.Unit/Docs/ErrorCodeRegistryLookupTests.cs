@@ -40,15 +40,15 @@ public sealed class ErrorCodeRegistryLookupTests
     }
 
     [Fact]
-    public async Task Lookup_ODataPascalCaseCode_ResolvesWithEquivalent()
+    public async Task Lookup_ODataCode_ResolvesWithEquivalent()
     {
-        var def = await Service().LookupErrorCodeAsync(ODataErrorCodes.InvalidQueryOption);
+        var def = await Service().LookupErrorCodeAsync(ODataErrorCodes.UnsupportedColumnType);
 
         def.ShouldNotBeNull();
-        def.ErrorCode.ShouldBe(ODataErrorCodes.InvalidQueryOption);
-        def.Symptom.ShouldBe(ODataErrorCodes.InvalidQueryMessage);
+        def.ErrorCode.ShouldBe(ODataErrorCodes.UnsupportedColumnType);
+        def.Symptom.ShouldBe(ODataErrorCodes.UnsupportedColumnTypeMessage);
         def.RootCause.ShouldContain("OData");
-        def.RootCause.ShouldContain("INVALID_QUERY_OPTION");
+        def.RootCause.ShouldContain("NOT_IMPLEMENTED");
     }
 
     [Fact]

@@ -57,6 +57,11 @@ public sealed class AsyncJobEndpointMappingIntegrationTests
             CancellationToken ct = default) =>
             Task.FromResult<Stream?>(null);
 
+        public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default) =>
+
+            Task.FromResult<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>>([]);
+
+
         public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) =>
             Task.FromResult(false);
 

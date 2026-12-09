@@ -80,7 +80,6 @@ public class IntegrationGapAEndpointMetadataTests : IClassFixture<IntegrationGap
 
     [Theory]
     [InlineData("GET", "/metrics")]
-    [InlineData("POST", "/api/sql")]
     [InlineData("POST", "/api/v1/sql")]
     [InlineData("GET", "/api/v1/auth/login")]
     [InlineData("GET", "/odata/v4/$openapi")]

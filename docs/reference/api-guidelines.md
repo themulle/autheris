@@ -34,7 +34,7 @@ An action on a resource is a sub-path verb of the resource: `POST /api/v1/consen
 
 ## The `{domain}` path segment
 
-In `/api/v1/data/{domain}/...` and `/odata/{domain}/...`, `{domain}` is the **data-source namespace** (the name of the registered data source). It is not a governance domain and not a catalog container. The OpenAPI description of these routes says so.
+In `/api/v1/data/{domain}/...` and `/odata/v4/{domain}/...`, `{domain}` is the **data-source namespace** (the name of the registered data source). It is not a governance domain and not a catalog container. The OpenAPI description of these routes says so.
 
 ## Catalog identity and short names
 
