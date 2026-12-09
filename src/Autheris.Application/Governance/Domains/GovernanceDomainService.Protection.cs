@@ -20,6 +20,18 @@ public sealed partial class GovernanceDomainService
 {
     public const string ProtectionWriteUnavailableCode = "PROTECTION_WRITE_UNAVAILABLE";
 
+    /// <summary>A validated, authorized, not yet written table protection change (see <see cref="PlanTableProtectionAsync"/>).</summary>
+    internal sealed record TableProtectionPlan(
+        ColumnClassificationCaller Caller,
+        TenantId Tenant,
+        TableMetadata Meta,
+        ContainerDefaults Container,
+        EffectiveProtection BeforeEffective,
+        IReadOnlyDictionary<string, ObjectProtection> BeforeColumns,
+        IReadOnlyList<string> ColumnNames,
+        ProtectionTableChange Change,
+        TableProtectionWrite Write);
+
     /// <summary>
     /// Writes the table protection as the given writer. Manual and proposal writers need classify authority on the table container;
     /// ingestion skips authorization. The store applies the source precedence atomically: a lower-ranked writer never overwrites a
@@ -34,86 +46,21 @@ public sealed partial class GovernanceDomainService
         bool dryRun = false,
         CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(caller);
-        if (caller.Kind == ColumnWriterKind.Product)
+        var planned = await PlanTableProtectionAsync(caller, tenant, datasetId, requestedClass, requestedMaskCategory, dryRun, ct).ConfigureAwait(false);
+        if (planned.Status != DomainServiceStatus.Ok)
         {
-            throw new ArgumentException("The product writer does not write table protection.", nameof(caller));
+            return new DomainServiceResult<ProtectionWriteOutcome>(planned.Status, default, planned.ErrorCode, planned.ErrorMessage);
         }
 
-        var meta = await ResolveTenantTableAsync(tenant, datasetId, ct).ConfigureAwait(false);
-        if (meta is null)
-        {
-            return NotFound<ProtectionWriteOutcome>("RESOURCE_NOT_FOUND", "Dataset was not found.");
-        }
-
-        var container = await ResolveContainerForTableAsync(tenant, meta, ct).ConfigureAwait(false);
-        var containerRef = container.IsValid ? container.Container : ContainerDefaults.Unassigned.Container;
-        if (caller.RequiresAuthorization &&
-            (caller.Principal is not { } principal || !await _capabilities.CanClassifyAsync(principal, containerRef, tenant, ct).ConfigureAwait(false)))
-        {
-            return Forbidden<ProtectionWriteOutcome>("Only Data Governance or owner members can update object protection.");
-        }
-
-        if (_columnStore is not { } store)
-        {
-            return Invalid<ProtectionWriteOutcome>(ProtectionWriteUnavailableCode, "Table protection writes are not available.");
-        }
-
-        var (beforeTable, beforeCols) = await _domains.GetProtectionAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
-        var colNames = meta.Columns.Select(c => c.ColumnName).ToList();
-        var beforeEffective = EffectiveProtectionResolver.Resolve(container, beforeTable, beforeCols, colNames);
-
-        // Only a manual writer may clear a mask: an automated or proposal write that names no mask keeps the stored one.
-        var maskCategory = caller.Kind != ColumnWriterKind.Manual && string.IsNullOrWhiteSpace(requestedMaskCategory)
-            ? beforeTable?.MaskCategory
-            : requestedMaskCategory;
-        var tableChange = ProtectionWriteValidator.ApplyTableChange(container.DefaultClass, requestedClass, maskCategory, beforeCols);
-        if (!tableChange.IsValid || tableChange.NormalizedTableProtection is null)
-        {
-            return Invalid<ProtectionWriteOutcome>(tableChange.ErrorCode ?? ProtectionWriteValidator.InvalidMaskCategoryErrorCode, tableChange.ErrorMessage ?? "Invalid protection parameters.");
-        }
-
-        var candidateCols = ApplyClearedColumns(beforeCols, tableChange.ClearedRedundantColumns);
-        var candidateEffective = EffectiveProtectionResolver.Resolve(container, tableChange.NormalizedTableProtection, candidateCols, colNames);
-        if (ValidateDelegatedProtection(meta, candidateEffective) is { } delegatedError)
-        {
-            return delegatedError;
-        }
-
-        // Runs before the store's source-precedence skip on purpose: an ingestion write that precedence would have skipped on a
-        // manual Secret table is refused, not skipped (fail closed, same as the column path).
-        if (caller.Kind == ColumnWriterKind.Ingestion && SecretLoweringGuard.LowersTableOrAnyColumn(beforeEffective, candidateEffective))
-        {
-            return Invalid<ProtectionWriteOutcome>(SecretLoweringGuard.ErrorCode, SecretLoweringGuard.ErrorMessage);
-        }
-
-        var declared = (tableChange.NormalizedTableProtection.Class ?? container.DefaultClass ?? ProtectionClass.Confidential).NormalizeOrConfidential();
-        var write = new TableProtectionWrite(
-            tenant,
-            meta.Table.Id,
-            tableChange.NormalizedTableProtection,
-            declared,
-            caller.Source,
-            caller.Actor.Value,
-            caller.OwnSourceRemovalsOnly,
-            dryRun,
-            _time.GetUtcNow());
-
+        var plan = planned.Value!;
+        var store = _columnStore!;
         TableProtectionWriteResult result = null!;
-        EffectiveProtection afterEffective = beforeEffective;
         async Task WriteAsync(CancellationToken innerCt)
         {
-            result = await store.ApplyTableProtectionAsync(write, innerCt).ConfigureAwait(false);
-            if (result.Outcome is not (ColumnWriteOutcome.Applied or ColumnWriteOutcome.NoChange))
-            {
-                return;
-            }
-
-            afterEffective = EffectiveProtectionResolver.Resolve(
-                container, tableChange.NormalizedTableProtection, ApplyClearedColumns(beforeCols, result.ClearedColumns), colNames);
+            result = await store.ApplyTableProtectionAsync(plan.Write, innerCt).ConfigureAwait(false);
             if (result.Outcome == ColumnWriteOutcome.Applied && !dryRun)
             {
-                await AuditTableProtectionChangeAsync(tenant, caller.Actor, meta, container, beforeEffective, afterEffective, tableChange, caller.Source, result, innerCt).ConfigureAwait(false);
+                await AuditTableProtectionAppliedAsync(plan, result, innerCt).ConfigureAwait(false);
             }
         }
 
@@ -136,14 +83,107 @@ public sealed partial class GovernanceDomainService
             await _writeInvalidator.InvalidateWideAsync(tenant, ct: ct).ConfigureAwait(false);
         }
 
-        return Ok(new ProtectionWriteOutcome(
-            meta.Identifier.ToString(),
+        return Ok(ToProtectionOutcome(plan, result));
+    }
+
+    internal ProtectionWriteOutcome ToProtectionOutcome(TableProtectionPlan plan, TableProtectionWriteResult result) => new(
+        plan.Meta.Identifier.ToString(),
+        plan.Meta.Table.Id,
+        null,
+        AfterEffective(plan, result),
+        LooserThanContainer: plan.Change.IsLooserThanContainer,
+        Outcome: result.Outcome,
+        KeptColumns: result.KeptColumns);
+
+    private static EffectiveProtection AfterEffective(TableProtectionPlan plan, TableProtectionWriteResult result) =>
+        result.Outcome is ColumnWriteOutcome.Applied or ColumnWriteOutcome.NoChange
+            ? EffectiveProtectionResolver.Resolve(
+                plan.Container, plan.Change.NormalizedTableProtection, ApplyClearedColumns(plan.BeforeColumns, result.ClearedColumns), plan.ColumnNames)
+            : plan.BeforeEffective;
+
+    /// <summary>Writes the required audit entries of an applied table protection write (called inside the atomic scope of the write).</summary>
+    internal Task AuditTableProtectionAppliedAsync(TableProtectionPlan plan, TableProtectionWriteResult result, CancellationToken ct) =>
+        AuditTableProtectionChangeAsync(
+            plan.Tenant, plan.Caller.Actor, plan.Meta, plan.Container, plan.BeforeEffective, AfterEffective(plan, result), plan.Change, plan.Caller.Source, result, ct);
+
+    /// <summary>
+    /// Resolves, authorizes and validates one table protection change without writing anything: the caller kind rules, classify authority,
+    /// delegated-mode rules and the Secret-leave guard for ingestion. Every refusal is decided here, before the first store call.
+    /// </summary>
+    internal async Task<DomainServiceResult<TableProtectionPlan>> PlanTableProtectionAsync(
+        ColumnClassificationCaller caller,
+        TenantId tenant,
+        string datasetId,
+        ProtectionClass? requestedClass,
+        string? requestedMaskCategory,
+        bool dryRun,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        if (caller.Kind == ColumnWriterKind.Product)
+        {
+            throw new ArgumentException("The product writer does not write table protection.", nameof(caller));
+        }
+
+        var meta = await ResolveTenantTableAsync(tenant, datasetId, ct).ConfigureAwait(false);
+        if (meta is null)
+        {
+            return NotFound<TableProtectionPlan>("RESOURCE_NOT_FOUND", "Dataset was not found.");
+        }
+
+        var container = await ResolveContainerForTableAsync(tenant, meta, ct).ConfigureAwait(false);
+        var containerRef = container.IsValid ? container.Container : ContainerDefaults.Unassigned.Container;
+        if (caller.RequiresAuthorization &&
+            (caller.Principal is not { } principal || !await _capabilities.CanClassifyAsync(principal, containerRef, tenant, ct).ConfigureAwait(false)))
+        {
+            return Forbidden<TableProtectionPlan>("Only Data Governance or owner members can update object protection.");
+        }
+
+        if (_columnStore is null)
+        {
+            return Invalid<TableProtectionPlan>(ProtectionWriteUnavailableCode, "Table protection writes are not available.");
+        }
+
+        var (beforeTable, beforeCols) = await _domains.GetProtectionAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
+        var colNames = meta.Columns.Select(c => c.ColumnName).ToList();
+        var beforeEffective = EffectiveProtectionResolver.Resolve(container, beforeTable, beforeCols, colNames);
+
+        // Only a manual writer may clear a mask: an automated or proposal write that names no mask keeps the stored one.
+        var maskCategory = caller.Kind != ColumnWriterKind.Manual && string.IsNullOrWhiteSpace(requestedMaskCategory)
+            ? beforeTable?.MaskCategory
+            : requestedMaskCategory;
+        var tableChange = ProtectionWriteValidator.ApplyTableChange(container.DefaultClass, requestedClass, maskCategory, beforeCols);
+        if (!tableChange.IsValid || tableChange.NormalizedTableProtection is null)
+        {
+            return Invalid<TableProtectionPlan>(tableChange.ErrorCode ?? ProtectionWriteValidator.InvalidMaskCategoryErrorCode, tableChange.ErrorMessage ?? "Invalid protection parameters.");
+        }
+
+        var candidateCols = ApplyClearedColumns(beforeCols, tableChange.ClearedRedundantColumns);
+        var candidateEffective = EffectiveProtectionResolver.Resolve(container, tableChange.NormalizedTableProtection, candidateCols, colNames);
+        if (ValidateDelegatedProtection(meta, candidateEffective) is { } delegatedError)
+        {
+            return new DomainServiceResult<TableProtectionPlan>(delegatedError.Status, default, delegatedError.ErrorCode, delegatedError.ErrorMessage);
+        }
+
+        // Runs before the store's source-precedence skip on purpose: an ingestion write that precedence would have skipped on a
+        // manual Secret table is refused, not skipped (fail closed, same as the column path).
+        if (caller.Kind == ColumnWriterKind.Ingestion && SecretLoweringGuard.LowersTableOrAnyColumn(beforeEffective, candidateEffective))
+        {
+            return Invalid<TableProtectionPlan>(SecretLoweringGuard.ErrorCode, SecretLoweringGuard.ErrorMessage);
+        }
+
+        var declared = (tableChange.NormalizedTableProtection.Class ?? container.DefaultClass ?? ProtectionClass.Confidential).NormalizeOrConfidential();
+        var write = new TableProtectionWrite(
+            tenant,
             meta.Table.Id,
-            null,
-            afterEffective,
-            LooserThanContainer: tableChange.IsLooserThanContainer,
-            Outcome: result.Outcome,
-            KeptColumns: result.KeptColumns));
+            tableChange.NormalizedTableProtection,
+            declared,
+            caller.Source,
+            caller.Actor.Value,
+            caller.OwnSourceRemovalsOnly,
+            dryRun,
+            _time.GetUtcNow());
+        return Ok(new TableProtectionPlan(caller, tenant, meta, container, beforeEffective, beforeCols, colNames, tableChange, write));
     }
 
     /// <summary>Validated, not yet written column protection change: the normalized value plus the effective protection before and after.</summary>
@@ -229,18 +269,13 @@ public sealed partial class GovernanceDomainService
 
     internal async Task<TableMetadata?> ResolveTenantTableAsync(TenantId tenant, string datasetId, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(datasetId))
+        // One strict parser: malformed input (padding, slash form, extra parts) never reaches a lookup.
+        if (!DatasetId.TryParse(datasetId, out var tableIdentifier))
         {
             return null;
         }
 
-        var normalized = datasetId.Trim().Replace('/', '.');
-        TableMetadata? meta = null;
-        if (TableIdentifier.TryParse(normalized, out var tableIdentifier))
-        {
-            meta = await _tables.GetTableMetadataAsync(tableIdentifier, ct).ConfigureAwait(false);
-        }
-
+        var meta = await _tables.GetTableMetadataAsync(tableIdentifier, ct).ConfigureAwait(false);
         return meta is not null && IsVisibleInTenant(meta, tenant) ? meta : null;
     }
 

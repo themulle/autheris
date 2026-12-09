@@ -119,12 +119,9 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
         // SEC-1625-20, SEC-1625-21
         var (service, domains, _) = BuildService();
         var http = HttpFor(GovSid.Value, "GovernanceAdmin");
-        var body = new GovernanceDomainEndpoints.SetProtectionRequest("INTERNAL");
 
-        var table = await GovernanceDomainEndpoints.SetTableProtectionAsync(http, datasetId, body, service, CancellationToken.None);
         var purge = await GovernanceDomainEndpoints.PurgeImportSamplesAsync(http, datasetId, service, null! /* never reached: the id is rejected first */, CancellationToken.None);
 
-        (table as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         (purge as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         domains.ReceivedCalls().ShouldBeEmpty();
     }
@@ -140,7 +137,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
         var (service, domains, _) = BuildService();
         var http = HttpFor(GovSid.Value, "GovernanceAdmin");
 
-        var result = await GovernanceDomainEndpoints.SetTableProtectionAsync(http, datasetId, new GovernanceDomainEndpoints.SetProtectionRequest("INTERNAL"), service, CancellationToken.None);
+        var result = await GovernanceDomainEndpoints.PurgeImportSamplesAsync(http, datasetId, service, null!, CancellationToken.None);
 
         (result as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         domains.ReceivedCalls().ShouldBeEmpty();
@@ -179,8 +176,10 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         (await GovernanceDomainEndpoints.AssignOwnerGroupAsync(itHttp, domainId, new GovernanceDomainEndpoints.AssignOwnerGroupRequest(OwnerGroupSid.Value), service, CancellationToken.None) as IStatusCodeHttpResult)
             ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        (await GovernanceDomainEndpoints.SetTableProtectionAsync(itHttp, tableRef.ToString(), new GovernanceDomainEndpoints.SetProtectionRequest("INTERNAL"), service, CancellationToken.None) as IStatusCodeHttpResult)
-            ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        (await service.SetTableProtectionAsync(
+            Autheris.Application.Governance.Classification.ColumnClassificationCaller.Manual(
+                itHttp.GetSecurityContext(), Autheris.Application.Policy.Classification.ClassificationAdminScope.Tenant),
+            TenantA, tableRef.ToString(), ProtectionClass.Internal, null)).Status.ShouldBe(DomainServiceStatus.Forbidden);
 
         var govHttp = HttpFor(GovSid.Value, "GovernanceAdmin", ifMatch: "\"1\"");
         (await GovernanceDomainEndpoints.DeleteDomainAsync(govHttp, Guid.Empty, service, CancellationToken.None) as IStatusCodeHttpResult)
@@ -204,7 +203,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             .OfType<RouteEndpoint>()
             .ToList();
 
-        endpoints.Count.ShouldBe(9);
+        endpoints.Count.ShouldBe(8);
         endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<IAuthorizeData>() != null);
         endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<AuditPolicy>() != null);
     }

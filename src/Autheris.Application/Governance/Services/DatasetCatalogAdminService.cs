@@ -28,7 +28,7 @@ using Microsoft.Extensions.Options;
 /// (identical NotFound), body validation, the <c>Full</c> rule, then one strict before-read and the writes. The before-state is read strictly, so a
 /// store failure is <see cref="DatasetCatalogOutcome.Unavailable"/> and never a fake Hidden.
 /// </summary>
-public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
+public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminService
 {
     internal const int ProbeAuditBudget = 20;
     internal static readonly TimeSpan ProbeWindow = TimeSpan.FromMinutes(5);
@@ -45,6 +45,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
     private readonly IEventBus? _eventBus;
     private readonly IGovernanceCapabilities? _capabilities;
     private readonly IGatewayEventBus? _gatewayEvents;
+    private readonly Autheris.Application.Governance.Domains.GovernanceDomainService? _protection;
     // Probe throttle state: bounded (hard cap, then one shared overflow bucket), swept at most once per window under the lock.
     private readonly Dictionary<string, ProbeWindowState> _probes = new(StringComparer.Ordinal);
     private readonly object _probeLock = new();
@@ -64,8 +65,10 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         TimeProvider? time = null,
         IEventBus? eventBus = null,
         IGovernanceCapabilities? capabilities = null,
-        IGatewayEventBus? gatewayEvents = null)
+        IGatewayEventBus? gatewayEvents = null,
+        Autheris.Application.Governance.Domains.GovernanceDomainService? protection = null)
     {
+        _protection = protection;
         _tables = tables ?? throw new ArgumentNullException(nameof(tables));
         _owners = owners;
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
@@ -98,6 +101,12 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         try
         {
             var snapshot = await _tables.GetDatasetSettingsAsync(gate.Table, gate.IncludeInactive, ct).ConfigureAwait(false);
+            if (snapshot is not null)
+            {
+                // The protection row of the caller's tenant is part of the entity tag (never another tenant's).
+                snapshot = snapshot with { Protection = await _tables.GetTableProtectionAsync(gate.Caller!.Value.Tenant, gate.Table, ct).ConfigureAwait(false) };
+            }
+
             return snapshot is null
                 ? new DatasetCatalogResult(DatasetCatalogOutcome.NotFound)
                 : new DatasetCatalogResult(DatasetCatalogOutcome.Unchanged, gate.Table, snapshot.Catalog, Snapshot: snapshot, ETag: DatasetSettingsETag.Compute(snapshot))
@@ -120,6 +129,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         var hasKeys = edit.Keys is not null;
         var hasFilters = edit.RequiredFilters is not null;
         var structural = hasState || hasKeys || hasFilters;
+        var hasProtection = edit.Protection is not null;
         var hasCatalog = edit.ReplaceTags is not null || edit.AddTags is not null || edit.RemoveTags is not null || edit.MinGroupSize is not null ||
             edit.NonPersonal.HasValue || edit.DiscoveryHidden.HasValue || edit.HiddenColumns is not null || edit.SamplesDisabled.HasValue;
 
@@ -149,7 +159,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         }
 
         // Tenant rule of structural changes: a table outside the request tenant answers like an unknown one, also for a mixed body and on a dry run.
-        if (structural && !MayMutate(caller, before, actor.Tenant))
+        if ((structural || hasProtection) && !MayMutate(caller, before, actor.Tenant))
         {
             return await NotFoundWithProbeAsync(new DatasetCatalogResult(DatasetCatalogOutcome.NotFound), actor, dryRun, ct).ConfigureAwait(false);
         }
@@ -161,13 +171,13 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden, RequiredPolicy: GovernancePolicy);
         }
 
-        if ((hasCatalog || !structural) && await IsItOnlyWriterAsync(caller, actor, table, ct).ConfigureAwait(false))
+        if ((hasCatalog || (!structural && !hasProtection)) && await IsItOnlyWriterAsync(caller, actor, table, ct).ConfigureAwait(false))
         {
             return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden);
         }
 
         // Validation of the whole body, only after the caller is known to manage the dataset and to hold every capability.
-        if (edit.Malformed || (!structural && !hasCatalog))
+        if (edit.Malformed || (!structural && !hasCatalog && !hasProtection))
         {
             return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidRequest);
         }
@@ -259,6 +269,19 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             return new DatasetCatalogResult(DatasetCatalogOutcome.PreconditionFailed);
         }
 
+        // Authorization, validation and the Secret rules of the protection member are decided here, before the first store call.
+        Autheris.Application.Governance.Domains.GovernanceDomainService.TableProtectionPlan? protectionPlan = null;
+        if (hasProtection)
+        {
+            var (plan, refusal) = await PlanProtectionAsync(caller, actor, table, edit, dryRun, ct).ConfigureAwait(false);
+            if (refusal is not null)
+            {
+                return refusal;
+            }
+
+            protectionPlan = plan;
+        }
+
         var write = new DatasetSettingsWrite(
             table,
             actor.Sid,
@@ -277,6 +300,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             requestedHiddenColumns)
         {
             // Derived from the caller, never from a client flag.
+            Tenant = actor.Tenant,
             IncludeInactive = gate.IncludeInactive,
             AllowUnhide = actor.IsAdmin,
             DryRun = dryRun,
@@ -284,9 +308,21 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         };
 
         DatasetSettingsChange? change;
+        Autheris.Application.Governance.Classification.TableProtectionWriteResult? protectionResult = null;
         try
         {
-            change = await _tables.ApplyDatasetSettingsAsync(write, ct).ConfigureAwait(false);
+            if (protectionPlan is null)
+            {
+                change = await _tables.ApplyDatasetSettingsAsync(write, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                (change, protectionResult, var refusal) = await ApplyWithProtectionAsync(write, protectionPlan, ct).ConfigureAwait(false);
+                if (refusal is not null)
+                {
+                    return refusal;
+                }
+            }
         }
         catch (TableDefinitionException)
         {
@@ -332,12 +368,19 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             }
         }
 
-        var outcome = change.Changed ? DatasetCatalogOutcome.Applied : DatasetCatalogOutcome.Unchanged;
+        var protectionApplied = protectionResult?.Outcome == Autheris.Application.Governance.Classification.ColumnWriteOutcome.Applied;
+        var outcome = change.Changed || protectionApplied ? DatasetCatalogOutcome.Applied : DatasetCatalogOutcome.Unchanged;
         var result = new DatasetCatalogResult(outcome, table, after.Catalog, warning, Snapshot: after, ETag: change.AfterETag)
         {
-            StructuralVisible = HoldsGovernance(caller, actor.Tenant)
+            StructuralVisible = HoldsGovernance(caller, actor.Tenant),
+            Protection = protectionPlan is not null && protectionResult is not null ? _protection!.ToProtectionOutcome(protectionPlan, protectionResult) : null
         };
-        if (dryRun || !change.Changed)
+        if (dryRun)
+        {
+            return result;
+        }
+
+        if (!change.Changed)
         {
             return result;
         }

@@ -119,11 +119,11 @@ public static partial class GovernanceEndpoints
                 return problem;
             }
 
-            // An owner scope is authorized by the reader (owned objects); ask it without paging input before answering a 400.
-            var probe = await reader.ReadAsync(
+            // An owner scope is authorized by the reader (owned objects); ask only that question before answering a 400.
+            var allowed = await reader.CanReadAsync(
                 new AuditReadRequest(caller, effectiveTenant, false, targetTable, actor, null, view, null, null),
                 context.RequestAborted).ConfigureAwait(false);
-            return probe.Outcome == AuditReadOutcome.Forbidden ? ApiProblems.Forbidden(httpContext: context) : problem;
+            return allowed ? problem : ApiProblems.Forbidden(httpContext: context);
         }
 
         // The cursor is bound to the effective tenant (the platform bucket or a tenant override included), the caller, the route

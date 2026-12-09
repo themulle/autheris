@@ -463,6 +463,12 @@ public static partial class GovernanceEndpoints
             return ApiProblems.Forbidden(httpContext: context);
         }
 
+        // A whitespace-only route id (for example %0D) names no profile: answer like an unknown id instead of reaching the repository guard.
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The profile was not found.", context);
+        }
+
         var tenantId = EndpointSecurity.GetRequestTenant(context);
         var profile = await accessProfileRepo.GetProfileAsync(tenantId, id, ct).ConfigureAwait(false);
         if (profile == null)
@@ -627,6 +633,11 @@ public static partial class GovernanceEndpoints
         }
 
         var approve = action == Approvals.ApprovalAction.Approve;
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return Refused(context, "ASSIGNMENT_NOT_FOUND", ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The assignment does not exist.", context));
+        }
+
         var tenantId = EndpointSecurity.GetRequestTenant(context);
         var profile = await accessProfileRepo.GetProfileAsync(tenantId, id, ct).ConfigureAwait(false);
         var assignment = profile?.Assignments.FirstOrDefault(a => a.Id == assignmentId);
@@ -784,6 +795,12 @@ public static partial class GovernanceEndpoints
         if (!isPrivileged)
         {
             return ApiProblems.Forbidden(httpContext: context);
+        }
+
+        // A whitespace-only route id names no profile: there is nothing to revoke or invalidate, so answer like an unknown id.
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The profile was not found.", context);
         }
 
         var tenantId = EndpointSecurity.GetRequestTenant(context);

@@ -258,7 +258,8 @@ public static partial class CatalogApiEndpoints
     internal static bool TryParseDatasetRoute(string? datasetId, HttpContext httpContext, out TableIdentifier parsed, out string canonical, out IResult? problem)
     {
         var audit = httpContext.Features.Get<AuditContext>();
-        if (!DatasetId.TryParse(datasetId, out parsed))
+        // A short product or semantic-model name names the object of the request tenant.
+        if (!RequestCatalogNames.TryParseRoute(httpContext, datasetId, out parsed))
         {
             audit?.Describe(InvalidIdentifierAuditTarget);
             canonical = string.Empty;
@@ -266,8 +267,6 @@ public static partial class CatalogApiEndpoints
             return false;
         }
 
-        // A short product or semantic-model name names the object of the request tenant.
-        parsed = RequestCatalogNames.Resolve(httpContext, datasetId, parsed);
         canonical = DatasetId.Format(parsed);
         audit?.Describe(canonical);
         problem = null;
@@ -317,7 +316,8 @@ public static partial class CatalogApiEndpoints
                     snapshot?.RequiredFilters.Columns,
                     snapshot?.RequiredFilters.Groups,
                     snapshot?.State,
-                    snapshot is null ? null : Autheris.Application.Governance.Interfaces.DatasetSettingsView.Keys(snapshot.Keys)));
+                    snapshot is null ? null : Autheris.Application.Governance.Interfaces.DatasetSettingsView.Keys(snapshot.Keys),
+                    result.Protection is { } protection ? GovernanceDomainEndpoints.ToProtectionDto(protection) : null));
             case Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Forbidden:
                 return result.RequiredPolicy is { } policy
                     ? ApiProblems.Problem(

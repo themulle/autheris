@@ -148,6 +148,60 @@ public sealed class HelmHighAvailabilityWiringTests
         script.ShouldContain("NF-HA-01b");
     }
 
+    [Fact]
+    public void Chart_WiresSharedDataProtectionKeyRing()
+    {
+        var helpers = Read("templates/_helpers.tpl");
+        var deployment = Read("templates/deployment.yaml");
+        var values = Read("values.yaml");
+
+        helpers.ShouldContain("name: Gateway__DataProtection__KeyDirectory");
+        helpers.ShouldContain("name: Gateway__HighAvailability__Replicas");
+        helpers.ShouldContain("gateway.dataProtection.existingClaim (ReadWriteMany) is required when replicaCount is above 1 or autoscaling.enabled is true");
+        helpers.ShouldContain("\"gateway__dataprotection__\"");
+        deployment.ShouldContain("claimName: {{ $dpClaim }}");
+        deployment.ShouldContain("name: data-protection-keys");
+
+        // the default values (2 replicas, autoscaling) name a claim, so the default render is valid
+        Regex.IsMatch(values, @"^\s*dataProtection:\s*\n\s*existingClaim:\s*""[^""\s]+""", RegexOptions.Multiline).ShouldBeTrue();
+        Regex.IsMatch(values, @"^\s*keyDirectory:\s*""/var/lib/autheris/dataprotection""", RegexOptions.Multiline).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Render_MultiReplicaWithoutDataProtectionClaim_Fails() =>
+        AssertRenderFails("--set gateway.dataProtection.existingClaim=", "gateway.dataProtection.existingClaim (ReadWriteMany) is required");
+
+    [Theory]
+    [InlineData("--set replicaCount=2 --set autoscaling.enabled=false --set-string gateway.dataProtection.existingClaim=\"   \"", "gateway.dataProtection.existingClaim (ReadWriteMany) is required")]
+    [InlineData("--set gateway.dataProtection.keyDirectory=/tmp", "gateway.dataProtection.keyDirectory must not equal, contain or lie inside /app")]
+    [InlineData("--set gateway.dataProtection.keyDirectory=relative", "gateway.dataProtection.keyDirectory must be an absolute directory")]
+    public void Render_DataProtectionGuards_FailClosed(string extra, string expected) => AssertRenderFails(extra, expected);
+
+    [Fact]
+    public void Render_AutoscalingMinReplicasOne_RendersTwoReplicasForTheApplication()
+    {
+        if (!HelmAvailable())
+        {
+            return;
+        }
+
+        var rendered = RunHelm("template rel " + Chart() + BaseSet + " --set autoscaling.minReplicas=1");
+
+        rendered.ShouldContain("name: Gateway__HighAvailability__Replicas");
+        Regex.IsMatch(rendered, @"name: Gateway__HighAvailability__Replicas\s+value: ""2""").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void VerifyHardeningScript_AssertsDataProtectionGuard()
+    {
+        var script = File.ReadAllText(Path.Combine(RepoRoot(), "deploy", "scripts", "verify-hardening.sh"));
+
+        script.ShouldContain("autoscaling without Data Protection claim");
+        script.ShouldContain("replicas 2 without Data Protection claim");
+        script.ShouldContain("extraEnv replica count is reserved");
+        script.ShouldContain("Gateway__DataProtection__KeyDirectory");
+    }
+
     private static (int Drain, int Shutdown, int Query, int Grace) Resolve(string file)
     {
         // values.production.yaml overrides values.yaml; keys it does not set fall back to the base file

@@ -387,7 +387,9 @@ resp="$(curl -sS -K "$GQ_ADMIN_RC" -X PUT -H 'Content-Type: application/json' \
   -d "$(gq_catalog_definition "$table")" -w '\n%{http_code}' \
   "$GQ_BASE/api/v1/catalog/datasets/bench.public.$table/definition" 2>/dev/null || true)"
 code="${resp##*$'\n'}"
-if [ "$code" = "200" ] && [[ "$resp" == *'"status":"saved"'* ]]; then
+body="${resp%$'\n'*}"
+# The API answers UPPER_SNAKE status values ("SAVED"); compare case-insensitively so a casing change cannot break the push.
+if [ "$code" = "200" ] && printf '%s' "$body" | jq -e '(.status | type) == "string" and (.status | ascii_upcase) == "SAVED"' >/dev/null 2>&1; then
   echo "saved"
 else
   echo "FAIL $table http=$code"

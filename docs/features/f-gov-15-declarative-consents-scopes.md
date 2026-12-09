@@ -45,8 +45,9 @@ flowchart TD
 - **`IMcpDatasetCatalog.DescribeMyAccessAsync` & Tool `describe_my_access`:** Exposes the effective access introspection capability to MCP agents as a first-class tool, providing guidance on available columns and row constraints before queries are submitted.
 - **GraphQL Introspection & Inbox Queries (`QueryTypes`):**
   - `myAccess(table: String!)`: Evaluates and returns effective access details for the caller.
-  - `myAccessRequests(status: String)`: Lists access requests initiated by the caller, with optional status filtering.
-  - `pendingApprovalsForMe`: Lists requests awaiting action by the caller as a table owner or active delegate.
+  - `myAccessRequests(status: String, first: Int, after: String)`: Lists access requests initiated by the caller, with optional status filtering, as a bounded store-side page (`items`, `nextCursor`).
+  - `pendingApprovalsForMe(first: Int, after: String)`: Lists requests awaiting action by the caller as a table owner or active delegate, through the same bounded inbox read as `GET /api/v1/me/inbox` (`items`, `nextCursor`). An application identity has no inbox and gets an empty page.
+  - Both cursors are signed and bound to the caller, tenant, field and filter; a cursor of another field, caller, filter or tenant is refused with `INVALID_CURSOR`.
   - `myActiveConsents`: Lists currently valid, active consents granting data access to the caller.
 - **Monotonic Scope Hardening (`ConsentResolutionService`):**
   - `ConsentColumnRule.ApplicableScopes`: Associates masking or denial rules with specific delegated scopes.
@@ -272,21 +273,27 @@ query CheckGovernanceStatus {
   }
 
   # Requester inbox
-  myAccessRequests(status: "PENDING_APPROVAL") {
-    id
-    tableIdentifier
-    businessJustification
-    status
-    requestedAt
+  myAccessRequests(status: "PENDING_APPROVAL", first: 20) {
+    items {
+      id
+      tableIdentifier
+      businessJustification
+      status
+      requestedAt
+    }
+    nextCursor
   }
 
   # Approver inbox
-  pendingApprovalsForMe {
-    id
-    requesterSid
-    tableIdentifier
-    businessJustification
-    requestedAt
+  pendingApprovalsForMe(first: 20) {
+    items {
+      id
+      requesterSid
+      tableIdentifier
+      businessJustification
+      requestedAt
+    }
+    nextCursor
   }
 }
 ```

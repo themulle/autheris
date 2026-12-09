@@ -235,6 +235,13 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
         => throw new NotSupportedException($"{GetType().Name} does not implement atomic dataset settings.");
 
     /// <summary>
+    /// The stored table protection row of <paramref name="tenant"/> only (class, mask, writer source); null when that tenant has none. It is the
+    /// protection part of the dataset settings entity tag, so another tenant's row never influences it. Stores without protection return null.
+    /// </summary>
+    Task<ObjectProtection?> GetTableProtectionAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        => Task.FromResult<ObjectProtection?>(null);
+
+    /// <summary>
     /// Applies any combination of state, keys, required filters and catalog settings in ONE transaction: the table row is locked, the entity tag
     /// precondition is compared against the locked state, all writes run in a fixed order, the catalog version and the table epoch are bumped once and
     /// the transaction commits. A dry run runs the same statements and always rolls back. Any exception rolls back everything and propagates
@@ -243,6 +250,17 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
     /// </summary>
     Task<DatasetSettingsChange?> ApplyDatasetSettingsAsync(DatasetSettingsWrite write, CancellationToken ct = default)
         => throw new NotSupportedException($"{GetType().Name} does not implement atomic dataset settings.");
+
+    /// <summary>
+    /// <see cref="ApplyDatasetSettingsAsync"/> plus one rank-aware table protection write in the SAME transaction: the table row lock, the settings
+    /// writes, the protection upsert with its redundant column cleanup and epoch bump, and the required protection audit all commit together
+    /// or not at all. A refused settings precondition or a rejected protection write leaves nothing written.
+    /// </summary>
+    Task<Autheris.Application.Governance.Classification.DatasetSettingsProtectionResult> ApplyDatasetSettingsWithProtectionAsync(
+        DatasetSettingsWrite write,
+        Autheris.Application.Governance.Classification.DatasetProtectionPart protection,
+        CancellationToken ct = default)
+        => throw new NotSupportedException($"{GetType().Name} does not implement atomic dataset settings with table protection.");
 
     /// <summary>Gets discovery artifacts for a table.</summary>
     Task<DiscoveryArtifacts?> GetDiscoveryArtifactsAsync(Guid tableId, CancellationToken ct = default)

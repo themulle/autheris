@@ -43,6 +43,17 @@ public sealed class McpDatasetNameArgumentsTests
         Dataset(product, argument).ShouldBe(ProductSource.ObjectOf(TenantA, "sales", "orders").ToString());
     }
 
+    [Theory]
+    [InlineData("""{"dataset":" semantic.orders_kpis"}""")]
+    [InlineData("""{"dataset":"orders_kpis "}""")]
+    [InlineData("""{"table":"products.sales.orders "}""")]
+    [InlineData("""{"datasets":[" products.sales.orders"]}""")]
+    public void Padded_short_names_are_not_rewritten(string args)
+    {
+        // Rewriting would turn a padded name into a valid catalog id; left as it is, the one strict parser refuses it downstream.
+        McpDatasetNameArguments.Expand(args, TenantA.Value).ShouldBeSameAs(args);
+    }
+
     [Fact]
     public void Dataset_list_entries_resolve()
     {

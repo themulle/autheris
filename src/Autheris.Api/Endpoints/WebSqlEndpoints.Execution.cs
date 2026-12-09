@@ -910,6 +910,13 @@ public static partial class WebSqlEndpoints
             waitTimeout = ParseDuration(queryVal.ToString().Trim());
         }
 
+        if (string.IsNullOrWhiteSpace(statementId))
+        {
+            // A whitespace-only id names no statement: answer like an unknown one instead of reaching the manager's guard.
+            await StatementNotFoundAsync(httpContext);
+            return;
+        }
+
         try
         {
             var status = await statementManager.GetStatusOrWaitAsync(
@@ -967,7 +974,9 @@ public static partial class WebSqlEndpoints
 
         try
         {
-            bool canceled = await statementManager.CancelStatementAsync(statementId, user, owner, tenantId, ct);
+            // A whitespace-only id names no statement: it answers like an unknown one instead of reaching the manager's guard.
+            bool canceled = !string.IsNullOrWhiteSpace(statementId)
+                && await statementManager.CancelStatementAsync(statementId, user, owner, tenantId, ct);
             if (!canceled)
             {
                 httpContext.Response.StatusCode = StatusCodes.Status404NotFound;

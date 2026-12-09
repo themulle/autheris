@@ -19,11 +19,10 @@ public sealed class DatasetIdTests
     }
 
     [Fact]
-    public void TryParse_TwoPartsDefaultsDomain()
+    public void TryParse_TwoParts_AreRejected()
     {
-        DatasetId.TryParse("dbo.orders", out var id).ShouldBeTrue();
-
-        DatasetId.Format(id).ShouldBe("default.dbo.orders");
+        DatasetId.TryParse("dbo.orders", out _).ShouldBeFalse();
+        DatasetId.TryParse("orders", out _).ShouldBeFalse();
     }
 
     [Theory]

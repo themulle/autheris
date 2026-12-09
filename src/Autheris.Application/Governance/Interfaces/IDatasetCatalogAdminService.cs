@@ -22,8 +22,15 @@ public sealed record DatasetCatalogEdit(
     string? State = null,
     string? StateReason = null,
     DatasetKeyEdit? Keys = null,
-    DatasetRequiredFilters? RequiredFilters = null)
+    DatasetRequiredFilters? RequiredFilters = null,
+    DatasetProtectionEdit? Protection = null)
 {
+    /// <summary>
+    /// The resolved security context of the caller, used for the owner and administrator rules of the <see cref="Protection"/> member. When null
+    /// the context is derived from the principal claims only.
+    /// </summary>
+    public Autheris.Domain.Security.SecurityPrincipalContext? CallerContext { get; init; }
+
     /// <summary>The parsed <c>If-Match</c> entity tags; null means unconditional.</summary>
     public IReadOnlyList<string>? IfMatch { get; init; }
 
@@ -33,6 +40,12 @@ public sealed record DatasetCatalogEdit(
     /// <summary>A request body that could not be bound (missing or wrong shape); answered as <see cref="DatasetCatalogOutcome.InvalidRequest"/> after authorization.</summary>
     public bool Malformed { get; init; }
 }
+
+/// <summary>
+/// The table protection member of a settings edit: the declared class (null clears the override so the container default applies) and the
+/// mask category (null clears it). The writer source (ADMIN or OWNER) is derived from the caller, never taken from the request.
+/// </summary>
+public sealed record DatasetProtectionEdit(Autheris.Domain.Security.ProtectionClass? Class, string? MaskCategory);
 
 /// <summary>
 /// Result classes of <see cref="IDatasetCatalogAdminService"/>. <see cref="NotFound"/> is identical for unknown, inactive and non-manageable datasets.
@@ -68,6 +81,9 @@ public sealed record DatasetCatalogResult(
     /// returned to it. Channels redact them otherwise.
     /// </summary>
     public bool StructuralVisible { get; init; }
+
+    /// <summary>The protection write result; present only when the edit carried a protection member that was applied or evaluated.</summary>
+    public Autheris.Application.Governance.Domains.ProtectionWriteOutcome? Protection { get; init; }
 
     public bool IsSuccess => Outcome is DatasetCatalogOutcome.Applied or DatasetCatalogOutcome.Unchanged;
 }

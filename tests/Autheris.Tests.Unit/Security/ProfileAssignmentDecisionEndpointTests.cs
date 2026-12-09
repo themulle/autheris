@@ -387,6 +387,23 @@ public sealed class ProfileAssignmentDecisionEndpointTests
     }
 
     [Theory]
+    [InlineData("\r")]
+    [InlineData(" ")]
+    [InlineData("\t\n")]
+    public async Task Decide_BlankProfileId_ByteIdenticalNotFound(string blankId)
+    {
+        var f = new Fixture();
+        await f.SeedAsync();
+
+        var unknownProfile = await RunAsync(f, f.Context(Admin(), RejectBody), profile: "other-profile");
+        var blankProfile = await RunAsync(f, f.Context(Admin(), RejectBody), profile: blankId);
+
+        unknownProfile.Status.ShouldBe(StatusCodes.Status404NotFound);
+        blankProfile.ShouldBe(unknownProfile);
+        Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
+    }
+
+    [Theory]
     [InlineData("""{"action":"approve"}""")]
     [InlineData("""{"action":0}""")]
     [InlineData("""{"action":"DELETE-ME-NOW"}""")]

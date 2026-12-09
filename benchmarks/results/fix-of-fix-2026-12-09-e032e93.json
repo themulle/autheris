@@ -1,0 +1,177 @@
+{
+  "metric": "fix-of-fix",
+  "date": "2026-12-09",
+  "sha": "e032e93",
+  "host": {
+    "os": "Linux",
+    "arch": "x86_64",
+    "cpus": 8
+  },
+  "parameters": {
+    "lookback_releases": 2,
+    "release_tags": [
+      "v1.0.0",
+      "v1.0.1",
+      "v1.0.2",
+      "v1.0.3",
+      "v1.1.1",
+      "v1.1.2",
+      "v1.1.3",
+      "v1.1.4",
+      "v1.1.5",
+      "v1.1.6",
+      "v1.1.7",
+      "v1.1.8",
+      "v1.1.9",
+      "v1.1.10",
+      "v1.1.11",
+      "v1.1.12",
+      "v1.1.13",
+      "v1.1.14",
+      "v1.1.15",
+      "v1.1.16",
+      "v1.1.17",
+      "v1.1.18",
+      "v1.1.19",
+      "v1.1.20",
+      "v1.1.21",
+      "v1.2.0",
+      "v1.2.1",
+      "v1.2.3",
+      "v1.2.4",
+      "v1.2.5",
+      "v1.2.6",
+      "v1.2.7",
+      "v1.2.8",
+      "v1.2.9",
+      "v1.2.11",
+      "v1.2.12",
+      "v1.3.0",
+      "v1.3.1",
+      "v1.3.2",
+      "v1.4.0",
+      "v1.4.1",
+      "v1.5.0",
+      "v1.6.0",
+      "v1.7.0",
+      "v1.7.1",
+      "v1.8.2",
+      "v1.8.4",
+      "v1.8.5",
+      "v1.9.0",
+      "v1.10.1",
+      "v1.10.2",
+      "v1.10.3",
+      "v1.10.4",
+      "v1.10.5",
+      "v1.10.6",
+      "v1.10.7",
+      "v2.0.0",
+      "v2.1.0",
+      "v2.1.1",
+      "v2.1.2",
+      "v2.2.0",
+      "v2.3.0",
+      "v2.4.0",
+      "v2.5.0",
+      "v2.6.1",
+      "v2.6.2",
+      "v2.7.0"
+    ],
+    "explicit_source": "gh",
+    "excludes": [
+      "tests/",
+      "docs/",
+      "benchmarks/",
+      ".github/",
+      "*.md",
+      "*packages.lock.json",
+      "*baseline*.txt"
+    ]
+  },
+  "values": {
+    "v2.6.2": {
+      "range": "v2.6.1..v2.6.2",
+      "window_start": "v2.4.0",
+      "window_truncated": false,
+      "merged_prs": 4,
+      "fix_prs": 1,
+      "unattributed_commits": 0,
+      "excluded_same_issue": 0,
+      "fix_of_fix": {
+        "total": 1,
+        "explicit": 0,
+        "heuristic": 1
+      },
+      "ratio": 0.2500,
+      "ratio_of_fixes": 1.0000,
+      "truncated_fixes": [],
+      "pairs": [
+        {
+          "fix_pr": 1702,
+          "fix_sha": "70aa272",
+          "rule": "heuristic",
+          "confidence": "heuristic",
+          "truncated": false,
+          "introducing": [
+            {
+              "pr": 1479,
+              "lines": 7
+            },
+            {
+              "pr": 1489,
+              "lines": 1
+            },
+            {
+              "pr": 1490,
+              "lines": 1
+            },
+            {
+              "pr": 1580,
+              "lines": 7
+            },
+            {
+              "pr": 1603,
+              "lines": 4
+            },
+            {
+              "pr": 1608,
+              "lines": 3
+            },
+            {
+              "pr": 1616,
+              "lines": 25
+            },
+            {
+              "pr": 1632,
+              "lines": 3
+            },
+            {
+              "pr": 1659,
+              "lines": 10
+            }
+          ]
+        }
+      ]
+    },
+    "v2.7.0": {
+      "range": "v2.6.2..v2.7.0",
+      "window_start": "v2.5.0",
+      "window_truncated": false,
+      "merged_prs": 7,
+      "fix_prs": 1,
+      "unattributed_commits": 0,
+      "excluded_same_issue": 0,
+      "fix_of_fix": {
+        "total": 0,
+        "explicit": 0,
+        "heuristic": 0
+      },
+      "ratio": 0.0000,
+      "ratio_of_fixes": 0.0000,
+      "truncated_fixes": [],
+      "pairs": []
+    }
+  },
+  "method": "bash benchmarks/scripts/fix-of-fix.sh --last 2 --lookback 2"
+}

@@ -124,12 +124,10 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
             domainService,
             CancellationToken.None) as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
-        (await GovernanceDomainEndpoints.SetTableProtectionAsync(
-            itHttp,
-            tableRef.ToString(),
-            new GovernanceDomainEndpoints.SetProtectionRequest("PUBLIC"),
-            domainService,
-            CancellationToken.None) as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        (await domainService.SetTableProtectionAsync(
+            ColumnClassificationCaller.Manual(
+                (SecurityPrincipalContext)itHttp.Items[SecurityPrincipalContext.ItemKey]!, ClassificationAdminScope.Tenant),
+            store.TenantA, tableRef.ToString(), ProtectionClass.Public, null)).Status.ShouldBe(DomainServiceStatus.Forbidden);
 
         var ownerHttp = BuildHttp(store.TenantA, OwnerSid, "Consumer", new HashSet<Sid> { OwnerGroupSid });
         var columnService = new ColumnClassificationService(
@@ -170,11 +168,11 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
 
         foreach (var datasetId in new[] { "crm.%2Epublic.customers", "crm%2Fpublic%2Fcustomers", "%252E.public.customers" })
         {
-            (await GovernanceDomainEndpoints.SetTableProtectionAsync(
+            (await GovernanceDomainEndpoints.PurgeImportSamplesAsync(
                 govHttp,
                 datasetId,
-                new GovernanceDomainEndpoints.SetProtectionRequest("PUBLIC"),
                 domainService,
+                null!,
                 CancellationToken.None) as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         }
     }

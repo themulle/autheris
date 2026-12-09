@@ -92,4 +92,61 @@ public sealed class ConsentWorkflowAdminRouteListTests
         json.RootElement.GetProperty("items").GetArrayLength().ShouldBe(ConsentWorkflowAdminEndpoints.MaxListedRoutes);
         json.RootElement.GetProperty("truncated").GetBoolean().ShouldBeTrue();
     }
+
+    /// <summary>Route store with the repository's guard: a blank scopeRef throws, every route is unknown.</summary>
+    private sealed class EmptyRouteStore : IConsentWorkflowAdminRepository
+    {
+        public int Calls { get; private set; }
+
+        public Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(TenantId tenantId, WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(scopeRef);
+            Calls++;
+            return Task.FromResult<ConsentWorkflowRoute?>(null);
+        }
+
+        public Task<bool> DeleteWorkflowRouteAsync(TenantId tenantId, WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(scopeRef);
+            Calls++;
+            return Task.FromResult(false);
+        }
+
+        public Task<ConsentWorkflowTableInputs> GetRoutingInputsForTableAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(ConsentWorkflowRoute route, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(
+            TenantId tenantId, Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ConsentRerouteResult> RerouteOpenRequestsAsync(
+            TenantId tenantId, Guid? fromSystemId, ConsentWorkflowMode? fromMode, ConsentWorkflowMode targetMode, Guid? targetSystemId,
+            string actorSid, DateTimeOffset occurredAt, IReadOnlyList<Guid>? requestIds = null, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(" ")]
+    [InlineData("\r")]
+    public async Task GetAndDelete_BlankScopeRef_ByteIdenticalToUnknownRoute(string blankRef)
+    {
+        var repo = new EmptyRouteStore();
+
+        var unknownGetCtx = Http("tenant-a");
+        var unknownGet = await RunAsync(await ConsentWorkflowAdminEndpoints.GetRouteAsync("domain", "no-such-domain", unknownGetCtx, repo, CancellationToken.None), unknownGetCtx);
+        var blankGetCtx = Http("tenant-a");
+        blankGetCtx.TraceIdentifier = unknownGetCtx.TraceIdentifier;
+        var blankGet = await RunAsync(await ConsentWorkflowAdminEndpoints.GetRouteAsync("domain", blankRef, blankGetCtx, repo, CancellationToken.None), blankGetCtx);
+
+        var unknownDeleteCtx = Http("tenant-a");
+        var unknownDelete = await RunAsync(await ConsentWorkflowAdminEndpoints.DeleteRouteAsync("domain", "no-such-domain", unknownDeleteCtx, repo, CancellationToken.None), unknownDeleteCtx);
+        var blankDeleteCtx = Http("tenant-a");
+        blankDeleteCtx.TraceIdentifier = unknownDeleteCtx.TraceIdentifier;
+        var blankDelete = await RunAsync(await ConsentWorkflowAdminEndpoints.DeleteRouteAsync("domain", blankRef, blankDeleteCtx, repo, CancellationToken.None), blankDeleteCtx);
+
+        unknownGet.Status.ShouldBe(StatusCodes.Status404NotFound);
+        blankGet.ShouldBe(unknownGet);
+        unknownDelete.Status.ShouldBe(StatusCodes.Status404NotFound);
+        blankDelete.ShouldBe(unknownDelete);
+        repo.Calls.ShouldBe(2);
+    }
 }

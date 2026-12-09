@@ -29,6 +29,7 @@ public class ClusterStateTopologyTests
             ConnectionString = "Host=localhost;Database=autheris;Username=test;Password=test"
         },
         HighAvailability = new HighAvailabilityOptions { Replicas = replicas, MultiNodeClusterMode = multiNode },
+        DataProtection = new DataProtectionKeyRingOptions { KeyDirectory = System.IO.Path.GetTempPath() },
         Caching = new CachingOptions
         {
             Redis = new RedisOptions { Enabled = redis, Configuration = "localhost:6379" }

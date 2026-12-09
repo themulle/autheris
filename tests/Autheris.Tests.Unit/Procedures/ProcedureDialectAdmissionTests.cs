@@ -136,4 +136,50 @@ public sealed class ProcedureDialectAdmissionTests
         ProcedureConnectionProvider.CheckAdmission(options, "procedures", ProcedureKind.TableValuedFunction).ShouldBeNull();
         ProcedureConnectionProvider.CheckAdmission(Options(true, "SqlServer"), "procedures", ProcedureKind.Procedure).ShouldBeNull();
     }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(ProcedureKind.Procedure)]
+    [InlineData(ProcedureKind.TableValuedFunction)]
+    public void Admission_WriteOnPostgreSql_RejectedWithFixedText(ProcedureKind kind)
+    {
+        // write procedure products are not supported on PostgreSQL: one fixed text, decided from configuration only
+        var rejection = ProcedureConnectionProvider.CheckAdmission(Options(true, "PostgreSql"), "procedures", kind, ProcedureMode.Write);
+
+        rejection.ShouldBe(ProcedureConnectionProvider.WriteDialectUnsupportedMessage);
+        rejection!.ShouldNotContain("'procedures'");
+        rejection!.ShouldNotContain("SuperSecretValue");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Admission_WriteOnSqlServerAndReadOnPostgreSql_Unchanged()
+    {
+        ProcedureConnectionProvider.CheckAdmission(Options(true, "SqlServer"), "procedures", ProcedureKind.Procedure, ProcedureMode.Write).ShouldBeNull();
+        ProcedureConnectionProvider.CheckAdmission(Options(true, "PostgreSql"), "procedures", ProcedureKind.TableValuedFunction, ProcedureMode.Read).ShouldBeNull();
+        ProcedureConnectionProvider.CheckAdmission(Options(true, "Oracle"), "procedures", ProcedureKind.Procedure, ProcedureMode.Write)
+            .ShouldBe(ProcedureConnectionProvider.UnsupportedDialectMessage("procedures"));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("procedure")]
+    [InlineData("tvf")]
+    public void Load_PostgreSqlWriteBoundToProduct_Rejected(string kind)
+    {
+        // a directory file bound to a product (schema + product_owner) passes the binding rule and must still be refused
+        var gateway = new GatewayOptions
+        {
+            DataSources = Options(true, "PostgreSql").DataSources,
+            SqlEndpoints = new SqlEndpointsOptions
+            {
+                Procedures = new ProcedureEndpointsOptions { Enabled = true, ConnectionName = "procedures", AllowedSchemas = ["api"], RequireDdlHashForDeclared = false }
+            }
+        };
+        var loader = new ProcedureDefinitionLoader(new InMemoryProcedureRegistry(), Microsoft.Extensions.Options.Options.Create(gateway));
+        var definition = TestProcedureYaml.Definition(
+            $"name: w\nprocedure: api.usp_W\nkind: {kind}\nmode: write\nschema: sales\nproduct_owner: S-1-5-21-1001\nresult_table: sales.orders\ntables:\n  - sales.orders\noutputs:\n  - order_id\n");
+
+        loader.CheckPolicy(definition).ShouldBe(ProcedureConnectionProvider.WriteDialectUnsupportedMessage);
+    }
 }

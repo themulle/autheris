@@ -46,7 +46,7 @@ curl -X PUT "$AUTHERIS/api/v1/catalog/datasets/shop.main.orders/definition" \
   -d '{"schemaVersion":1,"dataSource":"shop","kind":"table","columns":[{"name":"id","nativeType":"integer"},{"name":"customer","nativeType":"text"},{"name":"amount","nativeType":"numeric(10,2)"}],"primaryKey":["id"]}'
 ```
 
-Expected: HTTP 200 with `"status":"saved"` and `"datasetId":"shop.main.orders"`. The `dataSource` must equal the first part of the dataset id and must be a configured connection, otherwise the call answers HTTP 400.
+Expected: HTTP 200 with `"status":"SAVED"` and `"datasetId":"shop.main.orders"`. The `dataSource` must equal the first part of the dataset id and must be a configured connection, otherwise the call answers HTTP 400.
 
 Other ways to fill the catalog are the dbt and OpenMetadata modules. This page uses the plain catalog route because it needs no module and no external tool.
 

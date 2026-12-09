@@ -61,6 +61,10 @@ resources:
     cpu: 1000m
     memory: 1024Mi
 
+# A missing claim shows as a Pending pod / FailedMount event. Scale only through the chart: kubectl scale does not set
+# Gateway:HighAvailability:Replicas.
+# Multi-replica release: create the ReadWriteMany claim named by gateway.dataProtection.existingClaim (shared Data Protection key ring),
+#   or --set gateway.dataProtection.existingClaim=<rwx-pvc>; the render fails without it.
 # Multi-replica release: affinity stays on (cookie and ClientIP hint); prefer a dedicated ReadWriteMany claim for async results:
 #   --set highAvailability.sharedScratch.existingClaim=<rwx-pvc>
 highAvailability:

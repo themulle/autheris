@@ -225,8 +225,8 @@ public sealed partial class ParityProductHostFixture
         // every product output is classified PII: clear needs the clear rule and an unmask grant on the outputs
         await Step("p10", "grant", () => GrantAsync(_products["p10"], unmaskColumns: ["id", "region", "qty"]));
 
-        // A write procedure is refused on PostgreSQL: the procedure endpoints admit table-valued functions only there
-        // (ProcedureConnectionProvider.CheckAdmission) and a write procedure must be a stored procedure (ProcedureInvoker.ExecuteWriteAsync).
+        // A write procedure is refused on PostgreSQL (PROCEDURE_WRITE_DIALECT_UNSUPPORTED, #1654): write procedure products are supported on
+        // SQL Server only (ProcedureConnectionProvider.CheckAdmission).
         // The outcome is recorded; P11 carries PARITY-GAP-075.
         if (await Step("p11", "procedure sync", () => sync.ApplyAsync(new ProductSyncRequest(caller, "0123456789abcdee", [readFile, writeFile]))))
         {

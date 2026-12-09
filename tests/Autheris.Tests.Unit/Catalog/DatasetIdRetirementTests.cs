@@ -202,7 +202,7 @@ public sealed class DatasetIdRetirementTests
 
         // A valid id sets the canonical form as the audit target and is passed on in that form.
         var valid = new AuditContext();
-        await CatalogApiEndpoints.GetDatasetCatalogSettingsHandler("public.orders", service, Http(valid), CancellationToken.None);
+        await CatalogApiEndpoints.GetDatasetCatalogSettingsHandler("default.public.orders", service, Http(valid), CancellationToken.None);
 
         valid.Target.ShouldBe("default.public.orders");
         service.LastDataset.ShouldBe("default.public.orders");

@@ -256,6 +256,9 @@ extraVolumeMounts:
 gateway:
   production:
     enforceRequiredSettings: true
+  # single replica on kind: no ReadWriteMany claim, the per-process key ring only produces a startup warning
+  dataProtection:
+    existingClaim: ""
   allowedHosts:
     - localhost
     - 127.0.0.1

@@ -167,7 +167,7 @@ One route serves both phases: `POST /api/v1/products/sync/apply?dryRun=true` is 
 | `EXPECTED_PREVIOUS_COMMIT_MISMATCH` | `expectedPreviousCommit` differs from the last applied commit, is empty although a commit was applied, or is set although no commit was applied for the source. |
 | `COMMIT_INVALID` | `commit`, `expectedPreviousCommit` or an entry of `parentCommits` is not a 7 to 64 character hexadecimal id. |
 
-Other reasons (file, YAML, field and limit validation such as `PATH_INVALID`, `YAML_INVALID`, `FIELD_INVALID`, `EMPTY_COMMIT`, `REPOSITORY_MISMATCH`, `TOO_MANY_RETIREMENTS`) are reported the same way. Every rejection is audited (`ProductSyncRejected` / `HttpApiSyncRejected`; plan-hash rejections with `phase = "plan_verify"`).
+Other reasons (file, YAML, field and limit validation such as `PATH_INVALID`, `YAML_INVALID`, `FIELD_INVALID`, `EMPTY_COMMIT`, `REPOSITORY_MISMATCH`, `TOO_MANY_RETIREMENTS`) are reported the same way. A procedure declaration (`*.proc.yaml`) that breaks the procedure policy answers `PROCEDURE_POLICY_REJECTED`; a `mode: write` procedure on a PostgreSQL data source answers the dedicated `PROCEDURE_WRITE_DIALECT_UNSUPPORTED`, because write procedure products are supported on SQL Server only (the check reads only the configured provider of the data source; a data source that procedures may not use keeps answering `PROCEDURE_POLICY_REJECTED`). Every rejection is audited (`ProductSyncRejected` / `HttpApiSyncRejected`; plan-hash rejections with `phase = "plan_verify"`).
 
 Example: plan, review, then apply with the returned hash.
 

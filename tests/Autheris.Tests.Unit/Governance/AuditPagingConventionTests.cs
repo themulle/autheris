@@ -4,6 +4,8 @@ using System.Security.Claims;
 using System.Text.Json;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Endpoints.Paging;
+using Autheris.Application.Audit;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Common.Paging;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -142,6 +144,37 @@ public sealed class AuditPagingConventionTests
 
         // an unauthorized caller also gets the 403 for a malformed time filter
         (await AuditAsync(repo, Ctx("DataConsumer"), updatedAfter: "yesterday")).Status.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("limit", "abc")]
+    [InlineData("since", "5")]
+    public async Task Owner_Scope_Caller_Without_Owned_Objects_Gets_403_Before_400_And_No_Audit_Read(string name, string value)
+    {
+        var reads = 0;
+        var repo = Autheris.Tests.Unit.Security.NullFake.Create<IAuditLogRepository>((_, _) =>
+        {
+            reads++;
+            return Autheris.Tests.Unit.Security.NullFake.UseDefault;
+        });
+        var domains = Autheris.Tests.Unit.Security.NullFake.Create<IGovernanceDomainRepository>((m, _) =>
+            m.Name == nameof(IGovernanceDomainRepository.ListAsync)
+                ? Task.FromResult<IReadOnlyList<GovernanceDomain>>([])
+                : Autheris.Tests.Unit.Security.NullFake.UseDefault);
+        var reader = new AuditReadService(
+            repo,
+            Autheris.Tests.Unit.Security.NullFake.Create<ITableMetadataRepository>(),
+            domains,
+            Autheris.Tests.Unit.Security.NullFake.Create<IGovernanceCapabilities>());
+        var ctx = Ctx("DataConsumer", "t1", (name, value));
+        ctx.RequestServices = new ServiceCollection().AddLogging().AddSingleton<IListCursorCodec>(Codec).AddSingleton(reader).BuildServiceProvider();
+
+        var result = await GovernanceEndpoints.ListAuditPageAsync(ctx, repo, null, null, null, null);
+        var (status, _) = await RunAsync(ctx, result);
+
+        status.ShouldBe(StatusCodes.Status403Forbidden);
+        reads.ShouldBe(0);
     }
 
     [Theory]

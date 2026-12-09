@@ -45,6 +45,41 @@ public sealed partial class GovernanceDomainStore
         return applied.Result;
     }
 
+    /// <summary>
+    /// The stored table protection row (class, mask, source) for the entity tag of the dataset settings; read on the caller's connection and
+    /// transaction. Only the row of <paramref name="tenant"/> is read; another tenant's row never shows.
+    /// </summary>
+    internal static async Task<ObjectProtection?> ReadTableProtectionRowAsync(DbConnection conn, DbTransaction? tx, TenantId tenant, Guid tableId, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = ColumnClassificationSql.ReadTableProtectionSnapshotSql;
+        cmd.AddBound("@tenantId", tenant.Value);
+        cmd.AddBound("@tableId", tableId.ToString("D"));
+        cmd.AddBound("@col", string.Empty);
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await reader.ReadAsync(ct).ConfigureAwait(false)
+            ? new ObjectProtection(
+                reader.IsDBNull(0) ? null : ProtectionClassExtensions.ParseOrConfidential(reader.GetString(0)),
+                reader.IsDBNull(1) ? null : reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2))
+            : null;
+    }
+
+    /// <summary>
+    /// Runs the table protection statements on a transaction the caller owns (the combined dataset settings write). The caller commits or
+    /// rolls back and publishes the returned epoch after the commit; nothing is committed or notified here.
+    /// </summary>
+    internal async Task<(TableProtectionWriteResult Result, long? Epoch)> ApplyTableProtectionInOpenTxAsync(
+        DbConnection conn, DbTransaction tx, TableProtectionWrite write, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        var v = ValidateTableWrite(write);
+        var outcome = await WithBoundedLockWaitAsync(
+            conn, tx, () => ApplyLockedTableWriteAsync(conn, tx, v, write.At.ToUniversalTime(), ct), ct).ConfigureAwait(false);
+        return (outcome.Result, outcome.Publish ? outcome.Epoch : null);
+    }
+
     private async Task<TableApply> ApplyLockedTableWriteAsync(DbConnection conn, DbTransaction tx, ValidatedTableWrite v, DateTimeOffset now, CancellationToken ct)
     {
         await using (var lockCmd = TableCmd(conn, tx, v, now, IsSqlServer ? ColumnClassificationSql.LockTableSsSql : ColumnClassificationSql.LockTablePgSql))

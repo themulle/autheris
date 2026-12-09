@@ -110,6 +110,10 @@ public sealed class GatewayStartupValidatorGoldenTests : IDisposable
             // DataProtectionKeyRing
             Prod("DataProtectionKeyRing_ConflictingDirectories", ("DataProtection:KeyDirectory", "/keys/a"), ("Authentication:BasicAuth:Session:KeyDirectory", "/keys/b")),
 
+            Prod("DataProtectionKeyRing_ReplicasWithoutDirectory", ("HighAvailability:Replicas", "2")),
+            Dev("DataProtectionKeyRing_ReplicasWithoutDirectoryInDevelopment", ("HighAvailability:Replicas", "2")),
+            Prod("DataProtectionKeyRing_MultiNodeWithoutDirectory", ("HighAvailability:MultiNodeClusterMode", "true")),
+
             // 12 BasicAuthSession
             Prod("BasicAuthSession_RequiresBasicAuth", ("Authentication:BasicAuth:Session:Enabled", "true")),
 
@@ -143,7 +147,7 @@ public sealed class GatewayStartupValidatorGoldenTests : IDisposable
             Prod("ProductionTransport_DataSourceWithoutTls", ("DataSources:Connections:pg:Provider", "PostgreSql"), ("DataSources:Connections:pg:ConnectionString", "Host=h;Database=d;Username=u"), ("DataSources:Connections:pg:PasswordKeyVaultRef", "kv://secret"), ("DataSources:Connections:pg:DefaultSchema", "public")),
             Prod("ProductionTransport_WildcardOrigin", ("GraphQL:TrustedOrigins:0", "*")),
             Prod("ProductionTransport_PlainHttpOrigin", ("GraphQL:TrustedOrigins:0", "http://app.example.org")),
-            Prod("ProductionTransport_ReplicasWithoutRedis", ("HighAvailability:Replicas", "2")),
+            Prod("ProductionTransport_ReplicasWithoutRedis", ("HighAvailability:Replicas", "2"), ("DataProtection:KeyDirectory", "{tmp}")),
             Prod("ProductionTransport_PluginsWithoutManifest", ("Plugins:Directory", "{tmp}"), ("Plugins:RequireIntegrityManifest", "false")),
 
             // 17 ProductionAuthentication
@@ -165,7 +169,7 @@ public sealed class GatewayStartupValidatorGoldenTests : IDisposable
             Dev("GovernanceDbProvider_Unsupported", ("GovernanceDb:Provider", "Oracle")),
 
             // 20 GovernanceDbProvider
-            Prod("GovernanceProvider_SqliteIsUnsupported", ("GovernanceDb:Provider", "Sqlite"), ("HighAvailability:Replicas", "2"), ("Caching:Redis:Enabled", "true")),
+            Prod("GovernanceProvider_SqliteIsUnsupported", ("GovernanceDb:Provider", "Sqlite"), ("HighAvailability:Replicas", "2"), ("Caching:Redis:Enabled", "true"), ("DataProtection:KeyDirectory", "{tmp}")),
         ];
     }
 
@@ -179,7 +183,7 @@ public sealed class GatewayStartupValidatorGoldenTests : IDisposable
         Dev("Warnings_DevelopmentCatalogDiscoveryDeprecated", ("Catalog:AllowAuthenticatedCatalogDiscovery", "true")),
         Dev("Warnings_DevelopmentDbtMappedDatabaseWithoutWebSqlMapping", ("Dbt:DatabaseMappings:sales", "pgdata"), ("DataSources:Allowlist:0", "sales"), ("DataSources:Connections:pgdata:Provider", "PostgreSql"), ("DataSources:Connections:pgdata:ConnectionString", "Host=p;Database=p"), ("DataSources:Connections:pgdata:DefaultSchema", "public")),
         Prod("Warnings_ProductionDefault"),
-        Prod("Warnings_ProductionDataProtectionKeyDirectoryConfigured", ("DataProtection:KeyDirectory", "/keys/shared")),
+        Prod("Warnings_ProductionDataProtectionKeyDirectoryConfigured", ("DataProtection:KeyDirectory", "{tmp}")),
         Dev("Warnings_DevelopmentNoDataProtectionWarning"),
         Prod("Warnings_ProductionWarnFlags", ("Insecure:warn_allow_all_cors_origins", "true"), ("AllowInsecureWarnFlagsInProduction", "true")),
         Prod("Warnings_ProductionTenantCollisionLoggedCritical", ("Authentication:ForwardAuth:AllowedTenantIds:0", "Acme"), ("Authentication:ForwardAuth:AllowedTenantIds:1", "ACME")),

@@ -210,7 +210,7 @@ public sealed class TableWritePolicyService(
 
     private async Task<TableMetadata?> ResolveTenantTableAsync(TenantId tenant, string datasetId, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(datasetId) || !TableIdentifier.TryParse(datasetId.Trim(), out var id))
+        if (!Autheris.Domain.Common.DatasetId.TryParse(datasetId, out var id))
         {
             return null;
         }

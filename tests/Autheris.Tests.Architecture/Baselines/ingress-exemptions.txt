@@ -1,13 +1,13 @@
 # Reviewed exemptions of the ingress-transport coverage guard (issue #447, AC-ATR-11, SEC-ATR-12/13).
 # CHANGES TO THIS FILE REQUIRE EXPLICIT SECURITY APPROVAL (SEC-ATR-13): a reviewer note from the security owner on the PR.
-# Format: "<kind> <key> | <reason>"; '*' at the end of a route key is a prefix match.
+# Format: "<kind> <key> | <reason>"; the key ends at the first " | " (a bare '|' inside a key is a regex alternation); '*' at the end of a plain route key is a prefix match, a route with a regex constraint is always exact.
 #   route <pattern>    mapped route that carries no IngressTransportMetadata and reaches no C1..C5 data choke point.
 #   scope <src path>   src file that creates a DI scope or calls Task.Run: either copies/stamps the ingress transport
 #                      (copy) or reaches no governed data (exempt).
 #   executor <path>    src file that references IDataSourceExecutor, GovernedConnectorReader, ReadRawAsync, ExecuteCoreAsync or an IAutherisConnector(Registry|Factory).
 
 # --- routes without IngressTransportMetadata (each verified to reach no C1..C5 choke point) ---
-route /.well-known/{doc:regex(^(oauth-authorization-server* | static RFC 8414 / OIDC discovery 404 stub (regex alternation contains the field separator, so the prefix is matched); anonymous, no governed data access
+route /.well-known/{doc:regex(^(oauth-authorization-server|openid-configuration)$)} | static RFC 8414 / OIDC discovery 404 stub (regex route, matched exactly); anonymous, no governed data access
 route /api/v1/admin/tenant-registry/{tenantId}/resolve-collision | admin route (tenant registry, token revocation); governance state only
 route /api/v1/admin/tokens/revoke | admin route (tenant registry, token revocation); governance state only
 route /api/v1/auth/login | auth, dev-persona or portal route; no governed data access

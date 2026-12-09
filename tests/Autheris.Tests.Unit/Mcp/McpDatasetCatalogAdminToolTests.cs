@@ -8,7 +8,9 @@ using Autheris.Application.Mcp.Services;
 using Autheris.Application.Mcp.Tools;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using NSubstitute;
 using Shouldly;
 using Xunit;
@@ -170,6 +172,41 @@ public sealed class McpDatasetCatalogAdminToolTests
         doc.RootElement.GetProperty("state").GetString().ShouldBe("quarantined");
         doc.RootElement.GetProperty("keys").GetProperty("primaryKey")[0].GetString().ShouldBe("id");
         doc.RootElement.GetProperty("requiredFilters").GetProperty("requiredFilterColumns")[0].GetString().ShouldBe("region");
+    }
+
+    [Fact]
+    public async Task SetCatalog_WithProtection_MapsTheMemberAndReportsTheOutcome()
+    {
+        var snapshot = new DatasetSettingsSnapshot("active", new TableKeyDefinition([], []), DatasetRequiredFilters.None, new DatasetCatalogSettings([]));
+        var effective = new EffectiveProtection(
+            new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), null, ProtectionClass.Internal, ProtectionClass.Internal, null,
+            new Dictionary<string, ColumnProtection>(), CatalogVisibilityMode.OnRequest);
+        var outcome = new Autheris.Application.Governance.Domains.ProtectionWriteOutcome("a.b.c", Guid.NewGuid(), null, effective, Outcome: Autheris.Application.Governance.Classification.ColumnWriteOutcome.Applied, KeptColumns: ["email"]);
+        _datasets.ApplyAsync(default, default!, default!, default!, default, default).ReturnsForAnyArgs(new DatasetCatalogResult(
+            DatasetCatalogOutcome.Applied, Orders, snapshot.Catalog, Snapshot: snapshot, ETag: "abc") { Protection = outcome });
+
+        var result = await Run("""{"dataset":"a.b.c","protection":{"protectionClass":"INTERNAL","maskCategory":"PII_EMAIL"},"planId":"plan_1","confirmationToken":"tok"}""");
+
+        result.IsSuccess.ShouldBeTrue();
+        await _datasets.Received(1).ApplyAsync(
+            Arg.Any<ClaimsPrincipal?>(), "a.b.c",
+            Arg.Is<DatasetCatalogEdit>(e => e.Protection == new DatasetProtectionEdit(ProtectionClass.Internal, "PII_EMAIL") && !e.Malformed),
+            "mcp", Arg.Any<CancellationToken>(), false);
+        using var doc = System.Text.Json.JsonDocument.Parse(result.ContentJson);
+        var protection = doc.RootElement.GetProperty("protection");
+        protection.GetProperty("tableClass").GetString().ShouldBe("INTERNAL");
+        protection.GetProperty("outcome").GetString().ShouldBe("Applied");
+        protection.GetProperty("keptColumns")[0].GetString().ShouldBe("email");
+    }
+
+    [Fact]
+    public async Task SetCatalog_WithUnknownProtectionClass_IsMalformed()
+    {
+        _datasets.ApplyAsync(default, default!, default!, default!, default, default).ReturnsForAnyArgs(new DatasetCatalogResult(DatasetCatalogOutcome.InvalidRequest));
+
+        await Run("""{"dataset":"a.b.c","protection":{"protectionClass":"NOPE"},"planId":"plan_1","confirmationToken":"tok"}""");
+
+        await _datasets.Received(1).ApplyAsync(Arg.Any<ClaimsPrincipal?>(), "a.b.c", Arg.Is<DatasetCatalogEdit>(e => e.Malformed), "mcp", Arg.Any<CancellationToken>(), false);
     }
 
     [Fact]

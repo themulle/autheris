@@ -119,6 +119,38 @@ public sealed class AuditReadScopeTests
     }
 
     [Fact]
+    public async Task CanReadAsync_checks_only_the_owner_scope_without_reading_audit_rows()
+    {
+        var reads = 0;
+        var repo = Autheris.Tests.Unit.Security.NullFake.Create<IAuditLogRepository>((m, _) =>
+        {
+            reads++;
+            return Autheris.Tests.Unit.Security.NullFake.UseDefault;
+        });
+        var service = new AuditReadService(
+            repo,
+            new Tables("default.sales.orders", "default.hr.salaries"),
+            new Domains((OwnContainer.Id, true, ["default.sales.orders"]), (ForeignContainer.Id, true, ["default.hr.salaries"])),
+            new Capabilities(OwnContainer));
+
+        (await service.CanReadAsync(Request(tenantWide: true))).ShouldBeTrue();
+        (await service.CanReadAsync(Request(tenantWide: false))).ShouldBeTrue();
+        (await service.CanReadAsync(Request(tenantWide: false, table: "default.sales.orders"))).ShouldBeTrue();
+        (await service.CanReadAsync(Request(tenantWide: false, table: "default.hr.salaries"))).ShouldBeFalse();
+
+        reads.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task CanReadAsync_fails_closed_without_ownership_collaborators()
+    {
+        var service = new AuditReadService(Repo());
+
+        (await service.CanReadAsync(Request(tenantWide: false))).ShouldBeFalse();
+        (await service.CanReadAsync(Request(tenantWide: true))).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Owner_enumerates_only_the_tables_of_owned_containers()
     {
         var tables = new Tables("default.sales.orders", "default.hr.salaries", "default.hr.bonus");

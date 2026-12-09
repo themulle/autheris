@@ -132,7 +132,7 @@ public sealed class CatalogDatasetDetailIncludesTests
         var lineage = new InMemoryLineageStore(new LineageNode(
             "sales.dbo.orders", "Orders", LineageNodeType.Table, ["sales.dbo.invoices", "hr.dbo.salaries"], OwnerTeam: "sales", TenantId: "tenant-a"));
 
-        var (status, body) = await GetAsync("sales/dbo/orders", "?include=lineage", new VisibleDatasetsDiscovery("sales.dbo.orders", "sales.dbo.invoices"), lineage: lineage);
+        var (status, body) = await GetAsync("sales.dbo.orders", "?include=lineage", new VisibleDatasetsDiscovery("sales.dbo.orders", "sales.dbo.invoices"), lineage: lineage);
 
         status.ShouldBe(200);
         var node = body.GetProperty("lineage");

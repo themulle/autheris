@@ -117,9 +117,21 @@ internal static class GatewayStartupChecks
 
     internal static void DataProtectionKeyRing(StartupCheckContext context)
     {
-        // a conflicting pair of key directories throws here; a missing directory is a warning because a single instance works without it
+        // a conflicting pair of key directories throws here; several replicas without a shared directory fail closed because each replica
+        // would reject the cursors, webhook URLs, TOTP secrets and cookies sealed by the others. A single instance only warns.
         var directory = Autheris.Api.Security.DataProtectionKeyRing.ResolveKeyDirectory(context.Options);
-        if (directory is null && !context.IsDevelopment)
+        if (directory is not null)
+        {
+            Autheris.Api.Security.DataProtectionKeyRing.EnsureWritable(directory);
+            return;
+        }
+
+        if (context.Options.HighAvailability.MultiNodeClusterMode || context.Options.HighAvailability.Replicas > 1)
+        {
+            throw new System.ComponentModel.DataAnnotations.ValidationException(Autheris.Api.Security.DataProtectionKeyRing.MultiReplicaFailure);
+        }
+
+        if (!context.IsDevelopment)
         {
             context.Logger?.LogWarning("{Message}", Autheris.Api.Security.DataProtectionKeyRing.PerProcessWarning);
         }

@@ -1,6 +1,7 @@
 {{- /* Always-on high availability guards: independent of gateway.production.enforceRequiredSettings. */ -}}
 {{- include "autheris.highAvailabilityGuards" . -}}
 {{- $scratchClaim := include "autheris.sharedScratchClaim" . }}
+{{- $dpClaim := include "autheris.dataProtectionClaim" . }}
 {{- $pvc := .Values.gateway.audit.anchor.persistentVolumeClaim | default dict }}
 {{- $pvcClaim := $pvc.existingClaim | default "" | toString | trim }}
 {{- $keytab := .Values.gateway.authentication.kerberos.keytab | default dict }}
@@ -118,6 +119,10 @@ spec:
             - name: audit-anchor
               mountPath: {{ clean $pvc.mountPath }}
             {{- end }}
+            {{- if $dpClaim }}
+            - name: data-protection-keys
+              mountPath: {{ include "autheris.dataProtectionKeyDirectory" . | quote }}
+            {{- end }}
             {{- if $scratchClaim }}
             - name: shared-scratch
               mountPath: {{ include "autheris.sharedScratchMountPath" . | quote }}
@@ -149,6 +154,11 @@ spec:
         - name: audit-anchor
           persistentVolumeClaim:
             claimName: {{ $pvcClaim }}
+        {{- end }}
+        {{- if $dpClaim }}
+        - name: data-protection-keys
+          persistentVolumeClaim:
+            claimName: {{ $dpClaim }}
         {{- end }}
         {{- if $scratchClaim }}
         - name: shared-scratch

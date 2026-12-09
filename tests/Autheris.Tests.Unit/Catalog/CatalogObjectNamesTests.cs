@@ -50,6 +50,64 @@ public sealed class CatalogObjectNamesTests
     }
 
     [Fact]
+    public void Strict_parse_accepts_short_names_and_the_own_tenant_full_form()
+    {
+        var ownModel = SemanticVirtualTables.IdentifierFor(TenantA, "orders_kpis");
+        var ownProduct = ProductSource.ObjectOf(TenantA, "sales", "orders");
+
+        CatalogObjectNames.TryParseStrict("semantic.orders_kpis", TenantA, allowBareModelName: false, out var model).ShouldBeTrue();
+        CatalogObjectNames.TryParseStrict("orders_kpis", TenantA, allowBareModelName: true, out var bare).ShouldBeTrue();
+        CatalogObjectNames.TryParseStrict("products.sales.orders", TenantA, allowBareModelName: false, out var product).ShouldBeTrue();
+        CatalogObjectNames.TryParseStrict(ownModel.ToString(), TenantA, allowBareModelName: false, out var fullModel).ShouldBeTrue();
+        CatalogObjectNames.TryParseStrict(ownProduct.ToString(), TenantA, allowBareModelName: false, out var fullProduct).ShouldBeTrue();
+        CatalogObjectNames.TryParseStrict("crm.public.customers", TenantA, allowBareModelName: true, out var ordinary).ShouldBeTrue();
+
+        model.ShouldBe(ownModel);
+        bare.ShouldBe(ownModel);
+        product.ShouldBe(ownProduct);
+        fullModel.ShouldBe(ownModel);
+        fullProduct.ShouldBe(ownProduct);
+        ordinary.ShouldBe(new TableIdentifier("crm", "public", "customers"));
+    }
+
+    [Fact]
+    public void Strict_parse_leaves_a_foreign_hash_unknown()
+    {
+        var foreignModel = SemanticVirtualTables.IdentifierFor(TenantB, "orders_kpis");
+
+        CatalogObjectNames.TryParseStrict(foreignModel.ToString(), TenantA, allowBareModelName: true, out var parsed).ShouldBeTrue();
+
+        parsed.ShouldBe(foreignModel);
+        parsed.ShouldNotBe(SemanticVirtualTables.IdentifierFor(TenantA, "orders_kpis"));
+    }
+
+    [Theory]
+    [InlineData(" semantic.orders_kpis")]
+    [InlineData("semantic.orders_kpis ")]
+    [InlineData("semantic. orders_kpis")]
+    [InlineData(" orders_kpis")]
+    [InlineData("orders_kpis\n")]
+    [InlineData("semantic/orders_kpis")]
+    [InlineData("semantic.orders%5Fkpis")]
+    [InlineData("sales.orders")]
+    [InlineData(" products.sales.orders")]
+    [InlineData("products.sales.orders ")]
+    [InlineData("products/sales/orders")]
+    [InlineData("crm..customers")]
+    [InlineData("")]
+    public void Strict_parse_refuses_padding_slash_and_partial_forms(string raw)
+    {
+        CatalogObjectNames.TryParseStrict(raw, TenantA, allowBareModelName: true, out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Strict_parse_resolves_no_short_semantic_name_without_a_tenant()
+    {
+        CatalogObjectNames.TryParseStrict("semantic.orders_kpis", default, allowBareModelName: true, out _).ShouldBeFalse();
+        CatalogObjectNames.TryParseStrict("orders_kpis", TenantA, allowBareModelName: false, out _).ShouldBeFalse();
+    }
+
+    [Fact]
     public void Foreign_hash_full_form_is_not_translated()
     {
         var foreignProduct = ProductSource.ObjectOf(TenantB, "sales", "orders");

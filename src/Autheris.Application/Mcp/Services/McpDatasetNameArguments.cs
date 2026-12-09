@@ -74,7 +74,7 @@ internal static class McpDatasetNameArguments
     {
         expanded = string.Empty;
         if (!value.TryGetValue<string>(out var text) ||
-            !CatalogObjectNames.TryParse(text, tenant, allowBareModelName, out var id))
+            !CatalogObjectNames.TryParseStrict(text, tenant, allowBareModelName, out var id))
         {
             return false;
         }

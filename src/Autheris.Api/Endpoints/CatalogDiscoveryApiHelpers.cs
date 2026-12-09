@@ -42,13 +42,11 @@ internal static class CatalogDiscoveryApiHelpers
         Func<HttpContext, string?, RequestContext> createContext,
         CancellationToken ct)
     {
-        var datasetName = datasetId.Replace('/', '.');
-        if (!TableIdentifier.TryParse(datasetName, out var tableId))
+        // The one strict parse (no trimming, no slash form); a short product or semantic-model name names the object of the request tenant.
+        if (!RequestCatalogNames.TryParseRoute(httpContext, datasetId, out var tableId))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
         }
-
-        tableId = RequestCatalogNames.Resolve(httpContext, datasetName, tableId);
 
         if (!CatalogDatasetDetailIncludes.TryParse(httpContext.Request.Query, out var includes))
         {
