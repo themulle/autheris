@@ -592,7 +592,7 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.Problem(
                 StatusCodes.Status410Gone,
                 ApiErrorCodes.CursorExpired,
-                "The requested event cursor precedes the event retention window.",
+                "The requested event cursor is outside the retained event history; read the feed again from the start.",
                 context,
                 title: "Gone");
         }

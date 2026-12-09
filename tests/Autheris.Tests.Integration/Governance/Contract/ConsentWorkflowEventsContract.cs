@@ -26,7 +26,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 /// Engine-agnostic contract suite for <c>IConsentWorkflowConfigRepository</c>,
 /// <c>IConsentWorkflowAdminRepository</c>, <c>IConsentEventOutbox</c>, and <c>IGrantExpiryStore</c>.
 /// </summary>
-public abstract class ConsentWorkflowEventsContract : GovernanceContractBase
+public abstract partial class ConsentWorkflowEventsContract : GovernanceContractBase
 {
     private static readonly TableIdentifier TableOrders = new("sales", "dbo", "orders");
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
