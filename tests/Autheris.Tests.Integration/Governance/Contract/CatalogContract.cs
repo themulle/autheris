@@ -15,7 +15,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 /// <summary>
 /// Engine-agnostic contract suite for <c>ITableMetadataRepository</c>, <c>ICatalogVersionFlusher</c>, <c>IPolicyEpochRepository</c>, and <c>ICatalogChangeStore</c>.
 /// </summary>
-public abstract class CatalogContract : GovernanceContractBase
+public abstract partial class CatalogContract : GovernanceContractBase
 {
     private static readonly Sid AdminSid = new("S-1-5-21-700-1");
 

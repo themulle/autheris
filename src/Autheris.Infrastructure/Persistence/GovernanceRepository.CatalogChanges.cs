@@ -74,6 +74,9 @@ VALUES (@tenantId, @objectId, @contentHash, @seq, @removed)";
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
+            // Replicas indexing the same tenant would otherwise read the same MAX(seq) and collide on the primary key.
+            await AcquireTenantSequenceLockAsync(conn, tx, "catalog-changes:" + tenantId.Value, _dialect is PostgreSqlGovernanceDialect, ct).ConfigureAwait(false);
+
             long currentSeq;
             await using (var maxCmd = conn.CreateCommand())
             {
