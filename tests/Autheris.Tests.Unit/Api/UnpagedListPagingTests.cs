@@ -331,7 +331,8 @@ public sealed class UnpagedListPagingTests
         harness.Owned[ProductHarness.Bob.Value] = [ProductHarness.Customers, ProductHarness.Orders];
 
         // Bob's products sort before Alice's and are hidden from her, so a slice taken before visibility would be short.
-        foreach (var name in new[] { "a1", "a2" })
+        // The names are long enough that a random cursor token in the body can never contain them by chance.
+        foreach (var name in new[] { "a_hidden_one", "a_hidden_two" })
         {
             await harness.Service.PutAsync(harness.Put(harness.Caller(ProductHarness.Bob), ProductHarness.CustomerOrders, name: name));
         }
@@ -355,7 +356,7 @@ public sealed class UnpagedListPagingTests
             static item => item.GetProperty("name").GetString()!)
         {
             Visible = [.. Enumerable.Range(1, 5).Select(i => $"p{i}")],
-            Hidden = ["a1", "a2"],
+            Hidden = ["a_hidden_one", "a_hidden_two"],
             HasRestrictedCaller = true,
         };
     }
