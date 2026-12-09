@@ -163,6 +163,9 @@ public static class SqlCompilerErrorMapper
         e => e is Autheris.Application.Sql.WebSqlPolicyException { Code: GovernedSqlErrorCodes.DmlWriteConnectionMissing }
             ? Of(403, GovernedSqlErrorCodes.DmlWriteConnectionMissing)
             : null,
+        e => e is Autheris.Application.Sql.WebSqlPolicyException { Code: GovernedSqlErrorCodes.DmlNotSupportedForSource }
+            ? Of(403, GovernedSqlErrorCodes.DmlNotSupportedForSource)
+            : null,
         e => e is SqlQuotaExhaustedException ? Of(429, GovernedSqlErrorCodes.RateLimitExceeded) : null,
         e => e is SqlQuotaUnavailableException ? Of(503, GovernedSqlErrorCodes.ServiceUnavailable) : null,
         e => e is SqlPagingUnsupportedException ? Of(400, GovernedSqlErrorCodes.PagingUnsupported) : null,

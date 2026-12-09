@@ -311,22 +311,23 @@ public sealed class BoundedRowWriteIdempotencyTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task NonTransactional_failure_after_execute_retains_reservation()
+    public async Task Databricks_refusal_releases_reservation_and_never_executes()
     {
         var conn = new GatedDbConnection();
         var store = new InterceptingIdempotencyStore(new InMemoryIdempotencyStore());
-        var service = BuildService(conn, store, writeBudgetStore: new RejectingRowsWriteBudgetStore());
+        var service = BuildService(conn, store, provider: "Databricks");
         var alice = CreateUserPrincipal();
         var row = ValidRow("0.19");
 
         var first = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-nontx"));
-        first.Code.ShouldBe("WRITE_BUDGET_EXHAUSTED");
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-dbx"));
+        first.Code.ShouldBe(BoundedRowWriteErrorCodes.DmlNotSupportedForSource);
 
+        // Nothing ran, so the reservation is released: the retry gets the same refusal, not IDEMPOTENCY_IN_PROGRESS.
         var retry = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-nontx"));
-        retry.Code.ShouldBe("IDEMPOTENCY_IN_PROGRESS");
-        conn.ExecuteCount.ShouldBe(1);
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-dbx"));
+        retry.Code.ShouldBe(BoundedRowWriteErrorCodes.DmlNotSupportedForSource);
+        conn.ExecuteCount.ShouldBe(0);
     }
 
     [Fact]
@@ -353,7 +354,7 @@ public sealed class BoundedRowWriteIdempotencyTests
         GatedDbConnection conn,
         IIdempotencyStore store,
         ISqlConnectionFactory? connectionFactory = null,
-        string provider = "Databricks",
+        string provider = Transactional,
         IWriteBudgetStore? writeBudgetStore = null,
         IAuditWriter? auditWriter = null)
     {

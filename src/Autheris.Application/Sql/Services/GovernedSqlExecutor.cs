@@ -703,6 +703,8 @@ public sealed partial class GovernedSqlExecutor
 
         var binder = CompiledSqlBinders.For(binderDialect);
 
+        await RefuseDmlWithoutTransactionAsync(tenantId, user, dsName, dmlContext, compiled, binderDialect).ConfigureAwait(false);
+
         var effectiveConnOptions = ResolveEffectiveConnectionOptions(connOptions, dmlContext.IsDml);
         long effectiveMaxAffectedRows = 0;
 

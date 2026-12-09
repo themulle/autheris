@@ -21,6 +21,7 @@ public static class BoundedRowWriteErrorCodes
     public const string RowCheckViolation = "ROW_CHECK_VIOLATION";
     public const string RowPolicyExpressionNotAllowed = "ROW_POLICY_EXPRESSION_NOT_ALLOWED";
     public const string DmlWriteConnectionMissing = "DML_WRITE_CONNECTION_MISSING";
+    public const string DmlNotSupportedForSource = "DML_NOT_SUPPORTED_FOR_SOURCE";
     public const string IdempotencyKeyRequired = "IDEMPOTENCY_KEY_REQUIRED";
     public const string IdempotencyConflict = "IDEMPOTENCY_CONFLICT";
     public const string IdempotencyInProgress = "IDEMPOTENCY_IN_PROGRESS";
