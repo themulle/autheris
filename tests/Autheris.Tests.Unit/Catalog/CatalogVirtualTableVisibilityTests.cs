@@ -336,7 +336,8 @@ public sealed class CatalogVirtualTableVisibilityTests
             _ => [Id(a), Id(b)]
         };
         restNames.ShouldBe(expected, "REST");
-        mcpNames.ShouldBe(expected, "MCP");
+        // #1762: MCP names a semantic model by its short name (semantic.<model>).
+        mcpNames.ShouldBe(expected.Select(e => Autheris.Application.Catalog.CatalogObjectNames.ShortName(TableIdentifier.Parse(e)).ToLowerInvariant()).Order().ToList(), "MCP");
         graphQl.ShouldBe(expected, "GraphQL");
     }
 

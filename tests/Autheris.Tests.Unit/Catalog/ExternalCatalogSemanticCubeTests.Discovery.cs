@@ -10,6 +10,7 @@ using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Mcp.Services;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Common;
+using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
@@ -122,6 +123,42 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         var decision = await decider.DecideModelReadAsync(MakeUserCaller(), TenantA, model, new InMemoryTableMetadataRepository(), default);
 
         decision.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("orders")]
+    [InlineData("semantic.orders")]
+    [InlineData("SEMANTIC.orders")]
+    [Trait("Category", "Security")]
+    public async Task Issue1762_Describe_resolves_short_and_bare_model_names_and_emits_short_ids(string name)
+    {
+        using var rig = BuildRig(AllowOnly(id => id == OrdersBase), webSql: true);
+        await IngestAsync(rig);
+        var hash = SemanticVirtualTables.TenantSchema(TenantA);
+
+        var described = await rig.McpCatalog.DescribeDatasetAsync(MakeUserCaller(), name);
+
+        described.Id.ShouldBe("semantic.orders");
+        described.Schema.ShouldBeEmpty();
+        described.SqlName.ShouldBe("semantic.orders");
+        System.Text.Json.JsonSerializer.Serialize(described).ShouldNotContain(hash);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Issue1762_Foreign_tenant_short_name_answers_like_unknown_model()
+    {
+        using var rig = BuildRig(AllowOnly(id => id == OrdersBase), webSql: true);
+        await IngestAsync(rig);
+        var tenantB = DiscoveryTestBuilder.User(CallerSid.Value, "tenant-b", ["Analyst"]);
+
+        var foreignShort = await Should.ThrowAsync<TableNotFoundException>(() => rig.McpCatalog.DescribeDatasetAsync(tenantB, "orders"));
+        var foreignFull = await Should.ThrowAsync<TableNotFoundException>(() =>
+            rig.McpCatalog.DescribeDatasetAsync(tenantB, SemanticVirtualTables.IdentifierFor(TenantA, "orders").ToString()));
+        var unknown = await Should.ThrowAsync<TableNotFoundException>(() => rig.McpCatalog.DescribeDatasetAsync(tenantB, "no_such_model"));
+
+        foreignShort.GetType().ShouldBe(unknown.GetType());
+        foreignFull.GetType().ShouldBe(unknown.GetType());
     }
 
     [Fact]

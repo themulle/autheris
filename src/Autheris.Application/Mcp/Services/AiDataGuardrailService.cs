@@ -287,6 +287,14 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             return new McpToolCallResult(IsSuccess: !docFailed, ContentJson: docContent, ErrorMessage: docFailed ? docContent : null, EstimatedTokens: docTokens, IsMasked: docWasMasked, TruncatedDueToBudget: docTruncated);
         }
 
+        // Short dataset names (products.<schema>.<name>, semantic.<model>, a bare model name) are put into their catalog form of the session
+        // tenant once, so the target gates below and the executor decide on the same object.
+        var expandedArguments = McpDatasetNameArguments.Expand(request.ArgumentsJson, sessionContext.TenantId);
+        if (!ReferenceEquals(expandedArguments, request.ArgumentsJson))
+        {
+            request = request with { ArgumentsJson = expandedArguments! };
+        }
+
         if (string.Equals(tool.Name, McpDatasetTools.SampleRows, StringComparison.OrdinalIgnoreCase))
         {
             if (!McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "dataset", out var dsArg) || string.IsNullOrWhiteSpace(dsArg))
@@ -449,6 +457,12 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         else
         {
             resolvedTables = await ParseTablesFromToolAsync(tool, request.ArgumentsJson, _sqlEngine, _options.Value.WebSql?.DefaultDataSourceName, cancellationToken).ConfigureAwait(false);
+        }
+
+        // A short product name in a statement names the product object of the session tenant (as the WebSQL router resolves it).
+        if (resolvedTables is { Count: > 0 } && Autheris.Domain.Common.TenantId.TryParse(sessionContext.TenantId, out var targetTenant))
+        {
+            resolvedTables = ExpandShortNames(resolvedTables, targetTenant);
         }
 
         if (string.Equals(sqlSyntaxError, McpDataTargetResolver.ConstructNotSupportedMarker, StringComparison.Ordinal))

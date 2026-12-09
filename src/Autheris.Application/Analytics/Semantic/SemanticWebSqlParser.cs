@@ -46,7 +46,8 @@ public sealed record ParsedSemanticWebSql(
     string? TimeGranularity = null,
     IReadOnlyList<TableOrderBy>? InnerPushableOrderBy = null,
     int? InnerPushableLimit = null,
-    string? PreferredBackend = null);
+    string? PreferredBackend = null,
+    string? ExplicitTenantSchema = null);
 
 /// <summary>
 /// Detects and parses WebSQL queries targeting the semantic layer using <see cref="SqlAstBuilder"/>.
@@ -150,7 +151,7 @@ public static partial class SemanticWebSqlParser
 
         if (topSpec.From is SubqueryTableSource sub &&
             sub.Subquery.Body is QuerySpecification subSpec &&
-            TryExtractSemanticTable(subSpec.From, out var subModelName))
+            TryExtractSemanticTable(subSpec.From, out var subModelName, out var tenantSchema))
         {
             if (IsOuterViewGroupingOrAggregating(topSpec))
             {
@@ -173,13 +174,13 @@ public static partial class SemanticWebSqlParser
                  groupedCountSub.Subquery.Body is QuerySpecification midSpec &&
                  midSpec.From is SubqueryTableSource innerSub &&
                  innerSub.Subquery.Body is QuerySpecification innerInnerSpec &&
-                 TryExtractSemanticTable(innerInnerSpec.From, out _))
+                 TryExtractSemanticTable(innerInnerSpec.From, out _, out _))
         {
             throw new WebSqlPolicyException(
                 "view.groupBy and view.aggregates are not supported over semantic layer queries; specify the desired grain directly in the semantic query GROUP BY.",
                 ViewGroupingNotSupportedCode);
         }
-        else if (TryExtractSemanticTable(topSpec.From, out subModelName))
+        else if (TryExtractSemanticTable(topSpec.From, out subModelName, out tenantSchema))
         {
             innerSpec = topSpec;
             innerOrderBy = topSelect.OrderBy;
@@ -317,7 +318,8 @@ public static partial class SemanticWebSqlParser
             TimeGranularity: timeGranularity,
             InnerPushableOrderBy: pushableOrderBy,
             InnerPushableLimit: pushableLimit,
-            PreferredBackend: preferredBackend);
+            PreferredBackend: preferredBackend,
+            ExplicitTenantSchema: tenantSchema);
     }
 
     private static string? ExtractPreferredBackendHint(string? sql)
@@ -344,9 +346,10 @@ public static partial class SemanticWebSqlParser
         }
     }
 
-    private static bool TryExtractSemanticTable(TableSource? from, out string? explicitModelName)
+    private static bool TryExtractSemanticTable(TableSource? from, out string? explicitModelName, out string? tenantSchema)
     {
         explicitModelName = null;
+        tenantSchema = null;
         if (from is not NamedTableSource named)
         {
             return false;
@@ -368,6 +371,8 @@ public static partial class SemanticWebSqlParser
 
         if (parts.Count == 3)
         {
+            // The full form names its tenant schema; the execution accepts it for the caller's own tenant only.
+            tenantSchema = parts[1];
             explicitModelName = string.Equals(parts[2], UnifiedMetricsTable, StringComparison.OrdinalIgnoreCase)
                 ? null
                 : parts[2];

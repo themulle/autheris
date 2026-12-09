@@ -104,7 +104,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         {
             return new DiscoveryArtifactWriteResult(
                 DiscoveryArtifactOutcome.InvalidArtifact,
-                DatasetId: table.Identifier.ToString(),
+                DatasetId: CatalogObjectNames.ShortName(table.Identifier),
                 ViolationCode: validation.ViolationCode,
                 Message: validation.Message);
         }
@@ -152,7 +152,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
         return new DiscoveryArtifactWriteResult(
             DiscoveryArtifactOutcome.Ok,
-            DatasetId: table.Identifier.ToString(),
+            DatasetId: CatalogObjectNames.ShortName(table.Identifier),
             ContentSha256: updated.ContentSha256,
             SampleRowCount: validation.SampleRowCount,
             StatisticsColumnCount: validation.StatisticsColumnCount);
@@ -175,7 +175,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         {
             return new DiscoveryArtifactWriteResult(
                 DiscoveryArtifactOutcome.NoContent,
-                DatasetId: gate.Table.Identifier.ToString());
+                DatasetId: CatalogObjectNames.ShortName(gate.Table.Identifier));
         }
 
         await _artifacts.DeleteAsync(gate.Table.Table.Id, ArtifactProvenance.Upload, gate.ActorSid, ct).ConfigureAwait(false);
@@ -209,7 +209,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
         return new DiscoveryArtifactWriteResult(
             DiscoveryArtifactOutcome.NoContent,
-            DatasetId: gate.Table.Identifier.ToString());
+            DatasetId: CatalogObjectNames.ShortName(gate.Table.Identifier));
     }
 
     public async Task<DiscoverySamplesReadResult> GetSamplesAsync(

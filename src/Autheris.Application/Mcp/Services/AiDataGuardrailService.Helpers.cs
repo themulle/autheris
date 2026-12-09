@@ -185,6 +185,28 @@ public sealed partial class AiDataGuardrailService
         }
     }
 
+    /// <summary>The resolved targets with every short product name expanded for <paramref name="tenant"/>; the input list when none changes.</summary>
+    private static IReadOnlyList<TableIdentifier> ExpandShortNames(IReadOnlyList<TableIdentifier> tables, TenantId tenant)
+    {
+        List<TableIdentifier>? expanded = null;
+        for (var i = 0; i < tables.Count; i++)
+        {
+            var id = Autheris.Application.Catalog.CatalogObjectNames.Expand(tables[i], tenant);
+            if (expanded is null && !id.Equals(tables[i]))
+            {
+                expanded = new List<TableIdentifier>(tables.Count);
+                for (var j = 0; j < i; j++)
+                {
+                    expanded.Add(tables[j]);
+                }
+            }
+
+            expanded?.Add(id);
+        }
+
+        return expanded ?? tables;
+    }
+
     /// <summary>Reason codes of a denied decision for the audit trail: codes only, never predicate values or policy text.</summary>
     private static string ReasonCodesOf(TableAccessDecision decision) =>
         decision.Reasons.Count == 0 ? "DEFAULT_DENY" : string.Join(';', decision.Reasons.Select(r => r.Code));

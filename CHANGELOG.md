@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Short names for data products and semantic models on every channel: `products.<schema>.<name>` and `semantic.<model>` (MCP also a bare model name) are accepted by REST catalog, data and settings routes, WebSQL, MCP tools, the GraphQL catalog query, OData and the Arrow export, and are the names shown in dataset ids, `sqlName` and access hints. The tenant schema is added from the server-resolved request tenant only; the full form is accepted with the caller's own tenant schema only, any other answers like an unknown object (#1762, #1761).
 - dbt semantic manifest import: `?dryRun=true` checks a manifest (validation, base-table resolution, product authorization, models that would be removed) without writing anything, and a rejected manifest (`400 DBT_MANIFEST_INVALID`) lists its validation findings in `errors` (code, path, fixed message, at most 100). The response reports the resolved base table per model (#1755).
 
 ### Fixed

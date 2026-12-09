@@ -663,12 +663,13 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         var tableDescription = tableResolved?.Description ?? table.Table.Description;
         var tableLongDescription = tableResolved?.LongDescription ?? table.Table.LongDescription;
 
+        var (shownDomain, shownSchema, shownTable) = ShownParts(id);
         var fullDescription = new McpDatasetDescription(
             DatasetId(id),
             tableDisplayName,
-            id.Domain,
-            id.Schema,
-            id.TableName,
+            shownDomain,
+            shownSchema,
+            shownTable,
             tableDescription,
             tableLongDescription,
             ClassificationMetadata.IsTableSensitive(table) ? "CONFIDENTIAL" : "INTERNAL",
@@ -890,7 +891,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     {
         if (rules is { Count: > 0 })
         {
-            var fullId = DatasetId(tableId);
+            var fullId = $"{tableId.Domain}.{tableId.Schema}.{tableId.TableName}";
             var schemaTable = $"{tableId.Schema}.{tableId.TableName}";
             var match = rules.FirstOrDefault(r =>
                 r.IsActive &&
@@ -1183,7 +1184,16 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         return tags;
     }
 
-    public static string DatasetId(TableIdentifier id) => $"{id.Domain}.{id.Schema}.{id.TableName}".ToLowerInvariant();
+    /// <summary>
+    /// The domain, schema and table <c>describe_dataset</c> shows: the parts of the short name for a product (<c>products</c>, schema, name) and a
+    /// semantic model (<c>semantic</c>, empty schema, model), otherwise the catalog identity. The tenant schema is never shown (#1762).
+    /// </summary>
+    internal static (string Domain, string Schema, string Table) ShownParts(TableIdentifier id) =>
+        Autheris.Application.Catalog.CatalogObjectNames.TryShortParts(id, out var schema, out var name)
+            ? (id.Domain.ToLowerInvariant(), schema ?? string.Empty, name)
+            : (id.Domain, id.Schema, id.TableName);
+
+    public static string DatasetId(TableIdentifier id) => Autheris.Application.Catalog.CatalogObjectNames.ShortName(id).ToLowerInvariant();
 
     /// <summary>
     /// The <c>list_datasets</c> id of a search hit (#627): the procedure id for a procedure, otherwise the table's dataset id,
@@ -1234,9 +1244,16 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         return (set.Tables, set.IsAdminView);
     }
 
+    /// <summary>
+    /// The dataset a tool argument names for the caller: a <c>domain.schema.table</c> id, or a short product or semantic-model name (also a bare
+    /// model name) resolved in the caller's own tenant (#1762).
+    /// </summary>
+    internal static bool TryParseDatasetFor(ClaimsPrincipal principal, string? dataset, out TableIdentifier id) =>
+        Autheris.Application.Catalog.CatalogObjectNames.TryParse(dataset, McpCatalogVisibility.SafeTenantId(principal), allowBareModelName: true, out id);
+
     private async Task<(TableMetadata Table, CatalogOutputShape Shape)> FindVisibleAsync(ClaimsPrincipal principal, string dataset, CancellationToken ct)
     {
-        if (!TryParseDatasetId(dataset, out var requested))
+        if (!TryParseDatasetFor(principal, dataset, out var requested))
         {
             throw new ArgumentException("The dataset id must have the form 'domain.schema.table'.", nameof(dataset));
         }
