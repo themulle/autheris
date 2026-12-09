@@ -782,6 +782,38 @@ public static class McpDatasetTools
         return false;
     }
 
+    /// <summary>Whether the arguments carry <paramref name="name"/> (case-insensitive) with a value other than null; unparsable arguments count as present.</summary>
+    public static bool HasArgument(string? argumentsJson, string name)
+    {
+        if (string.IsNullOrWhiteSpace(argumentsJson))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(argumentsJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return true;
+            }
+
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase) && prop.Value.ValueKind != JsonValueKind.Null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+    }
+
     /// <summary>The one boolean conversion of MCP tool arguments: a JSON boolean or the string "true"/"false" (anything else is null).</summary>
     public static bool? ToBooleanArgument(object? value) => value switch
     {

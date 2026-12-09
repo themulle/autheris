@@ -18,6 +18,12 @@ public sealed class FunctionNotPermittedException : SecurityException
     /// <summary>Fixed enum-like cause, currently only <see cref="FederatedReason"/>; null otherwise.</summary>
     public string? Reason { get; }
 
+    /// <summary>
+    /// The closest permitted form on the statement's data source (<see cref="Functions.SqlFunctionAlternatives"/>): fixed text from a closed
+    /// table, never client input; null when there is none or the refusal is not tied to one dialect.
+    /// </summary>
+    public string? Alternative { get; init; }
+
     public int? Line { get; private set; }
 
     public int? Column { get; private set; }

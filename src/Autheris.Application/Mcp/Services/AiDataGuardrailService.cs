@@ -433,10 +433,29 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                     tableSource = canonicalSource;
                 }
 
-                var (tables, syntaxErr, failure) = await McpDataTargetResolver.TryResolveSqlTablesWithFailureAsync(sql, _sqlEngine, tableSource, cancellationToken).ConfigureAwait(false);
-                resolvedTables = tables;
-                sqlSyntaxError = syntaxErr;
-                sqlFailure = failure;
+                if (Autheris.Application.Sql.Services.TrinoMetadataQueryHandler.IsShowFunctions(sql) &&
+                    !McpDatasetTools.HasArgument(request.ArgumentsJson, "view"))
+                {
+                    // The whole statement is SHOW FUNCTIONS: it reads no table, and the executor answers it under the caller's principal
+                    // with the WebSQL source visibility (an unknown, invisible or not enabled source gets the one fixed denial there).
+                    resolvedTables = [McpDataTargetResolver.SqlShowFunctions];
+                }
+                else
+                {
+                    var (tables, syntaxErr, failure) = await McpDataTargetResolver.TryResolveSqlTablesWithFailureAsync(sql, _sqlEngine, tableSource, cancellationToken).ConfigureAwait(false);
+                    if (syntaxErr is null && tables is [var only] && only.Equals(McpDataTargetResolver.SqlNoTable))
+                    {
+                        // Decided from the parse alone (no catalog read): the same answer POST /api/v1/sql gives, with its fixed way out.
+                        activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
+                        McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
+                        await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", "Statement without a table refused.", false, false, 0, cancellationToken).ConfigureAwait(false);
+                        return McpToolError.FailSql(new Autheris.Application.Sql.WebSqlTablelessStatementException());
+                    }
+
+                    resolvedTables = tables;
+                    sqlSyntaxError = syntaxErr;
+                    sqlFailure = failure;
+                }
             }
         }
         else if (string.Equals(tool.Name, McpDatasetTools.SubmitQueryJob, StringComparison.OrdinalIgnoreCase))
@@ -591,7 +610,8 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         foreach (TableIdentifier? resolvedTable in checksUnderlyingTables ? gatedTables ?? [] : [])
         {
             if (_tableMetadataRepository == null || resolvedTable == null ||
-                resolvedTable.Value.Equals(McpDatasetTools.CatalogTable))
+                resolvedTable.Value.Equals(McpDatasetTools.CatalogTable) ||
+                resolvedTable.Value.Equals(McpDataTargetResolver.SqlShowFunctions))
             {
                 continue;
             }

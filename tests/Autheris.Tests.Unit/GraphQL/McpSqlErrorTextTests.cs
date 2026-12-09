@@ -21,7 +21,7 @@ public sealed class McpSqlErrorTextTests
         var named = Error(new FunctionNotPermittedException("pg_sleep", 1, 8));
         named.GetProperty("code").GetString().ShouldBe("SQL_FUNCTION_NOT_PERMITTED");
         named.GetProperty("message").GetString().ShouldBe(GovernedSqlErrorCodes.FixedMessage("SQL_FUNCTION_NOT_PERMITTED"));
-        named.GetProperty("hint").GetString().ShouldBe("The function 'pg_sleep' is not permitted for this data source. Remove it or use a permitted function.");
+        named.GetProperty("hint").GetString().ShouldBe("The function 'pg_sleep' is not permitted for this data source. Remove it or use a permitted function; SHOW FUNCTIONS FROM <source> lists them.");
 
         // a name outside the allowed charset is dropped together with the hint; nothing of it reaches the text
         var hostile = Error(new FunctionNotPermittedException("x'); <script>", 1, 8));

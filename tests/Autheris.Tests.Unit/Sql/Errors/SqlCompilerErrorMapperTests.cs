@@ -388,7 +388,7 @@ public sealed partial class SqlCompilerErrorMapperTests
         mapping.Title.ShouldBe(GovernedSqlErrorCodes.FixedMessage("SQL_FUNCTION_NOT_PERMITTED"));
         mapping.Subject.ShouldBe(new SqlErrorSubject("function", "pg_sleep"));
         (mapping.Line, mapping.Column).ShouldBe((1, 8));
-        mapping.Hint.ShouldBe("The function 'pg_sleep' is not permitted for this data source. Remove it or use a permitted function.");
+        mapping.Hint.ShouldBe("The function 'pg_sleep' is not permitted for this data source. Remove it or use a permitted function; SHOW FUNCTIONS FROM <source> lists them.");
     }
 
     [Theory]

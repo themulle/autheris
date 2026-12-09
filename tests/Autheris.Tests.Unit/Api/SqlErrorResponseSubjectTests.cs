@@ -32,7 +32,7 @@ public sealed class SqlErrorResponseSubjectTests
         body.Extensions["function"].ShouldBe("pg_sleep");
         body.Extensions["line"].ShouldBe(1);
         body.Extensions["column"].ShouldBe(8);
-        body.Extensions["hint"].ShouldBe("The function 'pg_sleep' is not permitted for this data source. Remove it or use a permitted function.");
+        body.Extensions["hint"].ShouldBe("The function 'pg_sleep' is not permitted for this data source. Remove it or use a permitted function; SHOW FUNCTIONS FROM <source> lists them.");
     }
 
     [Fact]

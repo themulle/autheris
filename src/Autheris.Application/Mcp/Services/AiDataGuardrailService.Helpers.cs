@@ -129,7 +129,9 @@ public sealed partial class AiDataGuardrailService
         McpSemanticTools.IsSemanticTool(tool.Name) ||
         ((tool.Name.Equals("query_graphql", StringComparison.OrdinalIgnoreCase) ||
           tool.Name.Equals("simulate_query", StringComparison.OrdinalIgnoreCase)) && table.Equals(McpDatasetTools.CatalogTable)) ||
-        (tool.Name.Equals(McpDatasetTools.InvokeApi, StringComparison.OrdinalIgnoreCase) && table.Equals(McpDataTargetResolver.ApiNoTable));
+        (tool.Name.Equals(McpDatasetTools.InvokeApi, StringComparison.OrdinalIgnoreCase) && table.Equals(McpDataTargetResolver.ApiNoTable)) ||
+        // SHOW FUNCTIONS reads no table; the function reference decides the visibility of the named sources.
+        (tool.Name.Equals(McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase) && table.Equals(McpDataTargetResolver.SqlShowFunctions));
 
     /// <summary>
     /// describe_dataset with brief:true never emits value-bearing statistics. When not brief, a visible dataset for which the

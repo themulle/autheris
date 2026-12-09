@@ -26,6 +26,12 @@ internal static class McpDataTargetResolver
     /// <summary>Stand-in for a tool call that reads no table (for example <c>SELECT 1</c>); still checked by ABAC.</summary>
     internal static readonly TableIdentifier SqlNoTable = new("governance", "sql", "query");
 
+    /// <summary>
+    /// Stand-in for a <c>query_sql</c> call whose whole statement is <c>SHOW FUNCTIONS [FROM ...] [LIKE ...]</c>: a metadata statement that reads
+    /// no table. The function reference decides which named sources the caller may use (the WebSQL visibility pipeline).
+    /// </summary>
+    internal static readonly TableIdentifier SqlShowFunctions = new("governance", "sql", "functions");
+
     /// <summary>Stand-in for <c>invoke_api</c> calls on catalog / self-service endpoints that read no dataset rows.</summary>
     internal static readonly TableIdentifier ApiNoTable = new("governance", "api", "invoke");
 
