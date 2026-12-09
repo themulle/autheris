@@ -263,6 +263,22 @@ public sealed class DataSourceTransportGateTests
         rig.Denials[0].LogicalName.ShouldBe("hidden");
     }
 
+    /// <summary>#1772: only an unknown or disabled source is marked as not usable; a transport refusal of an enabled source is not.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SourceNotUsable_MarksOnlyUnknownAndDisabledSources()
+    {
+        using var resolver = NewEnablementResolver(
+            ["listed", "odata_off"],
+            profiles: [("listed", DataSourceTransportFlags.All), ("odata_off", DataSourceTransportFlags.GraphQL), ("hidden", DataSourceTransportFlags.All)]);
+        var rig = new Rig(resolver, DataSourceTransportFlags.OData);
+
+        (await Should.ThrowAsync<TransportNotAllowedException>(() => rig.Gate.EnsureCatalogSourceAsync("hidden"))).SourceNotUsable.ShouldBeTrue();
+        (await Should.ThrowAsync<TransportNotAllowedException>(() => rig.Gate.EnsureAsync("zzzzzz"))).SourceNotUsable.ShouldBeTrue();
+        (await Should.ThrowAsync<TransportNotAllowedException>(() => rig.Gate.EnsureCatalogSourceAsync("odata_off"))).SourceNotUsable.ShouldBeFalse();
+        await rig.Gate.EnsureCatalogSourceAsync("listed");
+    }
+
     [Fact]
     public async Task DisabledLogicalName_MappedToEnabledKey_Denied()
     {

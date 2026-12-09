@@ -59,6 +59,11 @@ public sealed partial class ODataHandler
             case Autheris.Domain.Exceptions.GatewayUnauthorizedException unEx:
                 _logger.LogWarning("OData query for {Table} unauthorized: {Message}", table, unEx.Message);
                 return Error(401, "UNAUTHORIZED", ODataErrorCodes.UnauthorizedMessage);
+            case Autheris.Domain.Exceptions.TransportNotAllowedException { SourceNotUsable: true }:
+                // A source that is unknown or not enabled: its entity sets are hidden, so the answer is the one for an unknown entity set (every
+                // environment). A transport refusal of an enabled source is only reached after an allowed access decision and keeps its code.
+                _logger.LogWarning("OData query for {Table} names a source that is not usable.", table);
+                return Error(403, ODataErrorCodes.AccessDenied, GenericDenied);
             case Autheris.Domain.Exceptions.TransportNotAllowedException:
             {
                 // Issue #447: stable code and fixed text, also in verbose mode (no source name, no sub-reason).
