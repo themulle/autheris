@@ -309,7 +309,9 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         bool unresolvedDescribeGraphQlField = false;
         string? querySqlProcedureName = null;
         bool isQuerySqlProcedureCall = false;
-        if (string.Equals(tool.Name, McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase))
+        // The compact describe names one or more datasets (dataset, datasets); its targets are resolved like every batch below.
+        if (string.Equals(tool.Name, McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase) &&
+            !McpDatasetTools.IsCompactDescribe(tool.Name, request.ArgumentsJson))
         {
             bool hasDataset = McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "dataset", out var dsArg) && !string.IsNullOrWhiteSpace(dsArg);
             bool hasGraphQlField = McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "graphQlField", out var gqlArg) && !string.IsNullOrWhiteSpace(gqlArg);
@@ -486,8 +488,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         }
 
         bool isSelfAccessTool = string.Equals(tool.Name, McpDatasetTools.DescribeMyAccess, StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(tool.Name, McpDatasetTools.AnalyzeQuery, StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(tool.Name, McpDatasetTools.GetMyPermissions, StringComparison.OrdinalIgnoreCase);
+                                string.Equals(tool.Name, McpDatasetTools.AnalyzeQuery, StringComparison.OrdinalIgnoreCase);
 
         if (resolvedTables == null && !isSelfAccessTool && !unresolvedDescribeGraphQlField &&
             (tool.Name.StartsWith("query_", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrWhiteSpace(tool.TargetGraphQLOperation) || McpDatasetTools.IsDatasetTool(tool.Name)))
@@ -508,8 +509,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         foreach (var effectiveTable in abacTables)
         {
             bool isSchemaTool = _options.Value.IsMcpAuthBypassed &&
-                (string.Equals(tool.Name, "query_data_catalog", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(tool.Name, "get_golden_queries", StringComparison.OrdinalIgnoreCase) ||
+                (string.Equals(tool.Name, "get_golden_queries", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(effectiveTable.Domain, "governance", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(effectiveTable.Domain, "catalog", StringComparison.OrdinalIgnoreCase));
 

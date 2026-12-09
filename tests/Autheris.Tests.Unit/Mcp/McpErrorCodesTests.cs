@@ -51,7 +51,6 @@ public sealed class McpErrorCodesTests
     [InlineData("describe_dataset", "DATASET_NOT_FOUND")]
     [InlineData("query_dataset", "DATASET_NOT_FOUND")]
     [InlineData("sample_rows", "DATASET_NOT_FOUND")]
-    [InlineData("get_table_schema", "DATASET_NOT_FOUND")]
     [InlineData("query_graphql", "DATASET_NOT_FOUND")]
     [InlineData("invoke_api", "DATASET_NOT_FOUND")]
     [InlineData("simulate_query", "DATASET_NOT_FOUND")]

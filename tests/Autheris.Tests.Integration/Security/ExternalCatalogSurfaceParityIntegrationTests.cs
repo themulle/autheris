@@ -26,8 +26,8 @@ using Xunit;
 /// <summary>
 /// #1063 §1, #1088: end-to-end visibility parity of one Reader of the catalog owner tenant across every external catalog surface: REST
 /// <c>/api/v1/catalog/objects</c>, <c>/datasets</c>, <c>/search</c>, <c>/objects/facets</c>, <c>/objects/{id}</c>, <c>/datasets/{id}</c>,
-/// GraphQL <c>catalog</c> / <c>catalogObject</c> and the MCP tools <c>list_datasets</c> and <c>search_catalog</c>; <c>describe_dataset</c>
-/// describes every catalog-visible table (withholding value-bearing metadata without a data grant, issue #1150) while <c>get_table_schema</c>
+/// GraphQL <c>catalog</c> / <c>catalogObject</c> and the MCP tool <c>search_catalog</c> (listing); <c>describe_dataset</c>
+/// describes every catalog-visible table (withholding value-bearing metadata without a data grant, issue #1150) while <c>describe_dataset(format: compact)</c>
 /// additionally needs a data grant, and neither ever describes a catalog-invisible table. The hidden flag is set through the dataset catalog admin endpoint (the only writer of discovery flags, persisted in
 /// <c>TABLE_CATALOG_SETTINGS</c>) and ownership through container assignment (the container owner group), so the hidden-object and owner paths
 /// are exercised for real rather than through a data grant.
@@ -90,7 +90,7 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
             .ToArray();
 
     /// <summary>
-    /// <c>get_table_schema</c> is decided by the Access Decision Point like every data tool and needs a data grant in addition to catalog
+    /// <c>describe_dataset(format: compact)</c> is decided by the Access Decision Point like every data tool and needs a data grant in addition to catalog
     /// visibility, so it shows only the visible tables with a data grant. <c>describe_dataset</c> describes every catalog-visible table
     /// (<see cref="ExpectedVisible"/>), reporting <c>REQUEST_ACCESS</c> and withholding value-bearing metadata when no data grant is held (#1150).
     /// </summary>
@@ -158,15 +158,18 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
         await using var mcp = await McpTestClient.ConnectAsync(client);
         var missing = new TableIdentifier("dom_parity", "main", "kilo_missing_orders");
 
-        foreach (var tool in new[] { "describe_dataset", "get_table_schema" })
+        static object DescribeArgs(string variant, string dataset) =>
+            variant == "describe_dataset_compact" ? new { format = "compact", dataset } : new { dataset };
+
+        foreach (var tool in new[] { "describe_dataset", "describe_dataset_compact" })
         {
             var described = new List<string>();
-            var (missingError, missingText) = await McpTestClient.CallAsync(mcp, tool, new { dataset = missing.ToString() });
+            var (missingError, missingText) = await McpTestClient.CallAsync(mcp, "describe_dataset", DescribeArgs(tool, missing.ToString()));
             var missingAnswer = (missingError, missingText.Replace(missing.ToString(), "<dataset>", StringComparison.Ordinal));
 
             foreach (var table in AllTables)
             {
-                var (isError, text) = await McpTestClient.CallAsync(mcp, tool, new { dataset = table.ToString() });
+                var (isError, text) = await McpTestClient.CallAsync(mcp, "describe_dataset", DescribeArgs(tool, table.ToString()));
                 if (IsDescribed(tool, table, isError, text))
                 {
                     described.Add(table.TableName);
@@ -182,11 +185,11 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
                 {
                     // Without a data grant the Access Decision Point answers exactly like for a missing dataset. A caller that holds a data
                     // grant on an invisible table (and so already knows it) gets the fixed not-found answer (describe_dataset) or an empty
-                    // schema list (get_table_schema). None of the answers describes the table.
+                    // schema list (describe_dataset compact). None of the answers describes the table.
                     var answer = (isError, text.Replace(table.ToString(), "<dataset>", StringComparison.Ordinal));
                     (answer == missingAnswer ||
                      (isError && text.Contains(NotVisibleAnswer, StringComparison.Ordinal)) ||
-                     (!isError && tool == "get_table_schema" && IsEmptySchemaList(text)))
+                     (!isError && tool == "describe_dataset_compact" && IsEmptySchemaList(text)))
                         .ShouldBeTrue($"{tool} {table}: {text}");
                 }
             }
@@ -319,9 +322,9 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
 
         // MCP.
         await using var mcp = await McpTestClient.ConnectAsync(client);
-        var (listError, list) = await McpTestClient.CallJsonAsync(mcp, "list_datasets", new { });
+        var (listError, list) = await McpTestClient.CallJsonAsync(mcp, "search_catalog", new { });
         listError.ShouldBeFalse(list.ToString());
-        surfaces["mcp:list_datasets"] = Names(list.GetProperty("datasets").EnumerateArray().Select(static d => d.GetProperty("id").GetString()!));
+        surfaces["mcp:search_catalog"] = Names(list.GetProperty("datasets").EnumerateArray().Select(static d => d.GetProperty("id").GetString()!));
 
         var (searchError, searchText) = await McpTestClient.CallAsync(mcp, "search_catalog", new { query = "orders" });
         searchError.ShouldBeFalse(searchText);

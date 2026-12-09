@@ -327,7 +327,7 @@ public sealed class Issue820DescribeTokenBudgetTests
         note.ShouldContain("longDescription");
         note.ShouldContain("brief: true");
         note.ShouldContain("columns");
-        McpBudgetShortening.NoticeNote(McpDatasetTools.ListDatasets, "{}").ShouldContain("offset/limit");
+        McpBudgetShortening.NoticeNote(McpDatasetTools.SearchCatalog, "{}").ShouldContain("offset/limit");
     }
 
     [Fact]

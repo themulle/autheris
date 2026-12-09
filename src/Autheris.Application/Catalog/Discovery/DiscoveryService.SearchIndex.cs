@@ -16,7 +16,7 @@ using Autheris.Domain.Security;
 public sealed partial class DiscoveryService
 {
     /// <summary>
-    /// Issue #978: shared catalog search matching and optional relevance ranking across REST list, keyset, facets, and MCP list_datasets.
+    /// Issue #978: shared catalog search matching and optional relevance ranking across REST list, keyset, facets, and the MCP search_catalog listing.
     /// Uses <see cref="_searchEngine"/> (BM25 / hybrid / semantic) when the index is ready, and term-based matching otherwise,
     /// always followed by per-caller visible-text verification so hidden or denied columns never match.
     /// </summary>

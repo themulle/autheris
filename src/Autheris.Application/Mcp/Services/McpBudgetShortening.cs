@@ -7,8 +7,8 @@ using System.Text.Json.Nodes;
 
 /// <summary>
 /// Shortens an over-budget catalog result at structure boundaries instead of replacing it with a notice: whole datasets for
-/// <c>list_datasets</c> and <c>search_catalog</c>, whole columns for <c>describe_dataset</c> (issue #820). Only parameters that the
-/// tools really have are named in the note: <c>offset</c>/<c>limit</c> for <c>list_datasets</c>, <c>limit</c> for
+/// <c>search_catalog</c>, whole columns for <c>describe_dataset</c> (issue #820). Only parameters that the
+/// tools really have are named in the note: <c>offset</c>/<c>limit</c> for the <c>search_catalog</c> listing, <c>limit</c> for
 /// <c>search_catalog</c>, <c>columnOffset</c>/<c>columns</c>/<c>brief</c> for <c>describe_dataset</c>.
 /// </summary>
 internal static class McpBudgetShortening
@@ -21,7 +21,6 @@ internal static class McpBudgetShortening
     private static readonly JsonSerializerOptions WriteOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     public static bool AppliesTo(string toolName) =>
-        string.Equals(toolName, McpDatasetTools.ListDatasets, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.SearchCatalog, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase);
 
@@ -44,8 +43,8 @@ internal static class McpBudgetShortening
         }
 
         var result = string.Equals(toolName, McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase)
-            ? ShortenColumns(root, argumentsJson, maxChars, maxTokens)
-            : ShortenDatasets(root, string.Equals(toolName, McpDatasetTools.ListDatasets, StringComparison.OrdinalIgnoreCase), maxChars, maxTokens);
+            ? (McpDatasetTools.IsCompactDescribe(toolName, argumentsJson) ? null : ShortenColumns(root, argumentsJson, maxChars, maxTokens))
+            : ShortenDatasets(root, McpDatasetTools.IsCatalogBrowse(toolName, argumentsJson), maxChars, maxTokens);
         if (result is null)
         {
             return false;

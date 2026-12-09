@@ -282,7 +282,7 @@ public sealed class McpHybridToolsTests
             Arg.Any<CancellationToken>())
             .Returns([hit]);
 
-        var args = JsonSerializer.Serialize(new { query = "orders", domain = "sales", limit = 5, mode = "hybrid" });
+        var args = JsonSerializer.Serialize(new { query = "orders", domain = "sales", limit = 5, mode = "hybrid", includeJoins = true });
         var resultJson = await handler.ExecuteToolAsync(tool, args, session);
 
         resultJson.ShouldContain("\"table\":\"sales.public.orders\"");
@@ -296,42 +296,6 @@ public sealed class McpHybridToolsTests
             Arg.Is<CatalogSearchQuery>(q => q.QueryText == "orders" && q.DomainFilter == "sales"),
             Arg.Any<RequestContext>(),
             Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task ToolExecution_GetMyPermissions_ReturnsTableAndColumnPermissions()
-    {
-        var handler = new McpToolExecutionHandler(
-            _sqlExecutionService,
-            _dataQueryService,
-            _catalogDiscoveryService,
-            _apiDispatcherService,
-            _lineageGraphStore,
-            _metadataRepo);
-
-        var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetMyPermissions);
-        var session = CreateSessionContext("user:dave", "tenant-1");
-
-        _catalogDiscoveryService.GetDatasetDetailAsync(new TableIdentifier("sales", "public", "orders"), Arg.Any<RequestContext>(), Arg.Any<CancellationToken>())
-            .Returns(new CatalogDatasetDetail(
-                DatasetId: "sales.public.orders",
-                Domain: "sales",
-                Schema: "public",
-                Table: "orders",
-                Columns: [
-                    new CatalogColumnDetail("id", "int", "Internal", "clear", true, false),
-                    new CatalogColumnDetail("customer_email", "varchar", "Confidential", "mask", false, true)
-                ],
-                PrimaryKeys: ["id"],
-                Sensitivity: "Internal",
-                IsActive: true));
-
-        var args = JsonSerializer.Serialize(new { dataset = "sales.public.orders" });
-        var resultJson = await handler.ExecuteToolAsync(tool, args, session);
-
-        resultJson.ShouldContain("sales.public.orders");
-        resultJson.ShouldContain("customer_email");
-        resultJson.ShouldContain("mask");
     }
 
     [Fact]

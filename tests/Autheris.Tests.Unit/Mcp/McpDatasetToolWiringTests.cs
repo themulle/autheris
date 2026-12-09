@@ -44,7 +44,7 @@ public sealed class McpDatasetToolWiringTests
     }
 
     [Theory]
-    [InlineData("list_datasets")]
+    [InlineData("search_catalog")]
     [InlineData("describe_dataset")]
     [InlineData("sample_rows")]
     [InlineData("query_graphql")]
@@ -91,9 +91,9 @@ public sealed class McpDatasetToolWiringTests
     }
 
     [Fact]
-    public void ListDatasets_IsCheckedAsACatalogTool()
+    public void SearchCatalogListing_IsCheckedAsACatalogTool()
     {
-        AiDataGuardrailService.ParseTablesFromTool(Tool("list_datasets"), "{}")!
+        AiDataGuardrailService.ParseTablesFromTool(Tool("search_catalog"), "{}")!
             .ShouldHaveSingleItem().ShouldBe(new TableIdentifier("governance", "catalog", "datasets"));
     }
 
@@ -256,7 +256,7 @@ public sealed class McpDatasetToolWiringTests
 
         instructions.ShouldNotBeNull();
         instructions.ShouldContain("query_graphql");
-        instructions.ShouldContain("list_datasets");
+        instructions.ShouldContain("search_catalog");
         instructions.ShouldContain("describe_dataset");
     }
 
@@ -355,29 +355,29 @@ public sealed class McpDatasetToolWiringTests
     }
 
     [Fact]
-    public async Task Executor_ListDatasets_PassesSearchAndDomain()
+    public async Task Executor_SearchCatalogListing_PassesDomainAndNoTextFilter()
     {
         var catalog = new StubMcpDatasetCatalog
         {
-            OnList = (_, search, domain) => search == "order" && domain == "sales"
+            OnList = (_, search, domain) => search == null && domain == "sales"
                 ? new McpDatasetList([new McpDatasetSummary("sales.public.orders", "orders", "Orders", "INTERNAL", 3)], 1, false)
                 : new McpDatasetList([], 0, false)
         };
 
-        var json = await Executor(catalog).ExecuteOperationAsync(Tool("list_datasets"), """{"search":"order","domain":"sales"}""", Session());
+        var json = await Executor(catalog).ExecuteOperationAsync(Tool("search_catalog"), """{"domain":"sales"}""", Session());
 
         json.ShouldContain("sales.public.orders");
     }
 
     [Fact]
-    public async Task ListDatasets_Json_HasCamelCaseDisplayNameAfterId()
+    public async Task SearchCatalogListing_Json_HasCamelCaseDisplayNameAfterId()
     {
         var catalog = new StubMcpDatasetCatalog
         {
             OnList = (_, _, _) => new McpDatasetList([new McpDatasetSummary("sales.public.orders", "Aufträge", "Orders", "INTERNAL", 3)], 1, false)
         };
 
-        var json = await Executor(catalog).ExecuteOperationAsync(Tool("list_datasets"), "{}", Session());
+        var json = await Executor(catalog).ExecuteOperationAsync(Tool("search_catalog"), "{}", Session());
 
         using var doc = JsonDocument.Parse(json);
         var row = doc.RootElement.GetProperty("datasets")[0];

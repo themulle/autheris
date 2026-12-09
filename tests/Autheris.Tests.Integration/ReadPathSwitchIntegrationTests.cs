@@ -297,7 +297,7 @@ public sealed class ReadPathMcpSwitchIntegrationTests : IClassFixture<ReadPathMc
         var tools = await client.ListToolsAsync();
         var names = tools.Select(t => t.Name).ToList();
 
-        names.ShouldContain("list_datasets");
+        names.ShouldContain("search_catalog");
         names.ShouldContain("describe_dataset");
         foreach (var gone in QueryTools.Concat(ApiTools).Append("list_metrics")) names.ShouldNotContain(gone);
 
@@ -318,7 +318,7 @@ public sealed class ReadPathMcpSwitchIntegrationTests : IClassFixture<ReadPathMc
         var registry = scope.ServiceProvider.GetRequiredService<IMcpToolRegistry>();
         registry.FindTool("query_sql").ShouldBeNull();
         registry.FindTool("invoke_api").ShouldBeNull();
-        registry.FindTool("list_datasets").ShouldNotBeNull();
+        registry.FindTool("search_catalog").ShouldNotBeNull();
         registry.FindTool("list_metrics").ShouldBeNull();
 
         var dispatcher = scope.ServiceProvider.GetRequiredService<IApiDispatcherService>();
@@ -421,7 +421,7 @@ public sealed class ReadPathMcpDocumentationLeakIntegrationTests : IClassFixture
             all.ShouldNotContain($"\"name\": \"{gone}\"");
         }
 
-        all.ShouldContain("### `list_datasets`");
+        all.ShouldContain("### `search_catalog`");
     }
 }
 

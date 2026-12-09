@@ -217,7 +217,7 @@ public sealed class Issue799BriefAndCompactTests(ITestOutputHelper output)
     {
         var list = new McpDatasetList(
             [
-                new McpDatasetSummary("procedure:refresh_totals", "Refresh totals", "Recomputes totals.", "NORMAL", 3, null, null, "GRANTED", Kind: "procedure"),
+                new McpDatasetSummary("procedure:refresh_totals", "Refresh totals", "Recomputes totals.", "NORMAL", 3, null, null, "GRANTED", Kind: "PROCEDURE"),
                 new McpDatasetSummary("erp.dbo.orders", "Customer orders", "Orders.", "INTERNAL", 12, "erp_dbo_orders", ["erp"], "GRANTED")
             ],
             Total: 2,
@@ -225,7 +225,7 @@ public sealed class Issue799BriefAndCompactTests(ITestOutputHelper output)
 
         var compact = McpCatalogWire.Compact(list);
 
-        compact.Datasets[0].Kind.ShouldBe("procedure");
+        compact.Datasets[0].Kind.ShouldBe("PROCEDURE");
         compact.Datasets[1].Kind.ShouldBeNull();
         compact.Datasets[1].DisplayName.ShouldBe("Customer orders");
     }
@@ -283,7 +283,7 @@ public sealed class Issue799BriefAndCompactTests(ITestOutputHelper output)
         catalog.ListDatasetsAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<int?>(), Arg.Any<int?>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<bool?>(), "compact", Arg.Any<CancellationToken>())
             .Returns(list);
 
-        var json = await Executor(catalog).ExecuteOperationAsync(Tool(McpDatasetTools.ListDatasets), """{"format":"compact"}""", Session());
+        var json = await Executor(catalog).ExecuteOperationAsync(Tool(McpDatasetTools.SearchCatalog), """{"format":"compact"}""", Session());
 
         using var doc = JsonDocument.Parse(json);
         var entry = doc.RootElement.GetProperty("datasets")[0];

@@ -192,10 +192,10 @@ public sealed class McpTokenEfficientRetrievalTests
             Substitute.For<ILineageGraphStore>(),
             _metadata);
 
-        var tool = new McpToolDefinition(McpDatasetTools.GetTableSchema, "Get schema", "{}", TargetGraphQLOperation: "get_table_schema");
+        var tool = new McpToolDefinition(McpDatasetTools.DescribeDataset, "Describe", "{}", TargetGraphQLOperation: McpDatasetTools.DescribeDataset);
         var session = new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
-        var resultJson = await handler.ExecuteToolAsync(tool, """{"datasets":["sales.public.orders","sales.public.customers"]}""", session);
+        var resultJson = await handler.ExecuteToolAsync(tool, """{"format":"compact","datasets":["sales.public.orders","sales.public.customers"]}""", session);
 
         var result = JsonSerializer.Deserialize<McpTableSchemaResult>(resultJson, JsonOpts);
         result.ShouldNotBeNull();
@@ -211,7 +211,7 @@ public sealed class McpTokenEfficientRetrievalTests
     }
 
     [Fact]
-    public async Task McpToolExecutionHandler_FindRelevantTables_ReturnsRankedCandidatesAndJoinPaths()
+    public async Task McpToolExecutionHandler_SearchCatalogWithJoins_ReturnsRankedCandidatesAndJoinPaths()
     {
         var discovery = Substitute.For<ICatalogDiscoveryService>();
         var hit = new CatalogSearchHit(
@@ -242,21 +242,21 @@ public sealed class McpTokenEfficientRetrievalTests
             Substitute.For<ILineageGraphStore>(),
             _metadata);
 
-        var tool = new McpToolDefinition(McpDatasetTools.FindRelevantTables, "Find relevant tables", "{}", TargetGraphQLOperation: "find_relevant_tables");
+        var tool = new McpToolDefinition(McpDatasetTools.SearchCatalog, "Search", "{}", TargetGraphQLOperation: McpDatasetTools.SearchCatalog);
         var session = new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
-        var resultJson = await handler.ExecuteToolAsync(tool, """{"use_case":"Customer margin and revenue report","domain":"sales","limit":5}""", session);
+        var resultJson = await handler.ExecuteToolAsync(tool, """{"query":"Customer margin and revenue report","domain":"sales","limit":5,"includeJoins":true}""", session);
 
-        var result = JsonSerializer.Deserialize<McpUseCaseDiscoveryResult>(resultJson, JsonOpts);
-        result.ShouldNotBeNull();
-        result.UseCase.ShouldBe("Customer margin and revenue report");
-        result.TotalCandidates.ShouldBe(1);
-        result.Candidates[0].Dataset.ShouldBe("sales.public.orders");
-        result.Candidates[0].MatchedColumns.ShouldBe(["amount"]);
-        result.Candidates[0].Relations.ShouldHaveSingleItem().TargetTable.ShouldBe("sales.public.customers");
-        result.Candidates[0].Relations[0].FromColumn.ShouldBe("customer_id");
-        result.Candidates[0].Relations[0].ToColumn.ShouldBe("id");
-        result.RecommendedNextStep.ShouldNotBeNull();
-        result.RecommendedNextStep.ShouldContain("get_table_schema");
+        using var doc = JsonDocument.Parse(resultJson);
+        var root = doc.RootElement;
+        root.GetProperty("query").GetString().ShouldBe("Customer margin and revenue report");
+        root.GetProperty("total_hits").GetInt32().ShouldBe(1);
+        var candidate = root.GetProperty("datasets")[0];
+        candidate.GetProperty("table").GetString().ShouldBe("sales.public.orders");
+        candidate.GetProperty("matched_columns").EnumerateArray().Select(c => c.GetString()).ShouldBe(["amount"]);
+        var join = candidate.GetProperty("join_relations").EnumerateArray().ShouldHaveSingleItem();
+        join.GetProperty("target_table").GetString().ShouldBe("sales.public.customers");
+        join.GetProperty("join_condition").GetString().ShouldBe("orders.customer_id = customers.id");
+        root.GetProperty("recommended_next_step").GetString()!.ShouldContain("describe_dataset");
     }
 }

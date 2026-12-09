@@ -118,7 +118,7 @@ public sealed class McpDataTargetResolverAsyncTests
         var registry = new McpToolRegistry(Options.Create(new GatewayOptions()), new FixedDemoDataSwitch(false));
         var querySqlTool = registry.FindTool(McpDatasetTools.QuerySql)!;
         var invokeApiTool = registry.FindTool(McpDatasetTools.InvokeApi)!;
-        var listTool = registry.FindTool("list_datasets")!;
+        var listTool = registry.FindTool("search_catalog")!;
 
         var sqlTables = await AiDataGuardrailService.ParseTablesFromToolAsync(
             querySqlTool,

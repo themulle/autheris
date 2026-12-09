@@ -125,22 +125,6 @@ public sealed class McpToolRegistry : IMcpToolRegistry
         ));
         }
 
-        // 3. Built-in tool: Query Data Catalog Metadata
-        RegisterBuiltIn(new McpToolDefinition(
-            Name: "query_data_catalog",
-            Description: "Inspects enterprise data catalog assets, classifications, and data stewards.",
-            InputJsonSchema: """
-            {
-              "type": "object",
-              "properties": {
-                "tableName": { "type": "string", "description": "Table or asset name to inspect." }
-              }
-            }
-            """,
-            TargetGraphQLOperation: "query GetCatalogMetadata($tableName: String) { catalogAssets(tableName: $tableName) { tableName sensitivity classification owner tags } }",
-            TargetTable: new TableIdentifier("governance", "catalog", "assets")
-        ));
-
         // 4. Built-in tool: simulate_query (F-AI-04 Pre-Flight AST Simulator & Token Guard)
         var simulateQuery = new McpToolDefinition(
             Name: "simulate_query",

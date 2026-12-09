@@ -114,7 +114,7 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
 
         var names = tools.Select(t => t.Name).ToList();
         names.ShouldContain("query_graphql");
-        names.ShouldContain("list_datasets");
+        names.ShouldContain("search_catalog");
         names.ShouldContain("describe_dataset");
         names.ShouldContain("sample_rows");
         tools.Single(t => t.Name == "sample_rows").JsonSchema.GetProperty("required")[0].GetString().ShouldBe("dataset");
@@ -132,7 +132,7 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
     {
         await using var client = await ConnectAsync();
 
-        var result = await client.CallToolAsync("list_datasets", new System.Collections.Generic.Dictionary<string, object?>());
+        var result = await client.CallToolAsync("search_catalog", new System.Collections.Generic.Dictionary<string, object?>());
 
         result.IsError.ShouldNotBe(true);
         var text = result.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Single().Text;
@@ -154,7 +154,7 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
     public async Task ClientToolSelection_NarrowsToolsInstructionsAndCallsOverHttpTransport()
     {
         var httpHeader = AuthenticatedHttpClient();
-        httpHeader.DefaultRequestHeaders.Add("X-Autheris-Tools", "list_datasets,search_catalog,describe_dataset,describe_my_access");
+        httpHeader.DefaultRequestHeaders.Add("X-Autheris-Tools", "list_containers,search_catalog,describe_dataset,describe_my_access");
         await using var headerClient = await McpClient.CreateAsync(new HttpClientTransport(
             new HttpClientTransportOptions { Endpoint = new Uri(httpHeader.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp },
             httpHeader,
@@ -167,7 +167,7 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
         headerClient.ServerInstructions.ShouldNotContain("autheris://", Case.Insensitive);
 
         var tools = await headerClient.ListToolsAsync();
-        tools.Select(t => t.Name).ShouldBe(["describe_dataset", "describe_my_access", "list_datasets", "search_catalog"]);
+        tools.Select(t => t.Name).ShouldBe(["describe_dataset", "describe_my_access", "list_containers", "search_catalog"]);
         foreach (var tool in tools)
         {
             var description = tool.Description ?? string.Empty;
@@ -195,13 +195,13 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
         await using var queryClient = await McpClient.CreateAsync(new HttpClientTransport(
             new HttpClientTransportOptions
             {
-                Endpoint = new Uri(httpQuery.BaseAddress!, "/mcp?tools=list_datasets,search_catalog"),
+                Endpoint = new Uri(httpQuery.BaseAddress!, "/mcp?tools=list_containers,search_catalog"),
                 TransportMode = HttpTransportMode.StreamableHttp
             },
             httpQuery,
             ownsHttpClient: true));
 
-        (await queryClient.ListToolsAsync()).Select(t => t.Name).ShouldBe(["list_datasets", "search_catalog"]);
+        (await queryClient.ListToolsAsync()).Select(t => t.Name).ShouldBe(["list_containers", "search_catalog"]);
     }
 
     [Fact]

@@ -104,13 +104,13 @@ public sealed class McpPromptTests
     public void Explore_prompt_names_only_enabled_tools()
     {
         var all = PromptText("explore_dataset", Switches());
-        all.ShouldContain("1. Call describe_dataset or get_my_permissions for 'sales.public.orders'");
+        all.ShouldContain("1. Call describe_dataset or describe_my_access for 'sales.public.orders'");
         all.ShouldContain("2. Call sample_rows");
         all.ShouldContain("3. Recommend the best query strategy (query_graphql, query_sql or query_dataset)");
         all.ShouldContain(McpResourceProvider.QueryGuideDocUri);
 
         var sqlOnly = PromptText("explore_dataset", Switches("query_graphql", "query_dataset", "sample_rows", "describe_dataset"));
-        sqlOnly.ShouldContain("1. Call get_my_permissions for");
+        sqlOnly.ShouldContain("1. Call describe_my_access for");
         sqlOnly.ShouldContain("2. Recommend the best query strategy (query_sql)");
         sqlOnly.ShouldNotContain("query_graphql");
         sqlOnly.ShouldNotContain("query_dataset");

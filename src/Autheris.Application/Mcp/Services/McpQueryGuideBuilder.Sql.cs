@@ -51,9 +51,9 @@ public static partial class McpQueryGuideBuilder
             sb.AppendLine($"- **Static Check (`{McpDatasetTools.AnalyzeQuery}`):** Validates a read-only SQL statement without executing it (`sql`, optional `dataSource`, optional allowlisted `targetScope`), returning the execution verdict, cost estimate, and index hints (no data values).");
         }
 
-        if (Tool(switches, McpDatasetTools.ListDatasets))
+        if (Tool(switches, McpDatasetTools.SearchCatalog))
         {
-            sb.AppendLine($"- **Table Names:** `{McpDatasetTools.ListDatasets}` returns each table's `sqlName` (`<catalog>.<schema>.<table>`).");
+            sb.AppendLine($"- **Table Names:** `{McpDatasetTools.SearchCatalog}` returns each table's `sqlName` (`<catalog>.<schema>.<table>`).");
         }
 
         sb.AppendLine();

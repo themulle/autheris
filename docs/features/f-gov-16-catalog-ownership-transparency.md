@@ -23,7 +23,7 @@ flowchart TD
     end
 
     subgraph GovernanceGateway ["Autheris Governance Gateway"]
-        McpCatalog["McpDatasetCatalog<br/>(list_datasets / describe_dataset)"]
+        McpCatalog["McpDatasetCatalog<br/>(search_catalog / describe_dataset)"]
         GqlCatalog["Query.GetCatalogAsync<br/>(GraphQL catalog query)"]
         VisibilityEngine["CatalogVisibility<br/>(FilterForSubject / ComputeAccessStatus)"]
         MaskingMiddleware["MaskedFieldsMiddleware<br/>(Hot Chocolate Request Pipeline)"]
@@ -37,7 +37,7 @@ flowchart TD
         OwnerRepo["IContainerOwnership"]
     end
 
-    McpAgent -->|list_datasets(tag) / describe_dataset| McpCatalog
+    McpAgent -->|search_catalog(tag) / describe_dataset| McpCatalog
     GqlClient -->|catalog(tag)| GqlCatalog
     GqlClient -->|GraphQL Queries| MaskingMiddleware
 
@@ -57,7 +57,7 @@ flowchart TD
 > **Limitation - dataset tags and visibility tiers:** Dataset tags and the visibility tiers `Hidden`, `Summary` and `Full` are part of the catalog model but are not persisted in the governance database. Tables therefore always carry no tags and the default visibility, and the tag filters and tier behavior described below have no effect on stored data. Access status (`GRANTED`, `PENDING`, `NONE`) and data ownership are persisted and work as described.
 
 - **`McpDatasetCatalog` & `McpDatasetTools`:**
-  - `list_datasets(search, domain, tag, offset, limit)`: Filters datasets by tag (case-insensitive substring/equality), populates `tags` on `McpDatasetSummary`, and attaches dynamic `accessStatus` (`GRANTED`, `PENDING`, `NONE`).
+  - `search_catalog(domain, tag, offset, limit)` without `query`: Filters datasets by tag (case-insensitive substring/equality), populates `tags` on `McpDatasetSummary`, and attaches dynamic `accessStatus` (`GRANTED`, `PENDING`, `NONE`).
   - `describe_dataset(dataset)`: Resolves the owner of the table from its container (`IContainerOwnership`: the owner group, shown with the container contact), populating `dataOwner` (formatted as `DisplayName <email>` or the owner group). Returns `accessStatus` and `tags`.
 - **`CatalogVisibility` Service:**
   - `ComputeAccessStatus(table, activeConsents, pendingRequests, isAdmin)`: Determines the caller's relationship to the table:
@@ -81,7 +81,7 @@ flowchart TD
 #### Listing Datasets with Tag Filtering
 ```json
 {
-  "name": "list_datasets",
+  "name": "search_catalog",
   "arguments": {
     "tag": "financial",
     "limit": 20
@@ -247,7 +247,7 @@ query GetOrderDetails {
 ## 4. Security, Zero-Trust & Fail-Closed Behavior
 
 1. **Zero Existence Oracle (OWASP API1:2023), applies once visibility tiers can be stored (see limitation above):**
-   - Tables configured with `DatasetVisibility.Hidden` where the caller has no active Allow consent fail closed. They do not appear in `list_datasets`, GraphQL `catalog`, or search queries. Direct lookups (`describe_dataset`, `sample_rows`) throw `TableNotFoundException`, returning an identical response to non-existent tables.
+   - Tables configured with `DatasetVisibility.Hidden` where the caller has no active Allow consent fail closed. They do not appear in `search_catalog`, GraphQL `catalog`, or search queries. Direct lookups (`describe_dataset`, `sample_rows`) throw `TableNotFoundException`, returning an identical response to non-existent tables.
 2. **Graduated Discoverability (OWASP API3:2023), applies once visibility tiers can be stored (see limitation above):**
    - Tables with `DatasetVisibility.Summary` allow consumers to discover dataset existence and contact the data owner (`DataOwner`), while column schemas remain completely withheld (`Columns: []`) until consent is requested and approved.
 3. **Tamper-Proof Response Masking Metadata:**

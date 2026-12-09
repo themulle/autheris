@@ -439,7 +439,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
                 var restrictedScores = new Dictionary<TableIdentifier, int>();
                 // A caller-visible table registered after the last index build or delta is not in the index yet. As in the listing search
                 // (FilterAndRankBySearchAsync) it is matched on its non-hidden text and follows the index hits, so search never drops a table
-                // that list_datasets returns while the index catches up. The caller-visible verification below applies to it as well.
+                // that the search_catalog listing returns while the index catches up. The caller-visible verification below applies to it as well.
                 var unindexed = searchable
                     .Where(t => !_searchEngine.ContainsTable(t.Identifier) &&
                                 DiscoveryVisibleTextMatcher.MatchesNonHiddenTextTerms(t, trimmed))

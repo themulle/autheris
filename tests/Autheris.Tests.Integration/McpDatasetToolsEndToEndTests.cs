@@ -294,9 +294,9 @@ public sealed class McpDatasetToolsEndToEndTests : IClassFixture<McpDatasetTools
         await SeedCatalogAndConsentAsync();
         var client = Client();
 
-        var (listError, list) = await CallAsync(client, "list_datasets", new { search = "crane" });
+        var (listError, list) = await CallAsync(client, "search_catalog", new { query = "crane" });
         listError.ShouldBeFalse(list.ToString());
-        list.GetProperty("datasets").EnumerateArray().Select(d => d.GetProperty("id").GetString()).ShouldBe(["default.main.mcp_cranes"]);
+        list.GetProperty("datasets").EnumerateArray().Select(d => d.GetProperty("table").GetString()).ShouldBe(["default.main.mcp_cranes"]);
 
         var (describeError, description) = await CallAsync(client, "describe_dataset", new { dataset = "default.main.mcp_cranes" });
         describeError.ShouldBeFalse(description.ToString());

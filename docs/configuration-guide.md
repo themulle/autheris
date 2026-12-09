@@ -869,7 +869,7 @@ Exposes authorized GraphQL persisted queries as typed tools for autonomous AI ag
 
 The server is stateless: every request runs with the identity of its own HTTP request, there are no MCP sessions and no legacy SSE transport (`/mcp/sse`, `/mcp/message`) any more. If Entra ID or AD FS is enabled, the gateway publishes the OAuth metadata (RFC 9728) at `/.well-known/oauth-protected-resource<EndpointPath>` with these issuers as authorization servers; 401 responses of the MCP endpoint point to it via `WWW-Authenticate: Bearer resource_metadata=…`. This way MCP clients find out without further configuration where to obtain a token.
 
-The dataset tools `list_datasets`, `describe_dataset`, `query_graphql` and `sample_rows` ([F-AI-11](features/f-ai-11-mcp-dataset-tools.md)) are always registered and need no entry in `AllowedOperations`. Agents preferably query data with `query_graphql`. Every MCP tool is decided by the Access Decision Point; consent, row filters and masking apply in every case.
+The dataset tools `search_catalog`, `describe_dataset`, `query_graphql` and `sample_rows` ([F-AI-11](features/f-ai-11-mcp-dataset-tools.md)) are always registered and need no entry in `AllowedOperations`. Agents preferably query data with `query_graphql`. Every MCP tool is decided by the Access Decision Point; consent, row filters and masking apply in every case.
 
 ```json
 "Mcp": {
@@ -879,8 +879,7 @@ The dataset tools `list_datasets`, `describe_dataset`, `query_graphql` and `samp
   "MaxResultRows": 100,
   "AllowedOperations": [
     "query_customers",
-    "query_invoices",
-    "query_data_catalog"
+    "query_invoices"
   ]
 }
 ```

@@ -87,7 +87,7 @@ public sealed partial class TransportEnforcementTests
         (await BodyAsync(await client.GetAsync("/odata/v4/$openapi"))).ShouldNotContain("s_items");
 
         await using var mcp = await McpTestClient.ConnectAsync(client);
-        var (_, list) = await McpTestClient.CallAsync(mcp, "list_datasets", new { });
+        var (_, list) = await McpTestClient.CallAsync(mcp, "search_catalog", new { });
         list.ShouldNotContain("s_items");
 
         // t_items stays listed: hiding is per source
