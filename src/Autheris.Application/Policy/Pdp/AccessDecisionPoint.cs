@@ -31,6 +31,7 @@ using Microsoft.Extensions.Options;
 
 public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 {
+    private readonly IIndividualGrantLimits _grantLimits;
     private readonly IOptions<GatewayOptions> _options;
     private readonly IConsentRepository? _consentRepository;
     private readonly IConsentResolutionService? _resolutionService;
@@ -87,8 +88,10 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
         IProtectionSnapshotProvider? protectionProvider = null,
         Autheris.Application.Governance.Policy.IAccessPolicySettingsProvider? accessPolicySettings = null,
         Autheris.Application.Identity.IIdentityRealmRegistry? realmRegistry = null,
-        Autheris.Application.Policy.Protection.IUnmaskGrantResolver? unmaskResolver = null)
+        Autheris.Application.Policy.Protection.IUnmaskGrantResolver? unmaskResolver = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _protectionProvider = protectionProvider;
         _accessPolicySettings = accessPolicySettings;
@@ -114,7 +117,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
         _productRepository = productRepository;
         _unmaskResolver = unmaskResolver;
         _writeGrantEvaluator = writeGrantEvaluator ?? (_consentRepository != null
-            ? new Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator(_consentRepository, policyDependencyIndex, _timeProvider)
+            ? new Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator(_consentRepository, policyDependencyIndex, _timeProvider, individualGrantLimits: _grantLimits)
             : null);
 
         if (_consentRepository != null && _resolutionService != null)
@@ -143,7 +146,8 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                 _protectionProvider,
                 _accessPolicySettings,
                 _realmRegistry,
-                unmaskResolver);
+                unmaskResolver,
+                _grantLimits);
         }
     }
 
@@ -734,6 +738,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             objects.Select(static o => o.Identifier).ToList(),
             subject.TenantId,
             _timeProvider.GetUtcNow(),
+            _grantLimits,
             ct,
             _policy?.OwnershipRepository ?? _ownershipRepository,
             objects).ConfigureAwait(false);
@@ -791,7 +796,10 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             groups,
             decision.Grants,
             decision.PolicyEpoch,
-            request.Subject.GroupResolutionStatus == GroupResolutionStatus.Complete);
+            request.Subject.GroupResolutionStatus == GroupResolutionStatus.Complete)
+        {
+            SourceDecision = decision
+        };
     }
 
     private static string ResolveMaskType(string columnName, TableAccessDecision decision, TableMetadata metadata)

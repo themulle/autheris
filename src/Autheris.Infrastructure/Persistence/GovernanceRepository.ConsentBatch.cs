@@ -82,7 +82,7 @@ public partial class GovernanceRepository
 
                     var present = list.Select(static c => c.Id).ToHashSet();
                     list.AddRange(patterns.Where(p => present.Add(p.Id)));
-                    list.RemoveAll(c => !c.IsActive(atTime) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime));
+                    list.RemoveAll(c => !c.IsActive(atTime, _grantLimits) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime));
                 }
 
                 await HydrateConsentsBatchAsync(conn, lists.Values.SelectMany(static l => l).DistinctBy(static c => c.Id).ToList(), ct).ConfigureAwait(false);

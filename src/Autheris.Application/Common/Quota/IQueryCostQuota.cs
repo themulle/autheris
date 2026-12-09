@@ -43,3 +43,12 @@ public interface IQueryCostQuota
     Task<CostQuotaResult?> SettleAsync(QueryCostAdmission admission, int actualCost, CancellationToken ct);
     Task ChargeFailureFeeAsync(ClaimsPrincipal principal, CancellationToken ct);
 }
+
+/// <summary>
+/// Read-only view of <see cref="IQueryCostQuota"/> for explaining access: whether statements of a caller are metered.
+/// It resolves the caller tier like admission does but never reserves, settles or charges anything.
+/// </summary>
+public interface IQueryCostQuotaInspector
+{
+    Task<bool> IsMeteredAsync(ClaimsPrincipal? principal, CancellationToken ct);
+}

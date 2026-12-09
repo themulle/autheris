@@ -107,6 +107,9 @@ public sealed class GatewayStartupValidatorGoldenTests : IDisposable
             Prod("OperationalInvariants_DevOptions", ("Dev:Preset", "bogus")),
             Dev("OperationalInvariants_DevOptions", ("Dev:Preset", "bogus")),
 
+            // DataProtectionKeyRing
+            Prod("DataProtectionKeyRing_ConflictingDirectories", ("DataProtection:KeyDirectory", "/keys/a"), ("Authentication:BasicAuth:Session:KeyDirectory", "/keys/b")),
+
             // 12 BasicAuthSession
             Prod("BasicAuthSession_RequiresBasicAuth", ("Authentication:BasicAuth:Session:Enabled", "true")),
 
@@ -176,6 +179,8 @@ public sealed class GatewayStartupValidatorGoldenTests : IDisposable
         Dev("Warnings_DevelopmentCatalogDiscoveryDeprecated", ("Catalog:AllowAuthenticatedCatalogDiscovery", "true")),
         Dev("Warnings_DevelopmentDbtMappedDatabaseWithoutWebSqlMapping", ("Dbt:DatabaseMappings:sales", "pgdata"), ("DataSources:Allowlist:0", "sales"), ("DataSources:Connections:pgdata:Provider", "PostgreSql"), ("DataSources:Connections:pgdata:ConnectionString", "Host=p;Database=p"), ("DataSources:Connections:pgdata:DefaultSchema", "public")),
         Prod("Warnings_ProductionDefault"),
+        Prod("Warnings_ProductionDataProtectionKeyDirectoryConfigured", ("DataProtection:KeyDirectory", "/keys/shared")),
+        Dev("Warnings_DevelopmentNoDataProtectionWarning"),
         Prod("Warnings_ProductionWarnFlags", ("Insecure:warn_allow_all_cors_origins", "true"), ("AllowInsecureWarnFlagsInProduction", "true")),
         Prod("Warnings_ProductionTenantCollisionLoggedCritical", ("Authentication:ForwardAuth:AllowedTenantIds:0", "Acme"), ("Authentication:ForwardAuth:AllowedTenantIds:1", "ACME")),
     ];

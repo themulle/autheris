@@ -16,13 +16,11 @@ using Xunit;
 namespace Autheris.Tests.Unit.Governance;
 
 /// <summary>WP-SC-10 / SEC-SC-16: keyset cursors, tenant-bound paged audit and consent listings, clamped-grant report.</summary>
-[Collection("IndividualGrantLimits")]
-public sealed class PagingTests : IDisposable
+public sealed class PagingTests
 {
-    // The read-time clamp exists only for operator-configured limits (no compiled-in ceilings); these tests exercise a 180/30/365 day profile.
-    public PagingTests() => IndividualGrantLimits.Configure(TimeSpan.FromDays(180), TimeSpan.FromDays(30), TimeSpan.FromDays(365));
-
-    public void Dispose() => IndividualGrantLimits.Reset();
+    // The read-time clamp exists only for operator-configured limits (no compiled-in ceilings); these tests exercise a 180/30 day profile,
+    // passed explicitly or registered in the request services like a host does.
+    private static readonly IIndividualGrantLimits Limits = IndividualGrantLimits.Create(TimeSpan.FromDays(180), TimeSpan.FromDays(30));
 
     private static readonly DateTimeOffset Now = new(2026, 10, 16, 12, 0, 0, TimeSpan.Zero);
     private static readonly TableIdentifier Orders = new("default", "sales", "orders");
@@ -113,7 +111,7 @@ public sealed class PagingTests : IDisposable
         int pages = 0;
         do
         {
-            var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(new TenantId("t1"), AfterId: after, PageSize: 10), false, Now);
+            var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(new TenantId("t1"), AfterId: after, PageSize: 10), false, Now, Limits);
             seen.AddRange(page.Items.Select(c => c.Id));
             after = page.NextAfterId;
             pages++;
@@ -130,7 +128,7 @@ public sealed class PagingTests : IDisposable
     {
         var repo = new ConsentPages([C(1, tenant: "t1"), C(2, tenant: "t2")]);
 
-        var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(new TenantId("t1")), false, Now);
+        var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(new TenantId("t1")), false, Now, Limits);
 
         page.Items.ShouldHaveSingleItem().TenantId.Value.ShouldBe("t1");
     }
@@ -145,10 +143,10 @@ public sealed class PagingTests : IDisposable
         var repo = new ConsentPages([legacyActive, legacyExpired, normal, role]);
         var q = new ConsentPageQuery(new TenantId("t1"));
 
-        var activeClamped = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: true, Now);
+        var activeClamped = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: true, Now, Limits);
         activeClamped.Items.Select(c => c.Id).ShouldBe([legacyActive.Id]);
 
-        var allClamped = await ConsentPageReader.ReadAsync(repo, q with { IncludeInactive = true }, clampedOnly: true, Now);
+        var allClamped = await ConsentPageReader.ReadAsync(repo, q with { IncludeInactive = true }, clampedOnly: true, Now, Limits);
         allClamped.Items.Select(c => c.Id).OrderBy(i => i).ShouldBe([legacyActive.Id, legacyExpired.Id]);
     }
 
@@ -160,8 +158,8 @@ public sealed class PagingTests : IDisposable
         var repo = new ConsentPages([active, expired]);
         var q = new ConsentPageQuery(new TenantId("t1"), IncludeInactive: true);
 
-        var inactive = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: false, Now, inactiveOnly: true);
-        var all = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: false, Now);
+        var inactive = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: false, Now, IndividualGrantLimits.Unbounded, inactiveOnly: true);
+        var all = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: false, Now, IndividualGrantLimits.Unbounded);
 
         inactive.Items.Select(c => c.Id).ShouldBe([expired.Id]);
         all.Items.Select(c => c.Id).OrderBy(i => i).ShouldBe([active.Id, expired.Id]);
@@ -173,7 +171,7 @@ public sealed class PagingTests : IDisposable
         var all = Enumerable.Range(1, 400).Select(i => C(i)).ToList(); // nothing is clamped
         var repo = new ConsentPages(all);
 
-        var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(new TenantId("t1"), PageSize: 10), clampedOnly: true, Now);
+        var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(new TenantId("t1"), PageSize: 10), clampedOnly: true, Now, Limits);
 
         page.Items.ShouldBeEmpty();
         repo.PageCalls.ShouldBe(ConsentPageReader.MaxScanPages);
@@ -185,6 +183,7 @@ public sealed class PagingTests : IDisposable
     private static DefaultHttpContext Ctx(string role, string tenant = "t1", IContainerOwnership? owners = null, params (string Name, string Value)[] query)
     {
         var services = new ServiceCollection();
+        services.AddSingleton(Limits);
         if (owners != null) services.AddSingleton(owners);
         services.AddLogging();
         services.AddSingleton<Autheris.Application.Common.Paging.IListCursorCodec>(CursorCodec);

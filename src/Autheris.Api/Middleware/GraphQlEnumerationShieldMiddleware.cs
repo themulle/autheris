@@ -655,6 +655,16 @@ public sealed class GraphQlEnumerationShieldMiddleware
                     || (registered.Definition.TenantId is { } procTenant
                         && !string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase)))
                 {
+                    // A miss costs what an invisible procedure costs: the visibility stage runs against a never-visible placeholder.
+                    try
+                    {
+                        await execService.EvaluateUnknownAsync(caller, tenantId, context.RequestAborted).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // Nothing reaches the caller; the answer is "not visible" either way.
+                    }
+
                     return false;
                 }
 

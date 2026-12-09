@@ -50,11 +50,6 @@ public static partial class ProductEndpoints
             }
 
             var result = await service.ListAsync(EndpointSecurity.GetSecurityContext(context), caller, after, page.Limit, context.RequestAborted).ConfigureAwait(false);
-            if (result.ScanLimitReached)
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "The list is too large to page.", context);
-            }
-
             return Results.Ok(new Page<ProductDiscoveryItem>(result.Items, context.WrapNextCursor(result.NextAfter, binding)));
         });
 

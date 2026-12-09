@@ -613,6 +613,8 @@ public sealed class Batch5SecurityTestsB : IDisposable
         services.AddScoped(_ => enforcer);
         services.AddScoped(_ => identityStore);
         services.AddScoped(_ => realmRegistry);
+        // No protection or metadata source: nothing is a step-up table, so the live-identity checks decide.
+        services.AddScoped<Autheris.Application.Security.IHitLStepUpEnforcer>(_ => new Autheris.Application.Security.HitLStepUpEnforcer());
         var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
         var deliveryService = new CdcWebhookDeliveryService(

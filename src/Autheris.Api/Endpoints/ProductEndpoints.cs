@@ -174,6 +174,11 @@ public static partial class ProductEndpoints
             ApiProblems.LogFailure(context, ex, ApiErrorCodes.InvalidJson);
             return ApiProblems.BadRequest(ApiErrorCodes.InvalidJson, "The request body is not valid JSON.", context);
         }
+        catch (InvalidCursorException)
+        {
+            // Tampered, foreign and malformed cursors share one fixed answer.
+            return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is invalid.", context);
+        }
         catch (Exception ex) when (ex is ArgumentException or FormatException)
         {
             ApiProblems.LogFailure(context, ex, ApiErrorCodes.BadRequest);

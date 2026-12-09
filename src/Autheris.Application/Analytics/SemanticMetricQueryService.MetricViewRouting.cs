@@ -374,7 +374,7 @@ public sealed partial class SemanticMetricQueryService
             .ToList();
 
         var allSubjectConsents = (await _consentRepository.GetAllActiveConsentsForSubjectsAsync(subjects, roles, now, tenantId, ct).ConfigureAwait(false))
-            .Where(c => c.TenantId == tenantId && c.IsActive(now) && c.Effect == ConsentEffect.Allow)
+            .Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits) && c.Effect == ConsentEffect.Allow)
             .ToList();
 
         // Collect all metric-scoped, semantic-object, and backing-table Allow consents that already authorized the backing models.
@@ -409,7 +409,7 @@ public sealed partial class SemanticMetricQueryService
         foreach (var cid in candidateIds.Distinct())
         {
             var specific = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, cid, now, tenantId, ct).ConfigureAwait(false);
-            foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now) && c.Effect == ConsentEffect.Allow))
+            foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits) && c.Effect == ConsentEffect.Allow))
             {
                 if (sourceConsents.All(existing => existing.Id != c.Id))
                 {

@@ -19,6 +19,11 @@ public sealed class RowFilterSqlBuilder : IRowFilterSqlBuilder
     };
 
     private readonly IRlsFilterGenerator _rlsFilterGenerator;
+
+    /// <summary>Whether a stored literal filter with this operator can be rendered (the operators of the decision path).</summary>
+    public static bool IsEvaluatedOperator(string? @operator) =>
+        @operator is not null && AllowedFilterOperators.Contains(@operator);
+
     private static readonly TypedRowFilterBuilder _typedBuilder = new();
     private static readonly PolicyPredicateRenderer _renderer = new();
 

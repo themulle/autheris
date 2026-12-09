@@ -90,7 +90,7 @@ public static partial class ConsentApiEndpoints
 
         var provisioning = gatewayOptions is null
             ? new Dictionary<Guid, GrantProvisioningDto>()
-            : await ProvisioningEndpoints.LookupAsync([consent], gatewayOptions.CurrentValue, provisioningStore, ct).ConfigureAwait(false);
+            : await ProvisioningEndpoints.LookupAsync([consent], gatewayOptions.CurrentValue, provisioningStore, Autheris.Application.Governance.Grants.IndividualGrantLimitsResolution.GetIndividualGrantLimits(context.RequestServices), ct).ConfigureAwait(false);
         return Results.Ok(ToGrantDto(consent) with { Provisioning = provisioning.GetValueOrDefault(consent.Id) });
     }
 

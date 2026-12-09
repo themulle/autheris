@@ -35,8 +35,11 @@ public sealed class EffectiveAccessService(
     IAuditWriter audit,
     IVirtualFilterSnapshotProvider? filterSnapshots = null,
     ICatalogVersionProvider? catalogVersionProvider = null,
-    TimeProvider? timeProvider = null) : IEffectiveAccessService
+    TimeProvider? timeProvider = null,
+    IIndividualGrantLimits? individualGrantLimits = null) : IEffectiveAccessService
 {
+    private readonly IIndividualGrantLimits _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
+
     private const int MaxSubjectLength = 256;
     private static readonly Regex SubjectIdFormat = new(
         @"^[A-Za-z0-9._:@\-]+$",
@@ -370,7 +373,7 @@ public sealed class EffectiveAccessService(
             .Where(c =>
                 c.Effect == ConsentEffect.Allow &&
                 c.TenantId == tenant &&
-                c.IsActive(now) &&
+                c.IsActive(now, _grantLimits) &&
                 ConsentResolutionService.IsTableTargetMatch(c, table) &&
                 GranteeMatcher.MatchesGrant(c.GranteeType, c.GranteeSid, subjectSids.First(), subjectSids, subjectSids))
             .ToList();

@@ -276,11 +276,11 @@ public static partial class TrinoMetadataQueryHandler
         // Security review: Deny columns must be hidden for every subject the data path evaluates (user SID, group SIDs and
         // roles), not only for consents issued directly to the user. The subject set is gathered exactly like
         // CatalogVisibility does and loaded in one batch call for all tables (no per-table query).
-        var columnSubjects = columnTables.Count > 0 ? await LoadColumnSubjectsAsync(user, tenantId, consentRepository, ct).ConfigureAwait(false) : null;
+        var columnSubjects = columnTables.Count > 0 ? await LoadColumnSubjectsAsync(user, tenantId, consentRepository, visibility.GrantLimits, ct).ConfigureAwait(false) : null;
         var decisions = columnTables.Count > 0
             ? await TryDecideManyAsync(visibility.DecisionPoint, user, tenantId, columnTables, ct).ConfigureAwait(false)
             : null;
-        var resolver = consentResolver ?? new ConsentResolutionService();
+        var resolver = consentResolver ?? new ConsentResolutionService(individualGrantLimits: visibility.GrantLimits);
         var callerScopes = CatalogColumnAccessResolver.ForResolver(Autheris.Domain.Security.TokenAccessScope.GetScopeSet(user.Claims));
 
         if (columnTables.Count > 0 && decisions != null)
@@ -379,6 +379,7 @@ public static partial class TrinoMetadataQueryHandler
         ClaimsPrincipal user,
         TenantId tenantId,
         IConsentRepository? consentRepository,
+        IIndividualGrantLimits grantLimits,
         CancellationToken ct)
     {
         // Same subject set as CatalogVisibility.VisibleTablesAsync: user SID (or identity name), group SIDs and roles.
@@ -395,7 +396,7 @@ public static partial class TrinoMetadataQueryHandler
             groupSids.Append(userSid.Value).ToList(), roles, now, tenantId, ct).ConfigureAwait(false);
 
         var byTable = consents
-            .Where(c => c.IsActive(now))
+            .Where(c => c.IsActive(now, grantLimits))
             .GroupBy(c => c.TableIdentifier)
             .ToDictionary(g => g.Key, g => g.ToList());
 

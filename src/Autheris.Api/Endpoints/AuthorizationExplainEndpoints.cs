@@ -39,6 +39,7 @@ public static class AuthorizationExplainEndpoints
         ExplainOutcome.Ok => Results.Ok(payload),
         ExplainOutcome.BadRequest => SafeErrorResults.BadRequest(ApiErrorCodes.BadRequest, "The request is missing or contains invalid fields.", context),
         ExplainOutcome.Forbidden => SafeErrorResults.Problem(StatusCodes.Status403Forbidden, ApiErrorCodes.CrossTenantAccessForbidden, "The caller may not explain access for this subject.", context),
+        ExplainOutcome.TraceUnavailable => SafeErrorResults.Problem(StatusCodes.Status503ServiceUnavailable, ApiErrorCodes.ServiceUnavailable, "Access explanation is temporarily unavailable.", context),
         _ => SafeErrorResults.Problem(StatusCodes.Status404NotFound, ApiErrorCodes.ResourceNotFound, "The requested resource was not found.", context)
     };
 }

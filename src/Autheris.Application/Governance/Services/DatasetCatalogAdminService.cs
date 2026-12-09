@@ -229,6 +229,20 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             }
         }
 
+        // Every loosening of a discovery protection (unhide, re-enable samples, remove a hidden column) is administrator-only; a dataset owner
+        // may only tighten. The refusal is audited; the store repeats the check against the locked row, so a protection an administrator adds
+        // between this read and the write cannot be lifted either. An administrator's loosening is named in the visibility change entry.
+        var loosened = LooseningsOf(before.Catalog, edit.DiscoveryHidden, edit.SamplesDisabled, requestedHiddenColumns);
+        if (!actor.IsAdmin && loosened.Length > 0)
+        {
+            if (!dryRun)
+            {
+                await AuditLooseningDeniedAsync(actor, table, source, loosened, ct).ConfigureAwait(false);
+            }
+
+            return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden);
+        }
+
         var max = _options.CurrentValue.Catalog.MaxTagsPerDataset;
         if (!TryNormalizeList(edit.ReplaceTags, out var replace) || !TryNormalizeList(edit.AddTags, out var add) || !TryNormalizeList(edit.RemoveTags, out var remove))
         {
@@ -296,6 +310,12 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             case { Status: DatasetSettingsWriteStatus.PreconditionFailed }:
                 return new DatasetCatalogResult(DatasetCatalogOutcome.PreconditionFailed);
             case { Status: DatasetSettingsWriteStatus.UnhideRefused }:
+                if (!dryRun)
+                {
+                    await AuditLooseningDeniedAsync(
+                        actor, table, source, LooseningsOf(change.Before.Catalog, edit.DiscoveryHidden, edit.SamplesDisabled, requestedHiddenColumns), ct).ConfigureAwait(false);
+                }
+
                 return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden);
             case { Status: DatasetSettingsWriteStatus.InvalidColumns }:
                 return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidColumns);
@@ -324,7 +344,9 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
 
         // Post-commit: the change is committed, so every audit entry is required (a failure surfaces to the caller, never as success) and the events
         // follow only after the audit.
-        await AuditCommittedAsync(change, actor, table, source, edit.StateReason).ConfigureAwait(false);
+        await AuditCommittedAsync(
+            change, actor, table, source, edit.StateReason,
+            LooseningsOf(change.Before.Catalog, edit.DiscoveryHidden, edit.SamplesDisabled, requestedHiddenColumns)).ConfigureAwait(false);
         if (change.StateChanged)
         {
             await PublishStateChangedAsync(change, actor, table, edit.StateReason, ct).ConfigureAwait(false);
@@ -440,7 +462,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         return true;
     }
 
-    private async Task AuditCommittedAsync(DatasetSettingsChange change, Caller actor, TableIdentifier table, string source, string? stateReason)
+    private async Task AuditCommittedAsync(DatasetSettingsChange change, Caller actor, TableIdentifier table, string source, string? stateReason, string[] loosened)
     {
         if (change.StateChanged)
         {
@@ -484,7 +506,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
 
         if (change.DiscoveryChanged)
         {
-            await AuditChangeAsync(AuditEventTypes.CatalogVisibilityChanged, actor, table, source, change.Before.Catalog, change.After.Catalog).ConfigureAwait(false);
+            await AuditChangeAsync(AuditEventTypes.CatalogVisibilityChanged, actor, table, source, change.Before.Catalog, change.After.Catalog, loosened).ConfigureAwait(false);
         }
 
         if (change.PrivacyChanged)
@@ -762,7 +784,8 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         hiddenColumns = (s.HiddenColumns ?? []).OrderBy(c => c, StringComparer.Ordinal).ToArray()
     };
 
-    private Task AuditChangeAsync(string eventType, Caller actor, TableIdentifier table, string source, DatasetCatalogSettings before, DatasetCatalogSettings after)
+    private Task AuditChangeAsync(
+        string eventType, Caller actor, TableIdentifier table, string source, DatasetCatalogSettings before, DatasetCatalogSettings after, string[]? loosened = null)
         => _audit.RecordRequiredAsync(new AuditLogEntry
         {
             TenantId = actor.Tenant,
@@ -770,8 +793,29 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             ActorSid = actor.Sid,
             TargetTable = table.ToString(),
             Decision = "ALLOW",
-            DetailsJson = JsonSerializer.Serialize(new { before = View(before), after = View(after), source, authType = actor.AuthType, tenant = actor.Tenant.Value })
+            DetailsJson = loosened is { Length: > 0 }
+                ? JsonSerializer.Serialize(new { before = View(before), after = View(after), loosened, source, authType = actor.AuthType, tenant = actor.Tenant.Value })
+                : JsonSerializer.Serialize(new { before = View(before), after = View(after), source, authType = actor.AuthType, tenant = actor.Tenant.Value })
         }, CancellationToken.None);
+
+    /// <summary>
+    /// The discovery protections the edit would loosen against the strict before-state: <c>discoveryHidden</c> true to false,
+    /// <c>samplesDisabled</c> true to false, and <c>hiddenColumns</c> when the replacement list drops a currently hidden column (column names
+    /// compare case-insensitively, like the column validation). An unspecified member never loosens.
+    /// </summary>
+    internal static string[] LooseningsOf(DatasetCatalogSettings before, bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns) =>
+        DatasetDiscoveryLoosening.Of(before, discoveryHidden, samplesDisabled, hiddenColumns);
+
+    private Task AuditLooseningDeniedAsync(Caller actor, TableIdentifier table, string source, string[] loosened, CancellationToken ct)
+        => _audit.RecordBestEffortAsync(new AuditLogEntry
+        {
+            TenantId = actor.Tenant,
+            EventType = AuditEventTypes.CatalogVisibilityChanged,
+            ActorSid = actor.Sid,
+            TargetTable = table.ToString(),
+            Decision = "DENY",
+            DetailsJson = JsonSerializer.Serialize(new { reason = "loosening_requires_admin", loosened, source, authType = actor.AuthType, tenant = actor.Tenant.Value })
+        }, ct);
 
     /// <summary>
     /// Probe signal for a caller who cannot manage the dataset (unknown, inactive and foreign datasets all end here, so the response and the work

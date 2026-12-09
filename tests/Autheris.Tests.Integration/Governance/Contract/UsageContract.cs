@@ -331,7 +331,7 @@ public sealed class PostgreSqlUsageContractTests(GovernancePostgresFixture fixtu
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "usage_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerUsageContractTests(GovernanceSqlServerFixture fixture) : UsageContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

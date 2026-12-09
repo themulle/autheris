@@ -32,6 +32,11 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Self-test budget scripts
+        run: |
+          bash benchmarks/scripts/check-budgets.test.sh
+          bash benchmarks/scripts/ci-duration.test.sh
+
       - name: Measure binary and runtime footprint
         run: bash benchmarks/scripts/footprint.sh
 
@@ -46,6 +51,7 @@ jobs:
           SHA="$(git rev-parse --short=7 HEAD)"
           DATE="$(date -u +%Y-%m-%d)"
           bash benchmarks/scripts/check-budgets.sh \
+            --source footprint --source ci-duration \
             benchmarks/budgets.json \
             "benchmarks/results/footprint-${DATE}-${SHA}.json" \
             "benchmarks/results/ci-duration-${DATE}-${SHA}.json"

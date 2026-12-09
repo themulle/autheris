@@ -126,7 +126,7 @@ public partial class GovernanceRepository
             return DatasetSettingsWriteStatus.PreconditionFailed;
         }
 
-        if (!write.AllowUnhide && before.Catalog.DiscoveryHidden && write.DiscoveryHidden == false)
+        if (!write.AllowUnhide && DatasetDiscoveryLoosening.Of(before.Catalog, write.DiscoveryHidden, write.SamplesDisabled, write.HiddenColumns).Length > 0)
         {
             return DatasetSettingsWriteStatus.UnhideRefused;
         }

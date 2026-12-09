@@ -23,6 +23,16 @@
       "source": "ci-duration",
       "tolerancePercent": 0,
       "comparison": "lessThan"
+    },
+    "governedQueryWarmP50Milliseconds": {
+      "budget": 50,
+      "unit": "ms",
+      "source": "governed-query"
+    },
+    "governedQueryWarmP99Milliseconds": {
+      "budget": 200,
+      "unit": "ms",
+      "source": "governed-query"
     }
   }
 }

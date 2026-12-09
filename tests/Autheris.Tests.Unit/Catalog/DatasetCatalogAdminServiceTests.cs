@@ -392,6 +392,145 @@ public sealed class DatasetCatalogAdminServiceTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Owner_cannot_reenable_samples_an_admin_disabled_and_the_refusal_is_audited()
+    {
+        OwnerIs("S-1-5-21-owner");
+        _state = new DatasetCatalogSettings([], SamplesDisabled: true);
+        var enable = new DatasetCatalogEdit(null, null, null, SamplesDisabled: false);
+
+        var result = await Create().ApplyAsync(Owner(), "sales.dbo.orders", enable, "admin", default);
+
+        result.Outcome.ShouldBe(DatasetCatalogOutcome.Forbidden);
+        _state.SamplesDisabled.ShouldBeTrue();
+        _store.Writes.ShouldBeEmpty();
+        await _audit.Received(1).RecordBestEffortAsync(Arg.Is<AuditLogEntry>(e =>
+            e.EventType == AuditEventTypes.CatalogVisibilityChanged && e.Decision == "DENY" && e.TargetTable == Orders.ToString() &&
+            e.DetailsJson.Contains("\"reason\":\"loosening_requires_admin\"") && e.DetailsJson.Contains("\"loosened\":[\"samplesDisabled\"]")),
+            Arg.Any<CancellationToken>());
+        await _audit.DidNotReceiveWithAnyArgs().RecordRequiredAsync(default!, default);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("col1")]
+    [InlineData("")]
+    [InlineData("col2")]
+    public async Task Owner_cannot_narrow_hidden_columns(string columns)
+    {
+        var requested = columns.Split(',', StringSplitOptions.RemoveEmptyEntries);
+        OwnerIs("S-1-5-21-owner");
+        _state = new DatasetCatalogSettings([], HiddenColumns: ["col1", "col2"]);
+        var edit = new DatasetCatalogEdit(null, null, null, HiddenColumns: requested);
+
+        var result = await Create().ApplyAsync(Owner(), "sales.dbo.orders", edit, "admin", default);
+
+        result.Outcome.ShouldBe(DatasetCatalogOutcome.Forbidden);
+        _state.HiddenColumns.ShouldBe(["col1", "col2"]);
+        _store.Writes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Owner_loosening_dry_run_is_refused_without_audit()
+    {
+        OwnerIs("S-1-5-21-owner");
+        _state = new DatasetCatalogSettings([], HiddenColumns: ["col1"]);
+        var edit = new DatasetCatalogEdit(null, null, null, HiddenColumns: []);
+
+        var result = await Create().ApplyAsync(Owner(), "sales.dbo.orders", edit, "admin", default, dryRun: true);
+
+        result.Outcome.ShouldBe(DatasetCatalogOutcome.Forbidden);
+        await _audit.DidNotReceiveWithAnyArgs().RecordBestEffortAsync(default!, default);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Owner_may_tighten_every_discovery_protection()
+    {
+        OwnerIs("S-1-5-21-owner");
+        _state = new DatasetCatalogSettings([], HiddenColumns: ["col1"]);
+        var edit = new DatasetCatalogEdit(null, null, null, DiscoveryHidden: true, HiddenColumns: ["COL1", "col2"], SamplesDisabled: true);
+
+        var result = await Create().ApplyAsync(Owner(), "sales.dbo.orders", edit, "admin", default);
+
+        result.Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        _state.DiscoveryHidden.ShouldBeTrue();
+        _state.SamplesDisabled.ShouldBeTrue();
+        _state.HiddenColumns.ShouldBe(["COL1", "col2"]);
+        await _audit.Received(1).RecordRequiredAsync(Arg.Is<AuditLogEntry>(e =>
+            e.EventType == AuditEventTypes.CatalogVisibilityChanged && e.Decision == "ALLOW" && !e.DetailsJson.Contains("\"loosened\"")), CancellationToken.None);
+        await _audit.DidNotReceiveWithAnyArgs().RecordBestEffortAsync(default!, default);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Admin_may_loosen_every_discovery_protection_and_the_loosening_is_audited()
+    {
+        _state = new DatasetCatalogSettings([], DiscoveryHidden: true, SamplesDisabled: true, HiddenColumns: ["col1", "col2"]);
+        var edit = new DatasetCatalogEdit(null, null, null, DiscoveryHidden: false, HiddenColumns: ["col2"], SamplesDisabled: false);
+
+        var result = await Create().ApplyAsync(Admin(), "sales.dbo.orders", edit, "admin", default);
+
+        result.Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        _state.DiscoveryHidden.ShouldBeFalse();
+        _state.SamplesDisabled.ShouldBeFalse();
+        _state.HiddenColumns.ShouldBe(["col2"]);
+        await _audit.Received(1).RecordRequiredAsync(Arg.Is<AuditLogEntry>(e =>
+            e.EventType == AuditEventTypes.CatalogVisibilityChanged && e.Decision == "ALLOW" &&
+            e.DetailsJson.Contains("\"loosened\":[\"discoveryHidden\",\"samplesDisabled\",\"hiddenColumns\"]")), CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Owner_discovery_write_is_tighten_only_and_admin_write_is_not()
+    {
+        // The owner's check runs on a read before the write transaction; the repository re-applies it against the locked state.
+        OwnerIs("S-1-5-21-owner");
+        _state = new DatasetCatalogSettings([], HiddenColumns: ["col1"]);
+        var tighten = new DatasetCatalogEdit(null, null, null, HiddenColumns: ["col1", "col2"]);
+
+        (await Create().ApplyAsync(Owner(), "sales.dbo.orders", tighten, "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        _store.Writes.ShouldHaveSingleItem().AllowUnhide.ShouldBeFalse();
+
+        _store.Writes.Clear();
+        var loosen = new DatasetCatalogEdit(null, null, null, HiddenColumns: ["col2"]);
+        (await Create().ApplyAsync(Admin(), "sales.dbo.orders", loosen, "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        _store.Writes.ShouldHaveSingleItem().AllowUnhide.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Store_refuses_an_owner_loosening_against_the_locked_state()
+    {
+        // The service check passed on an older read; the locked row now holds a protection an administrator added in between.
+        var write = new DatasetSettingsWrite(Orders, new Sid("S-1-5-21-owner"), HiddenColumns: ["col2"]);
+        _state = new DatasetCatalogSettings([], HiddenColumns: ["col1"]);
+
+        var change = await _tables.ApplyDatasetSettingsAsync(write, default);
+
+        change.ShouldNotBeNull().Status.ShouldBe(DatasetSettingsWriteStatus.UnhideRefused);
+        _state.HiddenColumns.ShouldBe(["col1"]);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(null, null, null, "")]
+    [InlineData(true, true, "a,b,c", "")]
+    [InlineData(false, null, null, "discoveryHidden")]
+    [InlineData(null, false, null, "samplesDisabled")]
+    [InlineData(null, null, "A,B", "")]
+    [InlineData(null, null, "a", "hiddenColumns")]
+    [InlineData(null, null, "", "hiddenColumns")]
+    public void LooseningsOf_classifies_each_member_against_the_before_state(bool? hidden, bool? samples, string? columns, string expected)
+    {
+        var before = new DatasetCatalogSettings([], DiscoveryHidden: true, SamplesDisabled: true, HiddenColumns: ["a", "b"]);
+        IReadOnlyList<string>? requested = columns is null ? null : columns.Split(',', StringSplitOptions.RemoveEmptyEntries);
+
+        string.Join(',', DatasetCatalogAdminService.LooseningsOf(before, hidden, samples, requested)).ShouldBe(expected);
+    }
+
+    [Fact]
     public async Task Apply_UnknownHiddenColumn_ReturnsInvalidColumns()
     {
         var edit = new DatasetCatalogEdit(null, null, null, null, null,

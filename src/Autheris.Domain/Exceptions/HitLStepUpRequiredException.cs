@@ -3,7 +3,7 @@ using Autheris.Domain.Common;
 namespace Autheris.Domain.Exceptions;
 
 /// <summary>
-/// Raised after ABAC authorization succeeds when a restricted-scope caller reads a step-up restricted resource
+/// Raised after ABAC authorization succeeds when a caller reads a step-up restricted resource
 /// without a consumed, bound Human-in-the-Loop approval ticket (#1458).
 /// </summary>
 public sealed class HitLStepUpRequiredException : GatewaySecurityException

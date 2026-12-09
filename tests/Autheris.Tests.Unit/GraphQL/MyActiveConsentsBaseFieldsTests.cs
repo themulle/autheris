@@ -77,6 +77,6 @@ public sealed class MyActiveConsentsBaseFieldsTests
         dto.GrantKind.ShouldBe("UNMASK");
         dto.TargetColumns.ShouldBe(["email"]);
         dto.IsActive.ShouldBeTrue();
-        dto.EffectiveValidTo.ShouldBe(unmask.EffectiveValidTo);
+        dto.EffectiveValidTo.ShouldBe(unmask.EffectiveValidTo(IndividualGrantLimits.Unbounded));
     }
 }

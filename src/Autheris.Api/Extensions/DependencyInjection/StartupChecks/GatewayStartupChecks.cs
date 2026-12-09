@@ -39,6 +39,7 @@ internal static class GatewayStartupChecks
         new("WebhookSubscriptions", GatewayStartupChecks.WebhookSubscriptions),
         new("QueryCostOptions", GatewayStartupChecks.QueryCostOptions),
         new("RecursiveCteWarning", GatewayStartupChecks.RecursiveCteWarning),
+        new("DataProtectionKeyRing", GatewayStartupChecks.DataProtectionKeyRing),
         new("Egress", PolicyAndNetworkStartupChecks.Egress),
         new("ReverseProxy", PolicyAndNetworkStartupChecks.ReverseProxy),
         new("DevelopmentInContainer", GraphQlAndSwitchStartupChecks.DevelopmentInContainer),
@@ -112,5 +113,15 @@ internal static class GatewayStartupChecks
     internal static void RecursiveCteWarning(StartupCheckContext context)
     {
         GatewayStartupValidator.WarnAboutRecursiveCte(context.Options, context.Logger);
+    }
+
+    internal static void DataProtectionKeyRing(StartupCheckContext context)
+    {
+        // a conflicting pair of key directories throws here; a missing directory is a warning because a single instance works without it
+        var directory = Autheris.Api.Security.DataProtectionKeyRing.ResolveKeyDirectory(context.Options);
+        if (directory is null && !context.IsDevelopment)
+        {
+            context.Logger?.LogWarning("{Message}", Autheris.Api.Security.DataProtectionKeyRing.PerProcessWarning);
+        }
     }
 }

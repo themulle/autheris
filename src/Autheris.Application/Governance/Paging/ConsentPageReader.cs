@@ -22,21 +22,24 @@ public static class ConsentPageReader
         ConsentPageQuery query,
         bool clampedOnly,
         DateTimeOffset now,
+        IIndividualGrantLimits limits,
         CancellationToken ct = default) =>
-        ReadAsync(repository, query, clampedOnly, now, inactiveOnly: false, ct);
+        ReadAsync(repository, query, clampedOnly, now, limits, inactiveOnly: false, ct);
 
-    /// <inheritdoc cref="ReadAsync(IConsentRepository, ConsentPageQuery, bool, DateTimeOffset, CancellationToken)"/>
+    /// <inheritdoc cref="ReadAsync(IConsentRepository, ConsentPageQuery, bool, DateTimeOffset, IIndividualGrantLimits, CancellationToken)"/>
     /// <param name="inactiveOnly">Keep only grants that are not active at <paramref name="now"/> (the query must include inactive grants).</param>
     public static async Task<ConsentPage> ReadAsync(
         IConsentRepository repository,
         ConsentPageQuery query,
         bool clampedOnly,
         DateTimeOffset now,
+        IIndividualGrantLimits limits,
         bool inactiveOnly,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(limits);
 
         var size = query.EffectivePageSize;
         var result = new List<Consent>(size);
@@ -49,13 +52,13 @@ public static class ConsentPageReader
             foreach (var consent in page.Items)
             {
                 lastScanned = consent.Id;
-                var active = consent.IsActive(now);
+                var active = consent.IsActive(now, limits);
                 if ((!query.IncludeInactive && !active) || (inactiveOnly && active))
                 {
                     continue;
                 }
 
-                if (clampedOnly && !IsClamped(consent))
+                if (clampedOnly && !IsClamped(consent, limits))
                 {
                     continue;
                 }
@@ -81,5 +84,5 @@ public static class ConsentPageReader
     }
 
     /// <summary>An individual grant whose effective expiry is earlier than the stored one (legacy permanent or over-limit grant).</summary>
-    public static bool IsClamped(Consent consent) => consent.EffectiveValidTo < consent.ValidTo;
+    public static bool IsClamped(Consent consent, IIndividualGrantLimits limits) => consent.EffectiveValidTo(limits) < consent.ValidTo;
 }

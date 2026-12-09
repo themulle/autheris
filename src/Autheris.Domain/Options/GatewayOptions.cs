@@ -60,6 +60,7 @@ public sealed class GatewayOptions
     [Required] public WebhooksOptions Webhooks { get; init; } = new();
     [Required] public FieldSunsettingOptions FieldSunsetting { get; init; } = new();
     [Required] public QueryCostOptions QueryCost { get; init; } = new();
+    [Required] public DataProtectionKeyRingOptions DataProtection { get; init; } = new();
     [Required] public GovernanceOptions Governance { get; init; } = new();
     [Required] public DatabricksOptions Databricks { get; init; } = new();
 

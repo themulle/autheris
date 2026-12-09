@@ -43,3 +43,4 @@ Autheris.Infrastructure.Connectors.SqlConnector/SqlConnectorMetadata::ListSchema
 Autheris.Infrastructure.Connectors.SqlConnector/SqlConnectorMetadata::ListTablesAsync | Connector table discovery enumerating database tables.
 Autheris.Modules.Dbt.DbtExposurePublisher::GenerateExposuresYamlAsync | dbt exposure generator publishing catalog-backed exposure metadata.
 Autheris.Modules.Dbt.DbtMetadataIngestionService::IngestGovernanceStreamAsync | dbt ingestion matching incoming governance stream against existing catalog tables.
+Autheris.Modules.Dbt.DbtMetadataIngestionService::ReportOrphanedEntriesAsync | dbt manifest sync (admin batch, once per run) reporting active entries whose dbt node left the manifest; bounded keyset pages, read only.

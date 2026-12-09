@@ -748,7 +748,7 @@ public sealed class EffectiveAccessReportTests
             var set = subjects.ToHashSet();
             return Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c =>
                 (tenantId is null || c.TenantId == tenantId.Value) &&
-                c.IsActive(atTime) &&
+                c.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
                 ConsentResolutionService.IsTableTargetMatch(c, table) &&
                 c.GranteeSid is { } gs && set.Contains(gs)).ToList());
         }
@@ -759,7 +759,7 @@ public sealed class EffectiveAccessReportTests
             var now = atTime ?? FixedNow;
             return Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c =>
                 (tenantId is null || c.TenantId == tenantId.Value) &&
-                c.IsActive(now) &&
+                c.IsActive(now, IndividualGrantLimits.Unbounded) &&
                 c.GranteeSid is { } gs && set.Contains(gs)).ToList());
         }
 

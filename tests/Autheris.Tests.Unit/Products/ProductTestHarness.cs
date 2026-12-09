@@ -236,6 +236,9 @@ internal sealed class ProductHarness
 
     public InMemoryDataProductRepository Store { get; } = new();
 
+    /// <summary>The product cursor protector of the harness: real Data Protection with throw-away keys.</summary>
+    public IProductCursorProtector Cursors { get; } = new Autheris.Api.Security.DataProtectionProductCursorProtector(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
+
     public RecordingAuditWriter Audit { get; } = new();
 
     public IConsentEventOutbox Outbox { get; } = Substitute.For<IConsentEventOutbox>();
@@ -278,7 +281,7 @@ internal sealed class ProductHarness
         catalog.GetColumnsAsync(default, default, default).ReturnsForAnyArgs(call => Task.FromResult(Columns(call.ArgAt<TableIdentifier>(1))));
 
         Authority = new ProductAuthorityService(ownership, Store);
-        Service = new DataProductService(Store, Authority, catalog, FastSqlEngine.Default, ownership, Audit, Outbox, catalogStore: CatalogObjects);
+        Service = new DataProductService(Store, Authority, catalog, FastSqlEngine.Default, ownership, Audit, Outbox, catalogStore: CatalogObjects, cursors: Cursors);
     }
 
     public static IReadOnlyList<CatalogColumnInfo>? Columns(TableIdentifier table) => table.TableName switch

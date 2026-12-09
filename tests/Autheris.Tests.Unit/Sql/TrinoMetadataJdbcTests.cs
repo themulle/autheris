@@ -564,7 +564,7 @@ public sealed class TrinoMetadataJdbcTests
 
         public Task<GovernedSqlResult?> RunAsync(string sql, int? rowLimit = null) =>
             TrinoMetadataQueryHandler.TryExecuteAsync(
-                sql, Caller, Tenant, Repository, _consents, Wp0.Options(), null, new TrinoMetadataVisibility(Discovery, DecisionPoint), rowLimit);
+                sql, Caller, Tenant, Repository, _consents, Wp0.Options(), null, new TrinoMetadataVisibility(Discovery, DecisionPoint, IndividualGrantLimits.Unbounded), rowLimit);
     }
 
     private sealed class StubDiscovery(IReadOnlyList<DiscoveryObject> visible) : IDiscoveryService

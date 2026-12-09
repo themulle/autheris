@@ -264,7 +264,7 @@ public sealed class PostgreSqlSecretFourEyesStoreTests(GovernancePostgresFixture
     protected override Task<GovernanceTestStore> CreateStoreAsync() => GovernanceTestStore.CreatePostgreSqlAsync(fixture, "secret_four_eyes");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer2Collection.Name)]
 public sealed class SqlServerSecretFourEyesStoreTests(GovernanceSqlServerFixture fixture) : SecretFourEyesStoreTestsBase
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() => GovernanceTestStore.CreateSqlServerAsync(fixture, "secret_four_eyes");

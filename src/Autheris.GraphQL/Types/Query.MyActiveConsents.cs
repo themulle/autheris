@@ -37,6 +37,7 @@ public sealed partial class Query
         IResolverContext? resolverContext = null,
         [Service] IOptions<GatewayOptions>? gatewayOptions = null,
         [Service] TimeProvider? timeProvider = null,
+        [Service] IIndividualGrantLimits? grantLimits = null,
         CancellationToken ct = default)
     {
         var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
@@ -116,7 +117,7 @@ public sealed partial class Query
         var items = new List<ConsentDto>(page.Items.Count);
         foreach (var consent in page.Items)
         {
-            items.Add(ToMyConsentDto(consent, now, descriptionMax));
+            items.Add(ToMyConsentDto(consent, now, descriptionMax, grantLimits ?? IndividualGrantLimits.Unbounded));
         }
 
         return new MyActiveConsentsPage(
@@ -183,7 +184,7 @@ public sealed partial class Query
         return Math.Min(first ?? ConsentPageQuery.DefaultPageSize, cap);
     }
 
-    private static ConsentDto ToMyConsentDto(Consent c, DateTimeOffset now, int descriptionMax) => new()
+    private static ConsentDto ToMyConsentDto(Consent c, DateTimeOffset now, int descriptionMax, IIndividualGrantLimits limits) => new()
     {
         Id = c.Id,
         TableIdentifier = c.TableIdentifier.ToString(),
@@ -195,8 +196,8 @@ public sealed partial class Query
         Columns = c.ColumnRules.Select(cr => cr.ColumnName).ToList(),
         Description = ConsentDescriptionText.ForOutput(c.Description, descriptionMax),
         GrantKind = c.GrantKind.ToWire(),
-        EffectiveValidTo = c.EffectiveValidTo,
-        IsActive = c.IsActive(now),
+        EffectiveValidTo = c.EffectiveValidTo(limits),
+        IsActive = c.IsActive(now, limits),
         TargetColumns = c.TargetColumns
     };
 }

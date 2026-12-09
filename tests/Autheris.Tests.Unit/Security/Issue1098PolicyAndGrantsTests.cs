@@ -623,13 +623,13 @@ public sealed class Issue1098PolicyAndGrantsTests
         {
             var set = subjects.ToHashSet();
             return Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c =>
-                !c.IsPatternGrant && c.TableIdentifier.Equals(table) && c.IsActive(atTime) &&
+                !c.IsPatternGrant && c.TableIdentifier.Equals(table) && c.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
                 (tenantId is null || c.TenantId == tenantId.Value) &&
                 c.GranteeSid is { } sid && set.Contains(sid)).ToList());
         }
 
         public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.IsPatternGrant && c.TenantId == tenantId && c.IsActive(atTime)).ToList());
+            Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.IsPatternGrant && c.TenantId == tenantId && c.IsActive(atTime, IndividualGrantLimits.Unbounded)).ToList());
 
         public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
             GetActivePatternConsentsAsync(tenantId, atTime, ct);

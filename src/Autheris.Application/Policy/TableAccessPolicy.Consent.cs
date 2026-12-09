@@ -146,7 +146,7 @@ public sealed partial class TableAccessPolicy
                              (query.Protection is not null
                                  ? query.Protection.TableClass > Autheris.Domain.Security.ProtectionClass.Internal
                                  : _protectionProvider is null);
-                var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(isHigh, activeConsents, _timeProvider.GetUtcNow());
+                var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(isHigh, activeConsents, _timeProvider.GetUtcNow(), _grantLimits);
                 await _cacheService!.SetCachedDecisionAsync(query.Tenant, query.UserSid, table, decision, ttl, contextHash!, loadSnapshot, ct).ConfigureAwait(false);
             }
         }
@@ -166,7 +166,7 @@ public sealed partial class TableAccessPolicy
 
         if (hasMultiSignatureLegacy)
         {
-            var compiler = _rowScopeCompiler ?? new Autheris.Application.Policy.RowScopes.RowScopeCompiler(rowPolicyFactory: _rowPolicyFactory);
+            var compiler = _rowScopeCompiler ?? new Autheris.Application.Policy.RowScopes.RowScopeCompiler(rowPolicyFactory: _rowPolicyFactory, individualGrantLimits: _grantLimits);
             var scoped = await ApplyCompiledConsentRowScopesAsync(decision, query, activeConsents, contributingAllows, compiler, _callerAttributes, ct).ConfigureAwait(false);
             return PreserveDenyRecipeIfPresent(scoped, decision.ConsentFilterRecipe);
         }
@@ -261,6 +261,7 @@ public sealed partial class TableAccessPolicy
         return decision with { DenialKind = kind };
     }
 
+    [Explain.TracesMechanism(DecisionTraceMechanism.GrantRowScope)]
     internal static async Task<TableAccessDecision> ApplyCompiledConsentRowScopesAsync(
         TableAccessDecision decision,
         TableAccessQuery query,
@@ -318,6 +319,7 @@ public sealed partial class TableAccessPolicy
         return false;
     }
 
+    [Explain.TracesMechanism(DecisionTraceMechanism.GrantRowScope)]
     internal static async Task<TableAccessDecision> ApplyAccessProfileRowScopesAsync(
         TableAccessDecision decision,
         TableAccessQuery query,
@@ -376,11 +378,21 @@ public sealed partial class TableAccessPolicy
 
         var policy = compiler.BuildRowPolicy(predicate, query.Metadata.Dialect);
         var updated = decision.WithAdditionalRowPolicy(policy);
+        updated = updated with
+        {
+            Reasons =
+            [
+                .. updated.Reasons,
+                .. profiles.Where(static p => p.RowScope.Count > 0).Select(static p => new DecisionReason(
+                    DecisionStep.Narrowing, Explain.TraceReasonCodes.AccessProfileRowScope, "AccessProfile", p.ProfileId))
+            ]
+        };
         return audit is { Count: > 0 }
             ? updated with { CallerAttributes = Merge(updated.CallerAttributes, audit) }
             : updated;
     }
 
+    [Explain.TracesMechanism(DecisionTraceMechanism.VirtualFilter)]
     internal static async Task<TableAccessDecision> ApplyCompiledHardRowPoliciesAsync(
         TableAccessDecision decision,
         TableAccessQuery query,
@@ -625,7 +637,7 @@ public sealed partial class TableAccessPolicy
     /// empty when none applies.
     /// </summary>
     internal Task<IReadOnlyList<AccessProfile>> ResolveActiveAccessProfilesAsync(TableAccessQuery query, CancellationToken ct) =>
-        ResolveActiveAccessProfilesCoreAsync(query, _accessProfileCache, _accessProfileRepository, _memoryCache, _options, ct, _timeProvider);
+        ResolveActiveAccessProfilesCoreAsync(query, _accessProfileCache, _accessProfileRepository, _memoryCache, _options, _grantLimits, ct, _timeProvider);
 
     internal static async Task<IReadOnlyList<AccessProfile>> ResolveActiveAccessProfilesCoreAsync(
         TableAccessQuery query,
@@ -633,6 +645,7 @@ public sealed partial class TableAccessPolicy
         IAccessProfileRepository? accessProfileRepository,
         Microsoft.Extensions.Caching.Memory.IMemoryCache? memoryCache,
         GatewayOptions? options,
+        IIndividualGrantLimits grantLimits,
         CancellationToken ct,
         TimeProvider? timeProvider = null)
     {
@@ -675,7 +688,7 @@ public sealed partial class TableAccessPolicy
 
         var table = query.Metadata.Identifier;
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
-        return AccessProfileAssignmentRules.Order(profiles.Where(p => p.IsActive(now) && p.MatchesTable(table)));
+        return AccessProfileAssignmentRules.Order(profiles.Where(p => p.IsActive(now, grantLimits) && p.MatchesTable(table)));
     }
 
     internal static IReadOnlySet<Sid>? ExtractAlternateUserSids(Sid userSid, IReadOnlySet<Sid>? allUserSids)

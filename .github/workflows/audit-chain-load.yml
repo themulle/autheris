@@ -1,0 +1,134 @@
+name: Audit Chain Load
+
+# Manual measurement: does the audit-chain advisory lock limit write scaling across gateway replicas?
+# It runs the load scenario with 1 replica and with K replicas against one governance database and decides with
+# benchmarks/load/scripts/audit_lock_verdict.sh (see benchmarks/protocol/README.md, section 4.4).
+# Meaningful numbers need a runner with at least 16 vCPUs (set the runner input to its label).
+
+on:
+  workflow_dispatch:
+    inputs:
+      replicas:
+        description: Number of gateway replicas for the scaled run (2 or 3)
+        type: string
+        default: "3"
+      rate:
+        description: Iterations per second per replica
+        type: string
+        default: "20"
+      duration:
+        description: Measurement seconds
+        type: string
+        default: "300"
+      warmup:
+        description: Warm-up seconds
+        type: string
+        default: "60"
+      scenarios:
+        description: baseline runs k=1 and k=K, both adds the slow-transaction scenario
+        type: choice
+        options:
+          - both
+          - baseline
+        default: both
+      runner:
+        description: Runner label (runs-on)
+        type: string
+        default: ubuntu-latest
+
+permissions: {}
+
+concurrency:
+  group: audit-chain-load-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit-chain-load:
+    name: Audit-chain lock load (1 vs K replicas)
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      AUDIT_REPLICAS: ${{ inputs.replicas }}
+      AUDIT_RATE: ${{ inputs.rate }}
+      AUDIT_DURATION: ${{ inputs.duration }}
+      AUDIT_WARMUP: ${{ inputs.warmup }}
+      AUDIT_SCENARIOS: ${{ inputs.scenarios }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned k6
+        run: |
+          set -euo pipefail
+          bash benchmarks/load/scripts/install_k6.sh "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Generate per-run credentials
+        run: |
+          set -euo pipefail
+          db_password="$(openssl rand -hex 24)"
+          audit_key="$(openssl rand -hex 32)"
+          hasura_secret="$(openssl rand -hex 24)"
+          echo "::add-mask::${db_password}"
+          echo "::add-mask::${audit_key}"
+          echo "::add-mask::${hasura_secret}"
+          {
+            echo "BENCH_DB_PASSWORD=${db_password}"
+            echo "BENCH_AUDIT_HMAC_KEY=${audit_key}"
+            echo "BENCH_HASURA_ADMIN_SECRET=${hasura_secret}"
+          } >> "$GITHUB_ENV"
+
+      - name: Baseline with 1 replica
+        run: |
+          bash benchmarks/load/run_audit_lock.sh --replicas 1 --rate "$AUDIT_RATE" \
+            --duration "$AUDIT_DURATION" --warmup "$AUDIT_WARMUP" --scenario baseline
+
+      - name: Baseline with K replicas
+        run: |
+          bash benchmarks/load/run_audit_lock.sh --replicas "$AUDIT_REPLICAS" --rate "$AUDIT_RATE" \
+            --duration "$AUDIT_DURATION" --warmup "$AUDIT_WARMUP" --scenario baseline
+
+      - name: Slow-transaction scenario with K replicas
+        if: ${{ inputs.scenarios == 'both' }}
+        run: |
+          bash benchmarks/load/run_audit_lock.sh --replicas "$AUDIT_REPLICAS" --rate "$AUDIT_RATE" \
+            --duration "$AUDIT_DURATION" --warmup "$AUDIT_WARMUP" --scenario slow-tx
+
+      - name: Decide the verdict
+        run: |
+          set -euo pipefail
+          results=benchmarks/load/results
+          sha="$(git rev-parse --short=7 HEAD)"
+          pick() { local m=("$results"/audit-chain-load-*-"$sha"-"$1".json); [ -f "${m[0]}" ] && echo "${m[0]}"; }
+          k1="$(pick k1-baseline)" || { echo "result file for k1-baseline missing" >&2; exit 1; }
+          kk="$(pick "k${AUDIT_REPLICAS}-baseline")" || { echo "result file for the K-replica baseline missing" >&2; exit 1; }
+          args=("$k1" "$kk")
+          if slow="$(pick "k${AUDIT_REPLICAS}-slow-tx")"; then args+=("$slow"); fi
+          summary="$results/audit-chain-load-$(date -u +%Y-%m-%d)-${sha}-summary.json"
+          rc=0
+          bash benchmarks/load/scripts/audit_lock_verdict.sh "${args[@]}" > "$summary" || rc=$?
+          {
+            echo "### Audit-chain lock verdict"
+            jq -r '"- verdict: \(.values.verdict)\n- scaling efficiency: \(.values.scalingEfficiency)\n- lock wait ratio (K replicas): \(.values.lockWaitRatioK)"' "$summary"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # 0 = no bottleneck, 3 = bottleneck (a finding, not a failure), anything else = invalid run.
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then exit "$rc"; fi
+
+      - name: Upload result files
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audit-chain-load-results
+          path: benchmarks/load/results/audit-chain-load-*.json
+          retention-days: 90
+          if-no-files-found: warn
+
+      - name: Tear down and remove credentials
+        if: always()
+        run: |
+          docker compose -f benchmarks/load/docker/docker-compose.audit-lock.yml --profile verify down -v --remove-orphans || true
+          rm -f benchmarks/load/.bench-secrets.env

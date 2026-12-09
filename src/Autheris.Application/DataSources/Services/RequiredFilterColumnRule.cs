@@ -19,6 +19,10 @@ using TrinoSqlEngine.Governance;
 /// </summary>
 internal static class RequiredFilterColumnRule
 {
+    /// <summary>True when the table declares required filter columns or groups; the one test enforcement and the decision trace share.</summary>
+    internal static bool AppliesTo(TableMetadata metadata) =>
+        metadata.RequiredFilterColumns.Length != 0 || metadata.RequiredFilterColumnGroups.Length != 0;
+
     private readonly record struct RowFilterColumnResolution(
         PolicyPredicate? TypedPredicate,
         IReadOnlySet<string>? TextIdentifiers)

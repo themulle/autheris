@@ -38,7 +38,7 @@ using TrinoSqlEngine.Ast.Nodes;
 using TrinoSqlEngine.Governance;
 using Xunit;
 
-public sealed class TableWritePolicyAndBoundedWriteTests
+public sealed partial class TableWritePolicyAndBoundedWriteTests
 {
     private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier ParamsTable = new("analytics", "main", "report_params");
@@ -515,6 +515,7 @@ public sealed class TableWritePolicyAndBoundedWriteTests
         payload.AffectedRows.ShouldBe(1);
         payload.Dataset.ShouldBe(ParamsTable.ToString());
         payload.IdempotencyKey.ShouldBe("gql-key-1");
+        rowWriteService.LastTransport.ShouldBe(AccessTransport.GraphQl);
     }
 
     // ---- explicit lightweight test doubles (zero NSubstitute mocks) ----
@@ -647,14 +648,22 @@ public sealed class TableWritePolicyAndBoundedWriteTests
 
     private sealed class FakeBoundedRowWriteService : IBoundedRowWriteService
     {
-        public Task<BoundedRowWriteResult> InsertRowAsync(ClaimsPrincipal principal, TenantId tenantId, TableIdentifier table, IReadOnlyDictionary<string, object?> row, string idempotencyKey, CancellationToken ct = default) =>
-            Task.FromResult(new BoundedRowWriteResult(table.ToString(), "Insert", 1, false, idempotencyKey));
-        public Task<BoundedRowWriteResult> UpsertRowAsync(ClaimsPrincipal principal, TenantId tenantId, TableIdentifier table, IReadOnlyDictionary<string, object?> row, string idempotencyKey, CancellationToken ct = default) =>
-            Task.FromResult(new BoundedRowWriteResult(table.ToString(), "Upsert", 1, false, idempotencyKey));
-        public Task<BoundedRowWriteResult> UpdateRowByPkAsync(ClaimsPrincipal principal, TenantId tenantId, TableIdentifier table, IReadOnlyDictionary<string, object?> key, IReadOnlyDictionary<string, object?> patch, string idempotencyKey, CancellationToken ct = default) =>
-            Task.FromResult(new BoundedRowWriteResult(table.ToString(), "UpdateByPk", 1, false, idempotencyKey));
-        public Task<BoundedRowWriteResult> DeleteRowByPkAsync(ClaimsPrincipal principal, TenantId tenantId, TableIdentifier table, IReadOnlyDictionary<string, object?> key, string idempotencyKey, CancellationToken ct = default) =>
-            Task.FromResult(new BoundedRowWriteResult(table.ToString(), "DeleteByPk", 1, false, idempotencyKey));
+        public AccessTransport? LastTransport { get; private set; }
+
+        private Task<BoundedRowWriteResult> Record(TableIdentifier table, string operation, string idempotencyKey, AccessTransport transport)
+        {
+            LastTransport = transport;
+            return Task.FromResult(new BoundedRowWriteResult(table.ToString(), operation, 1, false, idempotencyKey));
+        }
+
+        public Task<BoundedRowWriteResult> InsertRowAsync(ClaimsPrincipal principal, TenantId tenantId, TableIdentifier table, IReadOnlyDictionary<string, object?> row, string idempotencyKey, AccessTransport transport = AccessTransport.GraphQl, CancellationToken ct = default) =>
+            Record(table, "Insert", idempotencyKey, transport);
+        public Task<BoundedRowWriteResult> UpsertRowAsync(ClaimsPrincipal principal, TenantId tenantId, TableIdentifier table, IReadOnlyDictionary<string, object?> row, string idempotencyKey, AccessTransport transport = AccessTransport.GraphQl, CancellationToken ct = default) =>
+            Record(table, "Upsert", idempotencyKey, transport);
+        public Task<BoundedRowWriteResult> UpdateRowByPkAsync(ClaimsPrincipal principal, TenantId tenantId, TableIdentifier table, IReadOnlyDictionary<string, object?> key, IReadOnlyDictionary<string, object?> patch, string idempotencyKey, AccessTransport transport = AccessTransport.GraphQl, CancellationToken ct = default) =>
+            Record(table, "UpdateByPk", idempotencyKey, transport);
+        public Task<BoundedRowWriteResult> DeleteRowByPkAsync(ClaimsPrincipal principal, TenantId tenantId, TableIdentifier table, IReadOnlyDictionary<string, object?> key, string idempotencyKey, AccessTransport transport = AccessTransport.GraphQl, CancellationToken ct = default) =>
+            Record(table, "DeleteByPk", idempotencyKey, transport);
     }
 
     private sealed class InMemoryTableWritePolicyRepository : ITableWritePolicyRepository

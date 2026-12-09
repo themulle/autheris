@@ -100,6 +100,48 @@ public sealed class RedisLuaScriptsIntegrationTests
     }
 
     [RequiresContainerRuntimeFact]
+    public async Task DecisionTrace_ForMeteredCaller_LeavesCostQuotaCountersUnchangedOnRealRedis()
+    {
+        var connStr = await SharedDatabaseServers.RedisServerAsync();
+        await using var mux = await ConnectionMultiplexer.ConnectAsync(connStr);
+        var prefix = UniquePrefix();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 21, 12, 0, 0, TimeSpan.Zero));
+        var limiter = new RedisRateLimiterService(mux, RedisOptions(prefix), NullLogger<RedisRateLimiterService>.Instance, clock);
+        var policy = new ClientQuotaPolicy(ClientTier.Standard, 100, 10, 50, 1.0, true);
+        var quota = new Autheris.Application.Common.Quota.QueryCostQuota(new FixedSubjectResolver(policy), limiter, Options.Create(new GatewayOptions()));
+        (await limiter.ReserveCostQuotaAsync("trace-subject", 30, policy)).Allowed.ShouldBeTrue();
+        var before = await limiter.GetBucketStateAsync("trace-subject", policy);
+
+        var builder = new Autheris.Application.Policy.Explain.DecisionTraceBuilder(costQuota: quota);
+        var table = new TableIdentifier("default", "public", "orders");
+        var context = new Autheris.Application.Policy.Explain.DecisionTraceContext(
+            new Autheris.Domain.Security.SecurityPrincipalContext
+            {
+                UserSid = new Sid("S-1-5-21-TRACE"),
+                TenantId = new TenantId("acme"),
+                GroupSids = new System.Collections.Generic.HashSet<Sid>(),
+                TenantRoles = new System.Collections.Generic.HashSet<string>(),
+                ClusterRoles = new System.Collections.Generic.HashSet<string>(),
+                AuthenticationScheme = "test"
+            },
+            new TableMetadata
+            {
+                Table = new Table { SourceName = "default", SchemaName = "public", TableName = "orders", IsActive = true },
+                Identifier = table
+            },
+            Autheris.Application.Policy.Pdp.AccessOperation.Read,
+            Autheris.Application.Policy.Pdp.AccessTransport.Mcp,
+            Autheris.Domain.Interfaces.TableAccessDecision.Allowed(table, new System.Collections.Generic.Dictionary<string, Autheris.Domain.Interfaces.ColumnAccessLevel>()),
+            Autheris.Application.Policy.Explain.DecisionTraceAudience.Self);
+
+        var trace = await builder.BuildAsync(context, default);
+
+        trace.ShouldContain(e => e.Mechanism == DecisionTraceMechanism.CostQuota);
+        var after = await limiter.GetBucketStateAsync("trace-subject", policy);
+        after.ShouldBe(before);
+    }
+
+    [RequiresContainerRuntimeFact]
     public async Task WriteBudgetStore_LuaScripts_EnforceStatementAndRowCapsOnRealRedis()
     {
         var connStr = await SharedDatabaseServers.RedisServerAsync();
@@ -190,5 +232,12 @@ public sealed class RedisLuaScriptsIntegrationTests
         (await guard.IsLockedOutAsync(attemptKey)).ShouldBeFalse();
         await guard.RecordFailureAsync(attemptKey);
         (await guard.IsLockedOutAsync(attemptKey)).ShouldBeTrue();
+    }
+
+    private sealed class FixedSubjectResolver(ClientQuotaPolicy policy) : Autheris.Application.State.Caching.Interfaces.IClientTierResolver
+    {
+        public Task<Autheris.Application.State.Caching.Interfaces.ClientQuotaContext> ResolveAsync(
+            System.Security.Claims.ClaimsPrincipal? principal, string? apiKey, string? clientIp, System.Threading.CancellationToken ct = default) =>
+            Task.FromResult(new Autheris.Application.State.Caching.Interfaces.ClientQuotaContext("trace-subject", ClientTier.Standard, policy));
     }
 }

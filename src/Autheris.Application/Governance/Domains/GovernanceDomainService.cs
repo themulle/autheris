@@ -80,8 +80,11 @@ public sealed partial class GovernanceDomainService(
     IDataProductRepository? products = null,
     IOptions<GatewayOptions>? gatewayOptions = null,
     IGovernanceWriteInvalidator? writeInvalidator = null,
-    IColumnClassificationStore? columnStore = null)
+    IColumnClassificationStore? columnStore = null,
+    IIndividualGrantLimits? individualGrantLimits = null)
 {
+    private readonly IIndividualGrantLimits _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
+
     private static readonly string[] SafeContactSchemes = ["https", "http", "mailto"];
     private static readonly string[] DangerousContactPrefixes = ["javascript:", "vbscript:", "data:", "file:"];
 

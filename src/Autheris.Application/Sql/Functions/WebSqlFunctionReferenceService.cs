@@ -1,5 +1,6 @@
 namespace Autheris.Application.Sql.Functions;
 
+using Autheris.Domain.Model;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -30,6 +31,7 @@ public sealed class WebSqlFunctionReferenceService : IWebSqlFunctionReferenceSer
     private readonly IAccessDecisionPoint _decisionPoint;
     private readonly IOptionsMonitor<GatewayOptions> _options;
     private readonly ITimeZoneConversionState? _timeZoneState;
+    private readonly IIndividualGrantLimits _grantLimits;
 
     public WebSqlFunctionReferenceService(
         ITableMetadataRepository tables,
@@ -37,8 +39,10 @@ public sealed class WebSqlFunctionReferenceService : IWebSqlFunctionReferenceSer
         IAccessDecisionPoint decisionPoint,
         IOptionsMonitor<GatewayOptions> options,
         IConsentRepository? consents = null,
-        ITimeZoneConversionState? timeZoneState = null)
+        ITimeZoneConversionState? timeZoneState = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _tables = tables ?? throw new ArgumentNullException(nameof(tables));
         _discovery = discovery ?? throw new ArgumentNullException(nameof(discovery));
         _decisionPoint = decisionPoint ?? throw new ArgumentNullException(nameof(decisionPoint));
@@ -58,7 +62,7 @@ public sealed class WebSqlFunctionReferenceService : IWebSqlFunctionReferenceSer
         }
 
         var shapes = await TrinoMetadataQueryHandler.ResolveVisibleSourcesAsync(
-            sources, user, tenantId, _tables, _consents, options, new TrinoMetadataVisibility(_discovery, _decisionPoint), ct).ConfigureAwait(false);
+            sources, user, tenantId, _tables, _consents, options, new TrinoMetadataVisibility(_discovery, _decisionPoint, _grantLimits), ct).ConfigureAwait(false);
         return BuildSet(sources, shapes, options.WebSql?.AdditionalAllowedFunctions, _timeZoneState);
     }
 

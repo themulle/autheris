@@ -1,46 +1,19 @@
 namespace Autheris.Domain.Model;
 
 using System;
-using System.Threading;
 
 /// <summary>
 /// Read-time clamp of individual grants. The effective expiry of an individual grant is <c>min(ValidTo, ValidFrom + max)</c>
 /// for every operator-configured limit; nothing is rewritten in storage. Service principals follow the same limits as users.
-/// Group and role grants are standing and never clamped.
+/// Group and role grants are standing and never clamped. The limits are host-owned (injected <see cref="IIndividualGrantLimits"/>), never process-global.
 /// </summary>
 public static class IndividualGrantLimits
 {
-    private static readonly IIndividualGrantLimits Unbounded = new ConfiguredLimits(null, null);
-    private static IIndividualGrantLimits _current = Unbounded;
+    /// <summary>No operator limits: nothing is clamped. Immutable; the active limits of a host are its <see cref="IIndividualGrantLimits"/> service.</summary>
+    public static IIndividualGrantLimits Unbounded { get; } = new ConfiguredLimits(null, null);
 
-    /// <summary>The active <see cref="IIndividualGrantLimits"/> provider. Defaults to no limits.</summary>
-    public static IIndividualGrantLimits Current
-    {
-        get => Volatile.Read(ref _current);
-        set => Volatile.Write(ref _current, value ?? Unbounded);
-    }
-
-    public static TimeSpan? RegularMax => Current.RegularMax;
-    public static TimeSpan? UnmaskedMax => Current.UnmaskedMax;
-
-    /// <summary>Applies operator limits (<c>null</c> = none); a non-positive value fails closed to one day.</summary>
-    public static void Configure(TimeSpan? regular, TimeSpan? unmasked, TimeSpan? _ = null)
-    {
-        Current = new ConfiguredLimits(regular, unmasked);
-    }
-
-    public static void Reset() => Current = Unbounded;
-
-    /// <summary>Effective expiry of a consent grant. A default <paramref name="validFrom"/> (never stored by a writer) is not clamped.</summary>
-    public static DateTimeOffset EffectiveConsentValidTo(GranteeType granteeType, DateTimeOffset validFrom, DateTimeOffset validTo, ConsentEffect effect = ConsentEffect.Allow) =>
-        Current.EffectiveConsentValidTo(granteeType, validFrom, validTo, effect);
-
-    /// <summary>
-    /// Effective expiry of an access profile. Only <see cref="MaskingPolicyMode.Unmasked"/> widens access (Default and Strict only
-    /// tighten), so only it is bounded, and only when an unmasked limit is configured.
-    /// </summary>
-    public static DateTimeOffset? EffectiveProfileValidTo(MaskingPolicyMode mode, DateTimeOffset createdAt, DateTimeOffset? validTo) =>
-        Current.EffectiveProfileValidTo(mode, createdAt, validTo);
+    /// <summary>Immutable limits (<c>null</c> = none); a non-positive value fails closed to one day.</summary>
+    public static IIndividualGrantLimits Create(TimeSpan? regular, TimeSpan? unmasked) => new ConfiguredLimits(regular, unmasked);
 
     /// <summary>Normalizes a configured limit: <c>null</c> stays unlimited, a non-positive value fails closed to one day.</summary>
     public static TimeSpan? Normalize(TimeSpan? configured) =>

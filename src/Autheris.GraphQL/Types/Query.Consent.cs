@@ -43,7 +43,18 @@ public sealed partial class Query
             throw InvalidTableArgument();
         }
 
-        return await explanationService.ExplainMyAccessAsync(principal, tableId, ct).ConfigureAwait(false);
+        try
+        {
+            return await explanationService.ExplainMyAccessAsync(principal, tableId, ct).ConfigureAwait(false);
+        }
+        catch (Autheris.Application.Policy.Explain.DecisionTraceUnavailableException)
+        {
+            // Fixed answer: no partial data, no mechanism and no exception message.
+            throw new GraphQLException(ErrorBuilder.New()
+                .SetCode(Autheris.Application.Mcp.Services.McpErrorCodes.ExplainTraceUnavailable)
+                .SetMessage(Autheris.Application.Mcp.Services.McpErrorCodes.FixedMessage(Autheris.Application.Mcp.Services.McpErrorCodes.ExplainTraceUnavailable))
+                .Build());
+        }
     }
 
     [GraphQLName("myAccessRequests")]

@@ -159,7 +159,7 @@ public sealed class RoleIndependenceTests
         var profile = new AccessProfile { TenantId = new TenantId("t"), ProfileId = "p", Name = "p", MaskingMode = MaskingPolicyMode.Strict };
         var assignment = new AccessProfileAssignment { Subject = "analysts", SubjectType = AccessProfileSubjectType.Role };
 
-        Should.Throw<AccessProfileAssignmentRejectedException>(() => AccessProfileAssignmentRules.ValidateForAssignment(profile, assignment, DateTimeOffset.UtcNow))
+        Should.Throw<AccessProfileAssignmentRejectedException>(() => AccessProfileAssignmentRules.ValidateForAssignment(profile, assignment, DateTimeOffset.UtcNow, IndividualGrantLimits.Unbounded))
             .Code.ShouldBe(AccessProfileAssignmentRules.RoleSubjectUnsupported);
     }
 

@@ -10,6 +10,7 @@ using Autheris.Application.Products;
 using Autheris.Application.Products.Sync;
 using Autheris.Application.State;
 using Autheris.Application.VirtualFilters;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -28,11 +29,15 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetService<TimeProvider>(),
             sp.GetService<IProcedureRegistry>()));
         services.AddScoped<IProductReadAccess, ProductReadAccess>();
+        // the listing cursor is encrypted, never plaintext: Data Protection comes from AddAutherisGovernance, the only caller of this method,
+        // and the protector cannot be built without it
+        services.AddSingleton<IProductCursorProtector, Autheris.Api.Security.DataProtectionProductCursorProtector>();
         // refresh times come from the stage 1 loader when the table cache is enabled; without it no product has a result
         services.AddScoped(sp => new ProductDiscoveryService(
             sp.GetRequiredService<IDataProductRepository>(),
             sp.GetRequiredService<IProductReadAccess>(),
             sp.GetService<IProductRefreshTimes>() ?? NoProductRefreshTimes.Instance,
+            sp.GetRequiredService<IProductCursorProtector>(),
             sp.GetService<TimeProvider>(),
             sp.GetService<ProductUsageTracker>()));
         services.AddSingleton(sp => new ViewDowngradeGuard(
@@ -66,7 +71,8 @@ public static partial class GatewayGovernanceServiceExtensions
                     consentRepo,
                     sp.GetService<ITableMetadataRepository>(),
                     timeProvider: sp.GetService<TimeProvider>())
-                : null));
+                : null,
+            sp.GetRequiredService<IProductCursorProtector>()));
         services.AddSingleton(sp => new ProductSyncService(
             sp.GetRequiredService<DataProductService>(),
             sp.GetRequiredService<IDataProductRepository>(),

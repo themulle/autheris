@@ -128,7 +128,6 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         _stepUpEnforcer = stepUpEnforcer ?? new Autheris.Application.Security.HitLStepUpEnforcer(
             options,
             stepUpApprovalService,
-            restrictedScopePolicy: null,
             protectionProvider,
             tableMetadataRepository);
     }

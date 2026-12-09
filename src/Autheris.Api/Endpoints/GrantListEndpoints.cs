@@ -137,10 +137,11 @@ public static class GrantListEndpoints
         await Autheris.Application.Governance.ConsentDescriptionLoader.LoadAsync(consents, consentPage.Items, ct).ConfigureAwait(false);
 
         var descriptionMax = (textOptions?.Value ?? new GovernanceTextOptions()).ConsentDescriptionMaxLength;
+        var grantLimits = Autheris.Application.Governance.Grants.IndividualGrantLimitsResolution.GetIndividualGrantLimits(context.RequestServices);
         IReadOnlyDictionary<Guid, GrantProvisioningDto>? provisioning = null;
         if (scope.View == GrantListView.Admin && gatewayOptions is not null)
         {
-            provisioning = await ProvisioningEndpoints.LookupAsync(consentPage.Items.ToList(), gatewayOptions.CurrentValue, provisioningStore, ct).ConfigureAwait(false);
+            provisioning = await ProvisioningEndpoints.LookupAsync(consentPage.Items.ToList(), gatewayOptions.CurrentValue, provisioningStore, grantLimits, ct).ConfigureAwait(false);
         }
 
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
@@ -150,7 +151,7 @@ public static class GrantListEndpoints
             var consent = consentPage.Items[i];
             GrantProvisioningDto? grantProvisioning = null;
             provisioning?.TryGetValue(consent.Id, out grantProvisioning);
-            items[i] = GrantProjection.Project(consent, scope.View, now, descriptionMax, grantProvisioning);
+            items[i] = GrantProjection.Project(consent, scope.View, now, descriptionMax, grantProvisioning, grantLimits);
         }
 
         Record(context, scope.View, "OK", null, items.Length);

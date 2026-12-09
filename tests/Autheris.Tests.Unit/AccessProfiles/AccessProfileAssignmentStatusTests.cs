@@ -42,9 +42,9 @@ public sealed class AccessProfileAssignmentStatusTests
     {
         var profile = Profile(mode);
 
-        AccessProfileAssignmentRules.IsEffective(profile, Assignment(AccessProfileAssignmentStatus.Rejected, approvedBy: null), Now).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, Assignment(AccessProfileAssignmentStatus.Rejected, approvedBy: null), Now, IndividualGrantLimits.Unbounded).ShouldBeFalse();
         // even a leftover approver does not revive a rejected row
-        AccessProfileAssignmentRules.IsEffective(profile, Assignment(AccessProfileAssignmentStatus.Rejected, approvedBy: "adm2"), Now).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, Assignment(AccessProfileAssignmentStatus.Rejected, approvedBy: "adm2"), Now, IndividualGrantLimits.Unbounded).ShouldBeFalse();
     }
 
     [Fact]
@@ -52,8 +52,8 @@ public sealed class AccessProfileAssignmentStatusTests
     {
         var profile = Profile(MaskingPolicyMode.Unmasked);
 
-        AccessProfileAssignmentRules.IsEffective(profile, Assignment(AccessProfileAssignmentStatus.Approved, approvedBy: null), Now).ShouldBeFalse();
-        AccessProfileAssignmentRules.IsEffective(profile, Assignment(AccessProfileAssignmentStatus.Approved, AccessProfileSubjectType.User, approvedBy: null), Now).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, Assignment(AccessProfileAssignmentStatus.Approved, approvedBy: null), Now, IndividualGrantLimits.Unbounded).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, Assignment(AccessProfileAssignmentStatus.Approved, AccessProfileSubjectType.User, approvedBy: null), Now, IndividualGrantLimits.Unbounded).ShouldBeFalse();
     }
 
     [Fact]
@@ -61,12 +61,12 @@ public sealed class AccessProfileAssignmentStatusTests
     {
         var profile = Profile(MaskingPolicyMode.Unmasked);
 
-        AccessProfileAssignmentRules.IsEffective(profile, Assignment(AccessProfileAssignmentStatus.Pending, approvedBy: null), Now).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, Assignment(AccessProfileAssignmentStatus.Pending, approvedBy: null), Now, IndividualGrantLimits.Unbounded).ShouldBeFalse();
     }
 
     [Fact]
     public void IsEffective_ApprovedUnmaskedMapping_WithSeparateApprover_IsEffective() =>
-        AccessProfileAssignmentRules.IsEffective(Profile(MaskingPolicyMode.Unmasked), Assignment(AccessProfileAssignmentStatus.Approved), Now).ShouldBeTrue();
+        AccessProfileAssignmentRules.IsEffective(Profile(MaskingPolicyMode.Unmasked), Assignment(AccessProfileAssignmentStatus.Approved), Now, IndividualGrantLimits.Unbounded).ShouldBeTrue();
 
     [Theory]
     [InlineData(MaskingPolicyMode.Strict, false)]

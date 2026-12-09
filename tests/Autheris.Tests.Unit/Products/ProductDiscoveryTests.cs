@@ -1,10 +1,13 @@
 using System.Security.Claims;
+using System.Text;
 using System.Text.Json;
 using Autheris.Application.Products;
 using Autheris.Application.State;
 using Autheris.Application.State.Caching.TableCache;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Security;
+using Autheris.Domain.Model;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Shouldly;
@@ -18,6 +21,15 @@ internal sealed class GrantedReaders(params Sid[] readers) : IProductReadAccess
     public Task<ProductAccessView> ViewAsync(SecurityPrincipalContext caller, DataProduct product, CancellationToken ct = default) =>
         Task.FromResult(readers.Contains(caller.UserSid)
             ? new ProductAccessView(true, product.Columns.ToDictionary(c => c.Name, c => c.Class == ProductColumnClass.PiiMasked ? "masked" : "clear"))
+            : new ProductAccessView(false, new Dictionary<string, string>()));
+}
+
+/// <summary>The product grant answer of a test: only the named products may be read.</summary>
+internal sealed class GrantedByName(params string[] names) : IProductReadAccess
+{
+    public Task<ProductAccessView> ViewAsync(SecurityPrincipalContext caller, DataProduct product, CancellationToken ct = default) =>
+        Task.FromResult(names.Contains(product.Name)
+            ? new ProductAccessView(true, product.Columns.ToDictionary(c => c.Name, _ => "clear"))
             : new ProductAccessView(false, new Dictionary<string, string>()));
 }
 
@@ -49,7 +61,7 @@ public sealed class ProductDiscoveryTests
         AuthenticationScheme = "Test"
     };
 
-    private ProductDiscoveryService Discovery(params Sid[] readers) => new(_h.Store, new GrantedReaders(readers), new FixedRefreshTimes(Loaded), _time);
+    private ProductDiscoveryService Discovery(params Sid[] readers) => new(_h.Store, new GrantedReaders(readers), new FixedRefreshTimes(Loaded), _h.Cursors, _time);
 
     private async Task<DataProduct> CreateAsync(string name = "orders_view")
     {
@@ -81,6 +93,160 @@ public sealed class ProductDiscoveryTests
         await _h.Service.RetireAsync(_h.Caller(ProductHarness.Alice), "sales", "orders_view");
         (await discovery.ListAsync(Context(ProductHarness.Bob), _h.Caller(ProductHarness.Bob), null, 50)).Items.ShouldBeEmpty();
         (await discovery.ListAsync(Context(ProductHarness.Admin), _h.Caller(ProductHarness.Admin, admin: true), null, 50)).Items.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Discovery_cursor_never_reveals_or_ends_on_a_hidden_product()
+    {
+        await CreateAsync("p1_visible");
+        await CreateAsync("p2_hidden_secret");
+        await CreateAsync("p3_visible");
+        var discovery = new ProductDiscoveryService(_h.Store, new GrantedByName("p1_visible", "p3_visible"), new FixedRefreshTimes(Loaded), _h.Cursors, _time);
+        var bob = _h.Caller(ProductHarness.Bob);
+
+        var seen = new List<string>();
+        string? after = null;
+        for (var i = 0; i < 10; i++)
+        {
+            var page = await discovery.ListAsync(Context(ProductHarness.Bob), bob, after, 1);
+            seen.AddRange(page.Items.Select(x => x.Name));
+            if (page.NextAfter is null)
+            {
+                break;
+            }
+
+            AssertOpaque(page.NextAfter, "hidden", "p2_");
+            after = page.NextAfter;
+        }
+
+        seen.ShouldBe(["p1_visible", "p3_visible"]);
+    }
+
+    /// <summary>Clones the product into <paramref name="count"/> further products named <paramref name="prefix"/>NNNN, written straight to the store.</summary>
+    private async Task AddClonesAsync(DataProduct template, string prefix, int count, Sid? owner = null)
+    {
+        var first = (await _h.Store.GetProductVersionsAsync(ProductHarness.Tenant, template.Id))[0];
+        for (var i = 0; i < count; i++)
+        {
+            var clone = template with { Id = Guid.NewGuid(), Name = $"{prefix}{i:D4}" };
+            if (owner is { } sid)
+            {
+                clone = clone with { CreatedBy = sid, OwnerGroupSid = sid };
+            }
+
+            await _h.Store.CreateProductAsync(clone, first with { ProductId = clone.Id });
+        }
+    }
+
+    [Fact]
+    public async Task Discovery_lists_every_visible_product_behind_more_hidden_products_than_one_scan_budget()
+    {
+        var template = await CreateAsync("a_visible");
+        await AddClonesAsync(template, "h_hidden_", 450);
+        await AddClonesAsync(template, "z_visible_", 2);
+        var discovery = new ProductDiscoveryService(
+            _h.Store, new GrantedByName("a_visible", "z_visible_0000", "z_visible_0001"), new FixedRefreshTimes(Loaded), _h.Cursors, _time);
+        var bob = _h.Caller(ProductHarness.Bob);
+
+        var seen = new List<string>();
+        string? after = null;
+        var pages = 0;
+        do
+        {
+            var page = await discovery.ListAsync(Context(ProductHarness.Bob), bob, after, 5);
+            seen.AddRange(page.Items.Select(x => x.Name));
+            after = page.NextAfter;
+            pages++;
+        }
+        while (after is not null && pages < 100);
+
+        seen.ShouldBe(["a_visible", "z_visible_0000", "z_visible_0001"], "a listing never ends before the repository is exhausted");
+        after.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Discovery_rejects_a_cursor_that_was_not_issued_to_the_caller_and_answers_all_alike()
+    {
+        var template = await CreateAsync("a_visible");
+        await AddClonesAsync(template, "b_visible_", 3);
+        var names = new[] { "a_visible", "b_visible_0000", "b_visible_0001", "b_visible_0002" };
+        var discovery = new ProductDiscoveryService(_h.Store, new GrantedByName(names), new FixedRefreshTimes(Loaded), _h.Cursors, _time);
+        var bob = _h.Caller(ProductHarness.Bob);
+        var issued = (await discovery.ListAsync(Context(ProductHarness.Bob), bob, null, 1)).NextAfter.ShouldNotBeNull();
+        (await discovery.ListAsync(Context(ProductHarness.Bob), bob, issued, 1)).Items.ShouldHaveSingleItem("the issued caller can continue");
+
+        var otherPrincipal = _h.Caller(ProductHarness.Carol);
+        var otherTenant = new ProductCaller(ProductHarness.Bob, new TenantId("tenant-b"), false, false, true);
+        var tampered = issued[..^2] + (issued[^2] == 'A' ? "B" : "A") + issued[^1];
+        var truncated = issued[..(issued.Length / 2)];
+        var bad = new List<InvalidCursorException>();
+        foreach (var (who, cursor) in new[]
+                 {
+                     (otherPrincipal, issued), (otherTenant, issued), (bob, tampered), (bob, truncated), (bob, "sales/a_visible"),
+                     (bob, "!!not-a-cursor!!"), (bob, "CfDJ8abc"), (bob, "AAAAA"), (bob, Convert.ToBase64String(Encoding.UTF8.GetBytes("sales/a_visible")))
+                 })
+        {
+            bad.Add(await Should.ThrowAsync<InvalidCursorException>(() =>
+                discovery.ListAsync(Context(who.Sid), who, cursor, 1)));
+        }
+
+        bad.Select(e => (e.GetType(), e.Message, e.Code)).Distinct().Count().ShouldBe(1, "a refused cursor never says why");
+    }
+
+    [Fact]
+    public async Task Service_list_is_complete_and_its_cursor_opaque_across_hidden_products()
+    {
+        var template = await CreateAsync("a_mine");
+        await AddClonesAsync(template, "h_secret_", 450, owner: ProductHarness.Carol);
+        await AddClonesAsync(template, "z_mine_", 2);
+        var alice = _h.Caller(ProductHarness.Alice);
+
+        var seen = new List<string>();
+        string? after = null;
+        var pages = 0;
+        do
+        {
+            var page = await _h.Service.ListAsync(alice, after, 5);
+            seen.AddRange(page.Items.Select(x => x.Name));
+            AssertOpaque(page.NextAfter, "secret", "h_secret_");
+            after = page.NextAfter;
+            pages++;
+        }
+        while (after is not null && pages < 100);
+
+        seen.ShouldBe(["a_mine", "z_mine_0000", "z_mine_0001"]);
+        var issued = (await _h.Service.ListAsync(alice, null, 1)).NextAfter.ShouldNotBeNull();
+        await Should.ThrowAsync<InvalidCursorException>(() => _h.Service.ListAsync(_h.Caller(ProductHarness.Bob), issued, 1));
+        await Should.ThrowAsync<InvalidCursorException>(() => _h.Service.ListAsync(alice, "sales/a_mine", 1));
+    }
+
+    /// <summary>The cursor must not carry a product key, neither as text nor base64 decoded.</summary>
+    private static void AssertOpaque(string? cursor, params string[] forbidden)
+    {
+        if (cursor is null)
+        {
+            return;
+        }
+
+        var decoded = new List<string> { cursor };
+        try
+        {
+            decoded.Add(Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(cursor)));
+            decoded.Add(Encoding.Latin1.GetString(WebEncoders.Base64UrlDecode(cursor)));
+        }
+        catch (FormatException)
+        {
+        }
+
+        foreach (var text in decoded)
+        {
+            foreach (var word in forbidden)
+            {
+                text.ShouldNotContain(word, Case.Insensitive, "the cursor must not reveal a scanned product");
+            }
+
+            text.ShouldNotContain("sales/");
+        }
     }
 
     [Fact]

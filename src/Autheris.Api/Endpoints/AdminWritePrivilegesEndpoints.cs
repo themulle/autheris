@@ -108,6 +108,7 @@ public static class AdminWritePrivilegesEndpoints
             matchedName,
             gatewayOptions,
             now,
+            Autheris.Application.Governance.Grants.IndividualGrantLimitsResolution.GetIndividualGrantLimits(httpContext.RequestServices),
             ct).ConfigureAwait(false);
 
         var consentedTables = activeWriteConsents
@@ -187,6 +188,7 @@ public static class AdminWritePrivilegesEndpoints
         string dataSourceName,
         GatewayOptions gatewayOptions,
         DateTimeOffset now,
+        IIndividualGrantLimits grantLimits,
         CancellationToken ct)
     {
         var result = new List<Consent>();
@@ -200,7 +202,7 @@ public static class AdminWritePrivilegesEndpoints
 
             foreach (Consent consent in page.Items)
             {
-                if (!consent.IsActive(now) ||
+                if (!consent.IsActive(now, grantLimits) ||
                     consent.Effect != ConsentEffect.Allow ||
                     consent.WriteRules is not { Count: > 0 })
                 {

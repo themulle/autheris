@@ -21,6 +21,8 @@ using Microsoft.Extensions.Logging;
 
 public sealed partial class DiscoveryService
 {
+    private readonly Autheris.Application.DataSources.IDataSourceOptionsResolver? _sourceResolver;
+
     private const int DefaultMaxContainerCandidates = 1000;
 
     private readonly IContainerVisibilitySnapshotProvider? _containerVisibility;
@@ -528,7 +530,7 @@ public sealed partial class DiscoveryService
             subjects.UnionWith(principalContext.GroupSids);
         }
 
-        return ReadGrantCandidates.LoadAsync(_consentRepository, subjects, now, tenant, ct, includeWriteOnly: true, trackScheduledAllows: false);
+        return ReadGrantCandidates.LoadAsync(_consentRepository, subjects, now, tenant, _grantLimits, ct, includeWriteOnly: true, trackScheduledAllows: false);
     }
 
     private async Task<Dictionary<TableIdentifier, EffectiveProtection>> ResolveProtectionsAsync(

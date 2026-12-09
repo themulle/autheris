@@ -27,7 +27,6 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-[Collection("IndividualGrantLimits")]
 public sealed class CrossChannelIntegrationFixesTests
 {
     [Theory]
@@ -187,10 +186,8 @@ public sealed class CrossChannelIntegrationFixesTests
     public void ConsentResolutionService_ResolveAccess_ClampedExpiredConsent_ReturnsClearDiagnosticDenial()
     {
         // Arrange: the clamp only exists when the operator configured a limit (there is no compiled-in ceiling).
-        IndividualGrantLimits.Configure(TimeSpan.FromDays(180), null, null);
-        try
-        {
-        var resolver = new ConsentResolutionService();
+        var limits = IndividualGrantLimits.Create(TimeSpan.FromDays(180), null);
+        var resolver = new ConsentResolutionService(individualGrantLimits: limits);
         var table = new TableIdentifier("sales", "public", "orders");
         var userSid = new Sid("user-alice");
         var now = DateTimeOffset.UtcNow;
@@ -214,12 +211,7 @@ public sealed class CrossChannelIntegrationFixesTests
         decision.DeniedReasons.ShouldNotBeEmpty();
         decision.DeniedReasons[0].ShouldContain("Zero Trust: No active ALLOW consent granted to subject (consent expired on");
         decision.DeniedReasons[0].ShouldContain("due to maximum duration clamp).");
-        decision.DeniedReasons[0].ShouldContain(clampedConsent.EffectiveValidTo.ToString("yyyy-MM-dd"));
-        }
-        finally
-        {
-            IndividualGrantLimits.Reset();
-        }
+        decision.DeniedReasons[0].ShouldContain(clampedConsent.EffectiveValidTo(limits).ToString("yyyy-MM-dd"));
     }
 
     // =========================================================================

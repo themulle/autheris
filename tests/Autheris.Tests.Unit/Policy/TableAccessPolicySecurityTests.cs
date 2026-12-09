@@ -192,7 +192,7 @@ public sealed class TableAccessPolicySecurityTests
             var subjectSet = subjects.ToHashSet();
             if (consent.TableIdentifier == table &&
                 (tenantId is null || consent.TenantId == tenantId.Value) &&
-                consent.IsActive(atTime) &&
+                consent.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
                 consent.GranteeSid is { } gs &&
                 subjectSet.Contains(gs))
             {

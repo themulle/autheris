@@ -272,5 +272,8 @@ public static class AuditEventTypes
 
     // dbt catalog identity rebinding (Issue #1405)
     public const string DbtUniqueIdRebound = "DBT_UNIQUE_ID_REBOUND";
+
+    // dbt sync opt-in deactivation of an entry whose node left the manifest (Issue #1718)
+    public const string DbtOrphanDeactivated = "DBT_ORPHAN_DEACTIVATED";
 }
 

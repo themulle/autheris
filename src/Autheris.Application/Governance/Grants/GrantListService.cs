@@ -25,7 +25,8 @@ public sealed class GrantListService(
     IContainerOwnership owners,
     PermissionInboxService inbox,
     IConsentRepository consents,
-    TimeProvider? timeProvider = null) : IGrantListService
+    TimeProvider? timeProvider = null,
+    IIndividualGrantLimits? individualGrantLimits = null) : IGrantListService
 {
     private readonly ITableMetadataRepository _tables = tables ?? throw new ArgumentNullException(nameof(tables));
     private readonly ICatalogVisibilityService _visibility = visibility ?? throw new ArgumentNullException(nameof(visibility));
@@ -33,6 +34,7 @@ public sealed class GrantListService(
     private readonly PermissionInboxService _inbox = inbox ?? throw new ArgumentNullException(nameof(inbox));
     private readonly IConsentRepository _consents = consents ?? throw new ArgumentNullException(nameof(consents));
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+    private readonly IIndividualGrantLimits _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
 
     public async Task<GrantListScope> AuthorizeAsync(GrantListCaller caller, GrantListFilter filter, CancellationToken ct = default)
     {
@@ -130,6 +132,7 @@ public sealed class GrantListService(
             scope.Query with { AfterId = afterId, PageSize = limit },
             scope.ClampedOnly,
             _time.GetUtcNow(),
+            _grantLimits,
             scope.InactiveOnly,
             ct).ConfigureAwait(false);
     }

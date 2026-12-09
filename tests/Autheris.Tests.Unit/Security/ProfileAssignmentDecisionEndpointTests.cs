@@ -346,7 +346,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
 
         (await RunAsync(f, f.Context(Admin(), ApproveBody))).Status.ShouldBe(StatusCodes.Status409Conflict);
         Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Rejected);
-        AccessProfileAssignmentRules.IsEffective((await f.Repo.GetProfileAsync(new TenantId(Tenant), ProfileId))!, Stored(f), DateTimeOffset.UtcNow).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective((await f.Repo.GetProfileAsync(new TenantId(Tenant), ProfileId))!, Stored(f), DateTimeOffset.UtcNow, IndividualGrantLimits.Unbounded).ShouldBeFalse();
     }
 
     [Fact]

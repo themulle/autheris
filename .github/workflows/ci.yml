@@ -140,12 +140,52 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # WP-TS-02: Autheris.Tests.Integration runs serially in-process (shared containers, global state), so it is split across
-  # parallel jobs instead. .github/scripts/integration-shard-filter.py balances the test classes by measured wall time; the last
-  # shard is the exact complement of the others, so every test runs in exactly one shard.
+  # Builds Autheris.Tests.Integration once per run; the integration shards, oracle-smoke, sqlserver-2019-compiler-tests and
+  # spark-integration-tests download this output instead of restoring and building it again. Consumers are deliberately not gated on
+  # this job's result: a failed build fails them at the download step (a skipped required check would count as passed).
+  integration-build:
+    name: Build integration tests
+    needs: changes
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore with Locked Mode
+        run: dotnet restore Autheris.sln --locked-mode
+
+      - name: Build integration tests
+        run: dotnet build tests/Autheris.Tests.Integration -c Release --no-restore -p:AutherisIncludeTestAuth=true
+
+      - name: Upload integration build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: integration-build
+          # The host loads the workspace modules from modules/<name>/bin, so their build output travels with the tests.
+          # Two roots make the artifact root the repository root; consumers download to the workspace.
+          path: |
+            tests/Autheris.Tests.Integration/bin/Release/net11.0/
+            modules/*/bin/Release/
+          retention-days: 1
+          if-no-files-found: error
+
+  # Autheris.Tests.Integration runs serially in-process (shared containers, global state), so it is split across parallel jobs
+  # instead. .github/scripts/integration-shard-filter.py balances the test classes by measured wall time; the last shard is the
+  # exact complement of the others, so every test runs in exactly one shard. All shards consume the build of integration-build.
   integration-tests:
     name: Integration Tests (shard ${{ matrix.shard }}/6)
-    needs: changes
+    needs: [changes, integration-build]
     if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) }}
     runs-on: ubuntu-latest # Docker is available for Testcontainers
     timeout-minutes: 90
@@ -169,10 +209,7 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Restore with Locked Mode
-        run: dotnet restore Autheris.sln --locked-mode
-
-      # WP-OI-CI-4: pull the pinned Testcontainers images in the background while the build runs (list: tests/test-images.txt,
+      # WP-OI-CI-4: pull the pinned Testcontainers images in the background while the shared build downloads (list: tests/test-images.txt,
       # mirrored by TestImages.cs). A failed pull is surfaced by the wait step; tests still pull on demand.
       - name: Pre-pull Testcontainers images (background)
         run: |
@@ -186,8 +223,11 @@ jobs:
             echo "PREPULL-DONE" >> "$RUNNER_TEMP/prepull.log"
           ' > /dev/null 2>&1 &
 
-      - name: Build integration tests
-        run: dotnet build tests/Autheris.Tests.Integration -c Release --no-restore -p:AutherisIncludeTestAuth=true
+      - name: Download integration build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: integration-build
+          path: .
 
       - name: Wait for image pre-pull
         run: |
@@ -210,7 +250,7 @@ jobs:
           FILTER="$(python3 .github/scripts/integration-shard-filter.py "$((SHARD - 1))" 6)"
           # Doc-only change: only the Security-trait tests of this shard run (never drop a Security suite).
           if [ "$DOTNET_CHANGED" = "false" ]; then FILTER="($FILTER)&Category=Security"; fi
-          dotnet test tests/Autheris.Tests.Integration -c Release --no-build -p:AutherisIncludeTestAuth=true --filter "$FILTER" --logger "trx" --results-directory ${{ runner.temp }}/test-results --blame-hang-timeout 5m --blame-hang-dump-type mini --blame-crash
+          dotnet test tests/Autheris.Tests.Integration/bin/Release/net11.0/Autheris.Tests.Integration.dll --filter "$FILTER" --logger "trx" --results-directory ${{ runner.temp }}/test-results --blame-hang-timeout 5m --blame-hang-dump-type mini --blame-crash
 
       - name: Upload integration test results (TRX)
         if: always()
@@ -219,6 +259,14 @@ jobs:
           name: test-results-integration-${{ matrix.shard }}
           path: ${{ runner.temp }}/test-results
           if-no-files-found: ignore
+
+      # Predicted-vs-measured shard time for tuning ci-shard-weights.json. Reads the TRX files only; never changes the job result.
+      - name: Shard timing report
+        if: ${{ always() && needs.changes.outputs.dotnet != 'false' }}
+        continue-on-error: true
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: python3 -I .github/scripts/update-shard-weights.py --shard-report "$((SHARD - 1))" 6 "${{ runner.temp }}/test-results" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload integration crash/hang diagnostics
         if: failure() || cancelled()
@@ -234,7 +282,7 @@ jobs:
   # WP-OI-CI-5 (#522): path-triggered PR smoke suite for Category=Oracle tests (runs on main pushes and when changes.outputs.oracle != 'false').
   oracle-smoke:
     name: Oracle Smoke Tests
-    needs: changes
+    needs: [changes, integration-build]
     if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) && needs.changes.outputs.oracle != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -254,15 +302,18 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Restore with Locked Mode
-        run: dotnet restore Autheris.sln --locked-mode
-
       - name: Pull pinned Oracle image
         run: docker pull "$(grep '^gvenzl/oracle-free:' tests/test-images.txt)"
 
+      - name: Download integration build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: integration-build
+          path: .
+
       - name: Test Oracle Smoke Suite
         timeout-minutes: 40
-        run: dotnet test tests/Autheris.Tests.Integration -c Release --no-restore -p:AutherisIncludeTestAuth=true --filter "Category=Oracle" --logger "trx" --results-directory ${{ runner.temp }}/test-results --blame-hang-timeout 5m --blame-hang-dump-type mini --blame-crash
+        run: dotnet test tests/Autheris.Tests.Integration/bin/Release/net11.0/Autheris.Tests.Integration.dll --filter "Category=Oracle" --logger "trx" --results-directory ${{ runner.temp }}/test-results --blame-hang-timeout 5m --blame-hang-dump-type mini --blame-crash
 
       - name: Upload Oracle test results (TRX)
         if: always()
@@ -287,7 +338,7 @@ jobs:
   # fail here. TestImages.SqlServer2019 is accepted through AUTHERIS_TEST_SQLSERVER_IMAGE only; with CI=true a missing container fails the tests.
   sqlserver-2019-compiler-tests:
     name: SQL Server 2019 compiler execution tests
-    needs: changes
+    needs: [changes, integration-build]
     if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) && needs.changes.outputs.dotnet != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -307,15 +358,18 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Restore with Locked Mode
-        run: dotnet restore Autheris.sln --locked-mode
-
       - name: Pull pinned SQL Server 2019 image
         run: docker pull "$AUTHERIS_TEST_SQLSERVER_IMAGE"
 
+      - name: Download integration build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: integration-build
+          path: .
+
       - name: Test SQL Server 2019 compiler execution
         timeout-minutes: 30
-        run: dotnet test tests/Autheris.Tests.Integration -c Release --no-restore -p:AutherisIncludeTestAuth=true --filter "FullyQualifiedName~AstCompilerSqlServerExecutionTests" --logger "trx" --results-directory ${{ runner.temp }}/test-results --blame-hang-timeout 5m --blame-hang-dump-type mini --blame-crash
+        run: dotnet test tests/Autheris.Tests.Integration/bin/Release/net11.0/Autheris.Tests.Integration.dll --filter "FullyQualifiedName~AstCompilerSqlServerExecutionTests" --logger "trx" --results-directory ${{ runner.temp }}/test-results --blame-hang-timeout 5m --blame-hang-dump-type mini --blame-crash
 
       - name: Upload SQL Server 2019 test results (TRX)
         if: always()
@@ -339,7 +393,7 @@ jobs:
   # WP-TS-03: run Databricks/Spark proxy execution tests in a dedicated parallel job so the main test job does not wait on the Spark container.
   spark-integration-tests:
     name: Spark Integration Tests
-    needs: changes
+    needs: [changes, integration-build]
     if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) && needs.changes.outputs.spark != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -359,12 +413,15 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Restore with Locked Mode
-        run: dotnet restore Autheris.sln --locked-mode
-
       # CR-ADG-11: with CI=true the Spark proxy tests fail without the pinned image (TestImages.Spark, listed in tests/test-images.txt).
       - name: Pull pinned Spark proxy image
         run: docker pull "$(grep '^apache/spark:' tests/test-images.txt)"
+
+      - name: Download integration build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: integration-build
+          path: .
 
       - name: Test Spark Integration Suite
         timeout-minutes: 12
@@ -374,7 +431,7 @@ jobs:
           FILTER="Category=Spark"
           # Doc-only change: keep the Spark-hosted Security tests (DatabricksTransportParityTests).
           if [ "$DOTNET_CHANGED" = "false" ]; then FILTER="Category=Spark&Category=Security"; fi
-          dotnet test tests/Autheris.Tests.Integration -c Release --no-restore -p:AutherisIncludeTestAuth=true --filter "$FILTER" --logger "trx" --results-directory ${{ runner.temp }}/test-results --verbosity normal --blame-hang-timeout 5m --blame-hang-dump-type mini --blame-crash
+          dotnet test tests/Autheris.Tests.Integration/bin/Release/net11.0/Autheris.Tests.Integration.dll --filter "$FILTER" --logger "trx" --results-directory ${{ runner.temp }}/test-results --verbosity normal --blame-hang-timeout 5m --blame-hang-dump-type mini --blame-crash
 
       - name: Upload Spark test results (TRX)
         if: always()

@@ -558,7 +558,7 @@ public static partial class TreeSqlCompiler
         TreeFilter? where,
         IReadOnlyList<string>? joinedChildColumns = null)
     {
-        if (metadata.RequiredFilterColumns.Length == 0 && metadata.RequiredFilterColumnGroups.Length == 0)
+        if (!Autheris.Application.DataSources.Services.RequiredFilterColumnRule.AppliesTo(metadata))
         {
             return;
         }

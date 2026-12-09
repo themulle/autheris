@@ -597,14 +597,32 @@ internal static class DatasetCatalogStore
     }
 
     /// <summary>
-    /// Sets the discovery hidden and samples disabled flags, and replaces the hidden columns.
+    /// Sets the discovery hidden and samples disabled flags, and replaces the hidden columns. <paramref name="tightenOnly"/> applies the edit
+    /// against the locked before-state without loosening it: a set flag stays set and the stored hidden columns are kept (requested spelling first).
     /// </summary>
     internal static Task<DatasetCatalogChange?> SetDiscoveryFlagsAsync(
         DbConnection conn, DbTransaction tx, KeyDefinitionDialect dialect, TableIdentifier table,
-        bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns, Sid actor, CancellationToken ct)
+        bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns, Sid actor, CancellationToken ct, bool tightenOnly = false)
     {
-        return MutateAsync(conn, tx, dialect, table, actor,
-            (tableId, before) => SetDiscoveryFlagsCoreAsync(conn, tx, dialect, tableId, before, discoveryHidden, samplesDisabled, hiddenColumns, actor, ct), ct);
+        return MutateAsync(conn, tx, dialect, table, actor, (tableId, before) =>
+        {
+            // A non-administrator write is applied tighten-only against the locked before-state: an explicit false or a shorter hidden
+            // column list never lifts a protection that is stored.
+            var hidden = discoveryHidden;
+            var samples = samplesDisabled;
+            var columns = hiddenColumns;
+            if (tightenOnly)
+            {
+                hidden = (hidden ?? before.DiscoveryHidden) | before.DiscoveryHidden;
+                samples = (samples ?? before.SamplesDisabled) | before.SamplesDisabled;
+                if (columns is not null && before.HiddenColumns is { Count: > 0 } stored)
+                {
+                    columns = [.. columns, .. stored];
+                }
+            }
+
+            return SetDiscoveryFlagsCoreAsync(conn, tx, dialect, tableId, before, hidden, samples, columns, actor, ct);
+        }, ct);
     }
 
     /// <summary>The discovery flag and hidden column write of a resolved table (the caller holds the row lock and read <paramref name="before"/>).</summary>

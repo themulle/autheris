@@ -23,8 +23,6 @@ public sealed class UsageRequestScope : IDisposable
 
     public static UsageRequestScope? Current => CurrentScope.Value;
 
-    public static IUsageAggregator? DefaultAggregator { get; set; }
-
     public UsageIdentity Identity { get; }
 
     public DataSourceTransportFlags Transport { get; }
@@ -64,7 +62,7 @@ public sealed class UsageRequestScope : IDisposable
         Identity = identity ?? throw new ArgumentNullException(nameof(identity));
         Transport = transport;
         Caller = caller;
-        _aggregator = aggregator ?? DefaultAggregator;
+        _aggregator = aggregator;
         _previous = CurrentScope.Value;
         CurrentScope.Value = this;
     }

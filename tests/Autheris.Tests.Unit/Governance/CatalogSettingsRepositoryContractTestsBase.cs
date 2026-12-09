@@ -224,6 +224,30 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task TightenOnlyDiscoveryWrite_NeverLoosensTheLockedState_ButStillTightens()
+    {
+        if (!Available) { return; }
+
+        var id = NewTable();
+        await UpsertTableAsync(Repo, id);
+        await Repo.SetDatasetDiscoveryAsync(id, true, true, ["customer_id"], Admin);
+
+        // A stale owner write (explicit false flags, a replacement list without the stored column) keeps every stored protection.
+        var owner = await Repo.SetDatasetDiscoveryAsync(id, false, false, ["Name"], new Sid("S-1-5-21-owner"), tightenOnly: true);
+        owner.ShouldNotBeNull();
+        owner.After.DiscoveryHidden.ShouldBeTrue();
+        owner.After.SamplesDisabled.ShouldBeTrue();
+        owner.After.HiddenColumns!.Select(c => c.ToUpperInvariant()).Order(StringComparer.Ordinal).ShouldBe(["CUSTOMER_ID", "NAME"]);
+
+        // Without the flag (administrator) the same write loosens.
+        var admin = await Repo.SetDatasetDiscoveryAsync(id, false, false, ["Name"], Admin);
+        admin!.After.DiscoveryHidden.ShouldBeFalse();
+        admin.After.SamplesDisabled.ShouldBeFalse();
+        admin.After.HiddenColumns.ShouldBe(["Name"]);
+    }
+
+    [Fact]
     public async Task Reingestion_Upsert_LeavesTagsAndSettingsUntouched()
     {
         if (!Available) { return; }

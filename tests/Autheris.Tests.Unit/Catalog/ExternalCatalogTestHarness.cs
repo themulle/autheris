@@ -616,7 +616,7 @@ internal sealed class InMemoryExternalConsentRepository : IConsentRepository, IC
     {
         var sids = subjects.Select(static s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return Task.FromResult(Consents.Where(c => !c.IsRevoked && c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data &&
-            c.TenantId == tenantId && c.ValidFrom > atTime && c.EffectiveValidTo > c.ValidFrom && c.GranteeSid is { } g && sids.Contains(g.Value))
+            c.TenantId == tenantId && c.ValidFrom > atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > c.ValidFrom && c.GranteeSid is { } g && sids.Contains(g.Value))
             .Select(static c => (DateTimeOffset?)c.ValidFrom).OrderBy(static d => d).FirstOrDefault());
     }
 

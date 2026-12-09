@@ -46,11 +46,12 @@ public sealed partial class CatalogGraphQlTypeModule
     private static void AddRelationFields(
         IObjectTypeDescriptor d,
         CatalogTableType table,
-        CatalogSchemaModel schemaModel)
+        CatalogSchemaModel schemaModel,
+        ICatalogRelationRegistry relationRegistry)
     {
         foreach (var rel in table.Relations)
         {
-            CatalogRelationRegistry.Register(table.TypeName, rel.FieldName, rel.Cardinality);
+            relationRegistry.Register(table.TypeName, rel.FieldName, rel.Cardinality);
             if (rel.IsList)
             {
                 var relField = d.Field(rel.FieldName)

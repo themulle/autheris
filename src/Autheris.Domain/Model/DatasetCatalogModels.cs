@@ -23,6 +23,50 @@ public sealed record DatasetCatalogSettings(
     bool SamplesDisabled = false,
     IReadOnlyList<string>? HiddenColumns = null);
 
+/// <summary>
+/// The discovery protections an edit would loosen against a before-state: <c>discoveryHidden</c> true to false, <c>samplesDisabled</c> true to
+/// false, and <c>hiddenColumns</c> when the replacement list drops a currently hidden column (column names compare case-insensitively, like the
+/// column validation). An unspecified member never loosens. Loosening is administrator-only.
+/// </summary>
+public static class DatasetDiscoveryLoosening
+{
+    public static string[] Of(DatasetCatalogSettings before, bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        var unhide = discoveryHidden == false && before.DiscoveryHidden;
+        var samples = samplesDisabled == false && before.SamplesDisabled;
+        var columns = false;
+        if (hiddenColumns is not null && before.HiddenColumns is { Count: > 0 } current)
+        {
+            var requested = new HashSet<string>(hiddenColumns, StringComparer.OrdinalIgnoreCase);
+            columns = current.Any(c => !requested.Contains(c));
+        }
+
+        if (!unhide && !samples && !columns)
+        {
+            return [];
+        }
+
+        var result = new List<string>(3);
+        if (unhide)
+        {
+            result.Add("discoveryHidden");
+        }
+
+        if (samples)
+        {
+            result.Add("samplesDisabled");
+        }
+
+        if (columns)
+        {
+            result.Add("hiddenColumns");
+        }
+
+        return [.. result];
+    }
+}
+
 /// <summary>Result of a catalog settings write: before and after state of one dataset (audit input).</summary>
 public sealed record DatasetCatalogChange(TableIdentifier Table, DatasetCatalogSettings Before, DatasetCatalogSettings After)
 {
@@ -79,6 +123,7 @@ public enum DatasetSettingsWriteStatus
     /// <summary>Committed (or, for a dry run, evaluated); <see cref="DatasetSettingsChange.Changed"/> tells whether anything differs.</summary>
     Written = 0,
     PreconditionFailed = 1,
+    /// <summary>A non-administrator write would loosen a discovery protection of the locked row.</summary>
     UnhideRefused = 2,
     InvalidColumns = 3
 }
@@ -104,7 +149,7 @@ public sealed record DatasetSettingsWrite(
     /// <summary>Resolve an inactive table too (derived from the caller, never from a client flag).</summary>
     public bool IncludeInactive { get; init; }
 
-    /// <summary>Only an administrator may lift a discovery hide.</summary>
+    /// <summary>Only an administrator may loosen a discovery protection (unhide, re-enable samples, drop a hidden column); see <see cref="DatasetDiscoveryLoosening"/>.</summary>
     public bool AllowUnhide { get; init; }
 
     /// <summary>Same statements, always rolled back.</summary>

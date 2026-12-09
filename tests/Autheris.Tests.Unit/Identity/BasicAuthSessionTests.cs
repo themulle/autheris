@@ -176,6 +176,17 @@ public sealed class BasicAuthSessionTests
     {
         BasicAuthSession.Validate(CreateOptions(multiNode: true), Env("Development")).ShouldNotBeEmpty();
         BasicAuthSession.Validate(CreateOptions(multiNode: true, keyDirectory: "/shared/keys"), Env("Development")).ShouldBeEmpty();
+
+        // #1735: the gateway-wide key directory names the same shared ring
+        var options = CreateOptions(multiNode: true);
+        var gatewayDir = new GatewayOptions
+        {
+            Authentication = options.Authentication,
+            HighAvailability = options.HighAvailability,
+            GraphQL = options.GraphQL,
+            DataProtection = new DataProtectionKeyRingOptions { KeyDirectory = "/shared/keys" },
+        };
+        BasicAuthSession.Validate(gatewayDir, Env("Development")).ShouldBeEmpty();
     }
 
     [Fact]

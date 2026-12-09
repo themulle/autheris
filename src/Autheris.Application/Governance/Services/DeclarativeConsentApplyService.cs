@@ -36,8 +36,11 @@ public sealed partial class DeclarativeConsentApplyService(
     IGatewayRoleEvaluator? roleEvaluator = null,
     IContainerOwnership? dataOwnershipRepository = null,
     IGrantValidityPolicy? grantValidityPolicy = null,
-    IProtectionSnapshotProvider? protectionProvider = null) : IDeclarativeConsentApplyService, IDeclarativeManifestPlanner
+    IProtectionSnapshotProvider? protectionProvider = null,
+    IIndividualGrantLimits? individualGrantLimits = null) : IDeclarativeConsentApplyService, IDeclarativeManifestPlanner
 {
+    private readonly IIndividualGrantLimits _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
+
     public const int MaxDeclarativePruneCount = 10_000;
     public const string PrunedByManifestReason = "PRUNED_BY_MANIFEST";
 
@@ -300,6 +303,15 @@ public sealed partial class DeclarativeConsentApplyService(
                     throw new DeclarativeManifestValidationException(i, DeclarativeManifestViolation.ScopeEntry);
                 }
             }
+
+            // A row filter that the decision path cannot render would turn every query on the table into an error, so it is refused here.
+            foreach (var filter in policies[i].RowFilters ?? [])
+            {
+                if (!IsValidRowFilter(filter))
+                {
+                    throw new DeclarativeManifestValidationException(i, DeclarativeManifestViolation.RowFilter);
+                }
+            }
         }
 
         var revokeIds = new List<Guid>();
@@ -442,7 +454,7 @@ public sealed partial class DeclarativeConsentApplyService(
             // Issue #806: the subject read also returns the grantee's pattern grants of the whole domain. Only grants for exactly this table are
             // what the policy replaces: a pattern grant must neither count as the identical consent nor be revoked by the change path.
             var activeExisting = existingConsents
-                .Where(c => c.IsActive(now) && c.TenantId == tenantId && !c.IsPatternGrant && c.TableIdentifier.Equals(tableId) && MatchesGrantee(c, granteeType, granteeSid))
+                .Where(c => c.IsActive(now, _grantLimits) && c.TenantId == tenantId && !c.IsPatternGrant && c.TableIdentifier.Equals(tableId) && MatchesGrantee(c, granteeType, granteeSid))
                 .ToList();
 
             foreach (var existing in activeExisting)
@@ -653,7 +665,7 @@ public sealed partial class DeclarativeConsentApplyService(
                 .ConfigureAwait(false);
 
             var activeDeclarative = activeForGrantees
-                .Where(c => c.IsActive(now)
+                .Where(c => c.IsActive(now, _grantLimits)
                             && c.TenantId == tenantId
                             && c.GrantSource == ConsentGrantSource.Declarative
                             && c.GranteeSid is { } sid

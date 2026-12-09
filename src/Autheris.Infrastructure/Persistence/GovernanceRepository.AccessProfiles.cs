@@ -23,7 +23,8 @@ public partial class GovernanceRepository : IAccessProfileRepository
         writeInvalidator: _writeInvalidator,
         auditInTransaction: (entry, tx, ct) => RecordAuditEventAsync(entry, tx, ct),
         transactionCommitted: NotifyTransactionCommitted,
-        rollbackTransaction: RollbackTransactionAsync);
+        rollbackTransaction: RollbackTransactionAsync,
+        grantLimits: _grantLimits);
 
     public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default)
     {

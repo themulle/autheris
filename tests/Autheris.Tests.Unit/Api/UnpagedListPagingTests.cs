@@ -341,7 +341,7 @@ public sealed class UnpagedListPagingTests
             await harness.Service.PutAsync(harness.Put(harness.Caller(ProductHarness.Alice), ProductHarness.CustomerOrders, name: $"p{i}"));
         }
 
-        var discoveryService = new ProductDiscoveryService(harness.Store, new GrantedReaders(), new FixedRefreshTimes(T0), new FakeTimeProvider(T0));
+        var discoveryService = new ProductDiscoveryService(harness.Store, new GrantedReaders(), new FixedRefreshTimes(T0), harness.Cursors, new FakeTimeProvider(T0));
         return new Scenario(
             async (authorized, query) =>
             {

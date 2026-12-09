@@ -8,7 +8,10 @@ using Autheris.Domain.Model;
 
 public static class ODataResponseFormatter
 {
-    public static object FormatServiceDocument(string serviceRootUrl, IReadOnlyList<TableMetadata> tables)
+    public static object FormatServiceDocument(string serviceRootUrl, IReadOnlyList<TableMetadata> tables) =>
+        FormatServiceDocument(serviceRootUrl, tables, metricSets: null);
+
+    public static object FormatServiceDocument(string serviceRootUrl, IReadOnlyList<TableMetadata> tables, IReadOnlyList<ODataMetricEntitySet>? metricSets)
     {
         var cleanRoot = serviceRootUrl.TrimEnd('/');
         var entitySets = new List<object>(tables.Count);
@@ -33,6 +36,7 @@ public static class ODataResponseFormatter
             });
         }
 
+        ODataMetricCsdl.AppendServiceDocumentEntries(entitySets, metricSets);
         return new Dictionary<string, object?>
         {
             ["@odata.context"] = $"{cleanRoot}/$metadata",

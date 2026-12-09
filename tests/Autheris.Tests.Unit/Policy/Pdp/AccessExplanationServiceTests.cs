@@ -58,7 +58,7 @@ public sealed class AccessExplanationServiceTests
         OwnerTenantId = ownerTenant
     };
 
-    private AccessExplanationService Create(TableMetadata? meta, bool visible = true)
+    private AccessExplanationService Create(TableMetadata? meta, bool visible = true, Autheris.Application.Policy.Explain.IDecisionTraceBuilder? traceBuilder = null)
     {
         _tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(meta);
         _visibility.FindVisibleAsync(Arg.Any<CatalogCaller>(), Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
@@ -70,8 +70,14 @@ public sealed class AccessExplanationServiceTests
                 [new ColumnStateExplanation("id", ColumnAccessLevel.Clear)],
                 new EffectiveGroupsExplanation([], "Token", "Complete"),
                 [],
-                7)));
-        return new AccessExplanationService(_pdp, _tables, _visibility, _owners, _resolver, _audit);
+                7)
+            {
+                SourceDecision = TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear })
+            }));
+        return new AccessExplanationService(
+            _pdp, _tables, _visibility, _owners, _resolver, _audit,
+            traceBuilder: traceBuilder ?? new Autheris.Application.Policy.Explain.DecisionTraceBuilder(),
+            audienceResolver: new Autheris.Application.Policy.Explain.DecisionTraceAudienceResolver(_owners));
     }
 
     private static ExplainRequest Req(string sid) => new(new ExplainSubjectRef(sid, null), "default.dbo.orders", AccessOperation.Read);
@@ -103,7 +109,8 @@ public sealed class AccessExplanationServiceTests
 
         result.Outcome.ShouldBe(ExplainOutcome.Ok);
         result.Explanation!.PolicyEpoch.ShouldBe(7);
-        await _owners.DidNotReceiveWithAnyArgs().IsAuthorizedApproverForTableAsync(default, default, default);
+        // Ownership only decides the audience of the decision trace (here: none, so the plain caller sees the self view); it never gates a self explain.
+        result.Explanation.DecisionTrace.ShouldAllBe(e => e.SourceId == null);
     }
 
     [Fact]
@@ -242,7 +249,7 @@ public sealed class AccessExplanationServiceTests
                 new EffectiveGroupsExplanation([], "Token", subject.GroupResolutionStatus.ToString()), [], 1));
         });
         var resolver = new DegradedExplainSubjectResolver();
-        service = new AccessExplanationService(_pdp, _tables, _visibility, _owners, resolver, _audit);
+        service = new AccessExplanationService(_pdp, _tables, _visibility, _owners, resolver, _audit, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 
         var foreign = await service.ExplainAsync(Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin"), Req("S-1-OTHER"));
         var self = await service.ExplainAsync(Ctx("S-1-USER"), Req("S-1-USER"));
@@ -305,5 +312,83 @@ public sealed class AccessExplanationServiceTests
 
         bodies.Select(b => b.Item1).Distinct().ShouldBe([404]);
         bodies.Select(b => b.Item2).Distinct().Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Explain_Allowed_AddsDecisionTraceFromTheSourceDecision()
+    {
+        var builder = Autheris.Tests.Unit.Policy.Explain.TraceFixtures.Builder(
+            Autheris.Tests.Unit.Policy.Explain.TraceFixtures.FullSet(m =>
+                m == DecisionTraceMechanism.RowFilter ? Autheris.Tests.Unit.Policy.Explain.FakeTraceContributor.DefaultEntry(m) : null));
+
+        var result = await Create(Meta(), traceBuilder: builder).ExplainAsync(Ctx("S-1-USER"), Req("S-1-USER"));
+
+        result.Outcome.ShouldBe(ExplainOutcome.Ok);
+        result.Explanation!.DecisionTrace.Select(e => e.Mechanism).ShouldBe([DecisionTraceMechanism.RowFilter]);
+        result.Explanation.DecisionTrace[0].SourceId.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Explain_Denied_HasEmptyDecisionTrace()
+    {
+        var service = Create(Meta());
+        _pdp.ExplainAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<AccessExplanation>(
+            new AccessExplanation(false, [], [], new EffectiveGroupsExplanation([], "Token", "Complete"), [], 1)));
+
+        var result = await service.ExplainAsync(Ctx("S-1-USER"), Req("S-1-USER"));
+
+        result.Outcome.ShouldBe(ExplainOutcome.Ok);
+        result.Explanation!.DecisionTrace.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Explain_ReturnsTraceUnavailable_WhenBuilderThrows()
+    {
+        var failing = Autheris.Tests.Unit.Policy.Explain.TraceFixtures.Builder(
+            Autheris.Tests.Unit.Policy.Explain.TraceFixtures.FullSet().Select(c =>
+                c.Mechanism == DecisionTraceMechanism.RowFilter
+                    ? new Autheris.Tests.Unit.Policy.Explain.FakeTraceContributor(c.Mechanism, _ => throw new InvalidOperationException("boom"))
+                    : c));
+
+        var result = await Create(Meta(), traceBuilder: failing).ExplainAsync(Ctx("S-1-USER"), Req("S-1-USER"));
+
+        result.Outcome.ShouldBe(ExplainOutcome.TraceUnavailable);
+        result.Explanation.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Explain_ReturnsTraceUnavailable_WhenSourceDecisionIsMissing()
+    {
+        var service = Create(Meta());
+        _pdp.ExplainAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<AccessExplanation>(
+            new AccessExplanation(true, [], [], new EffectiveGroupsExplanation([], "Token", "Complete"), [], 1)));
+
+        var result = await service.ExplainAsync(Ctx("S-1-USER"), Req("S-1-USER"));
+
+        result.Outcome.ShouldBe(ExplainOutcome.TraceUnavailable);
+    }
+
+    [Fact]
+    public async Task Explain_TraceUnavailable_IsAuditedAsSuch()
+    {
+        var service = new AccessExplanationService(
+            _pdp, _tables, _visibility, _owners, _resolver, _audit, traceBuilder: null);
+        Create(Meta());
+
+        var result = await service.ExplainAsync(Ctx("S-1-USER"), Req("S-1-USER"));
+
+        result.Outcome.ShouldBe(ExplainOutcome.TraceUnavailable);
+        await _audit.Received(1).RecordAsync(
+            Arg.Is<AuditLogEntry>(e => e.DetailsJson != null && e.DetailsJson.Contains("TraceUnavailable")), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task EffectiveAccessExplanationService_Throws_WhenBuilderMissing()
+    {
+        var fixture = new Autheris.Tests.Unit.Policy.Explain.TraceChannelFixture();
+        var service = fixture.Effective(builder: null);
+
+        await Should.ThrowAsync<Autheris.Application.Policy.Explain.DecisionTraceUnavailableException>(
+            () => service.ExplainMyAccessAsync(Autheris.Tests.Unit.Policy.Explain.TraceChannelFixture.User(), Autheris.Tests.Unit.Policy.Explain.TraceChannelFixture.Orders));
     }
 }

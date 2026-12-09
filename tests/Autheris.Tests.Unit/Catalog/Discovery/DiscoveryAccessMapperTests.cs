@@ -2,6 +2,7 @@ namespace Autheris.Tests.Unit.Catalog.Discovery;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Autheris.Application.Catalog.Discovery;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -11,6 +12,72 @@ using Xunit;
 
 public sealed class DiscoveryAccessMapperTests
 {
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(true, false, null)]
+    [InlineData(true, true, null)]
+    [InlineData(true, false, "de")]
+    [InlineData(false, false, null)]
+    public void Search_view_matches_the_full_projection_in_every_field_a_search_reads(bool allowed, bool hideMaskedText, string? language)
+    {
+        var table = DiscoveryTestBuilder.MakeTable("sales", "orders", columns: [("id", false, false), ("email", true, false), ("note", false, false), ("secret", false, true), ("blocked", false, false)]);
+        var texts = new LocalizedTexts(new Dictionary<string, LocalizedTextEntry> { ["de"] = new("Bestellungen", "Alle Auftraege") });
+        table = table with
+        {
+            Table = table.Table with { DisplayName = "Orders", Description = "All orders", Texts = texts, SourceDescription = "erp order table" },
+            CatalogTags = ["finance"],
+            Columns = table.Columns
+                .Select(c => new TableColumn
+                {
+                    ColumnName = c.ColumnName,
+                    DataType = c.DataType,
+                    DiscoveryHidden = c.DiscoveryHidden,
+                    Description = $"{c.ColumnName} text",
+                    DisplayName = $"{c.ColumnName} title",
+                    LongDescription = $"{c.ColumnName} long",
+                    Texts = new LocalizedTexts(new Dictionary<string, LocalizedTextEntry> { ["de"] = new($"{c.ColumnName} titel", $"{c.ColumnName} beschreibung") })
+                })
+                .ToList()
+        };
+        var decision = allowed
+            ? TableAccessDecision.Allowed(
+                table.Identifier,
+                new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["id"] = ColumnAccessLevel.Clear,
+                    ["email"] = ColumnAccessLevel.Mask,
+                    ["note"] = ColumnAccessLevel.Mask,
+                    ["blocked"] = ColumnAccessLevel.Deny
+                }) with
+            {
+                HiddenCatalogTextColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "email" },
+                ScopeClearance = hideMaskedText ? new RestrictedScopeClearance(new HashSet<string>(StringComparer.Ordinal) { "restricted" }, new HashSet<string>(StringComparer.OrdinalIgnoreCase)) : null
+            }
+            : TableAccessDecision.Denied(table.Identifier, "no grant");
+        var owner = new ContainerOwnerEntry { AdSid = new Sid("S-OWNER"), DisplayName = "Owner", IsActive = true };
+
+        var full = DiscoveryAccessMapper.Map(
+            table, decision, [owner], false, false, null, language, isHidden: false,
+            TableAccessDecision.Denied(table.Identifier, "read-only"), null, null,
+            tenantId: "tenant-a", hideMaskedTextForRestrictedScopes: hideMaskedText);
+        var view = DiscoveryAccessMapper.MapSearchView(table, decision, language, "tenant-a", hideMaskedText);
+
+        view.DisplayName.ShouldBe(full.DisplayName);
+        view.Description.ShouldBe(full.Description);
+        view.SourceDescription.ShouldBe(full.SourceDescription);
+        view.SourceMeta.ShouldBe(full.SourceMeta);
+        view.Tags.ShouldBe(full.Tags);
+        view.HiddenTextColumns.Order().ShouldBe(full.HiddenTextColumns.Order());
+        view.Columns.Select(static c => (c.Name, c.State, c.DataType, c.DisplayName, c.Description, c.LongDescription))
+            .ShouldBe(full.Columns.Select(static c => (c.Name, c.State, c.DataType, c.DisplayName, c.Description, c.LongDescription)));
+        DiscoveryVisibleTextMatcher.IsRestricted(table, view).ShouldBe(DiscoveryVisibleTextMatcher.IsRestricted(table, full));
+        foreach (var q in new[] { "orders", "email", "note text", "blocked", "secret", "Bestellungen", "finance", "erp" })
+        {
+            DiscoveryVisibleTextMatcher.MatchesVisibleSearch(table, view, q).ShouldBe(DiscoveryVisibleTextMatcher.MatchesVisibleSearch(table, full, q), q);
+            DiscoveryVisibleTextMatcher.VisibleTermMatchCount(table, view, q).ShouldBe(DiscoveryVisibleTextMatcher.VisibleTermMatchCount(table, full, q), q);
+        }
+    }
+
     [Fact]
     public void Map_CarriesTheColumnLongDescription_Sanitized()
     {

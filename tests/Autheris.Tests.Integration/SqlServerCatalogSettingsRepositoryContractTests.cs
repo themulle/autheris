@@ -14,6 +14,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 
 /// <summary>Issue #111 persistence contract of dataset tags and the catalog tier on SQL Server.</summary>
+[Collection("Parallel.SqlServerCatalogSettingsRepositoryContractTests")]
 public sealed class SqlServerCatalogSettingsRepositoryContractTests : CatalogSettingsRepositoryContractTestsBase
 {
     private SqlServerTestDatabase? _db;

@@ -58,8 +58,10 @@ public sealed partial class DataProductService(
     IAccessPolicySettingsProvider? policyProvider = null,
     IGovernanceCacheInvalidator? cacheInvalidator = null,
     IGovernanceWriteInvalidator? writeInvalidator = null,
-    OwnerGrantSynchronizer? ownerGrants = null)
+    OwnerGrantSynchronizer? ownerGrants = null,
+    IProductCursorProtector? cursors = null)
 {
+    private readonly IProductCursorProtector? _cursors = cursors;
     private readonly IProductCatalogStore? _catalogStore = catalogStore;
     private readonly ViewDowngradeGuard? _downgradeGuard = downgradeGuard;
     private readonly IAccessPolicySettingsProvider? _policyProvider = policyProvider;
@@ -83,44 +85,14 @@ public sealed partial class DataProductService(
         return product is not null && CanView(caller, product) ? product : throw new ProductException(ProductFailure.NotFound, ProductErrorCodes.NotFound);
     }
 
-    /// <summary>Largest page <see cref="ListAsync"/> returns.</summary>
-    public const int MaxListLimit = 200;
-
-    /// <summary>Most store rows one list request may scan while it looks for visible products; a listing that needs more is refused.</summary>
-    public const int MaxScanRows = 10_000;
-
     /// <summary>
-    /// Lists the products the caller may see, one keyset page at a time. The continuation key is the last visible product returned, so
-    /// it never names a product the caller cannot see; hidden products are skipped inside the scan, up to <see cref="MaxScanRows"/>.
+    /// One page of the products the caller may view. The returned cursor is opaque, bound to the tenant and the caller, and marks the scan
+    /// position; a page may hold fewer than <paramref name="limit"/> items, or none, while the cursor is set. The listing is complete once it is null.
     /// </summary>
-    public async Task<ProductListPage> ListAsync(ProductCaller caller, string? afterKey, int limit, CancellationToken ct = default)
-    {
-        var size = Math.Clamp(limit, 1, MaxListLimit);
-        var batch = size + 1;
-        var visible = new List<DataProduct>(batch);
-        var cursor = afterKey;
-        var scanned = 0;
-        while (visible.Count < batch)
-        {
-            var rows = await _products.ListProductsAsync(caller.Tenant, cursor, batch, ct).ConfigureAwait(false);
-            scanned += rows.Count;
-            visible.AddRange(rows.Where(p => CanView(caller, p)));
-            if (rows.Count < batch)
-            {
-                break;
-            }
-
-            cursor = $"{rows[^1].Schema}/{rows[^1].Name}";
-            if (visible.Count < batch && scanned >= MaxScanRows)
-            {
-                return new ProductListPage([], null, ScanLimitReached: true);
-            }
-        }
-
-        var hasMore = visible.Count > size;
-        var window = hasMore ? visible.Take(size).ToList() : visible;
-        return new ProductListPage(window, hasMore ? $"{window[^1].Schema}/{window[^1].Name}" : null);
-    }
+    /// <exception cref="InvalidCursorException"><paramref name="afterCursor"/> is not a cursor issued to this caller.</exception>
+    public async Task<ProductListPage<DataProduct>> ListAsync(ProductCaller caller, string? afterCursor, int limit, CancellationToken ct = default) =>
+        await ProductListScan.ScanAsync(_products, _cursors, caller, afterCursor, limit,
+            (product, _) => ValueTask.FromResult(CanView(caller, product) ? product : null), ct).ConfigureAwait(false);
 
     /// <summary>Creates the product or changes its definition; the caller needs creation authority over every old and new base object.</summary>
     public async Task<DataProduct> PutAsync(ProductPutRequest command, CancellationToken ct = default)
@@ -453,6 +425,3 @@ public sealed partial class DataProductService(
         return merged.Count > 0 ? merged : null;
     }
 }
-
-/// <summary>One page of the products a caller may see and the key to continue after, or <see langword="null"/> at the end.</summary>
-public sealed record ProductListPage(IReadOnlyList<DataProduct> Items, string? NextKey, bool ScanLimitReached = false);

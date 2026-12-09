@@ -98,7 +98,7 @@ public sealed partial class PermissionRequestEngine
             throw new ConsentDecisionException(GrantNotRenewableCode, "This grant cannot be renewed.", 422);
         }
 
-        if (consent.IsRevoked || consent.EffectiveValidTo <= now)
+        if (consent.IsRevoked || consent.EffectiveValidTo(_grantLimits) <= now)
         {
             throw new ConsentDecisionException("GRANT_NOT_ACTIVE", "Only active grants can be renewed.", 409);
         }

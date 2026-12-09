@@ -30,7 +30,8 @@ internal static class TrinoMetadataVisibilityFakes
         var list = tables.ToList();
         return new TrinoMetadataVisibility(
             new FakeDiscoveryService(() => list),
-            new FakeAccessDecisionPoint());
+            new FakeAccessDecisionPoint(),
+            IndividualGrantLimits.Unbounded);
     }
 
     public static TrinoMetadataVisibility AllowAll(ITableMetadataRepository repository)
@@ -38,7 +39,8 @@ internal static class TrinoMetadataVisibilityFakes
         ArgumentNullException.ThrowIfNull(repository);
         return new TrinoMetadataVisibility(
             new RepositoryDiscoveryService(repository),
-            new FakeAccessDecisionPoint());
+            new FakeAccessDecisionPoint(),
+            IndividualGrantLimits.Unbounded);
     }
 
     private static DiscoveryObject ToDiscoveryObject(TableMetadata table) => new(

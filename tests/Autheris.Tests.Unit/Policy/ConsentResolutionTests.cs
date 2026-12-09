@@ -471,7 +471,7 @@ public class ConsentResolutionTests
     [InlineData("123")]
     [InlineData("\"single_string\"")]
     [InlineData("{\"key\": \"val\"}")]
-    public void ResolveAccess_WhenInOperatorHasNonArrayValue_ThrowsInvalidOperationException(string nonArrayJson)
+    public void ResolveAccess_WhenInOperatorHasNonArrayValue_DeniesInsteadOfThrowing(string nonArrayJson)
     {
         var allow = new Consent
         {
@@ -494,12 +494,12 @@ public class ConsentResolutionTests
             }
         };
 
-        var ex = Should.Throw<InvalidOperationException>(() =>
-        {
-            _service.ResolveAccess(_userSid, new HashSet<Sid>(), new HashSet<string>(), _testTable, new[] { allow });
-        });
+        // Issue #1726: a filter that cannot be rendered denies the decision (fail closed) instead of failing the query with an error.
+        var decision = _service.ResolveAccess(_userSid, new HashSet<Sid>(), new HashSet<string>(), _testTable, new[] { allow });
 
-        ex.Message.ShouldContain("Array");
+        decision.IsAllowed.ShouldBeFalse();
+        decision.CombinedRowFilterSql.ShouldBeNull();
+        decision.Reasons.ShouldContain(r => r.Code == ConsentResolutionService.RowFilterNotEvaluableCode);
     }
 
     [Fact]

@@ -238,7 +238,7 @@ public sealed class PostgreSqlClassificationContractTests(GovernancePostgresFixt
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "classification_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer2Collection.Name)]
 public sealed class SqlServerClassificationContractTests(GovernanceSqlServerFixture fixture) : ClassificationContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

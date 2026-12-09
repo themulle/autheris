@@ -163,13 +163,15 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
     {
         string traceId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
 
-        // 1. Registry lookup. An unknown name is audited through the same writer as every denial (one awaited write, no early
-        // return) and answered exactly like an invisible procedure (04).
+        // 1. Registry lookup. An unknown name runs the visibility stage against a placeholder that is never visible (the same
+        // identity, metadata, consent and grant reads as an invisible procedure: no existence timing oracle), is audited through
+        // the same writer as every denial (one awaited write, no early return) and is answered exactly like an invisible procedure (04).
         if (string.IsNullOrWhiteSpace(name) ||
             !_registry.TryGet(tenantId, name, out var registered) ||
             registered == null ||
             (registered.Definition.TenantId is { } procTenant && !string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase)))
         {
+            await EvaluateUnknownAsync(user, tenantId, ct).ConfigureAwait(false);
             RecordUnknownProcedureUsage(name, user, tenantId);
             await AuditUnknownAsync(name, user, tenantId, traceId, ct).ConfigureAwait(false);
             throw new KeyNotFoundException(NotFoundMessage);
@@ -178,9 +180,11 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         var definition = registered.Definition;
 
         // 1a. Write-mode guard: a write procedure is executable only as a data product, on a wired transport and for a caller whose token
-        // permits writes. Anything else is not visible, answered exactly like an unknown name, before anything caller-controlled is looked at.
+        // permits writes. Anything else is not visible, answered exactly like an unknown name (including the placeholder visibility
+        // stage), before anything caller-controlled is looked at.
         if (definition.Mode != ProcedureMode.Read && !WriteCallAllowed(definition, user))
         {
+            await EvaluateUnknownAsync(user, tenantId, ct).ConfigureAwait(false);
             var denyUser = user.GetUserSid() ?? new Sid("anonymous");
             RecordProcedureUsage(definition, tenantId, denyUser, Autheris.Application.Usage.UsageOutcome.DenyAccess, 0, false);
             await AuditAsync("PROCEDURE_DENIED", "DENY", definition, tenantId, denyUser, new { reason = "write-mode" }, traceId, ct).ConfigureAwait(false);
@@ -387,6 +391,8 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         ArgumentNullException.ThrowIfNull(user);
         if (procedure.State != ProcedureState.Active)
         {
+            // Not visible, at the cost of an invisible procedure (no state or existence timing oracle).
+            await EvaluateUnknownAsync(user, tenantId, knownTables, ct).ConfigureAwait(false);
             return false;
         }
 
@@ -729,10 +735,16 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         CancellationToken ct,
         IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables = null)
     {
+        bool placeholder = IsPlaceholder(tableId);
         TableMetadata? meta;
         if (knownTables is not null && knownTables.TryGetValue(tableId, out var known))
         {
             meta = known;
+        }
+        else if (placeholder && knownTables is { Count: > 0 })
+        {
+            // Snapshot mode: a real table is served from the snapshot without a repository read, so the placeholder skips it too.
+            meta = null;
         }
         else if (_tableRepository is not null)
         {
@@ -741,6 +753,13 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         else
         {
             return null;
+        }
+
+        if (placeholder)
+        {
+            // Unknown-name placeholder: the decision point always evaluates the fixed descriptor (never a catalog entry under
+            // the reserved name) so that consent and grant reads happen as for an existing table.
+            meta = PlaceholderMetadata;
         }
 
         if (meta == null || meta.Columns.Count == 0 || !meta.Table.IsActive)
@@ -758,7 +777,8 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
             Autheris.Application.Policy.Pdp.AccessTransport.Procedure);
         var decision = await _accessDecisionPoint!.DecideAsync(req, ct).ConfigureAwait(false);
 
-        if (!decision.IsAllowed || (!allowRowFilter && !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql)))
+        // The placeholder is never visible, whatever the decision point answered.
+        if (placeholder || !decision.IsAllowed || (!allowRowFilter && !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql)))
         {
             return null;
         }

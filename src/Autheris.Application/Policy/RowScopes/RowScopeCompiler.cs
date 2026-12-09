@@ -27,6 +27,7 @@ using TrinoSqlEngine.Governance;
 /// </summary>
 public sealed partial class RowScopeCompiler
 {
+    private readonly IIndividualGrantLimits _grantLimits;
     public const string HardPolicyUncoveredCode = "HARD_ROW_POLICY_UNCOVERED";
     public const string NoContributingGrantCode = "ROW_SCOPE_NO_CONTRIBUTING_GRANT";
 
@@ -52,8 +53,10 @@ public sealed partial class RowScopeCompiler
         ITableMetadataRepository? catalog = null,
         IOptions<GatewayOptions>? options = null,
         Autheris.Application.Policy.Classification.ClassificationAccessResolver? classificationResolver = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _snapshots = snapshots;
         _predicates = predicates ?? new StructuredFilterSqlBuilder(options);
         _keySetProvider = keySetProvider;

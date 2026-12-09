@@ -15,11 +15,13 @@ using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Paging;
+using Autheris.Application.Policy.Explain;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
+using Microsoft.Extensions.Logging;
 
 public sealed record ExplainSubjectRef(string? Sid, string? Upn);
 
@@ -35,7 +37,8 @@ public enum ExplainOutcome
     Ok,
     BadRequest,
     Forbidden,
-    NotFound
+    NotFound,
+    TraceUnavailable
 }
 
 public sealed record ExplainResult(ExplainOutcome Outcome, AccessExplanation? Explanation = null);
@@ -87,7 +90,10 @@ public sealed class AccessExplanationService(
     IContainerOwnership owners,
     IExplainSubjectResolver subjectResolver,
     IAuditWriter audit,
-    TimeProvider? timeProvider = null) : IAccessExplanationService
+    TimeProvider? timeProvider = null,
+    IDecisionTraceBuilder? traceBuilder = null,
+    IDecisionTraceAudienceResolver? audienceResolver = null,
+    ILogger<AccessExplanationService>? logger = null) : IAccessExplanationService
 {
     private const int MaxSubjectLength = 256;
     private static readonly Regex SubjectIdFormat = new(@"^[A-Za-z0-9._:@\-]+$", RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
@@ -159,12 +165,56 @@ public sealed class AccessExplanationService(
                 explanation = explanation with { SubjectResolved = resolved };
             }
 
+            if (explanation.Allowed)
+            {
+                var decisionTrace = await BuildDecisionTraceAsync(caller, subject, targetMetadata, request, explanation, ct).ConfigureAwait(false);
+                if (decisionTrace is null)
+                {
+                    return (ExplainOutcome.TraceUnavailable, null, subject.UserSid.Value);
+                }
+
+                explanation = explanation with { DecisionTrace = decisionTrace };
+            }
+
             return (ExplainOutcome.Ok, explanation, subject.UserSid.Value);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Any resolution error denies: the caller learns nothing beyond "not found".
             return (ExplainOutcome.NotFound, null, sidText);
+        }
+    }
+
+    /// <summary>The audience-filtered trace of an allowed explanation; null when it cannot be produced (the whole explain then fails closed).</summary>
+    private async Task<IReadOnlyList<DecisionTraceEntry>?> BuildDecisionTraceAsync(
+        SecurityPrincipalContext caller,
+        SecurityPrincipalContext subject,
+        TableMetadata target,
+        ExplainRequest request,
+        AccessExplanation explanation,
+        CancellationToken ct)
+    {
+        if (traceBuilder is null || explanation.SourceDecision is not { } decision)
+        {
+            return null;
+        }
+
+        try
+        {
+            var audience = audienceResolver is null
+                ? DecisionTraceAudience.Self
+                : await audienceResolver.ResolveAsync(caller, target.Identifier, DecisionTraceAudiences.RestrictedScopeHeld(caller, decision), ct).ConfigureAwait(false);
+            return await traceBuilder.BuildAsync(
+                new DecisionTraceContext(subject, target, request.Operation!.Value, request.Transport ?? AccessTransport.Rest, decision, audience),
+                ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Only the mechanism and the exception type are logged: nothing about the caller, the object or the exception message.
+            logger?.LogWarning(
+                "Decision trace unavailable (mechanism {Mechanism}, {ExceptionType}).",
+                (ex as DecisionTraceUnavailableException)?.Mechanism, ex.GetType().Name);
+            return null;
         }
     }
 

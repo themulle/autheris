@@ -158,7 +158,7 @@ public sealed class CountingCrmApiHandler : HttpMessageHandler
     private static object Row(object id, string name, string tenant) => new Dictionary<string, object> { ["id"] = id, ["name"] = name, ["tenant_code"] = tenant };
 }
 
-[CollectionDefinition(Name)]
+[CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class FederatedVirtualFilterCollection : ICollectionFixture<FederatedVirtualFilterWebApiFixture>
 {
     public const string Name = "FederatedVirtualFilterWebApi";

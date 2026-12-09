@@ -48,8 +48,8 @@ public sealed class ProfileGrantMaterializerTests
 
         var consent = consents.ShouldHaveSingleItem();
         consent.ValidFrom.ShouldBe(futureStart);
-        consent.IsActive(FixedNow.AddDays(3)).ShouldBeFalse();
-        consent.IsActive(futureStart).ShouldBeTrue();
+        consent.IsActive(FixedNow.AddDays(3), IndividualGrantLimits.Unbounded).ShouldBeFalse();
+        consent.IsActive(futureStart, IndividualGrantLimits.Unbounded).ShouldBeTrue();
         fx.LastGrantInput.ShouldNotBeNull();
         fx.LastGrantInput!.ValidFrom.ShouldBe(futureStart);
     }

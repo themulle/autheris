@@ -15,6 +15,7 @@ using Autheris.Application.Streaming.Interfaces;
 using Autheris.Modules.Abstractions;
 using Autheris.Modules.Events;
 using Autheris.Domain.Audit;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
@@ -270,6 +271,13 @@ public static class StreamingCdcEndpoints
             return EventsProblems.BadRequest("CDC_CUSTOM_HEADER_NOT_ALLOWED", "A custom header is not allowed.", context);
         }
 
+        if (await BindsSingleStepUpTableAsync(services, subscription.FilterTable, tenantId, context.RequestAborted))
+        {
+            return EventsProblems.Problem(
+                StatusCodes.Status403Forbidden, Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code,
+                "The table requires human-in-the-loop step-up approval, which a webhook cannot complete.", context);
+        }
+
         // SEC M-5: Server-side ID generation; client-chosen ID is ignored to prevent overwrite attacks
         var serverId = Guid.NewGuid().ToString("N");
 
@@ -378,6 +386,25 @@ public static class StreamingCdcEndpoints
         }
 
         return Results.Created($"{EventsRoutes.Prefix}/subscriptions/{securedSub.Id}", CdcSubscriptionView.From(securedSub));
+    }
+
+    /// <summary>
+    /// A webhook cannot answer a step-up challenge, so binding one explicitly to a single step-up table is refused at creation. A
+    /// wildcard or a bare table name (matching that name in every schema) is not classified here; delivery drops the events of
+    /// step-up tables per event. Without a registered enforcer the check is skipped (delivery fails closed); a failing
+    /// classification refuses (fail closed).
+    /// </summary>
+    private static async Task<bool> BindsSingleStepUpTableAsync(IServiceProvider services, string filterTable, string tenantId, System.Threading.CancellationToken ct)
+    {
+        if (!HitLStepUpStreamFilter.IsEnabled(services.GetService<IOptions<GatewayOptions>>()?.Value)
+            || !TableIdentifier.TryParse(filterTable, out var table)
+            || services.GetService<IHitLStepUpEnforcer>() is not { } enforcer)
+        {
+            return false;
+        }
+
+        var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Autheris.Modules.Events");
+        return await HitLStepUpStreamFilter.IsBlockedAsync(enforcer, table, tenantId, logger, ct);
     }
 
     internal static async Task<IResult> DeleteSubscriptionAsync(string id, HttpContext context)

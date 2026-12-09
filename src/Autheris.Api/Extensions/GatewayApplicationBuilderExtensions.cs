@@ -294,6 +294,11 @@ public static class GatewayApplicationBuilderExtensions
         {
             app.MapDatasetDataEndpoints();
         }
+        if (switches.RestDataEndpointEnabled && gatewayOptions.IsWebSqlDmlAllowed)
+        {
+            // Row writes share the bounded write path of the GraphQL row mutations; off unless DML is enabled.
+            app.MapDatasetRowWriteEndpoints();
+        }
         if (switches.BulkStreamEnabled)
         {
             app.MapTableStreamEndpoints();

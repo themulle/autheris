@@ -99,23 +99,23 @@ public static class AccessProfileAssignmentRules
     private static bool Same(string? a, string? b) => a != null && b != null && string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The operator-configured maximum duration of an assignment of this kind to this subject type; null for a standing group/role mapping or when no limit is configured (there are no compiled-in ceilings).</summary>
-    public static TimeSpan? MaxDuration(AccessProfile profile, AccessProfileAssignment a)
+    public static TimeSpan? MaxDuration(AccessProfile profile, AccessProfileAssignment a, IIndividualGrantLimits limits)
     {
         if (a.SubjectType != AccessProfileSubjectType.User)
         {
             return null;
         }
 
-        return profile.MaskingMode == MaskingPolicyMode.Unmasked ? IndividualGrantLimits.UnmaskedMax : IndividualGrantLimits.RegularMax;
+        return profile.MaskingMode == MaskingPolicyMode.Unmasked ? limits.UnmaskedMax : limits.RegularMax;
     }
 
     /// <summary>
     /// The expiry that applies when the assignment is read: the earlier of the stored expiry and <c>AssignedAt + maximum</c> (a legacy assignment without
     /// expiry is clamped, never permanent). Null only for a standing group/role mapping without expiry.
     /// </summary>
-    public static DateTimeOffset? EffectiveExpiry(AccessProfile profile, AccessProfileAssignment a)
+    public static DateTimeOffset? EffectiveExpiry(AccessProfile profile, AccessProfileAssignment a, IIndividualGrantLimits limits)
     {
-        var limit = MaxDuration(profile, a) is { } max ? GrantTimeMath.AddSaturating(a.AssignedAt, max) : (DateTimeOffset?)null;
+        var limit = MaxDuration(profile, a, limits) is { } max ? GrantTimeMath.AddSaturating(a.AssignedAt, max) : (DateTimeOffset?)null;
         if (a.ExpiresAt is not { } explicitExpiry)
         {
             return limit;
@@ -129,9 +129,9 @@ public static class AccessProfileAssignmentRules
     /// non-<c>Unmasked</c> profile without expiry). It is the earlier of the clamped expiry and, for a standing <c>Unmasked</c> mapping,
     /// <c>ApprovedAt + 90 days</c> (recertification; no approval time means already lapsed).
     /// </summary>
-    public static DateTimeOffset? EffectiveUntil(AccessProfile profile, AccessProfileAssignment a)
+    public static DateTimeOffset? EffectiveUntil(AccessProfile profile, AccessProfileAssignment a, IIndividualGrantLimits limits)
     {
-        var until = EffectiveExpiry(profile, a);
+        var until = EffectiveExpiry(profile, a, limits);
 
         DateTimeOffset? Earlier(DateTimeOffset? current, DateTimeOffset bound) => current is { } c && c < bound ? c : bound;
 
@@ -144,7 +144,7 @@ public static class AccessProfileAssignmentRules
     }
 
     /// <summary>Throws <see cref="AccessProfileAssignmentRejectedException"/> when <paramref name="a"/> may not be stored for <paramref name="profile"/>.</summary>
-    public static void ValidateForAssignment(AccessProfile profile, AccessProfileAssignment a, DateTimeOffset now)
+    public static void ValidateForAssignment(AccessProfile profile, AccessProfileAssignment a, DateTimeOffset now, IIndividualGrantLimits limits)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(a);
@@ -174,7 +174,7 @@ public static class AccessProfileAssignmentRules
             throw new AccessProfileAssignmentRejectedException(RequiresExpiry, "An individual grant requires an expiry.");
         }
 
-        if (MaxDuration(profile, a) is { } max && a.ExpiresAt is { } e && e > GrantTimeMath.AddSaturating(now, max))
+        if (MaxDuration(profile, a, limits) is { } max && a.ExpiresAt is { } e && e > GrantTimeMath.AddSaturating(now, max))
         {
             throw new AccessProfileAssignmentRejectedException(TooLong, $"The assignment exceeds the configured maximum duration of {max.TotalDays:0.#} days.");
         }
@@ -208,7 +208,7 @@ public static class AccessProfileAssignmentRules
     }
 
     /// <summary>Whether <paramref name="a"/> grants <paramref name="profile"/> at <paramref name="now"/>. Anything doubtful is not effective (fail closed).</summary>
-    public static bool IsEffective(AccessProfile profile, AccessProfileAssignment a, DateTimeOffset now)
+    public static bool IsEffective(AccessProfile profile, AccessProfileAssignment a, DateTimeOffset now, IIndividualGrantLimits limits)
     {
         if (a.Status == AccessProfileAssignmentStatus.Rejected)
         {
@@ -226,7 +226,7 @@ public static class AccessProfileAssignmentRules
             return false;
         }
 
-        if (EffectiveUntil(profile, a) is { } expiry && expiry <= now)
+        if (EffectiveUntil(profile, a, limits) is { } expiry && expiry <= now)
         {
             return false;
         }

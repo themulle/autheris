@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -24,7 +25,7 @@ namespace Autheris.Application.Security;
 /// <summary>
 /// Unified implementation of Human-in-the-Loop step-up evaluation and ticket binding across MCP and HTTP read paths (#1458).
 /// </summary>
-public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
+public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplicability
 {
     /// <summary>The surface a governed SQL statement is bound to, whatever channel submitted it.</summary>
     public const string SqlSurface = "http:sql";
@@ -39,7 +40,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
 
     private readonly IOptions<GatewayOptions> _options;
     private readonly IHitLStepUpApprovalService? _approvalService;
-    private readonly IRestrictedScopePolicy _restrictedScopePolicy;
     private readonly IProtectionSnapshotProvider? _protectionProvider;
     private readonly ITableMetadataRepository? _tableMetadataRepository;
     private readonly IHitLStepUpTicketContext? _ticketContext;
@@ -50,7 +50,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
     public HitLStepUpEnforcer(
         IOptions<GatewayOptions>? options = null,
         IHitLStepUpApprovalService? approvalService = null,
-        IRestrictedScopePolicy? restrictedScopePolicy = null,
         IProtectionSnapshotProvider? protectionProvider = null,
         ITableMetadataRepository? tableMetadataRepository = null,
         IHitLStepUpTicketContext? ticketContext = null,
@@ -59,7 +58,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
     {
         _options = options ?? Options.Create(new GatewayOptions());
         _approvalService = approvalService;
-        _restrictedScopePolicy = restrictedScopePolicy ?? RestrictedScopePolicy.Default;
         _protectionProvider = protectionProvider;
         _tableMetadataRepository = tableMetadataRepository;
         _ticketContext = ticketContext;
@@ -142,6 +140,22 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
         return false;
     }
 
+    public async ValueTask<bool> AppliesAsync(
+        HitLStepUpTableTarget target,
+        ClaimsPrincipal? principal,
+        string? tenantId,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (!_options.Value.HitLStepUp.Enabled)
+        {
+            return false;
+        }
+
+        var resolved = !string.IsNullOrWhiteSpace(tenantId) ? tenantId.Trim() : ResolveSafeTenantId(principal);
+        return await IsTableStepUpRestrictedAsync(target.Table, target.Decision, target.Metadata, resolved, ct).ConfigureAwait(false);
+    }
+
     public async ValueTask<HitLStepUpOutcome> EnforceAsync(HitLStepUpRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -151,19 +165,8 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
             return HitLStepUpOutcome.Allow;
         }
 
-        // A missing principal is never a bypass: without claims the restricted-scope check cannot clear the caller,
-        // so enforcement continues and restricted tables still require an approved ticket.
-        if (request.RequireRestrictedScope && request.Principal is not null)
-        {
-            var callerScopes = TokenAccessScope.GetScopeSet(request.Principal.Claims);
-            if (_restrictedScopePolicy.HeldBy(callerScopes).Count == 0)
-            {
-                return HitLStepUpOutcome.Allow;
-            }
-        }
-
-        var deferConsumption = !request.ConsumeWhenRestrictedScopeHeld && request.Principal is not null &&
-            _restrictedScopePolicy.HeldBy(TokenAccessScope.GetScopeSet(request.Principal.Claims)).Count > 0;
+        // Step-up applies to every caller on every channel: no token scope exempts a caller from it.
+        var deferConsumption = !request.ConsumeTickets;
 
         var tenantId = !string.IsNullOrWhiteSpace(request.TenantId)
             ? request.TenantId.Trim()
@@ -221,6 +224,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
         }
     }
 
+    [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.HitLStepUp)]
     private async ValueTask<HitLStepUpOutcome> EnforceRestrictedTablesAsync(
         IHitLStepUpApprovalService approvalService,
         HitLStepUpRequest request,
@@ -309,7 +313,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
 
         if (deferConsumption)
         {
-            // Every table is approved; the statement's execution consumes the tickets (see HitLStepUpRequest.ConsumeWhenRestrictedScopeHeld).
+            // Every table is approved; the statement's execution consumes the tickets (see HitLStepUpRequest.ConsumeTickets).
             return HitLStepUpOutcome.Allow;
         }
 

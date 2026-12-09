@@ -6,6 +6,7 @@ using Xunit;
 
 namespace Autheris.Tests.Integration;
 
+[Collection(SerialIntegrationCollection.Name)]
 public class OpenTelemetryPiiScannerTests
 {
     private static readonly Regex EmailRegex = new(@"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,7}\b", RegexOptions.Compiled);
@@ -122,6 +123,10 @@ public class OpenTelemetryPiiScannerTests
         {
             snapshot = exportedTags.ToList();
         }
+
+        // Non-vacuous precondition: the listener must have observed the allow-listed tags, otherwise the scan below proves nothing.
+        snapshot.Count.ShouldBeGreaterThan(0, "the activity listener captured no tags, so the PII scan would pass vacuously");
+        snapshot.ShouldContain(t => t.Key == "tenant.id");
 
         foreach (var tag in snapshot)
         {

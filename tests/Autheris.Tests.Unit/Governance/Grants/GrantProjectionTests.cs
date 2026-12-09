@@ -13,13 +13,10 @@ using Shouldly;
 using Xunit;
 
 /// <summary>The per-view field whitelist of the grant list: every view emits exactly its key set, never a field of a wider view.</summary>
-[Collection("IndividualGrantLimits")]
-public sealed class GrantProjectionTests : IDisposable
+public sealed class GrantProjectionTests
 {
     // A legacy permanent individual grant is clamped at read time only while a limit is configured.
-    public GrantProjectionTests() => IndividualGrantLimits.Configure(TimeSpan.FromDays(180), TimeSpan.FromDays(30), TimeSpan.FromDays(365));
-
-    public void Dispose() => IndividualGrantLimits.Reset();
+    private static readonly IIndividualGrantLimits Limits = IndividualGrantLimits.Create(TimeSpan.FromDays(180), TimeSpan.FromDays(30));
 
     private static readonly DateTimeOffset Now = new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
@@ -64,7 +61,7 @@ public sealed class GrantProjectionTests : IDisposable
         JsonDocument.Parse(JsonSerializer.Serialize(item, Web)).RootElement.EnumerateObject().Select(static p => p.Name).ToList();
 
     private static List<string> KeysFor(GrantListView view, Consent? grant = null) =>
-        Keys(GrantProjection.Project(grant ?? FullGrant(), view, Now, 200, Provisioning));
+        Keys(GrantProjection.Project(grant ?? FullGrant(), view, Now, 200, Provisioning, Limits));
 
     [Fact]
     public void Self_emits_exact_key_set() => KeysFor(GrantListView.Self).ShouldBe(BaseKeys, ignoreOrder: true);
@@ -102,7 +99,7 @@ public sealed class GrantProjectionTests : IDisposable
         var keys = KeysFor(GrantListView.Self);
 
         keys.ShouldNotContain(k => OwnerKeys.Contains(k) || AuditKeys.Contains(k) || k == "provisioning");
-        var json = JsonSerializer.Serialize(GrantProjection.Project(FullGrant(), GrantListView.Self, Now, 200, Provisioning), Web);
+        var json = JsonSerializer.Serialize(GrantProjection.Project(FullGrant(), GrantListView.Self, Now, 200, Provisioning, Limits), Web);
         json.ShouldNotContain("SECRET-EU");
         json.ShouldNotContain("user:approver");
     }
@@ -148,7 +145,7 @@ public sealed class GrantProjectionTests : IDisposable
     [Fact]
     public void GrantKind_and_effect_are_upper_snake()
     {
-        var unmask = GrantProjection.Project(FullGrant(PermissionGrantKind.Unmask), GrantListView.Self, Now, 200, null);
+        var unmask = GrantProjection.Project(FullGrant(PermissionGrantKind.Unmask), GrantListView.Self, Now, 200, null, Limits);
         var deny = GrantProjection.Project(new Consent
         {
             TableIdentifier = new TableIdentifier("sales", "dbo", "orders"),
@@ -157,7 +154,7 @@ public sealed class GrantProjectionTests : IDisposable
             GranteeSid = new Sid("sp:1"),
             ValidFrom = Now.AddDays(-1),
             ValidTo = Now.AddDays(1)
-        }, GrantListView.Self, Now, 200, null);
+        }, GrantListView.Self, Now, 200, null, Limits);
 
         unmask.GrantKind.ShouldBe("UNMASK");
         deny.GrantKind.ShouldBe("DATA");
@@ -168,7 +165,7 @@ public sealed class GrantProjectionTests : IDisposable
     [Fact]
     public void GranteeRef_is_object()
     {
-        var json = JsonDocument.Parse(JsonSerializer.Serialize(GrantProjection.Project(FullGrant(), GrantListView.Self, Now, 200, null), Web)).RootElement;
+        var json = JsonDocument.Parse(JsonSerializer.Serialize(GrantProjection.Project(FullGrant(), GrantListView.Self, Now, 200, null, Limits), Web)).RootElement;
 
         var grantee = json.GetProperty("granteeRef");
         grantee.ValueKind.ShouldBe(JsonValueKind.Object);
@@ -182,12 +179,12 @@ public sealed class GrantProjectionTests : IDisposable
     [Fact]
     public void Owner_operations_are_upper_snake_and_cover_unmask_read_and_write()
     {
-        var unmask = GrantProjection.Project(FullGrant(PermissionGrantKind.Unmask), GrantListView.TableOwner, Now, 200, null);
-        var read = GrantProjection.Project(FullGrant(), GrantListView.TableOwner, Now, 200, null);
+        var unmask = GrantProjection.Project(FullGrant(PermissionGrantKind.Unmask), GrantListView.TableOwner, Now, 200, null, Limits);
+        var read = GrantProjection.Project(FullGrant(), GrantListView.TableOwner, Now, 200, null, Limits);
         var write = FullGrant();
         write.ColumnRules = [];
         write.WriteRules = [new WriteRule(Guid.NewGuid(), WriteOperation.ExecuteWrite, [], WriteRowScope.OwnRows)];
-        var writeItem = GrantProjection.Project(write, GrantListView.TableOwner, Now, 200, null);
+        var writeItem = GrantProjection.Project(write, GrantListView.TableOwner, Now, 200, null, Limits);
 
         unmask.Operations.ShouldBe(["UNMASK"]);
         read.Operations.ShouldBe(["READ"]);
@@ -197,8 +194,8 @@ public sealed class GrantProjectionTests : IDisposable
     [Fact]
     public void Clamped_grant_carries_the_clamp_message_only_in_owner_views()
     {
-        var owner = GrantProjection.Project(FullGrant(), GrantListView.TableOwner, Now, 200, null);
-        var self = GrantProjection.Project(FullGrant(), GrantListView.Self, Now, 200, null);
+        var owner = GrantProjection.Project(FullGrant(), GrantListView.TableOwner, Now, 200, null, Limits);
+        var self = GrantProjection.Project(FullGrant(), GrantListView.Self, Now, 200, null, Limits);
 
         owner.Clamped.ShouldBe(true);
         owner.Message.ShouldNotBeNull().ShouldContain("treated as expiring at");
@@ -209,7 +206,7 @@ public sealed class GrantProjectionTests : IDisposable
     [Fact]
     public void Row_filter_ids_never_carry_values()
     {
-        var json = JsonSerializer.Serialize(GrantProjection.Project(FullGrant(), GrantListView.Admin, Now, 200, null), Web);
+        var json = JsonSerializer.Serialize(GrantProjection.Project(FullGrant(), GrantListView.Admin, Now, 200, null, Limits), Web);
 
         json.ShouldNotContain("SECRET-EU");
         json.ShouldContain("rowFilterIds");
@@ -221,7 +218,7 @@ public sealed class GrantProjectionTests : IDisposable
         var grant = FullGrant();
         grant.Description = new string('x', 500);
 
-        var item = GrantProjection.Project(grant, GrantListView.Self, Now, 40, null);
+        var item = GrantProjection.Project(grant, GrantListView.Self, Now, 40, null, Limits);
 
         item.Description.ShouldBe(Autheris.Domain.Security.ConsentDescriptionText.ForOutput(grant.Description, 40));
     }

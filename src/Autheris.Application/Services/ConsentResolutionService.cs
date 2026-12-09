@@ -12,6 +12,10 @@ namespace Autheris.Application.Services;
 
 public sealed class ConsentResolutionService : IConsentResolutionService
 {
+    /// <summary>The reason code of a decision denied because a stored row filter cannot be rendered.</summary>
+    public const string RowFilterNotEvaluableCode = "POLICY_UNAVAILABLE";
+
+    private readonly IIndividualGrantLimits _grantLimits;
     private readonly IRowFilterSqlBuilder _sqlBuilder;
     private readonly IRestrictedScopePolicy _restrictedScopes;
     private readonly ILogger<ConsentResolutionService>? _logger;
@@ -25,8 +29,10 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         IRowFilterSqlBuilder? sqlBuilder = null,
         IRestrictedScopePolicy? restrictedScopes = null,
         ILogger<ConsentResolutionService>? logger = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _sqlBuilder = sqlBuilder ?? new RowFilterSqlBuilder();
         _restrictedScopes = restrictedScopes ?? RestrictedScopePolicy.Default;
         _logger = logger;
@@ -73,7 +79,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         // 1. Identify applicable active consents for Subject Set S (hidden objects never get Allow from pattern grants)
         bool isHiddenTable = tableMetadata?.Table.DiscoveryHidden == true;
         var applicable = activeConsents
-            .Where(c => IsApplicable(c, table, now, userSid, subjectGroupSids, userRoles, allUserSids)
+            .Where(c => IsApplicable(c, table, now, userSid, subjectGroupSids, userRoles, allUserSids, _grantLimits)
                         && !(isHiddenTable && c.IsPatternGrant && c.Effect == ConsentEffect.Allow))
             .ToList();
 
@@ -118,9 +124,12 @@ public sealed class ConsentResolutionService : IConsentResolutionService
             }
 
             var orderedDenies = dConsents.OrderBy(c => c.Id).ToList();
-            string? denyRowFilterSql = orderedDenies.Any(static c => c.RowFilters.Count > 0)
-                ? _sqlBuilder.BuildCombinedRowFilter([], orderedDenies, dialect)
-                : null;
+            string? denyRowFilterSql = null;
+            if (orderedDenies.Any(static c => c.RowFilters.Count > 0) && !TryBuildRowFilter([], orderedDenies, dialect, out denyRowFilterSql))
+            {
+                return RowFilterNotEvaluable(table);
+            }
+
             var denyRecipe = denyRowFilterSql is null
                 ? null
                 : new ConsentRowFilterRecipe(
@@ -136,9 +145,9 @@ public sealed class ConsentResolutionService : IConsentResolutionService
                             !c.IsRevoked &&
                             c.ValidFrom <= now &&
                             now < c.ValidTo &&
-                            now >= c.EffectiveValidTo &&
+                            now >= c.EffectiveValidTo(_grantLimits) &&
                             IsSubjectMatch(c, userSid, subjectGroupSids, allUserSids))
-                .OrderByDescending(c => c.EffectiveValidTo)
+                .OrderByDescending(c => c.EffectiveValidTo(_grantLimits))
                 .FirstOrDefault();
 
             var defaultDenyReason = clampedConsent != null
@@ -150,7 +159,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
             if (clampedConsent != null)
             {
                 return TableAccessDecision.Denied(table,
-                    $"Zero Trust: No active ALLOW consent granted to subject (consent expired on {clampedConsent.EffectiveValidTo:yyyy-MM-dd} due to maximum duration clamp).") with
+                    $"Zero Trust: No active ALLOW consent granted to subject (consent expired on {clampedConsent.EffectiveValidTo(_grantLimits):yyyy-MM-dd} due to maximum duration clamp).") with
                 {
                     DenialKind = TableAccessDenialKind.ConsentMissing,
                     ColumnAccess = denyColAccess,
@@ -266,7 +275,10 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         }
 
         // Rule 4: Row Predicate resolution delegated to dedicated IRowFilterSqlBuilder
-        string? rowFilterSql = _sqlBuilder.BuildCombinedRowFilter(aConsents, dConsents, dialect);
+        if (!TryBuildRowFilter(aConsents, dConsents, dialect, out var rowFilterSql))
+        {
+            return RowFilterNotEvaluable(table);
+        }
 
         // SEC H-11: Columns without any explicit rule (e.g. 'ssn' when only 'name' is mentioned) default to Clear only if
         // the same union semantics yield Clear for an unmentioned column, i.e. every row of the result is visible through
@@ -295,6 +307,33 @@ public sealed class ConsentResolutionService : IConsentResolutionService
                 Reasons = reasons
             };
     }
+
+    /// <summary>
+    /// Renders the combined row filter. A stored filter that cannot be rendered (an operator, a JSON value or a value shape the builder
+    /// does not accept) yields <c>false</c>: the caller denies the decision instead of running the query without the filter or failing it.
+    /// Only the exception type is logged, never the stored value.
+    /// </summary>
+    private bool TryBuildRowFilter(IReadOnlyList<Consent> aConsents, IReadOnlyList<Consent> dConsents, DatabaseDialect dialect, out string? rowFilterSql)
+    {
+        try
+        {
+            rowFilterSql = _sqlBuilder.BuildCombinedRowFilter(aConsents, dConsents, dialect);
+            return true;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger?.LogError("A consent row filter could not be rendered ({ExceptionType}); access is denied for this decision.", ex.GetType().Name);
+            rowFilterSql = null;
+            return false;
+        }
+    }
+
+    private static TableAccessDecision RowFilterNotEvaluable(TableIdentifier table) =>
+        TableAccessDecision.Denied(table, "Access denied: a row filter of an applicable grant cannot be evaluated.") with
+        {
+            DenialKind = TableAccessDenialKind.Policy,
+            Reasons = [new DecisionReason(DecisionStep.DefaultDeny, RowFilterNotEvaluableCode, "RowFilter", null)]
+        };
 
     private static GrantSourceKind MapGrantSourceKind(Consent consent) => consent.GrantSource switch
     {
@@ -335,7 +374,8 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         return (hardDeniedColumns, maskedOnlyColumns);
     }
 
-    private static (IReadOnlyList<DecisionGrantRef> Grants, IReadOnlyList<DecisionReason> Reasons) BuildGrantTrace(
+    [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.RowFilter)]
+    private (IReadOnlyList<DecisionGrantRef> Grants, IReadOnlyList<DecisionReason> Reasons) BuildGrantTrace(
         IReadOnlyList<Consent> aConsents,
         IReadOnlyList<Consent> dConsents,
         IReadOnlyDictionary<string, ColumnAccessLevel> columnAccess,
@@ -347,7 +387,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         var orderedDenies = dConsents.OrderBy(c => c.Id).ToList();
 
         var grants = orderedAllows
-            .Select(c => new DecisionGrantRef(c.Id.ToString("D"), MapGrantSourceKind(c), c.ValidFrom, c.EffectiveValidTo))
+            .Select(c => new DecisionGrantRef(c.Id.ToString("D"), MapGrantSourceKind(c), c.ValidFrom, c.EffectiveValidTo(_grantLimits)))
             .ToList();
 
         var reasons = new List<DecisionReason>(orderedAllows.Count + columnAccess.Count);
@@ -515,7 +555,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
     /// SEC (Low): Cache lifetime of a consent decision. Bounded by the earliest <c>EffectiveValidTo</c>(after the read-time clamp of individual grants) of the consents the decision
     /// was derived from, so an expired consent is never served from the cache.
     /// </summary>
-    public static TimeSpan ComputeDecisionCacheTtl(bool isHighlySensitive, IReadOnlyList<Consent> consents, DateTimeOffset now)
+    public static TimeSpan ComputeDecisionCacheTtl(bool isHighlySensitive, IReadOnlyList<Consent> consents, DateTimeOffset now, IIndividualGrantLimits limits)
     {
         var ttl = isHighlySensitive
             ? TimeSpan.FromSeconds(60)
@@ -527,8 +567,8 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         }
 
         var earliestExpiry = consents
-            .Where(c => c.EffectiveValidTo > now && c.ValidFrom <= now)
-            .Select(c => c.EffectiveValidTo - now)
+            .Where(c => c.EffectiveValidTo(limits) > now && c.ValidFrom <= now)
+            .Select(c => c.EffectiveValidTo(limits) - now)
             .DefaultIfEmpty(ttl)
             .Min();
 
@@ -770,9 +810,10 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         Sid userSid,
         IReadOnlySet<Sid> subjectGroupSids,
         IReadOnlySet<string> userRoles,
-        IReadOnlySet<Sid>? allUserSids = null) =>
+        IReadOnlySet<Sid>? allUserSids,
+        IIndividualGrantLimits limits) =>
         consent.GrantKind == PermissionGrantKind.Data &&
-        consent.IsActive(now) &&
+        consent.IsActive(now, limits) &&
         IsTableTargetMatch(consent, table) &&
         IsSubjectMatch(consent, userSid, subjectGroupSids, allUserSids);
 

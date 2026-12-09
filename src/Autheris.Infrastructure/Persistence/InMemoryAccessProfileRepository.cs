@@ -16,13 +16,17 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
     private readonly object _decisionGate = new();
     private readonly Action<AuditLogEntry>? _decisionAuditSink;
     private readonly TimeProvider _time;
+    private readonly IIndividualGrantLimits _grantLimits;
 
     /// <param name="decisionAuditSink">Test/dev hook called inside the decision gate before the status changes; a failure aborts the decision.</param>
     /// <param name="timeProvider">Clock for the assignment timestamps; defaults to the system clock.</param>
-    public InMemoryAccessProfileRepository(Action<AuditLogEntry>? decisionAuditSink = null, TimeProvider? timeProvider = null)
+    /// <param name="individualGrantLimits">The host's individual grant limits (read-time expiry clamp); unbounded when null.</param>
+    public InMemoryAccessProfileRepository(
+        Action<AuditLogEntry>? decisionAuditSink = null, TimeProvider? timeProvider = null, IIndividualGrantLimits? individualGrantLimits = null)
     {
         _decisionAuditSink = decisionAuditSink;
         _time = timeProvider ?? TimeProvider.System;
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
     }
 
     public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default)
@@ -32,10 +36,10 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         var now = _time.GetUtcNow();
         var list = _profiles.Values
             .Where(p => p.TenantId == tenantId &&
-                        p.IsActive(now) &&
+                        p.IsActive(now, _grantLimits) &&
                         p.Assignments.Any(a => a.SubjectType == AccessProfileSubjectType.User &&
                                                string.Equals(a.Subject, subject, StringComparison.OrdinalIgnoreCase) &&
-                                               AccessProfileAssignmentRules.IsEffective(p, a, now)))
+                                               AccessProfileAssignmentRules.IsEffective(p, a, now, _grantLimits)))
             .ToList();
 
         return Task.FromResult<IReadOnlyList<AccessProfile>>(list);
@@ -115,7 +119,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
 
         var matches = _profiles.Values
             .Where(p => p.TenantId == tenantId &&
-                        p.Assignments.Any(a => wanted.Contains((a.SubjectType, a.Subject.Trim().ToUpperInvariant())) && AccessProfileAssignmentRules.IsEffective(p, a, now)))
+                        p.Assignments.Any(a => wanted.Contains((a.SubjectType, a.Subject.Trim().ToUpperInvariant())) && AccessProfileAssignmentRules.IsEffective(p, a, now, _grantLimits)))
             .ToList();
         return Task.FromResult(AccessProfileAssignmentRules.Order(matches));
     }
@@ -142,7 +146,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
                     : AccessProfileAssignmentStatus.Approved,
                 RejectedBy = null, RejectedAt = null, RejectReason = null
             };
-            AccessProfileAssignmentRules.ValidateForAssignment(profile, stored, now);
+            AccessProfileAssignmentRules.ValidateForAssignment(profile, stored, now, _grantLimits);
             Replace(profile, stored);
             return Task.FromResult(stored);
         }
@@ -225,7 +229,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
             AssignedAt = now, ExpiresAt = newExpiresAt, ApprovedBy = approvedBy.Trim(), ApprovedAt = now, RenewalCount = existing.RenewalCount + 1,
             Status = AccessProfileAssignmentStatus.Approved
         };
-        AccessProfileAssignmentRules.ValidateForAssignment(profile, renewed, now);
+        AccessProfileAssignmentRules.ValidateForAssignment(profile, renewed, now, _grantLimits);
         Replace(profile, renewed);
         return Task.FromResult(renewed);
     }

@@ -60,6 +60,7 @@ public static partial class GatewayGovernanceServiceExtensions
         AddTriageAndContracts(services);
         AddIdentityAndAccessGovernance(services);
         AddDataProducts(services);
+        services.AddAutherisDataProtection(gatewayOptions);
         AddAccessPolicyAndDomainServices(services);
         AddGovernanceProtectionCaching(services);
 
@@ -77,7 +78,6 @@ public static partial class GatewayGovernanceServiceExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<AccessPolicyOptions>, Autheris.Application.Governance.Policy.AccessPolicyOptionsValidator>();
-        services.AddDataProtection().SetApplicationName("Autheris.Gateway");
         services.AddSingleton<Autheris.Application.Governance.Notifications.INotificationWebhookUrlProtector, DataProtectionNotificationWebhookUrlProtector>();
         services.AddSingleton<Autheris.Application.Governance.Notifications.AdaptiveCardPayloadFormatter>();
         services.AddSingleton<Autheris.Application.Governance.Policy.AccessPolicySettingsProvider>();
@@ -97,7 +97,8 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetService<Autheris.Application.Products.IDataProductRepository>(),
                 sp.GetService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>(),
                 sp.GetService<Autheris.Application.Governance.Caching.IGovernanceWriteInvalidator>(),
-                sp.GetService<Autheris.Application.Governance.Classification.IColumnClassificationStore>()));
+                sp.GetService<Autheris.Application.Governance.Classification.IColumnClassificationStore>(),
+                sp.GetService<Autheris.Domain.Model.IIndividualGrantLimits>()));
     }
 
     private static void AddGovernanceProtectionCaching(IServiceCollection services)
@@ -141,7 +142,8 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetRequiredService<Autheris.Application.Governance.Caching.GovernanceEpochProvider>(),
                 sp.GetService<Microsoft.Extensions.Options.IOptions<GovernanceCacheSettings>>(),
                 sp.GetService<Autheris.Application.Governance.Caching.IGovernanceChangeNotifier>(),
-                sp.GetService<TimeProvider>()));
+                sp.GetService<TimeProvider>(),
+                individualGrantLimits: sp.GetService<Autheris.Domain.Model.IIndividualGrantLimits>()));
         services.AddSingleton<Autheris.Application.Policy.Protection.IUnmaskGrantResolver>(sp =>
             sp.GetRequiredService<Autheris.Application.Policy.Protection.UnmaskGrantResolver>());
         services.AddSingleton<Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator>(sp =>
@@ -158,7 +160,8 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetService<TimeProvider>(),
                 sp.GetService<Autheris.Application.Products.IDataProductRepository>(),
                 sp.GetService<Microsoft.Extensions.Options.IOptions<AccessPolicyOptions>>(),
-                sp.GetService<Microsoft.Extensions.Logging.ILogger<Autheris.Application.Catalog.Visibility.ContainerVisibilitySnapshotProvider>>()));
+                sp.GetService<Microsoft.Extensions.Logging.ILogger<Autheris.Application.Catalog.Visibility.ContainerVisibilitySnapshotProvider>>(),
+                sp.GetService<Autheris.Domain.Model.IIndividualGrantLimits>()));
         services.AddSingleton<Autheris.Application.Catalog.Visibility.IContainerVisibilitySnapshotProvider>(sp =>
             sp.GetRequiredService<Autheris.Application.Catalog.Visibility.ContainerVisibilitySnapshotProvider>());
         services.AddSingleton<Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator>(sp =>

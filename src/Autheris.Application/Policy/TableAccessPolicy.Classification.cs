@@ -56,12 +56,13 @@ public sealed partial class TableAccessPolicy
         var applicable = combinedConsents
             .Where(c => c.TenantId == query.Tenant &&
                         ConsentResolutionService.IsApplicable(
-                            c, query.Metadata.Identifier, now, query.UserSid, query.GroupSids, query.Roles, query.AllUserSids) &&
+                            c, query.Metadata.Identifier, now, query.UserSid, query.GroupSids, query.Roles, query.AllUserSids, _grantLimits) &&
                         !(isHidden && c.IsPatternGrant && c.Effect == ConsentEffect.Allow))
             .ToList();
         return await FilterApplicablePatternConsentsAsync(applicable, query.Metadata, query.Protection, now, query.ConsentPrefetch, ct).ConfigureAwait(false);
     }
 
+    [Explain.TracesMechanism(DecisionTraceMechanism.ColumnMasking)]
     private async Task<TableAccessDecision> ApplyClassificationAccessAsync(
         TableAccessDecision decision,
         TableAccessQuery query,

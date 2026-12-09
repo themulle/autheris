@@ -79,9 +79,11 @@ public sealed record GrantListPage(
 /// <summary>The per-view field whitelist of the grant list. The default branch is the base set.</summary>
 internal static class GrantProjection
 {
-    internal static GrantListItem Project(Consent c, GrantListView view, DateTimeOffset now, int descriptionMax, GrantProvisioningDto? provisioning)
+    internal static GrantListItem Project(
+        Consent c, GrantListView view, DateTimeOffset now, int descriptionMax, GrantProvisioningDto? provisioning, IIndividualGrantLimits limits)
     {
         ArgumentNullException.ThrowIfNull(c);
+        ArgumentNullException.ThrowIfNull(limits);
 
         var item = new GrantListItem(
             c.Id,
@@ -91,8 +93,8 @@ internal static class GrantProjection
             new GranteeRefDto(c.GranteeType.ToWire(), c.GranteeSid?.Value),
             c.ValidFrom,
             c.ValidTo,
-            c.EffectiveValidTo,
-            c.IsActive(now),
+            c.EffectiveValidTo(limits),
+            c.IsActive(now, limits),
             c.TargetColumns,
             ConsentDescriptionText.ForOutput(c.Description, descriptionMax));
 
@@ -101,11 +103,11 @@ internal static class GrantProjection
             case GrantListView.TableOwner:
             case GrantListView.DomainOwner:
             case GrantListView.ConsentReviewer:
-                return WithOwnerFields(item, c);
+                return WithOwnerFields(item, c, limits);
             case GrantListView.Auditor:
-                return WithAuditFields(WithOwnerFields(item, c), c);
+                return WithAuditFields(WithOwnerFields(item, c, limits), c);
             case GrantListView.Admin:
-                return WithAuditFields(WithOwnerFields(item, c), c) with { Provisioning = provisioning };
+                return WithAuditFields(WithOwnerFields(item, c, limits), c) with { Provisioning = provisioning };
             case GrantListView.ServicePrincipal:
                 return item with { GrantSource = c.GrantSource.ToWire(), GrantRecordSeq = c.GrantRecordSeq };
             case GrantListView.Self:
@@ -114,9 +116,9 @@ internal static class GrantProjection
         }
     }
 
-    private static GrantListItem WithOwnerFields(GrantListItem item, Consent c)
+    private static GrantListItem WithOwnerFields(GrantListItem item, Consent c, IIndividualGrantLimits limits)
     {
-        var clamped = ConsentPageReader.IsClamped(c);
+        var clamped = ConsentPageReader.IsClamped(c, limits);
         return item with
         {
             ApprovedBy = c.CreatedBySid?.Value,
@@ -126,7 +128,7 @@ internal static class GrantProjection
             RowFilterIds = c.RowFilters.Select(static f => f.Id).ToArray(),
             RenewalCount = c.RenewalCount,
             Clamped = clamped,
-            Message = clamped ? $"individual grant without expiry/over limit, treated as expiring at {c.EffectiveValidTo:O}" : null
+            Message = clamped ? $"individual grant without expiry/over limit, treated as expiring at {c.EffectiveValidTo(limits):O}" : null
         };
     }
 

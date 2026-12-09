@@ -384,7 +384,7 @@ public sealed class PostgreSqlWebhookOutboxContractTests(GovernancePostgresFixtu
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "webhook_outbox_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerWebhookOutboxContractTests(GovernanceSqlServerFixture fixture) : WebhookOutboxContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

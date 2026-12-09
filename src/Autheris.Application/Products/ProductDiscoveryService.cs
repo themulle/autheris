@@ -101,7 +101,7 @@ public sealed record ProductExplanation(
     public string ProductId => Autheris.Domain.Common.ProductId.Format(Schema, Name);
 }
 
-public sealed record ProductDiscoveryPage(IReadOnlyList<ProductDiscoveryItem> Items, string? NextAfter, bool ScanLimitReached = false);
+public sealed record ProductDiscoveryPage(IReadOnlyList<ProductDiscoveryItem> Items, string? NextAfter);
 
 /// <summary>
 /// Discovery and explain of data products, scoped to the caller. A product is visible to a caller who holds a read decision on its product
@@ -111,59 +111,41 @@ public sealed class ProductDiscoveryService(
     IDataProductRepository products,
     IProductReadAccess access,
     IProductRefreshTimes refreshTimes,
+    IProductCursorProtector cursors,
     TimeProvider? timeProvider = null,
     ProductUsageTracker? usage = null)
 {
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
+    /// <summary>
+    /// One page of the products the caller may see. The returned cursor is opaque, bound to the tenant and the caller, and marks the scan
+    /// position rather than the last visible item. A page may therefore hold fewer than <paramref name="limit"/> items, or none, while
+    /// the cursor is set; the listing is complete once the cursor is null.
+    /// </summary>
+    /// <exception cref="Autheris.Domain.Model.InvalidCursorException"><paramref name="afterCursor"/> is not a cursor issued to this caller.</exception>
     public async Task<ProductDiscoveryPage> ListAsync(
-        SecurityPrincipalContext security, ProductCaller caller, string? afterKey, int limit, CancellationToken ct = default)
+        SecurityPrincipalContext security, ProductCaller caller, string? afterCursor, int limit, CancellationToken ct = default)
     {
-        var size = Math.Clamp(limit, 1, DataProductService.MaxListLimit);
-        var batch = size + 1;
-        var items = new List<ProductDiscoveryItem>(batch);
-        var cursor = afterKey;
-        var scanned = 0;
-        while (items.Count < batch)
+        var page = await ProductListScan.ScanAsync(products, cursors, caller, afterCursor, limit, async (product, token) =>
         {
-            var rows = await products.ListProductsAsync(caller.Tenant, cursor, batch, ct).ConfigureAwait(false);
-            scanned += rows.Count;
-            foreach (var product in rows)
+            var privileged = IsPrivileged(caller, product);
+            if (product.Tenant != caller.Tenant || (!privileged && product.Status is DataProductStatus.Retired or DataProductStatus.Invalid))
             {
-                var privileged = IsPrivileged(caller, product);
-                if (product.Tenant != caller.Tenant || (!privileged && product.Status is DataProductStatus.Retired or DataProductStatus.Invalid))
-                {
-                    continue;
-                }
-
-                var view = await access.ViewAsync(security, product, ct).ConfigureAwait(false);
-                if (!view.Granted && !privileged)
-                {
-                    continue;
-                }
-
-                items.Add(new ProductDiscoveryItem(
-                    product.Schema, product.Name, product.Kind.ToString(), product.Status.ToString(), product.Load.Mode.ToString(), product.Description,
-                    product.OwnerGroupSid?.Value, refreshTimes.LoadedAt(product),
-                    [.. product.Columns.Select(c => new ProductDiscoveryColumn(c.Name, c.DataType, c.Class.ToString(), StateOf(view, c.Name)))]));
+                return null;
             }
 
-            if (rows.Count < batch)
+            var view = await access.ViewAsync(security, product, token).ConfigureAwait(false);
+            if (!view.Granted && !privileged)
             {
-                break;
+                return null;
             }
 
-            cursor = $"{rows[^1].Schema}/{rows[^1].Name}";
-            if (items.Count < batch && scanned >= DataProductService.MaxScanRows)
-            {
-                return new ProductDiscoveryPage([], null, ScanLimitReached: true);
-            }
-        }
-
-        // the continuation key is the last visible product returned, so it never names a product the caller cannot see
-        var hasMore = items.Count > size;
-        var window = hasMore ? items.Take(size).ToList() : items;
-        return new ProductDiscoveryPage(window, hasMore ? $"{window[^1].Schema}/{window[^1].Name}" : null);
+            return new ProductDiscoveryItem(
+                product.Schema, product.Name, product.Kind.ToString(), product.Status.ToString(), product.Load.Mode.ToString(), product.Description,
+                product.OwnerGroupSid?.Value, refreshTimes.LoadedAt(product),
+                [.. product.Columns.Select(c => new ProductDiscoveryColumn(c.Name, c.DataType, c.Class.ToString(), StateOf(view, c.Name)))]);
+        }, ct).ConfigureAwait(false);
+        return new ProductDiscoveryPage(page.Items, page.NextAfter);
     }
 
     /// <summary>The usage counters of a product the caller may see (same visibility and not-found answer as explain).</summary>

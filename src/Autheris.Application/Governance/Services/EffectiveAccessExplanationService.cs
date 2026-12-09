@@ -2,6 +2,7 @@ namespace Autheris.Application.Governance.Services;
 
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Governance.Ownership;
+using Autheris.Application.Policy.Explain;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Tenancy;
 using System;
@@ -30,8 +31,13 @@ public sealed class EffectiveAccessExplanationService(
     IOptions<GovernanceTextOptions>? textOptions = null,
     TimeProvider? timeProvider = null,
     IAccessDecisionPoint? decisionPoint = null,
-    ICatalogVisibilityService? catalogVisibility = null) : IEffectiveAccessExplanationService
+    ICatalogVisibilityService? catalogVisibility = null,
+    IIndividualGrantLimits? individualGrantLimits = null,
+    IDecisionTraceBuilder? traceBuilder = null,
+    IDecisionTraceAudienceResolver? audienceResolver = null) : IEffectiveAccessExplanationService
 {
+    private readonly IIndividualGrantLimits _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
+
     private int DescriptionMaxLength => (textOptions?.Value ?? new GovernanceTextOptions()).ConsentDescriptionMaxLength;
 
     /// <summary>Upper bound of <see cref="EffectiveTableAccessDto.ConsentDescriptions"/> (decision 9).</summary>
@@ -206,26 +212,28 @@ public sealed class EffectiveAccessExplanationService(
             }
         }
 
-        var applicableConsents = MatchingAllowConsents(activeConsents, table, now, userSid.Value, groupSids, roles, allUserSids).ToList();
+        var applicableConsents = MatchingAllowConsents(activeConsents, table, now, userSid.Value, groupSids, roles, allUserSids, _grantLimits).ToList();
         await ConsentDescriptionLoader.LoadAsync(consentRepository, applicableConsents, ct).ConfigureAwait(false);
 
         // Earliest moment at which the caller's current effective access changes (clamped expiry of matching grants only).
         DateTimeOffset? validTo = null;
         foreach (var c in applicableConsents)
         {
-            if (validTo is null || c.EffectiveValidTo < validTo)
+            if (validTo is null || c.EffectiveValidTo(_grantLimits) < validTo)
             {
-                validTo = c.EffectiveValidTo;
+                validTo = c.EffectiveValidTo(_grantLimits);
             }
         }
 
         // INC1 decision 9: descriptions come only from the contributing consents (the set above), the most specific
         // grantee first (user or service principal, then group, then role), then the earliest expiry, then the id. Output only through ForOutput.
-        var describing = ConsentDescriptionSelector.Order(applicableConsents)
+        var describing = ConsentDescriptionSelector.Order(applicableConsents, _grantLimits)
             .Select(c => ConsentDescriptionText.ForOutput(c.Description, DescriptionMaxLength))
             .ToList();
         var descriptions = describing.OfType<string>().Distinct(StringComparer.Ordinal).Take(MaxDescriptions).ToList();
         var description = descriptions.FirstOrDefault();
+
+        var decisionTrace = await BuildDecisionTraceAsync(principal, tenantId, metadata, decision, clock, ct).ConfigureAwait(false);
 
         return new EffectiveTableAccessDto(
             table.ToString(),
@@ -240,8 +248,42 @@ public sealed class EffectiveAccessExplanationService(
             scopeClearRequired
         )
         {
-            ConsentDescriptions = descriptions
+            ConsentDescriptions = descriptions,
+            DecisionTrace = decisionTrace
         };
+    }
+
+    /// <summary>
+    /// The audience-filtered trace of an allowed decision. A missing builder or any failure throws
+    /// <see cref="DecisionTraceUnavailableException"/>, so no partial explanation is ever returned.
+    /// </summary>
+    private async Task<IReadOnlyList<DecisionTraceEntry>> BuildDecisionTraceAsync(
+        ClaimsPrincipal principal,
+        TenantId tenantId,
+        TableMetadata metadata,
+        TableAccessDecision decision,
+        TimeProvider clock,
+        CancellationToken ct)
+    {
+        if (traceBuilder is null)
+        {
+            throw new DecisionTraceUnavailableException();
+        }
+
+        try
+        {
+            var caller = SecurityPrincipalContext.FromPrincipal(principal, tenantId, timeProvider: clock);
+            var audience = audienceResolver is null
+                ? DecisionTraceAudience.Self
+                : await audienceResolver.ResolveAsync(caller, metadata.Identifier, DecisionTraceAudiences.RestrictedScopeHeld(caller, decision), ct).ConfigureAwait(false);
+            return await traceBuilder.BuildAsync(
+                new DecisionTraceContext(caller, metadata, AccessOperation.Read, AccessTransport.Mcp, decision, audience),
+                ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not DecisionTraceUnavailableException)
+        {
+            throw new DecisionTraceUnavailableException(null, ex);
+        }
     }
 
     /// <summary>
@@ -255,8 +297,9 @@ public sealed class EffectiveAccessExplanationService(
         Sid userSid,
         IReadOnlySet<Sid> groupSids,
         IReadOnlySet<string> roles,
-        IReadOnlySet<Sid>? allUserSids) =>
-        consents.Where(c => c.Effect == ConsentEffect.Allow && ConsentResolutionService.IsApplicable(c, table, now, userSid, groupSids, roles, allUserSids)).ToList();
+        IReadOnlySet<Sid>? allUserSids,
+        IIndividualGrantLimits limits) =>
+        consents.Where(c => c.Effect == ConsentEffect.Allow && ConsentResolutionService.IsApplicable(c, table, now, userSid, groupSids, roles, allUserSids, limits)).ToList();
 
     private static EffectiveTableAccessDto NotFound(TableIdentifier table) => new(
         table.ToString(),

@@ -119,6 +119,26 @@ public class PropertyNegativeControlTests
     }
 
     [Fact]
+    public void InlinedTenantValue_AsQuotedIdentifier_IsDetected()
+    {
+        var broken = Break((_, _, c) => TenantMarker(c) is { Length: > 0 } m
+            ? c with { Sql = Regex.Replace(c.Sql, "(?<![0-9A-Za-z_])" + Regex.Escape(m) + "(?![0-9A-Za-z_])", "\"" + c.Parameters.First(p => p.Marker == m).Value!.ToString() + "\"") }
+            : c);
+        MustViolate(RunOracles(broken), Oracles.NoLiteral);
+    }
+
+    [Fact]
+    public void InlinedPolicyValue_AsQuotedIdentifier_IsDetected()
+    {
+        var broken = Break((_, _, c) =>
+        {
+            var p = c.Parameters.FirstOrDefault(x => x.Origin == ParameterOrigin.Policy);
+            return p.Marker is null ? c : c with { Sql = Regex.Replace(c.Sql, "(?<![0-9A-Za-z_])" + Regex.Escape(p.Marker) + "(?![0-9A-Za-z_])", "\"" + p.Value + "\"") };
+        });
+        MustViolate(RunOracles(broken), Oracles.NoLiteral);
+    }
+
+    [Fact]
     public void CommentInjectedIntoTheText_IsDetected()
     {
         var broken = Break((_, _, c) => c with { Sql = c.Sql + " -- trailing" });

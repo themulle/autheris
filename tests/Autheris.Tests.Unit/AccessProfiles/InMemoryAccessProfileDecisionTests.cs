@@ -148,7 +148,7 @@ public sealed class InMemoryAccessProfileDecisionTests
 
         again.Id.ShouldNotBe(forged);
         again.Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
-        AccessProfileAssignmentRules.IsEffective((await repo.GetProfileAsync(Tenant, Profile))!, again, DateTimeOffset.UtcNow).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective((await repo.GetProfileAsync(Tenant, Profile))!, again, DateTimeOffset.UtcNow, IndividualGrantLimits.Unbounded).ShouldBeFalse();
     }
 
     [Fact]

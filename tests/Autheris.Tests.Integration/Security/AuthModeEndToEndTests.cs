@@ -340,10 +340,31 @@ public sealed class AuthModeEndToEndTests : IClassFixture<AuthModeEndToEndTests.
             }
         }
 
+        // The effective decision trace: present as an array, self audience (no source ids, no virtual filter, federated filter or hook
+        // entry) and summaries that never carry predicate text or values.
+        var decisionTrace = restrictedJson.RootElement.GetProperty("decisionTrace");
+        decisionTrace.ValueKind.ShouldBe(JsonValueKind.Array);
+        decisionTrace.EnumerateArray().Select(e => e.GetProperty("mechanism").GetString())
+            .ShouldNotContain(m => m == "VIRTUAL_FILTER" || m == "FEDERATED_VIRTUAL_FILTER" || m == "AUTHORIZATION_HOOK");
+        foreach (var entry in decisionTrace.EnumerateArray())
+        {
+            if (entry.TryGetProperty("sourceId", out var traceSourceId))
+            {
+                traceSourceId.ValueKind.ShouldBe(JsonValueKind.Null);
+            }
+
+            var summary = entry.GetProperty("summary").GetString()!;
+            summary.ShouldNotContain("=");
+            summary.ShouldNotContain("EU");
+        }
+
+        decisionTrace.EnumerateArray().Select(e => e.GetProperty("order").GetInt32()).ShouldBe(Enumerable.Range(1, decisionTrace.GetArrayLength()));
+
         using var openResponse = await PostExplainAsync(Open, mode);
         openResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var openJson = JsonDocument.Parse(await openResponse.Content.ReadAsStringAsync());
         openJson.RootElement.GetProperty("allowed").GetBoolean().ShouldBeTrue();
+        openJson.RootElement.GetProperty("decisionTrace").ValueKind.ShouldBe(JsonValueKind.Array);
         openJson.RootElement.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("columnName").GetString())
             .ShouldBe(["id", "region", "email"], ignoreOrder: true);
 

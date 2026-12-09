@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Errors;
@@ -443,8 +445,10 @@ public static partial class GovernanceEndpoints
 
         var tenantId = EndpointSecurity.GetRequestTenant(context);
         var profiles = await accessProfileRepo.GetAllProfilesAsync(tenantId, ct).ConfigureAwait(false);
-        IReadOnlyList<AccessProfile> shown = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin) ? profiles : [.. profiles.Select(WithoutRejectDetails)];
-        return Results.Ok(shown);
+        var limits = IndividualGrantLimitsResolution.GetIndividualGrantLimits(context.RequestServices);
+        var json = ProfileJsonOptions(context);
+        var showRejectDetails = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin);
+        return Results.Ok(profiles.Select(p => ProfileView(showRejectDetails ? p : WithoutRejectDetails(p), limits, json)).ToList());
     }
 
     internal static async Task<IResult> GetProfileByIdAsync(
@@ -466,7 +470,8 @@ public static partial class GovernanceEndpoints
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The profile was not found.", context);
         }
 
-        return Results.Ok(GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin) ? profile : WithoutRejectDetails(profile));
+        var shown = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin) ? profile : WithoutRejectDetails(profile);
+        return Results.Ok(ProfileView(shown, IndividualGrantLimitsResolution.GetIndividualGrantLimits(context.RequestServices), ProfileJsonOptions(context)));
     }
 
     /// <summary>The reject reason and the rejecting person are only shown to Data Governance; every other reader gets the state without them.</summary>
@@ -558,6 +563,22 @@ public static partial class GovernanceEndpoints
         }
 
         return null;
+    }
+
+    private static JsonSerializerOptions ProfileJsonOptions(HttpContext context) =>
+        context.RequestServices.GetService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>()?.Value.SerializerOptions
+            ?? new JsonSerializerOptions(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// A profile as the profile API returns it: its stored fields plus <c>effectiveValidTo</c>, the expiry after the read-time clamp of this
+    /// host's individual grant limits (a computed value, so it is added explicitly).
+    /// </summary>
+    internal static JsonObject ProfileView(AccessProfile profile, IIndividualGrantLimits limits, JsonSerializerOptions json)
+    {
+        var view = JsonSerializer.SerializeToNode(profile, json)!.AsObject();
+        view[json.PropertyNamingPolicy?.ConvertName(nameof(AccessProfile.EffectiveValidTo)) ?? nameof(AccessProfile.EffectiveValidTo)] =
+            JsonSerializer.SerializeToNode(profile.EffectiveValidTo(limits), json);
+        return view;
     }
 
     /// <summary>

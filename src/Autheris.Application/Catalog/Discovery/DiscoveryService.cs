@@ -70,7 +70,6 @@ public sealed partial class DiscoveryService : IDiscoveryService
     private readonly ICatalogVisibilityEvaluator _visibilityEvaluator;
     private readonly Autheris.Application.Catalog.Semantic.ISemanticCatalogService? _semanticCatalog;
     private readonly Autheris.Application.Products.IDataProductRepository? _productRepository;
-    private readonly Autheris.Application.DataSources.IDataSourceOptionsResolver? _sourceResolver;
     private readonly ITableRowRestrictionProbe? _rowRestrictionProbe;
 
     // Issue #1044: set for the rest of this (scoped) service once the page guard found a stale cached view.
@@ -79,6 +78,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
     private readonly Lock _memoLock = new();
     private readonly Dictionary<ScopeMemoKey, ScopedCatalog> _scopeMemo = [];
     private readonly Dictionary<ObjectMemoKey, DiscoveryObject> _objectMemo = [];
+    private readonly Dictionary<ObjectMemoKey, DiscoveryObject> _searchViewMemo = [];
     private readonly Dictionary<ScopeMemoKey, CallerAccessMemo> _accessMemo = [];
     private readonly Dictionary<(TenantId, TableIdentifier), EffectiveProtection> _protectionMemo = [];
 
@@ -121,9 +121,11 @@ public sealed partial class DiscoveryService : IDiscoveryService
         Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null,
         Autheris.Application.Products.IDataProductRepository? productRepository = null,
         Autheris.Application.DataSources.IDataSourceOptionsResolver? sourceResolver = null,
-        ITableRowRestrictionProbe? rowRestrictionProbe = null)
+        ITableRowRestrictionProbe? rowRestrictionProbe = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
         _sourceResolver = sourceResolver;
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _rowRestrictionProbe = rowRestrictionProbe;
         _procedureRegistry = procedureRegistry;
         _semanticCatalog = semanticCatalog;

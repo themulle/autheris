@@ -89,7 +89,21 @@ public sealed class DatasetFactsExtensionIntegrationTests : IClassFixture<Datase
         var (isError, payload) = await McpTestClient.CallJsonAsync(mcp, "describe_my_access", new { dataset });
         isError.ShouldBeFalse(payload.ToString());
         payload.GetProperty("decision").GetString().ShouldBe("ALLOWED", payload.ToString());
+        AssertDecisionTraceHasNoPredicateText(payload);
         return [.. payload.GetProperty("activeRowFilters").EnumerateArray().Select(f => f.GetString()!)];
+    }
+
+    private static void AssertDecisionTraceHasNoPredicateText(JsonElement payload)
+    {
+        payload.TryGetProperty("decisionTrace", out var trace).ShouldBeTrue(payload.ToString());
+        trace.ValueKind.ShouldBe(JsonValueKind.Array);
+        foreach (var entry in trace.EnumerateArray())
+        {
+            var summary = entry.GetProperty("summary").GetString()!;
+            summary.ShouldNotContain("=");
+            summary.ShouldNotContain("EU");
+            summary.ShouldNotContain("region", Case.Insensitive);
+        }
     }
 
     [Fact]

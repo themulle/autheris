@@ -194,6 +194,33 @@ public sealed record DbtSyncResult(
     /// <summary>True when more entries were rebound than <see cref="Rebound"/> lists.</summary>
     public bool ReboundTruncated { get; init; }
 
+    /// <summary>Total number of existing catalog entries whose dbt-assigned display name followed the renamed node (in dry run: would follow).</summary>
+    public int RenamedCount { get; init; }
+
+    /// <summary>Catalog entries whose display name followed the manifest (in dry run: would follow), capped.</summary>
+    public IReadOnlyList<DbtSyncRenamedItem> Renamed { get; init; } = Array.Empty<DbtSyncRenamedItem>();
+
+    /// <summary>True when more entries were renamed than <see cref="Renamed"/> lists.</summary>
+    public bool RenamedTruncated { get; init; }
+
+    /// <summary>Total number of active catalog entries of a dbt package in the artifact whose node no longer occurs in it; they are left unchanged.</summary>
+    public int OrphanedCount { get; init; }
+
+    /// <summary>Active catalog entries whose dbt node left the manifest, capped. The sync reports them and never changes them.</summary>
+    public IReadOnlyList<DbtSyncOrphanedItem> Orphaned { get; init; } = Array.Empty<DbtSyncOrphanedItem>();
+
+    /// <summary>True when more entries are orphaned than <see cref="Orphaned"/> lists.</summary>
+    public bool OrphanedTruncated { get; init; }
+
+    /// <summary>Total number of orphaned entries deactivated on request (<c>deactivateOrphaned=true</c>; in dry run: would be deactivated).</summary>
+    public int DeactivatedCount { get; init; }
+
+    /// <summary>Orphaned entries deactivated on request (in dry run: would be deactivated), capped.</summary>
+    public IReadOnlyList<DbtSyncOrphanedItem> Deactivated { get; init; } = Array.Empty<DbtSyncOrphanedItem>();
+
+    /// <summary>True when more entries were deactivated than <see cref="Deactivated"/> lists.</summary>
+    public bool DeactivatedTruncated { get; init; }
+
     /// <summary>Decompressed manifest size in bytes observed during a dry-run sync.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? ManifestBytes { get; init; }
@@ -247,6 +274,12 @@ public sealed record DbtSyncSkippedItem(string Name, string Kind, string Reason)
 
 /// <summary>Catalog entry whose recorded <c>dbt_unique_id</c> was rebound to a renamed dbt model or source (in dry run: would be rebound).</summary>
 public sealed record DbtSyncReboundItem(string Table, string PreviousUniqueId, string NewUniqueId, string Mode);
+
+/// <summary>Catalog entry whose dbt-assigned display name followed the renamed dbt node (in dry run: would follow).</summary>
+public sealed record DbtSyncRenamedItem(string Table, string PreviousDisplayName, string NewDisplayName);
+
+/// <summary>Active catalog entry of a dbt package in the artifact whose node no longer occurs in it; <paramref name="DbtUniqueId"/> is null for an entry whose id was cleared.</summary>
+public sealed record DbtSyncOrphanedItem(string Table, string? DbtUniqueId);
 
 /// <summary>Fixed mode codes for <see cref="DbtSyncReboundItem.Mode"/>.</summary>
 public static class DbtSyncRebindModes

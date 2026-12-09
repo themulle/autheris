@@ -58,8 +58,9 @@ jobs:
           # MISC-02: build exactly the tagged commit, never the dispatching branch head.
           ref: refs/tags/${{ github.event.inputs.tag || github.ref_name }}
 
-      # Tags release only from a commit with a complete green main push run (owner decision 2026-12-06).
-      # A cancelled or failed run must be re-run (gh run rerun), not skipped; there is no skip input.
+      # Tags release only from a commit with green runs of the exact commit (owner decision 2026-12-06): the gate script
+      # looks up the main CI push run and the nightly runs instead of re-running the suites. A cancelled or failed run
+      # must be re-run, not skipped; there is no skip input and nothing here starts or re-runs a workflow.
       - name: Main CI gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,14 +73,7 @@ jobs:
           else
             TARGET_SHA="$GITHUB_SHA"
           fi
-          echo "Checking for a successful main CI push run for commit $TARGET_SHA..."
-          RUN_JSON=$(gh run list --workflow ci.yml --commit "$TARGET_SHA" --event push --branch main --status success --limit 20 --json headSha,conclusion,status,event,headBranch,workflowName,databaseId)
-          RUN_ID=$(jq -r --arg sha "$TARGET_SHA" '[.[] | select(.headSha == $sha and .conclusion == "success" and .status == "completed" and .event == "push" and .headBranch == "main" and .workflowName == "CI Build & Test")] | .[0].databaseId // empty' <<< "$RUN_JSON")
-          if [ -z "$RUN_ID" ]; then
-            echo "::error::Main CI gate failed: no completed, successful push run of ci.yml on main for commit '$TARGET_SHA'. Wait for or re-run the main CI run for that commit (gh run rerun <id>), then re-run this release." >&2
-            exit 1
-          fi
-          echo "Main CI run $RUN_ID is green for $TARGET_SHA."
+          python3 -I .github/scripts/release-gate.py main-ci --sha "$TARGET_SHA"
 
       - name: Nightly gate
         env:
@@ -93,18 +87,7 @@ jobs:
           else
             TARGET_SHA="$GITHUB_SHA"
           fi
-          WORKFLOWS=("parity-nightly.yml" "sql-compiler-gate-nightly.yml")
-          for WF in "${WORKFLOWS[@]}"; do
-            echo "Checking completed run for $WF matching commit $TARGET_SHA..."
-            RUN_JSON=$(gh run list --workflow "$WF" --commit "$TARGET_SHA" --status completed --limit 1 --json conclusion,headSha)
-            HEAD_SHA=$(jq -r '.[0].headSha // empty' <<< "$RUN_JSON")
-            CONCLUSION=$(jq -r '.[0].conclusion // empty' <<< "$RUN_JSON")
-            if [ "$HEAD_SHA" != "$TARGET_SHA" ] || [ "$CONCLUSION" != "success" ]; then
-              echo "::error::Nightly gate failed: $WF has no successful completed run for commit '$TARGET_SHA' (found headSha='$HEAD_SHA', conclusion='$CONCLUSION')" >&2
-              exit 1
-            fi
-            echo "Workflow $WF is green for $TARGET_SHA (headSha: $HEAD_SHA, conclusion: $CONCLUSION)."
-          done
+          python3 -I .github/scripts/release-gate.py nightly --sha "$TARGET_SHA"
 
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -119,13 +102,6 @@ jobs:
           dotnet list Autheris.sln package --vulnerable --include-transitive --format json --output-version 1 > vulnerable.json
           jq -e '[.projects[].frameworks[]? | (.topLevelPackages // []) + (.transitivePackages // []) | .[]] | length == 0' vulnerable.json \
             || { echo "::error::Vulnerable NuGet packages detected"; jq . vulnerable.json; exit 1; }
-
-      # CR-ADG-11: with CI=true the Spark proxy tests fail without the pinned image (AstCompilerDatabricksSparkExecutionTests.Image).
-      - name: Pull pinned Spark proxy image
-        run: docker pull apache/spark:4.0.0-python3@sha256:9e2f63442ba1a672ea70d780d56da28f42ce515d0be18840569a3054cc6d2314
-
-      - name: Run Test Suite
-        run: dotnet test Autheris.sln -c Release --no-restore -p:AutherisIncludeTestAuth=true --filter "Category!=Spark&Category!=NightlyGate&Category!=Metamorphic&Category!=Fuzz&Category!=Mutant&Category!=Parity&FullyQualifiedName!~Autheris.Tests.Integration." --verbosity normal
 
       - name: Build and Package Binaries
         run: |
@@ -161,7 +137,7 @@ jobs:
             fi
             API_DLL="${API_DLLS[0]}"
             AUTHERIS_RELEASE_API_ASSEMBLY="$PWD/$API_DLL" dotnet test tests/Autheris.Tests.Architecture/Autheris.Tests.Architecture.csproj \
-              -c Release --no-build \
+              -c Release --no-restore \
               --filter "FullyQualifiedName~ReleaseBuildExcludesTestAuthTests"
 
             ARCHIVE_NAME="Autheris-${RID}"

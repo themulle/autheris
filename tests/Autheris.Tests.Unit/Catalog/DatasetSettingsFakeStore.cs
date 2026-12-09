@@ -110,7 +110,7 @@ internal sealed class DatasetSettingsFakeStore
             return new DatasetSettingsChange(_table, before, before, beforeETag, beforeETag, DatasetSettingsWriteStatus.PreconditionFailed);
         }
 
-        if (!write.AllowUnhide && State.Catalog.DiscoveryHidden && write.DiscoveryHidden == false)
+        if (!write.AllowUnhide && DatasetDiscoveryLoosening.Of(State.Catalog, write.DiscoveryHidden, write.SamplesDisabled, write.HiddenColumns).Length > 0)
         {
             return new DatasetSettingsChange(_table, before, before, beforeETag, beforeETag, DatasetSettingsWriteStatus.UnhideRefused);
         }

@@ -217,9 +217,14 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
         TableIdentifier table, int? minGroupSize, bool? nonPersonal, Sid actor, CancellationToken ct = default)
         => throw new NotSupportedException($"{GetType().Name} does not implement dataset catalog settings.");
 
-    /// <summary>Sets discovery visibility flags and hidden columns in one transaction with the before read.</summary>
+    /// <summary>
+    /// Sets discovery visibility flags and hidden columns in one transaction with the before read. With <paramref name="tightenOnly"/> the
+    /// write never loosens the locked before-state: a flag stays set and the hidden columns are the union of the stored and requested lists,
+    /// so a protection added concurrently after the caller's own check cannot be lifted by a non-administrator's write.
+    /// </summary>
     Task<DatasetCatalogChange?> SetDatasetDiscoveryAsync(
-        TableIdentifier table, bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns, Sid actor, CancellationToken ct = default)
+        TableIdentifier table, bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns, Sid actor, bool tightenOnly = false,
+        CancellationToken ct = default)
         => throw new NotSupportedException($"{GetType().Name} does not implement dataset catalog settings.");
 
     /// <summary>

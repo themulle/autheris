@@ -46,7 +46,7 @@ public sealed class Pol8ScheduledDenyConsentTests
 
         var consents = new List<Consent> { activeAllow, upcomingDeny };
 
-        var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(isHighlySensitive: false, consents, now);
+        var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(isHighlySensitive: false, consents, now, Autheris.Domain.Model.IndividualGrantLimits.Unbounded);
 
         // RED PHASE: Currently ComputeDecisionCacheTtl ignores upcomingDeny because it filters ValidFrom <= now or ignores Effect == Deny,
         // returning 10 minutes instead of 2 minutes.
@@ -112,7 +112,7 @@ public sealed class Pol8ScheduledDenyConsentTests
         decision.IsAllowed.ShouldBeTrue();
 
         // But TTL must be capped to 2 minutes
-        var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(false, loadedConsents, now);
+        var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(false, loadedConsents, now, Autheris.Domain.Model.IndividualGrantLimits.Unbounded);
         ttl.ShouldBeLessThanOrEqualTo(TimeSpan.FromMinutes(2));
     }
 }

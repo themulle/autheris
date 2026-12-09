@@ -206,6 +206,7 @@ public sealed class Subscription
 
         // Step-up runs after table authorization above, so unauthorized or unknown tables keep the generic denial.
         await SubscriptionStepUpGuard.EnforceAsync(services, principal, tableId, topic, ct).ConfigureAwait(false);
+        var allTablesStepUpFilter = tableId is null ? SubscriptionStepUpGuard.CreateAllTablesFilter(services, watchLogger) : null;
 
         var sourceStream = eventChannel.SubscribeAsync(topic, guardCts.Token);
 
@@ -254,6 +255,12 @@ public sealed class Subscription
             }
 
             var cdcEvent = enumerator.Current;
+            if (allTablesStepUpFilter is not null &&
+                await allTablesStepUpFilter.IsBlockedAsync(cdcEvent, callerTenant.Value, ct).ConfigureAwait(false))
+            {
+                continue; // Step-up table on the all-tables stream: nothing of the event (row, table name, metadata) is delivered.
+            }
+
             var decision = await enforcer.EvaluateAndMaskAsync(cdcEvent, subscriber, ct);
             if (!decision.IsAllowed || decision.MaskedPayload == null)
             {

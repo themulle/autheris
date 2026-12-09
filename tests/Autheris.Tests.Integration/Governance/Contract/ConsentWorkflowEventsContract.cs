@@ -789,7 +789,7 @@ public sealed class PostgreSqlConsentWorkflowEventsContractTests(GovernancePostg
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "consent_workflow_events_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerConsentWorkflowEventsContractTests(GovernanceSqlServerFixture fixture)
     : ConsentWorkflowEventsContract
 {

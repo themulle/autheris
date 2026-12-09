@@ -35,12 +35,7 @@ public static partial class ProductEndpoints
             }
 
             var result = await service.ListAsync(caller, after, page.Limit, context.RequestAborted).ConfigureAwait(false);
-            if (result.ScanLimitReached)
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "The list is too large to page.", context);
-            }
-
-            return Results.Ok(new Page<object>([.. result.Items.Select(View)], context.WrapNextCursor(result.NextKey, binding)));
+            return Results.Ok(new Page<object>([.. result.Items.Select(View)], context.WrapNextCursor(result.NextAfter, binding)));
         });
 
     internal static Task<IResult> GetAsync(string productId, HttpContext context, DataProductService service) =>

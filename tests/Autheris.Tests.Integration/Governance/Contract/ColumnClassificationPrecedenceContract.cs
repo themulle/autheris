@@ -195,7 +195,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
     {
         if (!Store.IsAvailable) return;
         var (col, _, _) = await SeedColumnAsync();
-        var tooMany = Enumerable.Range(0, 65).Select(i => "CAP_" + i.ToString("D3", System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        var tooMany = Enumerable.Range(0, 65).Select(i => "CAP_" + i.ToString("D3", System.Globalization.NumberFormatInfo.InvariantInfo)).ToArray();
 
         await Should.ThrowAsync<ArgumentException>(() => Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: tooMany)));
         (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).ShouldBeEmpty("a rejected oversize write stores nothing");

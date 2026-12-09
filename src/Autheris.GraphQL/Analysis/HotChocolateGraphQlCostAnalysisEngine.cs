@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Analysis;
 using Autheris.Domain.Options;
+using Autheris.GraphQL.Catalog;
 using Autheris.GraphQL.Interceptors;
 using HotChocolate.Execution;
 using HotChocolate.Language;
@@ -19,13 +20,19 @@ public sealed class HotChocolateGraphQlCostAnalysisEngine : IGraphQlCostAnalysis
 {
     private readonly IRequestExecutorProvider _executorProvider;
     private readonly GatewayOptions _options;
+    private readonly ICatalogRelationRegistry? _relationRegistry;
+    private readonly ICatalogTableMetadataLookup? _tableMetadataLookup;
 
     public HotChocolateGraphQlCostAnalysisEngine(
         IRequestExecutorProvider executorProvider,
-        IOptions<GatewayOptions>? options = null)
+        IOptions<GatewayOptions>? options = null,
+        ICatalogRelationRegistry? relationRegistry = null,
+        ICatalogTableMetadataLookup? tableMetadataLookup = null)
     {
         _executorProvider = executorProvider ?? throw new ArgumentNullException(nameof(executorProvider));
         _options = options?.Value ?? new GatewayOptions();
+        _relationRegistry = relationRegistry;
+        _tableMetadataLookup = tableMetadataLookup;
     }
 
     public async ValueTask<GraphQlCostAnalysisResult> CalculateCostAsync(
@@ -68,7 +75,9 @@ public sealed class HotChocolateGraphQlCostAnalysisEngine : IGraphQlCostAnalysis
             maxRootFields: maxRootFields,
             payloadRowMultiplier: 1,
             maxExecutionDepth: QueryCostAnalyzerRule.ResolveMaxExecutionDepth(_options.GraphQL),
-            costOptions: _options.QueryCost);
+            costOptions: _options.QueryCost,
+            tableMetadataLookup: _tableMetadataLookup is { } lookup ? lookup.GetTableMetadataForField : null,
+            relationRegistry: _relationRegistry);
 
         var (totalCost, rootFieldCosts) = rule.ComputeCostDetails(document, schema, variableValues);
 
