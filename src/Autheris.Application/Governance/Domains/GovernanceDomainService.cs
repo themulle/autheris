@@ -296,7 +296,7 @@ public sealed partial class GovernanceDomainService(
 
         if (dryRun)
         {
-            return Ok(updatedModel with { Version = before.Version + 1 });
+            return Ok(updatedModel with { Version = before.Version }); // GOV-3: the stored row's version, never the prospective one
         }
 
         var outcome = await RunAtomicWriteAsync<GovernanceDomain>(async innerCt =>
@@ -422,7 +422,7 @@ public sealed partial class GovernanceDomainService(
 
         if (dryRun)
         {
-            return Ok(before with { OwnerGroupSid = ownerGroupSid, Version = before.Version + 1 });
+            return Ok(before with { OwnerGroupSid = ownerGroupSid }); // GOV-3: the stored row's version, never the prospective one
         }
 
         var outcome = await RunAtomicWriteAsync<GovernanceDomain>(async innerCt =>

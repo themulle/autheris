@@ -201,10 +201,17 @@ public static partial class ClassificationAdminEndpoints
             _ => ApiProblems.BadRequest(result.ErrorCode ?? ApiErrorCodes.BadRequest, "The classification request is not valid.", http)
         };
 
-    /// <summary>Sets the entity tag (the row version) of a written classification or mask rule.</summary>
-    private static object WithETag(HttpContext http, int version, object response)
+    /// <summary>
+    /// Sets the entity tag (the row version) of a written classification or mask rule. A dry run answers the stored row's version, and no tag
+    /// when there is no row yet (version 0): a tag is only ever one a stored row carries.
+    /// </summary>
+    internal static object WithETag(HttpContext http, int version, object response)
     {
-        http.Response.Headers.ETag = IfMatchPrecondition.ToETag(ClassificationAdminService.EntityTag(version));
+        if (version > 0)
+        {
+            http.Response.Headers.ETag = IfMatchPrecondition.ToETag(ClassificationAdminService.EntityTag(version));
+        }
+
         return response;
     }
 

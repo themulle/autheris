@@ -83,7 +83,7 @@ public sealed class GovernanceDomainDryRunTests
 
         update.Status.ShouldBe(DomainServiceStatus.Ok);
         update.Value!.Name.ShouldBe("Sales EU");
-        update.Value.Version.ShouldBe(Stored.Version + 1);
+        update.Value.Version.ShouldBe(Stored.Version);
         owner.Status.ShouldBe(DomainServiceStatus.Ok);
         owner.Value!.OwnerGroupSid!.Value.Value.ShouldBe("S-1-5-21-1-2-3-999");
         tables.Status.ShouldBe(DomainServiceStatus.Ok);
@@ -107,6 +107,25 @@ public sealed class GovernanceDomainDryRunTests
         stale.Status.ShouldBe(DomainServiceStatus.VersionMismatch);
         stale.ErrorCode.ShouldBe("PRECONDITION_FAILED");
         calls.ShouldNotContain(nameof(IGovernanceDomainRepository.UpsertAsync));
+    }
+
+    [Fact]
+    public async Task DryRun_etag_is_the_stored_row_etag_and_the_prospective_one_is_stale()
+    {
+        var (service, _, _) = Build(governance: true);
+        var input = new UpdateGovernanceDomainInput("Sales EU", null, null, null, null);
+
+        // GOV-3: the version (the ETag) of a dry run is the stored row's, never the prospective version + 1.
+        var update = await service.UpdateDomainAsync(Caller(), TenantA, DomainId, Stored.Version, input, dryRun: true);
+        var owner = await service.AssignOwnerGroupAsync(Caller(), TenantA, DomainId, "S-1-5-21-1-2-3-999", Stored.Version, dryRun: true);
+        update.Value!.Version.ShouldBe(Stored.Version);
+        owner.Value!.Version.ShouldBe(Stored.Version);
+
+        // The dry-run tag passes the precondition while the row is unchanged; a never-stored version + 1 is stale.
+        (await service.UpdateDomainAsync(Caller(), TenantA, DomainId, update.Value.Version, input, dryRun: true)).Status.ShouldBe(DomainServiceStatus.Ok);
+        (await service.UpdateDomainAsync(Caller(), TenantA, DomainId, Stored.Version + 1, input, dryRun: true)).Status.ShouldBe(DomainServiceStatus.VersionMismatch);
+        (await service.AssignOwnerGroupAsync(Caller(), TenantA, DomainId, "S-1-5-21-1-2-3-999", Stored.Version + 1, dryRun: true)).Status
+            .ShouldBe(DomainServiceStatus.VersionMismatch);
     }
 
     private sealed class FixedCapabilities(bool governance) : IGovernanceCapabilities

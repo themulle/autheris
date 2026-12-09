@@ -169,7 +169,8 @@ public sealed partial class DataProductService(
             existing?.CreatedAt ?? now, now, sourceMeta);
         if (command.DryRun)
         {
-            return product;
+            // GOV-3: a dry run carries the stored row's version (0: no row yet), never the prospective one, so its ETag names a real row.
+            return product with { Version = existing?.Version ?? 0 };
         }
 
         var revision = new DataProductVersion(product.Id, product.Version, hash, product.Definition, caller.Sid, decision.Authority!.Value, now);
@@ -293,7 +294,8 @@ public sealed partial class DataProductService(
         var candidate = product with { OwnerGroupSid = decision.OwnerGroupSid, UpdatedAt = now, Version = product.Version + 1 };
         if (dryRun)
         {
-            return candidate;
+            // GOV-3: the stored row's version, never the prospective one.
+            return candidate with { Version = product.Version };
         }
 
         var updated = await ReplaceAsync(candidate, product.Version, ct).ConfigureAwait(false);
@@ -356,7 +358,8 @@ public sealed partial class DataProductService(
         EnsurePrecondition(ifMatch, product);
         if (dryRun)
         {
-            return candidate;
+            // GOV-3: the stored row's version, never the prospective one.
+            return candidate with { Version = product.Version };
         }
 
         var updated = await ReplaceAsync(candidate, product.Version, ct).ConfigureAwait(false);

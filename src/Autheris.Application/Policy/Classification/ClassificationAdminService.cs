@@ -236,7 +236,9 @@ public sealed class ClassificationAdminService(
                 var scopeFilter = ClassificationScopes.IsGlobal(resolved.Scope!) ? null : resolved.Scope;
                 var rows = await _repository.GetClassificationsAsync(scopeFilter, includeInactive: true, ct).ConfigureAwait(false);
                 ClassificationHierarchyValidator.ValidateDefinition(candidate, EffectiveVocabulary(rows, resolved.Scope!));
-                return ClassificationAdminResults.Ok(candidate);
+
+                // GOV-3: a dry run carries the stored row's version (0: no row yet), never the prospective one, so its ETag names a real row.
+                return ClassificationAdminResults.Ok(candidate with { Version = existing?.Version ?? 0 });
             }
 
             var stored = await _repository.UpsertClassificationAsync(candidate, ct).ConfigureAwait(false);
@@ -306,7 +308,8 @@ public sealed class ClassificationAdminService(
             };
             if (dryRun)
             {
-                return ClassificationAdminResults.Ok(candidate);
+                // GOV-3: the stored row's version (0: no row yet), never the prospective one.
+                return ClassificationAdminResults.Ok(candidate with { Version = existing?.Version ?? 0 });
             }
 
             var stored = await _repository.UpsertClassificationMaskRuleAsync(candidate, ct).ConfigureAwait(false);

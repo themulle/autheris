@@ -153,6 +153,45 @@ public sealed class ProductWriteConditionTests
         put.Response.Headers.ETag.ToString().ShouldBe("\"" + (product.Version + 1) + "\"");
     }
 
+    [Fact]
+    public async Task DryRun_etag_is_the_stored_row_etag_and_still_writes_when_nothing_changed()
+    {
+        var product = await SeedAsync();
+        var stored = "\"" + product.Version + "\"";
+
+        // GOV-3: the dry run names the stored row's tag, never the prospective version + 1.
+        var dry = AdminContext("""{"ownerGroupSid":"S-1-5-21-1002"}""", "?dryRun=true");
+        await ExecuteAsync(dry, await ProductEndpoints.SetOwnerGroupAsync("sales.orders_view", dry, _h.Service));
+        dry.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        dry.Response.Headers.ETag.ToString().ShouldBe(stored);
+        (await _h.Service.SetOwnerGroupAsync(_h.Caller(ProductHarness.Admin, admin: true), "sales", "orders_view", ProductHarness.Bob, dryRun: true))
+            .Version.ShouldBe(product.Version);
+        (await _h.Service.UpdateSettingsAsync(_h.Caller(ProductHarness.Alice), "sales", "orders_view", "preview", null, dryRun: true))
+            .Version.ShouldBe(product.Version);
+
+        // The dry-run tag is a valid precondition for the real write while nothing changed in between.
+        var write = AdminContext("""{"ownerGroupSid":"S-1-5-21-1002"}""", ifMatch: dry.Response.Headers.ETag.ToString());
+        await ExecuteAsync(write, await ProductEndpoints.SetOwnerGroupAsync("sales.orders_view", write, _h.Service));
+        write.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+
+        // A second use of the same tag is stale now: 412 and nothing written.
+        var stale = AdminContext("""{"ownerGroupSid":"S-1-5-21-1003"}""", ifMatch: dry.Response.Headers.ETag.ToString());
+        await ExecuteAsync(stale, await ProductEndpoints.SetOwnerGroupAsync("sales.orders_view", stale, _h.Service));
+        stale.Response.StatusCode.ShouldBe(StatusCodes.Status412PreconditionFailed);
+        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.Version.ShouldBe(product.Version + 1);
+    }
+
+    [Fact]
+    public async Task DryRun_create_carries_no_etag_for_a_row_that_does_not_exist()
+    {
+        _h.Owned[ProductHarness.Alice.Value] = [ProductHarness.Orders, ProductHarness.Customers];
+
+        var preview = await _h.Service.PutAsync(_h.Put(_h.Caller(ProductHarness.Alice), ProductHarness.CustomerOrders) with { DryRun = true });
+
+        preview.Version.ShouldBe(0);
+        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+    }
+
     private static DefaultHttpContext AdminContext(string body, string query = "", string? ifMatch = null)
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, ProductHarness.Admin.Value)], "test");

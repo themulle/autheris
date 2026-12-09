@@ -43,10 +43,17 @@ public static partial class ProductEndpoints
         WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
             Written(context, await service.GetAsync(caller, schema, name, context.RequestAborted).ConfigureAwait(false))));
 
-    /// <summary>Answers the product with its entity tag (the row version an <c>If-Match</c> names).</summary>
+    /// <summary>
+    /// Answers the product with its entity tag (the row version an <c>If-Match</c> names). A dry run of a product that is not stored yet carries
+    /// version 0 and answers no tag: a tag is only ever one a stored row carries.
+    /// </summary>
     private static IResult Written(HttpContext context, DataProduct product)
     {
-        context.Response.Headers.ETag = IfMatchPrecondition.ToETag(DataProductService.EntityTag(product));
+        if (product.Version > 0)
+        {
+            context.Response.Headers.ETag = IfMatchPrecondition.ToETag(DataProductService.EntityTag(product));
+        }
+
         return Results.Ok(View(product));
     }
 
