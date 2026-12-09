@@ -510,8 +510,19 @@ public sealed record TableMetadata
             $"Table '{full}' has no tenant column and is not listed in DataSources:TenantColumnExemptTables; access is refused (fail-closed).");
     }
 
-    public TableColumn? GetColumn(string columnName) =>
-        Columns.FirstOrDefault(c => string.Equals(c.ColumnName, columnName, StringComparison.OrdinalIgnoreCase));
+    public TableColumn? GetColumn(string columnName)
+    {
+        // Called per column on hot catalog paths (search projections): a plain loop, no closure per call.
+        foreach (var column in Columns)
+        {
+            if (string.Equals(column.ColumnName, columnName, StringComparison.OrdinalIgnoreCase))
+            {
+                return column;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>Issue #77: Controls whether changesSince discloses all deleted keys or only caller-known keys under RLS.</summary>
     public DeletedKeyPolicy DeletedKeyPolicy { get; init; } = DeletedKeyPolicy.KnownKeysOnly;

@@ -166,7 +166,7 @@ public sealed class CatalogSearchScale4500Tests
         logger.Warnings.Count.ShouldBe(1);
     }
 
-    private static ClaimsPrincipal BuildCallerPrincipal()
+    internal static ClaimsPrincipal BuildCallerPrincipal()
     {
         var principal = DiscoveryTestBuilder.User(UserSid, Tenant.Value, scopes: "Autheris.Catalog.Read");
         ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(ClaimTypes.GroupSid, GroupSid, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline));
@@ -186,12 +186,12 @@ public sealed class CatalogSearchScale4500Tests
         ColumnRules = [new ConsentColumnRule { ColumnName = "*", AccessLevel = ColumnAccessLevel.Clear }]
     };
 
-    private sealed class ScaleHarness
+    internal sealed class ScaleHarness
     {
         public required ExternalCatalogReader Reader { get; init; }
         public required ScalePdp Pdp { get; init; }
 
-        public static async Task<ScaleHarness> CreateAsync(int tableCount, int sharedSourceCount, int directMatchCount)
+        public static async Task<ScaleHarness> CreateAsync(int tableCount, int sharedSourceCount, int directMatchCount, int describedColumns = 0)
         {
             var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
             var now = time.GetUtcNow();
@@ -220,6 +220,20 @@ public sealed class CatalogSearchScale4500Tests
                 if (i == tableCount - 2)
                 {
                     cols.Add(new TableColumn { Id = Guid.NewGuid(), ColumnName = "secret_salary", DataType = "decimal" });
+                }
+
+                // Issue #1795: described columns like an ERP data dictionary; every 200th table names a delivery term in one of them.
+                for (var c = 0; c < describedColumns; c++)
+                {
+                    cols.Add(new TableColumn
+                    {
+                        Id = Guid.NewGuid(),
+                        ColumnName = $"t_col{c:D2}_{i}",
+                        DataType = "nvarchar",
+                        Description = c == describedColumns - 1 && i % 200 == 0
+                            ? $"Lieferbedingung des Auftrags {i}"
+                            : $"Infor LN Feld {c} der Tabelle {name}, Beschreibung aus dem Data Dictionary"
+                    });
                 }
 
                 var id = new TableIdentifier(inSharedSource ? "sql_erp" : "other_db", "dbo", name);
@@ -315,7 +329,7 @@ public sealed class CatalogSearchScale4500Tests
         }
     }
 
-    private sealed class ScalePdp(HashSet<TableIdentifier> granted, HashSet<TableIdentifier> restrictedHiddenColTables) : IAccessDecisionPoint
+    internal sealed class ScalePdp(HashSet<TableIdentifier> granted, HashSet<TableIdentifier> restrictedHiddenColTables) : IAccessDecisionPoint
     {
         private int _allowCheckCalls;
         private int _fullOperationBatchCalls;
@@ -374,7 +388,7 @@ public sealed class CatalogSearchScale4500Tests
 
             if (!restrictedHiddenColTables.Contains(table.Identifier))
             {
-                return TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel> { ["*"] = ColumnAccessLevel.Clear });
+                return TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
             }
 
             return TableAccessDecision.Allowed(

@@ -48,14 +48,19 @@ public sealed class ODataFlatEntitySetResolutionTests
 
     private static (ODataHandler Handler, Counter Reads) CreateHandler(
         IReadOnlyList<TableMetadata> tables, Microsoft.Extensions.Caching.Memory.IMemoryCache? memoryCache, Counter? decisions,
-        params TableIdentifier[] denied)
+        params TableIdentifier[] denied) =>
+        CreateHandler(tables, () => Task.FromResult(tables), memoryCache, decisions, denied);
+
+    private static (ODataHandler Handler, Counter Reads) CreateHandler(
+        IReadOnlyList<TableMetadata> tables, System.Func<Task<IReadOnlyList<TableMetadata>>> readAll,
+        Microsoft.Extensions.Caching.Memory.IMemoryCache? memoryCache, Counter? decisions, params TableIdentifier[] denied)
     {
         var reads = new Counter();
         var repo = CatalogVisibilityTestFactory.ServeCatalogReads(Substitute.For<ITableMetadataRepository>());
         repo.StubAllTables(_ =>
         {
             Interlocked.Increment(ref reads.Value);
-            return Task.FromResult(tables);
+            return readAll();
         });
         var deniedSet = new HashSet<TableIdentifier>(denied);
         var enforcer = new Autheris.Tests.Common.Fakes.DelegatingODataQueryPolicyEnforcer((_, meta, _, _) =>
@@ -194,6 +199,53 @@ public sealed class ODataFlatEntitySetResolutionTests
         // (each with a cold authorized-set entry) read no catalog page.
         afterFirst.ShouldBeGreaterThan(0);
         reads.Value.ShouldBe(afterFirst);
+    }
+
+    [Fact]
+    public async Task Context_ConcurrentColdQueries_ShareOneCatalogRead()
+    {
+        // Issue #1795: cold callers of one catalog version wait for one shared build of the name index instead of each loading the catalog.
+        var tables = new List<TableMetadata> { Table(SalesEu), Table(SalesEuPublic), Table(Customers) };
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (handler, reads) = CreateHandler(
+            tables,
+            async () =>
+            {
+                await release.Task;
+                return tables;
+            },
+            memoryCache: null,
+            decisions: null);
+
+        var queries = Enumerable.Range(0, 8).Select(i => ContextOfAsync(handler, Caller($"S-1-5-21-{2000 + i}"), SalesEu)).ToArray();
+        reads.Value.ShouldBe(1);
+        release.SetResult();
+
+        foreach (var context in await Task.WhenAll(queries))
+        {
+            context.ShouldBe(ContextFor(ODataEntityNames.SuffixedName(SalesEu)));
+        }
+
+        reads.Value.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Context_FailedIndexBuild_IsNotCached_AndTheNextQueryRebuildsIt()
+    {
+        var tables = new List<TableMetadata> { Table(SalesEu), Table(SalesEuPublic) };
+        var fail = 1;
+        var (handler, reads) = CreateHandler(
+            tables,
+            () => Interlocked.Exchange(ref fail, 0) == 1
+                ? Task.FromException<IReadOnlyList<TableMetadata>>(new System.InvalidOperationException("catalog unavailable"))
+                : Task.FromResult<IReadOnlyList<TableMetadata>>(tables),
+            memoryCache: null,
+            decisions: null);
+
+        // The failed build falls back to the base name; the failure is neither cached nor left in flight.
+        (await ContextOfAsync(handler, Caller(), SalesEu)).ShouldBe(ContextFor("sales_eu_public_orders"));
+        (await ContextOfAsync(handler, Caller(), SalesEu)).ShouldBe(ContextFor(ODataEntityNames.SuffixedName(SalesEu)));
+        reads.Value.ShouldBe(2);
     }
 
     [Fact]

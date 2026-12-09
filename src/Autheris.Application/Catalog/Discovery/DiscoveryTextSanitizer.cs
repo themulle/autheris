@@ -345,6 +345,12 @@ public static class DiscoveryTextSanitizer
             return string.Empty;
         }
 
+        // Without surrogates every char is one rune, so text that fits is returned as is (no copy).
+        if (text.Length <= maxRunes && text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') < 0)
+        {
+            return text;
+        }
+
         var sb = new StringBuilder(Math.Min(text.Length, maxRunes * 2));
         var count = 0;
         foreach (var rune in text.EnumerateRunes())

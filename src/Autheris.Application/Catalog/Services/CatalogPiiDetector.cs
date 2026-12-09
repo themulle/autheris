@@ -2,7 +2,6 @@ namespace Autheris.Application.Catalog.Services;
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -27,7 +26,15 @@ public static partial class CatalogPiiDetector
         if (classified) return true;
         if (string.IsNullOrWhiteSpace(columnName)) return false;
         var lower = columnName.ToLowerInvariant();
-        return PiiKeywords.Any(k => lower.Contains(k, StringComparison.OrdinalIgnoreCase));
+        foreach (var keyword in PiiKeywords)
+        {
+            if (lower.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static bool HasSuspectedPiiValue(string? value)
