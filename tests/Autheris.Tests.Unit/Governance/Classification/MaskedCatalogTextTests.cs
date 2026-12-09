@@ -36,7 +36,7 @@ using Shouldly;
 using Xunit;
 
 [Trait("Category", "Security")]
-public sealed class MaskedCatalogTextTests
+public sealed partial class MaskedCatalogTextTests
 {
     private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-USER-4B");
@@ -680,63 +680,6 @@ public sealed class MaskedCatalogTextTests
         ssn.Description.ShouldBeNull();
         ssn.LongDescription.ShouldBeNull();
         obj.HiddenTextColumns.ShouldContain("ssn");
-    }
-
-    /// <summary>
-    /// #1775: get_golden_queries drops the same examples as describe_dataset for a restricted scope: with
-    /// HideMaskedColumnCatalogTextForRestrictedScopes an example whose title and description explain the masked column is not returned.
-    /// </summary>
-    [Theory]
-    [Trait("Category", "Security")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task GoldenQueries_RestrictedScopeHiddenColumn_DropsTheExample(bool hideOptionEnabled)
-    {
-        var table = BuildTable(Guid.NewGuid(), Guid.NewGuid());
-        var consents = new[] { BuildAllowConsent() };
-        var (policy, _) = await CreatePolicyAsync(consents, CatalogTextVisibility.Visible, unmask: true);
-        var pdp = new FakeAccessDecisionPoint(req =>
-            policy.DecideAsync(
-                new TableAccessQuery(UserSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), req.Object, Claims: req.Subject.Principal?.Claims ?? []),
-                CancellationToken.None).GetAwaiter().GetResult());
-
-        var opts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options(), Mcp = new McpOptions { Enabled = true } });
-        var golden = new GoldenQueryService(opts, NullLogger<GoldenQueryService>.Instance);
-        golden.RegisterGoldenQuery(new GoldenQuery("q-ssn", "crm", "customers", "Lookup SSN", "Selects SSN", "SELECT id, ssn FROM crm.dbo.customers", null, [], FixedNow));
-        golden.RegisterGoldenQuery(new GoldenQuery("q-safe", "crm", "customers", "List IDs", "Selects ID only", "SELECT id FROM crm.dbo.customers", null, [], FixedNow));
-
-        var guardrail = new AiDataGuardrailService(
-            new McpToolRegistry(),
-            opts,
-            NullLogger<AiDataGuardrailService>.Instance,
-            new FakeMcpAuditRepo(),
-            decisionPoint: pdp,
-            tableMetadataRepository: new FakeDiscoveryTableRepository { Tables = { table } },
-            goldenQueryService: golden,
-            consentRepository: new TestInMemoryConsentRepository(consents, filterWindow: false),
-            discoveryOptions: Options.Create(new CatalogDiscoveryOptions
-            {
-                Discovery = new CatalogDiscoverySettings { HideMaskedColumnCatalogTextForRestrictedScopes = hideOptionEnabled }
-            }));
-        McpSessionContext Session(string? scope) => new(
-            "s-1775", "agent", Tenant.Value, FixedNow, FixedNow, UserSid: UserSid.Value,
-            AdditionalClaims: scope is null ? null : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["scp"] = scope });
-
-        var restricted = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest("get_golden_queries", "{}"), Session("Agent.Read"));
-        var unrestricted = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest("get_golden_queries", "{}"), Session(null));
-
-        restricted.IsSuccess.ShouldBeTrue(restricted.ErrorMessage);
-        restricted.ContentJson.ShouldContain("List IDs");
-        if (hideOptionEnabled)
-        {
-            restricted.ContentJson.ShouldNotContain("Lookup SSN");
-        }
-        else
-        {
-            restricted.ContentJson.ShouldContain("Lookup SSN");
-        }
-
-        unrestricted.ContentJson.ShouldContain("Lookup SSN");
     }
 
     private sealed class FakeGraphQlMap(TableIdentifier id) : IGraphQlCatalogMap
