@@ -11,6 +11,7 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Services;
+using Autheris.Application.Sql.Tree;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using TrinoSqlEngine;
@@ -78,8 +79,7 @@ public static partial class SemanticWebSqlParser
         ArgumentNullException.ThrowIfNull(catalogModels);
 
         GovernedSqlExecutionService.EnsureClientParameterNames(request.Parameters, request.PlannedTableRead);
-        var mergedParameters = GovernedSqlExecutionService.MergeGatewayParameters(request)
-            ?? new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        var mergedParameters = NormalizeParameterValues(GovernedSqlExecutionService.MergeGatewayParameters(request));
 
         // Validate that every @param referenced in the SQL is supplied in parameters (missing parameter fails closed).
         var referencedParams = ExtractReferencedParameterNames(request.Sql);
@@ -107,6 +107,7 @@ public static partial class SemanticWebSqlParser
             mergedParameters,
             request.GatewayParameters,
             out _);
+        normalizedSql = BindRowCountParameters(normalizedSql, mergedParameters);
 
         string? preferredBackend = ExtractPreferredBackendHint(request.Sql);
 
@@ -632,10 +633,7 @@ public static partial class SemanticWebSqlParser
                 var leaf = col.Name.SimpleName;
                 if (leaf.StartsWith("__param_", StringComparison.OrdinalIgnoreCase))
                 {
-                    var pName = leaf["__param_".Length..];
-                    var val = LookupParameterValue(parameters, pName);
-                    usedParams[pName] = val;
-                    return RenderLiteral(val);
+                    return BindParameter(LookupParameterValue(parameters, leaf["__param_".Length..]), usedParams);
                 }
 
                 referencedCols.Add(leaf);
@@ -643,11 +641,7 @@ public static partial class SemanticWebSqlParser
             }
 
             case ParameterReference pr:
-            {
-                var val = LookupParameterValue(parameters, pr.Name);
-                usedParams[pr.Name] = val;
-                return RenderLiteral(val);
-            }
+                return BindParameter(LookupParameterValue(parameters, pr.Name), usedParams);
 
             case LiteralExpression lit:
                 return lit.Type == LiteralType.Null ? "NULL" : RenderLiteral(lit.Value);
@@ -727,25 +721,6 @@ public static partial class SemanticWebSqlParser
         DateOnly d => $"'{d:yyyy-MM-dd}'",
         _ => "'" + (Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty).Replace("'", "''", StringComparison.Ordinal) + "'"
     };
-
-    private static object? LookupParameterValue(IReadOnlyDictionary<string, object?> parameters, string name)
-    {
-        var trimmed = name.TrimStart('@');
-        if (parameters.TryGetValue(trimmed, out var val) || parameters.TryGetValue("@" + trimmed, out val))
-        {
-            return val;
-        }
-
-        foreach (var (k, v) in parameters)
-        {
-            if (string.Equals(k.TrimStart('@'), trimmed, StringComparison.OrdinalIgnoreCase))
-            {
-                return v;
-            }
-        }
-
-        return null;
-    }
 
     private static HashSet<string> ExtractReferencedParameterNames(string sql)
     {

@@ -105,30 +105,16 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
         int maxGroups = GovernedAggregationService.ResolveMaxGroupsCap(_analyticsOptions);
         var sql = BuildMetricViewSql(plan, mapping, countMeasureCol, maxGroups);
 
-        var mergedParams = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        if (plan.Parameters is not null)
-        {
-            foreach (var (k, v) in plan.Parameters)
-            {
-                mergedParams[k] = v;
-            }
-        }
-
-        if (plan.Where?.Parameters is not null)
-        {
-            foreach (var (k, v) in plan.Where.Parameters)
-            {
-                mergedParams[k] = v;
-            }
-        }
+        var (clientParams, gatewayParams) = SqlEngineSemanticBackend.SplitPlanParameters(plan.Parameters, plan.Where?.Parameters);
 
         var sqlRequest = new GovernedSqlQueryRequest(
             Sql: sql,
-            Parameters: mergedParams.Count > 0 ? mergedParams : null,
+            Parameters: clientParams,
             DataSourceName: table.Identifier.Domain,
             Transport: SqlTransports.WebSql,
             PlannedTableRead: true)
         {
+            GatewayParameters = gatewayParams,
             PlannedTableDecisions = SemanticGroupSizePolicy.BuildPlannedTableDecisions(plan, table, mapping.Decision),
             PlannedMinGroupSize = effectiveMinGroupSize,
             PlannedMetricViewRowReadEquivalent = mapping.CallerHasRowReadEquivalent && effectiveMinGroupSize == 1
@@ -362,6 +348,10 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
 
         return measure.Name;
     }
+
+    /// <summary>The column access and masking checks of this backend's plan, without reading (the plan-only path of the dry run).</summary>
+    internal static void ValidatePlanColumnsWithoutReading(SemanticQueryPlan plan) =>
+        SemanticGroupSizePolicy.ValidatePlanColumns(plan, ResolveMeasureColumn, ParseAggregateFunction);
 
     private static string? ResolveMeasureColumn(DbtMeasure measure, AggregateFunction aggFunc, TableMetadata table) =>
         ResolveMeasureColumnName(measure, table);

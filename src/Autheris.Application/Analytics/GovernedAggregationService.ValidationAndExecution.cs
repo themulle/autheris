@@ -389,6 +389,9 @@ public sealed partial class GovernedAggregationService
                 PlannedTableRead: true)
             {
                 GatewayParameters = planned.Parameters.Count > 0 ? planned.Parameters : null,
+                // A semantic query hands its own PDP decision (which may rest on a metric or semantic-product consent instead of a base
+                // table consent) to the planned read, as the joined semantic path does; the rewriter applies its row filters and masks.
+                PlannedTableDecisions = PlannedDecisionOf(query, decision),
                 // I398-SC-04: (max) text group keys are read under a fixed byte budget.
                 ResultByteBudget = Autheris.Application.Sql.ResultByteBudget.GroupKeys,
             };
@@ -418,6 +421,17 @@ public sealed partial class GovernedAggregationService
 
         throw new GatewayNotImplementedException("No SQL execution service or data source executor is configured to execute aggregation queries.");
     }
+
+    /// <summary>
+    /// The decision a planned read may reuse: only a pre-evaluated decision of the caller (semantic layer) with PDP provenance, for exactly
+    /// the read table and evaluated for the caller (never as a product definer); otherwise null and the rewriter decides itself.
+    /// </summary>
+    private static IReadOnlyDictionary<TableIdentifier, TableAccessDecision>? PlannedDecisionOf(AggregationQuery query, TableAccessDecision decision) =>
+        query.PreEvaluatedDecision is { EvaluatedByPdp: true, EvaluatedAsProductDefiner: false } pre &&
+        ReferenceEquals(pre, decision) &&
+        pre.Table == query.Table
+            ? new Dictionary<TableIdentifier, TableAccessDecision> { [query.Table] = pre }
+            : null;
 
     private static TableFilterClause? EnsureTrinoCapableFilter(TableFilterClause? where, TableMetadata metadata)
     {

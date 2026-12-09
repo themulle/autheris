@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- WebSQL semantic surface: a bound parameter in `WHERE` (including the documented `(@p IS NULL OR col = @p)` filter on `semantic.metrics`) no longer fails with `500`; the value is bound as a parameter of the planned read and never written into the source SQL, also on joined (star-schema) and metric-view reads. `LIMIT @n`/`OFFSET @o` are accepted with a non-negative integer, a list value answers `400 SQL_LIST_PARAM_POSITION`, and an omitted parameter answers `400 SQL_PARAMETER_MISSING` instead of `500` (#1758).
+- Semantic metric queries over a single SQL-planned model (REST `POST /api/v1/metrics/query`, WebSQL `semantic.*`, MCP) no longer deny a caller whose access rests on a metric or semantic-product consent without a base-table consent: the planned read reuses the semantic layer's access decision, as the joined path already did; raw reads of the base table stay denied (#1754).
+- WebSQL `dryRun: true` understands statements on the semantic surface: they are planned on their execution path (consent, column access, masking, negated-filter guard, routing) without reading data, and a refusal names the code of the execution's refusal instead of `SQL_SYNTAX_ERROR` (#1760).
+
 ## [2.7.0] - 2026-12-08
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. No new governance schema steps. This release closes the v2.7.0 feature freeze (#1589); the API unification work (#1570) is not part of it.

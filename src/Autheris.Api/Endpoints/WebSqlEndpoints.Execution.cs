@@ -255,7 +255,7 @@ public static partial class WebSqlEndpoints
         // A dry run analyzes the statement with the analysis service of analyze_query and returns its verdict; nothing is executed.
         if (bodyDto?.DryRun == true)
         {
-            await HandleWebSqlDryRunAsync(httpContext, sql, dataSource, bodyDto, logger, ct).ConfigureAwait(false);
+            await HandleWebSqlDryRunAsync(httpContext, sql, dataSource, bodyDto, logger, ct, parameters, transport, gatewayOptions).ConfigureAwait(false);
             return;
         }
 

@@ -96,6 +96,48 @@ public static partial class WebSqlEndpoints
         }
     }
 
+    /// <summary>
+    /// The code and fixed message <see cref="WriteWebSqlErrorAsync"/> answers for a refusal (a 4xx other than 401 and 429): the dry run
+    /// reports it as its verdict, so a dry run and an execution of the same statement name the same code. False for every other failure.
+    /// </summary>
+    internal static bool TryDescribeRefusal(Exception ex, out string code, out string message)
+    {
+        int status;
+        if (SqlCompilerErrorMapper.TryMap(ex, out var mapped))
+        {
+            (status, code, message) = (mapped.Status, mapped.Code, mapped.Title);
+        }
+        else
+        {
+            var failure = SqlFailureClassifier.Classify(ex);
+            switch (failure.Kind)
+            {
+                case SqlFailureKind.PolicyDenied when ex is GatewaySecurityException gatewayDenied:
+                    (status, message) = Middleware.GatewayDenialStatusMapper.Map(gatewayDenied);
+                    code = Middleware.GatewayDenialStatusMapper.SpecificCode(gatewayDenied) ?? ApiErrorCodes.StatusDefault(status);
+                    break;
+                case SqlFailureKind.PolicyDenied:
+                    (status, code, message) = (StatusCodes.Status403Forbidden, failure.Code ?? ApiErrorCodes.AccessDenied, failure.FixedMessage);
+                    break;
+                case SqlFailureKind.InvalidQuery:
+                    (status, code, message) = (StatusCodes.Status400BadRequest, failure.Code ?? ApiErrorCodes.BadRequest, failure.FixedMessage);
+                    break;
+                default:
+                    (code, message) = (string.Empty, string.Empty);
+                    return false;
+            }
+        }
+
+        if (status is < 400 or >= 500 or StatusCodes.Status401Unauthorized or StatusCodes.Status429TooManyRequests)
+        {
+            (code, message) = (string.Empty, string.Empty);
+            return false;
+        }
+
+        code = ApiErrorCodes.Resolve(status, code);
+        return true;
+    }
+
     private const int UnavailableRetryAfterSeconds = 5;
 
     /// <summary>A 503 answer with the stable code, the fixed text and the fixed retry hint (header and extension).</summary>

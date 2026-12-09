@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
+using Autheris.Application.Analytics.Semantic;
 using Autheris.Application.Governance.Analysis;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Options;
@@ -32,12 +33,17 @@ public sealed class WebSqlDryRunTests
                 authorized ? [] : [new RequestableConsentItem("sales.dbo.orders", null, "Read", "analysis")],
                 IsBlockedByMandatoryFilter: false));
 
-    private async Task<(int Status, JsonElement Body)> RunAsync(string body, IQueryAnalysisService? analysis = null)
+    private async Task<(int Status, JsonElement Body)> RunAsync(string body, IQueryAnalysisService? analysis = null, ISemanticWebSqlExecutionService? semantic = null)
     {
         var services = new ServiceCollection().AddLogging();
         if (analysis is not null)
         {
             services.AddSingleton(analysis);
+        }
+
+        if (semantic is not null)
+        {
+            services.AddSingleton(semantic);
         }
 
         var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
@@ -129,21 +135,133 @@ public sealed class WebSqlDryRunTests
         unauthorized.ErrorCode.ShouldBe("SQL_POLICY_DENIED");
     }
 
-    /// <summary>Counts every execution or validation attempt; a dry run must cause none.</summary>
+    private const string SemanticSql = "SELECT region, MEASURE(revenue) AS u FROM semantic.orders_kpis WHERE region = @r GROUP BY region";
+    private const string SemanticBody = "{\"sql\":\"" + SemanticSql + "\",\"parameters\":{\"r\":\"North\"},\"dryRun\":true}";
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DryRun_SemanticStatement_IsPlannedOnTheSemanticPath_AndExecutesNothing()
+    {
+        var semantic = new FakeSemanticWebSql
+        {
+            Result = new SemanticWebSqlDryRunResult(45, new SemanticExecutionMetadata(true, "sql_engine", "autheris_gateway", [], false, 0, 1, "1.0"))
+        };
+
+        var (status, body) = await RunAsync(SemanticBody, _analysis, semantic);
+
+        status.ShouldBe(200);
+        body.GetProperty("dryRun").GetBoolean().ShouldBeTrue();
+        body.GetProperty("verdict").GetString().ShouldBe("ALLOWED");
+        body.GetProperty("errorCode").ValueKind.ShouldBe(JsonValueKind.Null);
+        body.GetProperty("costEstimate").GetProperty("estimatedCost").GetInt32().ShouldBe(45);
+        body.GetProperty("costEstimate").GetProperty("isWithinCostLimit").GetBoolean().ShouldBeTrue();
+        body.GetProperty("semantic").GetProperty("backend").GetString().ShouldBe("sql_engine");
+        body.TryGetProperty("rows", out _).ShouldBeFalse();
+        var request = semantic.DryRuns.ShouldHaveSingleItem();
+        request.Sql.ShouldBe(SemanticSql);
+        request.Parameters.ShouldNotBeNull().Keys.ShouldBe(["r"]);
+        _analysis.Calls.ShouldBeEmpty();
+        _sql.Calls.ShouldBe(0);
+    }
+
+    public static TheoryData<Exception> SemanticRefusals() => new()
+    {
+        new Autheris.Application.Sql.WebSqlTableDeniedException("Access denied."),
+        new Autheris.Application.Sql.WebSqlPolicyException("masked") { Code = Autheris.Application.Analytics.MaskedAggregationException.ErrorCodeConst },
+        new TrinoSqlEngine.Ast.Emit.GovernedSqlException(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.ParameterMissing, default(TrinoSqlEngine.TargetSqlDialect)),
+        new TrinoSqlEngine.Ast.Emit.ClientListException(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.ListParamPosition),
+        new Autheris.Domain.Exceptions.GatewayForbiddenException("Access denied."),
+    };
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [MemberData(nameof(SemanticRefusals))]
+    public async Task DryRun_DeniedSemanticStatement_NamesTheCodeOfTheExecutionDenial(Exception refusal)
+    {
+        _sql.Failure = refusal;
+        var (execStatus, execBody) = await RunAsync(SemanticBody.Replace(",\"dryRun\":true", string.Empty, StringComparison.Ordinal), _analysis);
+        execStatus.ShouldBeInRange(400, 499);
+
+        var semantic = new FakeSemanticWebSql { Failure = refusal };
+        var (status, body) = await RunAsync(SemanticBody, _analysis, semantic);
+
+        status.ShouldBe(200);
+        body.GetProperty("verdict").GetString().ShouldBe("DENIED");
+        body.GetProperty("errorCode").GetString().ShouldBe(execBody.GetProperty("code").GetString());
+        body.GetProperty("diagnostics")[0].GetProperty("code").GetString().ShouldBe(execBody.GetProperty("code").GetString());
+        body.GetProperty("message").GetString().ShouldNotBeNull().ShouldNotContain("masked");
+        _analysis.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task DryRun_SemanticFailureThatIsNoRefusal_IsAnsweredLikeTheExecution()
+    {
+        var semantic = new FakeSemanticWebSql { Failure = new InvalidOperationException("defect with secret detail") };
+
+        var (status, body) = await RunAsync(SemanticBody, _analysis, semantic);
+
+        status.ShouldBe(500);
+        body.GetProperty("code").GetString().ShouldBe("INTERNAL_ERROR");
+        body.ToString().ShouldNotContain("secret");
+    }
+
+    [Fact]
+    public async Task DryRun_TableStatement_StillUsesTheAnalysis_WhenTheSemanticServiceIsRegistered()
+    {
+        Analyze(Result(valid: true, authorized: true));
+        var semantic = new FakeSemanticWebSql();
+
+        var (status, _) = await RunAsync("{\"sql\":\"SELECT id FROM sales.dbo.orders\",\"dryRun\":true}", _analysis, semantic);
+
+        status.ShouldBe(200);
+        _analysis.Calls.ShouldHaveSingleItem();
+        semantic.DryRuns.ShouldBeEmpty();
+    }
+
+    /// <summary>The semantic surface of the endpoint: records dry runs; execution is never expected.</summary>
+    private sealed class FakeSemanticWebSql : ISemanticWebSqlExecutionService
+    {
+        public SemanticWebSqlDryRunResult? Result { get; init; }
+
+        public Exception? Failure { get; init; }
+
+        public List<GovernedSqlQueryRequest> DryRuns { get; } = [];
+
+        public bool CanHandle(string? sql) => SemanticWebSqlParser.IsSemanticQuery(sql);
+
+        public Task<SemanticWebSqlDryRunResult> DryRunAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, CancellationToken ct = default)
+        {
+            DryRuns.Add(request);
+            return Failure is not null ? Task.FromException<SemanticWebSqlDryRunResult>(Failure) : Task.FromResult(Result!);
+        }
+
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    /// <summary>Counts every execution or validation attempt; a dry run must cause none. <see cref="Failure"/> makes an execution fail.</summary>
     private sealed class CountingSqlService : IGovernedSqlExecutionService
     {
         public int Calls { get; private set; }
 
+        public Exception? Failure { get; set; }
+
         public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
         {
             Calls++;
-            return Task.CompletedTask;
+            return Failure is not null ? Task.FromException(Failure) : Task.CompletedTask;
         }
 
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, CancellationToken ct = default)
         {
             Calls++;
-            return Task.FromResult(new GovernedSqlResult("q", [], [], 0, 1));
+            return Failure is not null ? Task.FromException<GovernedSqlResult>(Failure) : Task.FromResult(new GovernedSqlResult("q", [], [], 0, 1));
         }
 
         public Task ValidateAsync(string rawSql, ClaimsPrincipal user, Autheris.Domain.Common.TenantId tenantId, CancellationToken ct = default)

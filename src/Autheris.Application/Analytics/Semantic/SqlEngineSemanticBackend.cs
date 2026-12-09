@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Sql.Interfaces;
+using Autheris.Application.Sql.Tree;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -244,16 +245,17 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
 
         int maxGroups = GovernedAggregationService.ResolveMaxGroupsCap(_analyticsOptions);
         var sql = BuildJoinedAggregationSql(plan, maxGroups);
-        var mergedParams = MergeParameters(plan.Parameters, plan.Where?.Parameters);
+        var (clientParams, gatewayParams) = SplitPlanParameters(plan.Parameters, plan.Where?.Parameters);
         var anchorTable = plan.ResolvedTables[plan.AnchorModel.Name];
 
         var sqlRequest = new GovernedSqlQueryRequest(
             Sql: sql,
-            Parameters: mergedParams.Count > 0 ? mergedParams : null,
+            Parameters: clientParams,
             DataSourceName: anchorTable.Identifier.Domain,
             Transport: SqlTransports.WebSql,
             PlannedTableRead: true)
         {
+            GatewayParameters = gatewayParams,
             PlannedTableDecisions = SemanticGroupSizePolicy.BuildPlannedTableDecisions(plan)
         };
 
@@ -899,23 +901,47 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
         model.Dimensions.Any(d => string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase)) ||
         model.Entities.Any(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase));
 
-    private static Dictionary<string, object?> MergeParameters(
+    /// <summary>
+    /// The parameters of a planned semantic read, split by origin: the generated filter parameters
+    /// (<see cref="TreeFilterClauseBuilder.ParameterPrefix"/>) travel as gateway parameters, the only channel a planned read binds them on;
+    /// every other name stays a client parameter. Empty maps are returned as null.
+    /// </summary>
+    internal static (IReadOnlyDictionary<string, object?>? Client, IReadOnlyDictionary<string, object?>? Gateway) SplitPlanParameters(
         IReadOnlyDictionary<string, object?>? primary,
         IReadOnlyDictionary<string, object?>? secondary)
     {
-        var merged = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        if (primary is not null)
+        Dictionary<string, object?>? client = null;
+        Dictionary<string, object?>? gateway = null;
+        var gatewayPrefix = TreeFilterClauseBuilder.ParameterPrefix.TrimStart('@');
+
+        void Add(IReadOnlyDictionary<string, object?>? source)
         {
-            foreach (var (k, v) in primary) merged[k] = v;
+            if (source is null)
+            {
+                return;
+            }
+
+            foreach (var (k, v) in source)
+            {
+                if (k.TrimStart('@').StartsWith(gatewayPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    (gateway ??= new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase))[k] = v;
+                }
+                else
+                {
+                    (client ??= new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase))[k] = v;
+                }
+            }
         }
 
-        if (secondary is not null)
-        {
-            foreach (var (k, v) in secondary) merged[k] = v;
-        }
-
-        return merged;
+        Add(primary);
+        Add(secondary);
+        return (client, gateway);
     }
+
+    /// <summary>The column access and masking checks of this backend's plan, without reading (the plan-only path of the dry run).</summary>
+    internal static void ValidatePlanColumnsWithoutReading(SemanticQueryPlan plan) =>
+        SemanticGroupSizePolicy.ValidatePlanColumns(plan, ResolveMeasureColumn, ParseAggregateFunction);
 
     private static AggregateFunction ParseAggregateFunction(string? agg) =>
         (agg ?? "sum").Trim().ToLowerInvariant() switch

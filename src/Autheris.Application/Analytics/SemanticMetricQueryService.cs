@@ -56,6 +56,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     private readonly IGovernedSqlExecutionService? _sqlExecutionService;
     private readonly TimeProvider _timeProvider;
     private readonly Autheris.Application.Security.IHitLStepUpEnforcer? _hitlStepUpEnforcer;
+    private readonly IProtectionSnapshotProvider? _protectionProvider;
 
     [ActivatorUtilitiesConstructor]
     public SemanticMetricQueryService(
@@ -99,6 +100,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _auditWriter = auditWriter ?? new AuditWriter(auditLogRepository, NullLogger<AuditWriter>.Instance);
         _sqlExecutionService = sqlExecutionService;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _protectionProvider = protectionProvider;
         _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions, protectionProvider);
     }
 
@@ -141,6 +143,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _auditWriter = auditWriter ?? (metadataRepository is IAuditLogRepository repoAudit ? new AuditWriter(repoAudit, NullLogger<AuditWriter>.Instance) : null);
         _sqlExecutionService = sqlExecutionService;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _protectionProvider = protectionProvider;
         _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions, protectionProvider);
     }
 
@@ -353,7 +356,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             anyMetricConsent |= modelMetricConsent;
         }
 
-        if (_hitlStepUpEnforcer is not null && allInvolvedModels.Count > 0)
+        if (_hitlStepUpEnforcer is not null && !request.PlanOnly && allInvolvedModels.Count > 0)
         {
             var targets = allInvolvedModels
                 .Select(m => new Autheris.Application.Security.HitLStepUpTableTarget(
@@ -405,6 +408,24 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             executionWhere,
             deferLimitToPostEval,
             ct).ConfigureAwait(false);
+
+        if (request.PlanOnly)
+        {
+            return await BuildPlanOnlyResultAsync(
+                tenantId,
+                catalogTenant.Value,
+                request,
+                resolvedMetrics,
+                catalogVersion,
+                allInvolvedModels,
+                primaryJoinPlan,
+                resolvedTables,
+                tableDecisions,
+                tableMetadata,
+                evalPlan,
+                preparedGroups,
+                ct).ConfigureAwait(false);
+        }
 
         var cacheTables = new Dictionary<string, TableMetadata>(resolvedTables, StringComparer.OrdinalIgnoreCase);
         foreach (var pg in preparedGroups)
