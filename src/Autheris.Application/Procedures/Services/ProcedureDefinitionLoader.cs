@@ -314,7 +314,7 @@ public sealed class ProcedureDefinitionLoader
 
         // every loaded definition passes the same closed dialect admission as host start.
         string sourceName = string.IsNullOrWhiteSpace(definition.DataSource) ? Settings.ConnectionName : definition.DataSource;
-        return ProcedureConnectionProvider.CheckAdmission(_options.Value, sourceName, definition.Kind);
+        return ProcedureConnectionProvider.CheckAdmission(_options.Value, sourceName, definition.Kind, definition.Mode);
     }
 
     internal static bool HasActiveRowFilters(VirtualFilterSnapshot snapshot, ProcedureDefinition definition)
