@@ -455,7 +455,7 @@ public sealed partial class DiscoveryService
             {
                 // Same rule as the samples route: no import preview for a caller without access when some reader's rows are restricted.
                 importSamplesAvailable = !await DiscoveryArtifactService.IsTableRowRestrictedOrUndeterminedAsync(
-                    _rowRestrictionProbe, caller.Tenant.Value, table.Identifier, ct).ConfigureAwait(false);
+                    _rowRestrictionProbe, caller.Tenant.Value, table, ct).ConfigureAwait(false);
             }
 
             Dictionary<string, IReadOnlyList<ColumnClassification>>? repoColClasses = null;
