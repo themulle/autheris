@@ -405,6 +405,15 @@ if command -v helm >/dev/null 2>&1; then
         expect_failure_no_leak "Data Protection keyDirectory ${baddir}" "gateway.dataProtection.keyDirectory must" "sentinel-dp-claim" "${BASE[@]}" "${ENTRA[@]}" \
             --set gateway.dataProtection.existingClaim=sentinel-dp-claim --set "gateway.dataProtection.keyDirectory=${baddir}"
     done
+    expect_failure_no_leak "Data Protection keyDirectory overlaps shared scratch" "keyDirectory must not equal, contain or lie inside the shared scratch" "sentinel-dp-claim" "${BASE[@]}" "${ENTRA[@]}" \
+        --set gateway.dataProtection.existingClaim=sentinel-dp-claim --set highAvailability.sharedScratch.existingClaim=scratch-rwx \
+        --set gateway.dataProtection.keyDirectory=/var/lib/autheris/scratch/keys
+    expect_failure_no_leak "Data Protection keyDirectory contains audit anchor mount" "keyDirectory must not equal, contain or lie inside the shared scratch" "sentinel-dp-claim" "${BASE[@]}" "${ENTRA[@]}" \
+        --set gateway.dataProtection.existingClaim=sentinel-dp-claim --set gateway.audit.anchor.persistentVolumeClaim.existingClaim=audit-rwx \
+        --set gateway.dataProtection.keyDirectory=/var/lib/autheris
+    expect_failure_no_leak "Data Protection keyDirectory equals Kerberos keytab mount" "keyDirectory must not equal, contain or lie inside the shared scratch" "sentinel-dp-claim" "${BASE[@]}" "${REALM_KRB[@]}" "${KERB_TAB[@]}" --set gateway.authentication.kerberos.enabled=true \
+        --set gateway.dataProtection.existingClaim=sentinel-dp-claim \
+        --set gateway.dataProtection.keyDirectory=/etc/autheris/krb5
     expect_failure "extraEnv Data Protection key directory is reserved" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
         --set 'extraEnv[0].name=Gateway__DataProtection__KeyDirectory' --set-string 'extraEnv[0].value=/tmp/k'
     expect_failure_no_leak "HA without shared scratch and without affinity" "${HA_AFF_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" "${NO_AFF[@]}"

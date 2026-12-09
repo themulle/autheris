@@ -122,6 +122,7 @@ internal static class GatewayStartupChecks
         var directory = Autheris.Api.Security.DataProtectionKeyRing.ResolveKeyDirectory(context.Options);
         if (directory is not null)
         {
+            Autheris.Api.Security.DataProtectionKeyRing.EnsureWritable(directory);
             return;
         }
 
