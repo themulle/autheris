@@ -172,6 +172,20 @@ public sealed class HelmHighAvailabilityWiringTests
         AssertRenderFails("--set gateway.dataProtection.existingClaim=", "gateway.dataProtection.existingClaim (ReadWriteMany) is required");
 
     [Fact]
+    public void Render_AutoscalingMinReplicasOne_RendersTwoReplicasForTheApplication()
+    {
+        if (!HelmAvailable())
+        {
+            return;
+        }
+
+        var rendered = RunHelm("template rel " + Chart() + BaseSet + " --set autoscaling.minReplicas=1");
+
+        rendered.ShouldContain("name: Gateway__HighAvailability__Replicas");
+        Regex.IsMatch(rendered, @"name: Gateway__HighAvailability__Replicas\s+value: ""2""").ShouldBeTrue();
+    }
+
+    [Fact]
     public void VerifyHardeningScript_AssertsDataProtectionGuard()
     {
         var script = File.ReadAllText(Path.Combine(RepoRoot(), "deploy", "scripts", "verify-hardening.sh"));

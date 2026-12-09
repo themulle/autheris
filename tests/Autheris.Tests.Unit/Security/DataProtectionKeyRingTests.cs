@@ -137,12 +137,12 @@ public sealed class DataProtectionKeyRingTests : IDisposable
     [InlineData(2, false)]
     [InlineData(1, true)]
     public void MultipleReplicasWithDirectory_Start(int replicas, bool multiNode) =>
-        Should.NotThrow(() => RunCheck(WithTopology("/keys/shared", replicas, multiNode), "Production"));
+        Should.NotThrow(() => RunCheck(WithTopology(Path.Combine(_root, "shared"), replicas, multiNode), "Production"));
 
     [Trait("Category", "Security")]
     [Fact]
     public void LegacyDirectoryAlsoSatisfiesMultipleReplicas() =>
-        Should.NotThrow(() => RunCheck(WithTopology(null, 2, false, "/keys/legacy"), "Production"));
+        Should.NotThrow(() => RunCheck(WithTopology(null, 2, false, Path.Combine(_root, "legacy-dir")), "Production"));
 
     [Trait("Category", "Security")]
     [Theory]
@@ -150,4 +150,31 @@ public sealed class DataProtectionKeyRingTests : IDisposable
     [InlineData("Development")]
     public void SingleInstanceWithoutDirectory_OnlyWarns(string environment) =>
         Should.NotThrow(() => RunCheck(WithTopology(null, 1, false), environment));
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void WritableDirectory_PassesTheProbe_CreatesItAndLeavesNoFile()
+    {
+        var dir = Path.Combine(_root, "probe-ok");
+
+        Should.NotThrow(() => RunCheck(WithTopology(dir, 1, false), "Production"));
+
+        Directory.Exists(dir).ShouldBeTrue();
+        Directory.GetFileSystemEntries(dir).ShouldBeEmpty();
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void UnwritableDirectory_FailsClosed_NamingTheDirectory()
+    {
+        // a regular file in place of the directory makes both creation and the probe fail on every platform and for root
+        Directory.CreateDirectory(_root);
+        var blocker = Path.Combine(_root, "not-a-directory");
+        File.WriteAllText(blocker, "x");
+
+        var ex = Should.Throw<ValidationException>(() => RunCheck(WithTopology(blocker, 2, false), "Production"));
+
+        ex.Message.ShouldContain(blocker);
+        ex.Message.ShouldContain("not writable");
+    }
 }
