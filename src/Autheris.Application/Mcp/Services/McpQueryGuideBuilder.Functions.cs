@@ -36,7 +36,7 @@ public static partial class McpQueryGuideBuilder
     internal static void AppendSqlFunctionRule(StringBuilder sb)
     {
         var core = ResolveCoreFunctions().Functions.Where(static f => f.Scope == SqlFunctionScope.Core).Select(static f => f.Name);
-        sb.AppendLine("- **Functions:** Write core WebSQL. Use source functions only when needed and only in statements on that one source. `SHOW FUNCTIONS FROM <source>` lists what is permitted.");
+        sb.AppendLine("- **Functions:** Write core WebSQL. Use source functions only when needed and only in statements on that one source. `SHOW FUNCTIONS FROM <source>` (optionally with `LIKE '%date%'`) runs like any statement and lists what is permitted on that source with signature, example and scope; `describe_dataset` names the dialect of a table (`sourceDialect`, `sourceVersion`). A refused function (403 `" + GovernedSqlErrorCodes.FunctionNotPermitted + "`) names the permitted form in `hint` when the source has one.");
         sb.AppendLine("  Core: " + string.Join(", ", core) + ".");
     }
 
