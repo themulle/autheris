@@ -140,7 +140,7 @@ public sealed partial class ExternalCatalogReader
                 continue;
             }
 
-            if (!string.Equals(effectiveKind, "removed", StringComparison.Ordinal))
+            if (!string.Equals(effectiveKind, ChangeKindRemoved, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -183,7 +183,7 @@ public sealed partial class ExternalCatalogReader
                 }
             }
 
-            items.Add(new ExternalCatalogChangeDto(ch.ObjectId, "removed", ch.Seq, ch.ChangedAt));
+            items.Add(new ExternalCatalogChangeDto(ch.ObjectId, ChangeKindRemoved, ch.Seq, ch.ChangedAt));
         }
 
         return items;

@@ -505,14 +505,14 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         return await ExecuteResultAsync(ctx, result);
     }
 
-    public async Task<ExecutedEndpointResponse> EvaluateProofAsync(ClaimsPrincipal caller)
+    public async Task<ExecutedEndpointResponse> EvaluateProofAsync(ClaimsPrincipal caller, params (string Name, string Value)[] query)
     {
         if (!(await AuthorizeAsync(caller, GatewayPolicies.GrantVerify)).Succeeded)
         {
             return ForbiddenResponse();
         }
 
-        var ctx = CreateHttpContext(caller);
+        var ctx = CreateHttpContext(caller, query);
         await using var scope = _services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var result = await ConsentApiEndpoints.EvaluateProofAsync(

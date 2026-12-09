@@ -170,20 +170,24 @@ public static partial class ODataEndpoints
             .AllowAnonymous().WithPublicDocument().WithAuditExemption("Developer swagger documentation and static assets");
 
         ingress.MapGet("/odata/{domain}/{schema}/{tableName}", HandleEntitySetRequestAsync)
+           .WithDescription(DatasetDataEndpoints.DomainSegmentDescription)
            .WithMetadata(new ParquetOutputSupportedMetadata())
            .RequireAuthorization()
            .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
 
         ingress.MapGet("/odata/v4/{domain}/{schema}/{tableName}", HandleEntitySetRequestAsync)
+           .WithDescription(DatasetDataEndpoints.DomainSegmentDescription)
            .WithMetadata(new ParquetOutputSupportedMetadata())
            .RequireAuthorization()
            .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
 
         ingress.MapGet("/odata/{domain}/{schema}/{tableName}/$count", HandleCountRequestAsync)
+           .WithDescription(DatasetDataEndpoints.DomainSegmentDescription)
            .RequireAuthorization()
            .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
 
         ingress.MapGet("/odata/v4/{domain}/{schema}/{tableName}/$count", HandleCountRequestAsync)
+           .WithDescription(DatasetDataEndpoints.DomainSegmentDescription)
            .RequireAuthorization()
            .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
 

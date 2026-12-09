@@ -187,7 +187,7 @@ public static partial class ClassificationAdminEndpoints
     private static object ToColumnClassificationResponse(ColumnClassificationOutcome outcome, string canonicalColumnId) => new
     {
         columnId = canonicalColumnId,
-        outcome = outcome.Outcome.ToString(),
+        outcome = outcome.Outcome.ToWire(),
         dryRun = outcome.DryRun,
         codes = outcome.State.Codes.Select(static c => new { scope = c.Scope, code = c.Code, source = c.Source }).ToArray(),
         protection = outcome.State.Protection is { } p

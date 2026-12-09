@@ -493,7 +493,7 @@ public static class GovernanceDomainEndpoints
         column = o.Column,
         container = new
         {
-            kind = o.Effective.Container.Kind.ToString(),
+            kind = o.Effective.Container.Kind.ToWire(),
             id = o.Effective.Container.Id
         },
         ownerGroupSid = o.Effective.OwnerGroupSid?.Value,
@@ -503,7 +503,7 @@ public static class GovernanceDomainEndpoints
         visibility = o.Effective.Visibility.ToCanonicalName(),
         coveringGrantsCount = o.CoveringGrantsCount,
         looserThanContainer = o.LooserThanContainer,
-        outcome = o.Outcome.ToString(),
+        outcome = o.Outcome.ToWire(),
         keptColumns = o.KeptColumns,
         columns = o.Effective.Columns.ToDictionary(
             kvp => kvp.Key,

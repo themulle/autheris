@@ -354,7 +354,7 @@ public sealed partial class ProcedureProductCatalogTests
         // List all objects: procedure product is returned with kind=procedure, parameters, outputs, owner, callerState=none, no samples.
         var listResult = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery());
         listResult.IsSuccess.ShouldBeTrue();
-        var procItems = listResult.Value!.Items.Where(static i => i.Kind == "procedure").ToList();
+        var procItems = listResult.Value!.Items.Where(static i => i.Kind == "PROCEDURE").ToList();
         procItems.Count.ShouldBe(1);
         var item = procItems[0];
         item.ObjectId.ShouldBe(procMeta.Identifier.ToString());
@@ -362,7 +362,7 @@ public sealed partial class ProcedureProductCatalogTests
         item.Owners.Select(static o => o.DisplayName).ShouldContain("Orders Product Team");
         item.SamplesAvailable.ShouldBeFalse();
         item.CallerState.ShouldNotBeNull();
-        item.CallerState!.Access.ShouldBe("none");
+        item.CallerState!.Access.ShouldBe("NONE");
         item.Columns.ShouldBeEmpty();
         item.Parameters.ShouldNotBeNull();
         item.Parameters!.Select(static p => (p.Name, p.Type, p.Required)).ShouldBe(
@@ -379,11 +379,11 @@ public sealed partial class ProcedureProductCatalogTests
         ]);
 
         // Filter kind=procedure returns only the procedure product; kind=table excludes it.
-        var onlyProcs = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Kind: "procedure"));
+        var onlyProcs = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Kind: "PROCEDURE"));
         onlyProcs.IsSuccess.ShouldBeTrue();
         onlyProcs.Value!.Items.Select(static i => i.ObjectId).ShouldBe([procMeta.Identifier.ToString()]);
 
-        var onlyTables = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Kind: "table"));
+        var onlyTables = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Kind: "TABLE"));
         onlyTables.IsSuccess.ShouldBeTrue();
         onlyTables.Value!.Items.Select(static i => i.ObjectId).OrderBy(static x => x).ShouldBe(
             new[] { tableMeta.Identifier.ToString(), originMeta.Identifier.ToString(), referencedMeta.Identifier.ToString() }.OrderBy(static x => x).ToArray());
@@ -402,7 +402,7 @@ public sealed partial class ProcedureProductCatalogTests
         // Single object GET returns the same procedure product metadata.
         var single = await reader.GetObjectAsync(caller, TenantA, procMeta.Identifier.ToString());
         single.IsSuccess.ShouldBeTrue();
-        single.Value!.Kind.ShouldBe("procedure");
+        single.Value!.Kind.ShouldBe("PROCEDURE");
         single.Value.Parameters!.Count.ShouldBe(2);
         single.Value.Outputs!.Count.ShouldBe(3);
         single.Value.SamplesAvailable.ShouldBeFalse();
@@ -667,13 +667,13 @@ public sealed partial class ProcedureProductCatalogTests
         list.Datasets.Count.ShouldBe(1);
         var summary = list.Datasets[0];
         summary.Id.ShouldBe(Autheris.Application.Catalog.CatalogObjectNames.ShortName(procMeta.Identifier));
-        summary.Kind.ShouldBe("procedure");
+        summary.Kind.ShouldBe("PROCEDURE");
         summary.SqlName.ShouldBeNull();
         summary.GraphQlField.ShouldBeNull();
         summary.AccessStatus.ShouldBe("REQUEST_ACCESS");
 
         var desc = await mcp.DescribeDatasetAsync(caller, procMeta.Identifier.ToString());
-        desc.Kind.ShouldBe("procedure");
+        desc.Kind.ShouldBe("PROCEDURE");
         desc.SqlName.ShouldBeNull();
         desc.GraphQl.ShouldBeNull();
         desc.AccessStatus.ShouldBe("REQUEST_ACCESS");
@@ -696,7 +696,7 @@ public sealed partial class ProcedureProductCatalogTests
 
         var brief = await mcp.DescribeDatasetAsync(caller, procMeta.Identifier.ToString(), language: null, brief: true);
         var briefWire = McpCatalogWire.Brief(brief);
-        briefWire.Kind.ShouldBe("procedure");
+        briefWire.Kind.ShouldBe("PROCEDURE");
         briefWire.Parameters!.Count.ShouldBe(2);
         briefWire.Outputs!.Count.ShouldBe(3);
     }

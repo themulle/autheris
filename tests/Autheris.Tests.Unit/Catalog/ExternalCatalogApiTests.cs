@@ -60,8 +60,8 @@ public sealed class ExternalCatalogApiTests
 
         var list = await harness.ListObjectsAsync(person);
         var items = list.ReadJson().GetProperty("items").EnumerateArray().ToList();
-        items.Single(i => i.GetProperty("objectId").GetString() == view.Identifier.ToString()).GetProperty("kind").GetString().Should().Be("view");
-        items.Count(i => i.GetProperty("kind").GetString() == "table").Should().Be(1);
+        items.Single(i => i.GetProperty("objectId").GetString() == view.Identifier.ToString()).GetProperty("kind").GetString().Should().Be("VIEW");
+        items.Count(i => i.GetProperty("kind").GetString() == "TABLE").Should().Be(1);
 
         var filtered = await harness.ListObjectsAsync(person, kind: "view");
         var viewOnly = filtered.ReadJson().GetProperty("items").EnumerateArray().ToList();
@@ -70,7 +70,7 @@ public sealed class ExternalCatalogApiTests
 
         var byId = await harness.GetObjectByIdAsync(person, view.Identifier.ToString());
         byId.StatusCode.Should().Be(StatusCodes.Status200OK);
-        byId.ReadJson().GetProperty("kind").GetString().Should().Be("view");
+        byId.ReadJson().GetProperty("kind").GetString().Should().Be("VIEW");
     }
 
     [Fact]
@@ -393,7 +393,7 @@ public sealed class ExternalCatalogApiTests
         var initialJson = initialFeed.ReadJson();
         var initialItems = initialJson.GetProperty("items").EnumerateArray().ToList();
         initialItems.Should().ContainSingle();
-        initialItems[0].GetProperty("kind").GetString().Should().Be("upsert");
+        initialItems[0].GetProperty("kind").GetString().Should().Be("UPSERT");
         var seqAfterCreate = initialJson.GetProperty("nextSinceSeq").GetInt64();
         seqAfterCreate.Should().Be(1);
 
@@ -746,7 +746,7 @@ public sealed class ExternalCatalogApiTests
         var piiItem = piiFiltered.ReadJson().GetProperty("items").EnumerateArray().Single();
         piiItem.GetProperty("objectId").GetString().Should().Be(tableOne.Identifier.ToString());
         piiItem.GetProperty("columns").EnumerateArray().Single(c => c.GetProperty("name").GetString() == "iban")
-            .GetProperty("accessState").GetString().Should().Be("masked");
+            .GetProperty("accessState").GetString().Should().Be("MASKED");
 
         var badCursor = await harness.ListObjectsAsync(userCaller, cursor: "not-valid-base64!");
         badCursor.StatusCode.Should().Be(StatusCodes.Status400BadRequest);

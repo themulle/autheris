@@ -478,7 +478,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         secretProduct.ShouldBeNull();
 
         var caller = MakeUserCaller();
-        var semanticList = await rig.ExternalReader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Kind: "semantic_model"));
+        var semanticList = await rig.ExternalReader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Kind: "SEMANTIC_MODEL"));
         semanticList.IsSuccess.ShouldBeTrue();
         var modelIds = semanticList.Value!.Items.Select(static i => i.ObjectId).ToList();
         modelIds.ShouldContain(SemanticVirtualTables.IdentifierFor(TenantA, "orders").ToString());
@@ -487,8 +487,8 @@ public sealed partial class ExternalCatalogSemanticCubeTests
 
         // List endpoint returns compact cube summary (Counts only, null heavy arrays) plus origin & DataProduct container.
         var ordersCard = semanticList.Value.Items.Single(i => i.Name == "orders");
-        ordersCard.Kind.ShouldBe("semantic_model");
-        ordersCard.Container!.Kind.ShouldBe("DataProduct");
+        ordersCard.Kind.ShouldBe("SEMANTIC_MODEL");
+        ordersCard.Container!.Kind.ShouldBe("DATA_PRODUCT");
         ordersCard.Container.Id.ShouldBe(ordersProduct.Id);
         ordersCard.Origin.ShouldBe(new ExternalCatalogOriginDto("analytics", "public", "orders"));
         ordersCard.SamplesAvailable.ShouldBeFalse();
@@ -510,7 +510,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         var ordersVirtualId = SemanticVirtualTables.IdentifierFor(TenantA, "orders");
         var detail = await rig.ExternalReader.GetObjectAsync(caller, TenantA, ordersVirtualId.ToString());
         detail.IsSuccess.ShouldBeTrue();
-        detail.Value!.Kind.ShouldBe("semantic_model");
+        detail.Value!.Kind.ShouldBe("SEMANTIC_MODEL");
         detail.Value.Origin.ShouldBe(new ExternalCatalogOriginDto("analytics", "public", "orders"));
         detail.Value.SamplesAvailable.ShouldBeFalse();
 
@@ -564,7 +564,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         JsonSerializer.Serialize(discObj.Semantic).ShouldBe(detailJson);
 
         var mcpDesc = await rig.McpCatalog.DescribeDatasetAsync(caller, ordersVirtualId.ToString());
-        mcpDesc.Kind.ShouldBe("semantic_model");
+        mcpDesc.Kind.ShouldBe("SEMANTIC_MODEL");
         JsonSerializer.Serialize(mcpDesc.Semantic).ShouldBe(detailJson);
     }
 
@@ -586,24 +586,24 @@ public sealed partial class ExternalCatalogSemanticCubeTests
             var filteredByOrigin = await rig.ExternalReader.ListObjectsAsync(
                 caller,
                 TenantA,
-                new ExternalCatalogListQuery(Kind: "semantic_model", Domain: "analytics", Schema: "public"));
+                new ExternalCatalogListQuery(Kind: "SEMANTIC_MODEL", Domain: "analytics", Schema: "public"));
             filteredByOrigin.IsSuccess.ShouldBeTrue();
             filteredByOrigin.Value!.Items.Count.ShouldBe(3);
 
             var emptyOrigin = await rig.ExternalReader.ListObjectsAsync(
                 caller,
                 TenantA,
-                new ExternalCatalogListQuery(Kind: "semantic_model", Domain: "hr"));
+                new ExternalCatalogListQuery(Kind: "SEMANTIC_MODEL", Domain: "hr"));
             emptyOrigin.IsSuccess.ShouldBeTrue();
             emptyOrigin.Value!.Items.ShouldBeEmpty();
         }
 
         // Databricks metric_view (?kind=metric_view) produces the exact same cube structure in Catalog, Discovery & MCP.
         var user = MakeUserCaller();
-        var mvList = await rig.ExternalReader.ListObjectsAsync(user, TenantA, new ExternalCatalogListQuery(Kind: "metric_view"));
+        var mvList = await rig.ExternalReader.ListObjectsAsync(user, TenantA, new ExternalCatalogListQuery(Kind: "METRIC_VIEW"));
         mvList.IsSuccess.ShouldBeTrue();
         var mvCard = mvList.Value!.Items.ShouldHaveSingleItem();
-        mvCard.Kind.ShouldBe("metric_view");
+        mvCard.Kind.ShouldBe("METRIC_VIEW");
         mvCard.Semantic!.Counts!.Metrics.ShouldBe(1);
         mvCard.Semantic.Metrics.ShouldBeNull();
 
@@ -619,7 +619,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         mvMetric.FilterText.ShouldBe("Completed invoices only");
 
         var mcpMv = await rig.McpCatalog.DescribeDatasetAsync(user, "dbx.analytics.revenue_mv");
-        mcpMv.Kind.ShouldBe("metric_view");
+        mcpMv.Kind.ShouldBe("METRIC_VIEW");
         JsonSerializer.Serialize(mcpMv.Semantic).ShouldBe(JsonSerializer.Serialize(mvCube));
     }
 

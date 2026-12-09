@@ -339,7 +339,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
 
         createContext.Response.Body.Position = 0;
         using var doc = await JsonDocument.ParseAsync(createContext.Response.Body);
-        doc.RootElement.GetProperty("status").GetString().ShouldBe("Active");
+        doc.RootElement.GetProperty("status").GetString().ShouldBe("ACTIVE");
         doc.RootElement.TryGetProperty("pending_hash", out _).ShouldBeFalse();
         (await _repository.LoadSnapshotAsync()).Filters.ShouldHaveSingleItem().Status.ShouldBe(FilterApprovalStatus.Active);
     }

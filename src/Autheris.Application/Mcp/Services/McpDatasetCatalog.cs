@@ -25,7 +25,7 @@ using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Catalog.Discovery;
 
 /// <summary>
-/// MCP dataset tools (list_datasets, describe_dataset, sample_rows). Visibility follows the GraphQL catalog
+/// MCP dataset tools (search_catalog listing, describe_dataset, sample_rows). Visibility follows the GraphQL catalog
 /// (<see cref="McpCatalogVisibility"/>); rows are read only through <see cref="IGatewayExecutionService"/>, so consent,
 /// Grants, row filters and masking apply exactly as for REST and GraphQL.
 /// </summary>
@@ -390,7 +390,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
                     graphQl?.QueryField,
                     Tags: t.CatalogTags,
                     AccessStatus: status,
-                    Kind: t.Table.ObjectKind.ToWireName(),
+                    Kind: t.Table.ObjectKind.ToWire(),
                     Size: DatasetSizeClassifier.Resolve(t),
                     SqlName: SqlNameOf(t.Identifier, options?.Value)));
             }
@@ -1196,7 +1196,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     public static string DatasetId(TableIdentifier id) => Autheris.Application.Catalog.CatalogObjectNames.ShortName(id).ToLowerInvariant();
 
     /// <summary>
-    /// The <c>list_datasets</c> id of a search hit (#627): the procedure id for a procedure, otherwise the table's dataset id,
+    /// The <c>search_catalog</c> id of a search hit (#627): the procedure id for a procedure, otherwise the table's dataset id,
     /// so a hit can be passed to <c>describe_dataset</c> unchanged.
     /// </summary>
     public static string DatasetIdOf(CatalogSearchHit hit) =>

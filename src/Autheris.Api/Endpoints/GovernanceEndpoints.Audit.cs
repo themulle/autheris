@@ -63,7 +63,7 @@ public static partial class GovernanceEndpoints
     internal static async Task<IResult> ListAuditPageAsync(
         HttpContext context,
         IAuditLogRepository auditRepository,
-        string? targetTable,
+        string? objectId,
         string? actor,
         string? updatedAfter,
         string? scope,
@@ -102,7 +102,7 @@ public static partial class GovernanceEndpoints
         var reader = context.RequestServices.GetService<AuditReadService>() ?? new AuditReadService(auditRepository);
 
         // Paging and filter validation run after the authorization gates: a caller who may not read the log never learns from a 400.
-        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem, "since"))
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem, "since", "targetTable"))
         {
             return await RefuseUnlessForbiddenAsync(pageProblem!).ConfigureAwait(false);
         }
@@ -121,7 +121,7 @@ public static partial class GovernanceEndpoints
 
             // An owner scope is authorized by the reader (owned objects); ask only that question before answering a 400.
             var allowed = await reader.CanReadAsync(
-                new AuditReadRequest(caller, effectiveTenant, false, targetTable, actor, null, view, null, null),
+                new AuditReadRequest(caller, effectiveTenant, false, objectId, actor, null, view, null, null),
                 context.RequestAborted).ConfigureAwait(false);
             return allowed ? problem : ApiProblems.Forbidden(httpContext: context);
         }
@@ -140,7 +140,7 @@ public static partial class GovernanceEndpoints
         }
 
         var result = await reader.ReadAsync(
-            new AuditReadRequest(caller, effectiveTenant, tenantWide, targetTable, actor, since, view, position, pageRequest.Limit),
+            new AuditReadRequest(caller, effectiveTenant, tenantWide, objectId, actor, since, view, position, pageRequest.Limit),
             context.RequestAborted).ConfigureAwait(false);
 
         switch (result.Outcome)
@@ -166,7 +166,7 @@ public static partial class GovernanceEndpoints
                 decision = e.Decision,
                 actorSid = e.ActorSid.Value,
                 actorKind = AuditActorKindReader.Read(e),
-                targetTable = e.TargetTable,
+                objectId = e.TargetTable,
                 targetColumn = e.TargetColumn,
                 traceId = e.TraceId,
                 tenantId = e.TenantId.Value

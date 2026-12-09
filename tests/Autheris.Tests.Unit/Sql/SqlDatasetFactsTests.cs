@@ -221,7 +221,7 @@ public sealed class SqlDatasetFactsTests
             default);
 
         tables.Count.ShouldBe(2);
-        tables[0].Container.ShouldBe(new SqlDatasetFactContainer("Domain", domainId));
+        tables[0].Container.ShouldBe(new SqlDatasetFactContainer("DOMAIN", domainId));
         tables[1].Container.ShouldBeNull();
 
         var responseJson = JsonSerializer.Serialize(SqlDatasetFacts.ToResponse(tables, false));
@@ -230,7 +230,7 @@ public sealed class SqlDatasetFactsTests
 
         using var doc = JsonDocument.Parse(writerJson);
         var arr = doc.RootElement.GetProperty("tables");
-        arr[0].GetProperty("container").GetProperty("kind").GetString().ShouldBe("Domain");
+        arr[0].GetProperty("container").GetProperty("kind").GetString().ShouldBe("DOMAIN");
         arr[0].GetProperty("container").GetProperty("id").GetGuid().ShouldBe(domainId);
         arr[0].TryGetProperty("origin", out _).ShouldBeFalse();
         arr[0].TryGetProperty("origins", out _).ShouldBeFalse();
@@ -269,7 +269,7 @@ public sealed class SqlDatasetFactsTests
             [Fact(Orders)],
             new SqlDatasetFactsContext(ProtectionProvider: batchThrowsSingleWorks),
             default);
-        recovered.ShouldHaveSingleItem().Container.ShouldBe(new SqlDatasetFactContainer("Domain", domainId));
+        recovered.ShouldHaveSingleItem().Container.ShouldBe(new SqlDatasetFactContainer("DOMAIN", domainId));
     }
 
     [Fact]
@@ -381,15 +381,15 @@ public sealed class SqlDatasetFactsTests
 
         resolved.Count.ShouldBe(3);
 
-        resolved[0].Container.ShouldBe(new SqlDatasetFactContainer("DataProduct", procProductId));
+        resolved[0].Container.ShouldBe(new SqlDatasetFactContainer("DATA_PRODUCT", procProductId));
         resolved[0].Origin.ShouldBe(new DiscoveryObjectOrigin("erp", "dbo", "usp_OrdersInRegion"));
         resolved[0].Origins.ShouldBeNull();
 
-        resolved[1].Container.ShouldBe(new SqlDatasetFactContainer("DataProduct", singleViewId));
+        resolved[1].Container.ShouldBe(new SqlDatasetFactContainer("DATA_PRODUCT", singleViewId));
         resolved[1].Origin.ShouldBe(new DiscoveryObjectOrigin("erp", "dbo", "orders"));
         resolved[1].Origins.ShouldBe([new DiscoveryObjectOrigin("erp", "dbo", "orders")]);
 
-        resolved[2].Container.ShouldBe(new SqlDatasetFactContainer("DataProduct", multiViewId));
+        resolved[2].Container.ShouldBe(new SqlDatasetFactContainer("DATA_PRODUCT", multiViewId));
         resolved[2].Origin.ShouldBeNull();
         resolved[2].Origins.ShouldBe([
             new DiscoveryObjectOrigin("billing", "rev", "invoices"),
@@ -445,7 +445,7 @@ public sealed class SqlDatasetFactsTests
             default);
 
         var entry = resolved.ShouldHaveSingleItem();
-        entry.Container.ShouldBe(new SqlDatasetFactContainer("DataProduct", semProductId));
+        entry.Container.ShouldBe(new SqlDatasetFactContainer("DATA_PRODUCT", semProductId));
         entry.Origin.ShouldBe(new DiscoveryObjectOrigin("analytics", "public", "orders"));
         entry.Origins.ShouldBeNull();
 
@@ -459,7 +459,7 @@ public sealed class SqlDatasetFactsTests
             [Fact(semId)],
             new SqlDatasetFactsContext(ProtectionProvider: protection, ProductRepository: failingProducts),
             default);
-        softFallback.ShouldHaveSingleItem().Container.ShouldBe(new SqlDatasetFactContainer("DataProduct", semProductId));
+        softFallback.ShouldHaveSingleItem().Container.ShouldBe(new SqlDatasetFactContainer("DATA_PRODUCT", semProductId));
         softFallback[0].Origin.ShouldBeNull();
     }
 

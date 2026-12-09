@@ -30,6 +30,10 @@ public static class DatasetDataEndpoints
 {
     private const string GenericForbiddenMessage = "The request was rejected by the gateway security policy.";
 
+    /// <summary>The meaning of the first path segment, shared with the OData routes.</summary>
+    internal const string DomainSegmentDescription =
+        "{domain} is the data-source namespace (the name of the registered data source), not a governance domain and not a catalog container.";
+
     public static IEndpointRouteBuilder MapDatasetDataEndpoints(this IEndpointRouteBuilder app)
     {
         // Issue #447: every route of this group declares its ingress transport via endpoint metadata.
@@ -37,12 +41,14 @@ public static class DatasetDataEndpoints
         // 1. GET /api/v1/data/{domain}/{schema}/{table}
         ingress.MapGet("/api/v1/data/{domain}/{schema}/{table}", HandleQueryThreePartAsync)
             .WithName("QueryDatasetThreePart")
+            .WithDescription(DomainSegmentDescription)
             .RequireAuthorization()
             .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
 
         // 2. GET /api/v1/data/{domain}/{schema}/{table}/{id}
         ingress.MapGet("/api/v1/data/{domain}/{schema}/{table}/{id}", HandleGetByIdAsync)
             .WithName("GetDatasetRecordById")
+            .WithDescription(DomainSegmentDescription)
             .RequireAuthorization()
             .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
 

@@ -82,7 +82,7 @@ public sealed class WebSqlOpenApiSpecTests
         var itemProps = tablesItem["properties"]!;
         var container = itemProps["container"]!;
         container["required"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["kind", "id"]);
-        container["properties"]!["kind"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["Domain", "DataProduct"]);
+        container["properties"]!["kind"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["DOMAIN", "DATA_PRODUCT"]);
         container["properties"]!["id"]!["format"]!.GetValue<string>().ShouldBe("uuid");
 
         var origin = itemProps["origin"]!;

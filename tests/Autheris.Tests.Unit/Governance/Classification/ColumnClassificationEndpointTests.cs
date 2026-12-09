@@ -31,7 +31,7 @@ public sealed class ColumnClassificationEndpointTests
         Status(result).ShouldBe(StatusCodes.Status200OK);
         var body = Body(result);
         body.GetProperty("dryRun").GetBoolean().ShouldBeTrue();
-        body.GetProperty("outcome").GetString().ShouldBe("Applied");
+        body.GetProperty("outcome").GetString().ShouldBe("APPLIED");
         body.GetProperty("columnId").GetString().ShouldBe(ColumnDottedId);
         body.GetProperty("codes")[0].GetProperty("source").GetString().ShouldBe("ADMIN");
     }

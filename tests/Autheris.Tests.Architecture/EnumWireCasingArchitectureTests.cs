@@ -13,6 +13,7 @@ public sealed class EnumWireCasingArchitectureTests
     private static readonly IReadOnlyDictionary<string, string> Allowlist = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["src/Autheris.Api/Serialization/ApiJson.cs"] = "the single HTTP converter factory",
+        ["src/Autheris.Application/Mcp/Services/McpResultJson.cs"] = "MCP results use the same UPPER_SNAKE wire spelling as HTTP (serialize only)",
         ["src/Autheris.Application/Audit/PermissionAuditDetails.cs"] = "audit hash-chain payload keeps PascalCase",
         ["src/Autheris.Domain/Model/TableModels.cs"] = "KeyColumnDirection is a closed ASC/DESC contract",
         ["src/Autheris.Application/Governance/Declarative/ManifestProposalService.cs"] = "persisted proposal diff and manifest keep PascalCase",

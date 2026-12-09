@@ -93,7 +93,7 @@ public sealed class ExternalCatalogDeniedColumnTests
         resp.StatusCode.ShouldBe(StatusCodes.Status200OK);
         var items = resp.ReadJson().GetProperty("items").EnumerateArray().ToList();
         var ungrantedItem = items.Single(i => i.GetProperty("objectId").GetString() == ungranted.Identifier.ToString());
-        ungrantedItem.GetProperty("callerState").GetProperty("access").GetString().ShouldNotBe("granted");
+        ungrantedItem.GetProperty("callerState").GetProperty("access").GetString().ShouldNotBe("GRANTED");
         Columns(ungrantedItem).GetArrayLength().ShouldBe(0);
         resp.Body.ShouldNotContain(DeniedName);
         resp.Body.ShouldNotContain(DeniedDescription);
@@ -126,7 +126,7 @@ public sealed class ExternalCatalogDeniedColumnTests
         var resp = await harness.GetObjectByIdAsync(Person(), table.Identifier.ToString());
 
         Columns(resp.ReadJson()).EnumerateArray().Select(c => c.GetProperty("accessState").GetString())
-            .ShouldBe(["clear", "masked"]);
+            .ShouldBe(["CLEAR", "MASKED"]);
     }
 
     [Fact]
