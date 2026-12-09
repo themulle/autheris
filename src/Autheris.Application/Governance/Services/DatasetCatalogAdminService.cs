@@ -28,7 +28,7 @@ using Microsoft.Extensions.Options;
 /// (identical NotFound), body validation, the <c>Full</c> rule, then one strict before-read and the writes. The before-state is read strictly, so a
 /// store failure is <see cref="DatasetCatalogOutcome.Unavailable"/> and never a fake Hidden.
 /// </summary>
-public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
+public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminService
 {
     internal const int ProbeAuditBudget = 20;
     internal static readonly TimeSpan ProbeWindow = TimeSpan.FromMinutes(5);
@@ -273,33 +273,13 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         Autheris.Application.Governance.Domains.GovernanceDomainService.TableProtectionPlan? protectionPlan = null;
         if (hasProtection)
         {
-            if (_protection is null)
+            var (plan, refusal) = await PlanProtectionAsync(caller, actor, table, edit, dryRun, ct).ConfigureAwait(false);
+            if (refusal is not null)
             {
-                return new DatasetCatalogResult(DatasetCatalogOutcome.Unavailable);
+                return refusal;
             }
 
-            var context = edit.CallerContext ?? SecurityPrincipalContext.FromPrincipal(caller!, actor.Tenant);
-            var planned = await _protection.PlanTableProtectionAsync(
-                Autheris.Application.Governance.Classification.ColumnClassificationCaller.Manual(
-                    context, Autheris.Application.Policy.Classification.ClassificationAdminScope.Tenant),
-                actor.Tenant,
-                DatasetId.Format(table),
-                edit.Protection!.Class,
-                edit.Protection.MaskCategory,
-                dryRun,
-                ct).ConfigureAwait(false);
-            switch (planned.Status)
-            {
-                case Autheris.Application.Governance.Domains.DomainServiceStatus.Ok:
-                    protectionPlan = planned.Value;
-                    break;
-                case Autheris.Application.Governance.Domains.DomainServiceStatus.Forbidden:
-                    return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden);
-                case Autheris.Application.Governance.Domains.DomainServiceStatus.NotFound:
-                    return await NotFoundWithProbeAsync(new DatasetCatalogResult(DatasetCatalogOutcome.NotFound), actor, dryRun, ct).ConfigureAwait(false);
-                default:
-                    return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidRequest);
-            }
+            protectionPlan = plan;
         }
 
         var write = new DatasetSettingsWrite(
@@ -337,22 +317,11 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             }
             else
             {
-                var plan = protectionPlan;
-                var combined = await _tables.ApplyDatasetSettingsWithProtectionAsync(
-                    write,
-                    new Autheris.Application.Governance.Classification.DatasetProtectionPart(
-                        plan.Write, (written, innerCt) => _protection!.AuditTableProtectionAppliedAsync(plan, written, innerCt)),
-                    ct).ConfigureAwait(false);
-                if (combined.ProtectionRejected)
+                (change, protectionResult, var refusal) = await ApplyWithProtectionAsync(write, protectionPlan, ct).ConfigureAwait(false);
+                if (refusal is not null)
                 {
-                    // Nothing was written: an unknown table part answers like an unknown dataset, a skipped one is refused.
-                    return combined.Protection?.Outcome == Autheris.Application.Governance.Classification.ColumnWriteOutcome.ColumnNotFound
-                        ? new DatasetCatalogResult(DatasetCatalogOutcome.NotFound)
-                        : new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden);
+                    return refusal;
                 }
-
-                change = combined.Settings;
-                protectionResult = combined.Protection;
             }
         }
         catch (TableDefinitionException)
