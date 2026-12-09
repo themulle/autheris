@@ -106,7 +106,7 @@ public static partial class WebSqlEndpoints
                 ("description", "Optional governance container of the dataset; omitted when unassigned."),
                 ("required", new[] { "kind", "id" }),
                 ("properties", Obj(
-                    ("kind", Obj(("type", "string"), ("enum", new[] { "Domain", "DataProduct" }))),
+                    ("kind", Obj(("type", "string"), ("enum", new[] { "DOMAIN", "DATA_PRODUCT" }))),
                     ("id", Obj(("type", "string"), ("format", "uuid"))))))),
             ("origin", DatasetOriginSchema()),
             ("origins", Obj(("type", "array"), ("items", DatasetOriginSchema()))));

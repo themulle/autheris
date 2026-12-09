@@ -40,7 +40,7 @@ public sealed partial class VirtualFilterEndpointsTests
         putContext.Response.Body.Position = 0;
         using (var putDoc = await JsonDocument.ParseAsync(putContext.Response.Body))
         {
-            putDoc.RootElement.GetProperty("status").GetString().ShouldBe("Active");
+            putDoc.RootElement.GetProperty("status").GetString().ShouldBe("ACTIVE");
             putDoc.RootElement.TryGetProperty("approval_reason", out _).ShouldBeFalse();
         }
 
@@ -50,6 +50,6 @@ public sealed partial class VirtualFilterEndpointsTests
         listContext.Response.Body.Position = 0;
         using var listDoc = await JsonDocument.ParseAsync(listContext.Response.Body);
         var listed = listDoc.RootElement.GetProperty("items").EnumerateArray().Single(f => f.GetProperty("name").GetString() == "active_cranes_sql");
-        listed.GetProperty("status").GetString().ShouldBe("Active");
+        listed.GetProperty("status").GetString().ShouldBe("ACTIVE");
     }
 }

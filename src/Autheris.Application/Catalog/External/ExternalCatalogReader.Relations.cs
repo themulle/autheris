@@ -72,13 +72,13 @@ public sealed partial class ExternalCatalogReader
         var direction = string.IsNullOrWhiteSpace(query.Direction) ? DirectionOutgoing : query.Direction.Trim().ToLowerInvariant();
         if (direction is not (DirectionOutgoing or DirectionIncoming))
         {
-            return ExternalCatalogResult.Fail<ExternalCatalogRelationPageDto>(400, "INVALID_QUERY", "Invalid direction. Allowed values: outgoing, incoming.");
+            return ExternalCatalogResult.Fail<ExternalCatalogRelationPageDto>(400, "INVALID_QUERY", "Invalid direction. Allowed values: OUTGOING, INCOMING.");
         }
 
         var groupBy = string.IsNullOrWhiteSpace(query.GroupBy) ? null : query.GroupBy.Trim().ToLowerInvariant();
         if (groupBy is not null && groupBy != GroupByTarget)
         {
-            return ExternalCatalogResult.Fail<ExternalCatalogRelationPageDto>(400, "INVALID_QUERY", "Invalid groupBy. Allowed value: target.");
+            return ExternalCatalogResult.Fail<ExternalCatalogRelationPageDto>(400, "INVALID_QUERY", "Invalid groupBy. Allowed value: TARGET.");
         }
 
         var q = string.IsNullOrWhiteSpace(query.Q) ? null : query.Q.Trim();
@@ -148,7 +148,7 @@ public sealed partial class ExternalCatalogReader
     private static ExternalCatalogRelationPageDto EmptyRelationPage { get; } = new([], null, 0);
 
     private static bool HasRelations(ExternalCatalogObjectDto dto) =>
-        dto.Kind is "table" or "view";
+        dto.Kind is "TABLE" or "VIEW";
 
     /// <summary>
     /// The relations of the subject whose other table and key columns the caller sees. Any failure, a missing snapshot or a

@@ -56,13 +56,13 @@ public sealed class MetricViewDiscoveryAndODataTests
         var obj = DiscoveryAccessMapper.Map(mv, decision, [], false, false, null, language: null, isHidden: false);
 
         var summary = CatalogDiscoveryProjection.ToDatasetSummary(obj, language: null);
-        summary.SourceType.ShouldBe("metric_view");
+        summary.SourceType.ShouldBe("METRIC_VIEW");
 
         var detail = CatalogDiscoveryProjection.ToDatasetDetail(obj, language: null);
-        detail.Kind.ShouldBe("metric_view");
+        detail.Kind.ShouldBe("METRIC_VIEW");
         detail.Columns.Select(c => c.Name).ShouldBe(["region", "revenue"]);
-        detail.Columns.Single(c => c.Name == "region").Role.ShouldBe("dimension");
-        detail.Columns.Single(c => c.Name == "revenue").Role.ShouldBe("measure");
+        detail.Columns.Single(c => c.Name == "region").Role.ShouldBe("DIMENSION");
+        detail.Columns.Single(c => c.Name == "revenue").Role.ShouldBe("MEASURE");
     }
 
     [Fact]

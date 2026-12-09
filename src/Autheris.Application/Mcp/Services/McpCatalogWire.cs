@@ -7,7 +7,7 @@ using Autheris.Application.Catalog.Discovery;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Issue #799: the token-saving wire shapes of <c>describe_dataset(brief: true)</c> and <c>list_datasets(format: "compact")</c>. Both are
+/// Issue #799: the token-saving wire shapes of <c>describe_dataset(brief: true)</c> and <c>search_catalog(format: "compact")</c>. Both are
 /// projections of an already authorized result; they only remove members or shorten text and never add information.
 /// </summary>
 public static class McpCatalogWire
@@ -51,7 +51,7 @@ public static class McpCatalogWire
             description.RequiredFilterColumns,
             description.RequiredFilterColumnGroups,
             McpDatasetCatalog.BriefView,
-            string.Equals(description.Kind, "table", StringComparison.Ordinal) ? null : description.Kind,
+            string.Equals(description.Kind, "TABLE", StringComparison.Ordinal) ? null : description.Kind,
             description.Language,
             description.RequestedLanguage,
             description.Size,
@@ -79,7 +79,7 @@ public static class McpCatalogWire
                 DiscoveryTextSanitizer.Summarize(d.Description, CompactDescriptionRunes),
                 d.Sensitivity,
                 d.AccessStatus,
-                string.Equals(d.Kind, "table", StringComparison.Ordinal) ? null : d.Kind);
+                string.Equals(d.Kind, "TABLE", StringComparison.Ordinal) ? null : d.Kind);
         }
 
         return new McpCompactDatasetList(
@@ -138,7 +138,7 @@ public sealed record McpBriefDatasetDescription(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<McpOperationArgumentInfo>? OperationArguments = null);
 
-/// <summary>Issue #799: one entry of <c>list_datasets(format: "compact")</c>.</summary>
+/// <summary>Issue #799: one entry of <c>search_catalog(format: "compact")</c>.</summary>
 public sealed record McpCompactDatasetSummary(
     string Id,
     string? DisplayName,
@@ -147,7 +147,7 @@ public sealed record McpCompactDatasetSummary(
     string? AccessStatus,
     string? Kind);
 
-/// <summary>Issue #799: the <c>list_datasets(format: "compact")</c> answer; <c>domains</c> is always written, as in the full list.</summary>
+/// <summary>Issue #799: the <c>search_catalog(format: "compact")</c> answer; <c>domains</c> is always written, as in the full list.</summary>
 public sealed record McpCompactDatasetList(
     IReadOnlyList<McpCompactDatasetSummary> Datasets,
     int Total,

@@ -200,7 +200,7 @@ public sealed class AuditReadScopeIntegrationTests : IClassFixture<AuditReadScop
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var items = (await BodyAsync(response)).GetProperty("items").EnumerateArray().ToList();
         items.ShouldNotBeEmpty();
-        items.ShouldAllBe(i => i.GetProperty("targetTable").GetString() == OwnTable && i.GetProperty("tenantId").GetString() == Tenant);
+        items.ShouldAllBe(i => i.GetProperty("objectId").GetString() == OwnTable && i.GetProperty("tenantId").GetString() == Tenant);
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class AuditReadScopeIntegrationTests : IClassFixture<AuditReadScop
         using var owner = Client("S-1-5-21-9001-2001", OwnerGroup);
 
         (await outsider.GetAsync("/api/v1/governance/audit")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await owner.GetAsync("/api/v1/governance/audit?targetTable=" + ForeignTable)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await owner.GetAsync("/api/v1/governance/audit?objectId=" + ForeignTable)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public sealed class AuditReadScopeIntegrationTests : IClassFixture<AuditReadScop
         var decisions = await owner.GetAsync("/api/v1/governance/audit?view=decisions");
         decisions.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await BodyAsync(decisions)).GetProperty("items").EnumerateArray()
-            .ShouldAllBe(i => i.GetProperty("targetTable").GetString() == OwnTable);
+            .ShouldAllBe(i => i.GetProperty("objectId").GetString() == OwnTable);
 
         var firstPage = await BodyAsync(await owner.GetAsync("/api/v1/governance/audit?limit=1"));
         var cursor = firstPage.GetProperty("nextCursor").GetString();

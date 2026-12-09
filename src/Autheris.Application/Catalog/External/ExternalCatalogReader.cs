@@ -65,7 +65,7 @@ public sealed partial class ExternalCatalogReader(
 
     /// <summary>Issue #798: fixed text of an unknown <c>accessStatus</c> value (the value is never echoed).</summary>
     internal const string InvalidAccessStatusMessage =
-        "Invalid accessStatus filter. Allowed values: granted, requested, expired, none (or GRANTED, PENDING, EXPIRED, REQUEST_ACCESS).";
+        "Invalid accessStatus filter. Allowed values: GRANTED, REQUESTED, EXPIRED, NONE (or PENDING, REQUEST_ACCESS).";
 
     private readonly ITableMetadataRepository _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
     private readonly IDiscoveryService _discoveryService = discoveryService ?? throw new ArgumentNullException(nameof(discoveryService));
@@ -118,7 +118,7 @@ public sealed partial class ExternalCatalogReader(
             return ExternalCatalogResult.Fail<ExternalCatalogPageDto>(
                 400,
                 "INVALID_QUERY",
-                "Invalid kind filter. Allowed values: table, view, procedure, metric_view, semantic_model.");
+                "Invalid kind filter. Allowed values: TABLE, VIEW, PROCEDURE, METRIC_VIEW, SEMANTIC_MODEL.");
         }
 
         if (!CatalogAccessStatus.TryParseFilter(query.AccessStatus, out var accessFilter))
@@ -140,7 +140,7 @@ public sealed partial class ExternalCatalogReader(
             return ExternalCatalogResult.Fail<ExternalCatalogPageDto>(
                 400,
                 "INVALID_QUERY",
-                "Invalid search mode. Allowed values: hybrid, keyword, semantic.");
+                "Invalid search mode. Allowed values: HYBRID, KEYWORD, SEMANTIC.");
         }
 
         if (!TryParseSortOption(query.Sort, out var orderByRelevance))
@@ -148,7 +148,7 @@ public sealed partial class ExternalCatalogReader(
             return ExternalCatalogResult.Fail<ExternalCatalogPageDto>(
                 400,
                 "INVALID_QUERY",
-                "Invalid sort option. Allowed values: id, relevance.");
+                "Invalid sort option. Allowed values: ID, RELEVANCE.");
         }
 
         var cursorBinding = ExternalCatalogCursor.ComputeBinding(query, kindFilter, accessFilter, searchText, tenantId, user);
@@ -378,7 +378,7 @@ public sealed partial class ExternalCatalogReader(
         TenantId tenantId,
         CancellationToken ct)
     {
-        var granted = items.Where(static i => i.CallerState is { Access: "granted" }).ToList();
+        var granted = items.Where(static i => i.CallerState is { Access: GrantedAccess }).ToList();
         var userSid = user.GetUserSid();
         if (granted.Count == 0 || userSid is null)
         {
@@ -435,7 +435,7 @@ public sealed partial class ExternalCatalogReader(
         for (var i = 0; i < items.Count; i++)
         {
             var item = items[i];
-            if (item.CallerState is { Access: "granted" } state
+            if (item.CallerState is { Access: GrantedAccess } state
                 && byObject.TryGetValue(item.ObjectId, out var text)
                 && text is not null)
             {
@@ -534,7 +534,7 @@ public sealed partial class ExternalCatalogReader(
         var write = baseObj.Write ?? DiscoveryWriteState.None;
         return new ExternalCatalogObjectDto(
             ObjectId: table.Identifier.ToString(),
-            Kind: KindName(baseObj.Kind),
+            Kind: baseObj.Kind.ToWire(),
             Domain: baseObj.Domain,
             Schema: baseObj.Schema,
             Name: baseObj.Name,
@@ -552,7 +552,7 @@ public sealed partial class ExternalCatalogReader(
             CallerState: null,
             Columns: cols,
             ChangeSeq: changeSeq,
-            Container: protection is null ? null : new ExternalCatalogContainerDto(protection.Container.Kind.ToString(), protection.Container.Id),
+            Container: protection is null ? null : new ExternalCatalogContainerDto(protection.Container.Kind.ToWire(), protection.Container.Id),
             Parameters: ProcedureProductMetadataResolver.ToExternalParameters(baseObj.Parameters),
             Outputs: ProcedureProductMetadataResolver.ToExternalOutputs(baseObj.Outputs),
             Origin: ProcedureProductMetadataResolver.ToExternalOrigin(baseObj.Origin),
@@ -573,8 +573,8 @@ public sealed partial class ExternalCatalogReader(
     {
         var cols = BuildExternalColumns(table, DiscoveryColumnVisibility.VisibleColumns(obj), includeHiddenColumns, includeAccessState: true, personView: true, protection);
         var callerState = new ExternalCatalogCallerStateDto(
-            Access: obj.Access.ToString().ToLowerInvariant(),
-            RowScope: obj.RowScope?.ToString(),
+            Access: obj.Access.ToWire(),
+            RowScope: obj.RowScope?.ToWire(),
             Write: obj.Write);
 
         var semantic = obj.Semantic is null
@@ -583,7 +583,7 @@ public sealed partial class ExternalCatalogReader(
 
         return new ExternalCatalogObjectDto(
             ObjectId: table.Identifier.ToString(),
-            Kind: KindName(obj.Kind),
+            Kind: obj.Kind.ToWire(),
             Domain: obj.Domain,
             Schema: obj.Schema,
             Name: obj.Name,
@@ -601,7 +601,7 @@ public sealed partial class ExternalCatalogReader(
             CallerState: callerState,
             Columns: cols,
             ChangeSeq: changeSeq,
-            Container: protection is null ? null : new ExternalCatalogContainerDto(protection.Container.Kind.ToString(), protection.Container.Id),
+            Container: protection is null ? null : new ExternalCatalogContainerDto(protection.Container.Kind.ToWire(), protection.Container.Id),
             Parameters: ProcedureProductMetadataResolver.ToExternalParameters(obj.Parameters),
             Outputs: ProcedureProductMetadataResolver.ToExternalOutputs(obj.Outputs),
             Origin: ProcedureProductMetadataResolver.ToExternalOrigin(obj.Origin) ?? origin,
@@ -644,8 +644,8 @@ public sealed partial class ExternalCatalogReader(
 
     private static string PersonAccessState(DiscoveryColumnState state) => state switch
     {
-        DiscoveryColumnState.Clear => "clear",
-        DiscoveryColumnState.Masked => "masked",
+        DiscoveryColumnState.Clear => MaskingClearApi,
+        DiscoveryColumnState.Masked => MaskingMaskedApi,
         _ => throw new InvalidOperationException("A column that is not visible must never be projected.")
     };
 
@@ -681,7 +681,7 @@ public sealed partial class ExternalCatalogReader(
                 Tags: Array.Empty<string>(),
                 ProtectionClass: ResolveColumnProtectionClass(vc.Name, vc.Pii, protection),
                 Pii: vc.Pii,
-                DefaultMaskingState: metaCol is not null ? DefaultMaskingState(table, metaCol) : "clear",
+                DefaultMaskingState: metaCol is not null ? ToApiMaskingState(DefaultMaskingState(table, metaCol)) : MaskingClearApi,
                 ColumnSecurity: columnSecurity,
                 Hidden: colHidden,
                 WriteProtected: vc.WriteProtected,
@@ -690,7 +690,7 @@ public sealed partial class ExternalCatalogReader(
                 Statistics: vc.Statistics,
                 Classifications: exposeClassifications ? vc.Classifications : [],
                 ClearRequestable: exposeClassifications ? vc.ClearRequestable : [],
-                Role: vc.Role?.ToWireName()));
+                Role: vc.Role?.ToWire()));
         }
 
         // A person never receives the appended hidden columns: they carry no caller state, so they stay hidden.
@@ -713,7 +713,7 @@ public sealed partial class ExternalCatalogReader(
                     Tags: Array.Empty<string>(),
                     ProtectionClass: ResolveColumnProtectionClass(col.ColumnName, pii, protection),
                     Pii: pii,
-                    DefaultMaskingState: DefaultMaskingState(table, col),
+                    DefaultMaskingState: ToApiMaskingState(DefaultMaskingState(table, col)),
                     ColumnSecurity: classified,
                     Hidden: true,
                     WriteProtected: col.WriteProtected,
@@ -810,6 +810,22 @@ public sealed partial class ExternalCatalogReader(
             ? Array.Empty<string>()
             : [table.Table.DocumentationSource!];
 
+    private const string GrantedAccess = "GRANTED";
+    private const string MaskingClearApi = "CLEAR";
+    private const string MaskingMaskedApi = "MASKED";
+    private const string MaskingPseudonymisedApi = "PSEUDONYMISED";
+    private const string ChangeKindRemoved = "REMOVED";
+    private const string ChangeKindUpsert = "UPSERT";
+
+    /// <summary>The masking state on the wire (UPPER_SNAKE); <see cref="DefaultMaskingState"/> keeps the lowercase token of the object hash.</summary>
+    private static string ToApiMaskingState(string token) => token switch
+    {
+        "pseudonymised" => MaskingPseudonymisedApi,
+        "masked" => MaskingMaskedApi,
+        _ => MaskingClearApi
+    };
+
+    /// <summary>The lowercase kind token of the object hash input; the wire form is <c>ToWire()</c> (UPPER_SNAKE).</summary>
     private static string KindName(DiscoveryObjectKind kind) => kind switch
     {
         DiscoveryObjectKind.Table => "table",
@@ -821,7 +837,7 @@ public sealed partial class ExternalCatalogReader(
     };
 
     private static string NormalizeChangeKind(string kind) =>
-        string.Equals(kind, "REMOVED", StringComparison.OrdinalIgnoreCase) ? "removed" : "upsert";
+        string.Equals(kind, ChangeKindRemoved, StringComparison.OrdinalIgnoreCase) ? ChangeKindRemoved : ChangeKindUpsert;
 
     internal static bool IsAppOnlyPrincipal(ClaimsPrincipal user) => AppOnlyPrincipal.Is(user);
 

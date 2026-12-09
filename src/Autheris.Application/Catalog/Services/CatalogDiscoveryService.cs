@@ -204,7 +204,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
                 MaskingState: maskingState, IsPrimaryKey: pkSet.Contains(c.ColumnName), IsPiiIndicator: pii,
                 DisplayName: hideText ? null : (colResolved?.Title ?? c.DisplayName ?? c.ColumnName),
                 Description: hideText ? null : (colResolved?.Description ?? c.Description),
-                Classifications: classifications, ClearRequestable: clearRequestable, Role: c.Role?.ToWireName());
+                Classifications: classifications, ClearRequestable: clearRequestable, Role: c.Role?.ToWire());
         }).ToList();
 
         var tableClass = await ResolveTableSensitivityLabelAsync(context.TenantId, metadata, ct).ConfigureAwait(false);
@@ -214,7 +214,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             Indexes: keys.Indexes, DisplayName: tableDisplayName, Description: tableDescription, LongDescription: tableLongDescription, Language: lang,
             // Issue #390: parallel to PrimaryKeys; null unless a column is descending, and never for a key with a hidden column (Restrict drops it).
             PrimaryKeyDirections: KeyDirections.AnyDescending(keys.PrimaryKeyDirections) ? KeyDirections.ToWire(keys.PrimaryKeyDirections) : null,
-            Size: DatasetSizeClassifier.Resolve(metadata), Kind: metadata.Table.ObjectKind.ToWireName(),
+            Size: DatasetSizeClassifier.Resolve(metadata), Kind: metadata.Table.ObjectKind.ToWire(),
             SourceDescription: Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeSourceDescription(metadata.Table.SourceDescription),
             SourceMeta: Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeSourceMeta(metadata.Table.SourceMeta),
             Warnings: Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.IsUnpagedHttpTable(metadata)
@@ -561,7 +561,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         var own = new Dictionary<TableIdentifier, IReadOnlySet<string>>();
         foreach (var obj in objs)
         {
-            // Plain procedures are added once below from the registered catalog (GRANTED, as list_datasets reports them), never twice.
+            // Plain procedures are added once below from the registered catalog (GRANTED, as the search_catalog listing reports them), never twice.
             if (obj.Kind == DiscoveryObjectKind.Procedure && !Autheris.Application.Products.ProductSource.IsProductSource(obj.Domain))
             {
                 continue;
@@ -574,7 +574,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             hits.Add(hit);
         }
         hits = await WithJoinRelationsAsync(hits, own, query, context, ct).ConfigureAwait(false);
-        // Procedure hits report GRANTED (as list_datasets does); they are left out under any other access filter.
+        // Procedure hits report GRANTED (as the search_catalog listing does); they are left out under any other access filter.
         var visibleProcs = query.AccessStatus is null or DiscoveryAccessState.Granted
             ? await GetVisibleProceduresAsync(context, ct).ConfigureAwait(false)
             : [];

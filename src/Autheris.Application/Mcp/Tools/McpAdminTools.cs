@@ -533,7 +533,7 @@ public static class McpAdminTools
         {
             response["protection"] = new
             {
-                outcome = protectionOutcome.Outcome.ToString(),
+                outcome = protectionOutcome.Outcome.ToWire(),
                 tableClass = protectionOutcome.Effective.TableClass.ToCanonicalName(),
                 tableMaskCategory = protectionOutcome.Effective.TableMaskCategory,
                 looserThanContainer = protectionOutcome.LooserThanContainer,

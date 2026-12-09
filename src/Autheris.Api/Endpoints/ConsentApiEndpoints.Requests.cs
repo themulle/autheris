@@ -75,7 +75,7 @@ public static partial class ConsentApiEndpoints
         string? updatedAfter = null,
         string? domain = null,
         string? schema = null,
-        string? table = null,
+        string? tableName = null,
         string? requester = null,
         CancellationToken ct = default)
     {
@@ -84,7 +84,7 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem, "updatedSince"))
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem, "updatedSince", "table"))
         {
             return pageProblem!;
         }
@@ -148,7 +148,7 @@ public static partial class ConsentApiEndpoints
                 pageRequest.Limit,
                 domain,
                 schema,
-                table,
+                tableName,
                 effectiveRequester),
             ct).ConfigureAwait(false);
 

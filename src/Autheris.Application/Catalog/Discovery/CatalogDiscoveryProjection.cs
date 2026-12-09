@@ -19,7 +19,7 @@ public static class CatalogDiscoveryProjection
             Domain: obj.Domain,
             Schema: obj.Schema,
             Table: obj.Name,
-            SourceType: obj.Kind.ToWireName(),
+            SourceType: obj.Kind.ToWire(),
             Sensitivity: obj.Sensitivity,
             Description: obj.Description,
             IsActive: true,
@@ -46,7 +46,7 @@ public static class CatalogDiscoveryProjection
             DisplayName: obj.HiddenTextColumns.Contains(c.Name) ? null : (c.DisplayName ?? c.Name),
             Description: obj.HiddenTextColumns.Contains(c.Name) ? null : c.Description,
             Classifications: c.Classifications, ClearRequestable: c.ClearRequestable,
-            Role: c.Role?.ToWireName())).ToList();
+            Role: c.Role?.ToWire())).ToList();
 
         return new CatalogDatasetDetail(
             DatasetId: CatalogObjectNames.ShortName(obj.Domain, obj.Schema, obj.Name),
@@ -66,7 +66,7 @@ public static class CatalogDiscoveryProjection
             PrimaryKeyDirections: KeyDirections.AnyDescending(shape.PrimaryKeyDirections) ? KeyDirections.ToWire(shape.PrimaryKeyDirections) : null,
             RequiredFilterColumns: shape.RequiredFilterColumns.Count == 0 ? null : shape.RequiredFilterColumns,
             RequiredFilterColumnGroups: shape.RequiredFilterColumnGroups.Count == 0 ? null : shape.RequiredFilterColumnGroups,
-            Kind: obj.Kind.ToWireName(),
+            Kind: obj.Kind.ToWire(),
             SourceDescription: obj.SourceDescription,
             SourceMeta: obj.SourceMeta,
             Warnings: obj.Warnings,
@@ -96,6 +96,7 @@ public static class CatalogDiscoveryProjection
             SuggestedGraphQlField: null,
             EffectiveMode: effectiveMode,
             Language: language,
+            // The search hit keeps the lowercase index kind token (CatalogEntryKey); it is not a wire value.
             Kind: obj.Kind.ToWireName(),
             DatasetId: CatalogObjectNames.ShortName(obj.Domain, obj.Schema, obj.Name),
             AccessStatus: CatalogAccessStatus.Of(obj.Access),

@@ -23,6 +23,6 @@ public sealed record ExternalCatalogRelationQuery(string? Direction, string? Q, 
 
 public static class ExternalCatalogRelationKinds
 {
-    public const string ForeignKey = "foreign_key";
-    public const string Inferred = "inferred";
+    public const string ForeignKey = "FOREIGN_KEY";
+    public const string Inferred = "INFERRED";
 }

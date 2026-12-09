@@ -296,7 +296,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
             var entries = httpFacts.GetProperty("tables").EnumerateArray().ToDictionary(t => t.GetProperty("dataset").GetString()!);
             var ordersFact = entries["salesdb.public.orders"];
             ordersFact.GetProperty("rowFilterApplied").GetBoolean().ShouldBeTrue();
-            ordersFact.GetProperty("container").GetProperty("kind").GetString().ShouldBe("Domain");
+            ordersFact.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DOMAIN");
             ordersFact.GetProperty("container").GetProperty("id").GetGuid().ShouldBe(salesDomain.Id);
 
             var notesFact = entries["salesdb.public.notes"];
@@ -429,7 +429,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
 
             var entry = httpFacts.GetProperty("tables")[0];
             entry.GetProperty("dataset").GetString().ShouldBe(Autheris.Application.Catalog.CatalogObjectNames.ShortName(productObjectId).ToLowerInvariant());
-            entry.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DataProduct");
+            entry.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DATA_PRODUCT");
             entry.GetProperty("container").GetProperty("id").GetGuid().ShouldBe(productId);
             entry.GetProperty("origin").GetProperty("domain").GetString().ShouldBe("erp");
             entry.GetProperty("origin").GetProperty("schema").GetString().ShouldBe("dbo");
@@ -636,7 +636,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
                 var entry = httpFacts.GetProperty("tables").EnumerateArray().Single();
                 entry.GetProperty("dataset").GetString().ShouldBe(Autheris.Application.Catalog.CatalogObjectNames.ShortName(virtualModelId));
                 entry.GetProperty("rowFilterApplied").GetBoolean().ShouldBeTrue();
-                entry.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DataProduct");
+                entry.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DATA_PRODUCT");
                 entry.GetProperty("container").GetProperty("id").GetGuid().ShouldBe(modelProductId);
                 entry.GetProperty("origin").GetProperty("domain").GetString().ShouldBe("analytics");
                 entry.GetProperty("origin").GetProperty("schema").GetString().ShouldBe("public");
