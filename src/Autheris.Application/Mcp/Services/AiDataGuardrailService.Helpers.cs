@@ -135,12 +135,14 @@ public sealed partial class AiDataGuardrailService
     /// describe_dataset with brief:true never emits value-bearing statistics. When not brief, a visible dataset for which the
     /// caller holds no data grant (such as an open container or a catalog grant) also emits no value-bearing statistics
     /// (DiscoveryAccessMapper withholds them unless the read decision is allowed); when the caller holds a data grant (or admin
-    /// view), the decision point decides so a policy denial blocks value-bearing profiles.
+    /// view), the decision point decides so a policy denial blocks value-bearing profiles. The compact format is never value-free.
     /// </summary>
     private async ValueTask<bool> IsValueFreeDescribeAsync(
         McpToolDefinition tool, string? argumentsJson, McpSessionContext sessionContext, TableIdentifier table, CancellationToken ct)
     {
-        if (!tool.Name.Equals(McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase))
+        // The compact format (former get_table_schema) always needs a data grant: every named dataset reaches the decision point.
+        if (!tool.Name.Equals(McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase) ||
+            McpDatasetTools.IsCompactDescribe(tool.Name, argumentsJson))
         {
             return false;
         }

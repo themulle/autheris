@@ -20,7 +20,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// The <c>join_relations</c> of <c>search_catalog</c> come from the stored table relations and are filtered by the caller's own view:
+/// The <c>join_relations</c> of <c>search_catalog</c> (<c>includeJoins: true</c>) come from the stored table relations and are filtered by the caller's own view:
 /// a table of another tenant and a column the caller is denied never show up, over the real pipeline.
 /// </summary>
 [Trait("Category", "Security")]
@@ -182,7 +182,7 @@ public sealed class JoinRelationsIntegrationSecurityTests : IClassFixture<JoinRe
     private static async Task<(string Raw, List<JsonElement> Hits)> SearchAsync(HttpClient client, string query)
     {
         await using var mcp = await McpTestClient.ConnectAsync(client);
-        var (isError, text) = await McpTestClient.CallAsync(mcp, "search_catalog", new { query });
+        var (isError, text) = await McpTestClient.CallAsync(mcp, "search_catalog", new { query, includeJoins = true });
         isError.ShouldBeFalse(text);
         using var doc = JsonDocument.Parse(text);
         return (text, doc.RootElement.GetProperty("datasets").EnumerateArray().Select(static d => d.Clone()).ToList());
@@ -198,7 +198,7 @@ public sealed class JoinRelationsIntegrationSecurityTests : IClassFixture<JoinRe
 
         var relation = hits.Single(h => h.GetProperty("table").GetString() == "dom_a.main.orders_a").GetProperty("join_relations").EnumerateArray()
             .Single(r => r.GetProperty("target_table").GetString() == "dom_a.main.customers_a");
-        relation.GetProperty("direction").GetString().ShouldBe("outgoing");
+        relation.GetProperty("direction").GetString().ShouldBe("OUTGOING");
         relation.GetProperty("join_condition").GetString().ShouldBe("orders_a.customer_id = customers_a.id");
     }
 

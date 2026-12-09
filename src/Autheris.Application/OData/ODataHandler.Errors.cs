@@ -54,8 +54,8 @@ public sealed partial class ODataHandler
                 return Error(400, ODataErrorCodes.ResponseTooLarge, ODataErrorCodes.FixedMessage(ODataErrorCodes.ResponseTooLarge)!);
             case Autheris.Domain.Exceptions.TableNotFoundException nfEx:
                 _logger.LogWarning("OData query for {Table} not found: {Message}", table, nfEx.Message);
-                // Same answer as for a denied table outside Development: no existence oracle.
-                return _verboseErrors ? Error(404, ODataErrorCodes.ResourceNotFound, nfEx.Message) : Error(403, "ACCESS_DENIED", GenericDenied);
+                // Same answer as for a hidden table in every environment (also Development): no existence oracle, no exception text.
+                return Error(403, ODataErrorCodes.AccessDenied, GenericDenied);
             case Autheris.Domain.Exceptions.GatewayUnauthorizedException unEx:
                 _logger.LogWarning("OData query for {Table} unauthorized: {Message}", table, unEx.Message);
                 return Error(401, "UNAUTHORIZED", ODataErrorCodes.UnauthorizedMessage);
@@ -87,6 +87,10 @@ public sealed partial class ODataHandler
                 // O7: deadlock, failover, exhausted pool: retryable, and the database error text stays in the log.
                 _logger.LogWarning(ex, "OData query for {Table} failed with a transient data source error.", table);
                 return Error(503, ODataErrorCodes.ServiceUnavailable, ODataErrorCodes.FixedMessage(ODataErrorCodes.ServiceUnavailable)!, UnavailableRetryAfterSeconds);
+            case var ex when Autheris.Application.Sql.Services.SqlDataSourceResolver.IsSourceNotUsableDenial(ex):
+                // A source that is not enabled or not allowed for the tenant: its entity sets are hidden, so the answer is the missing one.
+                _logger.LogWarning("OData query for {Table} names a source that is not usable.", table);
+                return Error(403, ODataErrorCodes.AccessDenied, GenericDenied);
             case var ex when Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped):
                 _logger.LogWarning("OData query for {Table} rejected by SQL compiler or policy: {Code}", table, mapped.Code);
                 Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.RecordOutcome(mapped);
