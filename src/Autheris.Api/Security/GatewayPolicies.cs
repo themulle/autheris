@@ -519,6 +519,18 @@ public static class GatewayPolicies
     private static bool AllowsGovernanceAdmin(AuthorizationHandlerContext ctx)
         => HasTenantBoundRole(ctx, nameof(GatewayRole.GovernanceAdmin));
 
+    /// <summary>
+    /// True when the request satisfies the <see cref="GovernanceAdmin"/> policy exactly as an endpoint with
+    /// <c>.RequireAuthorization(GatewayPolicies.GovernanceAdmin)</c> evaluates it (authenticated user, tenant-bound role in the request scope).
+    /// For code that lists what such an endpoint would accept, so the listing and the endpoint never disagree.
+    /// </summary>
+    internal static bool SatisfiesGovernanceAdminPolicy(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.User?.Identity?.IsAuthenticated == true &&
+               AllowsGovernanceAdmin(new AuthorizationHandlerContext([], context.User, context));
+    }
+
     private static bool AllowsItAdmin(AuthorizationHandlerContext ctx)
     {
         if (ctx.User?.Identity?.IsAuthenticated != true)

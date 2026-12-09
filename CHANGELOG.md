@@ -97,6 +97,7 @@ Everything an API client has to change when upgrading from 2.7.0. All changes sh
 - The owner of a data product or semantic model is named like on tables: the contact of its base table's governance domain when that domain is owned by the same group, otherwise the SCIM group name; it was often empty (#1761).
 - Catalog facets count semantic models in the `semantic` domain as well as under their origin tables (#1761).
 - Discovery treats a table with a tenant column as row-restricted for every caller: stored samples (uploaded samples and the import preview), the uploaded row count and size, and value statistics (distinct counts, lengths, min, max, top values) are no longer shown for it, since they describe the rows of every tenant while governed reads return only the caller's tenant rows (#1778).
+- The approver inbox (`GET /api/v1/me/inbox`) lists pending access-profile assignments only to callers who pass the GovernanceAdmin policy of the decision route; other callers no longer see profile and assignment ids, and their inbox no longer reads the pending assignments or the catalog (#1779).
 
 ## [2.7.0] - 2026-12-08
 
