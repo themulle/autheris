@@ -57,7 +57,7 @@ public sealed class FootprintBudgetTests
         metrics.GetProperty("governedQueryWarmP99Milliseconds").GetProperty("budget").GetDouble().ShouldBe(200.0);
 
         var ciMetric = metrics.GetProperty("ciPrWallClockMedianMinutes");
-        ciMetric.GetProperty("budget").GetDouble().ShouldBe(240.0); // interim for v2.6.1 (owner decision 2026-12-06, #1686); revert to 120, target 30 (#523)
+        ciMetric.GetProperty("budget").GetDouble().ShouldBe(20.0); // median active PR run time since #1725 (14.1 min) + 20 %, rounded up to 5 min (#1686)
         ciMetric.GetProperty("tolerancePercent").GetDouble().ShouldBe(0.0);
         ciMetric.GetProperty("comparison").GetString().ShouldBe("lessThan");
     }
