@@ -413,6 +413,15 @@ if command -v helm >/dev/null 2>&1; then
         --set gateway.redis.existingSecret=sentinel-redis-secret --set 'gateway.redis.configurationSecretKey=   '
     expect_failure_no_leak "blank Redis existingSecret" "${HA_REDIS_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" --set gateway.redis.existingSecret=
     expect_failure_no_leak "whitespace Redis existingSecret" "${HA_REDIS_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" --set 'gateway.redis.existingSecret=   '
+    DP_MSG="gateway.dataProtection.existingClaim .* is required when replicaCount is above 1"
+    expect_failure_no_leak "autoscaling without Data Protection claim" "${DP_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" --set gateway.dataProtection.existingClaim=
+    expect_failure_no_leak "replicas 2 without Data Protection claim" "${DP_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" --set replicaCount=2 --set autoscaling.enabled=false --set 'gateway.dataProtection.existingClaim=   '
+    for baddir in /tmp /a/../b /app /app/data / /tmp/x relative; do
+        expect_failure_no_leak "Data Protection keyDirectory ${baddir}" "gateway.dataProtection.keyDirectory must" "sentinel-dp-claim" "${BASE[@]}" "${ENTRA[@]}" \
+            --set gateway.dataProtection.existingClaim=sentinel-dp-claim --set "gateway.dataProtection.keyDirectory=${baddir}"
+    done
+    expect_failure "extraEnv Data Protection key directory is reserved" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=Gateway__DataProtection__KeyDirectory' --set-string 'extraEnv[0].value=/tmp/k'
     expect_failure_no_leak "HA without shared scratch and without affinity" "${HA_AFF_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" "${NO_AFF[@]}"
     expect_failure_no_leak "string false affinity does not count" "${HA_AFF_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" --set-string highAvailability.sessionAffinity.enabled=false
     expect_failure_no_leak "sticky cookie Secure disabled" "cookie.secure and .httpOnly must stay true" "" "${BASE[@]}" "${ENTRA[@]}" --set highAvailability.sessionAffinity.cookie.secure=false
@@ -432,6 +441,17 @@ if command -v helm >/dev/null 2>&1; then
 
     expect_success "default HA values (affinity on, default Redis) render" "${BASE[@]}" "${ENTRA[@]}"
     expect_success "HA with shared scratch claim and affinity off" "${BASE[@]}" "${ENTRA[@]}" "${NO_AFF[@]}" --set highAvailability.sharedScratch.existingClaim=scratch-rwx
+    expect_success "single replica without Data Protection claim" "${BASE[@]}" "${ENTRA[@]}" --set replicaCount=1 --set autoscaling.enabled=false \
+        --set gateway.dataProtection.existingClaim=
+    if ! DPOUT="$(render "${BASE[@]}" "${ENTRA[@]}" --set gateway.dataProtection.existingClaim=dp-rwx)"; then
+        echo "ERROR: Data Protection Helm render failed: ${DPOUT}" >&2
+        FAILURES=$((FAILURES + 1))
+    else
+        DP_DEP="$(awk '/^kind: Deployment$/{flag=1} /^---$/{flag=0} flag' <<<"${DPOUT}")"
+        grep -q 'name: Gateway__DataProtection__KeyDirectory$' <<<"${DP_DEP}" || { echo "ERROR: Deployment render lacks Gateway__DataProtection__KeyDirectory" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'claimName: dp-rwx' <<<"${DP_DEP}" || { echo "ERROR: Deployment render does not mount the Data Protection claim" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'name: Gateway__HighAvailability__Replicas$' <<<"${DP_DEP}" || { echo "ERROR: Deployment render lacks Gateway__HighAvailability__Replicas for a multi-replica release" >&2; FAILURES=$((FAILURES + 1)); }
+    fi
     expect_success "single replica without Redis and without affinity" "${BASE[@]}" "${ENTRA[@]}" --set replicaCount=1 --set autoscaling.enabled=false \
         --set gateway.redis.enabled=false "${NO_AFF[@]}"
     if ! HAOUT="$(render "${BASE[@]}" "${ENTRA[@]}" "${NO_AFF[@]}" --set highAvailability.sharedScratch.existingClaim=scratch-rwx --set governanceMigrationJob.enabled=true)"; then
