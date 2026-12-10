@@ -26,9 +26,6 @@ public static class ApprovalInboxEndpoints
 {
     internal const string RouteId = "me.inbox";
 
-    /// <summary>Items merged from all sources; five sources of at most <see cref="InboxSourceLimits.PerSourceCap"/> each.</summary>
-    internal const int MergeCap = 5 * InboxSourceLimits.PerSourceCap;
-
     private const int MaxPositionLength = 200;
     private const string KindName = "kind";
     private const string CursorName = "cursor";
@@ -107,10 +104,11 @@ public static class ApprovalInboxEndpoints
                     continue;
                 }
 
+                // The merge is bounded by the source count times the per-source cap; a source above its cap breaks its contract.
                 var result = await source.ListAsync(context, InboxSourceLimits.PerSourceCap, ct).ConfigureAwait(false);
-                if (merged.Count + result.Items.Count > MergeCap)
+                if (result.Items.Count > InboxSourceLimits.PerSourceCap)
                 {
-                    throw new InvalidOperationException("The inbox merge cap was exceeded.");
+                    throw new InvalidOperationException("An inbox source exceeded the per-source cap.");
                 }
 
                 merged.AddRange(result.Items);

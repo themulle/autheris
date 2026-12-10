@@ -217,7 +217,7 @@ public sealed class ApprovalInboxEndpointTests
     [Fact]
     public async Task SourceCap_And_ScanCap_Bound_Work()
     {
-        // SEC-1621-16: every source is asked for at most the per-source cap and a merge above five caps is refused.
+        // SEC-1621-16: every source is asked for at most the per-source cap and a source answering above it is refused.
         var source = new FixedSource(ApprovalKind.ConsentRequest, []);
         var ctx = Context(Alice);
 
@@ -226,10 +226,31 @@ public sealed class ApprovalInboxEndpointTests
         source.LastCap.ShouldBe(InboxSourceLimits.PerSourceCap);
         InboxSourceLimits.ScanCap.ShouldBeGreaterThan(InboxSourceLimits.PerSourceCap);
 
-        var overflow = new FixedSource(ApprovalKind.ConsentRequest, Enumerable.Range(0, InboxSourceLimits.PerSourceCap * 5 + 1).Select(i => Item(ApprovalKind.ConsentRequest, $"c-{i}", T0)).ToList());
+        var overflow = new FixedSource(ApprovalKind.ConsentRequest, Enumerable.Range(0, InboxSourceLimits.PerSourceCap + 1).Select(i => Item(ApprovalKind.ConsentRequest, $"c-{i}", T0)).ToList());
         var overflowCtx = Context(Alice);
         var (status, _) = await ExecuteAsync(await Get(overflowCtx, overflow), overflowCtx);
         status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    [Fact]
+    public async Task EverySource_AtItsCap_IsMerged_NotRefused()
+    {
+        // Issue #1783: six sources of up to the per-source cap each are a large backlog, not an unavailable inbox.
+        var sources = Enum.GetValues<ApprovalKind>()
+            .Select(kind => new FixedSource(
+                kind,
+                Enumerable.Range(0, InboxSourceLimits.PerSourceCap).Select(i => Item(kind, $"{kind}-{i}", T0.AddSeconds(i))).ToList(),
+                truncated: true))
+            .ToArray();
+        sources.Length.ShouldBeGreaterThan(5);
+        var ctx = Context(Alice);
+
+        var (status, body) = await ExecuteAsync(await Get(ctx, sources), ctx);
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        Ids(body).ShouldNotBeEmpty();
+        NextCursor(body).ShouldNotBeNull();
+        TruncatedKinds(body)!.Count.ShouldBe(sources.Length);
     }
 
     [Fact]
