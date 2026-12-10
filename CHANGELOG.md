@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-10
+
+Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. It contains the API unification (#1570), which is **breaking for API clients**: read *Client migration* below before upgrading. Two forward governance schema steps run on startup: `0002_classification_source_provenance` and `0003_access_profile_assignment_decisions`. **Breaking for multi-replica installs:** a shared Data Protection key ring must be encrypted with a certificate (#1780; chart value `gateway.dataProtection.certificate.existingSecret`), and a canonical ClusterAdmin must send `X-Tenant-ID` on single-tenant administration routes (#1781).
+
 ### Client migration
 Everything an API client has to change when upgrading from 2.7.0. All changes ship without aliases. Removed and moved routes answer `404`; an old query parameter answers `400 INVALID_QUERY` on the routes that validate their parameters and is ignored on the others; the old tenant selectors answer `400 INVALID_QUERY` (see *Tenant selection*). Details are in the **Breaking** entries.
 
