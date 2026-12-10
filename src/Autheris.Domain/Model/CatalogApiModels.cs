@@ -74,8 +74,9 @@ public sealed record CatalogDatasetDetail(
 }
 
 /// <summary>
-/// Lineage of a dataset in the REST catalog detail: the node and only the downstream datasets the caller may see.
-/// <paramref name="HasLineage"/> is false for a dataset without a node the caller may see (unknown, foreign and hidden nodes look alike).
+/// Lineage of a dataset in the REST catalog detail: the node and only the direct upstream and downstream datasets the caller may see.
+/// <paramref name="HasLineage"/> is false for a dataset without a node the caller may see (unknown, foreign and hidden nodes look alike);
+/// <paramref name="Truncated"/> is set when a direction was cut by the per-direction node cap (100).
 /// </summary>
 public sealed record CatalogDatasetLineage(
     bool HasLineage,
@@ -85,7 +86,9 @@ public sealed record CatalogDatasetLineage(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? Type = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? OwnerTeam = null);
+    string? OwnerTeam = null,
+    IReadOnlyList<string>? UpstreamNodes = null,
+    bool Truncated = false);
 
 public sealed record CatalogOperationArgumentDto(
     string Name,
