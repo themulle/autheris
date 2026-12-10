@@ -887,7 +887,7 @@ public sealed partial class GovernedSqlExecutor
                 : caught;
 
             // A driver error is reduced to a stable code first; the original is logged server-side only (see SanitizeProviderError).
-            var sanitized = NameUnknownColumn(SanitizeProviderError(ex, binderDialect, dsName, BindsValueFromTheCaller(compiled, clientValues)), rewrite.ColumnProbe, binderDialect);
+            var sanitized = NameUnknownColumn(SanitizeProviderError(ex, binderDialect, dsName, compiled, clientValues), rewrite.ColumnProbe, binderDialect);
             var reported = sanitized ?? ex;
 
             if (!dmlContext.IsDml)

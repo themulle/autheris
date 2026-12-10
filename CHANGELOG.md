@@ -23,10 +23,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [2.8.1] - 2026-12-10
 
-Patch release for the container images. The v2.8.0 `autheris-full` image was not published: its release vulnerability gate found HIGH vulnerabilities in the .NET 11.0.0 runtime of the base image, which became known after the core image had been scanned. The release binaries were not affected (they are built with SDK 11.0.101 and ship runtime 11.0.1).
+Patch release for the container images and SQL Server source recovery (#1810). The v2.8.0 `autheris-full` image was not published: its release vulnerability gate found HIGH vulnerabilities in the .NET 11.0.0 runtime of the base image, which became known after the core image had been scanned. The release binaries were not affected (they are built with SDK 11.0.101 and ship runtime 11.0.1).
 
 ### Security
 - Container base image `mcr.microsoft.com/dotnet/aspnet` raised from 11.0.0 to 11.0.1 (digest-pinned): fixes CVE-2026-128145, CVE-2026-133285, CVE-2026-133298 and CVE-2026-136572 (HIGH) and the medium ASP.NET Core runtime advisories in both the `autheris` and `autheris-full` images. Upgrade the v2.8.0 core image to 2.8.1.
+
+### Fixed
+- SQL Server sources no longer fail every statement with `SQL_PROVIDER_ERROR` until a restart after one broken session (#1810). A timeout, a cancelled command, "A severe error occurred on the current command" (number 0, class 11 or higher) or a transport error now clears the pool of that connection on every source path, so the poisoned session is never handed out again; evictions are logged, counted in `autheris.datasource.connection.evictions{data_source,reason}` and reported by the `DataSources` readiness component as degraded for 60 s. Provider error logs now carry the driver message, the inner exception and the SQL Server error list with every bound value and quoted literal redacted, also for statements that bind caller values; the client response is unchanged.
 
 ## [2.8.0] - 2026-12-10
 

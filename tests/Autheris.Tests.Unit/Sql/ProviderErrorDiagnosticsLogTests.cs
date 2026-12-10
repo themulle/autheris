@@ -14,8 +14,8 @@ using TrinoSqlEngine.Ast.Emit;
 using Xunit;
 
 /// <summary>
-/// The server-side log of a sanitized provider error carries the provider's number, severity class, SQLSTATE and error class (value-free),
-/// never the driver message and never a bound value.
+/// The server-side log of a sanitized provider error carries the provider's number, severity class, SQLSTATE and error class (value-free)
+/// and, since #1810, the driver message with every bound value and quoted literal redacted; never a bound value.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class ProviderErrorDiagnosticsLogTests
@@ -65,7 +65,7 @@ public sealed class ProviderErrorDiagnosticsLogTests
     }
 
     [Fact]
-    public async Task ProviderErrorLog_ContainsNumberAndClass_NotMessage()
+    public async Task ProviderErrorLog_ContainsNumberAndClass_AndOnlyTheRedactedMessage()
     {
         const string Quoted = "quoted-driver-text-xyz";
 
@@ -74,7 +74,10 @@ public sealed class ProviderErrorDiagnosticsLogTests
         sqlServerLine.ShouldContain("ErrorNumber=8116");
         sqlServerLine.ShouldContain("ErrorSeverityClass=16");
         sqlServerLine.ShouldContain("ErrorType=SqlServerLikeException");
-        sqlServerLine.ShouldNotContain(Quoted);
+        sqlServerLine.ShouldContain($"ProviderMessage={Quoted}", Case.Sensitive, "an unquoted driver text without bound values is logged (#1810)");
+
+        var quotedValue = await RunAsync("SqlServer", new SqlServerLikeException($"Conversion failed for '{Quoted}'.", 245, 16));
+        quotedValue.Messages.Single(m => m.Contains("WebSQL provider error")).ShouldNotContain(Quoted);
 
         var oracle = await RunAsync("Oracle", new Oracle.Fake.FakeOracleException(942));
         oracle.Messages.Single(m => m.Contains("WebSQL provider error")).ShouldContain("ErrorNumber=ORA-00942");
@@ -85,7 +88,6 @@ public sealed class ProviderErrorDiagnosticsLogTests
         var databricks = await RunAsync("Databricks", new DatabricksLikeFailure(Quoted, "UNRESOLVED_COLUMN.WITH_SUGGESTION"));
         var databricksLine = databricks.Messages.Single(m => m.Contains("WebSQL provider error"));
         databricksLine.ShouldContain("ErrorClass=UNRESOLVED_COLUMN.WITH_SUGGESTION");
-        databricksLine.ShouldNotContain(Quoted);
     }
 
     [Theory]

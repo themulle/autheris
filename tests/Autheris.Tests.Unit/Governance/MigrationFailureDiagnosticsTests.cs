@@ -110,7 +110,11 @@ public sealed class MigrationFailureDiagnosticsTests
         ?? typeof(SqlException).Assembly.GetName().Version?.ToString()
         ?? "unknown";
 
-    internal static SqlException? TryCreateSqlException(int number, int lineNumber)
+    internal static SqlException? TryCreateSqlException(int number, int lineNumber) =>
+        TryCreateSqlException(number, lineNumber, errorClass: 15, state: 1, message: "Incorrect syntax near 'secret-token'.", procedure: "proc");
+
+    /// <summary>A real <see cref="SqlException"/> with one error (internal SqlClient API by reflection; null when the API changed).</summary>
+    internal static SqlException? TryCreateSqlException(int number, int lineNumber, byte errorClass, byte state, string message, string procedure)
     {
         try
         {
@@ -123,7 +127,7 @@ public sealed class MigrationFailureDiagnosticsTests
                 return null;
             }
 
-            var error = ctor.Invoke([number, (byte)1, (byte)15, "server", "Incorrect syntax near 'secret-token'.", "proc", lineNumber, 0, null]);
+            var error = ctor.Invoke([number, state, errorClass, "server", message, procedure, lineNumber, 0, null]);
             if (Activator.CreateInstance(typeof(SqlErrorCollection), nonPublic: true) is not SqlErrorCollection collection)
             {
                 return null;
