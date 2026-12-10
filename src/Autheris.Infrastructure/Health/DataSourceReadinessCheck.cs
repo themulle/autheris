@@ -20,7 +20,9 @@ public readonly record struct DataSourceReadiness(HealthCheckComponentResult Com
 /// single-flight, so readiness polls never pile up on a hanging source. Output carries logical data source names and fixed text only,
 /// never a host, connection string or driver message (those are logged). A failing source is degraded; the default data source fails
 /// readiness after <see cref="FailureThreshold"/> consecutive failures (a test seam can switch that off).
-/// Databricks and HTTP sources are not probed.
+/// Databricks and HTTP sources are not probed. A SQL Server source whose statements recently failed with an error that evicted their
+/// connection from the pool (<see cref="SourceConnectionFailureTracker"/>) is re-probed at once and reported as degraded for
+/// <see cref="RecentEvictionWindow"/>; that alone never fails readiness.
 /// </summary>
 public sealed class DataSourceReadinessCheck
 {
@@ -38,6 +40,9 @@ public sealed class DataSourceReadinessCheck
     /// <summary>How long a probe result is reused.</summary>
     internal TimeSpan CacheWindow { get; init; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>How long a source stays degraded after a connection of it was evicted from the pool.</summary>
+    public static readonly TimeSpan RecentEvictionWindow = TimeSpan.FromSeconds(60);
+
     private static readonly ConcurrentDictionary<string, int> ReachableBySource = new(StringComparer.OrdinalIgnoreCase);
 
     // one process-wide gauge (a meter instrument per check instance would duplicate the series)
@@ -51,6 +56,7 @@ public sealed class DataSourceReadinessCheck
     private readonly IDataSourceOptionsResolver? _enablement;
     private readonly ILogger<DataSourceReadinessCheck> _logger;
     private readonly TimeProvider _time;
+    private readonly SourceConnectionFailureTracker? _failures;
     private readonly ConcurrentDictionary<string, SourceState> _states = new(StringComparer.OrdinalIgnoreCase);
 
     public DataSourceReadinessCheck(
@@ -58,13 +64,15 @@ public sealed class DataSourceReadinessCheck
         ISqlConnectionFactory connectionFactory,
         ILogger<DataSourceReadinessCheck> logger,
         IDataSourceOptionsResolver? enablement = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        SourceConnectionFailureTracker? failures = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _enablement = enablement;
         _time = timeProvider ?? TimeProvider.System;
+        _failures = failures;
         _ = ReachableGauge;
     }
 
@@ -87,12 +95,18 @@ public sealed class DataSourceReadinessCheck
         var results = await Task.WhenAll(probes).WaitAsync(ct).ConfigureAwait(false);
 
         List<string>? failing = null;
+        List<string>? evicting = null;
         bool failsReadiness = false;
         var defaultName = gateway.WebSql?.DefaultDataSourceName;
         foreach (var result in results)
         {
             if (result.Reachable)
             {
+                if (_failures?.EvictedWithin(result.Name, RecentEvictionWindow) == true)
+                {
+                    (evicting ??= []).Add(result.Name);
+                }
+
                 continue;
             }
 
@@ -105,17 +119,27 @@ public sealed class DataSourceReadinessCheck
             }
         }
 
+        string? recent = null;
+        if (evicting is not null)
+        {
+            evicting.Sort(StringComparer.OrdinalIgnoreCase);
+            recent = $"recent connection errors on data sources: {string.Join(", ", evicting)}";
+        }
+
         if (failing is null)
         {
             return new DataSourceReadiness(
-                new HealthCheckComponentResult(ComponentName, true, $"All {results.Length} data sources reachable."), false);
+                new HealthCheckComponentResult(ComponentName, true, recent is null
+                    ? $"All {results.Length} data sources reachable."
+                    : $"degraded: {recent} (see gateway logs)."), false);
         }
 
         failing.Sort(StringComparer.OrdinalIgnoreCase);
         var names = string.Join(", ", failing);
+        var suffix = recent is null ? string.Empty : $"; {recent}";
         var description = failsReadiness
-            ? $"Default data source not reachable: {names} (see gateway logs)."
-            : $"degraded: data sources not reachable: {names} (see gateway logs).";
+            ? $"Default data source not reachable: {names}{suffix} (see gateway logs)."
+            : $"degraded: data sources not reachable: {names}{suffix} (see gateway logs).";
         return new DataSourceReadiness(new HealthCheckComponentResult(ComponentName, !failsReadiness, description), failsReadiness);
     }
 
@@ -153,7 +177,9 @@ public sealed class DataSourceReadinessCheck
                 return running;
             }
 
-            if (state.Last is { } last && _time.GetElapsedTime(state.LastAt, _time.GetTimestamp()) < CacheWindow)
+            // a connection evicted after the last probe invalidates the cached result
+            if (state.Last is { } last && _time.GetElapsedTime(state.LastAt, _time.GetTimestamp()) < CacheWindow &&
+                !(_failures?.LastEviction(name) is { } evictedAt && evictedAt > state.LastAt))
             {
                 return Task.FromResult(last);
             }

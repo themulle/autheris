@@ -50,12 +50,38 @@ public sealed partial class GovernedSqlExecutor
         clientValues.Values.Any(v => v is ClientListValue) ||
         compiled.Parameters.Any(p => p.Origin == ParameterOrigin.Policy && p.SourceName != null && Autheris.Application.Identity.Attributes.CallerAttributeParameterName.IsReserved(p.SourceName));
 
+    /// <summary>Every value bound to the statement (client scalars, client list elements, compiled policy and tenant values), for log redaction.</summary>
+    internal static IEnumerable<object?> BoundValuesOf(CompiledSql compiled, IReadOnlyDictionary<string, object?> clientValues)
+    {
+        foreach (var value in clientValues.Values)
+        {
+            if (value is ClientListValue list)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    yield return list[i];
+                }
+            }
+            else
+            {
+                yield return value;
+            }
+        }
+
+        foreach (var parameter in compiled.Parameters)
+        {
+            yield return parameter.Value;
+        }
+    }
+
     /// <summary>
     /// A driver error becomes a typed error with a stable code and fixed message. Timeouts, unavailability and drift
-    /// are classified first (504, 503, 502). Non-driver errors pass through unchanged.
+    /// are classified first (504, 503, 502). Non-driver errors pass through unchanged. The log carries the driver message, the inner
+    /// exception and the provider error list with every bound value redacted; the exception object only when no caller value is bound.
     /// </summary>
-    private GovernedSqlException? SanitizeProviderError(Exception error, TargetSqlDialect dialect, string dataSourceName, bool clientListsBound)
+    private GovernedSqlException? SanitizeProviderError(Exception error, TargetSqlDialect dialect, string dataSourceName, CompiledSql compiled, IReadOnlyDictionary<string, object?> clientValues)
     {
+        bool clientListsBound = BindsValueFromTheCaller(compiled, clientValues);
         if (error is GovernedSqlException || !IsProviderError(error))
         {
             return null;
@@ -71,16 +97,19 @@ public sealed partial class GovernedSqlExecutor
         // a recursion limit (SQL Server 530, Oracle ORA-32044) is logged by type and number only, never with the driver message.
         var diagnostics = DataAccessErrorClassifier.Describe(error);
         var traceId = Activity.Current?.TraceId.ToString();
-        if (clientListsBound || mapped.Code == GovernedSqlErrorCodes.LimitExceeded)
+        bool recursionLimit = mapped.Code == GovernedSqlErrorCodes.LimitExceeded;
+        // the driver texts with every bound value, quoted literal and echoed data value removed (none for a recursion limit)
+        var details = recursionLimit ? default : ProviderErrorDetails.Describe(error, BoundValuesOf(compiled, clientValues));
+        if (clientListsBound || recursionLimit)
         {
-            // driver messages can carry bound values; the exception is not logged when client lists are bound.
-            _logger?.LogWarning("WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorNumber={ErrorNumber} ErrorSeverityClass={ErrorSeverityClass} ErrorState={ErrorState} ErrorClass={ErrorClass} TraceId={TraceId}",
-                dataSourceName, dialect, diagnostics.ErrorType, diagnostics.ErrorNumber, diagnostics.ErrorSeverityClass, diagnostics.SqlState, diagnostics.ErrorClass, traceId);
+            // driver messages can carry bound values; the exception is not logged when caller values or client lists are bound.
+            _logger?.LogWarning("WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorNumber={ErrorNumber} ErrorSeverityClass={ErrorSeverityClass} ErrorState={ErrorState} ErrorClass={ErrorClass} ProviderMessage={ProviderMessage} InnerError={InnerError} ProviderErrors={ProviderErrors} ClientConnectionId={ClientConnectionId} TraceId={TraceId}",
+                dataSourceName, dialect, diagnostics.ErrorType, diagnostics.ErrorNumber, diagnostics.ErrorSeverityClass, diagnostics.SqlState, diagnostics.ErrorClass, details.Message, details.InnerError, details.Errors, details.ClientConnectionId, traceId);
         }
         else
         {
-            _logger?.LogWarning(error, "WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorNumber={ErrorNumber} ErrorSeverityClass={ErrorSeverityClass} ErrorState={ErrorState} ErrorClass={ErrorClass} TraceId={TraceId}",
-                dataSourceName, dialect, diagnostics.ErrorType, diagnostics.ErrorNumber, diagnostics.ErrorSeverityClass, diagnostics.SqlState, diagnostics.ErrorClass, traceId);
+            _logger?.LogWarning(error, "WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorNumber={ErrorNumber} ErrorSeverityClass={ErrorSeverityClass} ErrorState={ErrorState} ErrorClass={ErrorClass} ProviderMessage={ProviderMessage} InnerError={InnerError} ProviderErrors={ProviderErrors} ClientConnectionId={ClientConnectionId} TraceId={TraceId}",
+                dataSourceName, dialect, diagnostics.ErrorType, diagnostics.ErrorNumber, diagnostics.ErrorSeverityClass, diagnostics.SqlState, diagnostics.ErrorClass, details.Message, details.InnerError, details.Errors, details.ClientConnectionId, traceId);
         }
 
         return mapped;

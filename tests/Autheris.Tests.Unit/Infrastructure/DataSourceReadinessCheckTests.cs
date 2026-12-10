@@ -205,6 +205,31 @@ public sealed class DataSourceReadinessCheckTests
         factory.Calls.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task Recent_connection_eviction_degrades_the_source_and_invalidates_the_cached_probe()
+    {
+        var time = new FakeTimeProvider();
+        var failures = new Autheris.Infrastructure.Persistence.SourceConnectionFailureTracker(time);
+        var factory = new DelegateFactory((_, _) => Ok());
+        var check = new DataSourceReadinessCheck(Options.Create(Gateway(("main", "SqlServer"), ("infor", "SqlServer"))), factory,
+            NullLogger<DataSourceReadinessCheck>.Instance, timeProvider: time, failures: failures);
+
+        (await check.EvaluateAsync())!.Value.Component.IsHealthy.ShouldBeTrue();
+        factory.Calls.ShouldBe(2);
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        failures.RecordEviction("infor");
+        var degraded = (await check.EvaluateAsync())!.Value;
+
+        factory.Calls.ShouldBe(3, "the evicted source is probed again although its result is still cached");
+        degraded.FailsReadiness.ShouldBeFalse();
+        degraded.Component.IsHealthy.ShouldBeTrue();
+        degraded.Component.Description.ShouldBe("degraded: recent connection errors on data sources: infor (see gateway logs).");
+
+        time.Advance(DataSourceReadinessCheck.RecentEvictionWindow);
+        (await check.EvaluateAsync())!.Value.Component.Description.ShouldStartWith("All 2 data sources reachable");
+    }
+
     private sealed class DelegateFactory(Func<DataSourceConnectionOptions, CancellationToken, Task<DbConnection>> open) : ISqlConnectionFactory
     {
         public int Calls;

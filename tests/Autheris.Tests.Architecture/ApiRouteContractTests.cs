@@ -205,6 +205,54 @@ public sealed class ApiRouteContractTests
         AssertDocumentPathsRegistered(doc, registered, "governance fuzz schema");
     }
 
+    /// <summary>
+    /// The benchmark harnesses run only nightly, so a moved or removed route would otherwise surface there first (#1812).
+    /// Every <c>$BASE/api/...</c> path in <c>benchmarks/scripts/*.sh</c> must match a mapped route; a shell variable stands for
+    /// one value inside a segment and a route parameter matches one segment.
+    /// </summary>
+    [Fact]
+    public void Benchmark_script_routes_are_registered()
+    {
+        using var inventory = RuntimeEndpointInventory.Build();
+        var routes = DocumentRouteLines(inventory.Routes)
+            .Select(l => l[(l.IndexOf(' ') + 1)..])
+            .Distinct(StringComparer.Ordinal)
+            .Select(RoutePathRegex)
+            .ToList();
+
+        var scriptDir = Path.Combine(RepositoryScan.RepoRoot, "benchmarks", "scripts");
+        var used = 0;
+        var missing = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(scriptDir, "*.sh").Order(StringComparer.Ordinal))
+        {
+            foreach (System.Text.RegularExpressions.Match match in ScriptRoutePattern.Matches(File.ReadAllText(file)))
+            {
+                used++;
+                var path = ShellVariablePattern.Replace(match.Groups["path"].Value, "x");
+                if (!routes.Any(r => r.IsMatch(path)))
+                {
+                    missing.Add($"{Path.GetFileName(file)}: {match.Groups["path"].Value}");
+                }
+            }
+        }
+
+        used.ShouldBeGreaterThan(0, "No $BASE/api/... route found in benchmarks/scripts; the extraction pattern no longer matches the scripts.");
+        missing.ShouldBeEmpty("Benchmark scripts call routes that are not mapped: " + string.Join(", ", missing));
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ScriptRoutePattern =
+        new(@"\$\{?[A-Z_]*BASE\}?(?<path>/api/[^""'\s?]*)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static readonly System.Text.RegularExpressions.Regex ShellVariablePattern =
+        new(@"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static System.Text.RegularExpressions.Regex RoutePathRegex(string documentPath)
+    {
+        var parts = System.Text.RegularExpressions.Regex.Split(documentPath, @"\{[^}]+\}");
+        var body = string.Join("[^/]+", parts.Select(System.Text.RegularExpressions.Regex.Escape));
+        return new System.Text.RegularExpressions.Regex("^" + body + "$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    }
+
     private static void AssertDocumentPathsRegistered(JsonDocument doc, HashSet<string> registered, string label)
     {
         var missing = new List<string>();

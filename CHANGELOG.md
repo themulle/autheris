@@ -21,6 +21,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-10
+
+Patch release for the container images and SQL Server source recovery (#1810). The v2.8.0 `autheris-full` image was not published: its release vulnerability gate found HIGH vulnerabilities in the .NET 11.0.0 runtime of the base image, which became known after the core image had been scanned. The release binaries were not affected (they are built with SDK 11.0.101 and ship runtime 11.0.1).
+
+### Security
+- Container base image `mcr.microsoft.com/dotnet/aspnet` raised from 11.0.0 to 11.0.1 (digest-pinned): fixes CVE-2026-128145, CVE-2026-133285, CVE-2026-133298 and CVE-2026-136572 (HIGH) and the medium ASP.NET Core runtime advisories in both the `autheris` and `autheris-full` images. Upgrade the v2.8.0 core image to 2.8.1.
+- Container images upgrade `tar` (CVE-2026-18477, CVE-2026-18508) and `libc-gconv-modules-extra` together with `libc6`/`libc-bin` (CVE-2026-136270) from the Ubuntu security pocket at build time.
+
+### Fixed
+- SQL Server sources no longer fail every statement with `SQL_PROVIDER_ERROR` until a restart after one broken session (#1810). A timeout, a cancelled command, "A severe error occurred on the current command" (number 0, class 11 or higher) or a transport error now clears the pool of that connection on every source path, so the poisoned session is never handed out again; evictions are logged, counted in `autheris.datasource.connection.evictions{data_source,reason}` and reported by the `DataSources` readiness component as degraded for 60 s. Provider error logs now carry the driver message, the inner exception and the SQL Server error list with every bound value and quoted literal redacted, also for statements that bind caller values; the client response is unchanged.
+
 ## [2.8.0] - 2026-12-10
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. It contains the API unification (#1570), which is **breaking for API clients**: read *Client migration* below before upgrading. Two forward governance schema steps run on startup: `0002_classification_source_provenance` and `0003_access_profile_assignment_decisions`. **Breaking for multi-replica installs:** a shared Data Protection key ring must be encrypted with a certificate (#1780; chart value `gateway.dataProtection.certificate.existingSecret`), and a canonical ClusterAdmin must send `X-Tenant-ID` on single-tenant administration routes (#1781).
