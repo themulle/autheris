@@ -101,8 +101,8 @@ public sealed class TableWritePolicyStore(
         cmd.CommandText = IsSqlServer ? UpsertSsSql : UpsertPgSql;
         cmd.AddBound("@tenantId", tenantValue);
         cmd.AddBound("@tableId", normalized.TableId.ToString("D"));
-        cmd.AddBound("@mode", normalized.Mode.ToString());
-        cmd.AddBound("@allowedOps", JsonSerializer.Serialize(normalized.AllowedOperations.Select(static o => o.ToString()).ToArray()));
+        cmd.AddBound("@mode", PersistedVocabularies.TableWriteMode.ToStored(normalized.Mode));
+        cmd.AddBound("@allowedOps", JsonSerializer.Serialize(normalized.AllowedOperations.Select(PersistedVocabularies.WriteOperation.ToStored).ToArray()));
         cmd.AddBound("@writableCols", normalized.WritableColumns is { Count: > 0 } cols ? JsonSerializer.Serialize(cols) : (object)DBNull.Value, DbType.String);
         cmd.AddBound("@requirePk", normalized.RequirePrimaryKeyPredicate, DbType.Boolean);
         cmd.AddBound("@requireRowFilter", normalized.RequireRowFilter, DbType.Boolean);
@@ -137,13 +137,11 @@ public sealed class TableWritePolicyStore(
     {
         var tenant = new TenantId(reader.GetString(0));
         var tableId = Guid.Parse(reader.GetString(1));
-        var mode = Enum.TryParse<TableWriteMode>(reader.GetString(2), ignoreCase: true, out var parsedMode)
-            ? parsedMode
-            : TableWriteMode.ReadOnly;
+        var mode = PersistedVocabularies.TableWriteMode.FromStored(reader.GetString(2));
 
         var rawOps = JsonSerializer.Deserialize<string[]>(reader.GetString(3)) ?? [];
         var ops = rawOps
-            .Select(static s => Enum.TryParse<WriteOperation>(s, ignoreCase: true, out var op) ? op : (WriteOperation?)null)
+            .Select(static s => PersistedVocabularies.WriteOperation.TryFromStored(s, out var op) ? op : (WriteOperation?)null)
             .Where(static o => o.HasValue)
             .Select(static o => o!.Value)
             .Distinct()

@@ -561,7 +561,7 @@ WHERE r.tenant_id = @tenant
                     reader.IsDBNull(1) ? default : new TableIdentifier(reader.GetString(1), reader.GetString(2), reader.GetString(3)),
                     reader.GetString(4),
                     Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture),
-                    ConsentWorkflowSqlMapping.ParseWorkflowModeOrDefault(reader.GetString(6)),
+                    ConsentWorkflowSql.RequireWorkflowMode(reader.GetString(6), "CONSENT_REQUESTS.workflow_mode"),
                     ConsentWorkflowSql.ReadOptionalGuid(reader, 7)));
             }
         }
@@ -701,7 +701,7 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
             StoredTenant.Parse(reader.GetString(0)).Value,
             ConsentWorkflowSqlMapping.TryParseRouteScopeKind(reader.GetString(1), out var scopeKind) ? scopeKind : WorkflowRouteScopeKind.Tenant,
             reader.GetString(2),
-            ConsentWorkflowSqlMapping.ParseWorkflowModeOrDefault(reader.GetString(3)),
+            ConsentWorkflowSql.RequireWorkflowMode(reader.GetString(3), "CONSENT_WORKFLOW_ROUTES.mode"),
             ConsentWorkflowSql.ReadOptionalGuid(reader, 4),
             Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture),
             Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture),

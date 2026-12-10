@@ -22,8 +22,8 @@ internal static class DocLinkOperations
     internal const string DeleteSourceSql = "DELETE FROM DOC_LINKS WHERE " + SourceWhere;
     internal const string ListSourceSql = "SELECT " + Columns + " FROM DOC_LINKS WHERE " + SourceWhere + " ORDER BY target_domain, target_schema, target_name, target_column, link_id";
     internal const string DeleteTenantSql = "DELETE FROM DOC_LINKS WHERE tenant_id = @tenant_id";
-    internal const string DeleteDeletedOfficialDocSql = "DELETE FROM DOC_LINKS WHERE source_kind = 'Document' AND app_id = @app_id AND category = @category AND doc_id = @doc_id AND doc_tenant_id = ''";
-    internal const string DeleteDeletedTenantDocSql = "DELETE FROM DOC_LINKS WHERE tenant_id = @tenant_id AND source_kind = 'Document' AND app_id = @app_id AND category = @category AND doc_id = @doc_id AND doc_tenant_id = @tenant_id";
+    internal const string DeleteDeletedOfficialDocSql = "DELETE FROM DOC_LINKS WHERE source_kind = 'DOCUMENT' AND app_id = @app_id AND category = @category AND doc_id = @doc_id AND doc_tenant_id = ''";
+    internal const string DeleteDeletedTenantDocSql = "DELETE FROM DOC_LINKS WHERE tenant_id = @tenant_id AND source_kind = 'DOCUMENT' AND app_id = @app_id AND category = @category AND doc_id = @doc_id AND doc_tenant_id = @tenant_id";
 
     public static async Task<IReadOnlyList<DocLinkRecord>> ListForTargetsAsync(GovernanceRepository repo, string tenantId, IReadOnlyList<DocLinkTarget> targets, CancellationToken ct)
     {
@@ -77,7 +77,7 @@ internal static class DocLinkOperations
                 await using var cmd = repo.CreateDocCommand(conn, tx, InsertSql);
                 BindSource(cmd, tenant, source);
                 cmd.AddBound("@link_id", Guid.NewGuid(), DbType.Guid);
-                cmd.AddBound("@target_kind", t.Kind.ToString());
+                cmd.AddBound("@target_kind", PersistedVocabularies.DocLinkTargetKind.ToStored(t.Kind));
                 cmd.AddBound("@target_domain", t.Domain);
                 cmd.AddBound("@target_schema", t.Schema);
                 cmd.AddBound("@target_name", t.Name);
@@ -104,7 +104,7 @@ internal static class DocLinkOperations
         await using var cmd = repo.CreateDocCommand(conn, tx, key.TenantId is null ? DeleteDeletedOfficialDocSql : DeleteDeletedTenantDocSql);
         if (key.TenantId is not null) cmd.AddBound("@tenant_id", key.TenantId);
         cmd.AddBound("@app_id", key.AppId);
-        cmd.AddBound("@category", key.Category.ToString());
+        cmd.AddBound("@category", PersistedVocabularies.DocCategory.ToStored(key.Category));
         cmd.AddBound("@doc_id", key.DocId);
         await repo.ExecuteNonQueryAsync(cmd, "Governance.DocLinks.DeleteForDocument", ct).ConfigureAwait(false);
     }
@@ -129,15 +129,15 @@ internal static class DocLinkOperations
         await using var r = await repo.ExecuteReaderAsync(cmd, id, ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
-            var kind = Enum.Parse<DocLinkSourceKind>(r.GetString(2), ignoreCase: true);
+            var kind = PersistedVocabularies.DocLinkSourceKind.FromStored(r.GetString(2));
             var category = r.GetString(4);
             var docId = r.GetString(5);
             var docTenant = r.GetString(6);
             var column = r.GetString(11);
             rows.Add(new DocLinkRecord(
                 r.GetString(0), r.GetGuid(1),
-                new DocLinkSource(kind, r.GetString(3), category.Length == 0 ? null : Enum.Parse<DocCategory>(category, ignoreCase: true), docId.Length == 0 ? null : docId, docTenant.Length == 0 ? null : docTenant),
-                new DocLinkTarget(Enum.Parse<DocLinkTargetKind>(r.GetString(7), ignoreCase: true), r.GetString(8), r.GetString(9), r.GetString(10), column.Length == 0 ? null : column),
+                new DocLinkSource(kind, r.GetString(3), category.Length == 0 ? null : PersistedVocabularies.DocCategory.FromStored(category), docId.Length == 0 ? null : docId, docTenant.Length == 0 ? null : docTenant),
+                new DocLinkTarget(PersistedVocabularies.DocLinkTargetKind.FromStored(r.GetString(7)), r.GetString(8), r.GetString(9), r.GetString(10), column.Length == 0 ? null : column),
                 r.GetString(12), r.GetFieldValue<DateTimeOffset>(13)));
         }
 
@@ -147,9 +147,9 @@ internal static class DocLinkOperations
     private static void BindSource(DbCommand cmd, string tenant, DocLinkSource source)
     {
         cmd.AddBound("@tenant_id", tenant);
-        cmd.AddBound("@source_kind", source.Kind.ToString());
+        cmd.AddBound("@source_kind", PersistedVocabularies.DocLinkSourceKind.ToStored(source.Kind));
         cmd.AddBound("@app_id", source.AppId);
-        cmd.AddBound("@category", source.Category?.ToString() ?? string.Empty);
+        cmd.AddBound("@category", StoredCategory(source.Category));
         cmd.AddBound("@doc_id", source.DocId ?? string.Empty);
         cmd.AddBound("@doc_tenant_id", source.DocTenantId ?? string.Empty);
     }
@@ -157,9 +157,13 @@ internal static class DocLinkOperations
     /// <summary>SHA-256 over the full uniqueness key; the unique index covers this hash because the raw key exceeds SQL Server's 1700-byte index limit.</summary>
     internal static byte[] ComputeKeyHash(string tenant, DocLinkSource source, DocLinkTarget t)
     {
-        var key = string.Join('\u001f', tenant, source.Kind.ToString(), source.AppId, source.Category?.ToString() ?? string.Empty, source.DocId ?? string.Empty, source.DocTenantId ?? string.Empty, t.Kind.ToString(), t.Domain, t.Schema, t.Name, t.Column ?? string.Empty);
+        var key = string.Join('\u001f', tenant, PersistedVocabularies.DocLinkSourceKind.ToStored(source.Kind), source.AppId, StoredCategory(source.Category), source.DocId ?? string.Empty,
+            source.DocTenantId ?? string.Empty, PersistedVocabularies.DocLinkTargetKind.ToStored(t.Kind), t.Domain, t.Schema, t.Name, t.Column ?? string.Empty);
         return System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(key));
     }
+
+    /// <summary>The stored category of a link source; an application source has none and stores the empty string.</summary>
+    private static string StoredCategory(DocCategory? category) => category is { } c ? PersistedVocabularies.DocCategory.ToStored(c) : string.Empty;
 
     private static string Tenant(string tenantId) => TenantScope.RequireTenantString(tenantId, GovernanceTable.DocLinks.ToSqlName());
 }

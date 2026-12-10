@@ -68,7 +68,7 @@ public sealed class AccessProfileStoreSnapshotReadTests
                 return new StubDbDataReader(columns,
                 [
                     ["p1", "tenant-a", "n", null, null, null, "2026-01-01T00:00:00+00:00", null,
-                     "grp", "Group", "2026-01-01T00:00:00+00:00", null, null, null, null, null, "Standard", 0, Guid.NewGuid(), "APPROVED", null, null, null]
+                     "grp", "GROUP", "2026-01-01T00:00:00+00:00", null, null, null, null, null, "STANDARD", 0, Guid.NewGuid(), "APPROVED", null, null, null]
                 ]);
             }
 

@@ -66,7 +66,7 @@ public partial class GovernanceRepository
             cmd.AddBound("@pId", parentTableId);
             cmd.AddBound("@cId", childTableId);
             cmd.AddBound("@relName", relation.RelationName);
-            cmd.AddBound("@card", relation.Cardinality.ToString());
+            cmd.AddBound("@card", PersistedVocabularies.RelationCardinality.ToStored(relation.Cardinality));
             cmd.AddBound("@allowCross", IsPostgreSql ? relation.AllowCrossDataSource : (relation.AllowCrossDataSource ? 1 : 0));
             cmd.AddBound("@relSource", ToRelationSourceWire(relation.Source));
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -78,7 +78,7 @@ public partial class GovernanceRepository
         var keysChanged = await CatalogRowHydrator.ReplaceRelationKeysAsync(conn, tx, storedId, created, parentKeys, childKeys, ct).ConfigureAwait(false);
 
         ct.ThrowIfCancellationRequested();
-        var cardinalityUnchanged = !created && string.Equals(existingCardinality, relation.Cardinality.ToString(), StringComparison.Ordinal);
+        var cardinalityUnchanged = !created && string.Equals(existingCardinality, PersistedVocabularies.RelationCardinality.ToStored(relation.Cardinality), StringComparison.Ordinal);
         if (cardinalityUnchanged && !keysChanged)
         {
             await tx.RollbackAsync(ct).ConfigureAwait(false);

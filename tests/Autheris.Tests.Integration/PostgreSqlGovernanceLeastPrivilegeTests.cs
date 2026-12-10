@@ -485,7 +485,7 @@ public sealed class PostgreSqlGovernanceLeastPrivilegeTests : IClassFixture<Post
         var tenant = "lp-ledger-" + Guid.NewGuid().ToString("N")[..8];
         await ExecAsync(_runtimeConnectionString,
             "INSERT INTO grant_records (tenant_id, seq, id, record_type, grant_source, grantee_type, grantee_ref, object_id, scope_json, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id) " +
-            $"VALUES ('{tenant}', 1, '{Guid.NewGuid()}', 'GRANTED', 'CONSENT_REQUEST', 'USER', 'S-1', 'src.dbo.t', '{{}}', 'S-1', '{{}}', now(), now(), repeat('0', 64), repeat('1', 64), 'sig', 'k1'); " +
+            $"VALUES ('{tenant}', 1, '{Guid.NewGuid()}', 'ISSUED', 'CONSENT_REQUEST', 'USER', 'S-1', 'src.dbo.t', '{{}}', 'S-1', '{{}}', now(), now(), repeat('0', 64), repeat('1', 64), 'sig', 'k1'); " +
             "INSERT INTO consent_events (tenant_id, seq, id, type, subject_id, payload_json, created_at) " +
             $"VALUES ('{tenant}', 1, '{Guid.NewGuid()}', 'consent.granted', 'c1', '{{}}', now())");
 

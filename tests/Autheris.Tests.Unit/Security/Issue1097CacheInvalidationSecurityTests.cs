@@ -541,14 +541,20 @@ public sealed class Issue1097CacheInvalidationSecurityTests
 
             protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
             {
+                if (CommandText.Contains("r.workflow_mode", StringComparison.OrdinalIgnoreCase))
+                {
+                    // The consent has no request row: the LEFT JOIN yields NULLs (internal workflow).
+                    return new ArrayReader(["c0", "c1", "c2"], [[null, null, null]]);
+                }
+
                 if (CommandText.Contains("FROM CONSENTS", StringComparison.OrdinalIgnoreCase))
                 {
                     var now = DateTimeOffset.UtcNow;
                     object?[] row =
                     [
                         store.Table.Domain, store.Table.Schema, store.Table.TableName, store.TenantId,
-                        "User", store.GranteeSid, 0, "Approval", null, null, now.AddDays(-1), now.AddDays(30),
-                        store.TableId.ToString("D"), "Allow", null, store.Table.Domain
+                        "USER", store.GranteeSid, 0, "CONSENT_REQUEST", null, null, now.AddDays(-1), now.AddDays(30),
+                        store.TableId.ToString("D"), "ALLOW", null, store.Table.Domain
                     ];
                     return new ArrayReader(Enumerable.Range(0, row.Length).Select(i => "c" + i).ToArray(), [row]);
                 }

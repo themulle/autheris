@@ -23,7 +23,7 @@ internal static class DataProductStoreSql
     public const string ListPgSql = "SELECT " + Columns + " FROM DATA_PRODUCTS WHERE tenant_id = @tenant_id AND (product_schema > @after_schema OR (product_schema = @after_schema AND product_name > @after_name)) ORDER BY product_schema, product_name LIMIT @limit";
     public const string ListSsSql = "SELECT TOP (@limit) " + Columns + " FROM DATA_PRODUCTS WHERE tenant_id = @tenant_id AND (product_schema > @after_schema OR (product_schema = @after_schema AND product_name > @after_name)) ORDER BY product_schema, product_name";
     // The one cross-tenant read: the schedule worker enumerates every tenant's scheduled views (keyset on tenant, schema, name).
-    private const string ScheduledWhere = " FROM DATA_PRODUCTS WHERE kind = 'View' AND status IN ('Active', 'Stale', 'Invalid') AND load_json LIKE '%\"Mode\":\"Schedule\"%' AND (tenant_id > @after_tenant OR (tenant_id = @after_tenant AND (product_schema > @after_schema OR (product_schema = @after_schema AND product_name > @after_name)))) ORDER BY tenant_id, product_schema, product_name";
+    private const string ScheduledWhere = " FROM DATA_PRODUCTS WHERE kind = 'VIEW' AND status IN ('ACTIVE', 'STALE', 'INVALID') AND load_json LIKE '%\"Mode\":\"Schedule\"%' AND (tenant_id > @after_tenant OR (tenant_id = @after_tenant AND (product_schema > @after_schema OR (product_schema = @after_schema AND product_name > @after_name)))) ORDER BY tenant_id, product_schema, product_name";
     public const string ListScheduledPgSql = "SELECT tenant_id, " + Columns + ScheduledWhere + " LIMIT @limit";
     public const string ListScheduledSsSql = "SELECT TOP (@limit) tenant_id, " + Columns + ScheduledWhere;
     public const string ExistsSql = "SELECT 1 FROM DATA_PRODUCTS WHERE tenant_id = @tenant_id AND product_schema = @product_schema AND product_name = @product_name";
@@ -32,7 +32,7 @@ internal static class DataProductStoreSql
 
     public const string InsertVersionSql = "INSERT INTO DATA_PRODUCT_VERSIONS (tenant_id, product_id, version, definition_hash, definition, author, authority, created_at) VALUES (@tenant_id, @product_id, @version, @definition_hash, @definition, @author, @authority, @created_at)";
     public const string SelectVersionsSql = "SELECT product_id, version, definition_hash, definition, author, authority, created_at FROM DATA_PRODUCT_VERSIONS WHERE tenant_id = @tenant_id AND product_id = @product_id ORDER BY version";
-    public const string DeleteCreatedSql = "DELETE FROM DATA_PRODUCTS WHERE tenant_id = @tenant_id AND id = @id AND version = @expected_version AND status <> 'Retired'";
+    public const string DeleteCreatedSql = "DELETE FROM DATA_PRODUCTS WHERE tenant_id = @tenant_id AND id = @id AND version = @expected_version AND status <> 'RETIRED'";
     public const string DeleteAllVersionsSql = "DELETE FROM DATA_PRODUCT_VERSIONS WHERE tenant_id = @tenant_id AND product_id = @product_id";
     public const string DeleteSingleVersionSql = "DELETE FROM DATA_PRODUCT_VERSIONS WHERE tenant_id = @tenant_id AND product_id = @product_id AND version = @version";
 
@@ -55,14 +55,14 @@ internal static class DataProductStoreSql
     {
         BindKey(cmd, p.Tenant, p.Schema, p.Name);
         cmd.AddBound("@id", p.Id.ToString("D"));
-        cmd.AddBound("@kind", p.Kind.ToString());
+        cmd.AddBound("@kind", PersistedVocabularies.DataProductKind.ToStored(p.Kind));
         cmd.AddBound("@definition", p.Definition);
         cmd.AddBound("@definition_hash", p.DefinitionHash);
         cmd.AddBound("@base_objects_json", JsonSerializer.Serialize(p.BaseObjects.Select(static o => o.ToString()), Json));
         cmd.AddBound("@columns_json", JsonSerializer.Serialize(p.Columns.Select(ToDto), Json));
         cmd.AddBound("@created_by", p.CreatedBy.Value);
-        cmd.AddBound("@authority", p.Authority.ToString());
-        cmd.AddBound("@status", p.Status.ToString());
+        cmd.AddBound("@authority", PersistedVocabularies.ProductAuthority.ToStored(p.Authority));
+        cmd.AddBound("@status", PersistedVocabularies.DataProductStatus.ToStored(p.Status));
         cmd.AddBound("@managed_by", (object?)p.ManagedBy ?? DBNull.Value, DbType.String);
         cmd.AddBound("@load_json", JsonSerializer.Serialize(p.Load, Json));
         cmd.AddBound("@limits_json", JsonSerializer.Serialize(p.Limits, Json));
@@ -84,7 +84,7 @@ internal static class DataProductStoreSql
         cmd.AddBound("@definition_hash", v.DefinitionHash);
         cmd.AddBound("@definition", v.Definition);
         cmd.AddBound("@author", v.Author.Value);
-        cmd.AddBound("@authority", v.Authority.ToString());
+        cmd.AddBound("@authority", PersistedVocabularies.ProductAuthority.ToStored(v.Authority));
         cmd.AddBound("@created_at", v.CreatedAt.ToUniversalTime(), DbType.DateTimeOffset);
     }
 
@@ -93,14 +93,14 @@ internal static class DataProductStoreSql
         tenant,
         r.GetString(1 + o),
         r.GetString(2 + o),
-        Enum.Parse<DataProductKind>(r.GetString(3 + o)),
+        PersistedVocabularies.DataProductKind.FromStored(r.GetString(3 + o)),
         r.GetString(4 + o),
         r.GetString(5 + o),
         JsonSerializer.Deserialize<List<string>>(r.GetString(6 + o), Json)!.Select(ParseTable).ToList(),
         JsonSerializer.Deserialize<List<ColumnDto>>(r.GetString(7 + o), Json)!.Select(FromDto).ToList(),
         new Sid(r.GetString(8 + o)),
-        Enum.Parse<ProductCreatorAuthority>(r.GetString(9 + o)),
-        Enum.Parse<DataProductStatus>(r.GetString(10 + o)),
+        PersistedVocabularies.ProductAuthority.FromStored(r.GetString(9 + o)),
+        PersistedVocabularies.DataProductStatus.FromStored(r.GetString(10 + o)),
         r.IsDBNull(11 + o) ? null : r.GetString(11 + o),
         JsonSerializer.Deserialize<LoadSettings>(r.GetString(12 + o), Json)!,
         JsonSerializer.Deserialize<ProductLimits>(r.GetString(13 + o), Json)!,
@@ -126,7 +126,7 @@ internal static class DataProductStoreSql
 
     public static DataProductVersion ReadVersion(DbDataReader r) => new(
         Guid.Parse(r.GetString(0)), r.GetInt32(1), r.GetString(2), r.GetString(3), new Sid(r.GetString(4)),
-        Enum.Parse<ProductCreatorAuthority>(r.GetString(5)), r.GetFieldValue<DateTimeOffset>(6));
+        PersistedVocabularies.ProductAuthority.FromStored(r.GetString(5)), r.GetFieldValue<DateTimeOffset>(6));
 
     private static TableIdentifier ParseTable(string text)
     {

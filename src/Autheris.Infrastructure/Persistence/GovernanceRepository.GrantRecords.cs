@@ -60,8 +60,8 @@ public partial class GovernanceRepository
             cmd.AddBound("@id", consent.Id.ToString());
             cmd.AddBound("@tid", consent.IsPatternGrant ? (object)DBNull.Value : consent.TableId.ToString());
             cmd.AddBound("@reqId", consent.ConsentRequestId.HasValue ? consent.ConsentRequestId.Value.ToString() : (object)DBNull.Value);
-            cmd.AddBound("@effect", consent.Effect.ToString());
-            cmd.AddBound("@granteeType", consent.GranteeType.ToString());
+            cmd.AddBound("@effect", PersistedVocabularies.ConsentEffect.ToStored(consent.Effect));
+            cmd.AddBound("@granteeType", PersistedVocabularies.GranteeType.ToStored(consent.GranteeType));
             cmd.AddBound("@granteeSid", consent.GranteeSid.HasValue ? consent.GranteeSid.Value.Value : (object)DBNull.Value);
             cmd.AddBound("@sidNorm", ConsentSubjectFilter.NormalizeParameter(consent.GranteeSid?.Value));
             cmd.AddBound("@validFrom", UtcTimestamp.ToDb(consent.ValidFrom));

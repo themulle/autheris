@@ -8,6 +8,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using Autheris.Domain.Common;
+using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 
 /// <summary>
@@ -145,7 +146,7 @@ internal static class ConsentWorkflowSql
 
     public static ConsentGrantSource ReadGrantSource(DbDataReader reader, int ordinal) =>
         reader.FieldCount > ordinal && !reader.IsDBNull(ordinal)
-            ? ConsentWorkflowSqlMapping.ParseGrantSourceOrDefault(reader.GetString(ordinal))
+            ? RequireGrantSource(reader.GetString(ordinal), "grant_source")
             : ConsentGrantSource.ConsentRequest;
 
     public static long ReadInt64OrZero(DbDataReader reader, int ordinal) =>
@@ -174,13 +175,25 @@ internal static class ConsentWorkflowSql
 
     public static ConsentWorkflowMode ReadWorkflowMode(DbDataReader reader, int ordinal) =>
         reader.FieldCount > ordinal && !reader.IsDBNull(ordinal)
-            ? ConsentWorkflowSqlMapping.ParseWorkflowModeOrDefault(reader.GetString(ordinal))
+            ? RequireWorkflowMode(reader.GetString(ordinal), "workflow_mode")
             : ConsentWorkflowMode.Internal;
 
     public static ConsentRequestKind ReadRequestKind(DbDataReader reader, int ordinal) =>
         reader.FieldCount > ordinal && !reader.IsDBNull(ordinal)
-            ? ConsentWorkflowSqlMapping.ParseRequestKindOrDefault(reader.GetString(ordinal))
+            ? RequireRequestKind(reader.GetString(ordinal))
             : ConsentRequestKind.Data;
+
+    /// <summary>Strict read of a stored grant source: an unknown value fails closed instead of defaulting.</summary>
+    public static ConsentGrantSource RequireGrantSource(string? stored, string column) =>
+        ConsentWorkflowSqlMapping.TryParseGrantSource(stored, out var source) ? source : throw new StoredValueIntegrityException(column);
+
+    /// <summary>Strict read of a stored workflow mode: an unknown value fails closed instead of defaulting to internal.</summary>
+    public static ConsentWorkflowMode RequireWorkflowMode(string? stored, string column) =>
+        ConsentWorkflowSqlMapping.TryParseWorkflowMode(stored, out var mode) ? mode : throw new StoredValueIntegrityException(column);
+
+    /// <summary>Strict read of <c>CONSENT_REQUESTS.request_kind</c>: an unknown kind is never read as a data request.</summary>
+    public static ConsentRequestKind RequireRequestKind(string? stored) =>
+        ConsentWorkflowSqlMapping.TryParseRequestKind(stored, out var kind) ? kind : throw new StoredValueIntegrityException("CONSENT_REQUESTS.request_kind");
 
     public static DateTimeOffset? ReadOptionalTimestamp(DbDataReader reader, int ordinal)
     {

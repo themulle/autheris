@@ -221,8 +221,8 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         var userGranteeReqId = Guid.NewGuid();
         var groupColidingReqId = Guid.NewGuid();
         conn.EnqueueReader(PendingRequestTable(
-            (userGranteeReqId, OtherRequester.Value, "User", Subject.Value, "PENDING_EXTERNAL_APPROVAL"),
-            (groupColidingReqId, OtherRequester.Value, "Group", Subject.Value, "PENDING")));
+            (userGranteeReqId, OtherRequester.Value, "USER", Subject.Value, "PENDING_EXTERNAL_APPROVAL"),
+            (groupColidingReqId, OtherRequester.Value, "GROUP", Subject.Value, "PENDING")));
         await using var repo = CreateRepo(dialectName, conn);
 
         var results = await repo.GetPendingRequestsForSubjectAsync(Subject, Tenant);
@@ -396,8 +396,8 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
             id.ToString("D"),
             Guid.NewGuid().ToString("D"),
             DBNull.Value,
-            "Allow",
-            "User",
+            "ALLOW",
+            "USER",
             Subject.Value,
             validFrom.ToUniversalTime(),
             validTo.ToUniversalTime(),
@@ -472,7 +472,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
             Tenant.Value,
             "DOMAIN",
             Guid.NewGuid().ToString("D"),
-            "User",
+            "USER",
             Subject.Value,
             validFrom.ToUniversalTime(),
             validTo.ToUniversalTime(),

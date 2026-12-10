@@ -55,7 +55,7 @@ public sealed class ExpiringGrantCandidateTenantTests
         }
 
         t.Rows.Add(
-            Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), DBNull.Value, "Allow", "User", "S-1-5-21-1",
+            Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), DBNull.Value, "ALLOW", "USER", "S-1-5-21-1",
             "2026-01-01T00:00:00.0000000+00:00", DateTimeOffset.MaxValue.ToString("O"), 0, "sales", "dbo", "orders", tenant, 0, "OWNER", 1L,
             DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
         return t;

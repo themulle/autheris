@@ -113,7 +113,7 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
                 StoredTenant.Parse(reader.GetString(0)).Value,
                 ConsentWorkflowSqlMapping.TryParseRouteScopeKind(reader.GetString(1), out var scopeKind) ? scopeKind : WorkflowRouteScopeKind.Unknown,
                 reader.GetString(2),
-                ConsentWorkflowSqlMapping.ParseWorkflowModeOrDefault(reader.GetString(3)),
+                ConsentWorkflowSql.RequireWorkflowMode(reader.GetString(3), "CONSENT_WORKFLOW_ROUTES.mode"),
                 ConsentWorkflowSql.ReadOptionalGuid(reader, 4),
                 Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture),
                 Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture),

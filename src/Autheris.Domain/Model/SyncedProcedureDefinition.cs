@@ -5,14 +5,14 @@ using System;
 /// <summary>Stable origin values for persisted procedure declarations.</summary>
 public static class SyncedProcedureOrigins
 {
-    public const string Git = "Git";
+    public const string Git = "GIT";
 }
 
 /// <summary>Stable lifecycle states for persisted procedure declarations.</summary>
 public static class SyncedProcedureStates
 {
-    public const string Active = "Active";
-    public const string Retired = "Retired";
+    public const string Active = "ACTIVE";
+    public const string Retired = "RETIRED";
 }
 
 /// <summary>

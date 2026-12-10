@@ -32,6 +32,7 @@ public sealed class ErrorCodeRegistryCoverageTests
     {
         ["Autheris.Domain.Exceptions.AccessProfileTenantIntegrityException"] = "stored-data integrity fault, answered as an internal error",
         ["Autheris.Domain.Exceptions.StoredTenantIntegrityException"] = "stored-data integrity fault, answered as an internal error",
+        ["Autheris.Domain.Exceptions.StoredValueIntegrityException"] = "stored-data integrity fault (enum vocabulary), answered as an internal error",
         ["Autheris.Application.Identity.Attributes.CallerAttributeSourceException"] = "attribute source outage; the caller fails closed without this code"
     };
 

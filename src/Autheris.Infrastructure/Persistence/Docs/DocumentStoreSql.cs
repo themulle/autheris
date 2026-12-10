@@ -53,7 +53,7 @@ internal static class DocumentStoreSql
     {
         if (tenantId is not null) cmd.AddBound("@tenant_id", tenantId);
         cmd.AddBound("@app_id", appId);
-        cmd.AddBound("@category", category.ToString());
+        cmd.AddBound("@category", PersistedVocabularies.DocCategory.ToStored(category));
         cmd.AddBound("@doc_id", docId);
     }
 
@@ -76,7 +76,7 @@ internal static class DocumentStoreSql
         var metaJson = r.IsDBNull(o + 7) ? null : r.GetString(o + 7);
         var meta = metaJson is null ? null : JsonSerializer.Deserialize<DocMeta>(metaJson);
         return new DocRecord(
-            fixedTenantId, r.GetString(o), Enum.Parse<DocCategory>(r.GetString(o + 1), ignoreCase: true), r.GetString(o + 2),
+            fixedTenantId, r.GetString(o), PersistedVocabularies.DocCategory.FromStored(r.GetString(o + 1)), r.GetString(o + 2),
             r.GetString(o + 3), r.GetString(o + 4), r.GetString(o + 5), r.GetInt32(o + 6),
             meta?.Tags ?? [], meta?.ErrorCode, meta?.AuthorSid,
             r.GetInt64(o + 8), r.GetFieldValue<DateTimeOffset>(o + 9), r.IsDBNull(o + 10) ? null : r.GetFieldValue<DateTimeOffset>(o + 10),
