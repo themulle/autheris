@@ -65,6 +65,8 @@ public sealed partial class VirtualFilterEndpointsTests
     {
         var etagOfFirstRead = await SeedFilterAsync();
         var concurrent = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 100), "FilterAdmin");
+        concurrent.Request.Headers.Remove("If-None-Match");
+        concurrent.Request.Headers.IfMatch = etagOfFirstRead;
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, concurrent, _service), concurrent)).ShouldBe(StatusCodes.Status200OK);
 
         var late = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
