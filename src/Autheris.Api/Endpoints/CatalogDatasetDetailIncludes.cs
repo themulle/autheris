@@ -97,12 +97,13 @@ internal static class CatalogDatasetDetailIncludes
                     table.ToString(),
                     context.TenantId.Value,
                     httpContext.User.GetUserRoles().Any(ClusterAdminPolicy.IsClusterAdminRole),
+                    LineageReadLimits.Default,
                     ct).ConfigureAwait(false);
             detail = detail with
             {
                 Lineage = view is null
-                    ? new CatalogDatasetLineage(false, [])
-                    : new CatalogDatasetLineage(true, view.DownstreamNodes, view.Name, view.Type.ToString(), view.OwnerTeam)
+                    ? new CatalogDatasetLineage(false, [], UpstreamNodes: [])
+                    : new CatalogDatasetLineage(true, view.DownstreamNodes, view.Name, view.Type.ToString(), view.OwnerTeam, view.UpstreamNodes, view.Truncated)
             };
         }
 

@@ -142,6 +142,25 @@ public sealed class CatalogDatasetDetailIncludesTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task IncludeLineage_ListsOnlyVisibleUpstream()
+    {
+        var lineage = new InMemoryLineageStore(
+            new LineageNode("sales.dbo.raw", "Raw", LineageNodeType.Table, ["sales.dbo.orders"], TenantId: "tenant-a"),
+            new LineageNode("hr.dbo.payroll", "PayrollFeed", LineageNodeType.Table, ["sales.dbo.orders"], TenantId: "tenant-a"),
+            new LineageNode("sales.dbo.orders", "Orders", LineageNodeType.Table, [], TenantId: "tenant-a"));
+
+        var (status, body) = await GetAsync("sales.dbo.orders", "?include=lineage", new VisibleDatasetsDiscovery("sales.dbo.orders", "sales.dbo.raw"), lineage: lineage);
+
+        status.ShouldBe(200);
+        var node = body.GetProperty("lineage");
+        node.GetProperty("upstreamNodes").EnumerateArray().ShouldHaveSingleItem().GetString().ShouldBe("sales.dbo.raw");
+        node.GetProperty("truncated").GetBoolean().ShouldBeFalse();
+        body.GetRawText().ShouldNotContain("hr.dbo.payroll");
+        body.GetRawText().ShouldNotContain("PayrollFeed");
+    }
+
+    [Fact]
     public async Task IncludeLineage_NoNode_HasLineageFalse()
     {
         var (status, body) = await GetAsync("sales.dbo.orders", "?include=lineage", new VisibleDatasetsDiscovery("sales.dbo.orders"), lineage: new InMemoryLineageStore());

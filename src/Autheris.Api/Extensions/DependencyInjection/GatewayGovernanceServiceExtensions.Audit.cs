@@ -30,6 +30,7 @@ using Autheris.Infrastructure.Persistence.Migrations;
 using Autheris.Infrastructure.Security;
 using Autheris.Infrastructure.Streaming;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 public static partial class GatewayGovernanceServiceExtensions
 {
@@ -47,7 +48,11 @@ public static partial class GatewayGovernanceServiceExtensions
     private static void AddLineageGdprAndConsumerUsage(IServiceCollection services)
     {
         // Lineage Graph Store, Impact Analyzer & GDPR Exporter
-        services.AddSingleton<ILineageGraphStore, LineageGraphStore>();
+        // The graph is restored from durable storage at startup; without a durable store (null repository) it lives in memory only.
+        services.TryAddSingleton<ILineageGraphRepository>(NullLineageGraphRepository.Instance);
+        services.AddSingleton(sp => new LineageGraphStore(sp.GetRequiredService<ILineageGraphRepository>()));
+        services.AddSingleton<ILineageGraphStore>(sp => sp.GetRequiredService<LineageGraphStore>());
+        services.AddHostedService<LineageGraphRestoreService>();
         services.AddOptions<Autheris.Domain.Options.GdprReportOptions>() // MISC-11
             .BindConfiguration(Autheris.Domain.Options.GdprReportOptions.SectionName)
             .ValidateDataAnnotations()

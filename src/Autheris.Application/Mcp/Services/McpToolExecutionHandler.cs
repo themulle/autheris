@@ -571,14 +571,18 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Missing required argument 'dataset'.");
             }
 
-            // Shared with the REST dataset detail (include=lineage): unknown, foreign and hidden nodes get one indistinguishable answer, and downstream
-            // consumers the caller cannot see are left out.
+            // Shared with the REST dataset detail (include=lineage): unknown, foreign and hidden nodes get one indistinguishable answer, and upstream
+            // sources and downstream consumers the caller cannot see are left out (and never walked through).
+            int? requestedDepth = root.TryGetProperty("depth", out var depthProp) && depthProp.ValueKind == JsonValueKind.Number && depthProp.TryGetInt32(out var depthValue)
+                ? depthValue
+                : null;
             var lineage = await DatasetLineageReader.ReadAsync(
                 _lineageGraphStore,
                 async (id, token) => await _catalogDiscoveryService.GetDatasetDetailAsync(id, requestContext, token).ConfigureAwait(false) != null,
                 dataset,
                 sessionContext.TenantId,
                 isClusterAdmin,
+                LineageReadLimits.For(requestedDepth),
                 ct).ConfigureAwait(false);
             if (lineage == null)
             {
@@ -595,7 +599,10 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 dataset = lineage.Dataset,
                 name = lineage.Name,
                 type = lineage.Type.ToString(),
+                upstreamNodes = lineage.UpstreamNodes,
                 downstreamNodes = lineage.DownstreamNodes,
+                depth = lineage.Depth,
+                truncated = lineage.Truncated,
                 ownerTeam = lineage.OwnerTeam,
                 hasLineage = true
             }, JsonOpts);

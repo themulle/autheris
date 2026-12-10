@@ -467,13 +467,14 @@ public static class McpDatasetTools
 
         yield return new McpToolDefinition(
             Name: GetDataLineage,
-            Description: "Retrieves provenance and data lineage graph for a dataset, including upstream sources and downstream consumers.",
+            Description: "Retrieves the data lineage of a dataset: upstream sources and downstream consumers you can see, nearest first. Datasets you cannot see are left out; truncated=true means the result was cut by the server limits.",
             InputJsonSchema: """
             {
               "type": "object",
               "required": ["dataset"],
               "properties": {
-                "dataset": { "type": "string", "description": "Dataset identifier (domain.schema.table)." }
+                "dataset": { "type": "string", "description": "Dataset identifier (domain.schema.table)." },
+                "depth": { "type": "integer", "minimum": 1, "description": "Hops to follow in each direction (default 1; capped by the server)." }
               }
             }
             """,
