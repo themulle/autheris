@@ -117,9 +117,9 @@ public sealed class UcProvisioningStore(
         var tenantValue = RequireTenant(tenant);
         var source = RequireDataSource(dataSource);
 
-        // Consents that ended more than a day ago are skipped in SQL (text timestamps compare safely with that margin); the caller
+        // Consents that ended more than a day ago are skipped in SQL (a one-day margin); the caller
         // applies the exact window. All pages come from one transaction, a snapshot where the engine offers one.
-        var endedBefore = now.ToUniversalTime().AddDays(-1).ToString("O", CultureInfo.InvariantCulture);
+        var endedBefore = UtcTimestamp.ToDb(now).AddDays(-1);
         var result = new List<Consent>();
         await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
         var isolation = await ReadIsolationAsync(conn, ct).ConfigureAwait(false);
@@ -175,7 +175,7 @@ public sealed class UcProvisioningStore(
     public async Task<IReadOnlyList<TenantId>> ListConsentTenantsAsync(string dataSource, DateTimeOffset now, CancellationToken ct)
     {
         var source = RequireDataSource(dataSource);
-        var endedBefore = now.ToUniversalTime().AddDays(-1).ToString("O", CultureInfo.InvariantCulture);
+        var endedBefore = UtcTimestamp.ToDb(now).AddDays(-1);
         await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText =
@@ -719,8 +719,8 @@ public sealed class UcProvisioningStore(
             Enum.Parse<ConsentEffect>(reader.GetString(3), true),
             GranteeTypeParsing.ParseStored(reader.GetString(4)),
             granteeSid is null ? (Sid?)null : new Sid(granteeSid),
-            DateTimeOffset.Parse(reader.GetString(6), CultureInfo.InvariantCulture),
-            DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture),
+            UtcTimestamp.Read(reader, 6),
+            UtcTimestamp.Read(reader, 7),
             reader.GetInt32(8) == 1,
             StoredTenant.Parse(reader.IsDBNull(12) ? null : reader.GetString(12)),
             reader,

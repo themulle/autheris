@@ -187,14 +187,7 @@ internal static class ConsentWorkflowSql
         if (reader.FieldCount <= ordinal || reader.IsDBNull(ordinal))
             return null;
 
-        var raw = reader.GetValue(ordinal);
-        return raw switch
-        {
-            DateTimeOffset dto => dto,
-            DateTime dt => new DateTimeOffset(DateTime.SpecifyKind(dt, dt.Kind == DateTimeKind.Unspecified ? DateTimeKind.Utc : dt.Kind)),
-            string s when !string.IsNullOrWhiteSpace(s) => DateTimeOffset.Parse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-            _ => DateTimeOffset.Parse(Convert.ToString(raw, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
-        };
+        return UtcTimestamp.FromScalar(reader.GetValue(ordinal));
     }
 
     public static Consent BuildConsent(

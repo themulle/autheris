@@ -44,8 +44,8 @@ internal static class CallerAttributeStore
                     FromJson(reader.GetString(3), id, tenant, status),
                     reader.GetString(5),
                     reader.IsDBNull(6) ? null : reader.GetString(6),
-                    reader.IsDBNull(7) ? null : ParseTime(reader.GetString(7)),
-                    ParseTime(reader.GetString(8))));
+                    UtcTimestamp.ReadNullable(reader, 7),
+                    UtcTimestamp.Read(reader, 8)));
             }
         }
 
@@ -63,8 +63,8 @@ internal static class CallerAttributeStore
                         Values(reader.GetString(4)), (FilterApprovalStatus)reader.GetInt32(5)),
                     reader.GetString(6),
                     reader.IsDBNull(7) ? null : reader.GetString(7),
-                    reader.IsDBNull(8) ? null : ParseTime(reader.GetString(8)),
-                    ParseTime(reader.GetString(9))));
+                    UtcTimestamp.ReadNullable(reader, 8),
+                    UtcTimestamp.Read(reader, 9)));
             }
         }
 
@@ -97,7 +97,7 @@ internal static class CallerAttributeStore
 
         var json = ToJson(def);
         var hash = def.ComputeDefinitionHash();
-        var stamp = Time(at);
+        var stamp = UtcTimestamp.ToDb(at);
         const string insertSql = @"
             INSERT INTO CALLER_ATTRIBUTES (id, tenant_id, name, definition_json, definition_hash, status, created_by, approved_by, approved_at, updated_by, updated_at)
             VALUES (@id, @tenant, @name, @json, @hash, @status, @by, @by, @at, @by, @at)";
@@ -178,7 +178,7 @@ internal static class CallerAttributeStore
         }
 
         var json = JsonSerializer.Serialize(values);
-        var stamp = Time(at);
+        var stamp = UtcTimestamp.ToDb(at);
         var set = new ServiceAttributeSet(Guid.NewGuid(), tenant, app, attributeName, values, FilterApprovalStatus.Active);
         var valuesHash = set.ComputeValuesHash();
         const string insertSql = @"
@@ -265,10 +265,6 @@ internal static class CallerAttributeStore
     }
 
     private static IReadOnlyList<string> Values(string json) => JsonSerializer.Deserialize<List<string>>(json) ?? [];
-
-    private static string Time(DateTimeOffset at) => at.ToString("O", CultureInfo.InvariantCulture);
-
-    private static DateTimeOffset ParseTime(string value) => DateTimeOffset.Parse(value, CultureInfo.InvariantCulture);
 
     private static Task BumpAsync(DbConnection connection, DbTransaction tx, CancellationToken ct) =>
         ExecuteAsync(connection, tx, "UPDATE CALLER_ATTRIBUTE_GENERATION SET generation = generation + 1 WHERE id = 1;", [], ct);

@@ -174,7 +174,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         var fetchIdx = select.CommandText.IndexOf("FETCH NEXT", StringComparison.Ordinal);
         validToIdx.ShouldBeGreaterThan(0);
         fetchIdx.ShouldBeGreaterThan(validToIdx);
-        select.Parameters.ShouldContain(p => p.Name == "@atTime" && Equals(p.Value, Now.ToUniversalTime().ToString("O")));
+        select.Parameters.ShouldContain(p => p.Name == "@atTime" && Equals(p.Value, Now.ToUniversalTime()));
     }
 
     [Theory]
@@ -381,8 +381,8 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         table.Columns.Add("effect", typeof(string));
         table.Columns.Add("grantee_type", typeof(string));
         table.Columns.Add("grantee_sid", typeof(string));
-        table.Columns.Add("valid_from", typeof(string));
-        table.Columns.Add("valid_to", typeof(string));
+        table.Columns.Add("valid_from", typeof(DateTimeOffset));
+        table.Columns.Add("valid_to", typeof(DateTimeOffset));
         table.Columns.Add("is_revoked", typeof(int));
         table.Columns.Add("source_name", typeof(string));
         table.Columns.Add("schema_name", typeof(string));
@@ -399,8 +399,8 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
             "Allow",
             "User",
             Subject.Value,
-            validFrom.ToUniversalTime().ToString("O"),
-            validTo.ToUniversalTime().ToString("O"),
+            validFrom.ToUniversalTime(),
+            validTo.ToUniversalTime(),
             0,
             "sales",
             "dbo",
@@ -423,8 +423,8 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         table.Columns.Add("requested_grantee_ref", typeof(string));
         table.Columns.Add("business_justification", typeof(string));
         table.Columns.Add("status", typeof(string));
-        table.Columns.Add("requested_at", typeof(string));
-        table.Columns.Add("requested_valid_to", typeof(string));
+        table.Columns.Add("requested_at", typeof(DateTimeOffset));
+        table.Columns.Add("requested_valid_to", typeof(DateTimeOffset));
         table.Columns.Add("source_name", typeof(string));
         table.Columns.Add("schema_name", typeof(string));
         table.Columns.Add("table_name", typeof(string));
@@ -438,8 +438,8 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
                 r.GranteeRef,
                 "access needed",
                 r.Status,
-                Now.AddHours(-1).ToUniversalTime().ToString("O"),
-                Now.AddDays(7).ToUniversalTime().ToString("O"),
+                Now.AddHours(-1).ToUniversalTime(),
+                Now.AddDays(7).ToUniversalTime(),
                 "sales",
                 "dbo",
                 "orders");

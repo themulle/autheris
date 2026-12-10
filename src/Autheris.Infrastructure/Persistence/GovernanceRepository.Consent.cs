@@ -3,7 +3,6 @@ namespace Autheris.Infrastructure.Persistence;
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
-using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -231,7 +230,7 @@ public partial class GovernanceRepository
             }
 
             cmd.AddBound("@tenantId", tenantId.Value);
-            cmd.AddBound("@atTime", effectiveAt.ToUniversalTime().ToString("O"));
+            cmd.AddBound("@atTime", UtcTimestamp.ToDb(effectiveAt));
             if (afterId.HasValue)
             {
                 cmd.AddBound("@afterId", afterId.Value.ToString("D"));

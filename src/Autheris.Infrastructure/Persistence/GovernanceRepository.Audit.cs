@@ -935,7 +935,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             var entryHash = ComputeAuditEntryHash(currentSequence, entry.Id.ToString(), currentPrevHash, entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, effectiveTenantId);
             entry.PrevHash = currentPrevHash;
             entry.EntryHash = entryHash;
-            rows.Add(new AuditInsertRow(entry.Id.ToString(), AuditTimestamp.ToStorage(entry.OccurredAt), entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, currentPrevHash, entryHash, effectiveTenantId, currentSequence));
+            rows.Add(new AuditInsertRow(entry.Id.ToString(), UtcTimestamp.ToText(entry.OccurredAt), entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, currentPrevHash, entryHash, effectiveTenantId, currentSequence));
             lastEntryHash = entryHash;
         }
 

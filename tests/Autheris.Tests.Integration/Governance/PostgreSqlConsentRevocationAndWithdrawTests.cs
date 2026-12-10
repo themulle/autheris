@@ -157,8 +157,11 @@ public sealed class PostgreSqlConsentRevocationAndWithdrawTests : IDisposable
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT requested_valid_to FROM CONSENT_REQUESTS WHERE id = @id";
         cmd.Parameters.AddWithValue("@id", id.ToString());
-        var stored = (string?)await cmd.ExecuteScalarAsync();
+        await using var reader = await cmd.ExecuteReaderAsync();
+        (await reader.ReadAsync()).ShouldBeTrue();
+        var stored = reader.GetFieldValue<DateTimeOffset>(0);
 
-        stored.ShouldBe(local.ToUniversalTime().ToString("O"));
+        stored.Offset.ShouldBe(TimeSpan.Zero);
+        stored.ShouldBe(local);
     }
 }

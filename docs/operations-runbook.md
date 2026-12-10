@@ -22,7 +22,7 @@ mutation EmergencyRevokeConsent {
 ```
 
 ### 1.3 Direct Database Fallback (Break-Glass)
-If the GraphQL API is inaccessible, update the governance database directly. Column names are those of the `CONSENTS` and `POLICY_EPOCHS` tables (timestamps are ISO-8601 text).
+If the GraphQL API is inaccessible, update the governance database directly. Column names are those of the `CONSENTS` and `POLICY_EPOCHS` tables (timestamps are `TIMESTAMPTZ` on PostgreSQL and `DATETIMEOFFSET` on SQL Server, always written in UTC).
 
 PostgreSQL:
 
@@ -30,12 +30,12 @@ PostgreSQL:
 UPDATE CONSENTS
 SET is_revoked = 1,
     revoke_reason = 'Emergency security incident',
-    revoked_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+    revoked_at = now()
 WHERE id = 'b8a92e10-67c3-4d7a-8f81-54625b902da1';
 
 UPDATE POLICY_EPOCHS
 SET epoch = epoch + 1,
-    updated_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+    updated_at = now()
 WHERE table_id = (SELECT table_id FROM CONSENTS WHERE id = 'b8a92e10-67c3-4d7a-8f81-54625b902da1');
 ```
 
@@ -45,12 +45,12 @@ Microsoft SQL Server (T-SQL):
 UPDATE CONSENTS
 SET is_revoked = 1,
     revoke_reason = 'Emergency security incident',
-    revoked_at = CONVERT(VARCHAR(33), SYSUTCDATETIME(), 127)
+    revoked_at = TODATETIMEOFFSET(SYSUTCDATETIME(), 0)
 WHERE id = 'b8a92e10-67c3-4d7a-8f81-54625b902da1';
 
 UPDATE POLICY_EPOCHS
 SET epoch = epoch + 1,
-    updated_at = CONVERT(VARCHAR(33), SYSUTCDATETIME(), 127)
+    updated_at = TODATETIMEOFFSET(SYSUTCDATETIME(), 0)
 WHERE table_id = (SELECT table_id FROM CONSENTS WHERE id = 'b8a92e10-67c3-4d7a-8f81-54625b902da1');
 ```
 

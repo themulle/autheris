@@ -72,7 +72,7 @@ public partial class GovernanceRepository : ICdcWatermarkRepository
         cmd.AddBound("@table", table);
         cmd.AddBound("@watermark", watermark);
         cmd.AddBound("@token", fencingToken);
-        cmd.AddBound("@updatedAt", TimeProvider.System.GetUtcNow().ToString("O", CultureInfo.InvariantCulture));
+        cmd.AddBound("@updatedAt", UtcTimestamp.Now());
         cmd.AddBound("@updatedBy", Environment.MachineName);
 
         if (isPg)

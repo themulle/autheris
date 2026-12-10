@@ -259,7 +259,7 @@ public sealed class PermissionRequestStore(
                 }
 
                 casCmd.AddBound("@status", decision.NewStatus);
-                casCmd.AddBound("@approvedValidTo", decision.ApprovedValidTo.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+                casCmd.AddBound("@approvedValidTo", UtcTimestamp.ToDb(decision.ApprovedValidTo));
                 casCmd.AddBound("@updatedAt", decision.DecidedAt.ToUniversalTime(), DbType.DateTimeOffset);
                 casCmd.AddBound("@id", requestId.ToString());
                 casCmd.AddBound("@expectedVersion", expectedVersion, DbType.Int32);

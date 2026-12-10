@@ -63,7 +63,7 @@ CREATE TABLE dbo.POLICY_EPOCHS (
     schema_name NVARCHAR(256) NOT NULL,
     table_name NVARCHAR(256) NOT NULL,
     epoch INT NOT NULL,
-    updated_at NVARCHAR(64) NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
     change_version BIGINT NOT NULL CONSTRAINT DF_POLICY_EPOCHS_change_version DEFAULT 0,
     domain_lc AS LOWER(domain) PERSISTED,
     schema_name_lc AS LOWER(schema_name) PERSISTED,
@@ -141,14 +141,14 @@ CREATE TABLE dbo.TABLE_TAGS (
     tag NVARCHAR(64) NOT NULL,
     source NVARCHAR(16) NOT NULL,
     created_by NVARCHAR(256) NOT NULL,
-    created_at NVARCHAR(64) NOT NULL,
+    created_at DATETIMEOFFSET NOT NULL,
     CONSTRAINT PK_TABLE_TAGS PRIMARY KEY (table_id, tag)
 );
 
 CREATE TABLE dbo.TABLE_CATALOG_SETTINGS (
     table_id NVARCHAR(128) NOT NULL PRIMARY KEY CONSTRAINT FK_TABLE_CATALOG_SETTINGS_TABLE REFERENCES dbo.TABLES (id) ON DELETE CASCADE,
     updated_by NVARCHAR(256) NOT NULL,
-    updated_at NVARCHAR(64) NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
     min_group_size INT NULL,
     non_personal BIT NULL,
     discovery_hidden BIT NOT NULL CONSTRAINT DF_TABLE_CATALOG_SETTINGS_discovery_hidden DEFAULT 0,
@@ -166,7 +166,7 @@ CREATE TABLE dbo.SEMANTIC_MANIFESTS (
     metrics_count INT NOT NULL,
     manifest_json NVARCHAR(MAX) NOT NULL,
     imported_by NVARCHAR(256) NOT NULL,
-    imported_at NVARCHAR(64) NOT NULL
+    imported_at DATETIMEOFFSET NOT NULL
 );
 
 -- 0014
@@ -175,7 +175,7 @@ CREATE TABLE dbo.COLUMN_CATALOG_SETTINGS (
     column_name NVARCHAR(256) NOT NULL,
     discovery_hidden BIT NOT NULL CONSTRAINT DF_COLUMN_CATALOG_SETTINGS_discovery_hidden DEFAULT 0,
     updated_by NVARCHAR(256) NOT NULL,
-    updated_at NVARCHAR(64) NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
     CONSTRAINT PK_COLUMN_CATALOG_SETTINGS PRIMARY KEY (table_id, column_name)
 );
 
@@ -187,7 +187,7 @@ CREATE TABLE dbo.CATALOG_DISCOVERY_ARTIFACTS (
     statistics_json NVARCHAR(MAX) NULL,
     content_sha256 CHAR(64) NOT NULL,
     uploaded_by NVARCHAR(256) NOT NULL,
-    uploaded_at NVARCHAR(64) NOT NULL,
+    uploaded_at DATETIMEOFFSET NOT NULL,
     schema_version INT NOT NULL,
     provenance NVARCHAR(16) NOT NULL CONSTRAINT DF_CATALOG_DISCOVERY_ARTIFACTS_provenance DEFAULT N'UNKNOWN',
     CONSTRAINT PK_CATALOG_DISCOVERY_ARTIFACTS PRIMARY KEY (table_id, provenance),
@@ -323,11 +323,11 @@ CREATE TABLE dbo.CONSENTS (
     grantee_type NVARCHAR(64) NOT NULL,
     grantee_sid NVARCHAR(256) NULL,
     grantee_sid_norm NVARCHAR(256) NULL,
-    valid_from NVARCHAR(64) NOT NULL,
-    valid_to NVARCHAR(64) NOT NULL,
+    valid_from DATETIMEOFFSET NOT NULL,
+    valid_to DATETIMEOFFSET NOT NULL,
     is_revoked INT NOT NULL,
     revoked_by_sid NVARCHAR(256) NULL,
-    revoked_at NVARCHAR(64) NULL,
+    revoked_at DATETIMEOFFSET NULL,
     revoke_reason NVARCHAR(MAX) NULL,
     tenant_id NVARCHAR(128) NOT NULL,
     renewal_count INT NOT NULL CONSTRAINT DF_CONSENTS_renewals DEFAULT 0,
@@ -406,8 +406,8 @@ CREATE TABLE dbo.CONSENT_REQUESTS (
     requested_grantee_ref NVARCHAR(512) NOT NULL,
     business_justification NVARCHAR(MAX) NOT NULL,
     status NVARCHAR(64) NOT NULL,
-    requested_at NVARCHAR(64) NOT NULL,
-    requested_valid_to NVARCHAR(64) NOT NULL,
+    requested_at DATETIMEOFFSET NOT NULL,
+    requested_valid_to DATETIMEOFFSET NOT NULL,
     tenant_id NVARCHAR(128) NOT NULL,
     requester_identifiers_json NVARCHAR(MAX) NULL,
     context_json NVARCHAR(MAX) NULL,
@@ -448,7 +448,7 @@ CREATE TABLE dbo.APPROVAL_STEPS (
     approver_sid NVARCHAR(256) NOT NULL,
     decision NVARCHAR(64) NOT NULL,
     rejection_reason NVARCHAR(MAX) NULL,
-    decided_at NVARCHAR(64) NULL,
+    decided_at DATETIMEOFFSET NULL,
     approver_identifiers_json NVARCHAR(MAX) NULL
 );
 CREATE UNIQUE INDEX ux_approval_steps_req_step ON dbo.APPROVAL_STEPS (consent_request_id, step_number);
@@ -679,7 +679,7 @@ CREATE TABLE dbo.VIRTUAL_FILTERS (
     managed_path NVARCHAR(MAX) NULL,
     managed_commit NVARCHAR(256) NULL,
     updated_by NVARCHAR(256) NULL,
-    updated_at NVARCHAR(64) NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
     parameters_json NVARCHAR(MAX) NULL,
     evaluation_mode NVARCHAR(32) NOT NULL CONSTRAINT DF_VIRTUAL_FILTERS_evaluation_mode DEFAULT N'Live',
     key_set_max_age_seconds INT NULL,
@@ -699,7 +699,7 @@ CREATE TABLE dbo.VIRTUAL_FILTER_ACCESS_PROFILES (
     managed_path NVARCHAR(MAX) NULL,
     managed_commit NVARCHAR(256) NULL,
     updated_by NVARCHAR(256) NULL,
-    updated_at NVARCHAR(64) NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
     CONSTRAINT uq_virtual_filter_access_profiles_tenant_name UNIQUE (tenant_id, name)
 );
 
@@ -782,9 +782,9 @@ CREATE TABLE dbo.CALLER_ATTRIBUTES (
     status INT NOT NULL,
     created_by NVARCHAR(256) NOT NULL,
     approved_by NVARCHAR(256) NULL,
-    approved_at NVARCHAR(64) NULL,
+    approved_at DATETIMEOFFSET NULL,
     updated_by NVARCHAR(256) NULL,
-    updated_at NVARCHAR(64) NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
     CONSTRAINT uq_caller_attributes_tenant_name UNIQUE (tenant_id, name)
 );
 
@@ -798,8 +798,8 @@ CREATE TABLE dbo.CALLER_ATTRIBUTE_SERVICE_SETS (
     status INT NOT NULL,
     created_by NVARCHAR(256) NOT NULL,
     approved_by NVARCHAR(256) NULL,
-    approved_at NVARCHAR(64) NULL,
-    updated_at NVARCHAR(64) NOT NULL,
+    approved_at DATETIMEOFFSET NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
     CONSTRAINT uq_caller_attribute_service_sets UNIQUE (tenant_id, application_id, attribute_name)
 );
 
@@ -815,10 +815,10 @@ CREATE TABLE dbo.FUNCTIONAL_RIGHT_MAPPINGS (
     group_or_role NVARCHAR(128) NOT NULL,
     functional_right NVARCHAR(64) NOT NULL,
     approved_by NVARCHAR(128) NULL,
-    approved_at NVARCHAR(64) NULL,
+    approved_at DATETIMEOFFSET NULL,
     recert_class NVARCHAR(32) NOT NULL DEFAULT 'Standard',
     created_by NVARCHAR(128) NOT NULL,
-    created_at NVARCHAR(64) NOT NULL,
+    created_at DATETIMEOFFSET NOT NULL,
     CONSTRAINT PK_FUNCTIONAL_RIGHT_MAPPINGS PRIMARY KEY (tenant_id, realm_id, group_or_role, functional_right)
 );
 
@@ -1132,7 +1132,7 @@ CREATE TABLE dbo.TENANT_REGISTRY (
     normalized_key NVARCHAR(256) NOT NULL PRIMARY KEY,
     tenant_id NVARCHAR(256) NOT NULL,
     collided INT NOT NULL DEFAULT 0,
-    first_seen_at NVARCHAR(64) NOT NULL
+    first_seen_at DATETIMEOFFSET NOT NULL
 );
 
 CREATE TABLE dbo.IDENTITY_USERS (
@@ -1144,9 +1144,9 @@ CREATE TABLE dbo.IDENTITY_USERS (
     email NVARCHAR(256) NULL,
     display_name NVARCHAR(256) NULL,
     active BIT NOT NULL DEFAULT 1,
-    deactivated_at NVARCHAR(64) NULL,
-    created_at NVARCHAR(64) NOT NULL,
-    updated_at NVARCHAR(64) NOT NULL,
+    deactivated_at DATETIMEOFFSET NULL,
+    created_at DATETIMEOFFSET NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
     object_sid NVARCHAR(184) NULL,
     immutable_id NVARCHAR(128) NULL,
     upn NVARCHAR(256) NULL,
@@ -1165,8 +1165,8 @@ CREATE TABLE dbo.IDENTITY_GROUPS (
     group_id NVARCHAR(128) NOT NULL,
     external_id NVARCHAR(128) NOT NULL,
     display_name NVARCHAR(256) NOT NULL,
-    created_at NVARCHAR(64) NOT NULL,
-    updated_at NVARCHAR(64) NOT NULL,
+    created_at DATETIMEOFFSET NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
     object_sid NVARCHAR(184) NULL,
     CONSTRAINT PK_IDENTITY_GROUPS PRIMARY KEY (tenant_id, realm_id, group_id)
 );
@@ -1178,7 +1178,7 @@ CREATE TABLE dbo.IDENTITY_GROUP_MEMBERS (
     realm_id NVARCHAR(64) NOT NULL,
     group_id NVARCHAR(128) NOT NULL,
     user_key NVARCHAR(128) NOT NULL,
-    created_at NVARCHAR(64) NOT NULL,
+    created_at DATETIMEOFFSET NOT NULL,
     CONSTRAINT PK_IDENTITY_GROUP_MEMBERS PRIMARY KEY (tenant_id, realm_id, group_id, user_key)
 );
 CREATE INDEX IX_IDENTITY_GROUP_MEMBERS_USER ON dbo.IDENTITY_GROUP_MEMBERS (tenant_id, realm_id, user_key);
@@ -1189,7 +1189,7 @@ CREATE TABLE dbo.IDENTITY_LOCKS (
     user_key NVARCHAR(128) NOT NULL,
     reason NVARCHAR(256) NOT NULL,
     source NVARCHAR(64) NOT NULL,
-    locked_at NVARCHAR(64) NOT NULL,
+    locked_at DATETIMEOFFSET NOT NULL,
     CONSTRAINT PK_IDENTITY_LOCKS PRIMARY KEY (tenant_id, realm_id, user_key)
 );
 
@@ -1207,8 +1207,8 @@ CREATE INDEX ix_identity_group_nesting_child ON dbo.IDENTITY_GROUP_NESTING (tena
 CREATE TABLE dbo.SCIM_REALM_SYNC_STATE (
     tenant_id NVARCHAR(128) NOT NULL,
     realm_id NVARCHAR(128) NOT NULL,
-    last_contact_at NVARCHAR(64) NULL,
-    last_write_at NVARCHAR(64) NULL,
+    last_contact_at DATETIMEOFFSET NULL,
+    last_write_at DATETIMEOFFSET NULL,
     deprovision_epoch BIGINT NOT NULL DEFAULT 0,
     PRIMARY KEY (tenant_id, realm_id)
 );
@@ -1256,7 +1256,7 @@ CREATE TABLE dbo.autheris_cdc_watermarks (
     table_name NVARCHAR(128) NOT NULL,
     watermark BIGINT NOT NULL,
     fencing_token BIGINT NOT NULL,
-    updated_at NVARCHAR(64) NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
     updated_by NVARCHAR(256) NOT NULL,
     watermark_state NVARCHAR(MAX) NULL,
     CONSTRAINT PK_autheris_cdc_watermarks PRIMARY KEY (source, domain_name, schema_name, table_name)
@@ -1351,7 +1351,7 @@ CREATE INDEX ix_cloudevent_subs_tenant ON dbo.CLOUDEVENT_SUBSCRIPTIONS (tenant_i
 CREATE TABLE dbo.CONSUMER_APP_QUERYNAME_DAILY (
     tenant_id NVARCHAR(128) NOT NULL,
     table_id NVARCHAR(128) NOT NULL,
-    day NVARCHAR(10) NOT NULL,
+    day DATE NOT NULL,
     application NVARCHAR(64) NOT NULL,
     query_name NVARCHAR(64) NOT NULL,
     calls BIGINT NOT NULL CONSTRAINT DF_CONSUMER_APP_QUERYNAME_DAILY_calls DEFAULT 0,
@@ -1462,8 +1462,8 @@ CREATE TABLE dbo.USAGE_TARIFF (
 
 CREATE TABLE dbo.TRUSTED_DOCUMENT_APPS (
     app_id NVARCHAR(64) NOT NULL,
-    created_at NVARCHAR(64) NOT NULL,
-    updated_at NVARCHAR(64) NOT NULL,
+    created_at DATETIMEOFFSET NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
     CONSTRAINT PK_TRUSTED_DOCUMENT_APPS PRIMARY KEY (app_id)
 );
 
@@ -1478,9 +1478,9 @@ CREATE TABLE dbo.TRUSTED_DOCUMENT_APP_VERSIONS (
     app_id NVARCHAR(64) NOT NULL,
     version NVARCHAR(64) NOT NULL,
     status NVARCHAR(16) NOT NULL CONSTRAINT CK_TRUSTED_DOCUMENT_APP_VERSIONS_status CHECK (status IN (N'active', N'retired')),
-    created_at NVARCHAR(64) NOT NULL,
-    updated_at NVARCHAR(64) NOT NULL,
-    retired_at NVARCHAR(64) NULL,
+    created_at DATETIMEOFFSET NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
+    retired_at DATETIMEOFFSET NULL,
     CONSTRAINT PK_TRUSTED_DOCUMENT_APP_VERSIONS PRIMARY KEY (app_id, version),
     CONSTRAINT FK_TRUSTED_DOCUMENT_APP_VERSIONS_APP FOREIGN KEY (app_id) REFERENCES dbo.TRUSTED_DOCUMENT_APPS (app_id)
 );
@@ -1632,7 +1632,7 @@ CREATE TABLE dbo.AUDIT_DEAD_LETTER (
     id NVARCHAR(128) NOT NULL PRIMARY KEY,
     batch_json NVARCHAR(MAX) NOT NULL,
     error_message NVARCHAR(MAX) NOT NULL,
-    failed_at NVARCHAR(64) NOT NULL,
+    failed_at DATETIMEOFFSET NOT NULL,
     tenant_id NVARCHAR(128) NOT NULL
 );
 

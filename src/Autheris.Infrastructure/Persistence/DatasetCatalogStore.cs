@@ -750,7 +750,7 @@ internal static class DatasetCatalogStore
 
     private static string SourceName(DatasetTagSource source) => source == DatasetTagSource.Dbt ? DbtSource : AdminSource;
 
-    private static string Now() => DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+    private static DateTimeOffset Now() => UtcTimestamp.Now();
 
     private static Task<int> InsertTagAsync(
         DbConnection conn, DbTransaction tx, KeyDefinitionDialect dialect, Guid tableId, string tag, string source, Sid actor, CancellationToken ct) =>

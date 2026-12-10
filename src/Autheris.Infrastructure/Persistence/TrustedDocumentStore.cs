@@ -82,7 +82,7 @@ internal static class TrustedDocumentStore
             {
                 versions.Add(new TrustedDocumentVersionSummary(
                     reader.GetString(0), reader.GetString(1), Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture),
-                    ParseTime(reader.GetString(2)), ParseTime(reader.GetString(3)), reader.IsDBNull(4) ? null : ParseTime(reader.GetString(4))));
+                    UtcTimestamp.Read(reader, 2), UtcTimestamp.Read(reader, 3), UtcTimestamp.ReadNullable(reader, 4)));
             }
         }
 
@@ -95,7 +95,7 @@ internal static class TrustedDocumentStore
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(dialect);
-        var stamp = Time(at);
+        var stamp = UtcTimestamp.ToDb(at);
         await using var tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
         // Serialize writers per app: the app row is locked first, so the active-version count and the version insert cannot interleave.
@@ -217,7 +217,7 @@ internal static class TrustedDocumentStore
             return TrustedDocumentRetireOutcome.AlreadyRetired;
         }
 
-        var stamp = Time(at);
+        var stamp = UtcTimestamp.ToDb(at);
         await ExecuteAsync(connection, tx,
             "UPDATE TRUSTED_DOCUMENT_APP_VERSIONS SET status = @status, updated_at = @at, retired_at = @at WHERE app_id = @app AND version = @ver;",
             [("@status", TrustedDocumentVersionStatus.Retired), ("@at", stamp), ("@app", appId), ("@ver", version)], ct).ConfigureAwait(false);
@@ -252,10 +252,6 @@ internal static class TrustedDocumentStore
         await using var cmd = Command(connection, tx, sql, parameters);
         return await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is not (null or DBNull);
     }
-
-    private static string Time(DateTimeOffset at) => at.ToString("O", CultureInfo.InvariantCulture);
-
-    private static DateTimeOffset ParseTime(string value) => DateTimeOffset.Parse(value, CultureInfo.InvariantCulture);
 
     private static Task BumpAsync(DbConnection connection, DbTransaction tx, CancellationToken ct) =>
         ExecuteAsync(connection, tx, "UPDATE TRUSTED_DOCUMENT_GENERATION SET generation = generation + 1 WHERE id = 1;", [], ct);

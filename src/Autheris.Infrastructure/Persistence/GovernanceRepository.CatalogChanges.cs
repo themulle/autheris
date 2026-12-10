@@ -232,14 +232,6 @@ UNION SELECT DISTINCT tenant_id FROM GOVERNANCE_DOMAINS UNION SELECT DISTINCT te
         return tenants;
     }
 
-    private static DateTimeOffset ReadCatalogChangeTimestamp(DbDataReader reader, int ordinal)
-    {
-        var raw = reader.GetValue(ordinal);
-        return raw switch
-        {
-            DateTimeOffset dto => dto,
-            DateTime dt => new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc)),
-            _ => DateTimeOffset.Parse(Convert.ToString(raw, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal)
-        };
-    }
+    private static DateTimeOffset ReadCatalogChangeTimestamp(DbDataReader reader, int ordinal) =>
+        UtcTimestamp.FromScalar(reader.GetValue(ordinal)) ?? throw new InvalidOperationException("A required timestamp column was NULL.");
 }

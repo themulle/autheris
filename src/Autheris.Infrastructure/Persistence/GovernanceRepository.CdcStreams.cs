@@ -439,7 +439,7 @@ public partial class GovernanceRepository : ICdcStreamStore
             P(cmd, "@table", batch.Table.TableName);
             P(cmd, "@watermark", batch.NewWatermark);
             P(cmd, "@token", batch.FencingToken);
-            P(cmd, "@updatedAt", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            P(cmd, "@updatedAt", UtcTimestamp.Now());
             P(cmd, "@updatedBy", Environment.MachineName);
             P(cmd, "@watermarkState", batch.WatermarkState);
             if (sqlServer)
@@ -463,7 +463,7 @@ public partial class GovernanceRepository : ICdcStreamStore
             await using var cmd = Cmd(conn, null, _resetWatermarkSql);
             P(cmd, "@id", id.Value ?? string.Empty);
             P(cmd, "@state", watermarkState);
-            P(cmd, "@now", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            P(cmd, "@now", UtcTimestamp.Now());
             P(cmd, "@by", Environment.MachineName);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }

@@ -517,8 +517,8 @@ JOIN dbo.TABLES t ON c.table_id = t.id
 LEFT JOIN dbo.CONSENT_REQUESTS r ON r.id = c.consent_request_id
 WHERE c.is_revoked = 0 AND c.expiry_notice_stage < @maxStage AND c.valid_to > @now AND c.valid_to <= @horizon
 ORDER BY c.expiry_notice_stage, c.valid_to";
-        cmd.AddBound("@now", now.ToString("O"));
-        cmd.AddBound("@horizon", horizon.ToUniversalTime().ToString("O"));
+        cmd.AddBound("@now", UtcTimestamp.ToDb(now));
+        cmd.AddBound("@horizon", UtcTimestamp.ToDb(horizon));
         cmd.AddBound("@maxStage", maxStage, DbType.Int32);
 
         return await ReadExpiringGrantCandidatesAsync(cmd, ct).ConfigureAwait(false);
@@ -645,7 +645,7 @@ WHERE c.is_revoked = 0 AND c.valid_to <= @now
       WHERE gr.tenant_id = c.tenant_id AND gr.consent_id = c.id AND gr.record_type = 'EXPIRED'
   )
 ORDER BY c.valid_to";
-        cmd.AddBound("@now", now.ToString("O"));
+        cmd.AddBound("@now", UtcTimestamp.ToDb(now));
 
         return await ReadExpiringGrantCandidatesAsync(cmd, ct).ConfigureAwait(false);
     }
