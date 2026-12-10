@@ -148,11 +148,24 @@ public sealed class GovernedSqlServerGatewayLikeTests
     [Theory]
     [InlineData("SELECT id FROM dbo.orders WHERE region LIKE __param_userp ESCAPE '!'")]
     [InlineData("SELECT id FROM dbo.orders WHERE region LIKE region")]
-    [InlineData("SELECT id FROM dbo.orders WHERE region LIKE concat('a', '%')")]
+    [InlineData("SELECT id FROM dbo.orders WHERE region LIKE concat('a', region)")]
     public async Task UserSql_NonLiteralLikePattern_IsRejectedOnSqlServer(string sql) =>
         await Should.ThrowAsync<SqlCompileNotSupportedException>(() => CreateRewriter().RewriteCoreAsync(
             sql, User(), new TenantId(Tenant), dataSourceName: null, dmlContext: null, CancellationToken.None,
             gatewayLikePatternParameters: GovernedSqlExecutionService.GatewayParameterAliases(null)));
+
+    [Theory]
+    [InlineData("SELECT id FROM dbo.orders WHERE region LIKE __param_userp")]
+    [InlineData("SELECT id FROM dbo.orders WHERE region LIKE '%' || __param_userp || '%'")]
+    [InlineData("SELECT id FROM dbo.orders WHERE region LIKE concat('a', '%')")]
+    public async Task UserSql_CallerValueLikePattern_IsAdmittedOnSqlServer(string sql)
+    {
+        var result = await CreateRewriter().RewriteCoreAsync(
+            sql, User(), new TenantId(Tenant), dataSourceName: null, dmlContext: null, CancellationToken.None,
+            gatewayLikePatternParameters: GovernedSqlExecutionService.GatewayParameterAliases(null));
+
+        result.Compiled.Sql.ShouldContain("'[', '[[]')");
+    }
 
     [Theory]
     [InlineData("gw_tf_0")]

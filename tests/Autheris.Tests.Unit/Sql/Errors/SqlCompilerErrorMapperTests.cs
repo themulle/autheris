@@ -436,6 +436,25 @@ public sealed partial class SqlCompilerErrorMapperTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void Construct_LikePatternExpression_NamedWithFixedHint()
+    {
+        var ex = new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, HostileMarker, SqlConstructCatalog.LikePatternExpression);
+        ex.LocateAt(1, 30);
+
+        SqlCompilerErrorMapper.TryMap(ex, out var mapping).ShouldBeTrue();
+
+        mapping.Status.ShouldBe(422);
+        mapping.Code.ShouldBe("SQL_CONSTRUCT_NOT_SUPPORTED");
+        mapping.Subject.ShouldBe(new SqlErrorSubject("construct", "like_pattern_expression"));
+        (mapping.Line, mapping.Column).ShouldBe((1, 30));
+        mapping.Hint.ShouldBe(SqlCompilerErrorMapper.LikePatternExpressionHint);
+        mapping.Hint!.ShouldContain("POSITION(expr IN col) > 0");
+        mapping.Hint!.ShouldNotContain(HostileMarker);
+        mapping.Title.ShouldNotContain(HostileMarker);
+    }
+
+    [Fact]
     public void Construct_CataloguedWithoutLocation_OmitsPosition()
     {
         var ex = new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, HostileMarker, SqlConstructCatalog.Lateral);

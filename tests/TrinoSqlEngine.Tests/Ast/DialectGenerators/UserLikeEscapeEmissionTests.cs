@@ -2,6 +2,7 @@ namespace TrinoSqlEngine.Tests.Ast.DialectGenerators;
 
 using System;
 using System.Collections.Frozen;
+using System.Collections.Generic;
 using System.Linq;
 using System.Collections.Immutable;
 using System.Threading;
@@ -116,9 +117,7 @@ public sealed class UserLikeEscapeEmissionTests
 
     [Theory]
     [InlineData("SELECT id FROM orders WHERE name LIKE __param_userp ESCAPE '!'")]
-    [InlineData("SELECT id FROM orders WHERE name LIKE __param_userp")]
     [InlineData("SELECT id FROM orders WHERE name LIKE __param_gw_tf_1 ESCAPE '!'")]
-    [InlineData("SELECT id FROM orders WHERE name LIKE __param_gw_tf_0")]
     [InlineData("SELECT id FROM orders WHERE name LIKE __param_gw_tf_0 || '%' ESCAPE '!'")]
     [InlineData("SELECT id FROM orders WHERE name LIKE email ESCAPE '!'")]
     public void SqlServer_NonGatewayOrUnescapedNonLiteralPattern_IsRejectedEvenWithAllowList(string sql)
@@ -147,11 +146,98 @@ public sealed class UserLikeEscapeEmissionTests
 
     [Theory]
     [InlineData("SELECT id FROM orders WHERE name LIKE email")]
-    [InlineData("SELECT id FROM orders WHERE name LIKE concat('a', '%')")]
-    public void SqlServer_NonLiteralPattern_IsRejected(string sql)
+    [InlineData("SELECT id FROM orders WHERE name LIKE lower(email)")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE '%' || email || '%'")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE concat('%', email)")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE concat('%', lower(__param_p))")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE upper(__param_p)")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE __param_p + 'a'")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE CASE WHEN id = 1 THEN 'a%' ELSE 'b%' END")]
+    public void SqlServer_ColumnOrFunctionPattern_IsRefusedAndNamed(string sql)
     {
         var ex = Assert.Throws<SqlCompileNotSupportedException>(() => Compile(sql, TargetSqlDialect.SqlServer));
         Assert.Equal(SqlCompileNotSupportedReason.Construct, ex.Reason);
+        Assert.Equal(TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.LikePatternExpression, ex.PublicConstruct);
+        Assert.Equal(1, ex.Line);
+        Assert.Equal(sql.IndexOf(" LIKE ", StringComparison.Ordinal) + 2, ex.Column);
+        Assert.DoesNotContain("email", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("SELECT id FROM orders WHERE name LIKE __param_p ESCAPE '!'")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE '%' || __param_p ESCAPE '!'")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE concat('%', __param_p) ESCAPE '\\'")]
+    public void SqlServer_CallerEscapeWithNonLiteralPattern_IsRefused(string sql)
+    {
+        // A REPLACE over the bound value cannot keep the caller's escape sequences intact, so the combination stays refused (named).
+        var ex = Assert.Throws<SqlCompileNotSupportedException>(() => Compile(sql, TargetSqlDialect.SqlServer));
+        Assert.Equal(SqlCompileNotSupportedReason.Construct, ex.Reason);
+        Assert.Equal(TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.LikePatternExpression, ex.PublicConstruct);
+    }
+
+    [Theory]
+    [InlineData("SELECT id FROM orders WHERE name LIKE __param_p", "[name] LIKE REPLACE(CAST(@p1 AS nvarchar(max)), '[', '[[]')")]
+    [InlineData("SELECT id FROM orders WHERE name NOT LIKE (__param_p)", "[name] NOT LIKE REPLACE(CAST(@p1 AS nvarchar(max)), '[', '[[]')")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE '%' || __param_p || '%'", "[name] LIKE REPLACE(CAST((@p1 + @p2 + @p1) AS nvarchar(max)), '[', '[[]')")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE concat('%', __param_p, '%')", "[name] LIKE REPLACE(CAST(CONCAT(@p1, @p2, @p1) AS nvarchar(max)), '[', '[[]')")]
+    public void SqlServer_CallerParameterPattern_IsBoundNeverInlined_AndBracketIsReplaced(string sql, string expected)
+    {
+        var compiled = Compile(sql, TargetSqlDialect.SqlServer);
+
+        Assert.True(compiled.Sql.Contains(expected, StringComparison.OrdinalIgnoreCase), compiled.Sql);
+        // No ESCAPE: '\' stays literal and %/_ keep their wildcard meaning, exactly like a string-literal pattern.
+        Assert.DoesNotContain("ESCAPE", compiled.Sql, StringComparison.Ordinal);
+        Assert.Contains(compiled.Parameters, p => p.SourceName == "p");
+        Assert.DoesNotContain("__param_p", compiled.Sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SqlServer_CallerParameterPattern_InjectionValue_StaysBound()
+    {
+        const string hostile = "%[a-z]'; DROP TABLE orders;--]%";
+        var compiled = Compile("SELECT id FROM orders WHERE name LIKE __param_p", TargetSqlDialect.SqlServer);
+        var command = new BinderMutationTests.RecCommand();
+        CompiledSqlBinders.For(TargetSqlDialect.SqlServer).Bind(command, compiled, new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["p"] = hostile });
+
+        // The value is bound unchanged (the REPLACE runs in the database), and the text carries neither the value nor any part of it.
+        Assert.DoesNotContain("DROP", command.CommandText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[a-z]", command.CommandText, StringComparison.Ordinal);
+        Assert.Contains(command.Parameters.Cast<System.Data.Common.DbParameter>(), p => Equals(p.Value, hostile));
+    }
+
+    [Fact]
+    public void SqlServer_CallerParameterPattern_CacheHit_StaysBound()
+    {
+        var engine = new FastSqlEngine();
+        const string sql = "SELECT id FROM orders WHERE name LIKE '%' || __param_p || '%'";
+
+        var first = Compile(sql, TargetSqlDialect.SqlServer, engine);
+        var second = Compile(sql, TargetSqlDialect.SqlServer, engine);
+
+        Assert.Equal(first.Sql, second.Sql);
+        Assert.Equal(1, CountOccurrences(second.Sql, "REPLACE("));
+        Assert.Contains(second.Parameters, p => Equals(p.Value, "%"));
+    }
+
+    [Theory]
+    [InlineData(TargetSqlDialect.PostgreSql)]
+    [InlineData(TargetSqlDialect.Oracle)]
+    [InlineData(TargetSqlDialect.DuckDb)]
+    [InlineData(TargetSqlDialect.Databricks)]
+    public void OtherDialects_CallerParameterPattern_AreNotWrapped(TargetSqlDialect dialect)
+    {
+        var compiled = Compile("SELECT id FROM orders WHERE name LIKE '%' || __param_p || '%'", dialect);
+
+        Assert.DoesNotContain("REPLACE(", compiled.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[[]", compiled.Sql, StringComparison.Ordinal);
+        Assert.Contains(compiled.Parameters, p => p.SourceName == "p");
+    }
+
+    private static int CountOccurrences(string text, string token)
+    {
+        int count = 0;
+        for (int i = text.IndexOf(token, StringComparison.Ordinal); i >= 0; i = text.IndexOf(token, i + token.Length, StringComparison.Ordinal)) count++;
+        return count;
     }
 
     [Theory]
