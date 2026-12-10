@@ -77,8 +77,8 @@ if ! MERGED_JSON="$(jq -s '
             else {} end
           )
           + (
-            if ($item.values.pr_median_minutes // null) != null and ($item.values.ciPrWallClockMedianMinutes // null) == null then
-              { ciPrWallClockMedianMinutes: $item.values.pr_median_minutes }
+            if ($item.values.pr_critical_path_median_minutes // null) != null and ($item.values.ciPrCriticalPathMedianMinutes // null) == null then
+              { ciPrCriticalPathMedianMinutes: $item.values.pr_critical_path_median_minutes }
             else {} end
           )
         )

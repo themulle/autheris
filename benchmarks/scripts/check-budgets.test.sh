@@ -25,7 +25,7 @@ cat > "$BUDGETS_FILE" <<'EOF'
     "coreImageUncompressedMB": { "budget": 325, "unit": "MB", "source": "footprint" },
     "coldStartP50Seconds": { "budget": 3.0, "unit": "s", "source": "footprint" },
     "warmP99Milliseconds": { "budget": 3.47, "unit": "ms", "source": "footprint" },
-    "ciPrWallClockMedianMinutes": { "budget": 30, "unit": "min", "source": "ci-duration", "tolerancePercent": 0, "comparison": "lessThan" },
+    "ciPrCriticalPathMedianMinutes": { "budget": 30, "unit": "min", "source": "ci-duration", "tolerancePercent": 0, "comparison": "lessThan" },
     "governedQueryWarmP50Milliseconds": { "budget": 20, "unit": "ms", "source": "governed-query" },
     "governedQueryWarmP99Milliseconds": { "budget": 60, "unit": "ms", "source": "governed-query" }
   }
@@ -53,7 +53,7 @@ cat > "$TMP_DIR/within.json" <<'EOF'
   "coreImageUncompressedMB": 340,
   "coldStartP50Seconds": 3.0,
   "warmP99Milliseconds": 3.47,
-  "ciPrWallClockMedianMinutes": 25.0,
+  "ciPrCriticalPathMedianMinutes": 25.0,
   "governedQueryWarmP50Milliseconds": 18.0,
   "governedQueryWarmP99Milliseconds": 55.0
 }
@@ -68,7 +68,7 @@ cat > "$TMP_DIR/over-footprint.json" <<'EOF'
   "coreImageUncompressedMB": 377.4,
   "coldStartP50Seconds": 3.0,
   "warmP99Milliseconds": 3.47,
-  "ciPrWallClockMedianMinutes": 25.0,
+  "ciPrCriticalPathMedianMinutes": 25.0,
   "governedQueryWarmP50Milliseconds": 18.0,
   "governedQueryWarmP99Milliseconds": 55.0
 }
@@ -81,7 +81,7 @@ cat > "$TMP_DIR/ci-30-0.json" <<'EOF'
   "coreImageUncompressedMB": 340,
   "coldStartP50Seconds": 3.0,
   "warmP99Milliseconds": 3.47,
-  "ciPrWallClockMedianMinutes": 30.0,
+  "ciPrCriticalPathMedianMinutes": 30.0,
   "governedQueryWarmP50Milliseconds": 18.0,
   "governedQueryWarmP99Milliseconds": 55.0
 }
@@ -94,7 +94,7 @@ cat > "$TMP_DIR/ci-29-9.json" <<'EOF'
   "coreImageUncompressedMB": 340,
   "coldStartP50Seconds": 3.0,
   "warmP99Milliseconds": 3.47,
-  "ciPrWallClockMedianMinutes": 29.9,
+  "ciPrCriticalPathMedianMinutes": 29.9,
   "governedQueryWarmP50Milliseconds": 18.0,
   "governedQueryWarmP99Milliseconds": 55.0
 }
@@ -119,7 +119,7 @@ cat > "$TMP_DIR/null-ci.json" <<'EOF'
   "coreImageUncompressedMB": 340,
   "coldStartP50Seconds": 3.0,
   "warmP99Milliseconds": 3.47,
-  "ciPrWallClockMedianMinutes": null
+  "ciPrCriticalPathMedianMinutes": null
 }
 EOF
 assert_exit 1 "null CI metric fails closed" bash "$CHECK_SCRIPT" "$BUDGETS_FILE" "$TMP_DIR/null-ci.json"
@@ -129,7 +129,7 @@ gq_result() {
   printf '{"schemaVersion":1,"source":"governed-query","metric":"governed-query","metrics":{"governedQueryWarmP50Milliseconds":%s,"governedQueryWarmP99Milliseconds":%s}}\n' "$1" "$2" > "$3"
 }
 printf '{"metric":"footprint","values":{"image_uncompressed_mb":340,"cold_p50_ms":3000,"warm_p99_ms":3.47}}\n' > "$TMP_DIR/footprint-only.json"
-printf '{"metric":"ci-duration","values":{"ciPrWallClockMedianMinutes":25.0}}\n' > "$TMP_DIR/ci-only.json"
+printf '{"metric":"ci-duration","values":{"ciPrCriticalPathMedianMinutes":25.0}}\n' > "$TMP_DIR/ci-only.json"
 
 # 7. --source governed-query within budget -> exit 0
 gq_result 19.5 60 "$TMP_DIR/gq-ok.json"
@@ -151,6 +151,13 @@ assert_exit 1 "result path does not exist" bash "$CHECK_SCRIPT" --source governe
 
 # 12. --source footprint --source ci-duration without governed values -> exit 0 (the release and nightly footprint gate)
 assert_exit 0 "footprint and ci-duration sources ignore governed keys" bash "$CHECK_SCRIPT" --source footprint --source ci-duration "$BUDGETS_FILE" "$TMP_DIR/footprint-only.json" "$TMP_DIR/ci-only.json"
+
+# 12b. ci-duration results that carry only the pre-#1769 keys (active run time) or the raw
+#      pull request critical-path median
+printf '{"metric":"ci-duration","values":{"ciPrWallClockMedianMinutes":10.0,"pr_median_minutes":10.0}}\n' > "$TMP_DIR/ci-legacy.json"
+assert_exit 1 "legacy wall-clock keys do not feed the critical-path metric" bash "$CHECK_SCRIPT" --source ci-duration "$BUDGETS_FILE" "$TMP_DIR/ci-legacy.json"
+printf '{"metric":"ci-duration","values":{"pr_critical_path_median_minutes":25.0}}\n' > "$TMP_DIR/ci-raw.json"
+assert_exit 0 "raw critical-path median is mapped" bash "$CHECK_SCRIPT" --source ci-duration "$BUDGETS_FILE" "$TMP_DIR/ci-raw.json"
 
 # 13. No --source, governed values missing -> exit 1
 assert_exit 1 "no --source gates every key" bash "$CHECK_SCRIPT" "$BUDGETS_FILE" "$TMP_DIR/footprint-only.json" "$TMP_DIR/ci-only.json"

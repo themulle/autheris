@@ -107,14 +107,19 @@ Measures uncompressed and compressed image footprint, cold-start latency, warm h
 ---
 
 ### 4.3 CI Duration (`benchmarks/scripts/ci-duration.sh`)
-Measures the active run time of CI: how long the jobs of a `ci.yml` run actually executed, excluding runner queue time.
+Measures the critical path of CI: the compute time of the longest chain of dependent jobs in a `ci.yml` run, excluding runner queue time and contention between independent jobs.
 
 #### Protocol
-* Evaluates the newest successful `ci.yml` runs (`pull_request` and `push` events, `--runs` per event, optional `--since`) via the GitHub Actions API.
-* For each run the jobs API is read and the active run time is computed as the length of the union of the job execution intervals `[started_at, completed_at]`. Skipped jobs and jobs without both timestamps are ignored; overlapping jobs are counted once and idle gaps between stages are excluded (`benchmarks/scripts/ci-duration.jq`).
-* Reports the median and nearest-rank p90 of the active run times per event type. `ciPrWallClockMedianMinutes` is the pull request median.
-* The classic wall clock (`updatedAt - createdAt`, including queue time) of the same runs is kept as the informational values `pr_wall_clock_median_minutes` and `main_wall_clock_median_minutes`; it is not budgeted.
-* Fail closed: when no run could be measured (no token, API failure, empty sample) the affected values are `null`, never `0.0`, and `check-budgets.sh` reports the metric as missing.
+* Evaluates the newest successful `ci.yml` runs (`pull_request` and `push` events, `--runs` per event, optional `--since`) via the GitHub Actions API (read-only: `gh run list` and the jobs API).
+* The job graph is the `needs:` graph of the checked-out `.github/workflows/ci.yml` (`ci-duration.sh --print-dag` prints it). Jobs of the jobs API are mapped to graph nodes by display name (`name:`, or the job id when unnamed); all matrix instances of a job (a `${{ ... }}` name template or the default ` (a, b)` suffix) form one node.
+* Each node is weighted with its compute time `completed_at - started_at`; for a matrix node the longest instance counts. Skipped and never-started jobs weigh 0. The critical path is the longest weighted chain through the graph (`benchmarks/scripts/ci-duration.jq`). Queue time before a job starts, waits behind other jobs of the same run and parallel lanes off the chain are not counted.
+* A job the graph does not know (renamed or removed since the run) is treated as a root without dependencies, so the value remains a lower bound of the true critical path.
+* Reports the median and nearest-rank p90 of the critical paths per event type. `ciPrCriticalPathMedianMinutes` is the pull request median and the only budgeted value.
+* Informational, not budgeted: the active run time (length of the union of the job intervals `[started_at, completed_at]`, `pr_active_median_minutes` / `main_active_median_minutes`) and the classic wall clock (`updatedAt - createdAt`, including queue time, `pr_wall_clock_median_minutes` / `main_wall_clock_median_minutes`).
+* Fail closed: without a token every value is `null`, never `0.0`, and `check-budgets.sh` reports the metric as missing. With a token, a failing API call, an unexpected response or a workflow without jobs ends the script with a non-zero exit code and no result file. Result files with only the former keys (`ciPrWallClockMedianMinutes`, `pr_median_minutes`) do not feed the critical-path metric.
+
+#### Calibration
+The budget is the median pull request critical path of recent successful runs plus 20 %, rounded up to the next multiple of 5 minutes, with `tolerancePercent: 0` and `"comparison": "lessThan"`. Reference measurement: [`../results/ci-duration-2026-12-10-c6c0f9f.json`](../results/ci-duration-2026-12-10-c6c0f9f.json), 30 pull request runs (2026-12-10): median critical path 13.88 minutes (p90 42.07), budget 20 minutes.
 
 ---
 
@@ -330,7 +335,7 @@ The governed-query result (`source: "governed-query"`) delivers its gated values
 
 ## 6. Budgets
 
-Budgets for container image footprint, startup, warm health-probe latency, governed-query latency and pull-request CI wall-clock duration are defined in [`../budgets.json`](../budgets.json) and enforced by [`../scripts/check-budgets.sh`](../scripts/check-budgets.sh) against the measured artifacts. A metric passes when it is at most `budget` plus the tolerance (`tolerancePercent`, 10 % globally); a metric with `"comparison": "lessThan"` must be strictly below its budget. A missing, non-numeric or unreadable value fails the gate.
+Budgets for container image footprint, startup, warm health-probe latency, governed-query latency and the pull-request CI critical path are defined in [`../budgets.json`](../budgets.json) and enforced by [`../scripts/check-budgets.sh`](../scripts/check-budgets.sh) against the measured artifacts. A metric passes when it is at most `budget` plus the tolerance (`tolerancePercent`, 10 % globally); a metric with `"comparison": "lessThan"` must be strictly below its budget. A missing, non-numeric or unreadable value fails the gate.
 
 Footprint reference runs: baseline ("before") [`../results/footprint-2026-11-05-7900268.json`](../results/footprint-2026-11-05-7900268.json); latest recorded ("after", nightly job on `main`) [`../results/footprint-2026-11-18-feeab35.json`](../results/footprint-2026-11-18-feeab35.json).
 
@@ -339,7 +344,7 @@ Every metric carries a `source`. `check-budgets.sh [--source <name>]... <budgets
 | Source | Metrics | Gated by |
 |---|---|---|
 | `footprint` | `coreImageUncompressedMB`, `coldStartP50Seconds`, `warmP99Milliseconds` (health probe) | `footprint-budget.yml` (`--source footprint --source ci-duration`), nightly and on release |
-| `ci-duration` | `ciPrWallClockMedianMinutes` | `footprint-budget.yml` |
+| `ci-duration` | `ciPrCriticalPathMedianMinutes` | `footprint-budget.yml` |
 | `governed-query` | `governedQueryWarmP50Milliseconds`, `governedQueryWarmP99Milliseconds` | `governed-query-budget.yml` (`--source governed-query`), on dispatch and nightly |
 
 ### Calibrating the governed-query budgets

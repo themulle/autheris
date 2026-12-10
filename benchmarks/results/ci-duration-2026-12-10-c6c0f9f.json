@@ -1,0 +1,29 @@
+{
+  "metric": "ci-duration",
+  "date": "2026-12-10",
+  "sha": "c6c0f9f",
+  "host": {
+    "hostname": "f5651ee56d40",
+    "os": "Linux",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "arch": "x86_64",
+    "cpu": "Intel(R) Xeon(R) Gold 6334 CPU @ 3.60GHz"
+  },
+  "values": {
+    "ciPrCriticalPathMedianMinutes": 13.88,
+    "pr_critical_path_median_minutes": 13.88,
+    "main_critical_path_median_minutes": 15.07,
+    "pr_critical_path_p90_minutes": 42.07,
+    "main_critical_path_p90_minutes": 43.93,
+    "pr_active_median_minutes": 14.35,
+    "main_active_median_minutes": 36.25,
+    "pr_wall_clock_median_minutes": 14.42,
+    "main_wall_clock_median_minutes": 39.97
+  },
+  "sample": {
+    "since": null,
+    "pr_runs": 30,
+    "main_runs": 30
+  },
+  "method": "bash benchmarks/scripts/ci-duration.sh"
+}

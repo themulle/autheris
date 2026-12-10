@@ -17,7 +17,7 @@
       "unit": "ms",
       "source": "footprint"
     },
-    "ciPrWallClockMedianMinutes": {
+    "ciPrCriticalPathMedianMinutes": {
       "budget": 20,
       "unit": "min",
       "source": "ci-duration",
