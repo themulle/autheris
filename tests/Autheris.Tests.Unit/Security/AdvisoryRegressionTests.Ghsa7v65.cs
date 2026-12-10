@@ -542,7 +542,7 @@ public sealed partial class AdvisoryRegressionTests
         var tableId = Guid.NewGuid().ToString();
         foreach (var (sid, id) in rows)
         {
-            dt.Rows.Add(id.ToString(), tableId, DBNull.Value, "Allow", "User", sid, now.AddDays(-1), now.AddDays(5), 0, DBNull.Value, DBNull.Value, DBNull.Value, TenantA.Value);
+            dt.Rows.Add(id.ToString(), tableId, DBNull.Value, "ALLOW", "USER", sid, now.AddDays(-1), now.AddDays(5), 0, DBNull.Value, DBNull.Value, DBNull.Value, TenantA.Value);
         }
 
         return dt;

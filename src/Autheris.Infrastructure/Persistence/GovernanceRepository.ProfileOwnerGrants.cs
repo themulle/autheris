@@ -359,8 +359,8 @@ WHERE c.tenant_id = @tenantId
             TableId = tableId,
             TableIdentifier = table,
             ConsentRequestId = ConsentWorkflowSql.ReadOptionalGuid(reader, 2),
-            Effect = Enum.Parse<ConsentEffect>(reader.GetString(3), ignoreCase: true),
-            GranteeType = GranteeTypeParsing.ParseStored(reader.GetString(4)),
+            Effect = PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3)),
+            GranteeType = PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
             GranteeSid = !string.IsNullOrEmpty(granteeSidStr) ? new Sid(granteeSidStr) : (Sid?)null,
             ValidFrom = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6) ?? DateTimeOffset.MinValue,
             ValidTo = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7) ?? DateTimeOffset.MaxValue,
@@ -377,7 +377,7 @@ WHERE c.tenant_id = @tenantId
                 ? ColumnSetModeExtensions.ParseColumnSetModeOrDefault(ConsentWorkflowSql.ReadOptionalString(reader, 20))
                 : ColumnSetMode.Explicit,
             WorkflowMode = hasPatternCols
-                ? ConsentWorkflowSqlMapping.ParseWorkflowModeOrDefault(ConsentWorkflowSql.ReadOptionalString(reader, 21))
+                ? ConsentWorkflowSql.ReadWorkflowMode(reader, 21)
                 : ConsentWorkflowMode.Internal,
             ProfileItemNo = hasPatternCols && reader.FieldCount > 22 && !reader.IsDBNull(22) ? reader.GetInt32(22) : null,
             GrantKind = ConsentWorkflowSql.ReadGrantKind(reader, kindOrdinal),

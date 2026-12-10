@@ -54,7 +54,8 @@ public sealed partial class AdvisoryRegressionTests
                     AccessProfileAssignmentRules.ValidateForAssignment(profile, WithKind(store.ReadKind("BreakGlass")), now, IndividualGrantLimits.Unbounded));
                 break;
             case "case_06":
-                store.ReadKind("standard").ShouldBe(AccessProfileAssignmentKind.Standard);
+                store.ReadKind("STANDARD").ShouldBe(AccessProfileAssignmentKind.Standard);
+                Enum.IsDefined(store.ReadKind("Standard")).ShouldBeFalse();
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(bullet), bullet, null);

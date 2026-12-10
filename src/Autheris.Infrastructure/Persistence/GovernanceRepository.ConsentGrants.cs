@@ -624,8 +624,8 @@ internal static class ConsentGrantSqlCore
         var rawTenant = reader.IsDBNull(3) ? null : reader.GetString(3);
         var granteeType = reader.GetString(4);
         var rawGranteeSid = reader.IsDBNull(5) ? null : reader.GetString(5);
-        var isGranteeSelf = (string.Equals(granteeType, "User", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(granteeType, "ServicePrincipal", StringComparison.OrdinalIgnoreCase)) &&
+        var isGranteeSelf = PersistedVocabularies.GranteeType.TryFromStored(granteeType, out var storedGrantee) &&
+                            storedGrantee is GranteeType.User or GranteeType.ServicePrincipal &&
                             rawGranteeSid != null &&
                             new Sid(rawGranteeSid) == actor;
         var isRevoked = reader.GetInt32(6) == 1;
@@ -657,10 +657,11 @@ internal static class ConsentGrantSqlCore
         DateTimeOffset now,
         CancellationToken ct)
     {
-        var granteeType = GranteeTypeParsing.TryParse(target.RawGranteeType, out var parsedGrantee)
+        // A revocation only narrows access, so an unreadable stored value never blocks it; the CHECK constraints keep such rows out.
+        var granteeType = PersistedVocabularies.GranteeType.TryFromStored(target.RawGranteeType, out var parsedGrantee)
             ? parsedGrantee
             : GranteeType.User;
-        var effect = Enum.TryParse<ConsentEffect>(target.RawEffect, true, out var parsedEffect)
+        var effect = PersistedVocabularies.ConsentEffect.TryFromStored(target.RawEffect, out var parsedEffect)
             ? parsedEffect
             : ConsentEffect.Allow;
         var grantSource = ConsentWorkflowSqlMapping.ParseGrantSourceOrDefault(target.RawGrantSource);
@@ -689,7 +690,7 @@ internal static class ConsentGrantSqlCore
             System.Text.Json.JsonSerializer.Serialize(new { Action = RevokedDecision, Reason = reason }),
             now,
             ObjectId: objectId,
-            GranteeType: target.RawGranteeType ?? granteeType.ToString(),
+            GranteeType: PersistedVocabularies.GrantLedgerGranteeType.ToStored(granteeType),
             GranteeRef: target.RawGranteeSid ?? consentId.ToString("D"),
             RequestId: target.ConsentRequestId,
             GrantSource: grantSource,

@@ -123,7 +123,7 @@ public sealed class AccessProfileStoreDecisionTests
         }
 
         private static object?[] AssignmentRow(string status) =>
-            ["prof", "grp", "Group", Ts, null, "adm1", null, null, "mapping", "Standard", 0, AssignmentId, status, null, null, null];
+            ["prof", "grp", "GROUP", Ts, null, "adm1", null, null, "mapping", "STANDARD", 0, AssignmentId, status, null, null, null];
     }
 
     [Fact]

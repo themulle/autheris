@@ -238,7 +238,7 @@ public abstract class ConsentDecisionStatusGuardContractBase : IAsyncLifetime
                 var p = insertCmd.CreateParameter(); p.ParameterName = "@cid"; p.Value = consentId.ToString("D"); insertCmd.Parameters.Add(p);
                 var p2 = insertCmd.CreateParameter(); p2.ParameterName = "@tid"; p2.Value = updatedReq.TableId.ToString("D"); insertCmd.Parameters.Add(p2);
                 var p3 = insertCmd.CreateParameter(); p3.ParameterName = "@rid"; p3.Value = updatedReq.Id.ToString("D"); insertCmd.Parameters.Add(p3);
-                var p4 = insertCmd.CreateParameter(); p4.ParameterName = "@gt"; p4.Value = updatedReq.RequestedGranteeType.ToString(); insertCmd.Parameters.Add(p4);
+                var p4 = insertCmd.CreateParameter(); p4.ParameterName = "@gt"; p4.Value = Autheris.Infrastructure.Persistence.PersistedVocabularies.GranteeType.ToStored(updatedReq.RequestedGranteeType); insertCmd.Parameters.Add(p4);
                 var p5 = insertCmd.CreateParameter(); p5.ParameterName = "@gs"; p5.Value = updatedReq.RequestedGranteeRef; insertCmd.Parameters.Add(p5);
                 var p6 = insertCmd.CreateParameter(); p6.ParameterName = "@gn"; p6.Value = updatedReq.RequestedGranteeRef.ToUpperInvariant(); insertCmd.Parameters.Add(p6);
                 var p7 = insertCmd.CreateParameter(); p7.ParameterName = "@vf"; p7.Value = decision.DecidedAt.ToUniversalTime(); insertCmd.Parameters.Add(p7);

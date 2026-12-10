@@ -81,7 +81,7 @@ public sealed class TableRelationSourceHydrationTests
         row["parent_table_id"] = Guid.NewGuid().ToString();
         row["child_table_id"] = Guid.NewGuid().ToString();
         row["relation_name"] = "orders_to_customers";
-        row["cardinality"] = "OneToMany";
+        row["cardinality"] = "ONE_TO_MANY";
         row["p_domain"] = "db";
         row["p_schema"] = "s";
         row["p_table"] = "customers";

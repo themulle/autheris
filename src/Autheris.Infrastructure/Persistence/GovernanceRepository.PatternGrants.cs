@@ -254,7 +254,7 @@ public partial class GovernanceRepository
                     continue;
                 }
 
-                var effect = Enum.Parse<ConsentEffect>(reader.GetString(3), ignoreCase: true);
+                var effect = PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3));
                 if (!includeFuture && atTime < validFrom && effect != ConsentEffect.Deny)
                 {
                     continue;
@@ -265,7 +265,7 @@ public partial class GovernanceRepository
                     continue;
                 }
 
-                var granteeType = GranteeTypeParsing.ParseStored(reader.GetString(4));
+                var granteeType = PersistedVocabularies.GranteeType.FromStored(reader.GetString(4));
                 var granteeSidStr = reader.IsDBNull(5) ? null : reader.GetString(5);
 
                 if (subjectSet != null && (granteeSidStr == null || !subjectSet.Contains(new Sid(granteeSidStr))))
@@ -333,8 +333,8 @@ public partial class GovernanceRepository
                 TableId = reader.IsDBNull(1) ? Guid.Empty : Guid.Parse(reader.GetString(1)),
                 TableIdentifier = default,
                 ConsentRequestId = ConsentWorkflowSql.ReadOptionalGuid(reader, 2),
-                Effect = Enum.Parse<ConsentEffect>(reader.GetString(3), ignoreCase: true),
-                GranteeType = GranteeTypeParsing.ParseStored(reader.GetString(4)),
+                Effect = PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3)),
+                GranteeType = PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
                 GranteeSid = granteeSidStr != null ? new Sid(granteeSidStr) : (Sid?)null,
                 ValidFrom = UtcTimestamp.Read(reader, 6),
                 ValidTo = UtcTimestamp.Read(reader, 7),

@@ -130,7 +130,7 @@ public sealed class CatalogVisibilityGrantStore(
             cmd.AddBound("@tenantId", tenantIdStr);
             cmd.AddBound("@containerKind", persisted.ContainerKind.ToSqlString());
             cmd.AddBound("@containerId", persisted.ContainerId.ToString("D"));
-            cmd.AddBound("@granteeType", persisted.GranteeType.ToString());
+            cmd.AddBound("@granteeType", PersistedVocabularies.GranteeType.ToStored(persisted.GranteeType));
             cmd.AddBound("@granteeSid", persisted.GranteeSid.Value);
             cmd.AddBound("@granteeSidNorm", ConsentSubjectFilter.NormalizeParameter(persisted.GranteeSid.Value));
             cmd.AddBound("@validFrom", validFrom, DbType.DateTimeOffset);
@@ -415,7 +415,7 @@ public sealed class CatalogVisibilityGrantStore(
             TenantId = StoredTenant.Parse(reader.GetString(1)),
             ContainerKind = kind,
             ContainerId = Guid.Parse(reader.GetString(3)),
-            GranteeType = GranteeTypeParsing.ParseStored(reader.GetString(4)),
+            GranteeType = PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
             GranteeSid = new Sid(reader.GetString(5)),
             ValidFrom = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6) ?? DateTimeOffset.MinValue,
             ValidTo = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7),

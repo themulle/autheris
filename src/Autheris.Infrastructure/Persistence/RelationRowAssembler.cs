@@ -64,7 +64,7 @@ internal static class RelationRowAssembler
                     RelationName = head.RelationName,
                     JoinKeysParent = [.. parentKeys],
                     JoinKeysChild = [.. childKeys],
-                    Cardinality = Enum.TryParse<RelationCardinality>(head.Cardinality, true, out var card) ? card : RelationCardinality.OneToMany,
+                    Cardinality = PersistedVocabularies.RelationCardinality.FromStored(head.Cardinality),
                     AllowCrossDataSource = head.AllowCrossDataSource,
                     Source = head.Source
                 });

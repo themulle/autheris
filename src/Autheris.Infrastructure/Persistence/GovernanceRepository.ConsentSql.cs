@@ -81,11 +81,11 @@ internal static class ConsentSqlCore
             var validTo = UtcTimestamp.Read(reader, 7);
             if (atTime >= validTo) continue;
 
-            var gEffectStr = reader.GetString(3);
-            var isDeny = Enum.TryParse<ConsentEffect>(gEffectStr, true, out var parsedEffect) && parsedEffect == ConsentEffect.Deny;
+            var gEffect = PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3));
+            var isDeny = gEffect == ConsentEffect.Deny;
             if (atTime < validFrom && !isDeny) continue;
 
-            var granteeType = GranteeTypeParsing.ParseStored(reader.GetString(4));
+            var granteeType = PersistedVocabularies.GranteeType.FromStored(reader.GetString(4));
             var granteeSidStr = reader.IsDBNull(5) ? null : reader.GetString(5);
             if (granteeSidStr == null || !subjectSet.Contains(new Sid(granteeSidStr))) continue;
 
@@ -97,7 +97,7 @@ internal static class ConsentSqlCore
                 Guid.Parse(reader.GetString(1)),
                 table,
                 reader.IsDBNull(2) ? null : Guid.Parse(reader.GetString(2)),
-                Enum.Parse<ConsentEffect>(gEffectStr, true),
+                gEffect,
                 granteeType,
                 granteeSidStr != null ? new Sid(granteeSidStr) : (Sid?)null,
                 validFrom,
@@ -118,7 +118,7 @@ internal static class ConsentSqlCore
             var validTo = UtcTimestamp.Read(reader, 7);
             if (effectiveAt >= validTo || (!includeFuture && effectiveAt < validFrom)) continue;
 
-            var granteeType = GranteeTypeParsing.ParseStored(reader.GetString(4));
+            var granteeType = PersistedVocabularies.GranteeType.FromStored(reader.GetString(4));
             var granteeSidStr = reader.IsDBNull(5) ? null : reader.GetString(5);
             if (granteeSidStr == null || !subjectSet.Contains(new Sid(granteeSidStr))) continue;
 
@@ -130,7 +130,7 @@ internal static class ConsentSqlCore
                 Guid.Parse(reader.GetString(1)),
                 new TableIdentifier(reader.GetString(9), reader.GetString(10), reader.GetString(11)),
                 reader.IsDBNull(2) ? null : Guid.Parse(reader.GetString(2)),
-                Enum.Parse<ConsentEffect>(reader.GetString(3), true),
+                PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3)),
                 granteeType,
                 granteeSidStr != null ? new Sid(granteeSidStr) : (Sid?)null,
                 validFrom,
@@ -169,8 +169,8 @@ internal static class ConsentSqlCore
                 Guid.Parse(reader.GetString(1)),
                 new TableIdentifier(reader.GetString(9), reader.GetString(10), reader.GetString(11)),
                 reader.IsDBNull(2) ? null : Guid.Parse(reader.GetString(2)),
-                Enum.Parse<ConsentEffect>(reader.GetString(3), true),
-                GranteeTypeParsing.ParseStored(reader.GetString(4)),
+                PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3)),
+                PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
                 granteeSidStr != null ? new Sid(granteeSidStr) : (Sid?)null,
                 validFrom,
                 validTo,
@@ -205,8 +205,8 @@ internal static class ConsentSqlCore
             Guid.Parse(reader.GetString(1)),
             new TableIdentifier(reader.GetString(12), reader.GetString(13), reader.GetString(14)),
             reader.IsDBNull(2) ? null : Guid.Parse(reader.GetString(2)),
-            Enum.Parse<ConsentEffect>(reader.GetString(3), true),
-            GranteeTypeParsing.ParseStored(reader.GetString(4)),
+            PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3)),
+            PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
             granteeSidStr != null ? new Sid(granteeSidStr) : (Sid?)null,
             UtcTimestamp.Read(reader, 6),
             UtcTimestamp.Read(reader, 7),
@@ -238,8 +238,8 @@ internal static class ConsentSqlCore
                 Guid.Parse(reader.GetString(1)),
                 new TableIdentifier(reader.GetString(9), reader.GetString(10), reader.GetString(11)),
                 reader.IsDBNull(2) ? null : Guid.Parse(reader.GetString(2)),
-                Enum.Parse<ConsentEffect>(reader.GetString(3), true),
-                GranteeTypeParsing.ParseStored(reader.GetString(4)),
+                PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3)),
+                PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
                 granteeSidStr != null ? new Sid(granteeSidStr) : (Sid?)null,
                 UtcTimestamp.Read(reader, 6),
                 UtcTimestamp.Read(reader, 7),
@@ -513,8 +513,8 @@ internal static class ConsentSqlCore
         var tableId = new TableIdentifier(reader.GetString(0), reader.GetString(1), reader.GetString(2));
         var rawTenant = reader.IsDBNull(3) ? null : reader.GetString(3);
         var tableGuid = reader.FieldCount > 4 && !reader.IsDBNull(4) ? Guid.Parse(reader.GetString(4)) : Guid.Empty;
-        var effect = reader.FieldCount > 5 && !reader.IsDBNull(5) ? Enum.Parse<ConsentEffect>(reader.GetString(5), true) : ConsentEffect.Allow;
-        var granteeType = reader.FieldCount > 6 && !reader.IsDBNull(6) ? GranteeTypeParsing.ParseStored(reader.GetString(6)) : GranteeType.User;
+        var effect = reader.FieldCount > 5 && !reader.IsDBNull(5) ? PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(5)) : ConsentEffect.Allow;
+        var granteeType = reader.FieldCount > 6 && !reader.IsDBNull(6) ? PersistedVocabularies.GranteeType.FromStored(reader.GetString(6)) : GranteeType.User;
         var granteeSidStr = ConsentWorkflowSql.ReadOptionalString(reader, 7);
         var grantSource = ConsentWorkflowSql.ReadGrantSource(reader, 8);
         var profileAssignmentId = ConsentWorkflowSql.ReadOptionalGuid(reader, 9);
@@ -569,7 +569,7 @@ internal static class ConsentSqlCore
             // A request without a table target (profile assignment, catalog) stores NULL, never a sentinel id.
             cmd.AddBound("@tid", tableGuid == Guid.Empty ? DBNull.Value : (object)tableGuid.ToString());
             cmd.AddBound("@sid", request.RequesterSid.Value);
-            cmd.AddBound("@gType", request.RequestedGranteeType.ToString());
+            cmd.AddBound("@gType", PersistedVocabularies.GranteeType.ToStored(request.RequestedGranteeType));
             cmd.AddBound("@gRef", request.RequestedGranteeRef);
             cmd.AddBound("@just", request.BusinessJustification);
             cmd.AddBound("@status", request.Status);
@@ -647,7 +647,7 @@ internal static class ConsentSqlCore
             Guid.Parse(reader.GetString(0)),
             ConsentWorkflowSql.ReadOptionalGuid(reader, 1) ?? Guid.Empty,
             new Sid(reader.GetString(2)),
-            GranteeTypeParsing.ParseStored(reader.GetString(3)),
+            PersistedVocabularies.GranteeType.FromStored(reader.GetString(3)),
             reader.GetString(4),
             reader.GetString(5),
             reader.GetString(6),
@@ -674,7 +674,7 @@ internal static class ConsentSqlCore
             Guid.Parse(reader.GetString(0)),
             ConsentWorkflowSql.ReadOptionalGuid(reader, 1) ?? Guid.Empty,
             new Sid(reader.GetString(2)),
-            GranteeTypeParsing.ParseStored(reader.GetString(3)),
+            PersistedVocabularies.GranteeType.FromStored(reader.GetString(3)),
             reader.GetString(4),
             reader.GetString(5),
             reader.GetString(6),

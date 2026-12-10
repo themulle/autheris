@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Autheris.Application.Policy;
+using Autheris.Domain.Exceptions;
 using Autheris.Domain.Governance;
 using Autheris.Domain.Model;
 using Shouldly;
@@ -119,11 +120,11 @@ public sealed class RoleIndependenceTests
         }
 
         var now = DateTimeOffset.UtcNow;
-        rows.Rows.Add(Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), null, "Deny", "Role", null, now.AddDays(-1), now.AddDays(1), 0, "t");
+        rows.Rows.Add(Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), null, "DENY", "Role", null, now.AddDays(-1), now.AddDays(1), 0, "t");
         using var reader = rows.CreateDataReader();
         var consents = new List<Consent>();
 
-        Should.Throw<ArgumentException>(() => Autheris.Infrastructure.Persistence.ConsentSqlCore.ReadSubjectConsentRows(
+        Should.Throw<StoredValueIntegrityException>(() => Autheris.Infrastructure.Persistence.ConsentSqlCore.ReadSubjectConsentRows(
             reader, new TableIdentifier("d", "s", "t"), now, new HashSet<Sid> { new Sid("x") }, new HashSet<Guid>(), consents));
         consents.ShouldBeEmpty();
     }
@@ -136,20 +137,23 @@ public sealed class RoleIndependenceTests
     [InlineData("99")]
     [InlineData("-1")]
     [InlineData("Role")]
+    [InlineData("ROLE")]
     [InlineData("")]
-    public void Security_StoredGranteeType_RefusesNumericUndefinedAndRetiredValues(string stored)
+    [InlineData("user")]
+    [InlineData("User")]
+    public void Security_StoredGranteeType_RefusesNumericUndefinedRetiredAndMiscasedValues(string stored)
     {
-        Should.Throw<ArgumentException>(() => GranteeTypeParsing.ParseStored(stored));
+        Should.Throw<StoredValueIntegrityException>(() => Autheris.Infrastructure.Persistence.PersistedVocabularies.GranteeType.FromStored(stored));
     }
 
     [Theory]
     [Trait("Category", "Security")]
-    [InlineData("user", GranteeType.User)]
-    [InlineData("Group", GranteeType.Group)]
-    [InlineData("SERVICEPRINCIPAL", GranteeType.ServicePrincipal)]
-    public void StoredGranteeType_ParsesDefinedNamesIgnoringCase(string stored, GranteeType expected)
+    [InlineData("USER", GranteeType.User)]
+    [InlineData("GROUP", GranteeType.Group)]
+    [InlineData("SERVICE_PRINCIPAL", GranteeType.ServicePrincipal)]
+    public void StoredGranteeType_ParsesTheCanonicalSpelling(string stored, GranteeType expected)
     {
-        GranteeTypeParsing.ParseStored(stored).ShouldBe(expected);
+        Autheris.Infrastructure.Persistence.PersistedVocabularies.GranteeType.FromStored(stored).ShouldBe(expected);
     }
 
     [Fact]

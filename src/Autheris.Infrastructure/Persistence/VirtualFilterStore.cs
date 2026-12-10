@@ -143,10 +143,10 @@ internal static class VirtualFilterStore
                     ("@by", filter.UpdatedBy),
                     ("@at", UtcTimestamp.ToDb(filter.UpdatedAt)),
                     ("@parametersJson", parametersJson),
-                    ("@evalMode", filter.EvaluationMode.ToString()),
+                    ("@evalMode", PersistedVocabularies.VirtualFilterEvaluationMode.ToStored(filter.EvaluationMode)),
                     ("@keySetMaxAgeSec", keySetMaxAgeSeconds),
                     ("@keySetMaxKeys", keySetMaxKeys),
-                    ("@status", filter.Status.ToString()),
+                    ("@status", PersistedVocabularies.VirtualFilterStatus.ToStored(filter.Status)),
                     ("@approvedBySid", filter.ApprovedBySid),
                     ("@approvedAt", new Stamp(filter.ApprovedAt))
                 ], ct).ConfigureAwait(false);

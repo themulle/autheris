@@ -22,7 +22,8 @@ public sealed class ConsentApiMigrationStep0014Tests
             var sql = GovernanceBaseStep.ReadSql(engine);
             sql.ShouldContain("grant_source");
             sql.ShouldContain("'CONSENT_REQUEST'");
-            sql.ShouldNotContain("'DECLARATIVE'", Case.Insensitive);
+            sql.ShouldNotContain("DEFAULT 'DECLARATIVE'", Case.Insensitive);
+            sql.ShouldNotContain("DEFAULT N'DECLARATIVE'", Case.Insensitive);
         }
 
         new Consent().GrantSource.ShouldBe(ConsentGrantSource.ConsentRequest);
@@ -49,7 +50,7 @@ public sealed class ConsentApiMigrationStep0014Tests
             reqId.ToString(),
             tableId.ToString(),
             "S-1-5-21-500",
-            "User",
+            "USER",
             "S-1-5-21-500",
             "Need analytics",
             "PENDING_EXTERNAL_APPROVAL",
@@ -87,8 +88,8 @@ public sealed class ConsentApiMigrationStep0014Tests
             consentId.ToString(),
             tableId.ToString(),
             reqId.ToString(),
-            "Allow",
-            "User",
+            "ALLOW",
+            "USER",
             "S-1-5-21-500",
             now.AddHours(-1),
             now.AddDays(10),

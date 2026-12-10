@@ -76,13 +76,13 @@ public abstract class CatalogIntegrityContractBase
 
     private static Task<int> InsertConsentAsync(DbConnection conn, string tableId) => ExecAsync(conn,
         "INSERT INTO CONSENTS (id, table_id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, tenant_id) " +
-        "VALUES (@id, @tid, 'Allow', 'User', 'S-1-5-21-W2', '2026-01-01T00:00:00.0000000+00:00', '2099-01-01T00:00:00.0000000+00:00', 0, 'tenant-a')",
+        "VALUES (@id, @tid, 'ALLOW', 'USER', 'S-1-5-21-W2', '2026-01-01T00:00:00.0000000+00:00', '2099-01-01T00:00:00.0000000+00:00', 0, 'tenant-a')",
         ("@id", Guid.NewGuid().ToString()), ("@tid", tableId));
 
     private static Task<int> InsertRequestAsync(DbConnection conn, string? tableId, string kind) => ExecAsync(conn,
         "INSERT INTO CONSENT_REQUESTS (id, table_id, requester_sid, requested_grantee_type, requested_grantee_ref, business_justification, status, " +
         "requested_at, requested_valid_to, tenant_id, requested_valid_from, updated_at, request_kind) " +
-        "VALUES (@id, @tid, 'S-1-5-21-W2', 'User', 'S-1-5-21-W2', 'contract', 'PENDING', '2026-01-01T00:00:00.0000000+00:00', " +
+        "VALUES (@id, @tid, 'S-1-5-21-W2', 'USER', 'S-1-5-21-W2', 'contract', 'PENDING', '2026-01-01T00:00:00.0000000+00:00', " +
         "'2099-01-01T00:00:00.0000000+00:00', 'tenant-a', @at, @at, @kind)",
         ("@id", Guid.NewGuid().ToString()), ("@tid", tableId), ("@at", DateTimeOffset.UtcNow), ("@kind", kind));
 
@@ -156,7 +156,7 @@ public abstract class CatalogIntegrityContractBase
             ("@id", Guid.NewGuid().ToString()), ("@tid", tid), ("@sha", new string('b', 64)), ("@at", now));
         foreach (var (relId, parent, child) in new[] { (Guid.NewGuid().ToString(), other, tid), (Guid.NewGuid().ToString(), tid, other) })
         {
-            await ExecAsync(conn, "INSERT INTO TABLE_RELATIONS (id, parent_table_id, child_table_id, relation_name, cardinality) VALUES (@id, @p, @c, @n, 'OneToMany')",
+            await ExecAsync(conn, "INSERT INTO TABLE_RELATIONS (id, parent_table_id, child_table_id, relation_name, cardinality) VALUES (@id, @p, @c, @n, 'ONE_TO_MANY')",
                 ("@id", relId), ("@p", parent), ("@c", child), ("@n", "rel_" + relId[..8]));
             await ExecAsync(conn, "INSERT INTO TABLE_RELATION_KEYS (relation_id, key_ordinal, parent_column, child_column) VALUES (@id, 1, 'id', 'customer_id')", ("@id", relId));
         }
