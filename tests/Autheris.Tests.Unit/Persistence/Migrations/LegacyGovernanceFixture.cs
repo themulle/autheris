@@ -104,8 +104,10 @@ internal static partial class BaseSqlParser
                 }
 
                 var name = Regex.Match(t, @"^(?:""(?<q>[^""]+)""|\[(?<q>[^\]]+)\]|(?<q>\w+))").Groups["q"].Value;
+                // A computed column is nullable unless it is declared PERSISTED NOT NULL.
                 var nullable = Computed().IsMatch(t)
-                    || !(t.Contains("NOT NULL", StringComparison.OrdinalIgnoreCase) || t.Contains("PRIMARY KEY", StringComparison.OrdinalIgnoreCase));
+                    ? !t.Contains("PERSISTED NOT NULL", StringComparison.OrdinalIgnoreCase)
+                    : !(t.Contains("NOT NULL", StringComparison.OrdinalIgnoreCase) || t.Contains("PRIMARY KEY", StringComparison.OrdinalIgnoreCase));
                 columns.Add(new Column(name, nullable));
             }
 

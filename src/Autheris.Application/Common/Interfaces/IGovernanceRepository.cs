@@ -607,8 +607,8 @@ public interface IAuditLogRepository
         => Task.FromResult<(long MaxEligibleSequence, long FirstSurvivingSequence, string SurvivingPrevHash, long PurgeCount)?>(null);
 
     /// <summary>
-    /// Deletes up to<paramref name="batchSize"/> entries with sequence numbers &lt;= <paramref name="maxSequenceInclusive"/>.
-    /// Uses transaction-scoped session context to bypass append-only triggers.
+    /// Deletes up to <paramref name="batchSize"/> entries with sequence numbers &lt;= <paramref name="maxSequenceInclusive"/>, never at or
+    /// above the latest stored purge checkpoint (the SQL stores delete through a definer-rights routine; the runtime login holds no DELETE).
     /// </summary>
     Task<int> ExecutePurgeBatchAsync(long maxSequenceInclusive, int batchSize, CancellationToken ct = default)
         => Task.FromResult(0);

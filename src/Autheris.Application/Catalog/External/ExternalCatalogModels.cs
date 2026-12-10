@@ -25,9 +25,14 @@ public sealed record CatalogChangeRecord(
     long Seq,
     DateTimeOffset ChangedAt);
 
+/// <summary>
+/// One window of the catalog change feed. <paramref name="CursorExpired"/> is set when changes after a non-zero cursor were removed by the
+/// retention purge (the cursor lies before the retained range); the window is then empty.
+/// </summary>
 public sealed record CatalogChangesFeedResult(
     IReadOnlyList<CatalogChangeRecord> Changes,
-    long NextSince);
+    long NextSince,
+    bool CursorExpired = false);
 
 /// <summary>
 /// Persistence contract for tenant-partitioned catalog object version hashes and monotonic change feed rows.

@@ -94,7 +94,6 @@ CREATE TABLE dbo.TABLE_RELATIONS (
 
 -- Issue #151: composite-key relations. One row per ordered key pair; column names are validated on write.
 CREATE UNIQUE INDEX UX_TABLE_RELATIONS_NATURAL ON dbo.TABLE_RELATIONS (parent_table_id, child_table_id, relation_name);
-CREATE INDEX ix_table_relations_parent ON dbo.TABLE_RELATIONS (parent_table_id);
 CREATE INDEX ix_table_relations_child ON dbo.TABLE_RELATIONS (child_table_id);
 
 CREATE TABLE dbo.TABLE_RELATION_KEYS (
@@ -201,7 +200,8 @@ CREATE TABLE dbo.CATALOG_OBJECT_VERSIONS (
     content_hash CHAR(64) NOT NULL,
     seq BIGINT NOT NULL,
     removed BIT NOT NULL CONSTRAINT DF_CATALOG_OBJECT_VERSIONS_removed DEFAULT 0,
-    CONSTRAINT PK_CATALOG_OBJECT_VERSIONS PRIMARY KEY (tenant_id, object_id)
+    -- Nonclustered: the 1280-byte key exceeds the 900-byte limit of a clustered index key.
+    CONSTRAINT PK_CATALOG_OBJECT_VERSIONS PRIMARY KEY NONCLUSTERED (tenant_id, object_id)
 );
 
 CREATE TABLE dbo.CATALOG_CHANGES (
@@ -212,6 +212,8 @@ CREATE TABLE dbo.CATALOG_CHANGES (
     changed_at DATETIMEOFFSET NOT NULL,
     CONSTRAINT PK_CATALOG_CHANGES PRIMARY KEY (tenant_id, seq)
 );
+-- Retention purge predicate (the purge keeps the newest change of every tenant).
+CREATE INDEX ix_catalog_changes_changed ON dbo.CATALOG_CHANGES (changed_at);
 
 -- 0025
 CREATE TABLE dbo.GOLDEN_QUERIES (
@@ -356,6 +358,10 @@ CREATE INDEX IX_CONSENTS_GRANT_KIND ON dbo.CONSENTS (tenant_id, grant_kind, is_r
 -- (NULL) are always candidates and the C# filter stays authoritative. The lower-case TABLES columns make the natural key sargable.
 CREATE INDEX ix_consents_tenant_table ON dbo.CONSENTS (tenant_id, table_id, is_revoked);
 CREATE INDEX ix_consents_tenant_grantee ON dbo.CONSENTS (tenant_id, grantee_sid_norm, is_revoked);
+-- Expiry and reminder sweeps (all tenants): only unrevoked consents are candidates.
+CREATE INDEX ix_consents_expiry ON dbo.CONSENTS (valid_to) WHERE is_revoked = 0;
+-- Tenant-scoped keyset paging (ORDER BY id, id > @after).
+CREATE INDEX ix_consents_tenant_id ON dbo.CONSENTS (tenant_id, id);
 
 -- 0051: per consent request at most one consent exists per profile item and renewal generation.
 -- (The OpenMetadata sync marker is shared by many sync consents and is therefore excluded.)
@@ -427,6 +433,8 @@ CREATE TABLE dbo.CONSENT_REQUESTS (
 CREATE INDEX IX_CONSENT_REQUESTS_TENANT_UPDATED ON dbo.CONSENT_REQUESTS (tenant_id, updated_at, id);
 CREATE INDEX IX_CONSENT_REQUESTS_REQUESTER_STATUS ON dbo.CONSENT_REQUESTS (tenant_id, requester_sid, status);
 CREATE INDEX IX_CONSENT_REQUESTS_BUNDLE ON dbo.CONSENT_REQUESTS (tenant_id, bundle_id);
+-- Status first: serves the cross-tenant timeout sweep (status IN (...)) and the tenant inbox (status IN (...) AND tenant_id = @t).
+CREATE INDEX ix_consent_requests_status ON dbo.CONSENT_REQUESTS (status, tenant_id);
 
 CREATE TABLE dbo.APPROVAL_STEPS (
     id NVARCHAR(128) NOT NULL PRIMARY KEY,
@@ -516,7 +524,8 @@ CREATE TABLE dbo.CONSENT_APPROVING_OWNERS (
     consent_id NVARCHAR(128) NOT NULL,
     owner_sid NVARCHAR(256) NOT NULL,
     owner_sid_norm NVARCHAR(256) NOT NULL,
-    CONSTRAINT PK_CONSENT_APPROVING_OWNERS PRIMARY KEY (tenant_id, consent_id, owner_sid_norm),
+    -- Nonclustered: the 1024-byte key exceeds the 900-byte limit of a clustered index key.
+    CONSTRAINT PK_CONSENT_APPROVING_OWNERS PRIMARY KEY NONCLUSTERED (tenant_id, consent_id, owner_sid_norm),
     CONSTRAINT FK_CONSENT_APPROVING_OWNERS_CONSENT FOREIGN KEY (consent_id) REFERENCES dbo.CONSENTS(id) ON DELETE CASCADE
 );
 
@@ -559,6 +568,9 @@ CREATE TABLE dbo.CONSENT_EVENTS (
     created_at DATETIMEOFFSET NOT NULL,
     CONSTRAINT PK_CONSENT_EVENTS PRIMARY KEY (tenant_id, seq)
 );
+-- The delivery claim joins events by id; the retention purge filters by created_at.
+CREATE UNIQUE INDEX ux_consent_events_id ON dbo.CONSENT_EVENTS (id);
+CREATE INDEX ix_consent_events_created ON dbo.CONSENT_EVENTS (created_at);
 
 CREATE TABLE dbo.CONSENT_EVENT_DELIVERIES (
     event_id NVARCHAR(36) NOT NULL,
@@ -571,6 +583,9 @@ CREATE TABLE dbo.CONSENT_EVENT_DELIVERIES (
     lease_until DATETIMEOFFSET NULL,
     CONSTRAINT PK_CONSENT_EVENT_DELIVERIES PRIMARY KEY (event_id, external_system_id)
 );
+-- The dispatcher claim: open deliveries ordered by next_attempt_at.
+CREATE INDEX ix_consent_event_deliveries_due ON dbo.CONSENT_EVENT_DELIVERIES (next_attempt_at)
+    WHERE delivered_at IS NULL AND dead_lettered_at IS NULL;
 
 -- The per-tenant sequence head of CONSENT_EVENTS: the next event takes last_seq + 1, so the sequence never restarts after the retention
 -- purge removed every event of a tenant. Keep the row when a tenant's events are deleted, so a reused tenant id continues the sequence.
@@ -611,6 +626,8 @@ CREATE TABLE dbo.GRANT_RECORDS (
     key_id NVARCHAR(64) NOT NULL,
     CONSTRAINT PK_GRANT_RECORDS PRIMARY KEY (tenant_id, seq)
 );
+-- Per-consent chain reads and the "expired without EXPIRED record" anti-join of the expiry sweep.
+CREATE INDEX ix_grant_records_consent ON dbo.GRANT_RECORDS (tenant_id, consent_id, record_type);
 
 CREATE TABLE dbo.GRANT_RECORD_HEADS (
     tenant_id NVARCHAR(128) NOT NULL PRIMARY KEY,
@@ -1028,6 +1045,8 @@ CREATE TABLE dbo.GOVERNANCE_MANIFEST_PROPOSALS (
 );
 CREATE INDEX IX_GOVERNANCE_MANIFEST_PROPOSALS_SCOPE ON dbo.GOVERNANCE_MANIFEST_PROPOSALS (tenant_id, scope_name, status);
 CREATE INDEX IX_GOVERNANCE_MANIFEST_PROPOSALS_EXPIRY ON dbo.GOVERNANCE_MANIFEST_PROPOSALS (status, expires_at);
+-- Retention purge predicate (every status).
+CREATE INDEX ix_governance_manifest_proposals_expires ON dbo.GOVERNANCE_MANIFEST_PROPOSALS (expires_at);
 
 -- 0048
 CREATE TABLE dbo.GOVERNANCE_DEPUTY_RELATIONS (
@@ -1111,7 +1130,6 @@ CREATE UNIQUE INDEX ix_identity_users_tenant_realm_object_sid ON dbo.IDENTITY_US
 CREATE UNIQUE INDEX ix_identity_users_tenant_realm_immutable_id ON dbo.IDENTITY_USERS (tenant_id, realm_id, immutable_id) WHERE immutable_id IS NOT NULL;
 CREATE UNIQUE INDEX ix_identity_users_tenant_realm_entra_oid ON dbo.IDENTITY_USERS (tenant_id, realm_id, entra_object_id) WHERE entra_object_id IS NOT NULL;
 CREATE UNIQUE INDEX ix_identity_users_tenant_realm_upn ON dbo.IDENTITY_USERS (tenant_id, realm_id, upn) WHERE upn IS NOT NULL;
-CREATE UNIQUE INDEX ix_identity_users_tenant_realm_external_id ON dbo.IDENTITY_USERS (tenant_id, realm_id, external_id) WHERE external_id IS NOT NULL;
 
 CREATE TABLE dbo.IDENTITY_GROUPS (
     tenant_id NVARCHAR(64) NOT NULL,
@@ -1153,7 +1171,8 @@ CREATE TABLE dbo.IDENTITY_GROUP_NESTING (
     realm_id NVARCHAR(128) NOT NULL,
     parent_group_id NVARCHAR(128) NOT NULL,
     child_group_id NVARCHAR(128) NOT NULL,
-    PRIMARY KEY (tenant_id, realm_id, parent_group_id, child_group_id)
+    -- Nonclustered: the 1024-byte key exceeds the 900-byte limit of a clustered index key.
+    PRIMARY KEY NONCLUSTERED (tenant_id, realm_id, parent_group_id, child_group_id)
 );
 CREATE INDEX ix_identity_group_nesting_child ON dbo.IDENTITY_GROUP_NESTING (tenant_id, realm_id, child_group_id);
 
@@ -1199,6 +1218,7 @@ CREATE UNIQUE INDEX ux_webhook_outbox_dedupe ON dbo.WEBHOOK_OUTBOX (source, subs
 CREATE INDEX ix_webhook_outbox_due ON dbo.WEBHOOK_OUTBOX (state, next_attempt_ms);
 CREATE INDEX ix_webhook_outbox_lease ON dbo.WEBHOOK_OUTBOX (state, lease_until_ms);
 CREATE INDEX ix_webhook_outbox_owner ON dbo.WEBHOOK_OUTBOX (owner_tenant_id, state);
+CREATE INDEX ix_webhook_outbox_purge ON dbo.WEBHOOK_OUTBOX (state, updated_ms);
 
 -- durable, fenced CDC watermarks
 CREATE TABLE dbo.autheris_cdc_watermarks (
@@ -1262,6 +1282,8 @@ CREATE TABLE dbo.autheris_cdc_row_images (
     updated_ms BIGINT NOT NULL,
     CONSTRAINT PK_autheris_cdc_row_images PRIMARY KEY (stream_id, key_fingerprint)
 );
+-- Crypto-shred of a retired data key: DELETE ... WHERE stream_id = @sid AND dek_id IN (...).
+CREATE INDEX ix_cdc_row_images_dek ON dbo.autheris_cdc_row_images (stream_id, dek_id);
 
 CREATE TABLE dbo.autheris_cdc_stream_keys (
     stream_id NVARCHAR(32) NOT NULL,
@@ -1564,10 +1586,15 @@ CREATE TABLE dbo.AUDIT_LOG_ENTRIES (
     prev_hash NVARCHAR(128) NOT NULL,
     entry_hash NVARCHAR(128) NOT NULL,
     tenant_id NVARCHAR(128) NOT NULL,
-    seq BIGINT NOT NULL
+    seq BIGINT NOT NULL,
+    -- Computed by the engine (never written by the application, not part of the hash input): makes the case-insensitive target filter sargable.
+    target_table_lc AS LOWER(target_table) PERSISTED NOT NULL
 );
-CREATE INDEX idx_audit_target_table ON dbo.AUDIT_LOG_ENTRIES (target_table, occurred_at);
 CREATE INDEX idx_audit_actor_sid ON dbo.AUDIT_LOG_ENTRIES (actor_sid, occurred_at);
+-- Access paths of the audit reads: tenant listing (newest first), tenant + target object (case-insensitive), retention by occurred_at.
+CREATE INDEX ix_audit_tenant_seq ON dbo.AUDIT_LOG_ENTRIES (tenant_id, seq);
+CREATE INDEX ix_audit_tenant_target ON dbo.AUDIT_LOG_ENTRIES (tenant_id, target_table_lc, seq);
+CREATE INDEX ix_audit_occurred ON dbo.AUDIT_LOG_ENTRIES (occurred_at);
 
 -- Second line of defence against forks / duplicate sequence numbers.
 CREATE UNIQUE INDEX idx_audit_seq ON dbo.AUDIT_LOG_ENTRIES (seq);
@@ -1600,18 +1627,105 @@ CREATE TABLE dbo.AUDIT_LOG_TRUNCATE_GUARD (
     CONSTRAINT fk_audit_truncate_guard FOREIGN KEY (seq) REFERENCES dbo.AUDIT_LOG_ENTRIES (seq)
 );
 
+-- Append-only guard of the audit log. UPDATE is always rejected (also with the purge flag). A DELETE passes only when all three hold: the
+-- purge flag is set in the session context, the statement runs in the owner context (inside dbo.autheris_audit_purge_batch, which runs
+-- WITH EXECUTE AS OWNER, or as dbo itself), and every deleted row lies below the latest purge checkpoint. Without a checkpoint nothing can be
+-- deleted. A session that sets the flag itself gains nothing.
 -- batch
 CREATE TRIGGER dbo.trg_audit_append_only ON dbo.AUDIT_LOG_ENTRIES
 INSTEAD OF UPDATE, DELETE
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF CAST(SESSION_CONTEXT(N'audit_purge_authorized') AS bit) = 1
+    IF (SELECT COUNT(*) FROM inserted) = 0
+       AND CAST(SESSION_CONTEXT(N'audit_purge_authorized') AS bit) = 1
+       AND USER_NAME() = N'dbo'
+       AND (SELECT COUNT(*) FROM deleted d
+            WHERE d.seq >= ISNULL((SELECT MAX(p.first_surviving_seq) FROM dbo.AUDIT_PURGE_CHECKPOINTS p), 0)) = 0
     BEGIN
         DELETE e
         FROM dbo.AUDIT_LOG_ENTRIES e
-        INNER JOIN deleted d ON e.id = d.id;
+        INNER JOIN deleted d ON e.rowid = d.rowid;
         RETURN;
     END;
     THROW 50042, 'AUDIT_LOG_ENTRIES is append-only', 1;
+END;
+
+-- Retention purge (runs in the owner context): the runtime login needs EXECUTE on this procedure and no DELETE on the audit table. It deletes
+-- at most @batchSize rows with seq <= @maxSeq, never at or above the latest signed purge checkpoint, and fails closed without a checkpoint or
+-- when the checkpoint does not match the live chain. Returns the number of deleted rows as a one-row result.
+-- batch
+CREATE PROCEDURE dbo.autheris_audit_purge_batch
+    @maxSeq BIGINT,
+    @batchSize INT
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @firstSurviving BIGINT;
+    DECLARE @survivingPrevHash NVARCHAR(128);
+    DECLARE @upper BIGINT;
+    DECLARE @batchUpper BIGINT;
+    DECLARE @count INT;
+
+    IF @batchSize IS NULL OR @batchSize < 1 OR @maxSeq IS NULL
+        THROW 50043, 'audit purge refused: invalid arguments', 1;
+
+    SELECT TOP (1) @firstSurviving = p.first_surviving_seq, @survivingPrevHash = p.surviving_prev_hash
+    FROM dbo.AUDIT_PURGE_CHECKPOINTS p
+    ORDER BY p.first_surviving_seq DESC;
+    IF @firstSurviving IS NULL
+        THROW 50043, 'audit purge refused: no purge checkpoint', 1;
+
+    IF (SELECT COUNT(*) FROM dbo.AUDIT_LOG_ENTRIES e WHERE e.seq = @firstSurviving AND e.prev_hash = @survivingPrevHash) = 0
+        THROW 50043, 'audit purge refused: the purge checkpoint does not match the audit chain', 1;
+
+    SET @upper = CASE WHEN @maxSeq < @firstSurviving - 1 THEN @maxSeq ELSE @firstSurviving - 1 END;
+    SELECT @batchUpper = MAX(b.seq), @count = COUNT(*)
+    FROM (SELECT TOP (@batchSize) e.seq FROM dbo.AUDIT_LOG_ENTRIES e WHERE e.seq <= @upper ORDER BY e.seq ASC) b;
+
+    IF @count > 0
+    BEGIN
+        EXEC sp_set_session_context @key = N'audit_purge_authorized', @value = 1;
+        BEGIN TRY
+            DELETE FROM dbo.AUDIT_LOG_ENTRIES WHERE seq <= @batchUpper;
+        END TRY
+        BEGIN CATCH
+            EXEC sp_set_session_context @key = N'audit_purge_authorized', @value = NULL;
+            THROW;
+        END CATCH;
+        EXEC sp_set_session_context @key = N'audit_purge_authorized', @value = NULL;
+    END;
+
+    SELECT ISNULL(@count, 0) AS deleted_count;
+END;
+
+-- Append-only guard of the signed ledgers (grant records, purge checkpoints). Tampering stays detectable through the hash chains and
+-- signatures; this guard prevents it.
+-- batch
+CREATE TRIGGER dbo.trg_grant_records_append_only ON dbo.GRANT_RECORDS
+AFTER UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    THROW 50045, 'GRANT_RECORDS is append-only', 1;
+END;
+
+-- batch
+CREATE TRIGGER dbo.trg_audit_purge_checkpoints_append_only ON dbo.AUDIT_PURGE_CHECKPOINTS
+AFTER UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    THROW 50045, 'AUDIT_PURGE_CHECKPOINTS is append-only', 1;
+END;
+
+-- Consent events are immutable; only the retention purge deletes them.
+-- batch
+CREATE TRIGGER dbo.trg_consent_events_no_update ON dbo.CONSENT_EVENTS
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    THROW 50045, 'CONSENT_EVENTS rows are immutable', 1;
 END;

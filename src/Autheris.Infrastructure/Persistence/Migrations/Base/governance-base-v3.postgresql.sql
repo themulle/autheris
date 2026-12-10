@@ -91,7 +91,6 @@ CREATE TABLE TABLE_RELATIONS (
 -- Issue #151: composite-key relations. One row per ordered key pair; column names are validated on write.
 CREATE UNIQUE INDEX ux_table_relations_natural
     ON TABLE_RELATIONS (parent_table_id, child_table_id, relation_name);
-CREATE INDEX ix_table_relations_parent ON TABLE_RELATIONS (parent_table_id);
 CREATE INDEX ix_table_relations_child ON TABLE_RELATIONS (child_table_id);
 
 CREATE TABLE TABLE_RELATION_KEYS (
@@ -209,6 +208,8 @@ CREATE TABLE CATALOG_CHANGES (
     changed_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (tenant_id, seq)
 );
+-- Retention purge predicate (the purge keeps the newest change of every tenant).
+CREATE INDEX ix_catalog_changes_changed ON CATALOG_CHANGES (changed_at);
 
 -- 0025: golden queries
 CREATE TABLE golden_queries (
@@ -368,6 +369,13 @@ CREATE INDEX ix_consents_pattern
     WHERE object_pattern IS NOT NULL;
 CREATE INDEX ix_consents_grant_kind
     ON CONSENTS (tenant_id, grant_kind, is_revoked);
+-- Expiry and reminder sweeps (all tenants): only unrevoked consents are candidates.
+CREATE INDEX ix_consents_expiry
+    ON CONSENTS (valid_to)
+    WHERE is_revoked = 0;
+-- Tenant-scoped keyset paging (ORDER BY id, id > @after).
+CREATE INDEX ix_consents_tenant_id
+    ON CONSENTS (tenant_id, id);
 
 CREATE TABLE CONSENT_COLUMN_RULES (
     id TEXT PRIMARY KEY,
@@ -437,6 +445,9 @@ CREATE INDEX ix_consent_requests_requester_status
     ON CONSENT_REQUESTS (tenant_id, requester_sid, status);
 CREATE INDEX ix_consent_requests_bundle
     ON CONSENT_REQUESTS (tenant_id, bundle_id);
+-- Status first: serves the cross-tenant timeout sweep (status IN (...)) and the tenant inbox (status IN (...) AND tenant_id = @t).
+CREATE INDEX ix_consent_requests_status
+    ON CONSENT_REQUESTS (status, tenant_id);
 
 CREATE TABLE APPROVAL_STEPS (
     id TEXT PRIMARY KEY,
@@ -573,6 +584,9 @@ CREATE TABLE CONSENT_EVENTS (
     created_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (tenant_id, seq)
 );
+-- The delivery claim joins events by id; the retention purge filters by created_at.
+CREATE UNIQUE INDEX ux_consent_events_id ON CONSENT_EVENTS (id);
+CREATE INDEX ix_consent_events_created ON CONSENT_EVENTS (created_at);
 
 CREATE TABLE CONSENT_EVENT_DELIVERIES (
     event_id VARCHAR(36) NOT NULL,
@@ -585,6 +599,10 @@ CREATE TABLE CONSENT_EVENT_DELIVERIES (
     lease_until TIMESTAMPTZ NULL,
     PRIMARY KEY (event_id, external_system_id)
 );
+-- The dispatcher claim: open deliveries ordered by next_attempt_at.
+CREATE INDEX ix_consent_event_deliveries_due
+    ON CONSENT_EVENT_DELIVERIES (next_attempt_at)
+    WHERE delivered_at IS NULL AND dead_lettered_at IS NULL;
 
 -- The per-tenant sequence head of CONSENT_EVENTS: the next event takes last_seq + 1, so the sequence never restarts after the retention
 -- purge removed every event of a tenant. Keep the row when a tenant's events are deleted, so a reused tenant id continues the sequence.
@@ -625,6 +643,8 @@ CREATE TABLE GRANT_RECORDS (
     key_id VARCHAR(64) NOT NULL,
     PRIMARY KEY (tenant_id, seq)
 );
+-- Per-consent chain reads and the "expired without EXPIRED record" anti-join of the expiry sweep.
+CREATE INDEX ix_grant_records_consent ON GRANT_RECORDS (tenant_id, consent_id, record_type);
 
 CREATE TABLE GRANT_RECORD_HEADS (
     tenant_id VARCHAR(128) NOT NULL PRIMARY KEY,
@@ -1054,6 +1074,9 @@ CREATE INDEX ix_governance_manifest_proposals_scope
     ON governance_manifest_proposals (tenant_id, scope_name, status);
 CREATE INDEX ix_governance_manifest_proposals_expiry
     ON governance_manifest_proposals (status, expires_at);
+-- Retention purge predicate (every status).
+CREATE INDEX ix_governance_manifest_proposals_expires
+    ON governance_manifest_proposals (expires_at);
 
 -- 0048: externally sourced deputy relations
 CREATE TABLE governance_deputy_relations (
@@ -1151,9 +1174,6 @@ CREATE UNIQUE INDEX ix_identity_users_tenant_realm_entra_oid
 CREATE UNIQUE INDEX ix_identity_users_tenant_realm_upn
     ON IDENTITY_USERS (tenant_id, realm_id, upn)
     WHERE upn IS NOT NULL;
-CREATE UNIQUE INDEX ix_identity_users_tenant_realm_external_id
-    ON IDENTITY_USERS (tenant_id, realm_id, external_id)
-    WHERE external_id IS NOT NULL;
 
 CREATE TABLE IDENTITY_GROUPS (
     tenant_id VARCHAR(64) NOT NULL,
@@ -1244,6 +1264,7 @@ CREATE UNIQUE INDEX ux_webhook_outbox_dedupe ON WEBHOOK_OUTBOX (source, subscrip
 CREATE INDEX ix_webhook_outbox_due ON WEBHOOK_OUTBOX (state, next_attempt_ms);
 CREATE INDEX ix_webhook_outbox_lease ON WEBHOOK_OUTBOX (state, lease_until_ms);
 CREATE INDEX ix_webhook_outbox_owner ON WEBHOOK_OUTBOX (owner_tenant_id, state);
+CREATE INDEX ix_webhook_outbox_purge ON WEBHOOK_OUTBOX (state, updated_ms);
 
 -- durable, fenced CDC watermarks
 CREATE TABLE autheris_cdc_watermarks (
@@ -1307,6 +1328,8 @@ CREATE TABLE autheris_cdc_row_images (
     updated_ms BIGINT NOT NULL,
     PRIMARY KEY (stream_id, key_fingerprint)
 );
+-- Crypto-shred of a retired data key: DELETE ... WHERE stream_id = @sid AND dek_id IN (...).
+CREATE INDEX ix_cdc_row_images_dek ON autheris_cdc_row_images (stream_id, dek_id);
 
 CREATE TABLE autheris_cdc_stream_keys (
     stream_id VARCHAR(32) NOT NULL,
@@ -1617,8 +1640,11 @@ CREATE TABLE AUDIT_LOG_ENTRIES (
     tenant_id TEXT NOT NULL,
     seq BIGINT NOT NULL
 );
-CREATE INDEX idx_audit_target_table ON AUDIT_LOG_ENTRIES (target_table, occurred_at);
 CREATE INDEX idx_audit_actor_sid ON AUDIT_LOG_ENTRIES (actor_sid, occurred_at);
+-- Access paths of the audit reads: tenant listing (newest first), tenant + target object (case-insensitive), retention by occurred_at.
+CREATE INDEX ix_audit_tenant_seq ON AUDIT_LOG_ENTRIES (tenant_id, seq);
+CREATE INDEX ix_audit_tenant_target ON AUDIT_LOG_ENTRIES (tenant_id, LOWER(target_table), seq);
+CREATE INDEX ix_audit_occurred ON AUDIT_LOG_ENTRIES (occurred_at);
 
 -- Review PG-1: second line of defence against forks / duplicate sequence numbers.
 CREATE UNIQUE INDEX idx_audit_seq ON AUDIT_LOG_ENTRIES (seq);
@@ -1643,15 +1669,21 @@ CREATE TABLE AUDIT_PURGE_CHECKPOINTS (
     external_signature TEXT
 );
 
+-- Append-only guard of the audit log. UPDATE and TRUNCATE are always rejected. A DELETE passes only when all three hold: the purge flag is
+-- set in this transaction, the current user owns the audit table (inside the definer-rights purge routine, or the owner itself), and the row
+-- lies below the latest purge checkpoint. Without a checkpoint nothing can be deleted. A session that sets the flag itself gains nothing.
 -- batch
 CREATE FUNCTION autheris_audit_append_only() RETURNS trigger AS $audit$
 BEGIN
-    IF TG_OP = 'DELETE' AND current_setting('autheris.audit_purge_authorized', true) = 'true' THEN
+    IF TG_OP = 'DELETE'
+       AND current_setting('autheris.audit_purge_authorized', true) = 'true'
+       AND current_user = (SELECT pg_get_userbyid(c.relowner) FROM pg_class c WHERE c.oid = TG_RELID)
+       AND OLD.seq < COALESCE((SELECT MAX(p.first_surviving_seq) FROM AUDIT_PURGE_CHECKPOINTS p), 0) THEN
         RETURN OLD;
     END IF;
     RAISE EXCEPTION 'AUDIT_LOG_ENTRIES is append-only (%)', TG_OP USING ERRCODE = '42501';
 END;
-$audit$ LANGUAGE plpgsql;
+$audit$ LANGUAGE plpgsql SET search_path FROM CURRENT;
 
 -- batch
 CREATE TRIGGER trg_audit_append_only_row BEFORE UPDATE OR DELETE ON AUDIT_LOG_ENTRIES
@@ -1660,3 +1692,67 @@ FOR EACH ROW EXECUTE FUNCTION autheris_audit_append_only();
 -- batch
 CREATE TRIGGER trg_audit_append_only_trunc BEFORE TRUNCATE ON AUDIT_LOG_ENTRIES
 FOR EACH STATEMENT EXECUTE FUNCTION autheris_audit_append_only();
+
+-- Retention purge (definer rights, owned by the migration role): the runtime login needs EXECUTE on this function and no DELETE on the
+-- audit table. It deletes at most p_batch_size rows with seq <= p_max_seq, never at or above the latest signed purge checkpoint, and fails
+-- closed without a checkpoint, when the checkpoint does not match the live chain, or when a temporary relation shadows a table it reads
+-- (pg_temp is searched first even with a pinned search_path).
+-- batch
+CREATE FUNCTION autheris_audit_purge_batch(p_max_seq BIGINT, p_batch_size INTEGER) RETURNS INTEGER AS $purge$
+DECLARE
+    v_first_surviving BIGINT;
+    v_surviving_prev_hash TEXT;
+    v_upper BIGINT;
+    v_deleted INTEGER;
+BEGIN
+    IF to_regclass('pg_temp.audit_log_entries') IS NOT NULL OR to_regclass('pg_temp.audit_purge_checkpoints') IS NOT NULL THEN
+        RAISE EXCEPTION 'audit purge refused: a temporary relation shadows an audit table' USING ERRCODE = '42501';
+    END IF;
+
+    IF p_batch_size IS NULL OR p_batch_size < 1 OR p_max_seq IS NULL THEN
+        RAISE EXCEPTION 'audit purge refused: invalid arguments' USING ERRCODE = '22023';
+    END IF;
+
+    SELECT p.first_surviving_seq, p.surviving_prev_hash INTO v_first_surviving, v_surviving_prev_hash
+    FROM AUDIT_PURGE_CHECKPOINTS p
+    ORDER BY p.first_surviving_seq DESC
+    LIMIT 1;
+    IF v_first_surviving IS NULL THEN
+        RAISE EXCEPTION 'audit purge refused: no purge checkpoint' USING ERRCODE = '42501';
+    END IF;
+
+    PERFORM 1 FROM AUDIT_LOG_ENTRIES e WHERE e.seq = v_first_surviving AND e.prev_hash = v_surviving_prev_hash;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'audit purge refused: the purge checkpoint does not match the audit chain' USING ERRCODE = '42501';
+    END IF;
+
+    v_upper := LEAST(p_max_seq, v_first_surviving - 1);
+    PERFORM set_config('autheris.audit_purge_authorized', 'true', true);
+    DELETE FROM AUDIT_LOG_ENTRIES
+    WHERE seq IN (SELECT e.seq FROM AUDIT_LOG_ENTRIES e WHERE e.seq <= v_upper ORDER BY e.seq ASC LIMIT p_batch_size);
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    PERFORM set_config('autheris.audit_purge_authorized', '', true);
+    RETURN v_deleted;
+END;
+$purge$ LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT;
+
+-- Append-only guard of the signed ledgers (grant records, purge checkpoints) and of the consent event feed (rows are immutable; only the
+-- retention purge deletes events). Tampering stays detectable through the hash chains and signatures; this guard prevents it.
+-- batch
+CREATE FUNCTION autheris_ledger_append_only() RETURNS trigger AS $ledger$
+BEGIN
+    RAISE EXCEPTION '% is append-only (%)', TG_TABLE_NAME, TG_OP USING ERRCODE = '42501';
+END;
+$ledger$ LANGUAGE plpgsql;
+
+-- batch
+CREATE TRIGGER trg_grant_records_append_only BEFORE UPDATE OR DELETE ON GRANT_RECORDS
+FOR EACH ROW EXECUTE FUNCTION autheris_ledger_append_only();
+
+-- batch
+CREATE TRIGGER trg_audit_purge_checkpoints_append_only BEFORE UPDATE OR DELETE ON AUDIT_PURGE_CHECKPOINTS
+FOR EACH ROW EXECUTE FUNCTION autheris_ledger_append_only();
+
+-- batch
+CREATE TRIGGER trg_consent_events_no_update BEFORE UPDATE ON CONSENT_EVENTS
+FOR EACH ROW EXECUTE FUNCTION autheris_ledger_append_only();

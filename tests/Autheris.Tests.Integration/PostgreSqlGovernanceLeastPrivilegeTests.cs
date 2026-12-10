@@ -67,28 +67,32 @@ public sealed class PostgreSqlGovernanceLeastPrivilegeTests : IClassFixture<Post
             await ExecAdminAsync($"REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT CONNECT ON DATABASE \"{database}\" TO \"{Role}\"; GRANT USAGE ON SCHEMA public TO \"{Role}\";");
             if (applyTableGrants)
             {
-                await ExecAdminAsync($$"""
-                    DO $do$
-                    DECLARE t text;
-                    BEGIN
-                      FOR t IN SELECT c.relname FROM pg_class c WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace LOOP
-                        IF t = 'audit_log_entries' THEN
-                          EXECUTE format('GRANT SELECT, INSERT ON %I TO "{{Role}}"', t);
-                        ELSIF t = 'autheris_schema_migrations' THEN
-                          EXECUTE format('GRANT SELECT ON %I TO "{{Role}}"', t);
-                        ELSE
-                          EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO "{{Role}}"', t);
-                        END IF;
-                      END LOOP;
-                      EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE %s TO "{{Role}}"', pg_get_serial_sequence('audit_log_entries', 'rowid'));
-                    END
-                    $do$;
-                    """);
+                await ExecAdminAsync(TableGrantsSql(Role));
             }
 
             RuntimeConnectionString = new NpgsqlConnectionStringBuilder(Db.ConnectionString) { Username = Role, Password = Password, Pooling = false }.ConnectionString;
         }
     }
+
+    /// <summary>The section 7 table grants: SELECT/INSERT on the audit table, read-only history, DML elsewhere, EXECUTE on the audit purge routine.</summary>
+    private static string TableGrantsSql(string role) => $$"""
+        DO $do$
+        DECLARE t text;
+        BEGIN
+          FOR t IN SELECT c.relname FROM pg_class c WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace LOOP
+            IF t = 'audit_log_entries' THEN
+              EXECUTE format('GRANT SELECT, INSERT ON %I TO "{{role}}"', t);
+            ELSIF t = 'autheris_schema_migrations' THEN
+              EXECUTE format('GRANT SELECT ON %I TO "{{role}}"', t);
+            ELSE
+              EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO "{{role}}"', t);
+            END IF;
+          END LOOP;
+          EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE %s TO "{{role}}"', pg_get_serial_sequence('audit_log_entries', 'rowid'));
+          EXECUTE format('GRANT EXECUTE ON FUNCTION autheris_audit_purge_batch(bigint, integer) TO "{{role}}"');
+        END
+        $do$;
+        """;
 
     private readonly Fixture _fx;
 
@@ -428,6 +432,94 @@ public sealed class PostgreSqlGovernanceLeastPrivilegeTests : IClassFixture<Post
         }
 
         await GovernanceSchemaTestSupport.RunPostgreSqlAsync(_db.ConnectionString, GovernanceMigrationMode.Verify);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RuntimeLogin_PurgesThroughDefinerRoutine_WithoutDeleteGrant()
+    {
+        await using var db = await PostgreSqlTestDatabase.CreateAsync();
+        await GovernanceSchemaTestSupport.RunPostgreSqlAsync(db.ConnectionString, GovernanceMigrationMode.Apply);
+        var database = new NpgsqlConnectionStringBuilder(db.ConnectionString).Database;
+        await ExecAsync(db.ConnectionString, $"GRANT CONNECT ON DATABASE \"{database}\" TO \"{_role}\"; GRANT USAGE ON SCHEMA public TO \"{_role}\";");
+        await ExecAsync(db.ConnectionString, TableGrantsSql(_role));
+        var runtime = new NpgsqlConnectionStringBuilder(db.ConnectionString) { Username = _role, Password = Password, Pooling = false }.ConnectionString;
+        try
+        {
+            for (var seq = 1; seq <= 3; seq++)
+            {
+                await ExecAsync(runtime, "INSERT INTO audit_log_entries (id, occurred_at, event_type, actor_sid, target_table, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq) " +
+                    $"VALUES ('lp-{seq}', '2026-01-01T00:00:00Z', 'E', 'S-1', 'T', 'Allow', 'trace', '{{}}', 'p{seq}', 'h{seq}', 'tenant-lp', {seq})");
+            }
+
+            (await RuntimeFailsAsync(runtime, "DELETE FROM audit_log_entries")).SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+            (await RuntimeFailsAsync(runtime, "SELECT autheris_audit_purge_batch(10, 100)")).SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege, "no checkpoint");
+
+            await ExecAsync(runtime, "INSERT INTO audit_purge_checkpoints (id, first_surviving_seq, surviving_prev_hash, purged_count, purged_through_utc, created_at, signature) " +
+                "VALUES ('cp-lp', 3, 'p3', 2, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'sig')");
+            (await RuntimeFailsAsync(runtime, "BEGIN; SELECT set_config('autheris.audit_purge_authorized', 'true', true); DELETE FROM audit_log_entries; COMMIT;"))
+                .SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege, "the flag alone grants nothing");
+            (await RuntimeFailsAsync(runtime, "CREATE TEMP TABLE audit_purge_checkpoints (first_surviving_seq BIGINT, surviving_prev_hash TEXT); SELECT autheris_audit_purge_batch(9223372036854775807, 100)"))
+                .SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege, "a temporary relation shadowing the checkpoint table");
+
+            (await ScalarAsync(runtime, "SELECT autheris_audit_purge_batch(9223372036854775807, 100)")).ShouldBe(2L);
+            (await ScalarAsync(runtime, "SELECT COUNT(*) FROM audit_log_entries")).ShouldBe(1L);
+            (await ScalarAsync(runtime, "SELECT autheris_audit_purge_batch(9223372036854775807, 100)")).ShouldBe(0L, "the surviving row is never deleted");
+
+            foreach (var sql in new[] { "UPDATE audit_purge_checkpoints SET first_surviving_seq = 99", "DELETE FROM audit_purge_checkpoints" })
+            {
+                (await RuntimeFailsAsync(runtime, sql)).SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege, sql);
+            }
+        }
+        finally
+        {
+            NpgsqlConnection.ClearAllPools();
+            await ExecAsync(db.ConnectionString, $"DROP OWNED BY \"{_role}\"; REVOKE CONNECT ON DATABASE \"{database}\" FROM \"{_role}\";");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RuntimeLogin_CannotUpdateOrDeleteLedgers()
+    {
+        var tenant = "lp-ledger-" + Guid.NewGuid().ToString("N")[..8];
+        await ExecAsync(_runtimeConnectionString,
+            "INSERT INTO grant_records (tenant_id, seq, id, record_type, grant_source, grantee_type, grantee_ref, object_id, scope_json, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id) " +
+            $"VALUES ('{tenant}', 1, '{Guid.NewGuid()}', 'GRANTED', 'CONSENT_REQUEST', 'USER', 'S-1', 'src.dbo.t', '{{}}', 'S-1', '{{}}', now(), now(), repeat('0', 64), repeat('1', 64), 'sig', 'k1'); " +
+            "INSERT INTO consent_events (tenant_id, seq, id, type, subject_id, payload_json, created_at) " +
+            $"VALUES ('{tenant}', 1, '{Guid.NewGuid()}', 'consent.granted', 'c1', '{{}}', now())");
+
+        foreach (var sql in new[]
+                 {
+                     $"UPDATE grant_records SET key_id = 'k2' WHERE tenant_id = '{tenant}'",
+                     $"DELETE FROM grant_records WHERE tenant_id = '{tenant}'",
+                     $"UPDATE consent_events SET subject_id = 'c2' WHERE tenant_id = '{tenant}'"
+                 })
+        {
+            (await RuntimeFailsAsync(sql)).SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege, sql);
+        }
+
+        // The retention purge of the consent event feed still deletes events.
+        await ExecAsync(_runtimeConnectionString, $"DELETE FROM consent_events WHERE tenant_id = '{tenant}'");
+        (await ScalarAsync(_runtimeConnectionString, $"SELECT COUNT(*) FROM grant_records WHERE tenant_id = '{tenant}'")).ShouldBe(1L);
+    }
+
+    private static async Task ExecAsync(string connectionString, string sql)
+    {
+        await using var conn = new NpgsqlConnection(connectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<long> ScalarAsync(string connectionString, string sql)
+    {
+        await using var conn = new NpgsqlConnection(connectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        return Convert.ToInt64(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static string FindRepositoryRoot()

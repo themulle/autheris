@@ -19,6 +19,9 @@ public sealed class SqlServerGovernanceRebaselineEquivalenceTests : GovernanceRe
     protected override string DropCheckConstraintSql => "ALTER TABLE dbo.TABLES DROP CONSTRAINT CK_TABLES_object_kind";
     protected override string DropUniqueIndexSql => "DROP INDEX ux_tables_natural_ci ON dbo.TABLES";
     protected override string TruncateAuditSql => "TRUNCATE TABLE dbo.AUDIT_LOG_ENTRIES";
+    protected override string CheckpointTable => "dbo.AUDIT_PURGE_CHECKPOINTS";
+    protected override string PurgeRoutineSql => "EXEC dbo.autheris_audit_purge_batch @maxSeq = 9223372036854775807, @batchSize = 100;";
+    protected override string FlaggedDeleteSql => "EXEC sp_set_session_context @key = N'audit_purge_authorized', @value = 1; DELETE FROM dbo.AUDIT_LOG_ENTRIES;";
 
     protected override async Task<TestDb?> NewDbAsync()
     {
@@ -52,14 +55,5 @@ public sealed class SqlServerGovernanceRebaselineEquivalenceTests : GovernanceRe
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
         return Convert.ToInt64(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    protected override async Task PurgeAuthorizedDeleteAsync(string connectionString)
-    {
-        await using var conn = new SqlConnection(connectionString);
-        await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "EXEC sp_set_session_context @key = N'audit_purge_authorized', @value = 1; DELETE FROM dbo.AUDIT_LOG_ENTRIES;";
-        await cmd.ExecuteNonQueryAsync();
     }
 }

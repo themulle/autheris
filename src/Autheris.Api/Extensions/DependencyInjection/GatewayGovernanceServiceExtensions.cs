@@ -316,6 +316,12 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IFunctionalRightRepository>(sp => (IFunctionalRightRepository)sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Catalog.External.ICatalogChangeStore>(sp => sp.GetRequiredService<TRepository>());
+        // Retention of the catalog change feed and the manifest proposals (DB-backed stores only; GovernanceRetentionHostedService).
+        if (typeof(Autheris.Application.Governance.Retention.IGovernanceRetentionStore).IsAssignableFrom(typeof(TRepository)))
+        {
+            services.AddSingleton(sp => (Autheris.Application.Governance.Retention.IGovernanceRetentionStore)sp.GetRequiredService<TRepository>());
+        }
+
         services.AddSingleton<IClassificationRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Docs.Interfaces.IDocumentRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Mcp.Interfaces.IGoldenQueryRepository>(sp => sp.GetRequiredService<TRepository>());

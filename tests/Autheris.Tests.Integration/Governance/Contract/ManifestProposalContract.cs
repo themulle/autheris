@@ -147,6 +147,23 @@ public abstract class ManifestProposalContract : GovernanceContractBase
         (await Repo.UpdateDiffAsync(Store.TenantA, newer.Id, "[{\"action\":\"Add\"}]", new string('c', 64))).ShouldBeTrue();
         (await Repo.GetAsync(Store.TenantA, newer.Id))!.StateHash.ShouldBe(new string('c', 64));
     }
+
+    [RequiresContainerRuntimeFact]
+    public async Task Retention_purge_deletes_only_proposals_whose_lifetime_ended_before_the_cutoff()
+    {
+        if (!Store.IsAvailable) return;
+
+        var retention = (Autheris.Application.Governance.Retention.IGovernanceRetentionStore)Store.PolicyEpochs;
+        var old = NewProposal(Store.TenantA, "retention-old", expiresAt: DateTimeOffset.Parse("2020-01-01T00:00:00Z"));
+        var current = NewProposal(Store.TenantB, "retention-current");
+        await Repo.CreateAsync(old);
+        await Repo.CreateAsync(current);
+
+        (await retention.PurgeManifestProposalsAsync(DateTimeOffset.Parse("2021-01-01T00:00:00Z"), 100)).ShouldBeGreaterThanOrEqualTo(1);
+
+        (await Repo.GetAsync(Store.TenantA, old.Id)).ShouldBeNull();
+        (await Repo.GetAsync(Store.TenantB, current.Id)).ShouldNotBeNull();
+    }
 }
 
 [Collection(GovernancePostgresCollection.Name)]
