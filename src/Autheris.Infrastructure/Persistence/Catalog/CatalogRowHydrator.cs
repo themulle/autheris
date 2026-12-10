@@ -401,14 +401,23 @@ internal static partial class CatalogRowHydrator
             return null;
         }
 
+        TableIdentifier? identifier;
         try
         {
-            return new TableIdentifier(reader.GetString(0), reader.GetString(1), reader.GetString(2));
+            identifier = new TableIdentifier(reader.GetString(0), reader.GetString(1), reader.GetString(2));
         }
         catch (ArgumentException)
         {
-            return null;
+            identifier = null;
         }
+
+        // The natural key is unique case-insensitively; a second match is drift and fails closed.
+        if (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            throw new CatalogIdentityConflictException();
+        }
+
+        return identifier;
     }
 
     internal static async Task<TableIdentifier?> GetActiveTableIdentifierByIdAsync(

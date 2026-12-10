@@ -330,71 +330,6 @@
       "checks": []
     },
     {
-      "name": "ACCESS_PROFILE_WRITE_RULES",
-      "columns": [
-        {
-          "name": "id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "profile_id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_identifier",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "operation",
-          "type": "INT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "row_scope",
-          "type": "INT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "row_filter_json",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "max_rows_per_statement",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": true
-        },
-        {
-          "name": "columns_json",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [],
-      "foreignKeys": [],
-      "checks": []
-    },
-    {
       "name": "ACCESS_PROFILES",
       "columns": [
         {
@@ -519,7 +454,18 @@
           ]
         }
       ],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "consent_request_id"
+          ],
+          "referencedTable": "CONSENT_REQUESTS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": []
     },
     {
@@ -1452,7 +1398,18 @@
         "provenance"
       ],
       "indexes": [],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": [
         {
           "name": "CK_CATALOG_DISCOVERY_ARTIFACTS_IMPORT_NO_STATS",
@@ -1877,7 +1834,18 @@
         "column_name"
       ],
       "indexes": [],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": []
     },
     {
@@ -2160,7 +2128,18 @@
           ]
         }
       ],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "consent_id"
+          ],
+          "referencedTable": "CONSENTS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": []
     },
     {
@@ -2324,7 +2303,7 @@
           "name": "table_id",
           "type": "NVARCHAR",
           "family": "string",
-          "nullable": false
+          "nullable": true
         },
         {
           "name": "requester_sid",
@@ -2532,8 +2511,24 @@
           ]
         }
       ],
-      "foreignKeys": [],
-      "checks": []
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_CONSENT_REQUESTS_TABLE",
+          "definition": "([table_id] IS NOT NULL OR ([request_kind]=N\u0027CATALOG\u0027 OR [request_kind]=N\u0027PROFILE_ASSIGNMENT\u0027))"
+        }
+      ]
     },
     {
       "name": "CONSENT_ROW_FILTERS",
@@ -2617,7 +2612,18 @@
           ]
         }
       ],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "consent_id"
+          ],
+          "referencedTable": "CONSENTS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": []
     },
     {
@@ -3089,7 +3095,18 @@
           "filter": "([consent_request_id] IS NOT NULL AND [consent_request_id]\u003C\u003E\u00270e3d5c1a-7b2f-4c8e-9a61-5f0d2b7c4e19\u0027 AND [profile_item_no] IS NOT NULL)"
         }
       ],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
       "checks": [
         {
           "name": "CK_CONSENTS_column_set_mode",
@@ -4105,7 +4122,18 @@
           ]
         }
       ],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": [
         {
           "name": "CK_GOLDEN_QUERIES_SOURCE",
@@ -4305,6 +4333,16 @@
         }
       ],
       "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        },
         {
           "columns": [
             "tenant_id",
@@ -5409,7 +5447,18 @@
         "column_name"
       ],
       "indexes": [],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
       "checks": [
         {
           "name": "CK_OBJECT_PROTECTION_CLASS",
@@ -5469,6 +5518,24 @@
           "type": "BIGINT",
           "family": "integer",
           "nullable": false
+        },
+        {
+          "name": "domain_lc",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "schema_name_lc",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "table_name_lc",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
         }
       ],
       "primaryKey": [
@@ -5483,16 +5550,27 @@
           ]
         },
         {
-          "name": "ux_policy_epochs_natural",
+          "name": "ux_policy_epochs_natural_ci",
           "unique": true,
           "columns": [
-            "domain",
-            "schema_name",
-            "table_name"
+            "domain_lc",
+            "schema_name_lc",
+            "table_name_lc"
           ]
         }
       ],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": []
     },
     {
@@ -5828,7 +5906,18 @@
         "table_id"
       ],
       "indexes": [],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": []
     },
     {
@@ -5923,6 +6012,12 @@
           "type": "NVARCHAR",
           "family": "string",
           "nullable": true
+        },
+        {
+          "name": "column_name_lc",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
         }
       ],
       "primaryKey": [
@@ -5930,15 +6025,26 @@
       ],
       "indexes": [
         {
-          "name": "ux_table_columns_natural",
+          "name": "ux_table_columns_natural_ci",
           "unique": true,
           "columns": [
             "table_id",
-            "column_name"
+            "column_name_lc"
           ]
         }
       ],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": [
         {
           "name": "CK_TABLE_COLUMNS_column_role",
@@ -5988,7 +6094,18 @@
           ]
         }
       ],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "index_id"
+          ],
+          "referencedTable": "TABLE_INDEXES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": [
         {
           "name": "CK_TABLE_INDEX_COLUMNS_ordinal",
@@ -6037,104 +6154,6 @@
           ]
         }
       ],
-      "foreignKeys": [],
-      "checks": []
-    },
-    {
-      "name": "TABLE_PHYSICAL_INDEX_COLUMNS",
-      "columns": [
-        {
-          "name": "index_id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "column_ordinal",
-          "type": "INT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "table_column_id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "is_descending",
-          "type": "BIT",
-          "family": "boolean",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "index_id",
-        "column_ordinal"
-      ],
-      "indexes": [
-        {
-          "name": "UX_TABLE_PHYSICAL_INDEX_COLUMNS_COLUMN",
-          "unique": true,
-          "columns": [
-            "index_id",
-            "table_column_id"
-          ]
-        }
-      ],
-      "foreignKeys": [
-        {
-          "columns": [
-            "index_id"
-          ],
-          "referencedTable": "TABLE_PHYSICAL_INDEXES",
-          "referencedColumns": [
-            "id"
-          ],
-          "onDelete": "CASCADE"
-        }
-      ],
-      "checks": [
-        {
-          "definition": "([column_ordinal]\u003E=(1))"
-        }
-      ]
-    },
-    {
-      "name": "TABLE_PHYSICAL_INDEXES",
-      "columns": [
-        {
-          "name": "id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "index_ordinal",
-          "type": "INT",
-          "family": "integer",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "UX_TABLE_PHYSICAL_INDEXES_ORDINAL",
-          "unique": true,
-          "columns": [
-            "table_id",
-            "index_ordinal"
-          ]
-        }
-      ],
       "foreignKeys": [
         {
           "columns": [
@@ -6147,11 +6166,7 @@
           "onDelete": "CASCADE"
         }
       ],
-      "checks": [
-        {
-          "definition": "([index_ordinal]\u003E=(1))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "TABLE_PRIMARY_KEY_COLUMNS",
@@ -6195,7 +6210,18 @@
           ]
         }
       ],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": [
         {
           "name": "CK_TABLE_PK_COLUMNS_ordinal",
@@ -6253,7 +6279,18 @@
           ]
         }
       ],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "relation_id"
+          ],
+          "referencedTable": "TABLE_RELATIONS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": [
         {
           "name": "CK_TABLE_RELATION_KEYS_ordinal",
@@ -6335,60 +6372,34 @@
           ]
         }
       ],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "child_table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
+        },
+        {
+          "columns": [
+            "parent_table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
       "checks": [
         {
           "name": "CK_TABLE_RELATIONS_source",
           "definition": "([source]=N\u0027dbt\u0027 OR [source]=N\u0027manual\u0027)"
         }
       ]
-    },
-    {
-      "name": "TABLE_ROW_FILTER_STRATEGIES",
-      "columns": [
-        {
-          "name": "table_id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "strategy",
-          "type": "INT",
-          "family": "integer",
-          "nullable": true
-        },
-        {
-          "name": "duration_seconds",
-          "type": "INT",
-          "family": "integer",
-          "nullable": true
-        },
-        {
-          "name": "max_keys",
-          "type": "INT",
-          "family": "integer",
-          "nullable": true
-        },
-        {
-          "name": "updated_by",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "table_id"
-      ],
-      "indexes": [],
-      "foreignKeys": [],
-      "checks": []
     },
     {
       "name": "TABLE_TAGS",
@@ -6429,7 +6440,18 @@
         "tag"
       ],
       "indexes": [],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
       "checks": []
     },
     {
@@ -6516,7 +6538,18 @@
           ]
         }
       ],
-      "foreignKeys": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
       "checks": []
     },
     {
@@ -6678,21 +6711,12 @@
       ],
       "indexes": [
         {
-          "name": "ix_tables_natural_ci",
-          "unique": false,
+          "name": "ux_tables_natural_ci",
+          "unique": true,
           "columns": [
             "source_name_lc",
             "schema_name_lc",
             "table_name_lc"
-          ]
-        },
-        {
-          "name": "ux_tables_natural",
-          "unique": true,
-          "columns": [
-            "source_name",
-            "schema_name",
-            "table_name"
           ]
         }
       ],

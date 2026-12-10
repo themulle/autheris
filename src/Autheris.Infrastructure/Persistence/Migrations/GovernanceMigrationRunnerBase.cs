@@ -98,6 +98,15 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
     }
 
     /// <summary>
+    /// Database requirements of the engine (collation, default schema), checked first in Apply and Verify before any DDL or history write.
+    /// Must only read. Throws when violated (fail closed).
+    /// </summary>
+    protected virtual Task VerifyDatabaseRequirementsAsync(DbConnection connection, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Schema prefix of the governance objects in the Verify data checks (<c>"dbo."</c> on SQL Server).</summary>
+    protected virtual string ObjectPrefix => string.Empty;
+
+    /// <summary>
     /// Verifies dialect-specific post-conditions (e.g. the append-only audit trigger exists and is enabled; I388-SC-06). Runs in Apply and
     /// Verify mode and inside every step transaction (<paramref name="transaction"/>). Must only read. Throws when violated.
     /// </summary>
@@ -274,6 +283,8 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
 
     private async Task RunUnderLockAsync(DbConnection connection, MigrationStep[] steps, bool verifyOnly, CancellationToken ct)
     {
+        await VerifyDatabaseRequirementsAsync(connection, ct).ConfigureAwait(false);
+
         // Re-read under the lock: another replica may have applied steps while this one waited.
         var historyExists = await HistoryTableExistsAsync(connection, ct).ConfigureAwait(false);
         var applied = historyExists ? await ReadAppliedAsync(connection, ct).ConfigureAwait(false) : [];
@@ -304,6 +315,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
 
             await EnsureShapeAsync(connection, steps, Math.Min(maxApplied, knownMax), appliedVersions, pending, GovernanceMigrationCodes.Drift, ct).ConfigureAwait(false);
             await VerifyPostConditionsAsync(connection, null, ct).ConfigureAwait(false);
+            await CheckDataIntegrityAsync(connection, ct).ConfigureAwait(false);
             await CheckLeastPrivilegeAsync(connection, ct).ConfigureAwait(false);
             return;
         }
@@ -354,6 +366,20 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
         if (pending.Length > 0 && IsProduction && RunsDdlWithRuntimeLogin)
         {
             Interlocked.Exchange(ref _pendingRuntimeDdlAuditSteps, pending.Length);
+        }
+    }
+
+    /// <summary>Verify mode: duplicate natural keys and orphan rows fail closed with <c>GOVERNANCE_DATA_INTEGRITY</c> (names and counts only).</summary>
+    private async Task CheckDataIntegrityAsync(DbConnection connection, CancellationToken ct)
+    {
+        var findings = await GovernanceDataIntegrityChecks.FindViolationsAsync(connection, ObjectPrefix, ct).ConfigureAwait(false);
+        if (findings.Count > 0)
+        {
+            var error = new GovernanceSchemaDriftException(
+                GovernanceMigrationCodes.DataIntegrity,
+                $"The governance data violates the catalog integrity rules (fail closed): {string.Join("; ", findings)}.");
+            _logger?.LogError("{Code}: {Message}", error.Code, error.Message);
+            throw error;
         }
     }
 

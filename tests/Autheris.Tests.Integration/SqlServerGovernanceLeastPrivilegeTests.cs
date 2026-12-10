@@ -382,6 +382,7 @@ public sealed class SqlServerGovernanceLeastPrivilegeTests : IClassFixture<SqlSe
                 INSERT INTO dbo.GOVERNANCE_DOMAINS (tenant_id, id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_by, created_at, updated_at)
                 VALUES (@t, @id, N'LP Domain', NULL, NULL, NULL, N'CONFIDENTIAL', N'ON_REQUEST', CAST(0 AS BIT), 1, N'lp-test', SYSUTCDATETIME(), SYSUTCDATETIME());
                 UPDATE dbo.GOVERNANCE_DOMAINS SET description = N'updated' WHERE tenant_id = @t AND id = @id;
+                INSERT INTO dbo.TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active) VALUES (N'tbl-lp', N'Test', N'lp', N'dbo', N'tbl_lp', N'tbl_lp', 1);
                 INSERT INTO dbo.OBJECT_PROTECTION (tenant_id, table_id, column_name, protection_class, mask_category, updated_by, updated_at)
                 VALUES (@t, N'tbl-lp', N'ssn', N'CONFIDENTIAL', N'PII', N'lp-test', SYSUTCDATETIME());
                 UPDATE dbo.OBJECT_PROTECTION SET protection_class = N'SECRET' WHERE tenant_id = @t AND table_id = N'tbl-lp' AND column_name = N'ssn';
@@ -393,6 +394,7 @@ public sealed class SqlServerGovernanceLeastPrivilegeTests : IClassFixture<SqlSe
 
             cmd.CommandText = """
                 DELETE FROM dbo.OBJECT_PROTECTION WHERE tenant_id = @t;
+                DELETE FROM dbo.TABLES WHERE id = N'tbl-lp';
                 DELETE FROM dbo.GOVERNANCE_DOMAINS WHERE tenant_id = @t AND id = @id;
                 """;
             await cmd.ExecuteNonQueryAsync();

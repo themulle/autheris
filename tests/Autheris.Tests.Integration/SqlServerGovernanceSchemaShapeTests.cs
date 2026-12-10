@@ -117,7 +117,7 @@ public sealed class SqlServerGovernanceSchemaShapeTests : IClassFixture<SqlServe
     {
         await using var db = await SqlServerTestDatabase.CreateAsync();
         await GovernanceSchemaTestSupport.RunSqlServerAsync(db.ConnectionString, GovernanceMigrationMode.Apply);
-        await ExecAsync(db.ConnectionString, "DROP INDEX ux_tables_natural ON dbo.TABLES; CREATE INDEX ux_tables_natural ON dbo.TABLES (source_name, schema_name, table_name);");
+        await ExecAsync(db.ConnectionString, "DROP INDEX ux_tables_natural_ci ON dbo.TABLES; CREATE INDEX ux_tables_natural_ci ON dbo.TABLES (source_name_lc, schema_name_lc, table_name_lc);");
 
         var ex = await Should.ThrowAsync<GovernanceSchemaDriftException>(
             () => GovernanceSchemaTestSupport.RunSqlServerAsync(db.ConnectionString, GovernanceMigrationMode.Verify));
@@ -125,7 +125,7 @@ public sealed class SqlServerGovernanceSchemaShapeTests : IClassFixture<SqlServe
         var deviation = ex.Deviations.ShouldHaveSingleItem();
         deviation.Kind.ShouldBe(SchemaDeviationKind.WrongIndex);
         deviation.Table.ShouldBe("TABLES");
-        deviation.Name.ShouldBe("ux_tables_natural");
+        deviation.Name.ShouldBe("ux_tables_natural_ci");
     }
 
     [Fact]

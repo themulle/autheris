@@ -802,7 +802,7 @@ internal static class CatalogBatchUpsertHelper
 
     private const string InsertTableIfAbsentSqlPg = @"INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure, source_description, source_meta_json)
 VALUES (@id, @sourceType, @domain, @schema, @tableName, @displayName, @active, @dst, @httpJson, @plugin, @desc, @longDesc, @docSource, @requiredFilterColumnsJson, @textsJson, @minGroupSize, @nonPersonal, @dbtUniqueId, @objectKind, @metricViewCountMeasure, @sourceDescription, @sourceMetaJson)
-ON CONFLICT DO NOTHING";
+ON CONFLICT ((LOWER(source_name)), (LOWER(schema_name)), (LOWER(table_name))) DO NOTHING";
 
     private const string InsertTableIfAbsentSqlSs = @"MERGE dbo.TABLES WITH (HOLDLOCK) AS t
 USING (SELECT @domain AS source_name, @schema AS schema_name, @tableName AS table_name) AS s

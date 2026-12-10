@@ -1,2 +1,2 @@
 # version name checksum - append only (issue #388); released lines are immutable
-0001 governance_base_v3 f1b30f96982b990641af04c3a59043e18bbda3faf6af0fbdc119a2549782e6a1
+0001 governance_base_v3 cf59343d5a34dd49c390724c9440b5966bfedb8ab0855501055d1910a6c628ae

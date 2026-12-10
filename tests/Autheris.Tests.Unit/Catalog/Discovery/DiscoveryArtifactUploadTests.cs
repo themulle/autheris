@@ -30,8 +30,16 @@ public sealed class DiscoveryArtifactUploadTests
         public Task<DiscoveryArtifacts?> GetAsync(Guid tableId, CancellationToken ct = default)
             => Task.FromResult(Items.TryGetValue(tableId, out var a) ? a : null);
 
+        /// <summary>Simulates an artifact of another tenant under the same table and provenance: the store refuses the write.</summary>
+        public bool RefuseUpserts { get; set; }
+
         public Task<bool> UpsertAsync(DiscoveryArtifacts artifacts, Domain.Common.Sid actor, CancellationToken ct = default)
         {
+            if (RefuseUpserts)
+            {
+                return Task.FromResult(false);
+            }
+
             Items[artifacts.TableId] = artifacts;
             Upserts.Add((artifacts.TableId, actor.Value));
             return Task.FromResult(true);
@@ -138,6 +146,25 @@ public sealed class DiscoveryArtifactUploadTests
         var admin = DiscoveryTestBuilder.User("S-ADMIN", "tenant-a", ["GovernanceAdmin"]);
         var r3 = await service.UpsertAsync(admin, tableId.ToString(), payload, "api");
         r3.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
+    }
+
+    [Fact]
+    public async Task Upsert_WhenStoreRefusesForeignTenantArtifact_IsForbidden()
+    {
+        // SEC-1787-W2-5: an artifact stored for another tenant is neither overwritten nor relabelled; the caller gets Forbidden and no change is audited.
+        var (service, tables, store, _, audit) = CreateHarness();
+        store.RefuseUpserts = true;
+        var uploader = DiscoveryTestBuilder.User("S-UPLOADER", "tenant-a", ["CatalogArtifactUploader"]);
+
+        var result = await service.UpsertAsync(
+            uploader,
+            tables.Tables[0].Identifier.ToString(),
+            Utf8("""{ "schemaVersion": 1, "samples": [ { "id": 1, "amount": 42.5 } ] }"""),
+            "api");
+
+        result.Outcome.ShouldBe(DiscoveryArtifactOutcome.Forbidden);
+        store.Items.ShouldBeEmpty();
+        audit.Entries.ShouldBeEmpty();
     }
 
     [Fact]

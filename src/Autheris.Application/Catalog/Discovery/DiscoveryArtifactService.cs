@@ -121,7 +121,13 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             SchemaVersion: DiscoveryArtifactValidator.SupportedSchemaVersion,
             Provenance: ArtifactProvenance.Upload);
 
-        await _artifacts.UpsertAsync(updated, gate.ActorSid, ct).ConfigureAwait(false);
+        if (!await _artifacts.UpsertAsync(updated, gate.ActorSid, ct).ConfigureAwait(false))
+        {
+            // The stored artifact belongs to another tenant; it is neither overwritten nor relabelled.
+            return new DiscoveryArtifactWriteResult(
+                DiscoveryArtifactOutcome.Forbidden,
+                Message: "Caller is not authorized to modify discovery artifacts for this dataset.");
+        }
 
         try
         {

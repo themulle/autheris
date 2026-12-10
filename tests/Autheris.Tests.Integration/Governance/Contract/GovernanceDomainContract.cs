@@ -50,7 +50,7 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var aDomain = await CreateDomainAsync(Store.TenantA, "finance-a");
         var bDomain = await CreateDomainAsync(Store.TenantB, "finance-b");
-        var tableId = Guid.NewGuid();
+        var tableId = await Store.SeedCatalogTableAsync();
         await Repo.AssignTablesAsync(Store.TenantA, aDomain.Id, [tableId], Alice);
         await Repo.SetTableProtectionAsync(Store.TenantA, tableId, new ObjectProtection(ProtectionClass.Secret, "PII_SSN"), null, Alice);
 
@@ -72,7 +72,7 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var aDomain = await CreateDomainAsync(Store.TenantA, "shared-name");
-        var tableId = Guid.NewGuid();
+        var tableId = await Store.SeedCatalogTableAsync();
         await Repo.AssignTablesAsync(Store.TenantA, aDomain.Id, [tableId], Alice);
 
         (await Repo.UpsertAsync(aDomain with { Tenant = Store.TenantB, Description = "hijacked" }, expectedVersion: 1, Bob))
@@ -119,7 +119,7 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
         u2.Version.ShouldBe(1);
 
         var domain = await CreateDomainAsync(Store.TenantA, "hr");
-        var tableId = Guid.NewGuid();
+        var tableId = await Store.SeedCatalogTableAsync();
         await Repo.AssignTablesAsync(Store.TenantA, domain.Id, [tableId, tableId], Alice);
         await Repo.AssignTablesAsync(Store.TenantA, domain.Id, [tableId], Bob);
         (await Repo.GetContainerForTableAsync(Store.TenantA, tableId)).Container.Id.ShouldBe(domain.Id);
@@ -191,7 +191,7 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var domain = await CreateDomainAsync(Store.TenantA, "temp-domain");
-        var tableId = Guid.NewGuid();
+        var tableId = await Store.SeedCatalogTableAsync();
         await Repo.AssignTablesAsync(Store.TenantA, domain.Id, [tableId], Alice);
 
         (await Repo.DeleteAsync(Store.TenantA, domain.Id, expectedVersion: 99)).ShouldBeFalse();
@@ -247,7 +247,7 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
     public async Task Missing_assignment_falls_back_to_unassigned_and_system_domain_is_protected()
     {
         if (!Store.IsAvailable) return;
-        var unassignedTable = Guid.NewGuid();
+        var unassignedTable = await Store.SeedCatalogTableAsync();
 
         var withoutRow = await Repo.GetContainerForTableAsync(Store.TenantA, unassignedTable);
         withoutRow.ShouldBe(ContainerDefaults.Unassigned);

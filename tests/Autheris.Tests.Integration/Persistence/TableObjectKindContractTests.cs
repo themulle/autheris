@@ -114,8 +114,11 @@ public abstract class TableObjectKindContractBase
             var ex = await Should.ThrowAsync<DbException>(act);
             AssertObjectKindCheckConstraint(ex);
 
+            // The column references an existing table, so only the CHECK constraint can reject the row (the table id is a foreign key).
+            var goodId = Guid.NewGuid().ToString("D");
+            await ExecAsync(raw, $"INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active) VALUES ('{goodId}', 'Test', 'kind_896', 'sales', 'good', 'good', 1)");
             var badColId = Guid.NewGuid().ToString("D");
-            var badRole = () => ExecAsync(raw, $"INSERT INTO TABLE_COLUMNS (id, table_id, column_name, data_type, ordinal, column_role) VALUES ('{badColId}', 'missing', 'x', 'varchar', 0, 'invalid_role')");
+            var badRole = () => ExecAsync(raw, $"INSERT INTO TABLE_COLUMNS (id, table_id, column_name, data_type, ordinal, column_role) VALUES ('{badColId}', '{goodId}', 'x', 'varchar', 0, 'invalid_role')");
             var colEx = await Should.ThrowAsync<DbException>(badRole);
             AssertColumnRoleCheckConstraint(colEx);
         }

@@ -151,18 +151,21 @@ public sealed class DiscoveryArtifactStore : IDiscoveryArtifactStore
             ("@ver", artifacts.SchemaVersion)
         };
 
+        // The artifact belongs to the tenant that wrote it first: an update never relabels tenant_id, and an artifact of another tenant is
+        // neither overwritten nor replaced (false, nothing written).
         var updated = await ExecAsync(conn, tx,
-            $"UPDATE {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS SET tenant_id = @tenant, samples_json = @samples, statistics_json = @stats, content_sha256 = @sha, uploaded_by = @by, uploaded_at = @at, schema_version = @ver WHERE table_id = @tid AND provenance = @prov",
+            $"UPDATE {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS SET samples_json = @samples, statistics_json = @stats, content_sha256 = @sha, uploaded_by = @by, uploaded_at = @at, schema_version = @ver WHERE table_id = @tid AND provenance = @prov AND tenant_id = @tenant",
             ct, parameters).ConfigureAwait(false);
-
-        if (updated == 0)
+        if (updated > 0)
         {
-            await ExecAsync(conn, tx,
-                $"INSERT INTO {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS (table_id, provenance, tenant_id, samples_json, statistics_json, content_sha256, uploaded_by, uploaded_at, schema_version) VALUES (@tid, @prov, @tenant, @samples, @stats, @sha, @by, @at, @ver)",
-                ct, parameters).ConfigureAwait(false);
+            return true;
         }
 
-        return true;
+        var inserted = await ExecAsync(conn, tx,
+            $"INSERT INTO {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS (table_id, provenance, tenant_id, samples_json, statistics_json, content_sha256, uploaded_by, uploaded_at, schema_version) " +
+            $"SELECT @tid, @prov, @tenant, @samples, @stats, @sha, @by, @at, @ver WHERE NOT EXISTS (SELECT 1 FROM {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS WHERE table_id = @tid AND provenance = @prov)",
+            ct, parameters).ConfigureAwait(false);
+        return inserted > 0;
     }
 
     internal static async Task<bool> DeleteAsync(DbConnection conn, DbTransaction? tx, KeyDefinitionDialect dialect, Guid tableId, Sid actor, CancellationToken ct = default)

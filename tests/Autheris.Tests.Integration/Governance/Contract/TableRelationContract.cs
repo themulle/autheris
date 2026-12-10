@@ -35,9 +35,6 @@ public abstract class TableRelationContract : GovernanceContractBase
 
     protected abstract string RemoveKeyInsertFailureSql { get; }
 
-    /// <summary>False when the engine's collation plus the unique natural index of TABLES already make two case-only twin tables impossible (SQL Server).</summary>
-    protected virtual bool AllowsCaseOnlyDuplicateTables => true;
-
     private static TableIdentifier NewTable(string prefix) => new("sales", "dbo", prefix + "_" + Guid.NewGuid().ToString("N")[..10]);
 
     private async Task SeedTableAsync(TableIdentifier id, params string[] columns)
@@ -430,14 +427,15 @@ public abstract class TableRelationContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public async Task CreateRelation_AmbiguousCaseOnlyTables_Throws()
     {
-        // T-REL151-11 (SEC-REL151-07): two active tables that differ only by case must not resolve to an arbitrary one.
-        if (!Store.IsAvailable || !AllowsCaseOnlyDuplicateTables) return;
-        var (parent, child) = await SeedPairAsync();
+        // T-REL151-11 (SEC-REL151-07): two active tables that differ only by case must not resolve to an arbitrary one. Both engines enforce the
+        // case-insensitive natural key, so the twin can never be stored; the repository check stays a second line of defence.
+        if (!Store.IsAvailable) return;
+        var (_, child) = await SeedPairAsync();
         var twin = NewTable("twin");
         await SeedTableAsync(twin);
-        await ExecAsync("UPDATE TABLES SET table_name = @upper WHERE table_name = @n", ("@upper", child.TableName.ToUpperInvariant()), ("@n", twin.TableName));
 
-        await Should.ThrowAsync<InvalidRelationException>(() => Relations.CreateRelationAsync(Rel(parent, child, ["a"], ["a"])));
+        await Should.ThrowAsync<System.Data.Common.DbException>(() =>
+            ExecAsync("UPDATE TABLES SET table_name = @upper WHERE table_name = @n", ("@upper", child.TableName.ToUpperInvariant()), ("@n", twin.TableName)));
 
         (await RelationCountAsync()).ShouldBe(0);
         (await KeyCountAsync()).ShouldBe(0);
@@ -475,11 +473,13 @@ public abstract class TableRelationContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public async Task GetRelations_OrphanKeyRows_AreNotSurfaced()
     {
-        // T-REL151-12 (SEC-REL151-08): key rows are only read through the join from TABLE_RELATIONS.
+        // T-REL151-12 (SEC-REL151-08): key rows are only read through the join from TABLE_RELATIONS; the foreign key of base v3 also rejects
+        // an orphan key row outright.
         if (!Store.IsAvailable) return;
         var (parent, child) = await SeedPairAsync();
         var good = await Relations.CreateRelationAsync(Rel(parent, child, ["a"], ["a"]));
-        await ExecAsync("INSERT INTO TABLE_RELATION_KEYS (relation_id, key_ordinal, parent_column, child_column) VALUES (@id, 1, 'a', 'a')", ("@id", Guid.NewGuid().ToString()));
+        await Should.ThrowAsync<System.Data.Common.DbException>(() =>
+            ExecAsync("INSERT INTO TABLE_RELATION_KEYS (relation_id, key_ordinal, parent_column, child_column) VALUES (@id, 1, 'a', 'a')", ("@id", Guid.NewGuid().ToString())));
 
         var read = (await Relations.GetRelationsForTableAsync(parent)).ShouldHaveSingleItem();
 
@@ -631,9 +631,6 @@ public sealed class SqlServerTableRelationContractTests(GovernanceSqlServerFixtu
 
     protected override string InstallKeyInsertFailureSql =>
         "CREATE TRIGGER trg_fail_key_insert ON dbo.TABLE_RELATION_KEYS AFTER INSERT AS BEGIN IF EXISTS (SELECT 1 FROM inserted WHERE key_ordinal = 2) THROW 50000, 'forced key insert failure', 1; END";
-
-    // The case-insensitive collation and ux_tables_natural reject case-only twins at the database; the repository check is a second line of defence.
-    protected override bool AllowsCaseOnlyDuplicateTables => false;
 
     protected override string RemoveKeyInsertFailureSql => "IF OBJECT_ID(N'dbo.trg_fail_key_insert', N'TR') IS NOT NULL DROP TRIGGER dbo.trg_fail_key_insert";
 }

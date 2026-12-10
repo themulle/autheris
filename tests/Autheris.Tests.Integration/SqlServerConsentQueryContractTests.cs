@@ -70,7 +70,7 @@ public sealed class SqlServerConsentQueryContractTests : ConsentQueryContractTes
     [InlineData("ix_consents_tenant_grantee", "CONSENTS")]
     [InlineData("ix_consent_column_rules_consent", "CONSENT_COLUMN_RULES")]
     [InlineData("ix_consent_row_filters_consent", "CONSENT_ROW_FILTERS")]
-    [InlineData("ix_tables_natural_ci", "TABLES")]
+    [InlineData("ux_tables_natural_ci", "TABLES")]
     public async Task SEC_SC_02_Baseline_CreatesIndex(string index, string table)
     {
         if (!Available) return;

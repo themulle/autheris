@@ -32,12 +32,14 @@ CREATE TABLE dbo.TABLES (
     source_description NVARCHAR(MAX) NULL,
     source_meta_json NVARCHAR(MAX) NULL
 );
-CREATE UNIQUE INDEX ux_tables_natural ON dbo.TABLES (source_name, schema_name, table_name);
-CREATE INDEX ix_tables_natural_ci ON dbo.TABLES (source_name_lc, schema_name_lc, table_name_lc);
+-- The catalog is platform-scoped: tenant-scoped objects (products, semantic models) carry their owner in the reserved tenant schema.
+-- The natural key is case-insensitive by design: the enforced unique key is the lower-cased triple (lookups use the same expressions).
+-- The *_lc columns keep the database collation, which the runner requires to be case-insensitive and accent-sensitive (_CI_AS).
+CREATE UNIQUE INDEX ux_tables_natural_ci ON dbo.TABLES (source_name_lc, schema_name_lc, table_name_lc);
 
 CREATE TABLE dbo.TABLE_COLUMNS (
     id NVARCHAR(128) NOT NULL PRIMARY KEY,
-    table_id NVARCHAR(128) NOT NULL,
+    table_id NVARCHAR(128) NOT NULL CONSTRAINT FK_TABLE_COLUMNS_TABLE REFERENCES dbo.TABLES (id) ON DELETE CASCADE,
     column_name NVARCHAR(256) NOT NULL,
     data_type NVARCHAR(256) NOT NULL,
     description NVARCHAR(MAX) NULL,
@@ -50,21 +52,25 @@ CREATE TABLE dbo.TABLE_COLUMNS (
     length_semantics NVARCHAR(16) NULL,
     write_protected BIT NOT NULL CONSTRAINT DF_TABLE_COLUMNS_write_protected DEFAULT 0,
     ordinal INT NOT NULL CONSTRAINT DF_TABLE_COLUMNS_ordinal DEFAULT 0,
-    column_role NVARCHAR(16) NULL CONSTRAINT CK_TABLE_COLUMNS_column_role CHECK (column_role IS NULL OR column_role IN (N'dimension', N'measure'))
+    column_role NVARCHAR(16) NULL CONSTRAINT CK_TABLE_COLUMNS_column_role CHECK (column_role IS NULL OR column_role IN (N'dimension', N'measure')),
+    column_name_lc AS LOWER(column_name) PERSISTED
 );
-CREATE UNIQUE INDEX ux_table_columns_natural ON dbo.TABLE_COLUMNS (table_id, column_name);
+CREATE UNIQUE INDEX ux_table_columns_natural_ci ON dbo.TABLE_COLUMNS (table_id, column_name_lc);
 
 CREATE TABLE dbo.POLICY_EPOCHS (
-    table_id NVARCHAR(128) NOT NULL PRIMARY KEY,
+    table_id NVARCHAR(128) NOT NULL PRIMARY KEY CONSTRAINT FK_POLICY_EPOCHS_TABLE REFERENCES dbo.TABLES (id) ON DELETE CASCADE,
     domain NVARCHAR(256) NOT NULL,
     schema_name NVARCHAR(256) NOT NULL,
     table_name NVARCHAR(256) NOT NULL,
     epoch INT NOT NULL,
     updated_at NVARCHAR(64) NOT NULL,
-    change_version BIGINT NOT NULL CONSTRAINT DF_POLICY_EPOCHS_change_version DEFAULT 0
+    change_version BIGINT NOT NULL CONSTRAINT DF_POLICY_EPOCHS_change_version DEFAULT 0,
+    domain_lc AS LOWER(domain) PERSISTED,
+    schema_name_lc AS LOWER(schema_name) PERSISTED,
+    table_name_lc AS LOWER(table_name) PERSISTED
 );
 CREATE INDEX IX_POLICY_EPOCHS_CHANGE_VERSION ON dbo.POLICY_EPOCHS (change_version);
-CREATE UNIQUE INDEX ux_policy_epochs_natural ON dbo.POLICY_EPOCHS (domain, schema_name, table_name);
+CREATE UNIQUE INDEX ux_policy_epochs_natural_ci ON dbo.POLICY_EPOCHS (domain_lc, schema_name_lc, table_name_lc);
 
 CREATE TABLE dbo.CATALOG_STATE (
     id BIGINT NOT NULL CONSTRAINT PK_CATALOG_STATE PRIMARY KEY CONSTRAINT CK_CATALOG_STATE_SINGLETON CHECK (id = 1),
@@ -75,10 +81,11 @@ CREATE TABLE dbo.CATALOG_STATE (
 INSERT INTO dbo.CATALOG_STATE (id, structure_version, content_version, updated_at)
 VALUES (1, 1, 1, '1970-01-01T00:00:00Z');
 
+-- Both sides restrict (SQL Server allows only one cascade path per table); the catalog delete removes relations explicitly.
 CREATE TABLE dbo.TABLE_RELATIONS (
     id NVARCHAR(128) NOT NULL PRIMARY KEY,
-    parent_table_id NVARCHAR(128) NOT NULL,
-    child_table_id NVARCHAR(128) NOT NULL,
+    parent_table_id NVARCHAR(128) NOT NULL CONSTRAINT FK_TABLE_RELATIONS_PARENT REFERENCES dbo.TABLES (id),
+    child_table_id NVARCHAR(128) NOT NULL CONSTRAINT FK_TABLE_RELATIONS_CHILD REFERENCES dbo.TABLES (id),
     relation_name NVARCHAR(256) NOT NULL,
     cardinality NVARCHAR(64) NOT NULL,
     allow_cross_data_source BIT NOT NULL DEFAULT 0,
@@ -91,7 +98,7 @@ CREATE INDEX ix_table_relations_parent ON dbo.TABLE_RELATIONS (parent_table_id);
 CREATE INDEX ix_table_relations_child ON dbo.TABLE_RELATIONS (child_table_id);
 
 CREATE TABLE dbo.TABLE_RELATION_KEYS (
-    relation_id NVARCHAR(128) NOT NULL,
+    relation_id NVARCHAR(128) NOT NULL CONSTRAINT FK_TABLE_RELATION_KEYS_RELATION REFERENCES dbo.TABLE_RELATIONS (id) ON DELETE CASCADE,
     key_ordinal INT NOT NULL CONSTRAINT CK_TABLE_RELATION_KEYS_ordinal CHECK (key_ordinal >= 1),
     parent_column NVARCHAR(256) NOT NULL,
     child_column NVARCHAR(256) NOT NULL,
@@ -101,8 +108,9 @@ CREATE UNIQUE INDEX UX_TABLE_RELATION_KEYS_PARENT ON dbo.TABLE_RELATION_KEYS (re
 CREATE UNIQUE INDEX UX_TABLE_RELATION_KEYS_CHILD ON dbo.TABLE_RELATION_KEYS (relation_id, child_column);
 
 -- Issue #94: declared primary keys and indexes (composite, ordered, unique flag); columns referenced by TABLE_COLUMNS.id
+-- (no foreign key on table_column_id: the key reader fails closed on an unresolved column, a column replacement never cascades into a key)
 CREATE TABLE dbo.TABLE_PRIMARY_KEY_COLUMNS (
-    table_id NVARCHAR(128) NOT NULL,
+    table_id NVARCHAR(128) NOT NULL CONSTRAINT FK_TABLE_PRIMARY_KEY_COLUMNS_TABLE REFERENCES dbo.TABLES (id) ON DELETE CASCADE,
     key_ordinal INT NOT NULL CONSTRAINT CK_TABLE_PK_COLUMNS_ordinal CHECK (key_ordinal >= 1),
     table_column_id NVARCHAR(128) NOT NULL,
     is_descending BIT NOT NULL CONSTRAINT DF_TABLE_PRIMARY_KEY_COLUMNS_is_descending DEFAULT 0,
@@ -112,14 +120,14 @@ CREATE UNIQUE INDEX UX_TABLE_PK_COLUMNS_COLUMN ON dbo.TABLE_PRIMARY_KEY_COLUMNS 
 
 CREATE TABLE dbo.TABLE_INDEXES (
     id NVARCHAR(128) NOT NULL PRIMARY KEY,
-    table_id NVARCHAR(128) NOT NULL,
+    table_id NVARCHAR(128) NOT NULL CONSTRAINT FK_TABLE_INDEXES_TABLE REFERENCES dbo.TABLES (id) ON DELETE CASCADE,
     index_name NVARCHAR(128) NOT NULL,
     is_unique BIT NOT NULL
 );
 CREATE UNIQUE INDEX UX_TABLE_INDEXES_NAME ON dbo.TABLE_INDEXES (table_id, index_name);
 
 CREATE TABLE dbo.TABLE_INDEX_COLUMNS (
-    index_id NVARCHAR(128) NOT NULL,
+    index_id NVARCHAR(128) NOT NULL CONSTRAINT FK_TABLE_INDEX_COLUMNS_INDEX REFERENCES dbo.TABLE_INDEXES (id) ON DELETE CASCADE,
     column_ordinal INT NOT NULL CONSTRAINT CK_TABLE_INDEX_COLUMNS_ordinal CHECK (column_ordinal >= 1),
     table_column_id NVARCHAR(128) NOT NULL,
     is_descending BIT NOT NULL CONSTRAINT DF_TABLE_INDEX_COLUMNS_is_descending DEFAULT 0,
@@ -127,20 +135,10 @@ CREATE TABLE dbo.TABLE_INDEX_COLUMNS (
 );
 CREATE UNIQUE INDEX UX_TABLE_INDEX_COLUMNS_COLUMN ON dbo.TABLE_INDEX_COLUMNS (index_id, table_column_id);
 
--- Issue #107: object-level row filter evaluation strategy (key-set cache); separate from TABLES because ingestion upserts rewrite TABLES
-CREATE TABLE dbo.TABLE_ROW_FILTER_STRATEGIES (
-    table_id NVARCHAR(128) NOT NULL PRIMARY KEY,
-    strategy INT NULL,
-    duration_seconds INT NULL,
-    max_keys INT NULL,
-    updated_by NVARCHAR(256) NOT NULL,
-    updated_at NVARCHAR(64) NOT NULL
-);
-
 -- Issue #111: dataset catalog tags (admin / dbt source) and visibility tier; separate from TABLES because ingestion upserts rewrite TABLES.
--- No foreign keys and no CHECK constraints (as TABLE_ROW_FILTER_STRATEGIES): validity is enforced on write and re-validated on read.
+-- No CHECK constraints: validity is enforced on write and re-validated on read. Overlays cascade with the catalog table row.
 CREATE TABLE dbo.TABLE_TAGS (
-    table_id NVARCHAR(128) NOT NULL,
+    table_id NVARCHAR(128) NOT NULL CONSTRAINT FK_TABLE_TAGS_TABLE REFERENCES dbo.TABLES (id) ON DELETE CASCADE,
     tag NVARCHAR(64) NOT NULL,
     source NVARCHAR(16) NOT NULL,
     created_by NVARCHAR(256) NOT NULL,
@@ -149,7 +147,7 @@ CREATE TABLE dbo.TABLE_TAGS (
 );
 
 CREATE TABLE dbo.TABLE_CATALOG_SETTINGS (
-    table_id NVARCHAR(128) NOT NULL PRIMARY KEY,
+    table_id NVARCHAR(128) NOT NULL PRIMARY KEY CONSTRAINT FK_TABLE_CATALOG_SETTINGS_TABLE REFERENCES dbo.TABLES (id) ON DELETE CASCADE,
     updated_by NVARCHAR(256) NOT NULL,
     updated_at NVARCHAR(64) NOT NULL,
     min_group_size INT NULL,
@@ -172,26 +170,9 @@ CREATE TABLE dbo.SEMANTIC_MANIFESTS (
     imported_at NVARCHAR(64) NOT NULL
 );
 
--- 0004
-CREATE TABLE dbo.TABLE_PHYSICAL_INDEXES (
-    id NVARCHAR(128) NOT NULL PRIMARY KEY,
-    table_id NVARCHAR(128) NOT NULL REFERENCES dbo.TABLES (id) ON DELETE CASCADE,
-    index_ordinal INT NOT NULL CHECK (index_ordinal >= 1)
-);
-CREATE UNIQUE INDEX UX_TABLE_PHYSICAL_INDEXES_ORDINAL ON dbo.TABLE_PHYSICAL_INDEXES (table_id, index_ordinal);
-
-CREATE TABLE dbo.TABLE_PHYSICAL_INDEX_COLUMNS (
-    index_id NVARCHAR(128) NOT NULL REFERENCES dbo.TABLE_PHYSICAL_INDEXES (id) ON DELETE CASCADE,
-    column_ordinal INT NOT NULL CHECK (column_ordinal >= 1),
-    table_column_id NVARCHAR(128) NOT NULL,
-    is_descending BIT NOT NULL DEFAULT 0,
-    PRIMARY KEY (index_id, column_ordinal)
-);
-CREATE UNIQUE INDEX UX_TABLE_PHYSICAL_INDEX_COLUMNS_COLUMN ON dbo.TABLE_PHYSICAL_INDEX_COLUMNS (index_id, table_column_id);
-
 -- 0014
 CREATE TABLE dbo.COLUMN_CATALOG_SETTINGS (
-    table_id NVARCHAR(128) NOT NULL,
+    table_id NVARCHAR(128) NOT NULL CONSTRAINT FK_COLUMN_CATALOG_SETTINGS_TABLE REFERENCES dbo.TABLES (id) ON DELETE CASCADE,
     column_name NVARCHAR(256) NOT NULL,
     discovery_hidden BIT NOT NULL CONSTRAINT DF_COLUMN_CATALOG_SETTINGS_discovery_hidden DEFAULT 0,
     updated_by NVARCHAR(256) NOT NULL,
@@ -199,8 +180,9 @@ CREATE TABLE dbo.COLUMN_CATALOG_SETTINGS (
     CONSTRAINT PK_COLUMN_CATALOG_SETTINGS PRIMARY KEY (table_id, column_name)
 );
 
+-- One artifact per table and provenance, owned by the tenant that owns the table (tenant_id is never relabelled by a later upload).
 CREATE TABLE dbo.CATALOG_DISCOVERY_ARTIFACTS (
-    table_id NVARCHAR(128) NOT NULL,
+    table_id NVARCHAR(128) NOT NULL CONSTRAINT FK_CATALOG_DISCOVERY_ARTIFACTS_TABLE REFERENCES dbo.TABLES (id) ON DELETE CASCADE,
     tenant_id NVARCHAR(128) NOT NULL,
     samples_json NVARCHAR(MAX) NULL,
     statistics_json NVARCHAR(MAX) NULL,
@@ -235,7 +217,7 @@ CREATE TABLE dbo.CATALOG_CHANGES (
 CREATE TABLE dbo.GOLDEN_QUERIES (
     id             NVARCHAR(36)   NOT NULL,
     tenant_id      NVARCHAR(128)  NOT NULL,
-    table_id       NVARCHAR(128)  NOT NULL,
+    table_id       NVARCHAR(128)  NOT NULL CONSTRAINT FK_GOLDEN_QUERIES_TABLE REFERENCES dbo.TABLES (id) ON DELETE CASCADE,
     source         NVARCHAR(16)   NOT NULL,
     source_key     NVARCHAR(256)  NOT NULL,
     title          NVARCHAR(256)  NOT NULL,
@@ -330,9 +312,10 @@ CREATE INDEX idx_doc_links_target ON dbo.DOC_LINKS (tenant_id, target_domain, ta
 -- Section 3: Grants, permission requests and workflow
 -- =====================================================================================================================
 
+-- Grants and requests restrict the delete of their catalog table (retire flow: revoke or remove them first); their children cascade.
 CREATE TABLE dbo.CONSENTS (
     id NVARCHAR(128) NOT NULL PRIMARY KEY,
-    table_id NVARCHAR(128) NULL,
+    table_id NVARCHAR(128) NULL CONSTRAINT FK_CONSENTS_TABLE REFERENCES dbo.TABLES (id),
     consent_request_id NVARCHAR(128) NULL,
     effect NVARCHAR(64) NOT NULL,
     grantee_type NVARCHAR(64) NOT NULL,
@@ -383,7 +366,7 @@ CREATE UNIQUE INDEX ux_consents_request_item_generation ON dbo.CONSENTS (consent
 
 CREATE TABLE dbo.CONSENT_COLUMN_RULES (
     id NVARCHAR(128) NOT NULL PRIMARY KEY,
-    consent_id NVARCHAR(128) NOT NULL,
+    consent_id NVARCHAR(128) NOT NULL CONSTRAINT FK_CONSENT_COLUMN_RULES_CONSENT REFERENCES dbo.CONSENTS (id) ON DELETE CASCADE,
     table_column_id NVARCHAR(128) NOT NULL,
     column_name NVARCHAR(256) NOT NULL,
     access_level INT NOT NULL,
@@ -393,7 +376,7 @@ CREATE INDEX ix_consent_column_rules_consent ON dbo.CONSENT_COLUMN_RULES (consen
 
 CREATE TABLE dbo.CONSENT_ROW_FILTERS (
     id NVARCHAR(128) NOT NULL PRIMARY KEY,
-    consent_id NVARCHAR(128) NOT NULL,
+    consent_id NVARCHAR(128) NOT NULL CONSTRAINT FK_CONSENT_ROW_FILTERS_CONSENT REFERENCES dbo.CONSENTS (id) ON DELETE CASCADE,
     filter_group INT NOT NULL,
     table_column_id NVARCHAR(128) NOT NULL,
     column_name NVARCHAR(256) NOT NULL,
@@ -406,9 +389,10 @@ CREATE TABLE dbo.CONSENT_ROW_FILTERS (
 );
 CREATE INDEX ix_consent_row_filters_consent ON dbo.CONSENT_ROW_FILTERS (consent_id);
 
+-- table_id is NULL only for profile-assignment and catalog requests without a table target.
 CREATE TABLE dbo.CONSENT_REQUESTS (
     id NVARCHAR(128) NOT NULL PRIMARY KEY,
-    table_id NVARCHAR(128) NOT NULL,
+    table_id NVARCHAR(128) NULL CONSTRAINT FK_CONSENT_REQUESTS_TABLE REFERENCES dbo.TABLES (id),
     requester_sid NVARCHAR(256) NOT NULL,
     requested_grantee_type NVARCHAR(64) NOT NULL,
     requested_grantee_ref NVARCHAR(512) NOT NULL,
@@ -437,7 +421,8 @@ CREATE TABLE dbo.CONSENT_REQUESTS (
     self_grant BIT NOT NULL CONSTRAINT DF_CONSENT_REQUESTS_self_grant DEFAULT 0,
     bundle_id NVARCHAR(36) NULL,
     decided_by NVARCHAR(256) NULL,
-    decided_at DATETIMEOFFSET NULL
+    decided_at DATETIMEOFFSET NULL,
+    CONSTRAINT CK_CONSENT_REQUESTS_TABLE CHECK (table_id IS NOT NULL OR request_kind IN (N'PROFILE_ASSIGNMENT', N'CATALOG'))
 );
 CREATE INDEX IX_CONSENT_REQUESTS_TENANT_UPDATED ON dbo.CONSENT_REQUESTS (tenant_id, updated_at, id);
 CREATE INDEX IX_CONSENT_REQUESTS_REQUESTER_STATUS ON dbo.CONSENT_REQUESTS (tenant_id, requester_sid, status);
@@ -445,7 +430,7 @@ CREATE INDEX IX_CONSENT_REQUESTS_BUNDLE ON dbo.CONSENT_REQUESTS (tenant_id, bund
 
 CREATE TABLE dbo.APPROVAL_STEPS (
     id NVARCHAR(128) NOT NULL PRIMARY KEY,
-    consent_request_id NVARCHAR(128) NOT NULL,
+    consent_request_id NVARCHAR(128) NOT NULL CONSTRAINT FK_APPROVAL_STEPS_REQUEST REFERENCES dbo.CONSENT_REQUESTS (id) ON DELETE CASCADE,
     step_number INT NOT NULL,
     approver_sid NVARCHAR(256) NOT NULL,
     decision NVARCHAR(64) NOT NULL,
@@ -644,28 +629,6 @@ CREATE TABLE dbo.MIGRATION_PURGE_REPORT (
 );
 CREATE INDEX IX_MIGRATION_PURGE_REPORT_STEP ON dbo.MIGRATION_PURGE_REPORT (step, audited_at);
 
--- A fresh database runs the 0041 purge report over empty tables: one row per purged table with a zero count.
-INSERT INTO dbo.MIGRATION_PURGE_REPORT (id, step, table_name, row_count, ledger_head_hash, purged_at)
-VALUES
-    (N'0041:CONSENT_COLUMN_RULES', N'0041_permission_requests_and_grant_kinds', N'CONSENT_COLUMN_RULES', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:CONSENT_ROW_FILTERS', N'0041_permission_requests_and_grant_kinds', N'CONSENT_ROW_FILTERS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:CONSENT_ROW_SCOPES', N'0041_permission_requests_and_grant_kinds', N'CONSENT_ROW_SCOPES', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:CONSENT_WRITE_RULES', N'0041_permission_requests_and_grant_kinds', N'CONSENT_WRITE_RULES', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:CONSENT_CLASSIFICATION_ACCESS', N'0041_permission_requests_and_grant_kinds', N'CONSENT_CLASSIFICATION_ACCESS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:CONSENT_APPROVING_OWNERS', N'0041_permission_requests_and_grant_kinds', N'CONSENT_APPROVING_OWNERS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:CONSENTS', N'0041_permission_requests_and_grant_kinds', N'CONSENTS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:GRANT_RECORDS', N'0041_permission_requests_and_grant_kinds', N'GRANT_RECORDS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:GRANT_RECORD_HEADS', N'0041_permission_requests_and_grant_kinds', N'GRANT_RECORD_HEADS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:APPROVAL_STEPS', N'0041_permission_requests_and_grant_kinds', N'APPROVAL_STEPS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:PROFILE_ASSIGNMENT_ITEMS', N'0041_permission_requests_and_grant_kinds', N'PROFILE_ASSIGNMENT_ITEMS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:ACCESS_PROFILE_ASSIGNMENTS', N'0041_permission_requests_and_grant_kinds', N'ACCESS_PROFILE_ASSIGNMENTS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:CONSENT_EVENT_DELIVERIES', N'0041_permission_requests_and_grant_kinds', N'CONSENT_EVENT_DELIVERIES', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:CONSENT_EVENTS', N'0041_permission_requests_and_grant_kinds', N'CONSENT_EVENTS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:CONSENT_REQUESTS', N'0041_permission_requests_and_grant_kinds', N'CONSENT_REQUESTS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:DATA_OWNER_DELEGATIONS', N'0041_permission_requests_and_grant_kinds', N'DATA_OWNER_DELEGATIONS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:TABLE_OWNERS', N'0041_permission_requests_and_grant_kinds', N'TABLE_OWNERS', 0, NULL, SYSUTCDATETIME()),
-    (N'0041:DATA_OWNERS', N'0041_permission_requests_and_grant_kinds', N'DATA_OWNERS', 0, NULL, SYSUTCDATETIME());
-
 CREATE TABLE dbo.GRANT_RECORD_HEADS_ARCHIVE (
     tenant_id NVARCHAR(128) NOT NULL,
     last_seq BIGINT NOT NULL,
@@ -716,7 +679,7 @@ CREATE TABLE dbo.VIRTUAL_FILTER_ACCESS_PROFILES (
     CONSTRAINT uq_virtual_filter_access_profiles_tenant_name UNIQUE (tenant_id, name)
 );
 
-CREATE TABLE ACCESS_PROFILES (
+CREATE TABLE dbo.ACCESS_PROFILES (
     profile_id NVARCHAR(128) NOT NULL,
     tenant_id NVARCHAR(64) NOT NULL,
     name NVARCHAR(256) NOT NULL,
@@ -728,7 +691,7 @@ CREATE TABLE ACCESS_PROFILES (
     CONSTRAINT PK_ACCESS_PROFILES PRIMARY KEY (tenant_id, profile_id)
 );
 
-CREATE TABLE ACCESS_PROFILE_ASSIGNMENTS (
+CREATE TABLE dbo.ACCESS_PROFILE_ASSIGNMENTS (
     profile_id NVARCHAR(128) NOT NULL,
     tenant_id NVARCHAR(64) NOT NULL,
     subject NVARCHAR(256) NOT NULL,
@@ -750,11 +713,11 @@ CREATE TABLE ACCESS_PROFILE_ASSIGNMENTS (
     reject_reason NVARCHAR(512) NULL,
     CONSTRAINT PK_ACCESS_PROFILE_ASSIGNMENTS PRIMARY KEY NONCLUSTERED (tenant_id, profile_id, subject_type, subject_norm),
     CONSTRAINT FK_ACCESS_PROFILE_ASSIGNMENTS_PROFILE FOREIGN KEY (tenant_id, profile_id)
-        REFERENCES ACCESS_PROFILES (tenant_id, profile_id) ON DELETE CASCADE,
+        REFERENCES dbo.ACCESS_PROFILES (tenant_id, profile_id) ON DELETE CASCADE,
     CONSTRAINT CK_ACCESS_PROFILE_ASSIGNMENTS_STATUS CHECK (status IN (N'PENDING', N'APPROVED', N'REJECTED'))
 );
 CREATE NONCLUSTERED INDEX IX_ACCESS_PROFILE_ASSIGNMENTS_SUBJECT
-    ON ACCESS_PROFILE_ASSIGNMENTS(tenant_id, subject_type, subject_norm);
+    ON dbo.ACCESS_PROFILE_ASSIGNMENTS(tenant_id, subject_type, subject_norm);
 CREATE NONCLUSTERED INDEX IX_ACCESS_PROFILE_ASSIGNMENTS_STATUS ON dbo.ACCESS_PROFILE_ASSIGNMENTS (tenant_id, status);
 CREATE UNIQUE NONCLUSTERED INDEX UX_ACCESS_PROFILE_ASSIGNMENTS_ID ON dbo.ACCESS_PROFILE_ASSIGNMENTS (tenant_id, assignment_id);
 
@@ -814,18 +777,6 @@ CREATE TABLE dbo.FUNCTIONAL_RIGHT_MAPPINGS (
     CONSTRAINT PK_FUNCTIONAL_RIGHT_MAPPINGS PRIMARY KEY (tenant_id, realm_id, group_or_role, functional_right)
 );
 
-CREATE TABLE dbo.ACCESS_PROFILE_WRITE_RULES (
-    id NVARCHAR(128) NOT NULL PRIMARY KEY,
-    tenant_id NVARCHAR(128) NOT NULL,
-    profile_id NVARCHAR(128) NOT NULL,
-    table_identifier NVARCHAR(512) NOT NULL,
-    operation INT NOT NULL,
-    row_scope INT NOT NULL,
-    row_filter_json NVARCHAR(MAX) NULL,
-    max_rows_per_statement BIGINT NULL,
-    columns_json NVARCHAR(MAX) NOT NULL
-);
-
 -- 0031
 CREATE TABLE dbo.ACCESS_PROFILE_ITEMS (
     tenant_id NVARCHAR(64) NOT NULL,
@@ -866,7 +817,7 @@ CREATE TABLE dbo.GOVERNANCE_EPOCHS (
 -- 0049
 CREATE TABLE dbo.TABLE_WRITE_POLICIES (
     tenant_id NVARCHAR(128) NOT NULL,
-    table_id NVARCHAR(36) NOT NULL,
+    table_id NVARCHAR(128) NOT NULL CONSTRAINT FK_TABLE_WRITE_POLICIES_TABLE REFERENCES dbo.TABLES (id),
     mode NVARCHAR(32) NOT NULL,
     allowed_operations_json NVARCHAR(MAX) NOT NULL,
     writable_columns_json NVARCHAR(MAX) NULL,
@@ -986,7 +937,7 @@ CREATE UNIQUE INDEX UX_GOVERNANCE_DOMAINS_NAME ON dbo.GOVERNANCE_DOMAINS (tenant
 
 CREATE TABLE dbo.GOVERNANCE_DOMAIN_TABLES (
     tenant_id NVARCHAR(128) NOT NULL,
-    table_id NVARCHAR(256) NOT NULL,
+    table_id NVARCHAR(128) NOT NULL CONSTRAINT FK_GOVERNANCE_DOMAIN_TABLES_TABLE REFERENCES dbo.TABLES (id) ON DELETE CASCADE,
     domain_id NVARCHAR(36) NOT NULL,
     assigned_by NVARCHAR(256) NOT NULL,
     assigned_at DATETIMEOFFSET NOT NULL,
@@ -999,7 +950,7 @@ CREATE INDEX IX_GOVERNANCE_DOMAIN_TABLES_DOMAIN ON dbo.GOVERNANCE_DOMAIN_TABLES 
 -- Nonclustered PK keeps the 1280-byte composite key within SQL Server's 1700-byte nonclustered key limit.
 CREATE TABLE dbo.OBJECT_PROTECTION (
     tenant_id NVARCHAR(128) NOT NULL,
-    table_id NVARCHAR(256) NOT NULL,
+    table_id NVARCHAR(128) NOT NULL CONSTRAINT FK_OBJECT_PROTECTION_TABLE REFERENCES dbo.TABLES (id),
     column_name NVARCHAR(256) NOT NULL,
     protection_class NVARCHAR(16) NULL,
     mask_category NVARCHAR(64) NULL,
@@ -1198,7 +1149,7 @@ CREATE TABLE dbo.IDENTITY_LOCKS (
 
 -- 0013
 CREATE TABLE dbo.IDENTITY_GROUP_NESTING (
-    tenant_id NVARCHAR(128) NOT NULL DEFAULT 'default',
+    tenant_id NVARCHAR(128) NOT NULL,
     realm_id NVARCHAR(128) NOT NULL,
     parent_group_id NVARCHAR(128) NOT NULL,
     child_group_id NVARCHAR(128) NOT NULL,
@@ -1207,7 +1158,7 @@ CREATE TABLE dbo.IDENTITY_GROUP_NESTING (
 CREATE INDEX ix_identity_group_nesting_child ON dbo.IDENTITY_GROUP_NESTING (tenant_id, realm_id, child_group_id);
 
 CREATE TABLE dbo.SCIM_REALM_SYNC_STATE (
-    tenant_id NVARCHAR(128) NOT NULL DEFAULT 'default',
+    tenant_id NVARCHAR(128) NOT NULL,
     realm_id NVARCHAR(128) NOT NULL,
     last_contact_at NVARCHAR(64) NULL,
     last_write_at NVARCHAR(64) NULL,

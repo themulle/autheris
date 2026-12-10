@@ -41,6 +41,10 @@ public interface IDiscoveryArtifactStore
         return byTable;
     }
 
+    /// <summary>
+    /// Writes the artifact of <c>(TableId, Provenance)</c>. The stored artifact belongs to its tenant: false (nothing written) when an artifact
+    /// of another tenant exists for the same table and provenance; an update never changes the stored tenant.
+    /// </summary>
     Task<bool> UpsertAsync(DiscoveryArtifacts artifacts, Sid actor, CancellationToken ct = default);
 
     Task<bool> DeleteAsync(Guid tableId, Sid actor, CancellationToken ct = default);
