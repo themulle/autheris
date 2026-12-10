@@ -410,7 +410,7 @@ echo "Applying the consent manifest..."
 VALID_UNTIL="$(date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ)"
 MANIFEST_OUT="$WORK_DIR/manifest-response.json"
 CODE="$(curl -sS -o "$MANIFEST_OUT" -w '%{http_code}' -K "$ADMIN_RC" -X POST -H 'Content-Type: application/json' \
-  -d "$(gq_manifest "$GROUP_SID" "$VALID_UNTIL")" "$BASE/api/v1/governance/consents/apply?mode=apply" || true)"
+  -d "$(gq_manifest "$GROUP_SID" "$VALID_UNTIL")" "$BASE/api/v1/governance/consent-manifests/apply?mode=apply" || true)"
 [ "$CODE" = "200" ] || http_fail "consent manifest apply answered HTTP $CODE" "$CODE" "$MANIFEST_OUT"
 jq -e '.applied >= 1' "$MANIFEST_OUT" >/dev/null || fail "consent manifest apply did not create a consent"
 
