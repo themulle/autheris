@@ -203,7 +203,8 @@ public static class DiscoveryAccessMapper
     /// The fields a catalog search verifies and ranks by (visible columns and their states, withheld column texts, the table and column
     /// texts in <paramref name="language"/>, tags, source text), mapped exactly as <see cref="Map"/> maps them for the caller's Discover
     /// <paramref name="decision"/>. None of them depends on owners, artifacts, write decisions, protections or classifications, so those
-    /// are left out; the object is never listed, only matched.
+    /// are left out; the object is never listed, only matched. The search itself verifies on the compact <see cref="DiscoverySearchView"/>,
+    /// which answers every verification exactly as this projection does.
     /// </summary>
     internal static DiscoveryObject MapSearchView(
         TableMetadata table,
@@ -224,6 +225,10 @@ public static class DiscoveryAccessMapper
             classificationDefinitions: classificationDefinitions,
             tenantId: tenantId,
             hideMaskedTextForRestrictedScopes: hideMaskedTextForRestrictedScopes);
+
+    /// <summary>The catalog tags as <see cref="Map"/> projects them (sanitized); no allocation for a table without tags.</summary>
+    internal static IReadOnlyList<string> ProjectedTags(TableMetadata table) =>
+        table.CatalogTags.Count == 0 ? [] : DiscoveryTextSanitizer.SanitizeTags(table.CatalogTags);
 
     internal static IReadOnlyList<DiscoveryOperationArgument>? BuildOperationArguments(TableMetadata table)
     {

@@ -149,7 +149,7 @@ public sealed partial class DiscoveryService
             }
         }
 
-        Func<TableMetadata, DiscoveryObject, int> visibleScore = includeSourceText
+        Func<TableMetadata, DiscoverySearchView, int> visibleScore = includeSourceText
             ? (table, projected) => DiscoveryVisibleTextMatcher.VisibleTermMatchCount(table, projected, searchText)
             : (table, projected) => DiscoveryVisibleTextMatcher.DirectVisibleTermMatchCount(table, projected, searchText);
         var restrictedScores = new Dictionary<TableIdentifier, int>();
@@ -157,7 +157,7 @@ public sealed partial class DiscoveryService
         HashSet<TableIdentifier>? verifiedColumnOnly = null;
         if (columnOnly.Count > 0)
         {
-            Func<TableMetadata, DiscoveryObject, bool> matchesVisibleText = includeSourceText
+            Func<TableMetadata, DiscoverySearchView, bool> matchesVisibleText = includeSourceText
                 ? (table, projected) => DiscoveryVisibleTextMatcher.MatchesVisibleSearch(table, projected, searchText)
                 : (table, projected) => DiscoveryVisibleTextMatcher.MatchesDirectVisibleSearch(table, projected, searchText);
             var verified = await KeepCallerVisibleMatchesAsync(
@@ -202,8 +202,8 @@ public sealed partial class DiscoveryService
         private readonly List<TableMetadata> _ranked;
         private readonly Dictionary<TableIdentifier, int> _restrictedScores;
         private readonly HashSet<TableIdentifier> _knownUnrestricted;
-        private readonly Func<IReadOnlyList<TableMetadata>, CancellationToken, Task<IReadOnlyList<DiscoveryObject>>>? _project;
-        private readonly Func<TableMetadata, DiscoveryObject, int>? _visibleScore;
+        private readonly Func<IReadOnlyList<TableMetadata>, CancellationToken, Task<IReadOnlyList<DiscoverySearchView>>>? _project;
+        private readonly Func<TableMetadata, DiscoverySearchView, int>? _visibleScore;
         private readonly List<TableMetadata> _unrestricted = [];
         private List<TableMetadata>? _complete;
         private int _resolved;
@@ -213,8 +213,8 @@ public sealed partial class DiscoveryService
             List<TableMetadata> ranked,
             Dictionary<TableIdentifier, int> restrictedScores,
             HashSet<TableIdentifier> knownUnrestricted,
-            Func<IReadOnlyList<TableMetadata>, CancellationToken, Task<IReadOnlyList<DiscoveryObject>>>? project,
-            Func<TableMetadata, DiscoveryObject, int>? visibleScore)
+            Func<IReadOnlyList<TableMetadata>, CancellationToken, Task<IReadOnlyList<DiscoverySearchView>>>? project,
+            Func<TableMetadata, DiscoverySearchView, int>? visibleScore)
         {
             _leading = leading;
             _ranked = ranked;
@@ -285,7 +285,7 @@ public sealed partial class DiscoveryService
 
                     for (var i = 0; i < window.Count; i++)
                     {
-                        if (DiscoveryVisibleTextMatcher.IsRestricted(window[i], projected[i]))
+                        if (projected[i].IsRestricted)
                         {
                             _restrictedScores[window[i].Identifier] = _visibleScore!(window[i], projected[i]);
                         }
