@@ -19,7 +19,7 @@ using TrinoSqlEngine.Ast.Emit;
 
 public sealed partial class GovernedSqlExecutor
 {
-    private async Task RecordDmlAuditAsync(
+    private Task RecordDmlAuditAsync(
         TenantId tenantId,
         ClaimsPrincipal user,
         string dsName,
@@ -32,7 +32,25 @@ public sealed partial class GovernedSqlExecutor
         bool synthetic,
         string? originalSql = null,
         IReadOnlyDictionary<string, object?>? clientValues = null,
-        (string DenyCode, string? PolicyReason)? denial = null)
+        (string DenyCode, string? PolicyReason)? denial = null) =>
+        RecordDmlAuditCoreAsync(tenantId, user, dsName, dmlContext, eventType, decision, compiled, affectedRows, reason, synthetic,
+            originalSql, clientValues, denial, CancellationToken.None);
+
+    private async Task RecordDmlAuditCoreAsync(
+        TenantId tenantId,
+        ClaimsPrincipal user,
+        string dsName,
+        DmlAuditContext dmlContext,
+        string eventType,
+        string decision,
+        CompiledSql? compiled,
+        int? affectedRows,
+        string? reason,
+        bool synthetic,
+        string? originalSql,
+        IReadOnlyDictionary<string, object?>? clientValues,
+        (string DenyCode, string? PolicyReason)? denial,
+        CancellationToken ct)
     {
         var fields = new Dictionary<string, object?>
         {
@@ -84,8 +102,8 @@ public sealed partial class GovernedSqlExecutor
             TraceId = TraceContextResolver.GetCurrentTraceId(),
             DetailsJson = System.Text.Json.JsonSerializer.Serialize(fields)
             // M-1: a DML audit never takes the request token. The statement may already be committed; a client that disconnects must not
-            // leave it without its audit record.
-        }, CancellationToken.None).ConfigureAwait(false);
+            // leave it without its audit record. Only the pre-commit outcome audit passes a timeout-only token (an expiry rolls back).
+        }, ct).ConfigureAwait(false);
     }
 
     /// <summary>

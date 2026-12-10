@@ -98,6 +98,9 @@ public sealed partial class GovernedSqlExecutor
         return acq.EffectiveMaxRowsPerStatement;
     }
 
+    /// <summary>Bound of the write budget and the outcome audit inside the open DML transaction (test seam).</summary>
+    internal TimeSpan PreCommitTimeout { get; init; } = Autheris.Application.Governance.Writes.PreCommitDeadline.Default;
+
     private async Task OnBeforeDmlCommitAsync(
         TenantId tenantId,
         ClaimsPrincipal user,
@@ -108,32 +111,40 @@ public sealed partial class GovernedSqlExecutor
         int affectedRows,
         CancellationToken ct)
     {
-        if (_writeBudgetStore is not null)
+        // runs inside the open write transaction: every wait is bounded by a timeout (never by the request token, see M-1), an expiry
+        // fails closed and the checked executor rolls back
+        await Autheris.Application.Governance.Writes.PreCommitDeadline.RunAsync(PreCommitTimeout, async boundedCt =>
         {
-            string subjectSid = ResolveCallerSid(user);
-            long rowsPerHour = _options.Value.WebSql.WriteRowsPerHour;
-            bool withinBudget = await _writeBudgetStore
-                .TryRecordAffectedRowsAsync(tenantId, subjectSid, affectedRows, rowsPerHour, ct)
-                .ConfigureAwait(false);
-            if (!withinBudget)
+            if (_writeBudgetStore is not null)
             {
-                throw new WriteBudgetExhaustedException("write_budget_exhausted");
+                string subjectSid = ResolveCallerSid(user);
+                long rowsPerHour = _options.Value.WebSql.WriteRowsPerHour;
+                bool withinBudget = await _writeBudgetStore
+                    .TryRecordAffectedRowsAsync(tenantId, subjectSid, affectedRows, rowsPerHour, boundedCt)
+                    .ConfigureAwait(false);
+                if (!withinBudget)
+                {
+                    throw new WriteBudgetExhaustedException("write_budget_exhausted");
+                }
             }
-        }
 
-        // Write-ahead / pre-commit outcome audit: any audit store failure throws before transaction.CommitAsync, rolling back the DML.
-        await RecordDmlAuditAsync(
-            tenantId,
-            user,
-            dsName,
-            dmlContext,
-            AuditEventTypes.WebSqlDmlExecuted,
-            "ALLOW",
-            compiled,
-            affectedRows,
-            reason: null,
-            synthetic: false,
-            clientValues: clientValues).ConfigureAwait(false);
+            // Write-ahead / pre-commit outcome audit: any audit store failure throws before transaction.CommitAsync, rolling back the DML.
+            await RecordDmlAuditCoreAsync(
+                tenantId,
+                user,
+                dsName,
+                dmlContext,
+                AuditEventTypes.WebSqlDmlExecuted,
+                "ALLOW",
+                compiled,
+                affectedRows,
+                reason: null,
+                synthetic: false,
+                originalSql: null,
+                clientValues: clientValues,
+                denial: null,
+                ct: boundedCt).ConfigureAwait(false);
+        }, CancellationToken.None).ConfigureAwait(false);
     }
 
     private static string ResolveCallerSid(ClaimsPrincipal user) =>

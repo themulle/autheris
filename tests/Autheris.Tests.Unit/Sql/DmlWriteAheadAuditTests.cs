@@ -67,6 +67,24 @@ public sealed class DmlWriteAheadAuditTests
     }
 
     [Fact]
+    public async Task Dml_rolls_back_when_pre_commit_audit_times_out()
+    {
+        var compiled = await GovernedSqlExecutorX1Tests.CompileAsync("PostgreSql", Update);
+        var h = GovernedSqlExecutorX1Tests.CreateHarness(
+            "PostgreSql",
+            preCommitTimeout: TimeSpan.FromSeconds(1),
+            auditSink: (e, ct) => e.EventType == AuditEventTypes.WebSqlDmlExecuted ? new TaskCompletionSource().Task.WaitAsync(ct) : Task.CompletedTask);
+
+        var run = GovernedSqlExecutorX1Tests.ExecuteAsync(h, compiled, dml: GovernedSqlExecutorX1Tests.Dml());
+        // a stuck audit must not hold the source rows: the run ends (fail closed) well before the guard
+        await Should.ThrowAsync<AuditUnavailableException>(() => run.WaitAsync(TimeSpan.FromSeconds(15)));
+        var tx = h.Connection.Transactions.ShouldHaveSingleItem();
+        tx.Commits.ShouldBe(0);
+        tx.Rollbacks.ShouldBe(1);
+        h.Audit.ShouldContain(e => e.EventType == AuditEventTypes.WebSqlDmlFailed || e.EventType == AuditEventTypes.WebSqlDmlRejected);
+    }
+
+    [Fact]
     public async Task Dml_audit_failure_after_commit_is_logged_critical()
     {
         var compiled = await GovernedSqlExecutorX1Tests.CompileAsync("PostgreSql", Update);
