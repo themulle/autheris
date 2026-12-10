@@ -240,6 +240,22 @@ public sealed class BoundedRowWriteIdempotencyTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task Row_write_rolls_back_when_outcome_audit_times_out()
+    {
+        var conn = new GatedDbConnection();
+        var store = new InterceptingIdempotencyStore(new InMemoryIdempotencyStore());
+        var service = BuildService(conn, store, provider: Transactional, auditWriter: new StuckAllowAuditWriter(), auditTimeoutSeconds: 1);
+
+        var run = service.InsertRowAsync(CreateUserPrincipal(), TenantA, ParamsTable, ValidRow("0.21"), "idem-tx-stuck");
+        // a stuck audit must not hold the source transaction: the run ends (fail closed) well before the guard
+        await Should.ThrowAsync<AuditUnavailableException>(() => run.WaitAsync(TimeSpan.FromSeconds(15)));
+        conn.ExecuteCount.ShouldBe(1);
+        conn.CommitCount.ShouldBe(0, "no write without its audit record");
+        conn.RollbackCount.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Transactional_audit_failure_before_commit_releases_reservation()
     {
         var conn = new GatedDbConnection();
@@ -356,7 +372,8 @@ public sealed class BoundedRowWriteIdempotencyTests
         ISqlConnectionFactory? connectionFactory = null,
         string provider = Transactional,
         IWriteBudgetStore? writeBudgetStore = null,
-        IAuditWriter? auditWriter = null)
+        IAuditWriter? auditWriter = null,
+        int auditTimeoutSeconds = 10)
     {
         var targetDialect = provider == "Databricks" ? TargetSqlDialect.Databricks : TargetSqlDialect.PostgreSql;
         var meta = new TableMetadata
@@ -449,7 +466,10 @@ public sealed class BoundedRowWriteIdempotencyTests
             connectionFactory ?? new ConditionalConnectionFactory(conn),
             new NoOpSessionInitializer(),
             idempotencyStore: store,
-            writeBudgetStore: writeBudgetStore);
+            writeBudgetStore: writeBudgetStore)
+        {
+            PreCommitTimeout = TimeSpan.FromSeconds(auditTimeoutSeconds)
+        };
     }
 
     private static ClaimsPrincipal CreateUserPrincipal()
@@ -610,6 +630,15 @@ public sealed class BoundedRowWriteIdempotencyTests
 
         public Task<bool> TryRecordAffectedRowsAsync(TenantId tenantId, string subjectSid, long affectedRows, long rowsPerHourLimit, CancellationToken ct = default) =>
             Task.FromResult(false);
+    }
+
+    private sealed class StuckAllowAuditWriter : IAuditWriter
+    {
+        public Task RecordRequiredAsync(AuditLogEntry entry, CancellationToken ct = default) =>
+            entry.Decision == "ALLOW" ? new TaskCompletionSource().Task.WaitAsync(ct) : Task.CompletedTask;
+
+        public Task RecordBestEffortAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RecordAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class FailingAllowAuditWriter : IAuditWriter

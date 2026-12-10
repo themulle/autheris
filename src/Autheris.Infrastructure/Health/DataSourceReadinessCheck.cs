@@ -1,0 +1,217 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
+using Autheris.Application.Common.Interfaces;
+using Autheris.Application.DataSources;
+using Autheris.Domain.Common;
+using Autheris.Domain.Diagnostics;
+using Autheris.Domain.Options;
+using Microsoft.Extensions.Logging;
+using Autheris.Infrastructure.Persistence;
+using Microsoft.Extensions.Options;
+
+namespace Autheris.Infrastructure.Health;
+
+/// <summary>Result of the data source readiness check: the health component and whether it fails readiness.</summary>
+public readonly record struct DataSourceReadiness(HealthCheckComponentResult Component, bool FailsReadiness);
+
+/// <summary>
+/// Probes every enabled SQL data source (SQL Server, PostgreSQL, Oracle) with a constant <c>SELECT 1</c> through the governed connection
+/// factory (session pinning, metadata guard and login breaker apply), with a short timeout. Results are cached per source and probed
+/// single-flight, so readiness polls never pile up on a hanging source. Output carries logical data source names and fixed text only,
+/// never a host, connection string or driver message (those are logged). A failing source is degraded; the default data source fails
+/// readiness after <see cref="FailureThreshold"/> consecutive failures (a test seam can switch that off).
+/// Databricks and HTTP sources are not probed.
+/// </summary>
+public sealed class DataSourceReadinessCheck
+{
+    public const string ComponentName = "DataSources";
+
+    /// <summary>Consecutive failed probes of the default data source before readiness fails (about 30 s with the cache window).</summary>
+    public const int FailureThreshold = 3;
+
+    /// <summary>Limit of one probe (open plus <c>SELECT 1</c>); below the 5 s readiness timeout.</summary>
+    internal TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>Whether the default data source can fail readiness (test seam; always true in the host).</summary>
+    internal bool FailReadinessOnDefaultSource { get; init; } = true;
+
+    /// <summary>How long a probe result is reused.</summary>
+    internal TimeSpan CacheWindow { get; init; } = TimeSpan.FromSeconds(10);
+
+    private static readonly ConcurrentDictionary<string, int> ReachableBySource = new(StringComparer.OrdinalIgnoreCase);
+
+    // one process-wide gauge (a meter instrument per check instance would duplicate the series)
+    private static readonly ObservableGauge<int> ReachableGauge = GatewayDiagnostics.Meter.CreateObservableGauge(
+        "autheris.datasource.reachable",
+        ObserveReachable,
+        description: "1 when the last readiness probe of the data source succeeded, 0 when it failed");
+
+    private readonly IOptions<GatewayOptions> _options;
+    private readonly ISqlConnectionFactory _connectionFactory;
+    private readonly IDataSourceOptionsResolver? _enablement;
+    private readonly ILogger<DataSourceReadinessCheck> _logger;
+    private readonly TimeProvider _time;
+    private readonly ConcurrentDictionary<string, SourceState> _states = new(StringComparer.OrdinalIgnoreCase);
+
+    public DataSourceReadinessCheck(
+        IOptions<GatewayOptions> options,
+        ISqlConnectionFactory connectionFactory,
+        ILogger<DataSourceReadinessCheck> logger,
+        IDataSourceOptionsResolver? enablement = null,
+        TimeProvider? timeProvider = null)
+    {
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _enablement = enablement;
+        _time = timeProvider ?? TimeProvider.System;
+        _ = ReachableGauge;
+    }
+
+    /// <summary>The readiness of the enabled SQL data sources, or null when no SQL source is enabled.</summary>
+    public async Task<DataSourceReadiness?> EvaluateAsync(CancellationToken ct = default)
+    {
+        var gateway = _options.Value;
+        var sources = ProbedSources(gateway);
+        if (sources.Count == 0)
+        {
+            return null;
+        }
+
+        var probes = new Task<SourceResult>[sources.Count];
+        for (int i = 0; i < sources.Count; i++)
+        {
+            probes[i] = GetOrProbeAsync(sources[i].Name, sources[i].Options);
+        }
+
+        var results = await Task.WhenAll(probes).WaitAsync(ct).ConfigureAwait(false);
+
+        List<string>? failing = null;
+        bool failsReadiness = false;
+        var defaultName = gateway.WebSql?.DefaultDataSourceName;
+        foreach (var result in results)
+        {
+            if (result.Reachable)
+            {
+                continue;
+            }
+
+            (failing ??= []).Add(result.Name);
+            if (FailReadinessOnDefaultSource &&
+                string.Equals(result.Name, defaultName, StringComparison.OrdinalIgnoreCase) &&
+                result.ConsecutiveFailures >= FailureThreshold)
+            {
+                failsReadiness = true;
+            }
+        }
+
+        if (failing is null)
+        {
+            return new DataSourceReadiness(
+                new HealthCheckComponentResult(ComponentName, true, $"All {results.Length} data sources reachable."), false);
+        }
+
+        failing.Sort(StringComparer.OrdinalIgnoreCase);
+        var names = string.Join(", ", failing);
+        var description = failsReadiness
+            ? $"Default data source not reachable: {names} (see gateway logs)."
+            : $"degraded: data sources not reachable: {names} (see gateway logs).";
+        return new DataSourceReadiness(new HealthCheckComponentResult(ComponentName, !failsReadiness, description), failsReadiness);
+    }
+
+    private List<(string Name, DataSourceConnectionOptions Options)> ProbedSources(GatewayOptions gateway)
+    {
+        var list = new List<(string, DataSourceConnectionOptions)>();
+        IReadOnlyList<string>? enabledNames = _enablement is null ? DataSourceEnablement.EnabledNames(gateway) : null;
+        foreach (var (name, connection) in gateway.DataSources.Connections)
+        {
+            if (string.IsNullOrWhiteSpace(name) || connection is null || string.IsNullOrWhiteSpace(connection.ConnectionString) ||
+                !DataSourceProvider.TryResolveDialect(connection.Provider, out var dialect) ||
+                dialect is not (DatabaseDialect.SqlServer or DatabaseDialect.PostgreSql or DatabaseDialect.Oracle))
+            {
+                continue;
+            }
+
+            bool enabled = _enablement?.IsEnabled(name)
+                ?? enabledNames!.Contains(name, StringComparer.OrdinalIgnoreCase);
+            if (enabled)
+            {
+                list.Add((name, connection));
+            }
+        }
+
+        return list;
+    }
+
+    private Task<SourceResult> GetOrProbeAsync(string name, DataSourceConnectionOptions connection)
+    {
+        var state = _states.GetOrAdd(name, static _ => new SourceState());
+        lock (state)
+        {
+            if (state.InFlight is { } running)
+            {
+                return running;
+            }
+
+            if (state.Last is { } last && _time.GetElapsedTime(state.LastAt, _time.GetTimestamp()) < CacheWindow)
+            {
+                return Task.FromResult(last);
+            }
+
+            // ProbeAsync yields before it touches the source, so the lock is never held across the probe
+            var probe = ProbeAsync(name, connection, state);
+            state.InFlight = probe;
+            return probe;
+        }
+    }
+
+    private async Task<SourceResult> ProbeAsync(string name, DataSourceConnectionOptions connection, SourceState state)
+    {
+        await Task.Yield();
+        bool reachable;
+        using (var timeout = new CancellationTokenSource(ProbeTimeout, _time))
+        {
+            try
+            {
+                await using var db = await _connectionFactory.CreateOpenConnectionAsync(connection, timeout.Token).ConfigureAwait(false);
+                DataSourceProvider.TryResolveDialect(connection.Provider, out var dialect);
+                await SqlConnectionFactory.PingAsync(db, dialect, (int)Math.Ceiling(ProbeTimeout.TotalSeconds), timeout.Token).ConfigureAwait(false);
+                reachable = true;
+            }
+            catch (Exception ex)
+            {
+                reachable = false;
+                // the exception (host names, driver messages) stays in the log; the health output only names the source
+                _logger.LogWarning(ex, "Readiness probe of data source {DataSource} failed ({ExceptionType}).", name, ex.GetType().Name);
+            }
+        }
+
+        lock (state)
+        {
+            int failures = reachable ? 0 : (state.Last?.ConsecutiveFailures ?? 0) + 1;
+            var result = new SourceResult(name, reachable, failures);
+            state.Last = result;
+            state.LastAt = _time.GetTimestamp();
+            state.InFlight = null;
+            ReachableBySource[name] = reachable ? 1 : 0;
+            return result;
+        }
+    }
+
+    private static IEnumerable<Measurement<int>> ObserveReachable()
+    {
+        foreach (var (name, value) in ReachableBySource)
+        {
+            yield return new Measurement<int>(value, new KeyValuePair<string, object?>("data_source", name));
+        }
+    }
+
+    private readonly record struct SourceResult(string Name, bool Reachable, int ConsecutiveFailures);
+
+    private sealed class SourceState
+    {
+        public Task<SourceResult>? InFlight { get; set; }
+        public SourceResult? Last { get; set; }
+        public long LastAt { get; set; }
+    }
+}

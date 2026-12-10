@@ -10,12 +10,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Domain.Options;
 using Autheris.Domain.Security;
+using Autheris.Tests.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
 using Xunit;
@@ -45,9 +49,19 @@ public sealed class EffectiveFiltersEndpointTests
         return Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(repo);
     }
 
+    private static readonly ListCursorCodec Codec = new(
+        Options.Create(new GatewayOptions
+        {
+            RestApi = new RestApiOptions { BulkStream = new BulkStreamOptions { SigningKey = "effective-filters-paging-test-key-0123456789" } },
+        }),
+        new TestHostEnvironment("Production"));
+
     private static HttpContext Context(string query, params string[] roles)
     {
-        var context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().AddAuditWriterOver(new InMemoryAuditLogRepository()).BuildServiceProvider() };
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLogging().AddSingleton<IListCursorCodec>(Codec).AddAuditWriterOver(new InMemoryAuditLogRepository()).BuildServiceProvider()
+        };
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-AUDITOR"),
@@ -55,7 +69,8 @@ public sealed class EffectiveFiltersEndpointTests
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
             ClusterRoles = new HashSet<string>(roles.Where(r => r is "ClusterAdmin" or "GovernanceAdmin")),
-            AuthenticationScheme = "Test"
+            AuthenticationScheme = "Test",
+            IsAuthenticated = true
         };
         context.Request.QueryString = new QueryString(query);
         context.Response.Body = new MemoryStream();
@@ -111,9 +126,49 @@ public sealed class EffectiveFiltersEndpointTests
     {
         var (_, body) = await GetAsync($"?user={MandatoryRowFilterResolverTests.David.Value}", "SecurityAuditor");
 
-        var items = body!.RootElement.GetProperty("objects").EnumerateArray().ToList();
-        items.Select(i => i.GetProperty("table").GetString()).ShouldBe(["lwetem_prod.dm.dm1", "lwetem_prod.fms.air1"], ignoreOrder: true);
+        var items = body!.RootElement.GetProperty("items").EnumerateArray().ToList();
+        items.Select(i => i.GetProperty("table").GetString()).ShouldBe(["lwetem_prod.dm.dm1", "lwetem_prod.fms.air1"]);
         items.Single(i => i.GetProperty("table").GetString() == "lwetem_prod.dm.dm1").GetProperty("decision").GetString().ShouldBe("unmatched-deny");
+        body.RootElement.GetProperty("nextCursor").ValueKind.ShouldBe(JsonValueKind.Null);
+        body.RootElement.TryGetProperty("objects", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task WithoutTable_PagesWithASignedCursor()
+    {
+        var user = MandatoryRowFilterResolverTests.David.Value;
+        var (_, first) = await GetAsync($"?user={user}&limit=1", "SecurityAuditor");
+        first!.RootElement.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("table").GetString()).ShouldBe(["lwetem_prod.dm.dm1"]);
+        var cursor = first.RootElement.GetProperty("nextCursor").GetString();
+        cursor.ShouldNotBeNullOrEmpty();
+        cursor.ShouldNotContain("dm1");
+
+        var (status, second) = await GetAsync($"?user={user}&limit=1&cursor={System.Uri.EscapeDataString(cursor!)}", "SecurityAuditor");
+
+        status.ShouldBe(200);
+        second!.RootElement.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("table").GetString()).ShouldBe(["lwetem_prod.fms.air1"]);
+        second.RootElement.GetProperty("nextCursor").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("&page=2")]
+    [InlineData("&pageSize=10")]
+    [InlineData("&limit=0")]
+    [InlineData("&cursor=forged")]
+    public async Task LegacyPagingOrForgedCursor_Is400(string paging)
+    {
+        (await GetAsync($"?user={MandatoryRowFilterResolverTests.David.Value}{paging}", "SecurityAuditor")).Status.ShouldBe(400);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Cursor_IsBoundToTheInspectedUser()
+    {
+        var (_, first) = await GetAsync($"?user={MandatoryRowFilterResolverTests.David.Value}&limit=1", "SecurityAuditor");
+        var cursor = first!.RootElement.GetProperty("nextCursor").GetString()!;
+
+        (await GetAsync($"?user=S-1-5-21-OTHER&limit=1&cursor={System.Uri.EscapeDataString(cursor)}", "SecurityAuditor")).Status.ShouldBe(400);
     }
 
     [Fact]

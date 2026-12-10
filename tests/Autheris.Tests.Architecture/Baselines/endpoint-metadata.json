@@ -2,6 +2,8 @@
   "endpoints": {
     "DELETE /api/admin/trusted-documents/{appId}/{version}": [
       "Autheris.Api.Endpoints.IngressTransportMetadata.Transport=Rest",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Reason=Trusted documents belong to an application, not to a tenant.",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Scope=ClusterWide",
       "Autheris.Domain.Audit.AuditPolicy.EventType=TRUSTED_DOCUMENTS_RETIRED",
       "Autheris.Domain.Audit.AuditPolicy.Level=Delegated",
       "Channel REST",
@@ -20,6 +22,7 @@
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.AcceptCorsPreflight=False",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.HttpMethods=DELETE",
       "Type Autheris.Api.Endpoints.IngressTransportMetadata",
+      "Type Autheris.Api.Endpoints.TenantScopeMetadata",
       "Type Autheris.Domain.Audit.AuditPolicy",
       "Type Microsoft.AspNetCore.Authorization.AuthorizeAttribute",
       "Type Microsoft.AspNetCore.Http.Metadata.ParameterBindingMetadata",
@@ -58,6 +61,8 @@
     ],
     "GET /api/admin/trusted-documents/": [
       "Autheris.Api.Endpoints.IngressTransportMetadata.Transport=Rest",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Reason=Trusted documents belong to an application, not to a tenant.",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Scope=ClusterWide",
       "Autheris.Domain.Audit.AuditPolicy.EventType=CATALOG_READ",
       "Autheris.Domain.Audit.AuditPolicy.Level=Summarized",
       "Channel REST",
@@ -73,6 +78,7 @@
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.AcceptCorsPreflight=False",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.HttpMethods=GET",
       "Type Autheris.Api.Endpoints.IngressTransportMetadata",
+      "Type Autheris.Api.Endpoints.TenantScopeMetadata",
       "Type Autheris.Domain.Audit.AuditPolicy",
       "Type Microsoft.AspNetCore.Authorization.AuthorizeAttribute",
       "Type Microsoft.AspNetCore.Http.Metadata.ParameterBindingMetadata",
@@ -81,6 +87,8 @@
     ],
     "GET /api/admin/trusted-documents/{appId}": [
       "Autheris.Api.Endpoints.IngressTransportMetadata.Transport=Rest",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Reason=Trusted documents belong to an application, not to a tenant.",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Scope=ClusterWide",
       "Autheris.Domain.Audit.AuditPolicy.EventType=CATALOG_READ",
       "Autheris.Domain.Audit.AuditPolicy.Level=Summarized",
       "Channel REST",
@@ -98,6 +106,7 @@
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.AcceptCorsPreflight=False",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.HttpMethods=GET",
       "Type Autheris.Api.Endpoints.IngressTransportMetadata",
+      "Type Autheris.Api.Endpoints.TenantScopeMetadata",
       "Type Autheris.Domain.Audit.AuditPolicy",
       "Type Microsoft.AspNetCore.Authorization.AuthorizeAttribute",
       "Type Microsoft.AspNetCore.Http.Metadata.ParameterBindingMetadata",
@@ -348,6 +357,8 @@
       "Type System.Runtime.CompilerServices.AsyncStateMachineAttribute"
     ],
     "GET /api/governance/sunsetting/rules": [
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Reason=Sunsetting rules are global, not tenant-scoped.",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Scope=ClusterWide",
       "Autheris.Domain.Audit.AuditPolicy.EventType=CATALOG_READ",
       "Autheris.Domain.Audit.AuditPolicy.Level=Summarized",
       "Channel REST",
@@ -362,6 +373,7 @@
       "Microsoft.AspNetCore.Http.Metadata.ParameterBindingMetadata.Name=sunsettingService",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.AcceptCorsPreflight=False",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.HttpMethods=GET",
+      "Type Autheris.Api.Endpoints.TenantScopeMetadata",
       "Type Autheris.Domain.Audit.AuditPolicy",
       "Type Microsoft.AspNetCore.Authorization.AuthorizeAttribute",
       "Type Microsoft.AspNetCore.Http.Metadata.ParameterBindingMetadata",
@@ -910,6 +922,8 @@
       "Type System.Runtime.CompilerServices.AsyncStateMachineAttribute"
     ],
     "POST /api/admin/tenant-registry/{tenantId}/resolve-collision": [
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Reason=The route names the tenant spelling it resolves.",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Scope=ClusterWide",
       "Autheris.Domain.Audit.AuditPolicy.EventType=TENANT_COLLISION_RESOLVED",
       "Autheris.Domain.Audit.AuditPolicy.Level=Delegated",
       "Channel REST",
@@ -932,6 +946,7 @@
       "Microsoft.AspNetCore.Http.Metadata.ParameterBindingMetadata.Name=tenantId",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.AcceptCorsPreflight=False",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.HttpMethods=POST",
+      "Type Autheris.Api.Endpoints.TenantScopeMetadata",
       "Type Autheris.Domain.Audit.AuditPolicy",
       "Type Microsoft.AspNetCore.Authorization.AuthorizeAttribute",
       "Type Microsoft.AspNetCore.Http.Metadata.AcceptsMetadata",
@@ -941,6 +956,8 @@
       "Type Microsoft.AspNetCore.Routing.RouteEndpointBuilder\u002BRouteDiagnosticsMetadata"
     ],
     "POST /api/admin/tokens/revoke": [
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Reason=A ClusterAdmin revokes globally; a tenant administrator\u0027s key is bound to the own tenant in the handler.",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Scope=ClusterWide",
       "Autheris.Domain.Audit.AuditPolicy.EventType=TOKEN_REVOKED",
       "Autheris.Domain.Audit.AuditPolicy.Level=Delegated",
       "Channel REST",
@@ -960,6 +977,7 @@
       "Microsoft.AspNetCore.Http.Metadata.ParameterBindingMetadata.Name=revocationService",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.AcceptCorsPreflight=False",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.HttpMethods=POST",
+      "Type Autheris.Api.Endpoints.TenantScopeMetadata",
       "Type Autheris.Domain.Audit.AuditPolicy",
       "Type Microsoft.AspNetCore.Authorization.AuthorizeAttribute",
       "Type Microsoft.AspNetCore.Http.Metadata.AcceptsMetadata",
@@ -1214,6 +1232,8 @@
       "Type System.Runtime.CompilerServices.AsyncStateMachineAttribute"
     ],
     "POST /api/governance/sunsetting/evaluate": [
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Reason=Sunsetting rules are global, not tenant-scoped.",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Scope=ClusterWide",
       "Autheris.Domain.Audit.AuditPolicy.EventType=AUTH_SUCCEEDED",
       "Autheris.Domain.Audit.AuditPolicy.Level=Full",
       "Channel REST",
@@ -1232,6 +1252,7 @@
       "Microsoft.AspNetCore.Http.Metadata.ParameterBindingMetadata.Name=sunsettingService",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.AcceptCorsPreflight=False",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.HttpMethods=POST",
+      "Type Autheris.Api.Endpoints.TenantScopeMetadata",
       "Type Autheris.Domain.Audit.AuditPolicy",
       "Type Microsoft.AspNetCore.Authorization.AuthorizeAttribute",
       "Type Microsoft.AspNetCore.Http.Metadata.AcceptsMetadata",
@@ -1241,6 +1262,8 @@
       "Type Microsoft.AspNetCore.Routing.RouteEndpointBuilder\u002BRouteDiagnosticsMetadata"
     ],
     "POST /api/governance/sunsetting/rules": [
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Reason=Sunsetting rules are global, not tenant-scoped.",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Scope=ClusterWide",
       "Autheris.Domain.Audit.AuditPolicy.EventType=AUDIT_CONFIG_CHANGED",
       "Autheris.Domain.Audit.AuditPolicy.Level=Full",
       "Channel REST",
@@ -1259,6 +1282,7 @@
       "Microsoft.AspNetCore.Http.Metadata.ParameterBindingMetadata.Name=sunsettingService",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.AcceptCorsPreflight=False",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.HttpMethods=POST",
+      "Type Autheris.Api.Endpoints.TenantScopeMetadata",
       "Type Autheris.Domain.Audit.AuditPolicy",
       "Type Microsoft.AspNetCore.Authorization.AuthorizeAttribute",
       "Type Microsoft.AspNetCore.Http.Metadata.AcceptsMetadata",
@@ -2147,6 +2171,8 @@
     ],
     "PUT /api/admin/trusted-documents/{appId}/{version}": [
       "Autheris.Api.Endpoints.IngressTransportMetadata.Transport=Rest",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Reason=Trusted documents belong to an application, not to a tenant.",
+      "Autheris.Api.Endpoints.TenantScopeMetadata.Scope=ClusterWide",
       "Autheris.Domain.Audit.AuditPolicy.EventType=TRUSTED_DOCUMENTS_REPLACED",
       "Autheris.Domain.Audit.AuditPolicy.Level=Delegated",
       "Channel REST",
@@ -2165,6 +2191,7 @@
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.AcceptCorsPreflight=False",
       "Microsoft.AspNetCore.Routing.HttpMethodMetadata.HttpMethods=PUT",
       "Type Autheris.Api.Endpoints.IngressTransportMetadata",
+      "Type Autheris.Api.Endpoints.TenantScopeMetadata",
       "Type Autheris.Domain.Audit.AuditPolicy",
       "Type Microsoft.AspNetCore.Authorization.AuthorizeAttribute",
       "Type Microsoft.AspNetCore.Http.Metadata.ParameterBindingMetadata",

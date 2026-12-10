@@ -21,6 +21,7 @@ public static class AuthzMigrationReportEndpoints
         app.MapGet("/api/v1/admin/authz/migration-report", (HttpContext context, IAccessProfileRepository repository, CancellationToken ct) =>
                 GetAsync(context, repository, ct))
             .RequireAuthorization(GatewayPolicies.ClusterAdmin)
+            .WithClusterWideScope("The migration report lists the deactivated assignments of every tenant.")
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         return app;

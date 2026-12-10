@@ -20,6 +20,8 @@
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageReference Include="prometheus-net.AspNetCore" Version="8.2.1" />
+    <!-- Transitive pin: 10.0.2 (via the 10.x dependency graph) is vulnerable to CVE-2026-128145 / GHSA-jhxf-6qff-p2jg; drop once every parent package depends on a patched version. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -65,7 +65,7 @@ public sealed class AiDataGuardrailDecisionPointTests
                 ? (metadataOf?.Invoke(ci.Arg<TableIdentifier>()) ?? new TableMetadata { Identifier = ci.Arg<TableIdentifier>(), Table = new Table { IsActive = true } })
                 : null);
         var map = Substitute.For<IGraphQlCatalogMap>();
-        map.ResolveDocumentTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+        map.ResolveDocumentTablesAsync(Arg.Any<string>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult(documentTables is null ? [Orders] : documentTables(ci.Arg<string>())));
         var audit = new InMemoryAuditLogRepository();
         var bus = Substitute.For<IGatewayEventBus>();

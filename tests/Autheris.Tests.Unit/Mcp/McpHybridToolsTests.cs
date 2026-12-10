@@ -423,6 +423,76 @@ public sealed class McpHybridToolsTests
     }
 
     [Fact]
+    public async Task ToolExecution_GetDataLineage_ReturnsUpstreamAndHonoursDepth()
+    {
+        var graph = new Autheris.Infrastructure.Lineage.LineageGraphStore();
+        graph.UpdateGraph([
+            new LineageNode("sales.raw.orders", "raw", LineageNodeType.Table, ["sales.stg.orders"], TenantId: "tenant-1"),
+            new LineageNode("sales.stg.orders", "stg", LineageNodeType.Table, ["sales.mart.revenue"], TenantId: "tenant-1"),
+            new LineageNode("sales.mart.revenue", "Revenue", LineageNodeType.Table, [], TenantId: "tenant-1")]);
+        StubVisibleDataset(new TableIdentifier("sales", "raw", "orders"));
+        StubVisibleDataset(new TableIdentifier("sales", "stg", "orders"));
+        StubVisibleDataset(new TableIdentifier("sales", "mart", "revenue"));
+        var handler = new McpToolExecutionHandler(
+            _sqlExecutionService, _dataQueryService, _catalogDiscoveryService, _apiDispatcherService, graph, _metadataRepo);
+        var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
+        var session = CreateSessionContext("user:frank", "tenant-1");
+
+        using var direct = JsonDocument.Parse(await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "sales.mart.revenue" }), session));
+        using var deep = JsonDocument.Parse(await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "sales.mart.revenue", depth = 3 }), session));
+
+        direct.RootElement.GetProperty("upstreamNodes").EnumerateArray().Select(e => e.GetString()).ShouldBe(["sales.stg.orders"]);
+        direct.RootElement.GetProperty("depth").GetInt32().ShouldBe(1);
+        direct.RootElement.GetProperty("truncated").GetBoolean().ShouldBeFalse();
+        deep.RootElement.GetProperty("upstreamNodes").EnumerateArray().Select(e => e.GetString()).ShouldBe(["sales.stg.orders", "sales.raw.orders"]);
+        deep.RootElement.GetProperty("downstreamNodes").GetArrayLength().ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ToolExecution_GetDataLineage_HiddenUpstreamIsNotNamed()
+    {
+        var graph = new Autheris.Infrastructure.Lineage.LineageGraphStore();
+        graph.UpdateGraph([
+            new LineageNode("hr.raw.salaries", "SalaryFeed", LineageNodeType.Table, ["sales.mart.revenue"], TenantId: "tenant-1"),
+            new LineageNode("sales.raw.orders", "raw", LineageNodeType.Table, ["sales.mart.revenue"], TenantId: "tenant-1"),
+            new LineageNode("sales.mart.revenue", "Revenue", LineageNodeType.Table, [], TenantId: "tenant-1")]);
+        StubVisibleDataset(new TableIdentifier("sales", "raw", "orders"));
+        StubVisibleDataset(new TableIdentifier("sales", "mart", "revenue"));
+        var handler = new McpToolExecutionHandler(
+            _sqlExecutionService, _dataQueryService, _catalogDiscoveryService, _apiDispatcherService, graph, _metadataRepo);
+        var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
+
+        var resultJson = await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "sales.mart.revenue", depth = 5 }), CreateSessionContext("user:frank", "tenant-1"));
+
+        resultJson.ShouldContain("sales.raw.orders");
+        resultJson.ShouldNotContain("hr.raw.salaries");
+        resultJson.ShouldNotContain("SalaryFeed");
+        resultJson.ShouldContain("\"truncated\":false");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ToolExecution_GetDataLineage_OtherTenantNeverSeesTheLineage()
+    {
+        var graph = new Autheris.Infrastructure.Lineage.LineageGraphStore();
+        graph.UpdateGraph([
+            new LineageNode("sales.raw.orders", "raw", LineageNodeType.Table, ["sales.mart.revenue"], TenantId: "tenant-a"),
+            new LineageNode("sales.mart.revenue", "RevenueOfA", LineageNodeType.Table, [], TenantId: "tenant-a")]);
+        StubVisibleDataset(new TableIdentifier("sales", "raw", "orders"));
+        StubVisibleDataset(new TableIdentifier("sales", "mart", "revenue"));
+        var handler = new McpToolExecutionHandler(
+            _sqlExecutionService, _dataQueryService, _catalogDiscoveryService, _apiDispatcherService, graph, _metadataRepo);
+        var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
+
+        var resultJson = await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "sales.mart.revenue", depth = 3 }), CreateSessionContext("user:frank", "tenant-b"));
+
+        resultJson.ShouldContain("\"hasLineage\":false");
+        resultJson.ShouldNotContain("RevenueOfA");
+        resultJson.ShouldNotContain("sales.raw.orders");
+    }
+
+    [Fact]
     public async Task ToolExecution_DescribeApiAndInvokeApi_InspectsAndDispatches()
     {
         var handler = new McpToolExecutionHandler(

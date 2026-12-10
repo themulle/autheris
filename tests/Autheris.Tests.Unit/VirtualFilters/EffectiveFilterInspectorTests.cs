@@ -20,7 +20,9 @@ public sealed class EffectiveFilterInspectorTests
     private static MandatoryRowFilterResolver Resolver() =>
         new(new MandatoryRowFilterResolverTests.FixedSnapshot(new VirtualFilterSnapshot(1, [], [])), new MandatoryRowFilterResolverTests.PlaceholderPredicates());
 
-    private static InMemoryTableMetadataRepository Catalog() => new(Air1);
+    private static readonly TableMetadata Dm1 = MandatoryRowFilterResolverTests.Table("dm", "dm1", "id");
+
+    private static InMemoryTableMetadataRepository Catalog() => new(Air1, Dm1);
 
     private static SecurityPrincipalContext Caller(params string[] roles) => new()
     {
@@ -32,8 +34,8 @@ public sealed class EffectiveFilterInspectorTests
         AuthenticationScheme = "Test"
     };
 
-    private static EffectiveFilterQuery Query(string? tenant = null, string? table = "lwetem_prod.fms.air1") =>
-        new("S-1-5-21-DAVID", null, null, tenant, table, null, null);
+    private static EffectiveFilterQuery Query(string? table = "lwetem_prod.fms.air1") =>
+        new("S-1-5-21-DAVID", null, null, table);
 
     [Fact]
     public async Task NonAdminCaller_IsDenied_AndDenialIsAudited()
@@ -51,15 +53,16 @@ public sealed class EffectiveFilterInspectorTests
     }
 
     [Fact]
-    public async Task NonClusterAdmin_OtherTenant_IsForbidden()
+    public async Task Inspection_UsesTheRequestTenant()
     {
+        // Issue #1781: no tenant selector of its own; a ClusterAdmin's X-Tenant-ID selection is already the request tenant.
         var audit = new InMemoryAuditWriter();
         var sut = new EffectiveFilterInspector(Resolver(), Catalog(), audit);
 
-        var result = await sut.InspectAsync(Caller("GovernanceAdmin"), Query(tenant: "other-tenant"), CancellationToken.None);
+        var result = await sut.InspectAsync(Caller("GovernanceAdmin"), Query(), CancellationToken.None);
 
-        result.Kind.ShouldBe(EffectiveFilterInspectionKind.Forbidden);
-        audit.Entries.ShouldNotContain(e => e.EventType == "VIRTUAL_FILTER_EFFECTIVE_INSPECTED");
+        result.Kind.ShouldBe(EffectiveFilterInspectionKind.SingleTable);
+        audit.Entries.Single(e => e.EventType == "VIRTUAL_FILTER_EFFECTIVE_INSPECTED").TenantId.ShouldBe(MandatoryRowFilterResolverTests.Tenant);
     }
 
     [Fact]
@@ -73,16 +76,30 @@ public sealed class EffectiveFilterInspectorTests
     }
 
     [Fact]
-    public async Task ListMode_ClampsPageSize_AndAuditsOnce()
+    public async Task ListMode_PagesByKey_AndAuditsOncePerPage()
     {
         var audit = new InMemoryAuditWriter();
         var sut = new EffectiveFilterInspector(Resolver(), Catalog(), audit);
 
-        var result = await sut.InspectAsync(Caller("SecurityAuditor"), new("S-1-5-21-DAVID", null, null, null, null, "1", "9999"), CancellationToken.None);
+        var first = await sut.InspectAsync(Caller("SecurityAuditor"), new("S-1-5-21-DAVID", null, null, null, After: null, Limit: 1), CancellationToken.None);
 
-        result.Kind.ShouldBe(EffectiveFilterInspectionKind.Page);
-        result.PageSize.ShouldBe(500);
-        result.Total.ShouldBe(1);
-        audit.Entries.Count(e => e.TargetTable == "all_tables").ShouldBe(1);
+        first.Kind.ShouldBe(EffectiveFilterInspectionKind.Page);
+        first.Items.Select(i => i.Table).ShouldBe(["lwetem_prod.dm.dm1"]);
+        first.NextPosition.ShouldBe("lwetem_prod.dm.dm1");
+
+        var second = await sut.InspectAsync(Caller("SecurityAuditor"), new("S-1-5-21-DAVID", null, null, null, After: first.NextPosition, Limit: 1), CancellationToken.None);
+
+        second.Items.Select(i => i.Table).ShouldBe(["lwetem_prod.fms.air1"]);
+        second.NextPosition.ShouldBeNull();
+        audit.Entries.Count(e => e.TargetTable == "all_tables").ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ListMode_NonPositiveLimit_IsBadRequest()
+    {
+        var sut = new EffectiveFilterInspector(Resolver(), Catalog(), new InMemoryAuditWriter());
+
+        (await sut.InspectAsync(Caller("SecurityAuditor"), new("S-1-5-21-DAVID", null, null, null, Limit: 0), CancellationToken.None))
+            .Kind.ShouldBe(EffectiveFilterInspectionKind.BadRequest);
     }
 }

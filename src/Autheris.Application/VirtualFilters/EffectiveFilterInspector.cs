@@ -45,17 +45,14 @@ public sealed class EffectiveFilterInspector(
             return BadRequest("The query parameter 'user' (SID) is required.");
         }
 
-        var tenant = ResolveTenant(caller, query.Tenant);
-        if (tenant == null)
-        {
-            return new EffectiveFilterInspection { Kind = EffectiveFilterInspectionKind.Forbidden };
-        }
+        // The request tenant: the caller's own, or the one a ClusterAdmin selected with the tenant header.
+        var tenant = caller.TenantId;
 
         static HashSet<T> List<T>(string? value, Func<string, T> create) =>
             (value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(create).ToHashSet();
         var groups = List<Sid>(query.Groups, v => new Sid(v));
         var roles = List<string>(query.Roles, v => v);
-        MandatoryFilterQuery For(TableMetadata table) => new(new Sid(user), groups, roles, tenant.Value, table);
+        MandatoryFilterQuery For(TableMetadata table) => new(new Sid(user), groups, roles, tenant, table);
 
         string? tableName = query.Table;
         if (!string.IsNullOrWhiteSpace(tableName))
@@ -82,7 +79,7 @@ public sealed class EffectiveFilterInspector(
                 EventType = "VIRTUAL_FILTER_EFFECTIVE_INSPECTED",
                 TargetTable = table.Identifier.ToString(),
                 ActorSid = caller.UserSid,
-                TenantId = tenant.Value,
+                TenantId = tenant,
                 Decision = "ALLOW",
                 DetailsJson = JsonSerializer.Serialize(new { user, table = table.Identifier.ToString() }),
                 OccurredAt = DateTimeOffset.UtcNow
@@ -97,20 +94,28 @@ public sealed class EffectiveFilterInspector(
             };
         }
 
-        int page = int.TryParse(query.Page, out var p) && p > 0 ? p : 1;
-        int pageSize = int.TryParse(query.PageSize, out var ps) ? Math.Clamp(ps, 1, 500) : 100;
+        if (query.Limit < 1)
+        {
+            return BadRequest("The page size must be positive.");
+        }
+
+        // Keyset page over the catalog in ordinal identifier order: only the tables of this page are explained.
         var tables = (await Autheris.Application.Catalog.CatalogTablePageReader.ReadAllAsync(
                 catalog,
                 new Autheris.Application.Catalog.CatalogTableQuery(Limit: Autheris.Application.Catalog.CatalogTableQuery.MaxLimit),
                 ct: ct).ConfigureAwait(false))
-            .OrderBy(t => t.Identifier.ToString(), StringComparer.OrdinalIgnoreCase)
+            .Select(t => (Key: t.Identifier.ToString(), Table: t))
+            .Where(t => query.After is null || string.CompareOrdinal(t.Key, query.After) > 0)
+            .OrderBy(t => t.Key, StringComparer.Ordinal)
+            .Take(query.Limit + 1)
             .ToList();
-        var items = new List<EffectiveFilterListItem>();
-        foreach (var table in tables.Skip((page - 1) * pageSize).Take(pageSize))
+        var hasMore = tables.Count > query.Limit;
+        var items = new List<EffectiveFilterListItem>(Math.Min(tables.Count, query.Limit));
+        foreach (var (key, table) in tables.Take(query.Limit))
         {
             var explanation = await resolver.ExplainAsync(For(table), ct).ConfigureAwait(false);
             items.Add(new EffectiveFilterListItem(
-                table.Identifier.ToString(),
+                key,
                 explanation.Decision,
                 explanation.Outcome.AppliedFilters,
                 explanation.Outcome.DenyReason));
@@ -132,23 +137,10 @@ public sealed class EffectiveFilterInspector(
             Kind = EffectiveFilterInspectionKind.Page,
             User = user,
             Items = items,
-            PageNo = page,
-            PageSize = pageSize,
-            Total = tables.Count
+            NextPosition = hasMore ? items[^1].Table : null
         };
     }
 
     private static EffectiveFilterInspection BadRequest(string error) =>
         new() { Kind = EffectiveFilterInspectionKind.BadRequest, Error = error };
-
-    /// <summary>The caller's tenant, or the requested one for ClusterAdmin (decision 3); null when forbidden.</summary>
-    private static TenantId? ResolveTenant(SecurityPrincipalContext security, string? requested)
-    {
-        if (string.IsNullOrWhiteSpace(requested) || string.Equals(requested, security.TenantId.Value, StringComparison.Ordinal))
-        {
-            return security.TenantId;
-        }
-
-        return security.IsClusterAdmin ? new TenantId(requested) : (TenantId?)null;
-    }
 }

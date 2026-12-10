@@ -6,8 +6,11 @@ using System.Threading.Tasks;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
-/// <summary>Raw query values of the effective-filters inspection (parsed and validated by the inspector).</summary>
-public sealed record EffectiveFilterQuery(string? User, string? Groups, string? Roles, string? Tenant, string? Table, string? Page, string? PageSize);
+/// <summary>
+/// Query of the effective-filters inspection for the request tenant: raw <c>user</c>, <c>groups</c>, <c>roles</c> and <c>table</c> values (validated by
+/// the inspector) and, for the list mode, the last table of the previous page (<paramref name="After"/>, from the verified cursor) and the page size.
+/// </summary>
+public sealed record EffectiveFilterQuery(string? User, string? Groups, string? Roles, string? Table, string? After = null, int Limit = 50);
 
 public enum EffectiveFilterInspectionKind
 {
@@ -29,9 +32,9 @@ public sealed record EffectiveFilterInspection
     public TableMetadata? Table { get; init; }
     public MandatoryFilterExplanation? Explanation { get; init; }
     public IReadOnlyList<EffectiveFilterListItem> Items { get; init; } = [];
-    public int PageNo { get; init; }
-    public int PageSize { get; init; }
-    public int Total { get; init; }
+
+    /// <summary>The last table of this page when another page follows, else null.</summary>
+    public string? NextPosition { get; init; }
 }
 
 /// <summary>authorization, audit and resolution of the effective-filters inspection (phase 6 of the virtual filters).</summary>

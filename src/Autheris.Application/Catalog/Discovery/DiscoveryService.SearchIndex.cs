@@ -6,7 +6,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Interfaces;
-using Autheris.Application.Policy.Classification;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -266,10 +265,10 @@ public sealed partial class DiscoveryService
         ScopeMemoKey scopeKey,
         List<TableMetadata> candidates,
         string? language,
-        Func<TableMetadata, DiscoveryObject, bool> matchesVisibleText,
+        Func<TableMetadata, DiscoverySearchView, bool> matchesVisibleText,
         CancellationToken ct,
         Dictionary<TableIdentifier, int>? restrictedScores = null,
-        Func<TableMetadata, DiscoveryObject, int>? visibleScore = null,
+        Func<TableMetadata, DiscoverySearchView, int>? visibleScore = null,
         Func<TableMetadata, bool>? alwaysVisibleTableMatch = null)
     {
         if (candidates.Count == 0)
@@ -325,7 +324,7 @@ public sealed partial class DiscoveryService
         var kept = new List<TableMetadata>(candidates.Count);
         for (var i = 0; i < candidates.Count; i++)
         {
-            var restricted = DiscoveryVisibleTextMatcher.IsRestricted(candidates[i], projected[i]);
+            var restricted = projected[i].IsRestricted;
             if (!restricted || matchesVisibleText(candidates[i], projected[i]))
             {
                 kept.Add(candidates[i]);
@@ -340,14 +339,13 @@ public sealed partial class DiscoveryService
     }
 
     /// <summary>
-    /// The caller's search view of <paramref name="tables"/>: everything a search reads from the caller projection (which columns are
-    /// visible, which column texts are withheld, the table and column texts in <paramref name="language"/>, tags and source text), built
-    /// by <see cref="DiscoveryAccessMapper.MapSearchView"/> from one set-based Discover decision. It is what <see cref="ResolveObjectsBatchAsync"/>
-    /// returns for those fields, without the write decisions, owners, artifacts, classifications, protections, document links and origins
-    /// that only a listed object needs. A full projection memoized for the request is used as is. A failing decision throws, so the
-    /// listing fails closed.
+    /// The caller's search view of <paramref name="tables"/> (<see cref="DiscoverySearchView"/>): which columns are visible and which column
+    /// texts are withheld under one set-based Discover decision, exactly as <see cref="ResolveObjectsBatchAsync"/> would project them, without
+    /// projecting an object per table. A table with nothing hidden from the caller needs no per-table state; the texts are read from the
+    /// catalog table only when a restricted table is matched. A full projection memoized for the request is used as is. A failing decision
+    /// throws, so the listing fails closed.
     /// </summary>
-    private async Task<IReadOnlyList<DiscoveryObject>> ResolveSearchViewsAsync(
+    private async Task<IReadOnlyList<DiscoverySearchView>> ResolveSearchViewsAsync(
         CatalogCaller caller,
         ScopeMemoKey scopeKey,
         IReadOnlyList<TableMetadata> tables,
@@ -360,7 +358,7 @@ public sealed partial class DiscoveryService
         }
 
         var langKey = string.IsNullOrWhiteSpace(language) ? string.Empty : language.Trim().ToLowerInvariant();
-        var results = new DiscoveryObject[tables.Count];
+        var results = new DiscoverySearchView[tables.Count];
         List<int>? undecided = null;
         lock (_memoLock)
         {
@@ -369,7 +367,7 @@ public sealed partial class DiscoveryService
                 var key = new ObjectMemoKey(scopeKey, DiscoveryObjectKind.Table, tables[i].Identifier, langKey);
                 if (_objectMemo.TryGetValue(key, out var full))
                 {
-                    results[i] = full;
+                    results[i] = DiscoverySearchView.FromProjected(tables[i], full);
                 }
                 else if (_searchViewMemo.TryGetValue(key, out var view))
                 {
@@ -401,15 +399,11 @@ public sealed partial class DiscoveryService
             throw new InvalidOperationException("AccessDecisionPoint returned mismatched decision count.");
         }
 
-        var tenant = caller.Tenant.Value;
-        var definitions = ClassificationAccessResolver.BuiltInCatalog(tenant).Definitions;
         var hideMaskedText = _discoveryOptions.Discovery?.HideMaskedColumnCatalogTextForRestrictedScopes == true;
-        var views = new DiscoveryObject[undecidedTables.Count];
+        var views = new DiscoverySearchView[undecidedTables.Count];
         for (var i = 0; i < undecidedTables.Count; i++)
         {
-            var table = undecidedTables[i];
-            var view = DiscoveryAccessMapper.MapSearchView(table, decisions[i], language, tenant, hideMaskedText, definitions);
-            views[i] = ProcedureProductMetadataResolver.ApplyTo(view, table, caller.Tenant, _procedureRegistry);
+            views[i] = DiscoverySearchView.Create(undecidedTables[i], decisions[i], language, hideMaskedText, caller.Tenant, _procedureRegistry);
         }
 
         lock (_memoLock)

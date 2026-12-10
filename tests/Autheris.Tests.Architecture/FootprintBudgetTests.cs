@@ -25,7 +25,7 @@ public sealed class FootprintBudgetTests
         var keys = metrics.EnumerateObject().Select(p => p.Name).OrderBy(k => k).ToList();
         keys.ShouldBe(
         [
-            "ciPrWallClockMedianMinutes",
+            "ciPrCriticalPathMedianMinutes",
             "coldStartP50Seconds",
             "coreImageUncompressedMB",
             "governedQueryWarmP50Milliseconds",
@@ -56,8 +56,8 @@ public sealed class FootprintBudgetTests
         metrics.GetProperty("governedQueryWarmP50Milliseconds").GetProperty("budget").GetDouble().ShouldBe(50.0);
         metrics.GetProperty("governedQueryWarmP99Milliseconds").GetProperty("budget").GetDouble().ShouldBe(200.0);
 
-        var ciMetric = metrics.GetProperty("ciPrWallClockMedianMinutes");
-        ciMetric.GetProperty("budget").GetDouble().ShouldBe(20.0); // median active PR run time since #1725 (14.1 min) + 20 %, rounded up to 5 min (#1686)
+        var ciMetric = metrics.GetProperty("ciPrCriticalPathMedianMinutes");
+        ciMetric.GetProperty("budget").GetDouble().ShouldBe(20.0); // median PR critical path of 30 runs (13.88 min, 2026-12-10) + 20 %, rounded up to 5 min (#1769)
         ciMetric.GetProperty("tolerancePercent").GetDouble().ShouldBe(0.0);
         ciMetric.GetProperty("comparison").GetString().ShouldBe("lessThan");
     }
@@ -92,12 +92,15 @@ public sealed class FootprintBudgetTests
     }
 
     [Fact]
-    public void Ci_duration_measures_job_run_time_not_queue_time()
+    public void Ci_duration_measures_critical_path_not_queue_time()
     {
         var scripts = Path.Combine(RepositoryScan.RepoRoot, "benchmarks", "scripts");
         var script = File.ReadAllText(Path.Combine(scripts, "ci-duration.sh"));
         script.ShouldContain("/jobs");
         script.ShouldContain("ci-duration.jq");
+        script.ShouldContain(".github/workflows/ci.yml");
+        script.ShouldContain("ciPrCriticalPathMedianMinutes");
+        File.ReadAllText(Path.Combine(scripts, "ci-duration.jq")).ShouldContain("critical_path_minutes");
         File.Exists(Path.Combine(scripts, "ci-duration.test.sh")).ShouldBeTrue();
 
         var workflow = File.ReadAllText(Path.Combine(RepositoryScan.RepoRoot, ".github", "workflows", "footprint-budget.yml"));

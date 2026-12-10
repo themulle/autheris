@@ -342,7 +342,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             {
                 var target = _graphQlCatalogMap is null
                     ? null
-                    : await _graphQlCatalogMap.ResolveRootFieldAsync(gqlArg!, cancellationToken).ConfigureAwait(false);
+                    : await _graphQlCatalogMap.ResolveRootFieldAsync(gqlArg!, SessionTenant(sessionContext), cancellationToken).ConfigureAwait(false);
                 if (target is { } tableId)
                 {
                     resolvedTables = [tableId];
@@ -369,7 +369,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         else if (string.Equals(tool.Name, McpDatasetTools.QueryGraphQl, StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(tool.Name, "simulate_query", StringComparison.OrdinalIgnoreCase))
         {
-            resolvedTables = await ResolveGraphQlTablesAsync(request.ArgumentsJson, cancellationToken).ConfigureAwait(false);
+            resolvedTables = await ResolveGraphQlTablesAsync(request.ArgumentsJson, SessionTenant(sessionContext), cancellationToken).ConfigureAwait(false);
         }
         else if (string.Equals(tool.Name, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase))
         {

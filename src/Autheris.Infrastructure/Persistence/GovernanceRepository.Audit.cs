@@ -310,7 +310,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
 
         if (isTierA || _options?.Audit?.SynchronousQueryAudit == true)
         {
-            await _auditLock.WaitAsync(ct).ConfigureAwait(false);
+            await EnterAuditLockAsync(ct).ConfigureAwait(false);
             try
             {
                 await RecordAuditEventInternalAsync(admitted, ct).ConfigureAwait(false);
@@ -385,7 +385,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             }
         }
 
-        await _auditLock.WaitAsync(ct).ConfigureAwait(false);
+        await EnterAuditLockAsync(ct).ConfigureAwait(false);
         try
         {
             await RecordAuditEventsBatchInternalAsync(admittedBatch, ct).ConfigureAwait(false);
@@ -407,6 +407,21 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         finally
         {
             _auditLock.Release();
+        }
+    }
+
+    /// <summary>Bound of the wait for the process-wide audit append lock on the required path (test seam).</summary>
+    internal TimeSpan AuditLockTimeout { get; set; } = Autheris.Application.Governance.Writes.PreCommitDeadline.Default;
+
+    /// <summary>
+    /// Waits for the process-wide audit append lock on the required path, at most <see cref="AuditLockTimeout"/>. A wait that times out
+    /// fails closed (<see cref="AuditUnavailableException"/>); only the wait is bounded, a holder is never interrupted mid-append.
+    /// </summary>
+    private async Task EnterAuditLockAsync(CancellationToken ct)
+    {
+        if (!await _auditLock.WaitAsync(AuditLockTimeout, ct).ConfigureAwait(false))
+        {
+            throw new AuditUnavailableException("The audit store did not accept the record in time (fail-closed).");
         }
     }
 

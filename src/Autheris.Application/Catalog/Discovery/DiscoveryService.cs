@@ -78,7 +78,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
     private readonly Lock _memoLock = new();
     private readonly Dictionary<ScopeMemoKey, ScopedCatalog> _scopeMemo = [];
     private readonly Dictionary<ObjectMemoKey, DiscoveryObject> _objectMemo = [];
-    private readonly Dictionary<ObjectMemoKey, DiscoveryObject> _searchViewMemo = [];
+    private readonly Dictionary<ObjectMemoKey, DiscoverySearchView> _searchViewMemo = [];
     private readonly Dictionary<ScopeMemoKey, CallerAccessMemo> _accessMemo = [];
     private readonly Dictionary<(TenantId, TableIdentifier), EffectiveProtection> _protectionMemo = [];
 

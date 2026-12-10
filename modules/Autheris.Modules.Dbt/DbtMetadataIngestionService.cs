@@ -1026,7 +1026,16 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         // Apply lineage updates
         if (!dryRun && lineageNodesToUpdate.Count > 0)
         {
-            _lineageGraphStore.UpdateGraph(lineageNodesToUpdate);
+            try
+            {
+                await _lineageGraphStore.UpdateGraphAsync(lineageNodesToUpdate, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The graph is persisted before it replaces the in-memory one; a failed write keeps the previous graph.
+                _logger.LogWarning("LINEAGE_PERSIST_FAILED: the lineage graph could not be stored ({Error}); the previous lineage stays in effect.", ex.GetType().Name);
+                warnings.Add("Lineage could not be stored; the previous lineage stays in effect until the next sync.");
+            }
         }
 
         await ReportOrphanedEntriesAsync(creation, caller, manifestPackages, activeManifestUniqueIds, manifestIdentities, dryRun, warnings, ct).ConfigureAwait(false);

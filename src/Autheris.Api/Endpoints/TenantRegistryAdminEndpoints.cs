@@ -31,6 +31,7 @@ public static class TenantRegistryAdminEndpoints
             CancellationToken ct,
             [Microsoft.AspNetCore.Mvc.FromBody] ResolveCollisionRequest? body = null) => ResolveCollisionAsync(tenantId, body, context, registry, audit, ct))
             .RequireAuthorization(GatewayPolicies.ClusterAdmin)
+            .WithClusterWideScope("The route names the tenant spelling it resolves.")
             .WithAudit(AuditLevel.Delegated, AuditEventTypes.TenantCollisionResolved);
 
         return app;

@@ -4,21 +4,37 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
-using Autheris.Application.Common.Interfaces;
+using System.Threading;
+using System.Threading.Tasks;
 using Autheris.Application.Lineage;
 using Autheris.Domain.Model;
 
 public sealed class LineageGraphStore : ILineageGraphStore
 {
     private readonly object _gate = new();
-    private FrozenDictionary<string, LineageNode> _nodes = FrozenDictionary<string, LineageNode>.Empty;
+    private readonly ILineageGraphRepository _repository;
+    private Snapshot _snapshot = Snapshot.Empty;
+
+    public LineageGraphStore()
+        : this(NullLineageGraphRepository.Instance)
+    {
+    }
+
+    public LineageGraphStore(ILineageGraphRepository repository)
+    {
+        _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+    }
 
     public LineageNode? GetNode(string nodeId)
     {
-        return _nodes.GetValueOrDefault(nodeId);
+        return _snapshot.Nodes.GetValueOrDefault(nodeId);
     }
 
-    public bool ContainsNode(string nodeId) => _nodes.ContainsKey(nodeId);
+    public bool ContainsNode(string nodeId) => _snapshot.Nodes.ContainsKey(nodeId);
+
+    /// <summary>The upstream ids of a node from the reverse index, which never links nodes of different tenant groups.</summary>
+    public IReadOnlyCollection<string> GetUpstreamNodeIds(string nodeId)
+        => _snapshot.Upstream.TryGetValue(nodeId, out var upstream) ? upstream : [];
 
     /// <summary>
     /// SEC SR-L-19: replaces the nodes of the tenants present in <paramref name="nodes"/> (untenanted nodes form their own
@@ -27,16 +43,72 @@ public sealed class LineageGraphStore : ILineageGraphStore
     public void UpdateGraph(IEnumerable<LineageNode> nodes)
     {
         ArgumentNullException.ThrowIfNull(nodes);
+        Merge(nodes.ToList());
+    }
 
+    /// <summary>Persists each tenant group of <paramref name="nodes"/> first; the in-memory graph changes only after every write succeeded.</summary>
+    public async Task UpdateGraphAsync(IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(nodes);
         var incoming = nodes.ToList();
-        var replacedTenants = new HashSet<string?>(incoming.Select(n => NormalizeTenant(n.TenantId)), StringComparer.Ordinal);
+
+        foreach (var group in incoming.GroupBy(n => LineageTenantGroup.Of(n.TenantId), StringComparer.Ordinal))
+        {
+            await _repository.ReplaceTenantGraphAsync(group.Key, group.ToList(), ct).ConfigureAwait(false);
+        }
+
+        Merge(incoming);
+    }
+
+    /// <summary>
+    /// Loads the persisted graph once at startup. Tenant groups ingested in this process meanwhile are newer and are kept. A load failure
+    /// leaves the graph as it is (empty after a restart) and returns false.
+    /// </summary>
+    public async Task<bool> RestoreAsync(CancellationToken ct = default)
+    {
+        IReadOnlyList<LineageNode> persisted;
+        try
+        {
+            persisted = await _repository.LoadAllAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            var current = _snapshot;
+            var ingestedGroups = new HashSet<string?>(current.Nodes.Values.Select(n => LineageTenantGroup.Of(n.TenantId)), StringComparer.Ordinal);
+            var merged = new Dictionary<string, LineageNode>(current.Nodes, StringComparer.Ordinal);
+            foreach (var node in persisted)
+            {
+                if (!ingestedGroups.Contains(LineageTenantGroup.Of(node.TenantId)))
+                {
+                    merged.TryAdd(node.Id, node);
+                }
+            }
+
+            _snapshot = Snapshot.Build(merged);
+        }
+
+        return true;
+    }
+
+    public IReadOnlyCollection<LineageNode> GetAllNodes() => _snapshot.Nodes.Values;
+
+    public int Count => _snapshot.Nodes.Count;
+
+    private void Merge(List<LineageNode> incoming)
+    {
+        var replacedTenants = new HashSet<string?>(incoming.Select(n => LineageTenantGroup.Of(n.TenantId)), StringComparer.Ordinal);
 
         lock (_gate)
         {
             var merged = new Dictionary<string, LineageNode>(StringComparer.Ordinal);
-            foreach (var existing in _nodes.Values)
+            foreach (var existing in _snapshot.Nodes.Values)
             {
-                if (!replacedTenants.Contains(NormalizeTenant(existing.TenantId)))
+                if (!replacedTenants.Contains(LineageTenantGroup.Of(existing.TenantId)))
                 {
                     merged[existing.Id] = existing;
                 }
@@ -47,14 +119,47 @@ public sealed class LineageGraphStore : ILineageGraphStore
                 merged[node.Id] = node;
             }
 
-            _nodes = merged.ToFrozenDictionary();
+            _snapshot = Snapshot.Build(merged);
         }
     }
 
-    private static string? NormalizeTenant(string? tenantId)
-        => string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.ToLowerInvariant();
+    /// <summary>One immutable view of the graph: the nodes and the per-tenant-group reverse index, swapped together.</summary>
+    private sealed record Snapshot(FrozenDictionary<string, LineageNode> Nodes, FrozenDictionary<string, string[]> Upstream)
+    {
+        public static readonly Snapshot Empty = new(FrozenDictionary<string, LineageNode>.Empty, FrozenDictionary<string, string[]>.Empty);
 
-    public IReadOnlyCollection<LineageNode> GetAllNodes() => _nodes.Values;
+        public static Snapshot Build(Dictionary<string, LineageNode> nodes)
+        {
+            var upstream = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (var parent in nodes.Values)
+            {
+                var parentGroup = LineageTenantGroup.Of(parent.TenantId);
+                foreach (var childId in parent.DownstreamNodeIds)
+                {
+                    // An edge to a node of another tenant group, or to an id that is no node, is no upstream link.
+                    if (childId is null ||
+                        !nodes.TryGetValue(childId, out var child) ||
+                        !string.Equals(LineageTenantGroup.Of(child.TenantId), parentGroup, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
 
-    public int Count => _nodes.Count;
+                    if (!upstream.TryGetValue(childId, out var parents))
+                    {
+                        parents = [];
+                        upstream[childId] = parents;
+                    }
+
+                    if (!parents.Contains(parent.Id, StringComparer.Ordinal))
+                    {
+                        parents.Add(parent.Id);
+                    }
+                }
+            }
+
+            return new Snapshot(
+                nodes.ToFrozenDictionary(StringComparer.Ordinal),
+                upstream.ToFrozenDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.Ordinal));
+        }
+    }
 }

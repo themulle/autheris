@@ -194,18 +194,18 @@ public static partial class GovernanceEndpoints
 
             var rules = await sunsettingService.GetRulesAsync(context.RequestAborted);
             return Results.Ok(rules);
-        }).RequireAuthorization(GatewayPolicies.SunsettingRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+        }).RequireAuthorization(GatewayPolicies.SunsettingRead).WithClusterWideScope("Sunsetting rules are global, not tenant-scoped.").WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         app.MapPost("/api/v1/governance/sunsetting/rules", (
             FieldSunsettingRule? rule,
             ISchemaSunsettingService sunsettingService,
             HttpContext context) => RegisterSunsettingRuleAsync(rule, sunsettingService, context))
-            .RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
+            .RequireAuthorization(GatewayPolicies.ClusterAdmin).WithClusterWideScope("Sunsetting rules are global, not tenant-scoped.").WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         app.MapPost("/api/v1/governance/sunsetting/evaluate", (
             EvaluateFieldSunsettingRequest? request,
             ISchemaSunsettingService sunsettingService,
-            HttpContext context) => EvaluateSunsettingAsync(request, sunsettingService, context)).RequireAuthorization(GatewayPolicies.SunsettingEvaluate).WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
+            HttpContext context) => EvaluateSunsettingAsync(request, sunsettingService, context)).RequireAuthorization(GatewayPolicies.SunsettingEvaluate).WithClusterWideScope("Sunsetting rules are global, not tenant-scoped.").WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
 
         // F-AI-12-B: EU AI Act Article 10 Compliance Certificate Endpoint
         app.MapGet("/api/v1/governance/eu-ai-act/article-10-certificate", (

@@ -69,6 +69,7 @@ public sealed partial class GovernedSqlExecutor
     private readonly IKeyVaultSecretProvider? _secrets;
     private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard;
     private readonly Autheris.Application.Common.Interfaces.IClientIpResolver? _clientIpResolver;
+    private readonly Autheris.Application.DataSources.IDataSourceOptionsResolver? _profiles;
 
     public GovernedSqlExecutor(
         GovernedSqlRewriter rewriter,
@@ -108,6 +109,7 @@ public sealed partial class GovernedSqlExecutor
         _concurrencyGate = concurrencyGate;
         _sessionInitializer = sessionInitializer ?? new DbSessionContextInitializer();
         _dataSourceResolver = new SqlDataSourceResolver(_options, logger, liveEnablement);
+        _profiles = liveEnablement;
         // L-A1: the host registers one singleton (one key read); only unit-test construction builds its own.
         _digester = auditDigester ?? new CompiledSqlAuditDigester(_options, secretProvider, environment);
         // L-A3: the guard is a required dependency; there is no silent pass-through fallback in the executor.
@@ -505,51 +507,6 @@ public sealed partial class GovernedSqlExecutor
         return (result, null, null);
     }
 
-    internal async Task ValidateAsync(
-        GovernedSqlQueryRequest request,
-        ClaimsPrincipal user,
-        TenantId tenantId,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(user);
-
-        string? requestedDs = !string.IsNullOrWhiteSpace(request.DataSourceName)
-            ? _dataSourceResolver.ResolveAllowedDataSource(request.DataSourceName, tenantId)
-            : null;
-
-        GovernedSqlExecutionService.EnsureClientParameterNames(request.Parameters, request.PlannedTableRead);
-
-        var bindNames = GovernedSqlExecutionService.MergeGatewayParameters(request);
-        string sqlForRewrite = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, bindNames, request.GatewayParameters, out var referencedNames);
-
-        var referenced = referencedNames as IReadOnlySet<string> ?? new HashSet<string>(referencedNames, StringComparer.OrdinalIgnoreCase);
-        var clientValues = BuildClientValues(request, referenced);
-        var shapes = ClientListParameters.Shapes(clientValues, referenced);
-        var nullShapes = ClientListParameters.NullShapes(clientValues, referenced);
-
-        await _rewriter.RewriteCoreAsync(
-            sqlForRewrite,
-            user,
-            tenantId,
-            requestedDs,
-            dmlContext: null,
-            ct,
-            request.RowLimit,
-            probeExtraRow: false,
-            plannedTableRead: request.PlannedTableRead,
-            gatewayLikePatternParameters: GovernedSqlExecutionService.GatewayParameterAliases(request.GatewayParameters),
-            clientLists: shapes,
-            clientNulls: nullShapes,
-            page: request.Page,
-            readOnlyRequired: request.ReadOnlyRequired,
-            transport: request.Transport,
-            plannedTableDecisions: request.PlannedTableDecisions,
-            plannedMinGroupSize: request.PlannedMinGroupSize,
-            plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent,
-            enforceStepUp: false).ConfigureAwait(false);
-    }
-
     internal Task<string> ExecuteRewrittenAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
@@ -724,9 +681,14 @@ public sealed partial class GovernedSqlExecutor
 
         var leases = await AcquireReadLeasesAsync(user, tenantId, rewrite, ct).ConfigureAwait(false);
 
+        // The overall wall-clock deadline of a read: connection open, execution and the streaming of every row to the caller. The command
+        // timeout only bounds each driver call, so a slow client could otherwise keep the source session (and its locks) open indefinitely.
+        using var statementDeadline = dmlContext.IsDml ? null : StartStatementDeadline(dsName, ct);
+        var execCt = statementDeadline?.Token ?? ct;
+
         try
         {
-            await using var connection = await _connectionFactory.CreateOpenConnectionAsync(effectiveConnOptions, ct).ConfigureAwait(false);
+            await using var connection = await _connectionFactory.CreateOpenConnectionAsync(effectiveConnOptions, execCt).ConfigureAwait(false);
             DbTransaction? tx = null;
             bool txCompleted = false;
             try
@@ -743,7 +705,7 @@ public sealed partial class GovernedSqlExecutor
                         userSid: sessionSid,
                         purpose: null,
                         requireTransaction: true,
-                        ct: ct).ConfigureAwait(false)
+                        ct: execCt).ConfigureAwait(false)
                     : await _sessionInitializer.InitializeSessionAsync(
                         connection,
                         connectionDialect,
@@ -752,7 +714,7 @@ public sealed partial class GovernedSqlExecutor
                         userSid: sessionSid,
                         purpose: null,
                         requireTransaction: true,
-                        ct: ct).ConfigureAwait(false);
+                        ct: execCt).ConfigureAwait(false);
 
                 // SQLA-05: a per-request timeout (declarative endpoint header) can only tighten the global WebSQL timeout.
                 int commandTimeout = Math.Max(1, _options.Value.WebSql.ExecutionTimeoutSeconds);
@@ -770,7 +732,7 @@ public sealed partial class GovernedSqlExecutor
                 {
                     // the session initializer gives no transaction on SQL Server and Oracle, so one is begun here. From the
                     // call on, the checked executor is the single owner of the completion (commit or rollback); this method only disposes it.
-                    tx ??= await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+                    tx ??= await connection.BeginTransactionAsync(execCt).ConfigureAwait(false);
                     txCompleted = true;
 
                     var limits = new CheckedDmlLimits(commandTimeout, effectiveMaxAffectedRows);
@@ -787,8 +749,8 @@ public sealed partial class GovernedSqlExecutor
                                 clientValues,
                                 limits,
                                 (affected, token) => OnBeforeDmlCommitAsync(tenantId, user, dsName, dmlContext, compiled, clientValues, affected, token),
-                                ct),
-                            ct).ConfigureAwait(false);
+                                execCt),
+                            execCt).ConfigureAwait(false);
                         deliveredOrAffectedRows = affectedRows;
                     }
                     catch (Exception dmlEx)
@@ -817,7 +779,7 @@ public sealed partial class GovernedSqlExecutor
 
                     using var emptyTable = new DataTable();
                     using var emptyReader = emptyTable.CreateDataReader();
-                    await rowWriter(emptyReader, new GovernedResultInfo(Array.Empty<SqlResultColumn>(), ImmutableArray<bool>.Empty), ct).ConfigureAwait(false);
+                    await rowWriter(emptyReader, new GovernedResultInfo(Array.Empty<SqlResultColumn>(), ImmutableArray<bool>.Empty), execCt).ConfigureAwait(false);
                     return compiled.Sql;
                 }
 
@@ -833,15 +795,15 @@ public sealed partial class GovernedSqlExecutor
                 // the execution and the streaming of the rows run under the provider guard.
                 bool isTruncated = false;
                 KeysetCaptureReader? keysetCapture = null;
-                using var commandCancelReg = ct.CanBeCanceled
-                    ? ct.Register(static state => { try { ((DbCommand)state!).Cancel(); } catch { } }, command)
+                using var commandCancelReg = execCt.CanBeCanceled
+                    ? execCt.Register(static state => { try { ((DbCommand)state!).Cancel(); } catch { } }, command)
                     : default;
                 await _executionGuard.RunAsync(
                     connection,
                     TimeSpan.FromSeconds(commandTimeout),
                     async () =>
                     {
-                        await using (var rawReader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct).ConfigureAwait(false))
+                        await using (var rawReader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, execCt).ConfigureAwait(false))
                         {
                             var (reader, maskArray) = WrapMetricViewGroupSizeReader(rawReader, rewrite, compiled.OutputColumnMasks, compiled.Dialect);
                             var columns = SqlResultColumns.Describe(reader);
@@ -851,9 +813,9 @@ public sealed partial class GovernedSqlExecutor
                             }
                             var info = new GovernedResultInfo(columns, reader.FieldCount == 0 ? ImmutableArray<bool>.Empty : maskArray);
                             var limitedReader = rewrite.DeliveredRowLimit > 0 ? new RowLimitedDataReader(reader, rewrite.DeliveredRowLimit) : null;
-                            var toWrite = cacheFill is { IsLeader: true } ? await PrepareResultCacheReaderAsync(cacheFill, limitedReader ?? reader, info, ct).ConfigureAwait(false) : limitedReader ?? reader;
+                            var toWrite = cacheFill is { IsLeader: true } ? await PrepareResultCacheReaderAsync(cacheFill, limitedReader ?? reader, info, execCt).ConfigureAwait(false) : limitedReader ?? reader;
                             keysetCapture = KeysetCaptureFor(request, pageRewrite, toWrite);
-                            await rowWriter(keysetCapture ?? (DbDataReader)toWrite, info, ct).ConfigureAwait(false);
+                            await rowWriter(keysetCapture ?? (DbDataReader)toWrite, info, execCt).ConfigureAwait(false);
                             if (limitedReader != null)
                             {
                                 deliveredOrAffectedRows = limitedReader.DeliveredRows;
@@ -865,7 +827,7 @@ public sealed partial class GovernedSqlExecutor
 
                         return true;
                     },
-                    ct).ConfigureAwait(false);
+                    execCt).ConfigureAwait(false);
 
                 await CommitResultCacheAsync(cacheFill, dsName, ct).ConfigureAwait(false);
                 NotifyPageOutcome(request, user, tenantId, rewrite, isTruncated, keysetCapture);
@@ -918,8 +880,12 @@ public sealed partial class GovernedSqlExecutor
                 }
             }
         }
-        catch (Exception ex)
+        catch (Exception caught)
         {
+            var ex = StatementDeadlineExceeded(statementDeadline, ct)
+                ? new TimeoutException("The statement exceeded its overall time limit.", caught)
+                : caught;
+
             // A driver error is reduced to a stable code first; the original is logged server-side only (see SanitizeProviderError).
             var sanitized = NameUnknownColumn(SanitizeProviderError(ex, binderDialect, dsName, BindsValueFromTheCaller(compiled, clientValues)), rewrite.ColumnProbe, binderDialect);
             var reported = sanitized ?? ex;
@@ -970,6 +936,11 @@ public sealed partial class GovernedSqlExecutor
                 }
 
                 throw sanitized;
+            }
+
+            if (!ReferenceEquals(ex, caught))
+            {
+                throw ex;
             }
 
             throw;

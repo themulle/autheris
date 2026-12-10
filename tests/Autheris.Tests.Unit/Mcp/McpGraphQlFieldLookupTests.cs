@@ -73,8 +73,8 @@ public sealed class McpGraphQlFieldLookupTests
     private static IGraphQlCatalogMap MakeMap()
     {
         var map = Substitute.For<IGraphQlCatalogMap>();
-        map.ResolveRootFieldAsync(OrdersField, Arg.Any<CancellationToken>()).Returns(OrdersId);
-        map.ResolveRootFieldAsync(SecretField, Arg.Any<CancellationToken>()).Returns(SecretId);
+        map.ResolveRootFieldAsync(OrdersField, Arg.Any<Autheris.Domain.Common.TenantId>(), Arg.Any<CancellationToken>()).Returns(OrdersId);
+        map.ResolveRootFieldAsync(SecretField, Arg.Any<Autheris.Domain.Common.TenantId>(), Arg.Any<CancellationToken>()).Returns(SecretId);
         map.GetRootFieldAsync(OrdersId, Arg.Any<CancellationToken>()).Returns(OrdersField);
         map.GetRootFieldAsync(SecretId, Arg.Any<CancellationToken>()).Returns(SecretField);
         map.GetTableAsync(OrdersId, Arg.Any<CancellationToken>()).Returns(
