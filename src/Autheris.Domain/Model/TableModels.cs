@@ -512,12 +512,13 @@ public sealed record TableMetadata
 
     public TableColumn? GetColumn(string columnName)
     {
-        // Called per column on hot catalog paths (search projections): a plain loop, no closure per call.
-        foreach (var column in Columns)
+        // Called per column on hot catalog paths (search projections): an index loop, no closure and no boxed enumerator per call.
+        var columns = Columns;
+        for (var i = 0; i < columns.Count; i++)
         {
-            if (string.Equals(column.ColumnName, columnName, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(columns[i].ColumnName, columnName, StringComparison.OrdinalIgnoreCase))
             {
-                return column;
+                return columns[i];
             }
         }
 
