@@ -58,16 +58,16 @@ public static class DataProtectionKeyEncryption
     private static X509KeyStorageFlags KeyStorageFlags =>
         OperatingSystem.IsMacOS() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet;
 
-    private static string? ResolvePassword(string? passwordRef, string configurationKey, Func<string, string> resolveSecret)
+    private static string? ResolvePassword(string? secretReference, string configurationKey, Func<string, string> resolveSecret)
     {
-        if (passwordRef is null)
+        if (secretReference is null)
         {
             return null;
         }
 
         try
         {
-            return resolveSecret(passwordRef);
+            return resolveSecret(secretReference);
         }
         catch (Exception ex) when (ex is SecurityException or InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
         {

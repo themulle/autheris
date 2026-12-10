@@ -78,7 +78,9 @@ public class EnvironmentSecretProviderTests
         {
             msg.ShouldNotContain("audit-hmac-key");
         }
-        logger.Messages.ShouldContain(m => m.Contains("Reference with length 14"));
+        // The reference is not logged at all, not even in a redacted form; only the configuration key that held the secret is named.
+        logger.Messages.ShouldContain(m => m.Contains("AUDIT_HMAC_KEY"));
+        logger.Messages.ShouldNotContain(m => m.Contains("Reference with length"));
     }
 
     private sealed class TestSecretProviderLogger : Microsoft.Extensions.Logging.ILogger<DefaultEnvironmentSecretProvider>
