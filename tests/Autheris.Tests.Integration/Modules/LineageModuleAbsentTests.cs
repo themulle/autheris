@@ -36,6 +36,8 @@ public sealed class LineageModuleAbsentTests : IClassFixture<LineageModuleAbsent
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-LINEAGE-ADMIN");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin,ClusterAdmin");
         client.DefaultRequestHeaders.Add("X-Test-Tenant-Id", "tenant-lineage");
+        // A canonical ClusterAdmin names the tenant of an administration route explicitly.
+        client.DefaultRequestHeaders.Add("X-Tenant-ID", "tenant-lineage");
         return client;
     }
 
@@ -111,6 +113,7 @@ public sealed class LineageModuleAbsentTests : IClassFixture<LineageModuleAbsent
         admin.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-PRIVACY-ADMIN");
         admin.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin,ClusterAdmin");
         admin.DefaultRequestHeaders.Add("X-Test-Tenant-Id", "tenant-lineage");
+        admin.DefaultRequestHeaders.Add("X-Tenant-ID", "tenant-lineage");
         using var response = await admin.GetAsync("/api/v1/governance/gdpr/export-pdf?domain=finance&schema=dbo&table=invoices");
         response.StatusCode.ShouldNotBe(HttpStatusCode.NotFound);
 

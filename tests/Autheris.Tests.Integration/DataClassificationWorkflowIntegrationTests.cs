@@ -27,6 +27,13 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
     // HTTP responses carry the UPPER_SNAKE enum wire format (issue #1627), so the reader uses the gateway converter
     private static readonly JsonSerializerOptions WireJson = Autheris.Api.Serialization.ApiJson.Apply(new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
+    // The tenant comes from the request (X-Tenant-ID for a ClusterAdmin); a tenantId body member is refused (#1781), so the
+    // context is sent without its unset TenantId.
+    private static readonly JsonSerializerOptions OmitNulls = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
+
     private readonly WebApplicationFactory<Program> _factory;
 
     public DataClassificationWorkflowIntegrationTests(HostFixture factory)
@@ -81,7 +88,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
             ExistingDataOwnerSid: "S-1-5-21-DATA-OWNER-ALICE");
 
         // 1. Post classification proposal
-        var response = await client.PostAsJsonAsync("/api/v1/governance/classification/classify-table", context);
+        var response = await client.PostAsJsonAsync("/api/v1/governance/classification/classify-table", context, OmitNulls);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var proposal = await response.Content.ReadFromJsonAsync<TableClassificationProposal>(WireJson);
@@ -151,7 +158,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
             ],
             ExistingDataOwnerSid: "S-1-5-21-DATA-OWNER-BOB");
 
-        var response = await client.PostAsJsonAsync("/api/v1/governance/classification/classify-table", context);
+        var response = await client.PostAsJsonAsync("/api/v1/governance/classification/classify-table", context, OmitNulls);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var proposal = await response.Content.ReadFromJsonAsync<TableClassificationProposal>(WireJson);
@@ -287,7 +294,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
             Columns: [new ColumnMetadataContext("invoice_id", "BIGINT")],
             ExistingDataOwnerSid: "S-1-5-21-TEST-OWNER");
 
-        var response = await client.PostAsJsonAsync("/api/v1/governance/classification/classify-table", context);
+        var response = await client.PostAsJsonAsync("/api/v1/governance/classification/classify-table", context, OmitNulls);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // Verify hook was executed before classification
