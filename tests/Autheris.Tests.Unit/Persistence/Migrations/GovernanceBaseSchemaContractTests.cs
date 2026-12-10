@@ -68,4 +68,33 @@ public sealed class GovernanceBaseSchemaContractTests
         sql.ShouldContain("ON DELETE CASCADE");
         sql.ShouldContain("CHECK (access_level IN (0, 1, 2))");
     }
+
+    [Theory]
+    [InlineData("postgresql")]
+    [InlineData("sqlserver")]
+    public void TenantScopedV3Tables_KeyEveryRowByItsTenant(string engine)
+    {
+        // Issue #1785: the consent event heads and the lineage tables are tenant-scoped (lineage by the lower-cased tenant key).
+        Table(engine, "CONSENT_EVENT_HEADS").PrimaryKey.ShouldBe(["tenant_id"]);
+        Table(engine, "CONSENT_EVENT_HEADS").Columns.Single(c => c.Name == "last_seq").Nullable.ShouldBeFalse();
+        Table(engine, "LINEAGE_NODES").PrimaryKey.ShouldBe(["tenant_key", "node_id"]);
+        Table(engine, "LINEAGE_GRAPH_STATE").PrimaryKey.ShouldBe(["tenant_key"]);
+        foreach (var table in new[] { "CONSENT_EVENT_HEADS", "LINEAGE_NODES", "LINEAGE_GRAPH_STATE" })
+        {
+            Autheris.Infrastructure.Persistence.GovernanceGlobalTables.IsGlobal(table).ShouldBeFalse();
+        }
+    }
+
+    [Theory]
+    [InlineData("postgresql")]
+    [InlineData("sqlserver")]
+    public void FoldedSteps0002And0003_ArePartOfTheBase(string engine)
+    {
+        var protection = Table(engine, "OBJECT_PROTECTION");
+        protection.Columns.Single(c => c.Name == "source").Nullable.ShouldBeFalse();
+        var assignments = Table(engine, "ACCESS_PROFILE_ASSIGNMENTS");
+        assignments.Columns.Select(c => c.Name).ShouldContain("assignment_id");
+        assignments.Columns.Single(c => c.Name == "status").Nullable.ShouldBeFalse();
+        assignments.Indexes.ShouldContain(i => i.Unique && i.Columns.SequenceEqual(new[] { "tenant_id", "assignment_id" }, StringComparer.OrdinalIgnoreCase));
+    }
 }

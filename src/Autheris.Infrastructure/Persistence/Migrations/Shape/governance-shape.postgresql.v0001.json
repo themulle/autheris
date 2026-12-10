@@ -38,7 +38,9 @@
       "primaryKey": [
         "tenant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "access_profile_assignments",
@@ -126,6 +128,36 @@
           "type": "CHARACTER VARYING(64)",
           "family": "string",
           "nullable": true
+        },
+        {
+          "name": "assignment_id",
+          "type": "UUID",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "status",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "rejected_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "rejected_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "reject_reason",
+          "type": "CHARACTER VARYING(512)",
+          "family": "string",
+          "nullable": true
         }
       ],
       "primaryKey": [
@@ -136,6 +168,14 @@
       ],
       "indexes": [
         {
+          "name": "ix_access_profile_assignments_status",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "status"
+          ]
+        },
+        {
           "name": "ix_access_profile_assignments_subject",
           "unique": false,
           "columns": [
@@ -143,6 +183,34 @@
             "subject_type",
             "subject_norm"
           ]
+        },
+        {
+          "name": "ux_access_profile_assignments_id",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "assignment_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "referencedTable": "access_profiles",
+          "referencedColumns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_access_profile_assignments_status",
+          "definition": "CHECK (((status)::text = ANY ((ARRAY[\u0027PENDING\u0027::character varying, \u0027APPROVED\u0027::character varying, \u0027REJECTED\u0027::character varying])::text[])))"
         }
       ]
     },
@@ -179,7 +247,27 @@
         "profile_id",
         "code"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "referencedTable": "access_profiles",
+          "referencedColumns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_access_profile_classification_access_level",
+          "definition": "CHECK ((access_level = ANY (ARRAY[0, 1, 2])))"
+        }
+      ]
     },
     {
       "name": "access_profile_items",
@@ -224,7 +312,22 @@
             "object_ref"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "referencedTable": "access_profiles",
+          "referencedColumns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "access_profile_write_rules",
@@ -287,7 +390,9 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "access_profiles",
@@ -345,7 +450,9 @@
         "tenant_id",
         "profile_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "approval_steps",
@@ -411,7 +518,9 @@
             "step_number"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "audit_dead_letter",
@@ -450,7 +559,9 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "audit_log_entries",
@@ -567,7 +678,9 @@
             "occurred_at"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "audit_purge_checkpoints",
@@ -624,7 +737,9 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "autheris_cdc_row_images",
@@ -682,7 +797,9 @@
         "stream_id",
         "key_fingerprint"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "autheris_cdc_stream_events",
@@ -775,7 +892,9 @@
             "produced_ms"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "autheris_cdc_stream_keys",
@@ -835,7 +954,9 @@
             "kek_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "autheris_cdc_streams",
@@ -939,7 +1060,9 @@
             "table_name"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "autheris_cdc_watermarks",
@@ -1005,7 +1128,9 @@
         "schema_name",
         "table_name"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "caller_attribute_generation",
@@ -1026,7 +1151,14 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "caller_attribute_generation_id_check",
+          "definition": "CHECK ((id = 1))"
+        }
+      ]
     },
     {
       "name": "caller_attribute_service_sets",
@@ -1101,7 +1233,9 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "caller_attributes",
@@ -1176,7 +1310,9 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "catalog_changes",
@@ -1216,7 +1352,9 @@
         "tenant_id",
         "seq"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "catalog_discovery_artifacts",
@@ -1280,7 +1418,14 @@
         "table_id",
         "provenance"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_catalog_discovery_artifacts_import_no_stats",
+          "definition": "CHECK ((((provenance)::text \u003C\u003E \u0027IMPORT\u0027::text) OR (statistics_json IS NULL)))"
+        }
+      ]
     },
     {
       "name": "catalog_object_versions",
@@ -1320,7 +1465,9 @@
         "tenant_id",
         "object_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "catalog_state",
@@ -1353,7 +1500,14 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "catalog_state_id_check",
+          "definition": "CHECK ((id = 1))"
+        }
+      ]
     },
     {
       "name": "catalog_visibility_grants",
@@ -1484,7 +1638,9 @@
             "is_revoked"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "classification_mask_rules",
@@ -1548,7 +1704,14 @@
         "scope",
         "code"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_classification_mask_rules_catalog_text",
+          "definition": "CHECK (((catalog_text)::text = ANY ((ARRAY[\u0027VISIBLE\u0027::character varying, \u0027HIDDEN\u0027::character varying])::text[])))"
+        }
+      ]
     },
     {
       "name": "cloudevent_subscriptions",
@@ -1638,7 +1801,9 @@
             "is_enabled"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "column_catalog_settings",
@@ -1678,7 +1843,9 @@
         "table_id",
         "column_name"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "column_classifications",
@@ -1732,6 +1899,24 @@
           "columns": [
             "table_column_id"
           ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_column_id"
+          ],
+          "referencedTable": "table_columns",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_column_classifications_source",
+          "definition": "CHECK (((source)::text = ANY ((ARRAY[\u0027ADMIN\u0027::character varying, \u0027OWNER\u0027::character varying, \u0027PROPOSAL\u0027::character varying, \u0027INGESTION\u0027::character varying])::text[])))"
         }
       ]
     },
@@ -1809,7 +1994,8 @@
           "columns": [
             "scope",
             "table_column_id"
-          ]
+          ],
+          "filter": "(code IS NULL)"
         },
         {
           "name": "ux_column_mask_overrides_code",
@@ -1818,7 +2004,26 @@
             "scope",
             "table_column_id",
             "code"
-          ]
+          ],
+          "filter": "(code IS NOT NULL)"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_column_id"
+          ],
+          "referencedTable": "table_columns",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_column_mask_overrides_catalog_text",
+          "definition": "CHECK (((catalog_text)::text = ANY ((ARRAY[\u0027VISIBLE\u0027::character varying, \u0027HIDDEN\u0027::character varying])::text[])))"
         }
       ]
     },
@@ -1855,7 +2060,20 @@
         "consent_id",
         "owner_sid_norm"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "consent_id"
+          ],
+          "referencedTable": "consents",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "consent_column_rules",
@@ -1908,7 +2126,9 @@
             "consent_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "consent_event_deliveries",
@@ -1966,7 +2186,43 @@
         "event_id",
         "external_system_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
+    },
+    {
+      "name": "consent_event_heads",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "last_seq",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id"
+      ],
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "consent_event_heads_last_seq_check",
+          "definition": "CHECK ((last_seq \u003E= 0))"
+        }
+      ]
     },
     {
       "name": "consent_events",
@@ -2018,7 +2274,9 @@
         "tenant_id",
         "seq"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "consent_requests",
@@ -2240,7 +2498,9 @@
             "id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "consent_row_filters",
@@ -2323,7 +2583,9 @@
             "consent_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "consent_row_scopes",
@@ -2384,6 +2646,24 @@
             "tenant_id",
             "policy_name"
           ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "consent_id"
+          ],
+          "referencedTable": "consents",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_consent_row_scopes_uncovered",
+          "definition": "CHECK (((uncovered)::text = ANY ((ARRAY[\u0027DENY\u0027::character varying, \u0027SKIP\u0027::character varying])::text[])))"
         }
       ]
     },
@@ -2456,7 +2736,9 @@
         "scope_kind",
         "scope_ref"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "consent_write_rules",
@@ -2513,7 +2795,20 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "consent_id"
+          ],
+          "referencedTable": "consents",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "consents",
@@ -2712,7 +3007,8 @@
           "columns": [
             "tenant_id",
             "data_source"
-          ]
+          ],
+          "filter": "(object_pattern IS NOT NULL)"
         },
         {
           "name": "ix_consents_tenant_grant_source",
@@ -2746,7 +3042,8 @@
           "columns": [
             "consent_request_id",
             "renewal_count"
-          ]
+          ],
+          "filter": "((consent_request_id IS NOT NULL) AND (consent_request_id \u003C\u003E \u00270e3d5c1a-7b2f-4c8e-9a61-5f0d2b7c4e19\u0027::text) AND (profile_item_no IS NULL))"
         },
         {
           "name": "ux_consents_request_item_generation",
@@ -2755,7 +3052,31 @@
             "consent_request_id",
             "profile_item_no",
             "renewal_count"
-          ]
+          ],
+          "filter": "((consent_request_id IS NOT NULL) AND (consent_request_id \u003C\u003E \u00270e3d5c1a-7b2f-4c8e-9a61-5f0d2b7c4e19\u0027::text) AND (profile_item_no IS NOT NULL))"
+        }
+      ],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_consents_column_set_mode",
+          "definition": "CHECK (((column_set_mode)::text = ANY ((ARRAY[\u0027EXPLICIT\u0027::character varying, \u0027ALL_NON_HIDDEN\u0027::character varying])::text[])))"
+        },
+        {
+          "name": "ck_consents_pattern_source",
+          "definition": "CHECK (((object_pattern IS NULL) OR (data_source IS NOT NULL)))"
+        },
+        {
+          "name": "ck_consents_target",
+          "definition": "CHECK ((((table_id IS NOT NULL) AND (object_pattern IS NULL)) OR ((table_id IS NULL) AND (object_pattern IS NOT NULL))))"
+        },
+        {
+          "name": "ck_consents_workflow_mode",
+          "definition": "CHECK (((workflow_mode)::text = ANY ((ARRAY[\u0027INTERNAL\u0027::character varying, \u0027EXTERNAL\u0027::character varying])::text[])))"
+        },
+        {
+          "name": "consents_description_check",
+          "definition": "CHECK (((description IS NULL) OR (char_length(description) \u003C= 2000)))"
         }
       ]
     },
@@ -2806,7 +3127,9 @@
         "application",
         "query_name"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "data_classifications",
@@ -2876,7 +3199,14 @@
         "scope",
         "code"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_data_classifications_rank",
+          "definition": "CHECK (((restriction_rank \u003E= 0) AND (restriction_rank \u003C= 100)))"
+        }
+      ]
     },
     {
       "name": "data_product_versions",
@@ -2935,7 +3265,9 @@
         "product_id",
         "version"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "data_products",
@@ -3093,7 +3425,9 @@
             "id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "datasource_secrets",
@@ -3132,7 +3466,9 @@
       "primaryKey": [
         "secret_ref"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "doc_links",
@@ -3260,7 +3596,9 @@
             "link_digest"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "doc_official_documents",
@@ -3351,7 +3689,9 @@
             "updated_at"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "doc_tenant_documents",
@@ -3449,7 +3789,9 @@
             "updated_at"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "doc_tenant_usage",
@@ -3482,7 +3824,9 @@
       "primaryKey": [
         "tenant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "external_workflow_systems",
@@ -3575,7 +3919,9 @@
             "client_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "functional_right_mappings",
@@ -3641,7 +3987,9 @@
         "group_or_role",
         "functional_right"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "golden_queries",
@@ -3726,6 +4074,13 @@
             "source",
             "source_key"
           ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_golden_queries_source",
+          "definition": "CHECK (((source)::text = ANY ((ARRAY[\u0027DBT\u0027::character varying, \u0027CONFIG\u0027::character varying])::text[])))"
         }
       ]
     },
@@ -3868,7 +4223,9 @@
             "external_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "governance_domain_tables",
@@ -3917,7 +4274,22 @@
             "domain_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "tenant_id",
+            "domain_id"
+          ],
+          "referencedTable": "governance_domains",
+          "referencedColumns": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "governance_domains",
@@ -4014,6 +4386,17 @@
             "name"
           ]
         }
+      ],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_governance_domains_default_class",
+          "definition": "CHECK (((default_class IS NULL) OR ((default_class)::text = ANY ((ARRAY[\u0027PUBLIC\u0027::character varying, \u0027INTERNAL\u0027::character varying, \u0027CONFIDENTIAL\u0027::character varying, \u0027SECRET\u0027::character varying])::text[]))))"
+        },
+        {
+          "name": "ck_governance_domains_visibility",
+          "definition": "CHECK (((visibility)::text = ANY ((ARRAY[\u0027OPEN\u0027::character varying, \u0027ON_REQUEST\u0027::character varying])::text[])))"
+        }
       ]
     },
     {
@@ -4041,7 +4424,9 @@
       "primaryKey": [
         "tenant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "governance_manifest_proposals",
@@ -4146,7 +4531,9 @@
             "status"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "grant_record_heads",
@@ -4173,7 +4560,9 @@
       "primaryKey": [
         "tenant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "grant_record_heads_archive",
@@ -4213,7 +4602,9 @@
         "step",
         "tenant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "grant_records",
@@ -4355,7 +4746,9 @@
         "tenant_id",
         "seq"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "identity_group_members",
@@ -4407,7 +4800,9 @@
             "user_key"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "identity_group_nesting",
@@ -4453,7 +4848,9 @@
             "child_group_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "identity_groups",
@@ -4520,7 +4917,8 @@
             "tenant_id",
             "realm_id",
             "object_sid"
-          ]
+          ],
+          "filter": "(object_sid IS NOT NULL)"
         },
         {
           "name": "ux_identity_groups_ext",
@@ -4531,7 +4929,9 @@
             "external_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "identity_locks",
@@ -4578,7 +4978,9 @@
         "realm_id",
         "user_key"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "identity_users",
@@ -4687,7 +5089,8 @@
             "tenant_id",
             "realm_id",
             "entra_object_id"
-          ]
+          ],
+          "filter": "(entra_object_id IS NOT NULL)"
         },
         {
           "name": "ix_identity_users_tenant_realm_external_id",
@@ -4696,7 +5099,8 @@
             "tenant_id",
             "realm_id",
             "external_id"
-          ]
+          ],
+          "filter": "(external_id IS NOT NULL)"
         },
         {
           "name": "ix_identity_users_tenant_realm_immutable_id",
@@ -4705,7 +5109,8 @@
             "tenant_id",
             "realm_id",
             "immutable_id"
-          ]
+          ],
+          "filter": "(immutable_id IS NOT NULL)"
         },
         {
           "name": "ix_identity_users_tenant_realm_object_sid",
@@ -4714,7 +5119,8 @@
             "tenant_id",
             "realm_id",
             "object_sid"
-          ]
+          ],
+          "filter": "(object_sid IS NOT NULL)"
         },
         {
           "name": "ix_identity_users_tenant_realm_upn",
@@ -4723,7 +5129,8 @@
             "tenant_id",
             "realm_id",
             "upn"
-          ]
+          ],
+          "filter": "(upn IS NOT NULL)"
         },
         {
           "name": "ux_identity_users_ext",
@@ -4733,6 +5140,123 @@
             "realm_id",
             "external_id"
           ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": []
+    },
+    {
+      "name": "lineage_graph_state",
+      "columns": [
+        {
+          "name": "tenant_key",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "version",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_key"
+      ],
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_lineage_graph_state_version",
+          "definition": "CHECK ((version \u003E= 0))"
+        }
+      ]
+    },
+    {
+      "name": "lineage_nodes",
+      "columns": [
+        {
+          "name": "tenant_key",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "node_id",
+          "type": "CHARACTER VARYING(512)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "CHARACTER VARYING(512)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "node_type",
+          "type": "CHARACTER VARYING(24)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "downstream_ids_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "owner_team",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "owner_email",
+          "type": "CHARACTER VARYING(320)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "source",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_key",
+        "node_id"
+      ],
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_lineage_nodes_node_type",
+          "definition": "CHECK (((node_type)::text = ANY ((ARRAY[\u0027TABLE\u0027::character varying, \u0027COLUMN\u0027::character varying, \u0027DASHBOARD\u0027::character varying, \u0027PIPELINE\u0027::character varying, \u0027EXTERNAL_SERVICE\u0027::character varying])::text[])))"
+        },
+        {
+          "name": "ck_lineage_nodes_source",
+          "definition": "CHECK (((source)::text = \u0027DBT\u0027::text))"
         }
       ]
     },
@@ -4794,7 +5318,9 @@
             "audited_at"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "object_protection",
@@ -4840,6 +5366,12 @@
           "type": "TIMESTAMP WITH TIME ZONE",
           "family": "datetime",
           "nullable": false
+        },
+        {
+          "name": "source",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
         }
       ],
       "primaryKey": [
@@ -4847,7 +5379,22 @@
         "table_id",
         "column_name"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_object_protection_class",
+          "definition": "CHECK (((protection_class IS NULL) OR ((protection_class)::text = ANY ((ARRAY[\u0027PUBLIC\u0027::character varying, \u0027INTERNAL\u0027::character varying, \u0027CONFIDENTIAL\u0027::character varying, \u0027SECRET\u0027::character varying])::text[]))))"
+        },
+        {
+          "name": "ck_object_protection_mask_category",
+          "definition": "CHECK (((mask_category IS NULL) OR (upper((mask_category)::text) \u003C\u003E \u0027PUBLIC\u0027::text)))"
+        },
+        {
+          "name": "ck_object_protection_source",
+          "definition": "CHECK (((source)::text = ANY ((ARRAY[\u0027ADMIN\u0027::character varying, \u0027OWNER\u0027::character varying, \u0027PROPOSAL\u0027::character varying, \u0027INGESTION\u0027::character varying])::text[])))"
+        }
+      ]
     },
     {
       "name": "policy_epochs",
@@ -4915,7 +5462,9 @@
             "table_name"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "procedure_definitions",
@@ -5027,7 +5576,9 @@
             "updated_at"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "profile_assignment_items",
@@ -5087,7 +5638,9 @@
         "item_no",
         "owner_sid"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "scim_realm_sync_state",
@@ -5127,7 +5680,9 @@
         "tenant_id",
         "realm_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "semantic_manifests",
@@ -5190,7 +5745,9 @@
       "primaryKey": [
         "tenant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "table_catalog_settings",
@@ -5241,7 +5798,9 @@
       "primaryKey": [
         "table_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "table_columns",
@@ -5349,6 +5908,13 @@
             "column_name"
           ]
         }
+      ],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_table_columns_column_role",
+          "definition": "CHECK (((column_role IS NULL) OR ((column_role)::text = ANY ((ARRAY[\u0027dimension\u0027::character varying, \u0027measure\u0027::character varying])::text[]))))"
+        }
       ]
     },
     {
@@ -5392,6 +5958,13 @@
             "table_column_id"
           ]
         }
+      ],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "table_index_columns_column_ordinal_check",
+          "definition": "CHECK ((column_ordinal \u003E= 1))"
+        }
       ]
     },
     {
@@ -5434,7 +6007,9 @@
             "index_name"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "table_physical_index_columns",
@@ -5477,6 +6052,24 @@
             "table_column_id"
           ]
         }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "index_id"
+          ],
+          "referencedTable": "table_physical_indexes",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "table_physical_index_columns_column_ordinal_check",
+          "definition": "CHECK ((column_ordinal \u003E= 1))"
+        }
       ]
     },
     {
@@ -5512,6 +6105,24 @@
             "table_id",
             "index_ordinal"
           ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "tables",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "table_physical_indexes_index_ordinal_check",
+          "definition": "CHECK ((index_ordinal \u003E= 1))"
         }
       ]
     },
@@ -5555,6 +6166,13 @@
             "table_id",
             "table_column_id"
           ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "table_primary_key_columns_key_ordinal_check",
+          "definition": "CHECK ((key_ordinal \u003E= 1))"
         }
       ]
     },
@@ -5606,6 +6224,13 @@
             "relation_id",
             "parent_column"
           ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "table_relation_keys_key_ordinal_check",
+          "definition": "CHECK ((key_ordinal \u003E= 1))"
         }
       ]
     },
@@ -5682,6 +6307,13 @@
             "relation_name"
           ]
         }
+      ],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_table_relations_source",
+          "definition": "CHECK (((source)::text = ANY ((ARRAY[\u0027manual\u0027::character varying, \u0027dbt\u0027::character varying])::text[])))"
+        }
       ]
     },
     {
@@ -5727,7 +6359,9 @@
       "primaryKey": [
         "table_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "table_tags",
@@ -5767,7 +6401,9 @@
         "table_id",
         "tag"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "table_write_policies",
@@ -5852,7 +6488,9 @@
             "mode"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "tables",
@@ -6012,6 +6650,13 @@
             "table_name"
           ]
         }
+      ],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_tables_object_kind",
+          "definition": "CHECK (((object_kind)::text = ANY ((ARRAY[\u0027table\u0027::character varying, \u0027view\u0027::character varying, \u0027metric_view\u0027::character varying, \u0027procedure\u0027::character varying, \u0027semantic_model\u0027::character varying])::text[])))"
+        }
       ]
     },
     {
@@ -6045,7 +6690,9 @@
       "primaryKey": [
         "normalized_key"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "trusted_document_app_origins",
@@ -6067,7 +6714,20 @@
         "app_id",
         "origin"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "app_id"
+          ],
+          "referencedTable": "trusted_document_apps",
+          "referencedColumns": [
+            "app_id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "trusted_document_app_versions",
@@ -6113,7 +6773,25 @@
         "app_id",
         "version"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "app_id"
+          ],
+          "referencedTable": "trusted_document_apps",
+          "referencedColumns": [
+            "app_id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": [
+        {
+          "name": "trusted_document_app_versions_status_check",
+          "definition": "CHECK ((status = ANY (ARRAY[\u0027active\u0027::text, \u0027retired\u0027::text])))"
+        }
+      ]
     },
     {
       "name": "trusted_document_apps",
@@ -6140,7 +6818,9 @@
       "primaryKey": [
         "app_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "trusted_document_generation",
@@ -6161,7 +6841,14 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "trusted_document_generation_id_check",
+          "definition": "CHECK ((id = 1))"
+        }
+      ]
     },
     {
       "name": "trusted_document_hashes",
@@ -6190,7 +6877,27 @@
         "version",
         "hash"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "app_id",
+            "version"
+          ],
+          "referencedTable": "trusted_document_app_versions",
+          "referencedColumns": [
+            "app_id",
+            "version"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": [
+        {
+          "name": "trusted_document_hashes_hash_check",
+          "definition": "CHECK ((length(hash) = 64))"
+        }
+      ]
     },
     {
       "name": "uc_drift_revert_intents",
@@ -6250,7 +6957,9 @@
             "created_at"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "uc_grant_provisioning",
@@ -6312,7 +7021,9 @@
             "state"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "uc_provisioned_privileges",
@@ -6423,7 +7134,9 @@
             "privilege"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "uc_provisioning_fences",
@@ -6450,7 +7163,9 @@
       "primaryKey": [
         "data_source"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "usage_daily",
@@ -6679,7 +7394,9 @@
             "day"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "usage_grant_daily",
@@ -6774,7 +7491,9 @@
             "day"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "usage_grant_ref",
@@ -6820,7 +7539,9 @@
         "tenant_id",
         "grant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "usage_group_set",
@@ -6864,7 +7585,9 @@
             "group_sid"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "usage_tariff",
@@ -6977,7 +7700,9 @@
         "data_source",
         "version"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "virtual_filter_access_profiles",
@@ -7040,7 +7765,9 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "virtual_filter_generation",
@@ -7061,7 +7788,14 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "virtual_filter_generation_id_check",
+          "definition": "CHECK ((id = 1))"
+        }
+      ]
     },
     {
       "name": "virtual_filters",
@@ -7172,7 +7906,9 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "webhook_outbox",
@@ -7335,7 +8071,9 @@
             "event_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     }
   ]
 }

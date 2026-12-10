@@ -19,7 +19,7 @@ using Xunit;
 /// <summary>
 /// Issue #388 (WP-388-3, plan D-10): upgrade-path, adoption, concurrency, lock-timeout, history-integrity, per-step drift and
 /// least-privilege tests against the real PostgreSQL and SQL Server engines, plus the re-baseline rejection of legacy databases (issue #1585).
-/// The shipped catalogue holds only the frozen base <c>governance_base_v2</c>, so a test-only step <c>0002_test_add_probe_column</c>
+/// The shipped catalogue holds only the frozen base <c>governance_base_v3</c>, so a test-only step <c>0002_test_add_probe_column</c>
 /// (one additive nullable column on CONSENTS) is injected through the internal seam to exercise the step machinery.
 /// The dialect subclasses supply the SQL; the assertions are identical so that both engines are held to the same contract.
 /// </summary>

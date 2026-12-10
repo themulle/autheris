@@ -3,10 +3,10 @@
 #   - migration steps (Persistence/Migrations/Steps/**), the governance base SQL (Persistence/Migrations/Base/**), the retired
 #     *BaselineSchema.cs files and the v0001 shape snapshots may be added but never modified, deleted or renamed;
 #   - the goldens (Golden/GovernanceBaseline/*, Golden/GovernanceSteps/*) may only grow: the base content must stay a byte prefix.
-# One-time re-baseline epoch (governance_base_v2): the rule is active only while the diff ADDS the base-v2 golden and that file does not
-# exist at the merge base. It permits exactly: deleting the legacy steps, the two retired *BaselineSchema.cs files and the v1.5.0 golden,
-# and modifying the two v0001 shape snapshots and the two step checksum goldens. Everything else stays a violation. After the merge the
-# golden exists at the merge base, so the rule is inert.
+# One-time re-baseline epoch (governance_base_v3, issue #1785): the rule is active only while the diff ADDS the base-v3 golden and that file
+# does not exist at the merge base. It permits exactly: deleting the forward steps of v2, the two v2 base files (Base/governance-base.<engine>.sql)
+# and the base-v2 golden, and modifying the two v0001 shape snapshots and the two step checksum goldens. Everything else stays a violation.
+# After the merge the golden exists at the merge base, so the rule is inert. (The v2 epoch of #1585 is over and no longer encoded.)
 # Usage: check-governance-immutability.sh <base-ref> [head-ref]   (exit 0 = ok, 1 = violation, 2 = usage or git error)
 set -euo pipefail
 
@@ -36,7 +36,7 @@ append_only=(
 
 status=0
 
-base_golden='tests/Autheris.Tests.Architecture/Golden/GovernanceBaseline/base-v2.sha256'
+base_golden='tests/Autheris.Tests.Architecture/Golden/GovernanceBaseline/base-v3.sha256'
 epoch=0
 golden_change="$(git diff --no-renames --name-status "$merge_base" "$head_ref" -- "$base_golden" | cut -f1)"
 if [[ "$golden_change" == "A" ]] \
@@ -44,10 +44,10 @@ if [[ "$golden_change" == "A" ]] \
   epoch=1
 fi
 
-# Re-baseline epoch allowlist (inert unless epoch=1). Base/* is never listed here: it may only be added.
-epoch_immutable_delete='/Migrations/Steps/(postgresql|sqlserver)/[^/]+$|/Migrations/(PostgreSql|SqlServer)BaselineSchema\.cs$'
+# Re-baseline epoch allowlist (inert unless epoch=1). Base/* may only be added, except that the retired v2 base files may be deleted.
+epoch_immutable_delete='/Migrations/Steps/(postgresql|sqlserver)/[^/]+$|/Migrations/Base/governance-base\.(postgresql|sqlserver)\.sql$'
 epoch_immutable_modify='/Migrations/Shape/governance-shape\.(postgresql|sqlserver)\.v0001\.json$'
-epoch_golden_delete='/Golden/GovernanceBaseline/v1\.5\.0\.sha256$'
+epoch_golden_delete='/Golden/GovernanceBaseline/base-v2\.sha256$'
 epoch_golden_modify='/Golden/GovernanceSteps/checksums\.(postgresql|sqlserver)\.txt$'
 
 # WP-SIMPL-11: the SQLite governance store is removed on purpose (SEC-SIMPL-05). Its artefacts may be deleted; nothing else is exempt.

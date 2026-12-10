@@ -349,6 +349,11 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetRequiredService<TRepository>() is GovernanceRepository governanceRepository
                 ? new TableWritePolicyStore(governanceRepository, sp.GetRequiredService<IGovernanceSqlDialect>(), sp.GetService<TimeProvider>())
                 : EmptyTableWritePolicyRepository.Instance);
+        // Issue #1774: the lineage graph survives a restart in the governance store; this replaces the in-memory-only fallback.
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Replace(services, ServiceDescriptor.Singleton<ILineageGraphRepository>(sp =>
+            sp.GetRequiredService<TRepository>() is GovernanceRepository lineageRepository
+                ? new LineageGraphRepository(lineageRepository, sp.GetRequiredService<IGovernanceSqlDialect>(), sp.GetService<TimeProvider>())
+                : NullLineageGraphRepository.Instance));
         services.AddSingleton<Autheris.Application.Procedures.Interfaces.IProcedureDefinitionRepository>(sp =>
             sp.GetRequiredService<TRepository>() is GovernanceRepository governanceRepository
                 ? new Autheris.Infrastructure.Persistence.Procedures.ProcedureDefinitionStore(governanceRepository, sp.GetRequiredService<IGovernanceSqlDialect>())

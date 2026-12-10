@@ -11,7 +11,8 @@ namespace Autheris.Infrastructure.Persistence.Migrations;
 /// A governance migration step from version 2 on (version 1 is the embedded base, <see cref="GovernanceBaseStep"/>): embedded SQL (<c>Steps/&lt;engine&gt;/NNNN_name.sql</c>) plus its shape delta
 /// (<c>NNNN_name.shape.json</c>), plan D-2. The text is normalised once (BOM stripped, CRLF to LF); the checksum covers exactly that
 /// string and the batches executed are cut from the same string, so hash and execution cannot diverge (I388-SC-01).
-/// Header lines: <c>-- guard: SELECT ...</c> (1 = already applied, statements skipped) and <c>-- phase3: ID</c>.
+/// Header lines: <c>-- guard: SELECT ...</c> (1 = already applied, statements skipped), <c>-- phase3: ID</c> and
+/// <c>-- online-index: name</c> (an online index step: one index build that runs without a transaction, see <see cref="StepSqlLint"/>).
 /// </summary>
 internal sealed partial class SqlMigrationStep
 {
@@ -57,7 +58,7 @@ internal sealed partial class SqlMigrationStep
     }
 
     private SqlMigrationStep(
-        string engine, int version, string name, string sql, string checksum, string? guardSql, string? phase3Marker,
+        string engine, int version, string name, string sql, string checksum, string? guardSql, string? phase3Marker, string? onlineIndex,
         IReadOnlyList<string> batches, GovernanceSchemaShapeDelta shapeDelta)
     {
         Engine = engine;
@@ -67,6 +68,7 @@ internal sealed partial class SqlMigrationStep
         Checksum = checksum;
         GuardSql = guardSql;
         Phase3Marker = phase3Marker;
+        OnlineIndex = onlineIndex;
         Batches = batches;
         ShapeDelta = shapeDelta;
     }
@@ -85,6 +87,9 @@ internal sealed partial class SqlMigrationStep
     public string? GuardSql { get; }
 
     public string? Phase3Marker { get; }
+
+    /// <summary>The index name of an online index step (header <c>-- online-index:</c>); such a step runs without a transaction.</summary>
+    public string? OnlineIndex { get; }
 
     public IReadOnlyList<string> Batches { get; }
 
@@ -137,6 +142,7 @@ internal sealed partial class SqlMigrationStep
         var sql = Normalize(rawSql);
         string? guard = null;
         string? marker = null;
+        string? onlineIndex = null;
         foreach (var line in sql.Split('\n'))
         {
             var t = line.Trim();
@@ -159,9 +165,13 @@ internal sealed partial class SqlMigrationStep
             {
                 marker = header["phase3:".Length..].Trim();
             }
+            else if (header.StartsWith("online-index:", StringComparison.OrdinalIgnoreCase))
+            {
+                onlineIndex = header["online-index:".Length..].Trim();
+            }
         }
 
-        var violations = StepSqlLint.Validate(sql, guard, marker);
+        var violations = StepSqlLint.Validate(sql, guard, marker, onlineIndex, engine);
         if (violations.Count > 0)
         {
             throw new InvalidOperationException(
@@ -172,7 +182,7 @@ internal sealed partial class SqlMigrationStep
         var batches = engine == "sqlserver" ? SplitBatches(sql) : [sql];
 
         return new SqlMigrationStep(
-            engine, version, name, sql, ComputeChecksum(engine, version, name, sql), guard, marker, batches,
+            engine, version, name, sql, ComputeChecksum(engine, version, name, sql), guard, marker, onlineIndex, batches,
             GovernanceSchemaShapeDelta.Parse(shapeDeltaJson, $"{version:D4}_{name}"));
     }
 
@@ -250,9 +260,13 @@ internal sealed partial class SqlMigrationStep
         return steps;
     }
 
-    /// <summary>The runtime step: transactional, runs the guard, then the batches on the step transaction.</summary>
+    /// <summary>
+    /// The runtime step: runs the guard, then the batches on the step transaction. An online index step is not transactional (PostgreSQL
+    /// cannot build an index CONCURRENTLY inside a transaction); its single statement is idempotent through IF NOT EXISTS or the guard, and
+    /// the shape check after it reports a failed build (an invalid PostgreSQL index) as a missing index.
+    /// </summary>
     public MigrationStep ToMigrationStep() =>
-        new(Version, Name, Checksum, ApplyAsync, Transactional: true) { ShapeDelta = ShapeDelta };
+        new(Version, Name, Checksum, ApplyAsync, Transactional: OnlineIndex is null) { ShapeDelta = ShapeDelta };
 
     private async Task ApplyAsync(MigrationContext ctx)
     {

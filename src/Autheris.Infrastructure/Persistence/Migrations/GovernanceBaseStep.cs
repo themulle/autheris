@@ -4,16 +4,23 @@ using System.Text;
 namespace Autheris.Infrastructure.Persistence.Migrations;
 
 /// <summary>
-/// Step 0001 <c>governance_base_v2</c>: the frozen governance schema base, loaded from the embedded SQL file of the engine
-/// (<c>Base/governance-base.&lt;engine&gt;.sql</c>, batches separated by <c>-- batch</c>). The checksum is a content hash of the normalised
-/// text, so any edit of the base is a checksum mismatch. The base is non-idempotent and runs in one transaction: it either leaves the full
-/// schema and its history row or nothing. Databases created by the retired base are recognised by <see cref="DetectLegacyBase"/> and rejected.
+/// Step 0001 <c>governance_base_v3</c>: the frozen governance schema base, loaded from the embedded SQL file of the engine
+/// (<c>Base/governance-base-v3.&lt;engine&gt;.sql</c>, one section per table group, batches separated by <c>-- batch</c>). The checksum is a
+/// content hash of the normalised text, so any edit of the base is a checksum mismatch. The base is non-idempotent and runs in one
+/// transaction: it either leaves the full schema and its history row or nothing. Databases created by a retired base (<c>baseline_governance_schema</c>
+/// or <c>governance_base_v2</c>) are recognised by <see cref="DetectLegacyBase"/> and rejected.
 /// </summary>
 internal static class GovernanceBaseStep
 {
-    internal const string Name = "governance_base_v2";
+    internal const string Name = "governance_base_v3";
 
     internal const string LegacyBaseName = "baseline_governance_schema";
+
+    /// <summary>The retired v2 base, superseded by <see cref="Name"/> together with its forward steps.</summary>
+    internal const string RetiredV2BaseName = "governance_base_v2";
+
+    /// <summary>The names of every retired base; a history row 1 with one of them marks a database of an earlier build.</summary>
+    internal static readonly IReadOnlySet<string> RetiredBaseNames = new HashSet<string>(StringComparer.Ordinal) { LegacyBaseName, RetiredV2BaseName };
 
     private static readonly string[] LegacyStepFileNames =
     [
@@ -78,6 +85,13 @@ internal static class GovernanceBaseStep
         "0060_datasource_secrets"
     ];
 
+    /// <summary>The forward steps of the retired v2 base, folded into <see cref="Name"/>.</summary>
+    private static readonly string[] RetiredV2StepFileNames =
+    [
+        "0002_classification_source_provenance",
+        "0003_access_profile_assignment_decisions"
+    ];
+
     /// <summary>The identity checksums of the retired base on PostgreSQL and SQL Server.</summary>
     internal static readonly IReadOnlySet<string> LegacyBaseChecksums = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -106,12 +120,17 @@ internal static class GovernanceBaseStep
         "data_source_owners",
     };
 
-    /// <summary>The frozen (version, name) pairs of the retired steps 0002 to 0060. Future step names must never collide with them.</summary>
-    internal static readonly IReadOnlySet<(int Version, string Name)> LegacyStepNames = LegacyStepFileNames
+    /// <summary>The frozen (version, name) pairs of the retired steps 0002 to 0060 of the v1 base. Future step names must never collide with them.</summary>
+    internal static readonly IReadOnlySet<(int Version, string Name)> LegacyStepNames = ParseStepNames(LegacyStepFileNames);
+
+    /// <summary>The frozen (version, name) pairs of the retired forward steps of the v2 base. Future step names must never collide with them.</summary>
+    internal static readonly IReadOnlySet<(int Version, string Name)> RetiredV2StepNames = ParseStepNames(RetiredV2StepFileNames);
+
+    private static HashSet<(int Version, string Name)> ParseStepNames(IEnumerable<string> files) => files
         .Select(f => (Version: int.Parse(f.AsSpan(0, 4), CultureInfo.InvariantCulture), Name: f[5..]))
         .ToHashSet();
 
-    internal static string ResourceName(string engine) => $"governance-base.{engine}.sql";
+    internal static string ResourceName(string engine) => $"governance-base-v3.{engine}.sql";
 
     /// <summary>The normalised base SQL of an engine (BOM stripped, LF line endings). Fails closed when the resource is missing or empty.</summary>
     internal static string ReadSql(string engine)
@@ -143,9 +162,9 @@ internal static class GovernanceBaseStep
 
     /// <summary>
     /// Pure legacy detection over the applied history. Returns the fail-closed exception (code <c>GOVERNANCE_SCHEMA_UNSUPPORTED_BASE</c>)
-    /// when the database was created by the retired base, or null. A database is legacy when row 1 names the retired base or carries one of
-    /// its checksums, when any applied row is one of the retired steps (hybrid history), or when versions above 1 are applied while row 1 is
-    /// not exactly this base. Any other row 1 deviation is left to the history check, which fails closed as well.
+    /// when the database was created by a retired base, or null. A database is legacy when row 1 names a retired base (v1 or v2) or carries
+    /// one of the v1 checksums, when any applied row is one of the retired steps of v1 or v2 (hybrid history), or when versions above 1 are
+    /// applied while row 1 is not exactly this base. Any other row 1 deviation is left to the history check, which fails closed as well.
     /// </summary>
     internal static GovernanceSchemaDriftException? DetectLegacyBase(IReadOnlyCollection<(int Version, string Name, string Checksum)> applied, string expectedBaseChecksum, string expectedBaseName = Name)
     {
@@ -158,8 +177,8 @@ internal static class GovernanceBaseStep
 
         var maxApplied = applied.Max(a => a.Version);
         var row1 = applied.Where(a => a.Version == 1).ToArray();
-        var legacyRow1 = row1.Any(a => string.Equals(a.Name, LegacyBaseName, StringComparison.Ordinal) || LegacyBaseChecksums.Contains(a.Checksum));
-        var legacyStep = applied.Any(a => a.Version >= 2 && LegacyStepNames.Contains((a.Version, a.Name)));
+        var legacyRow1 = row1.Any(a => RetiredBaseNames.Contains(a.Name) || LegacyBaseChecksums.Contains(a.Checksum));
+        var legacyStep = applied.Any(a => a.Version >= 2 && (LegacyStepNames.Contains((a.Version, a.Name)) || RetiredV2StepNames.Contains((a.Version, a.Name))));
         var exactRow1 = row1.Length == 1 && string.Equals(row1[0].Name, expectedBaseName, StringComparison.Ordinal) && string.Equals(row1[0].Checksum, expectedBaseChecksum, StringComparison.Ordinal);
         var higherWithoutBase = maxApplied >= 2 && !exactRow1;
         if (!legacyRow1 && !legacyStep && !higherWithoutBase)
@@ -170,6 +189,6 @@ internal static class GovernanceBaseStep
         return new GovernanceSchemaDriftException(
             GovernanceMigrationCodes.UnsupportedBase,
             string.Create(CultureInfo.InvariantCulture,
-                $"The governance database was created by an earlier build (former base '{LegacyBaseName}') or is not based on '{Name}'; the highest applied version is {maxApplied:D4} and this build requires base '{Name}'. Recreate the governance database with this build; nothing was executed."));
+                $"The governance database was created by an earlier build (former base '{LegacyBaseName}' or '{RetiredV2BaseName}') or is not based on '{Name}'; the highest applied version is {maxApplied:D4} and this build requires base '{Name}'. Recreate the governance database with this build; nothing was executed."));
     }
 }

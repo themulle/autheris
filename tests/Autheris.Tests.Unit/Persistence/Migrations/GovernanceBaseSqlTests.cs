@@ -87,8 +87,8 @@ public sealed class GovernanceBaseSqlTests
         var step = GovernanceBaseStep.Load(engine);
 
         step.Version.ShouldBe(1);
-        step.Name.ShouldBe("governance_base_v2");
-        step.Checksum.ShouldBe(SqlMigrationStep.ComputeChecksum(engine, 1, "governance_base_v2", sql));
+        step.Name.ShouldBe("governance_base_v3");
+        step.Checksum.ShouldBe(SqlMigrationStep.ComputeChecksum(engine, 1, "governance_base_v3", sql));
         sql.ShouldNotContain('\r');
         GovernanceBaseStep.ComputeChecksum(engine, SqlMigrationStep.Normalize(sql.Replace("\n", "\r\n", StringComparison.Ordinal))).ShouldBe(step.Checksum);
         GovernanceBaseStep.ComputeChecksum(engine, SqlMigrationStep.Normalize("﻿" + sql)).ShouldBe(step.Checksum);

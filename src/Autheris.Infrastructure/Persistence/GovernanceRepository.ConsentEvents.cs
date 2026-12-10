@@ -60,12 +60,15 @@ public partial class GovernanceRepository : IConsentEventOutbox, IGrantExpirySto
         var isPg = _dialect is PostgreSqlGovernanceDialect;
         await AcquireConsentEventSeqLockAsync(conn, tx, tenantId, isPg, ct).ConfigureAwait(false);
 
+        // The sequence comes from the tenant's head row, never from MAX(seq): the retention purge may delete every event of a tenant, and
+        // the head keeps the sequence monotonic across it. The per-tenant lock above serialises the advance.
         long nextSeq;
         await using (var seqCmd = conn.CreateCommand())
         {
             seqCmd.Transaction = tx;
-            seqCmd.CommandText = "SELECT COALESCE(MAX(seq), 0) + 1 FROM CONSENT_EVENTS WHERE tenant_id = @tenant";
+            seqCmd.CommandText = isPg ? PgAdvanceConsentEventHeadSql : SqlServerAdvanceConsentEventHeadSql;
             seqCmd.AddBound("@tenant", tenantId.Value);
+            seqCmd.AddBound("@now", entry.CreatedAt.ToUniversalTime(), DbType.DateTimeOffset);
             var rawSeq = await seqCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
             nextSeq = Convert.ToInt64(rawSeq, CultureInfo.InvariantCulture);
         }
@@ -132,6 +135,16 @@ WHERE s.tenant_id = @tenant AND s.enabled = 1 AND s.system_role = 'OBSERVER'
         return nextSeq;
     }
 
+    private const string PgAdvanceConsentEventHeadSql = @"INSERT INTO CONSENT_EVENT_HEADS (tenant_id, last_seq, updated_at) VALUES (@tenant, 1, @now)
+ON CONFLICT (tenant_id) DO UPDATE SET last_seq = CONSENT_EVENT_HEADS.last_seq + 1, updated_at = EXCLUDED.updated_at
+RETURNING last_seq";
+
+    private const string SqlServerAdvanceConsentEventHeadSql = @"DECLARE @advanced TABLE (last_seq BIGINT NOT NULL);
+UPDATE dbo.CONSENT_EVENT_HEADS SET last_seq = last_seq + 1, updated_at = @now OUTPUT inserted.last_seq INTO @advanced WHERE tenant_id = @tenant;
+IF NOT EXISTS (SELECT 1 FROM @advanced)
+    INSERT INTO dbo.CONSENT_EVENT_HEADS (tenant_id, last_seq, updated_at) OUTPUT inserted.last_seq INTO @advanced VALUES (@tenant, 1, @now);
+SELECT last_seq FROM @advanced";
+
     private static Task AcquireConsentEventSeqLockAsync(
         DbConnection conn,
         DbTransaction tx,
@@ -141,7 +154,7 @@ WHERE s.tenant_id = @tenant AND s.enabled = 1 AND s.system_role = 'OBSERVER'
         AcquireTenantSequenceLockAsync(conn, tx, "consent-events:" + tenantId.Value, isPg, ct);
 
     /// <summary>
-    /// Serialises the per-tenant sequence allocation of a feed table (<c>MAX(seq) + 1</c>) for the rest of the transaction: a
+    /// Serialises the per-tenant sequence allocation of a feed table (head row or <c>MAX(seq) + 1</c>) for the rest of the transaction: a
     /// PostgreSQL transaction-scoped advisory lock or a SQL Server transaction-owned app lock on <paramref name="lockKey"/>.
     /// </summary>
     private static async Task AcquireTenantSequenceLockAsync(
@@ -397,9 +410,11 @@ ORDER BY e.seq ASC"
     }
 
     /// <summary>
-    /// A cursor is expired when it does not belong to the tenant's current sequence history: the log is empty, the cursor is beyond
-    /// the head (<c>MAX(seq)</c>, which the purge never removes), or events between the cursor and the oldest retained event were
-    /// purged. The head of the tenant is used for the per-system feed as well, because a system's own deliveries may be purged.
+    /// A cursor is expired when it does not belong to the tenant's current sequence history: it is beyond the head
+    /// (<c>consent_event_heads.last_seq</c>, 0 when the tenant never had an event), or events after the cursor were purged (the log is
+    /// empty or its oldest retained event is more than one past the cursor). The head of the tenant is used for the per-system feed as
+    /// well, because a system's own deliveries may be purged. Without retention nothing is purged, so the retained range is only
+    /// checked when a retention cutoff is configured.
     /// </summary>
     private static async Task<bool> IsConsentEventCursorExpiredAsync(
         DbConnection conn,
@@ -409,17 +424,27 @@ ORDER BY e.seq ASC"
         CancellationToken ct)
     {
         await using var rangeCmd = conn.CreateCommand();
-        rangeCmd.CommandText = "SELECT MIN(seq), MAX(seq) FROM CONSENT_EVENTS WHERE tenant_id = @tenant";
+        rangeCmd.CommandText = @"SELECT (SELECT h.last_seq FROM CONSENT_EVENT_HEADS h WHERE h.tenant_id = @tenant),
+       (SELECT MIN(e.seq) FROM CONSENT_EVENTS e WHERE e.tenant_id = @tenant)";
         rangeCmd.AddBound("@tenant", tenantId.Value);
         await using var reader = await rangeCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false) || reader.IsDBNull(1))
+        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             return true;
         }
 
-        var minSeq = Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture);
-        var headSeq = Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture);
-        return sinceSeq > headSeq || (checkRetainedRange && sinceSeq + 1 < minSeq);
+        var headSeq = reader.IsDBNull(0) ? 0L : Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture);
+        if (sinceSeq > headSeq)
+        {
+            return true;
+        }
+
+        if (!checkRetainedRange || sinceSeq >= headSeq)
+        {
+            return false;
+        }
+
+        return reader.IsDBNull(1) || sinceSeq + 1 < Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture);
     }
 
     public async Task<int> PurgeExpiredEventsAsync(DateTimeOffset olderThan, CancellationToken ct = default)
@@ -429,16 +454,13 @@ ORDER BY e.seq ASC"
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            // The newest event of each tenant is kept, whatever its age: it is the tenant's sequence head. Without it the next
-            // MAX(seq) + 1 would restart at 1 and a consumer holding an older cursor would silently miss the new events.
+            // Every event older than the cutoff goes, including a tenant's newest: the sequence continues from CONSENT_EVENT_HEADS,
+            // which the purge never touches.
             await using (var delDeliveries = conn.CreateCommand())
             {
                 delDeliveries.Transaction = tx;
                 delDeliveries.CommandText = @"DELETE FROM CONSENT_EVENT_DELIVERIES
-WHERE event_id IN (
-    SELECT e.id FROM CONSENT_EVENTS e
-    WHERE e.created_at < @cutoff
-      AND e.seq < (SELECT MAX(h.seq) FROM CONSENT_EVENTS h WHERE h.tenant_id = e.tenant_id))";
+WHERE event_id IN (SELECT e.id FROM CONSENT_EVENTS e WHERE e.created_at < @cutoff)";
                 delDeliveries.AddBound("@cutoff", cutoff, DbType.DateTimeOffset);
                 await delDeliveries.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
@@ -447,9 +469,7 @@ WHERE event_id IN (
             await using (var delEvents = conn.CreateCommand())
             {
                 delEvents.Transaction = tx;
-                delEvents.CommandText = @"DELETE FROM CONSENT_EVENTS
-WHERE created_at < @cutoff
-  AND seq < (SELECT MAX(h.seq) FROM CONSENT_EVENTS h WHERE h.tenant_id = CONSENT_EVENTS.tenant_id)";
+                delEvents.CommandText = "DELETE FROM CONSENT_EVENTS WHERE created_at < @cutoff";
                 delEvents.AddBound("@cutoff", cutoff, DbType.DateTimeOffset);
                 deleted = await delEvents.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }

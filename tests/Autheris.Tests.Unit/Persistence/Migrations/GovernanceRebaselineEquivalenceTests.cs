@@ -1,40 +1,12 @@
 using Autheris.Infrastructure.Persistence.Migrations;
-using Autheris.Infrastructure.Persistence.Migrations.Shape;
 using Shouldly;
 using Xunit;
 
 namespace Autheris.Tests.Unit.Persistence.Migrations;
 
+/// <summary>The frozen fixture of the retired v1 chain (base plus steps 0002 to 0060) used by the legacy-rejection tests.</summary>
 public sealed class GovernanceRebaselineEquivalenceTests
 {
-    [Theory]
-    [InlineData("postgresql")]
-    [InlineData("sqlserver")]
-    public void NewV0001Shape_EqualsLegacyBaseFoldedWithAllLegacySteps(string engine)
-    {
-        var expected = GovernanceSchemaShapeLoader.Serialize(LegacyGovernanceFixture.FoldAll(engine));
-
-        if (Environment.GetEnvironmentVariable("AUTHERIS_UPDATE_BASELINES") == "1")
-        {
-            var path = Path.Combine(
-                LegacyGovernanceFixture.RepoRoot(), "src", "Autheris.Infrastructure", "Persistence", "Migrations", "Shape", $"governance-shape.{engine}.v0001.json");
-            File.WriteAllText(path, expected, new System.Text.UTF8Encoding(false));
-            return;
-        }
-
-        // Table and index order are not part of the schema: the embedded snapshot is written from the catalog reader (integration test), the fold
-        // appends tables and indexes in step order. Compare with tables and indexes ordered by name; column and key order stay significant.
-        Canonical(GovernanceSchemaShapeLoader.LoadEmbedded(engine)).ShouldBe(Canonical(LegacyGovernanceFixture.FoldAll(engine)));
-    }
-
-    private static string Canonical(GovernanceSchemaShape shape) => GovernanceSchemaShapeLoader.Serialize(shape with
-    {
-        Tables = shape.Tables
-            .Select(t => t with { Indexes = t.Indexes.OrderBy(i => i.Name, StringComparer.Ordinal).ToArray() })
-            .OrderBy(t => t.Name, StringComparer.Ordinal)
-            .ToArray()
-    });
-
     [Theory]
     [InlineData("postgresql")]
     [InlineData("sqlserver")]

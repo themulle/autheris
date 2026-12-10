@@ -21,6 +21,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Lineage graph persistence** (#1774, #1785): with a PostgreSQL or SQL Server governance store the dbt lineage graph is persisted per tenant group (`lineage_nodes`, `lineage_graph_state`) and restored at startup, so lineage survives a restart. A write replaces one tenant group in one transaction and is rejected as a whole when a node exceeds a column bound.
+- **Schema shape verification of constraints** (#1785): `--verify-governance` and the startup check now also compare foreign keys (columns, referenced table, delete action), CHECK constraints and filtered-index predicates; a dropped or changed constraint is `GOVERNANCE_SCHEMA_DRIFT`.
+- **Migration step exceptions** (#1785): online index steps (`-- online-index:`, PostgreSQL `CREATE INDEX CONCURRENTLY IF NOT EXISTS` outside a transaction) and, behind a `-- phase3:` marker, index DDL on `AUDIT_LOG_ENTRIES` and the audit routine definitions; routine bodies stay linted.
+
+### Changed
+- **Breaking: governance schema re-baseline `governance_base_v3`** (#1785): migration `0001` is now `governance_base_v3` (the former base `governance_base_v2` with steps `0002` and `0003` folded in, plus `consent_event_heads`, `lineage_nodes` and `lineage_graph_state`). A governance database created by 2.8.0 or earlier fails at startup with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` before any statement runs and must be recreated (see `docs/operations/migration-simplification.md`, section 4a).
+
+### Fixed
+- **Consent event feed sequence** (#1786, #1785): the per-tenant sequence continues from `CONSENT_EVENT_HEADS` instead of `MAX(seq) + 1`, so the retention purge may delete every old event without the sequence restarting; a cursor beyond the head or below the retained range answers `CursorExpired`.
+
 ## [2.8.0] - 2026-12-10
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. It contains the API unification (#1570), which is **breaking for API clients**: read *Client migration* below before upgrading. Two forward governance schema steps run on startup: `0002_classification_source_provenance` and `0003_access_profile_assignment_decisions`. **Breaking for multi-replica installs:** a shared Data Protection key ring must be encrypted with a certificate (#1780; chart value `gateway.dataProtection.certificate.existingSecret`), and a canonical ClusterAdmin must send `X-Tenant-ID` on single-tenant administration routes (#1781).

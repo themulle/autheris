@@ -1,0 +1,4 @@
+a6330a5d8b5b4f1a16ef602666d10c659348089b10a6d43eb916638735e59afb  src/Autheris.Infrastructure/Persistence/Migrations/Base/governance-base-v3.postgresql.sql
+a52f8b88447a3424c787426326c1e7324b987a1d56a40c8586d0af8835781993  src/Autheris.Infrastructure/Persistence/Migrations/Base/governance-base-v3.sqlserver.sql
+56fc2955582f61cfb4349be900b8f9210007bfc8e8cfe31f6b202a001b05da22  src/Autheris.Infrastructure/Persistence/Migrations/Shape/governance-shape.postgresql.v0001.json
+bda4361bb9bd2118dca3b9c51db844e6850579529c667c06a903156f532c9521  src/Autheris.Infrastructure/Persistence/Migrations/Shape/governance-shape.sqlserver.v0001.json

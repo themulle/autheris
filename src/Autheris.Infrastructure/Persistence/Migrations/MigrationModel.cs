@@ -53,10 +53,10 @@ public sealed record MigrationContext(DbConnection Connection, DbTransaction? Tr
 /// <summary>
 /// One ordered schema migration. The <see cref="Checksum"/> is a declared identity token of the step content; it is stored with the
 /// applied version and a mismatch on a later start is treated as schema drift (startup fails).
-/// The frozen base is step 0001 <c>governance_base_v2</c>, an embedded SQL file whose checksum is a content hash; any edit to it is a
+/// The frozen base is step 0001 <c>governance_base_v3</c>, an embedded SQL file whose checksum is a content hash; any edit to it is a
 /// checksum mismatch. Later steps start at 0002 and are forward-only: add a new, higher version instead of editing an applied one.
-/// A database created by the retired base <c>baseline_governance_schema</c> is rejected with <c>GOVERNANCE_SCHEMA_UNSUPPORTED_BASE</c>
-/// and must be recreated; the read-only schema shape verifier detects any other mismatch instead of altering the database.
+/// A database created by a retired base (<c>baseline_governance_schema</c> or <c>governance_base_v2</c>) is rejected with
+/// <c>GOVERNANCE_SCHEMA_UNSUPPORTED_BASE</c> and must be recreated; the read-only schema shape verifier detects any other mismatch instead of altering the database.
 /// </summary>
 public sealed record MigrationStep(int Version, string Name, string Checksum, Func<MigrationContext, Task> Apply, bool Transactional = false)
 {

@@ -150,7 +150,7 @@ public sealed partial class DefaultTenantRatchetTests(ITestOutputHelper output)
             .Select(f => f.Path)
             .ToList();
 
-        holders.ShouldBeEmpty("the governance base (governance_base_v2) has no legacy-single-tenant column default");
+        holders.ShouldBeEmpty("the governance base (governance_base_v3) has no legacy-single-tenant column default");
     }
 
     [Fact]

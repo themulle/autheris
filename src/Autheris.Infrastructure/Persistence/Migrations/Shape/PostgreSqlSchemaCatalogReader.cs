@@ -61,25 +61,60 @@ internal sealed class PostgreSqlSchemaCatalogReader : IGovernanceSchemaCatalogRe
                 ct,
                 ("@n", name)).ConfigureAwait(false);
 
+            // An invalid index (a failed CREATE INDEX CONCURRENTLY) is not usable, so it is reported as missing.
             var indexRows = await RowsAsync(
                 session,
-                $"SELECT ic.relname::text, i.indisunique, COALESCE(a.attname::text, '(expression)'), k.ord FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid " +
+                $"SELECT ic.relname::text, i.indisunique, COALESCE(a.attname::text, '(expression)'), k.ord, pg_get_expr(i.indpred, i.indrelid) FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid " +
                 $"CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord) LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum " +
-                $"WHERE i.indrelid = {Resolve} AND NOT i.indisprimary AND k.ord <= i.indnkeyatts " +
+                $"WHERE i.indrelid = {Resolve} AND NOT i.indisprimary AND i.indisvalid AND k.ord <= i.indnkeyatts " +
                 $"AND NOT EXISTS (SELECT 1 FROM pg_constraint con WHERE con.conindid = i.indexrelid AND con.contype IN ('p', 'u', 'x')) ORDER BY ic.relname, k.ord",
-                4,
+                5,
                 ct,
                 ("@n", name)).ConfigureAwait(false);
             var indexes = indexRows
                 .GroupBy(r => Str(r[0]), StringComparer.Ordinal)
-                .Select(g => new SchemaIndex(g.Key, Bool(g.First()[1]), g.Select(r => Str(r[2])).ToArray()))
+                .Select(g => new SchemaIndex(g.Key, Bool(g.First()[1]), g.Select(r => Str(r[2])).ToArray(), g.First()[4] is null ? null : Str(g.First()[4])))
                 .ToArray();
 
-            tables.Add(new SchemaTable(name, columns, keyRows.Select(r => Str(r[0])).ToArray(), indexes));
+            var foreignKeyRows = await RowsAsync(
+                session,
+                $"SELECT con.conname::text, a.attname::text, rc.relname::text, ra.attname::text, con.confdeltype::text, k.ord FROM pg_constraint con " +
+                $"JOIN pg_class rc ON rc.oid = con.confrelid CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(attnum, refattnum, ord) " +
+                $"JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum JOIN pg_attribute ra ON ra.attrelid = con.confrelid AND ra.attnum = k.refattnum " +
+                $"WHERE con.conrelid = {Resolve} AND con.contype = 'f' ORDER BY con.conname, k.ord",
+                6,
+                ct,
+                ("@n", name)).ConfigureAwait(false);
+            var foreignKeys = foreignKeyRows
+                .GroupBy(r => Str(r[0]), StringComparer.Ordinal)
+                .Select(g => new SchemaForeignKey(g.Select(r => Str(r[1])).ToArray(), Str(g.First()[2]), g.Select(r => Str(r[3])).ToArray(), DeleteAction(Str(g.First()[4]))))
+                .OrderBy(f => string.Join(",", f.Columns), StringComparer.Ordinal)
+                .ThenBy(f => f.ReferencedTable, StringComparer.Ordinal)
+                .ToArray();
+
+            var checkRows = await RowsAsync(
+                session,
+                $"SELECT con.conname::text, pg_get_constraintdef(con.oid) FROM pg_constraint con WHERE con.conrelid = {Resolve} AND con.contype = 'c' ORDER BY con.conname",
+                2,
+                ct,
+                ("@n", name)).ConfigureAwait(false);
+            var checks = checkRows.Select(r => new SchemaCheck(Str(r[0]), Str(r[1]))).ToArray();
+
+            tables.Add(new SchemaTable(name, columns, keyRows.Select(r => Str(r[0])).ToArray(), indexes, foreignKeys, checks));
         }
 
         return new GovernanceSchemaShape("postgresql", tables);
     }
+
+    /// <summary><c>pg_constraint.confdeltype</c> to the engine-neutral delete action.</summary>
+    internal static string DeleteAction(string code) => code switch
+    {
+        "c" => "CASCADE",
+        "n" => "SET_NULL",
+        "d" => "SET_DEFAULT",
+        "r" => "RESTRICT",
+        _ => "NO_ACTION"
+    };
 
     internal static string Family(string typname) => typname switch
     {

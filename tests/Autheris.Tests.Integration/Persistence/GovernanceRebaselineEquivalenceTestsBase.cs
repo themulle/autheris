@@ -4,14 +4,13 @@ using System;
 using System.Data.Common;
 using System.Linq;
 using System.Threading.Tasks;
-using Autheris.Tests.Integration.Persistence.LegacyGovernanceBase;
 using Shouldly;
 using Xunit;
 
 /// <summary>
-/// Proves that the folded base <c>governance_base_v2</c> creates exactly what the retired base plus its 59 steps created (catalog dump and seed
-/// rows), that the catalog dump is able to see the security-relevant objects (audit trigger, audit function body, CHECK and unique constraints),
-/// and that the append-only audit guard of the new base rejects UPDATE, DELETE and TRUNCATE. The dialect subclasses supply the SQL.
+/// Proves that the catalog dump of a fresh base (<c>governance_base_v3</c>) is able to see the security-relevant objects (audit trigger,
+/// audit function body, CHECK and unique constraints), and that the append-only audit guard of the base rejects UPDATE, DELETE and TRUNCATE.
+/// (The v2 equivalence with the retired v1 chain ended with the v3 re-baseline, issue #1785.) The dialect subclasses supply the SQL.
 /// </summary>
 [Trait("Category", "Security")]
 public abstract class GovernanceRebaselineEquivalenceTestsBase
@@ -65,28 +64,6 @@ public abstract class GovernanceRebaselineEquivalenceTestsBase
         await ApplyBaseOnlyAsync(db.ConnectionString);
         return await GovernanceCatalogDump.DumpAsync(Engine, db.ConnectionString);
     }
-
-    [Fact]
-    public Task FreshNewBase_CatalogAndSeedsEqualLegacyBasePlusAllSteps() => WithDbAsync(async fresh =>
-    {
-        var newDump = await DumpOfFreshNewBaseAsync(fresh);
-
-        var legacy = await NewDbAsync();
-        legacy.ShouldNotBeNull();
-        try
-        {
-            await LegacyGovernanceSchemaBuilder.BuildAsync(Engine, legacy.ConnectionString, LegacyGovernanceSchemaBuilder.LastLegacyVersion, writeHistory: false);
-            var legacyDump = await GovernanceCatalogDump.DumpAsync(Engine, legacy.ConnectionString);
-
-            newDump.ShouldContain(l => l.Contains("trg_audit_append_only", StringComparison.Ordinal), "the audit trigger is part of the dump (negative control)");
-            newDump.ShouldContain(l => l.StartsWith("[seeds]", StringComparison.Ordinal), "the seed rows are part of the dump (negative control)");
-            GovernanceCatalogDump.AssertEqual(legacyDump, newDump, "legacy base + steps", "new base");
-        }
-        finally
-        {
-            await legacy.Dispose();
-        }
-    });
 
     private Task AssertDumpDetectsAsync(string mutationSql, string expectedFragment) => WithDbAsync(async db =>
     {
