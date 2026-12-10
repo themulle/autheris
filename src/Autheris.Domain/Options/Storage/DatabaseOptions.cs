@@ -50,6 +50,7 @@ public sealed class SqlDataSourceOptions
 
     /// <summary>Global settings of the declarative HTTP data sources (web-api tables).</summary>
     public HttpDataSourceOptions Http { get; init; } = new();
+
 }
 
 public sealed class DataSourceConnectionOptions

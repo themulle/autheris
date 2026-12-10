@@ -33,7 +33,11 @@ public static class ProductLoadingServiceExtensions
             sp.GetService<ILogger<ProductLoadService>>(),
             sp.GetService<IProductCatalogStore>(),
             sp.GetService<IProductBaseObjectCheck>(),
-            sp.GetService<ProductUsageTracker>()));
+            sp.GetService<ProductUsageTracker>())
+        {
+            // a load holds a source connection: host shutdown ends it instead of waiting for its runtime limit
+            ShutdownToken = sp.GetService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>()?.ApplicationStopping ?? default
+        });
         services.TryAddSingleton<IProductResultRouter>(sp => new ProductResultRouter(
             sp.GetRequiredService<IDataProductRepository>(),
             sp.GetRequiredService<ProductLoadService>(),

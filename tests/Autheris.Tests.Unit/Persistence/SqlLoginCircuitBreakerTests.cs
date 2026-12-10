@@ -223,4 +223,73 @@ public sealed class SqlLoginCircuitBreakerTests
         Should.Throw<ArgumentException>(() => SqlServerWindowsAuthConfigurator.MaterializeNtlmUserFile("DOM", "svc", password, dir));
         Directory.Exists(dir).ShouldBeFalse();
     }
+    private static DataSourceConnectionOptions KerberosSource() => new()
+    {
+        Provider = "SqlServer",
+        ConnectionString = "Server=infor,1433;Database=LN;Integrated Security=true;",
+        WindowsAuth = new SqlServerWindowsAuthOptions
+        {
+            Mode = SqlServerWindowsAuthMode.Kerberos,
+            KerberosCachePath = "/var/run/krb5/ccache",
+            KerberosKeytabPath = "/etc/krb5/svc.keytab"
+        }
+    };
+
+    [Fact]
+    public void Renewed_kerberos_ticket_lifts_the_block()
+    {
+        var stamps = new Dictionary<string, DateTime?> { ["/var/run/krb5/ccache"] = new DateTime(2026, 12, 9, 8, 0, 0, DateTimeKind.Utc) };
+        var breaker = new SqlLoginCircuitBreaker(new FakeTimeProvider(), credentialStamp: p => stamps.GetValueOrDefault(Path.GetFullPath(p)));
+        breaker.RecordFailure(KerberosSource(), LoginRejected()).ShouldBeTrue();
+        Should.Throw<SqlSourceLoginBlockedException>(() => breaker.ThrowIfOpen(KerberosSource()));
+
+        // the sidecar renews the ticket: the credential cache is rewritten
+        stamps["/var/run/krb5/ccache"] = new DateTime(2026, 12, 9, 8, 5, 0, DateTimeKind.Utc);
+
+        Should.NotThrow(() => breaker.ThrowIfOpen(KerberosSource()));
+    }
+
+    [Fact]
+    public void Rotated_keytab_lifts_the_block()
+    {
+        var stamps = new Dictionary<string, DateTime?>();
+        var breaker = new SqlLoginCircuitBreaker(new FakeTimeProvider(), credentialStamp: p => stamps.GetValueOrDefault(Path.GetFullPath(p)));
+        breaker.RecordFailure(KerberosSource(), LoginRejected());
+
+        stamps[Path.GetFullPath("/etc/krb5/svc.keytab")] = DateTime.UtcNow;
+
+        Should.NotThrow(() => breaker.ThrowIfOpen(KerberosSource()));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Breaker_stays_open_when_credential_stamp_unchanged()
+    {
+        int reads = 0;
+        var breaker = new SqlLoginCircuitBreaker(new FakeTimeProvider(), credentialStamp: _ =>
+        {
+            reads++;
+            return reads % 2 == 0 ? throw new IOException("unreadable") : null;
+        });
+        breaker.RecordFailure(KerberosSource(), LoginRejected());
+
+        // an unreadable or missing credential file never counts as a change
+        for (int i = 0; i < 4; i++)
+        {
+            Should.Throw<SqlSourceLoginBlockedException>(() => breaker.ThrowIfOpen(KerberosSource()));
+        }
+    }
+
+    [Fact]
+    public void Password_logins_have_no_credential_stamp()
+    {
+        int reads = 0;
+        var breaker = new SqlLoginCircuitBreaker(new FakeTimeProvider(), credentialStamp: _ => { reads++; return DateTime.UtcNow; });
+        var sqlLogin = new DataSourceConnectionOptions { Provider = "SqlServer", ConnectionString = "Server=h;User ID=u;", PasswordKeyVaultRef = "kv://pw" };
+
+        breaker.RecordFailure(sqlLogin, LoginRejected());
+
+        Should.Throw<SqlSourceLoginBlockedException>(() => breaker.ThrowIfOpen(sqlLogin));
+        reads.ShouldBe(0);
+    }
 }

@@ -472,7 +472,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
         public override string GetString(int ordinal) => "row1";
     }
 
-    private sealed class SingleTableMetadataRepository(TableMetadata table) : ITableMetadataRepository
+    internal sealed class SingleTableMetadataRepository(TableMetadata table) : ITableMetadataRepository
     {
         public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier tableId, CancellationToken ct = default) =>
             Task.FromResult<TableMetadata?>(string.Equals(tableId.TableName, table.Identifier.TableName, StringComparison.OrdinalIgnoreCase) ? table : null);
@@ -492,7 +492,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
             throw new NotSupportedException();
     }
 
-    private sealed class EmptyConsentRepository : IConsentRepository
+    internal sealed class EmptyConsentRepository : IConsentRepository
     {
         public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([]);
@@ -512,7 +512,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
             Task.CompletedTask;
     }
 
-    private sealed class AllowAllConsentResolutionService : IConsentResolutionService
+    internal sealed class AllowAllConsentResolutionService : IConsentResolutionService
     {
         public TableAccessDecision ResolveAccess(
             Sid userSid,
@@ -530,7 +530,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
                 hasUnconstrainedColumnAllow: true);
     }
 
-    private sealed class NoOpDbSessionContextInitializer : IDbSessionContextInitializer
+    internal sealed class NoOpDbSessionContextInitializer : IDbSessionContextInitializer
     {
         public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, DatabaseDialect dialect, TenantId tenantId, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
             Task.FromResult<DbTransaction?>(null);

@@ -25,6 +25,7 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
     private readonly IServiceProvider? _services;
     private readonly Microsoft.Extensions.Logging.ILogger? _logger;
     private readonly SqlLoginCircuitBreaker _loginBreaker;
+    private Autheris.Application.DataSources.IDataSourceOptionsResolver? _profileResolver;
 
     public SqlConnectionFactory()
         : this(null, null)
@@ -123,6 +124,9 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
         {
             throw new InvalidOperationException(tlsError);
         }
+
+        // Pool size, default command timeout and (SQL Server) pool blocking period from the data source profile; the connection string wins.
+        connectionString = ApplyProfile(dialect, options, connectionString);
 
         DbConnection connection = dialect switch
         {
@@ -281,23 +285,67 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
             ?? throw new NotSupportedException("The Databricks REST client is not registered; a Databricks data source cannot be opened.");
 
         // The client resolves the section by data source name; the options instance is the configured one, so find its name by identity.
-        string? dataSourceName = null;
-        if (_services?.GetService<IOptions<GatewayOptions>>()?.Value.DataSources.Connections is { } connections)
-        {
-            foreach (var (name, candidate) in connections)
-            {
-                if (ReferenceEquals(candidate, options))
-                {
-                    dataSourceName = name;
-                    break;
-                }
-            }
-        }
+        string? dataSourceName = ResolveDataSourceName(options, matchWriteConnection: false);
 
         var delegationContext = _services?.GetService<IDelegationContextProvider>()?.ResolveDelegationContext();
         var connection = new DatabricksDbConnection(client, settings, dataSourceName, delegationContext);
         await connection.OpenAsync(ct).ConfigureAwait(false);
         return connection;
+    }
+
+    /// <summary>
+    /// The configured name of <paramref name="options"/>: the entry of <c>Gateway:DataSources:Connections</c> it is (by identity) or, with
+    /// <paramref name="matchWriteConnection"/>, the entry whose write connection it was derived from.
+    /// </summary>
+    private string? ResolveDataSourceName(DataSourceConnectionOptions options, bool matchWriteConnection)
+    {
+        if (_services?.GetService<IOptions<GatewayOptions>>()?.Value.DataSources.Connections is not { } connections)
+        {
+            return null;
+        }
+
+        foreach (var (name, candidate) in connections)
+        {
+            if (ReferenceEquals(candidate, options))
+            {
+                return name;
+            }
+        }
+
+        if (matchWriteConnection)
+        {
+            foreach (var (name, candidate) in connections)
+            {
+                if (!string.IsNullOrEmpty(candidate.WriteConnectionString) &&
+                    string.Equals(candidate.WriteConnectionString, options.ConnectionString, StringComparison.Ordinal) &&
+                    string.Equals(candidate.Provider, options.Provider, StringComparison.OrdinalIgnoreCase))
+                {
+                    return name;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The pool settings of the data source profile (<c>Gateway:DataSources:Configuration</c>); an unnamed source gets the <c>Defaults</c>
+    /// profile. Without a resolver (bare construction) nothing is configured.
+    /// </summary>
+    internal string ApplyProfile(DatabaseDialect dialect, DataSourceConnectionOptions options, string connectionString) =>
+        SourceConnectionStringTuning.Apply(dialect, connectionString, ResolvePoolSettings(options));
+
+    private SourcePoolSettings ResolvePoolSettings(DataSourceConnectionOptions options)
+    {
+        var resolver = _profileResolver ??= _services?.GetService<Autheris.Application.DataSources.IDataSourceOptionsResolver>();
+        if (resolver is null)
+        {
+            return default;
+        }
+
+        var name = ResolveDataSourceName(options, matchWriteConnection: true);
+        var profile = resolver.Resolve(name);
+        return new SourcePoolSettings(profile.MinPoolSize, profile.MaxPoolSize, (int)Math.Ceiling(profile.CommandTimeout.TotalSeconds));
     }
 
     /// <summary>
@@ -352,6 +400,16 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
 
     private static NotSupportedException UnsupportedProvider(string? provider) =>
         new($"SQL provider '{provider}' is not supported. Supported providers are: 'SqlServer', 'PostgreSql', 'Oracle', 'Databricks'.");
+
+    /// <summary>Readiness probe statement: a constant <c>SELECT 1</c> (<c>FROM DUAL</c> on Oracle) on an open governed connection.</summary>
+    public static async Task PingAsync(DbConnection connection, DatabaseDialect dialect, int timeoutSeconds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = dialect == DatabaseDialect.Oracle ? "SELECT 1 FROM DUAL" : "SELECT 1";
+        cmd.CommandTimeout = Math.Max(1, timeoutSeconds);
+        _ = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Issue #132: Verifies physical SQL Server instance identity

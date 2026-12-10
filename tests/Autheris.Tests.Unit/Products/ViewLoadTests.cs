@@ -199,6 +199,34 @@ public sealed class ViewLoadTests
     }
 
     [Fact]
+    public void Product_without_runtime_limit_gets_the_default_runtime()
+    {
+        ProductLoadService.EffectiveLimits(new ProductLimits(0, 0, 0), ProductLoadCaps.Default).MaxRuntimeSeconds
+            .ShouldBe(ProductLoadCaps.FallbackRuntimeSeconds, "a load holds a source connection; it never runs unbounded by default");
+        ProductLoadService.EffectiveLimits(new ProductLimits(0, 0, 600), ProductLoadCaps.Default).MaxRuntimeSeconds
+            .ShouldBe(600, "an explicit product limit up to the cap stays");
+        ProductLoadService.EffectiveLimits(new ProductLimits(0, 0, 5000), ProductLoadCaps.Default).MaxRuntimeSeconds
+            .ShouldBe(900);
+        ProductLoadService.EffectiveLimits(new ProductLimits(0, 0, 0), new ProductLoadCaps(0, 0, 0)).MaxRuntimeSeconds
+            .ShouldBe(ProductLoadCaps.FallbackRuntimeSeconds, "without any cap the default still applies");
+    }
+
+    [Fact]
+    public async Task Shared_load_stops_on_host_shutdown()
+    {
+        var product = await CreateAsync(new LoadSettings(LoadMode.OnDemand, TtlMinutes: 5));
+        using var shutdown = new CancellationTokenSource();
+        _runner.Gate = new TaskCompletionSource();
+        var service = new ProductLoadService(_h.Store, _runner, _store, _catalog, _cluster, _h.Audit, _time) { Caps = _caps, ShutdownToken = shutdown.Token };
+
+        var waiting = service.GetResultAsync(product);
+        await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await shutdown.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
     public async Task Global_caps_apply_to_a_product_without_limits()
     {
         _caps = new ProductLoadCaps(1, 0, 0);

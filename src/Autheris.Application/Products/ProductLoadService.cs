@@ -55,11 +55,21 @@ public sealed class ProductLoadService(
     public DateTimeOffset? LoadedAt(DataProduct product) =>
         catalog.TryGet(ProductSource.CacheKey(product.Tenant, product.Schema, product.Name), out var meta) && meta is not null ? meta.LastRefreshedAt : null;
 
-    /// <summary>The limits of a load: the product limit lowered to the global cap (a zero means no limit on that side).</summary>
+    /// <summary>
+    /// The limits of a load: the product limit lowered to the global cap (a zero means no limit on that side). A product without a runtime
+    /// limit gets the default runtime (<see cref="ProductLoadCaps.DefaultRuntimeSeconds"/>, capped too): a load holds a source connection
+    /// and its read locks for its whole runtime.
+    /// </summary>
     internal static ProductLimits EffectiveLimits(ProductLimits product, ProductLoadCaps caps) => new(
         Cap(product.MaxRows, caps.MaxRows),
         Cap(product.MaxBytes, caps.MaxBytes),
-        (int)Cap(product.MaxRuntimeSeconds, caps.MaxRuntimeSeconds));
+        (int)Cap(product.MaxRuntimeSeconds > 0 ? product.MaxRuntimeSeconds : caps.DefaultRuntimeSeconds, caps.MaxRuntimeSeconds));
+
+    /// <summary>
+    /// Ends in-flight loads when the host stops. Loads run on their own token (a waiter that gives up never cancels the shared load), so
+    /// without it a shutdown would wait for, or abandon, a load that still holds a source connection.
+    /// </summary>
+    public CancellationToken ShutdownToken { get; init; }
 
     /// <summary>The global caps of a load: fixed limits of the gateway, not configuration (tests set them per instance).</summary>
     internal ProductLoadCaps Caps { get; init; } = ProductLoadCaps.Default;
@@ -93,7 +103,7 @@ public sealed class ProductLoadService(
 
         var key = ProductSource.CacheKey(current.Tenant, current.Schema, current.Name);
         var limits = EffectiveLimits(current.Limits, Caps);
-        var runtime = limits.MaxRuntimeSeconds > 0 ? TimeSpan.FromSeconds(limits.MaxRuntimeSeconds) : TimeSpan.FromHours(1);
+        var runtime = TimeSpan.FromSeconds(limits.MaxRuntimeSeconds > 0 ? limits.MaxRuntimeSeconds : ProductLoadCaps.FallbackRuntimeSeconds);
         var held = await cluster.TryAcquireLeaseAsync($"product-load:{key}", runtime + LeaseSlack, ct).ConfigureAwait(false)
             ?? throw new ProductLoadException(ProductErrorCodes.LoadInProgress);
         await using var lease = held;
@@ -272,7 +282,7 @@ public sealed class ProductLoadService(
 
                 try
                 {
-                    return await LoadAsync(product, CancellationToken.None).ConfigureAwait(false);
+                    return await LoadAsync(product, ShutdownToken).ConfigureAwait(false);
                 }
                 catch (ProductLoadException ex) when (ex.Code == ProductErrorCodes.LoadInProgress)
                 {
@@ -289,7 +299,7 @@ public sealed class ProductLoadService(
                     }
 
                     retrying = true;
-                    await Task.Delay(LeasePollInterval).ConfigureAwait(false);
+                    await Task.Delay(LeasePollInterval, ShutdownToken).ConfigureAwait(false);
                 }
             }
         }
@@ -465,8 +475,14 @@ public sealed class ProductLoadService(
     };
 }
 
-/// <summary>Global caps of a data product load (0 = no cap): a product limit above a cap is lowered to the cap.</summary>
-internal sealed record ProductLoadCaps(long MaxRows, long MaxBytes, int MaxRuntimeSeconds)
+/// <summary>
+/// Global caps of a data product load (0 = no cap): a product limit above a cap is lowered to the cap. <paramref name="DefaultRuntimeSeconds"/>
+/// is the runtime limit of a product that sets none.
+/// </summary>
+internal sealed record ProductLoadCaps(long MaxRows, long MaxBytes, int MaxRuntimeSeconds, int DefaultRuntimeSeconds = ProductLoadCaps.FallbackRuntimeSeconds)
 {
+    /// <summary>Runtime limit of a product without <c>maxRuntimeSeconds</c>, and the hard fallback when every cap is off.</summary>
+    public const int FallbackRuntimeSeconds = 300;
+
     public static ProductLoadCaps Default { get; } = new(10_000_000, 2L * 1024 * 1024 * 1024, 900);
 }

@@ -26,11 +26,16 @@ internal sealed class SqlLoginCircuitBreaker
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly TimeProvider _time;
     private readonly ILogger? _logger;
+    private readonly Func<string, DateTime?> _credentialStamp;
 
-    public SqlLoginCircuitBreaker(TimeProvider? time = null, ILogger? logger = null)
+    /// <param name="credentialStamp">
+    /// Last-write time of a credential file (Kerberos credential cache, keytab, NTLM user file); null when it does not exist. Test seam.
+    /// </param>
+    public SqlLoginCircuitBreaker(TimeProvider? time = null, ILogger? logger = null, Func<string, DateTime?>? credentialStamp = null)
     {
         _time = time ?? TimeProvider.System;
         _logger = logger;
+        _credentialStamp = credentialStamp ?? FileStamp;
     }
 
     /// <summary>Throws <see cref="SqlSourceLoginBlockedException"/> while the breaker of this credential identity is open.</summary>
@@ -44,6 +49,16 @@ internal sealed class SqlLoginCircuitBreaker
         string key = Fingerprint(options);
         if (!_entries.TryGetValue(key, out var entry))
         {
+            // same configuration, changed credential material (renewed Kerberos ticket, rotated keytab or NTLM file): the block is lifted
+            string prefix = IdentityPrefix(key);
+            foreach (var stale in _entries.Keys)
+            {
+                if (stale.StartsWith(prefix, StringComparison.Ordinal) && _entries.TryRemove(stale, out _))
+                {
+                    _logger?.LogInformation("SQL Server login block lifted: the credential files of the data source changed since the failed login.");
+                }
+            }
+
             return;
         }
 
@@ -62,7 +77,14 @@ internal sealed class SqlLoginCircuitBreaker
     {
         if (!_entries.IsEmpty)
         {
-            _entries.TryRemove(Fingerprint(options), out _);
+            string prefix = IdentityPrefix(Fingerprint(options));
+            foreach (var key in _entries.Keys)
+            {
+                if (key.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    _entries.TryRemove(key, out _);
+                }
+            }
         }
     }
 
@@ -105,15 +127,66 @@ internal sealed class SqlLoginCircuitBreaker
         return false;
     }
 
-    internal static string Fingerprint(DataSourceConnectionOptions options)
+    /// <summary>
+    /// The breaker key: <c>identity:stamp</c>. The identity is a hash of the configuration (connection string and WindowsAuth settings, never
+    /// a resolved secret); the stamp is a hash of the last-write times of the credential files, so a renewed ticket or rotated keytab lifts
+    /// the block while repeated failures with unchanged credentials keep it. A missing or unreadable file always yields the same stamp.
+    /// </summary>
+    internal string Fingerprint(DataSourceConnectionOptions options)
     {
         var w = options.WindowsAuth;
         string text = string.Join('\u001f',
             options.Provider, options.ConnectionString, options.PasswordKeyVaultRef,
             w?.Mode, w?.Domain, w?.Username, w?.PasswordRef, w?.NtlmUserFilePath, w?.ServicePrincipalName,
             w?.KerberosConfigPath, w?.KerberosKeytabPath, w?.KerberosCachePath, w?.UseManagedNtlm);
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        string identity = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        if (w is null)
+        {
+            return identity + ":";
+        }
+
+        string cache = w.KerberosCachePath ?? CachePathFromEnvironment() ?? string.Empty;
+        string stamps = string.Join('\u001f', Stamp(cache), Stamp(w.KerberosKeytabPath), Stamp(w.NtlmUserFilePath));
+        return identity + ":" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stamps)))[..16];
     }
+
+    private static string IdentityPrefix(string key) => key[..(key.IndexOf(':', StringComparison.Ordinal) + 1)];
+
+    private string Stamp(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            return _credentialStamp(Path.GetFullPath(path))?.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return "-";
+        }
+    }
+
+    /// <summary>A file credential cache from <c>KRB5CCNAME</c> (<c>FILE:/path</c> or a plain path); other cache types have no file stamp.</summary>
+    private static string? CachePathFromEnvironment()
+    {
+        var value = Environment.GetEnvironmentVariable("KRB5CCNAME");
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        if (value.StartsWith("FILE:", StringComparison.Ordinal))
+        {
+            return value[5..];
+        }
+
+        return value.Contains(':', StringComparison.Ordinal) ? null : value;
+    }
+
+    private static DateTime? FileStamp(string path) => File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null;
 
     private sealed record Entry(DateTimeOffset OpenUntil, string Reason);
 }

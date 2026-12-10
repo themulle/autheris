@@ -102,6 +102,8 @@ public static class GatewayStorageServiceExtensions
         services.AddHostedService(sp => sp.GetRequiredService<AuditChainIntegrityMonitor>());
         services.AddHostedService<Autheris.Api.Configuration.Validation.DmlIdempotencyStoreStartupCheck>();
         // Anonymous /health/ready uses ReadinessProbe (2 s single-flight cache + 5 s shared timeout) over GatewayHealthCheckService.
+        // Data source readiness (Gateway:DataSources:Health): cached SELECT 1 probes through the governed connection factory.
+        services.AddSingleton<Autheris.Infrastructure.Health.DataSourceReadinessCheck>();
         services.AddSingleton<GatewayHealthCheckService>();
         services.AddSingleton<IGatewayHealthCheckService>(sp =>
             sp.GetRequiredService<GatewayHealthCheckService>());
