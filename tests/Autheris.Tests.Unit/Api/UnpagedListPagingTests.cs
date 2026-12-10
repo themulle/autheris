@@ -443,9 +443,10 @@ public sealed class UnpagedListPagingTests
                 refused.Status.ShouldBe(StatusCodes.Status403Forbidden);
             }
 
+            // ids are matched as JSON string values: a bare substring check collides with random trace identifiers in a problem body
             foreach (var hidden in scenario.Hidden)
             {
-                refused.Body.ShouldNotContain(hidden);
+                refused.Body.ShouldNotContain($"\"{hidden}\"", Case.Sensitive);
             }
         }
 
