@@ -461,6 +461,9 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         return result;
     }
 
+    /// <summary>Bound of the write budget and the outcome audit inside the open source transaction (test seam).</summary>
+    internal TimeSpan PreCommitTimeout { get; init; } = PreCommitDeadline.Default;
+
     private async Task<int> ExecuteBuiltCommandAsync(
         DataSourceConnectionOptions writeConnOptions,
         DatabaseDialect dbDialect,
@@ -524,19 +527,23 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
 
             int accountedRows = rawAffected >= 0 ? rawAffected : 1;
 
-            if (_writeBudgetStore is not null)
+            // The source rows stay locked until the commit: the budget and the outcome audit get a bounded time, and an expiry rolls back.
+            await PreCommitDeadline.RunAsync(PreCommitTimeout, async boundedCt =>
             {
-                bool withinBudget = await _writeBudgetStore
-                    .TryRecordAffectedRowsAsync(tenantId, userSid.Value, accountedRows, _options.Value.WebSql.WriteRowsPerHour, ct)
-                    .ConfigureAwait(false);
-                if (!withinBudget)
+                if (_writeBudgetStore is not null)
                 {
-                    throw new BoundedRowWriteException("WRITE_BUDGET_EXHAUSTED", "Hourly write row budget exceeded.");
+                    bool withinBudget = await _writeBudgetStore
+                        .TryRecordAffectedRowsAsync(tenantId, userSid.Value, accountedRows, _options.Value.WebSql.WriteRowsPerHour, boundedCt)
+                        .ConfigureAwait(false);
+                    if (!withinBudget)
+                    {
+                        throw new BoundedRowWriteException("WRITE_BUDGET_EXHAUSTED", "Hourly write row budget exceeded.");
+                    }
                 }
-            }
 
-            // Fail-closed outcome audit BEFORE commit on transactional engines (rolls back if audit fails).
-            await RecordWriteAuditAsync(tenantId, userSid, table, operation, transport, "ALLOW", rawAffected, idempotencyKey, ct).ConfigureAwait(false);
+                // Fail-closed outcome audit BEFORE commit on transactional engines (rolls back if audit fails).
+                await RecordWriteAuditAsync(tenantId, userSid, table, operation, transport, "ALLOW", rawAffected, idempotencyKey, boundedCt).ConfigureAwait(false);
+            }, ct).ConfigureAwait(false);
 
             if (tx is not null)
             {

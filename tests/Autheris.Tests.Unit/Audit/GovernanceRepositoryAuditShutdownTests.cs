@@ -106,6 +106,40 @@ public sealed class GovernanceRepositoryAuditShutdownTests
     }
 
     [Fact]
+    public async Task Required_audit_lock_wait_times_out_fail_closed()
+    {
+        var db = new FakeAuditStore();
+        var holderEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseHolder = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int insertCalls = 0;
+        db.OnAuditInsertAsync = async _ =>
+        {
+            if (Interlocked.Increment(ref insertCalls) == 1)
+            {
+                holderEntered.TrySetResult();
+                await releaseHolder.Task.ConfigureAwait(false);
+            }
+        };
+
+        await using var repo = CreateRepository("PostgreSql", db, new RecordingLogger());
+        repo.AuditLockTimeout = TimeSpan.FromSeconds(1);
+
+        // a slow append holds the process-wide audit lock
+        var holder = repo.RecordAuditEventAsync(CreateTierAEntry("lock-holder"));
+        await holderEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var waiter = repo.RecordAuditEventAsync(CreateTierAEntry("lock-waiter"));
+        // the wait for the audit lock is bounded: the waiter fails closed well before the guard
+        await Should.ThrowAsync<AuditUnavailableException>(() => waiter.WaitAsync(TimeSpan.FromSeconds(15)));
+        holder.IsCompleted.ShouldBeFalse("the holder is never interrupted by another caller's timeout");
+
+        releaseHolder.TrySetResult();
+        await holder.WaitAsync(TimeSpan.FromSeconds(5));
+        db.PersistedTraces.ShouldContain("lock-holder");
+        db.PersistedTraces.ShouldNotContain("lock-waiter");
+    }
+
+    [Fact]
     public async Task Dead_letter_failure_increments_lost_counter_and_logs_critical()
     {
         var db = new FakeAuditStore

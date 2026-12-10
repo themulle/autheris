@@ -173,7 +173,8 @@ public sealed class GovernedSqlExecutorX1Tests
         IKeyVaultSecretProvider? secrets = null,
         IProviderExecutionGuard? guard = null,
         Microsoft.Extensions.Hosting.IHostEnvironment? environment = null,
-        Func<AuditLogEntry, CancellationToken, Task>? auditSink = null)
+        Func<AuditLogEntry, CancellationToken, Task>? auditSink = null,
+        TimeSpan? preCommitTimeout = null)
     {
         var gateway = options ?? Gateway(provider);
         var connection = new FakeDbConnection(commandFactory);
@@ -198,7 +199,10 @@ public sealed class GovernedSqlExecutorX1Tests
         var log = new CapturingLogger<GovernedSqlExecutor>();
         var opts = Options.Create(gateway);
         var executor = new GovernedSqlExecutor(
-            new GovernedSqlRewriter(opts, sqlEngine: new global::Autheris.Tests.Unit.TestDoubles.TestWritePermitSqlEngine(new TrinoSqlEngine.FastSqlEngine())), opts, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(auditRepo), guard ?? PassThroughExecutionGuard.Instance, factory, environment: environment, logger: log, sessionInitializer: session, secretProvider: secrets);
+            new GovernedSqlRewriter(opts, sqlEngine: new global::Autheris.Tests.Unit.TestDoubles.TestWritePermitSqlEngine(new TrinoSqlEngine.FastSqlEngine())), opts, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(auditRepo), guard ?? PassThroughExecutionGuard.Instance, factory, environment: environment, logger: log, sessionInitializer: session, secretProvider: secrets)
+        {
+            PreCommitTimeout = preCommitTimeout ?? Autheris.Application.Governance.Writes.PreCommitDeadline.Default
+        };
         return new Harness { Executor = executor, Factory = factory, Connection = connection, Audit = audit, Log = log };
     }
 
