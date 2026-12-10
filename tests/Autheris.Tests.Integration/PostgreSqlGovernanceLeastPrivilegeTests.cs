@@ -386,6 +386,7 @@ public sealed class PostgreSqlGovernanceLeastPrivilegeTests : IClassFixture<Post
                 INSERT INTO governance_domains (tenant_id, id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_by, created_at, updated_at)
                 VALUES (@t, @id, 'LP Domain', NULL, NULL, NULL, 'CONFIDENTIAL', 'ON_REQUEST', FALSE, 1, 'lp-test', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
                 UPDATE governance_domains SET description = 'updated' WHERE tenant_id = @t AND id = @id;
+                INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active) VALUES ('tbl-lp', 'Test', 'lp', 'dbo', 'tbl_lp', 'tbl_lp', 1);
                 INSERT INTO object_protection (tenant_id, table_id, column_name, protection_class, mask_category, updated_by, updated_at)
                 VALUES (@t, 'tbl-lp', 'ssn', 'CONFIDENTIAL', 'PII', 'lp-test', CURRENT_TIMESTAMP);
                 UPDATE object_protection SET protection_class = 'SECRET' WHERE tenant_id = @t AND table_id = 'tbl-lp' AND column_name = 'ssn';
@@ -397,6 +398,7 @@ public sealed class PostgreSqlGovernanceLeastPrivilegeTests : IClassFixture<Post
 
             cmd.CommandText = """
                 DELETE FROM object_protection WHERE tenant_id = @t;
+                DELETE FROM TABLES WHERE id = 'tbl-lp';
                 DELETE FROM governance_domains WHERE tenant_id = @t AND id = @id;
                 """;
             await cmd.ExecuteNonQueryAsync();

@@ -400,6 +400,20 @@ public sealed class GovernanceTestStore : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Registers a minimal catalog table row and returns its id: grants, protections, write policies and domain assignments reference
+    /// <c>TABLES</c> by foreign key (base v3), so store-level tests need an existing table.
+    /// </summary>
+    public async Task<Guid> SeedCatalogTableAsync(Guid? tableId = null)
+    {
+        var id = tableId ?? Guid.NewGuid();
+        await ExecuteNonQueryAsync(
+            "INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active) " +
+            "SELECT @id, 'Test', 'contract', 'dbo', @name, @name, 1 WHERE NOT EXISTS (SELECT 1 FROM TABLES WHERE id = @id)",
+            ("@id", id.ToString()), ("@name", "t_" + id.ToString("N"))).ConfigureAwait(false);
+        return id;
+    }
+
     public async Task<int> ExecuteNonQueryAsync(string sql, params (string Name, object? Value)[] parameters)
     {
         await using var conn = await OpenConnectionAsync().ConfigureAwait(false);

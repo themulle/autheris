@@ -39,6 +39,9 @@ public static class GovernanceMigrationCodes
     public const string NewerAllowedWarning = "GOVERNANCE_SCHEMA_NEWER_ALLOWED";
     public const string RuntimeDdl = "GOVERNANCE_MIGRATION_RUNTIME_DDL";
     public const string RuntimeLoginPrivileged = "GOVERNANCE_RUNTIME_LOGIN_PRIVILEGED";
+    public const string UnsupportedCollation = "GOVERNANCE_UNSUPPORTED_COLLATION";
+    public const string UnsupportedDefaultSchema = "GOVERNANCE_UNSUPPORTED_DEFAULT_SCHEMA";
+    public const string DataIntegrity = "GOVERNANCE_DATA_INTEGRITY";
 }
 
 /// <summary>Post-migration initialization of a governance store (audit tail, chain anchor, optional demo seed, audit processor start).</summary>

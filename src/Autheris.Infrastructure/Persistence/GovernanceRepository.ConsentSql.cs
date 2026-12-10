@@ -494,7 +494,7 @@ internal static class ConsentSqlCore
         findCmd.AddBound("@domain", table.Domain);
         findCmd.AddBound("@schema", table.Schema);
         findCmd.AddBound("@table", table.TableName);
-        var idObj = await findCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        var idObj = await CatalogNaturalKeyLookup.ReadSingleValueAsync(findCmd, ct).ConfigureAwait(false);
         if (idObj == null) throw new InvalidOperationException($"Cannot create {operationLabel}: Target table '{table}' does not exist in catalog.");
 
         return Guid.Parse(idObj.ToString()!);
@@ -567,7 +567,8 @@ internal static class ConsentSqlCore
         {
             cmd.CommandText = InsertConsentRequestSql;
             cmd.AddBound("@id", reqId.ToString());
-            cmd.AddBound("@tid", tableGuid.ToString());
+            // A request without a table target (profile assignment, catalog) stores NULL, never a sentinel id.
+            cmd.AddBound("@tid", tableGuid == Guid.Empty ? DBNull.Value : (object)tableGuid.ToString());
             cmd.AddBound("@sid", request.RequesterSid.Value);
             cmd.AddBound("@gType", request.RequestedGranteeType.ToString());
             cmd.AddBound("@gRef", request.RequestedGranteeRef);
@@ -645,7 +646,7 @@ internal static class ConsentSqlCore
         return ConsentWorkflowSql.BuildConsentRequest(
             reader,
             Guid.Parse(reader.GetString(0)),
-            Guid.Parse(reader.GetString(1)),
+            ConsentWorkflowSql.ReadOptionalGuid(reader, 1) ?? Guid.Empty,
             new Sid(reader.GetString(2)),
             GranteeTypeParsing.ParseStored(reader.GetString(3)),
             reader.GetString(4),
@@ -672,7 +673,7 @@ internal static class ConsentSqlCore
         return ConsentWorkflowSql.BuildConsentRequest(
             reader,
             Guid.Parse(reader.GetString(0)),
-            Guid.Parse(reader.GetString(1)),
+            ConsentWorkflowSql.ReadOptionalGuid(reader, 1) ?? Guid.Empty,
             new Sid(reader.GetString(2)),
             GranteeTypeParsing.ParseStored(reader.GetString(3)),
             reader.GetString(4),

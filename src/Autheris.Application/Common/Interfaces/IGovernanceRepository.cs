@@ -175,7 +175,8 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
 
     /// <summary>
     /// Compensating deletion for an uncommitted newly created table during failed sync or batch rollback.
-    /// Returns <see langword="false"/> when the table did not exist or deletion is unsupported by the store.
+    /// Returns <see langword="false"/> when the table did not exist, deletion is unsupported by the store, or grants, permission requests,
+    /// protections or write policies still reference the table (it is kept; nothing is deleted).
     /// </summary>
     Task<bool> DeleteTableMetadataAsync(TableIdentifier table, CancellationToken ct = default)
         => Task.FromResult(false);

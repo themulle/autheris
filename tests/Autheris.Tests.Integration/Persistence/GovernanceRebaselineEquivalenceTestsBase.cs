@@ -87,7 +87,7 @@ public abstract class GovernanceRebaselineEquivalenceTestsBase
     public async Task CatalogDump_DetectsDroppedCheckOrUniqueConstraint()
     {
         await AssertDumpDetectsAsync(DropCheckConstraintSql, "object_kind");
-        await AssertDumpDetectsAsync(DropUniqueIndexSql, "ux_tables_natural");
+        await AssertDumpDetectsAsync(DropUniqueIndexSql, "ux_tables_natural_ci");
     }
 
     [Fact]

@@ -192,7 +192,12 @@ public sealed partial class DbtMetadataIngestionService
             SchemaVersion: DiscoveryArtifactValidator.SupportedSchemaVersion,
             Provenance: ArtifactProvenance.Import);
 
-        await _artifactStore.UpsertAsync(updated, actor, ct).ConfigureAwait(false);
+        if (!await _artifactStore.UpsertAsync(updated, actor, ct).ConfigureAwait(false))
+        {
+            _logger.LogWarning("Table {Table}: dbt synthetic_samples skipped (ARTIFACT_OWNED_BY_OTHER_TENANT).", metadata.Identifier);
+            warnings.Add($"Table '{metadata.Identifier}': dbt synthetic_samples skipped (ARTIFACT_OWNED_BY_OTHER_TENANT).");
+            return;
+        }
 
         var columns = samples
             .SelectMany(r => r.Keys)

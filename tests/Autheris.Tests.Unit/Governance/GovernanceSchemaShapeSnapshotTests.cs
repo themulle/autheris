@@ -90,15 +90,15 @@ public sealed class GovernanceSchemaShapeSnapshotTests
     }
 
     [Theory]
-    [InlineData("postgresql", "table_row_filter_strategies", "consent_row_filters")]
-    [InlineData("sqlserver", "TABLE_ROW_FILTER_STRATEGIES", "CONSENT_ROW_FILTERS")]
-    public void EmbeddedSnapshot_CoversTheRowFilterStrategyTable(string engine, string strategies, string rowFilters)
+    [InlineData("postgresql", "consent_row_filters")]
+    [InlineData("sqlserver", "CONSENT_ROW_FILTERS")]
+    public void EmbeddedSnapshot_HasNoRetiredCatalogTables(string engine, string rowFilters)
     {
         var shape = GovernanceSchemaShapeLoader.LoadEmbedded(engine);
 
-        var table = shape.Tables.Single(t => t.Name == strategies);
-        table.Columns.Select(c => c.Name).ShouldBe(["table_id", "strategy", "duration_seconds", "max_keys", "updated_by", "updated_at"]);
-        table.PrimaryKey.ShouldBe(["table_id"]);
+        // Dead schema removed from base v3: no code path reads or writes these tables.
+        string[] retired = ["table_row_filter_strategies", "table_physical_indexes", "table_physical_index_columns", "access_profile_write_rules"];
+        shape.Tables.Select(t => t.Name.ToLowerInvariant()).ShouldNotContain(name => retired.Contains(name));
 
         var filters = shape.Tables.Single(t => t.Name == rowFilters);
         filters.Columns.Select(c => c.Name).ShouldNotContain("key_set_strategy");

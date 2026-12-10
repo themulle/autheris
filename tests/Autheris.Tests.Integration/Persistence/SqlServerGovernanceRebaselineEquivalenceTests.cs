@@ -17,7 +17,7 @@ public sealed class SqlServerGovernanceRebaselineEquivalenceTests : GovernanceRe
     protected override string AlterAuditFunctionBodySql =>
         "ALTER TRIGGER dbo.trg_audit_append_only ON dbo.AUDIT_LOG_ENTRIES INSTEAD OF UPDATE, DELETE AS BEGIN SET NOCOUNT ON; RETURN; END";
     protected override string DropCheckConstraintSql => "ALTER TABLE dbo.TABLES DROP CONSTRAINT CK_TABLES_object_kind";
-    protected override string DropUniqueIndexSql => "DROP INDEX ux_tables_natural ON dbo.TABLES";
+    protected override string DropUniqueIndexSql => "DROP INDEX ux_tables_natural_ci ON dbo.TABLES";
     protected override string TruncateAuditSql => "TRUNCATE TABLE dbo.AUDIT_LOG_ENTRIES";
 
     protected override async Task<TestDb?> NewDbAsync()

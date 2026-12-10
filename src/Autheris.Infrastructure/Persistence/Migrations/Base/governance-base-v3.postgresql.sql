@@ -29,14 +29,14 @@ CREATE TABLE TABLES (
     source_description TEXT NULL,
     source_meta_json TEXT NULL
 );
-CREATE UNIQUE INDEX ux_tables_natural
-    ON TABLES (source_name, schema_name, table_name);
-CREATE INDEX ix_tables_natural_ci
+-- The catalog is platform-scoped: tenant-scoped objects (products, semantic models) carry their owner in the reserved tenant schema.
+-- The natural key is case-insensitive by design: the enforced unique key is the lower-cased triple (lookups use the same expressions).
+CREATE UNIQUE INDEX ux_tables_natural_ci
     ON TABLES (LOWER(source_name), LOWER(schema_name), LOWER(table_name));
 
 CREATE TABLE TABLE_COLUMNS (
     id TEXT PRIMARY KEY,
-    table_id TEXT NOT NULL,
+    table_id TEXT NOT NULL REFERENCES TABLES (id) ON DELETE CASCADE,
     column_name TEXT NOT NULL,
     data_type TEXT NOT NULL,
     description TEXT,
@@ -51,11 +51,11 @@ CREATE TABLE TABLE_COLUMNS (
     ordinal INTEGER NOT NULL DEFAULT 0,
     column_role VARCHAR(16) NULL CONSTRAINT ck_table_columns_column_role CHECK (column_role IS NULL OR column_role IN ('dimension', 'measure'))
 );
-CREATE UNIQUE INDEX ux_table_columns_natural
-    ON TABLE_COLUMNS (table_id, column_name);
+CREATE UNIQUE INDEX ux_table_columns_natural_ci
+    ON TABLE_COLUMNS (table_id, LOWER(column_name));
 
 CREATE TABLE POLICY_EPOCHS (
-    table_id TEXT PRIMARY KEY,
+    table_id TEXT PRIMARY KEY REFERENCES TABLES (id) ON DELETE CASCADE,
     domain TEXT NOT NULL,
     schema_name TEXT NOT NULL,
     table_name TEXT NOT NULL,
@@ -63,8 +63,8 @@ CREATE TABLE POLICY_EPOCHS (
     updated_at TEXT NOT NULL,
     change_version BIGINT NOT NULL DEFAULT 0
 );
-CREATE UNIQUE INDEX ux_policy_epochs_natural
-    ON POLICY_EPOCHS (domain, schema_name, table_name);
+CREATE UNIQUE INDEX ux_policy_epochs_natural_ci
+    ON POLICY_EPOCHS (LOWER(domain), LOWER(schema_name), LOWER(table_name));
 CREATE INDEX ix_policy_epochs_change_version
     ON POLICY_EPOCHS (change_version);
 
@@ -77,10 +77,11 @@ CREATE TABLE CATALOG_STATE (
 INSERT INTO CATALOG_STATE (id, structure_version, content_version, updated_at)
 VALUES (1, 1, 1, '1970-01-01T00:00:00Z'::timestamptz);
 
+-- Both sides restrict (SQL Server allows only one cascade path per table); the catalog delete removes relations explicitly.
 CREATE TABLE TABLE_RELATIONS (
     id TEXT PRIMARY KEY,
-    parent_table_id TEXT NOT NULL,
-    child_table_id TEXT NOT NULL,
+    parent_table_id TEXT NOT NULL REFERENCES TABLES (id),
+    child_table_id TEXT NOT NULL REFERENCES TABLES (id),
     relation_name TEXT NOT NULL,
     cardinality TEXT NOT NULL,
     allow_cross_data_source BOOLEAN NOT NULL DEFAULT FALSE,
@@ -94,7 +95,7 @@ CREATE INDEX ix_table_relations_parent ON TABLE_RELATIONS (parent_table_id);
 CREATE INDEX ix_table_relations_child ON TABLE_RELATIONS (child_table_id);
 
 CREATE TABLE TABLE_RELATION_KEYS (
-    relation_id TEXT NOT NULL,
+    relation_id TEXT NOT NULL REFERENCES TABLE_RELATIONS (id) ON DELETE CASCADE,
     key_ordinal INTEGER NOT NULL CHECK (key_ordinal >= 1),
     parent_column TEXT NOT NULL,
     child_column TEXT NOT NULL,
@@ -104,8 +105,9 @@ CREATE UNIQUE INDEX ux_table_relation_keys_parent ON TABLE_RELATION_KEYS (relati
 CREATE UNIQUE INDEX ux_table_relation_keys_child ON TABLE_RELATION_KEYS (relation_id, child_column);
 
 -- Issue #94: declared primary keys and indexes (composite, ordered, unique flag); columns referenced by TABLE_COLUMNS.id
+-- (no foreign key on table_column_id: the key reader fails closed on an unresolved column, a column replacement never cascades into a key)
 CREATE TABLE TABLE_PRIMARY_KEY_COLUMNS (
-    table_id TEXT NOT NULL,
+    table_id TEXT NOT NULL REFERENCES TABLES (id) ON DELETE CASCADE,
     key_ordinal INTEGER NOT NULL CHECK (key_ordinal >= 1),
     table_column_id TEXT NOT NULL,
     is_descending BOOLEAN NOT NULL DEFAULT FALSE,
@@ -115,14 +117,14 @@ CREATE UNIQUE INDEX ux_table_pk_columns_column ON TABLE_PRIMARY_KEY_COLUMNS (tab
 
 CREATE TABLE TABLE_INDEXES (
     id TEXT PRIMARY KEY,
-    table_id TEXT NOT NULL,
+    table_id TEXT NOT NULL REFERENCES TABLES (id) ON DELETE CASCADE,
     index_name TEXT NOT NULL,
     is_unique BOOLEAN NOT NULL
 );
 CREATE UNIQUE INDEX ux_table_indexes_name ON TABLE_INDEXES (table_id, index_name);
 
 CREATE TABLE TABLE_INDEX_COLUMNS (
-    index_id TEXT NOT NULL,
+    index_id TEXT NOT NULL REFERENCES TABLE_INDEXES (id) ON DELETE CASCADE,
     column_ordinal INTEGER NOT NULL CHECK (column_ordinal >= 1),
     table_column_id TEXT NOT NULL,
     is_descending BOOLEAN NOT NULL DEFAULT FALSE,
@@ -130,20 +132,10 @@ CREATE TABLE TABLE_INDEX_COLUMNS (
 );
 CREATE UNIQUE INDEX ux_table_index_columns_column ON TABLE_INDEX_COLUMNS (index_id, table_column_id);
 
--- Issue #107: object-level row filter evaluation strategy (key-set cache); separate from TABLES because ingestion upserts rewrite TABLES
-CREATE TABLE TABLE_ROW_FILTER_STRATEGIES (
-    table_id TEXT PRIMARY KEY,
-    strategy INTEGER NULL,
-    duration_seconds INTEGER NULL,
-    max_keys INTEGER NULL,
-    updated_by TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-
 -- Issue #111: dataset catalog tags (admin / dbt source) and visibility tier; separate from TABLES because ingestion upserts rewrite TABLES.
--- No foreign keys and no CHECK constraints (as TABLE_ROW_FILTER_STRATEGIES): validity is enforced on write and re-validated on read.
+-- No CHECK constraints: validity is enforced on write and re-validated on read. Overlays cascade with the catalog table row.
 CREATE TABLE TABLE_TAGS (
-    table_id TEXT NOT NULL,
+    table_id TEXT NOT NULL REFERENCES TABLES (id) ON DELETE CASCADE,
     tag TEXT NOT NULL,
     source TEXT NOT NULL,
     created_by TEXT NOT NULL,
@@ -152,7 +144,7 @@ CREATE TABLE TABLE_TAGS (
 );
 
 CREATE TABLE TABLE_CATALOG_SETTINGS (
-    table_id TEXT PRIMARY KEY,
+    table_id TEXT PRIMARY KEY REFERENCES TABLES (id) ON DELETE CASCADE,
     updated_by TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     min_group_size INTEGER NULL,
@@ -175,26 +167,9 @@ CREATE TABLE SEMANTIC_MANIFESTS (
     imported_at TEXT NOT NULL
 );
 
--- 0004: physical (source-observed) non-unique indexes; both tables cascade with the catalog table row
-CREATE TABLE TABLE_PHYSICAL_INDEXES (
-    id TEXT PRIMARY KEY,
-    table_id TEXT NOT NULL REFERENCES TABLES (id) ON DELETE CASCADE,
-    index_ordinal INTEGER NOT NULL CHECK (index_ordinal >= 1)
-);
-CREATE UNIQUE INDEX UX_TABLE_PHYSICAL_INDEXES_ORDINAL ON TABLE_PHYSICAL_INDEXES (table_id, index_ordinal);
-
-CREATE TABLE TABLE_PHYSICAL_INDEX_COLUMNS (
-    index_id TEXT NOT NULL REFERENCES TABLE_PHYSICAL_INDEXES (id) ON DELETE CASCADE,
-    column_ordinal INTEGER NOT NULL CHECK (column_ordinal >= 1),
-    table_column_id TEXT NOT NULL,
-    is_descending BOOLEAN NOT NULL DEFAULT FALSE,
-    PRIMARY KEY (index_id, column_ordinal)
-);
-CREATE UNIQUE INDEX UX_TABLE_PHYSICAL_INDEX_COLUMNS_COLUMN ON TABLE_PHYSICAL_INDEX_COLUMNS (index_id, table_column_id);
-
 -- 0014, 0040: authorized data discovery
 CREATE TABLE COLUMN_CATALOG_SETTINGS (
-    table_id TEXT NOT NULL,
+    table_id TEXT NOT NULL REFERENCES TABLES (id) ON DELETE CASCADE,
     column_name CHARACTER VARYING(256) NOT NULL,
     discovery_hidden BOOLEAN NOT NULL DEFAULT FALSE,
     updated_by TEXT NOT NULL,
@@ -202,8 +177,9 @@ CREATE TABLE COLUMN_CATALOG_SETTINGS (
     PRIMARY KEY (table_id, column_name)
 );
 
+-- One artifact per table and provenance, owned by the tenant that owns the table (tenant_id is never relabelled by a later upload).
 CREATE TABLE CATALOG_DISCOVERY_ARTIFACTS (
-    table_id TEXT NOT NULL,
+    table_id TEXT NOT NULL REFERENCES TABLES (id) ON DELETE CASCADE,
     tenant_id TEXT NOT NULL,
     samples_json TEXT NULL,
     statistics_json TEXT NULL,
@@ -238,7 +214,7 @@ CREATE TABLE CATALOG_CHANGES (
 CREATE TABLE golden_queries (
     id             VARCHAR(36)   NOT NULL,
     tenant_id      VARCHAR(128)  NOT NULL,
-    table_id       TEXT          NOT NULL,
+    table_id       TEXT          NOT NULL REFERENCES TABLES (id) ON DELETE CASCADE,
     source         VARCHAR(16)   NOT NULL,
     source_key     VARCHAR(256)  NOT NULL,
     title          VARCHAR(256)  NOT NULL,
@@ -335,9 +311,10 @@ CREATE INDEX idx_doc_links_target
 -- Section 3: Grants, permission requests and workflow
 -- =====================================================================================================================
 
+-- Grants and requests restrict the delete of their catalog table (retire flow: revoke or remove them first); their children cascade.
 CREATE TABLE CONSENTS (
     id TEXT PRIMARY KEY,
-    table_id TEXT,
+    table_id TEXT REFERENCES TABLES (id),
     consent_request_id TEXT,
     effect TEXT NOT NULL,
     grantee_type TEXT NOT NULL,
@@ -394,7 +371,7 @@ CREATE INDEX ix_consents_grant_kind
 
 CREATE TABLE CONSENT_COLUMN_RULES (
     id TEXT PRIMARY KEY,
-    consent_id TEXT NOT NULL,
+    consent_id TEXT NOT NULL REFERENCES CONSENTS (id) ON DELETE CASCADE,
     table_column_id TEXT NOT NULL,
     column_name TEXT NOT NULL,
     access_level INTEGER NOT NULL,
@@ -404,7 +381,7 @@ CREATE INDEX ix_consent_column_rules_consent ON CONSENT_COLUMN_RULES (consent_id
 
 CREATE TABLE CONSENT_ROW_FILTERS (
     id TEXT PRIMARY KEY,
-    consent_id TEXT NOT NULL,
+    consent_id TEXT NOT NULL REFERENCES CONSENTS (id) ON DELETE CASCADE,
     filter_group INTEGER NOT NULL,
     table_column_id TEXT NOT NULL,
     column_name TEXT NOT NULL,
@@ -417,9 +394,10 @@ CREATE TABLE CONSENT_ROW_FILTERS (
 );
 CREATE INDEX ix_consent_row_filters_consent ON CONSENT_ROW_FILTERS (consent_id);
 
+-- table_id is NULL only for profile-assignment and catalog requests without a table target.
 CREATE TABLE CONSENT_REQUESTS (
     id TEXT PRIMARY KEY,
-    table_id TEXT NOT NULL,
+    table_id TEXT NULL REFERENCES TABLES (id),
     requester_sid TEXT NOT NULL,
     requested_grantee_type TEXT NOT NULL,
     requested_grantee_ref TEXT NOT NULL,
@@ -448,7 +426,8 @@ CREATE TABLE CONSENT_REQUESTS (
     self_grant BOOLEAN NOT NULL DEFAULT FALSE,
     bundle_id VARCHAR(36) NULL,
     decided_by VARCHAR(256) NULL,
-    decided_at TIMESTAMPTZ NULL
+    decided_at TIMESTAMPTZ NULL,
+    CONSTRAINT ck_consent_requests_table CHECK (table_id IS NOT NULL OR request_kind IN ('PROFILE_ASSIGNMENT', 'CATALOG'))
 );
 
 -- 0015, 0041, 0019
@@ -461,7 +440,7 @@ CREATE INDEX ix_consent_requests_bundle
 
 CREATE TABLE APPROVAL_STEPS (
     id TEXT PRIMARY KEY,
-    consent_request_id TEXT NOT NULL,
+    consent_request_id TEXT NOT NULL REFERENCES CONSENT_REQUESTS (id) ON DELETE CASCADE,
     step_number INTEGER NOT NULL,
     approver_sid TEXT NOT NULL,
     decision TEXT NOT NULL,
@@ -665,28 +644,6 @@ CREATE TABLE migration_purge_report (
 CREATE INDEX ix_migration_purge_report_step
     ON migration_purge_report (step, audited_at);
 
--- 0041: a fresh legacy database ends with one zero-count purge report row per purged table (aggregate selects over empty tables)
-INSERT INTO migration_purge_report (id, step, table_name, row_count, ledger_head_hash, purged_at)
-VALUES
-    ('0041:CONSENT_COLUMN_RULES', '0041_permission_requests_and_grant_kinds', 'CONSENT_COLUMN_RULES', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:CONSENT_ROW_FILTERS', '0041_permission_requests_and_grant_kinds', 'CONSENT_ROW_FILTERS', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:CONSENT_ROW_SCOPES', '0041_permission_requests_and_grant_kinds', 'CONSENT_ROW_SCOPES', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:CONSENT_WRITE_RULES', '0041_permission_requests_and_grant_kinds', 'CONSENT_WRITE_RULES', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:consent_classification_access', '0041_permission_requests_and_grant_kinds', 'consent_classification_access', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:consent_approving_owners', '0041_permission_requests_and_grant_kinds', 'consent_approving_owners', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:CONSENTS', '0041_permission_requests_and_grant_kinds', 'CONSENTS', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:GRANT_RECORDS', '0041_permission_requests_and_grant_kinds', 'GRANT_RECORDS', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:GRANT_RECORD_HEADS', '0041_permission_requests_and_grant_kinds', 'GRANT_RECORD_HEADS', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:APPROVAL_STEPS', '0041_permission_requests_and_grant_kinds', 'APPROVAL_STEPS', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:PROFILE_ASSIGNMENT_ITEMS', '0041_permission_requests_and_grant_kinds', 'PROFILE_ASSIGNMENT_ITEMS', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:access_profile_assignments', '0041_permission_requests_and_grant_kinds', 'access_profile_assignments', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:CONSENT_EVENT_DELIVERIES', '0041_permission_requests_and_grant_kinds', 'CONSENT_EVENT_DELIVERIES', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:CONSENT_EVENTS', '0041_permission_requests_and_grant_kinds', 'CONSENT_EVENTS', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:CONSENT_REQUESTS', '0041_permission_requests_and_grant_kinds', 'CONSENT_REQUESTS', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:DATA_OWNER_DELEGATIONS', '0041_permission_requests_and_grant_kinds', 'DATA_OWNER_DELEGATIONS', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:TABLE_OWNERS', '0041_permission_requests_and_grant_kinds', 'TABLE_OWNERS', 0, NULL, CURRENT_TIMESTAMP),
-    ('0041:DATA_OWNERS', '0041_permission_requests_and_grant_kinds', 'DATA_OWNERS', 0, NULL, CURRENT_TIMESTAMP);
-
 CREATE TABLE grant_record_heads_archive (
     tenant_id VARCHAR(128) NOT NULL,
     last_seq BIGINT NOT NULL,
@@ -835,18 +792,6 @@ CREATE TABLE FUNCTIONAL_RIGHT_MAPPINGS (
     PRIMARY KEY (tenant_id, realm_id, group_or_role, functional_right)
 );
 
-CREATE TABLE ACCESS_PROFILE_WRITE_RULES (
-    id TEXT PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
-    profile_id TEXT NOT NULL,
-    table_identifier TEXT NOT NULL,
-    operation INTEGER NOT NULL,
-    row_scope INTEGER NOT NULL,
-    row_filter_json TEXT NULL,
-    max_rows_per_statement BIGINT NULL,
-    columns_json TEXT NOT NULL
-);
-
 -- 0031: access profile items and classification access
 CREATE TABLE access_profile_items (
     tenant_id VARCHAR(64) NOT NULL,
@@ -890,7 +835,7 @@ CREATE TABLE governance_epochs (
 -- 0049: table-level write policies
 CREATE TABLE table_write_policies (
     tenant_id VARCHAR(128) NOT NULL,
-    table_id VARCHAR(36) NOT NULL,
+    table_id VARCHAR(128) NOT NULL REFERENCES TABLES (id),
     mode VARCHAR(32) NOT NULL,
     allowed_operations_json TEXT NOT NULL,
     writable_columns_json TEXT NULL,
@@ -1015,7 +960,7 @@ CREATE UNIQUE INDEX ux_governance_domains_name
 
 CREATE TABLE governance_domain_tables (
     tenant_id VARCHAR(128) NOT NULL,
-    table_id VARCHAR(256) NOT NULL,
+    table_id VARCHAR(128) NOT NULL REFERENCES TABLES (id) ON DELETE CASCADE,
     domain_id VARCHAR(36) NOT NULL,
     assigned_by VARCHAR(256) NOT NULL,
     assigned_at TIMESTAMPTZ NOT NULL,
@@ -1028,7 +973,7 @@ CREATE INDEX ix_governance_domain_tables_domain
 
 CREATE TABLE object_protection (
     tenant_id VARCHAR(128) NOT NULL,
-    table_id VARCHAR(256) NOT NULL,
+    table_id VARCHAR(128) NOT NULL REFERENCES TABLES (id),
     column_name VARCHAR(256) NOT NULL,
     protection_class VARCHAR(16) NULL,
     mask_category VARCHAR(64) NULL,
@@ -1248,7 +1193,7 @@ CREATE TABLE IDENTITY_LOCKS (
 
 -- 0013: hybrid AD / Entra correlation
 CREATE TABLE IDENTITY_GROUP_NESTING (
-    tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
+    tenant_id VARCHAR(128) NOT NULL,
     realm_id VARCHAR(128) NOT NULL,
     parent_group_id VARCHAR(128) NOT NULL,
     child_group_id VARCHAR(128) NOT NULL,
@@ -1258,7 +1203,7 @@ CREATE INDEX ix_identity_group_nesting_child
     ON IDENTITY_GROUP_NESTING (tenant_id, realm_id, child_group_id);
 
 CREATE TABLE SCIM_REALM_SYNC_STATE (
-    tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
+    tenant_id VARCHAR(128) NOT NULL,
     realm_id VARCHAR(128) NOT NULL,
     last_contact_at TIMESTAMPTZ NULL,
     last_write_at TIMESTAMPTZ NULL,

@@ -909,7 +909,7 @@ WHERE id = @id AND tenant_id = @tenant
         return ConsentWorkflowSql.BuildConsentRequest(
             reader,
             Guid.Parse(reader.GetString(0)),
-            Guid.Parse(reader.GetString(1)),
+            ConsentWorkflowSql.ReadOptionalGuid(reader, 1) ?? Guid.Empty,
             new Sid(reader.GetString(2)),
             GranteeTypeParsing.ParseStored(reader.GetString(3)),
             reader.GetString(4),

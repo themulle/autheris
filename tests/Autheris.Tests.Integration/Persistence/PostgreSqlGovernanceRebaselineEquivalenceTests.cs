@@ -17,7 +17,7 @@ public sealed class PostgreSqlGovernanceRebaselineEquivalenceTests : GovernanceR
     protected override string AlterAuditFunctionBodySql =>
         "CREATE OR REPLACE FUNCTION autheris_audit_append_only() RETURNS trigger AS $f$ BEGIN RETURN OLD; END; $f$ LANGUAGE plpgsql";
     protected override string DropCheckConstraintSql => "ALTER TABLE tables DROP CONSTRAINT ck_tables_object_kind";
-    protected override string DropUniqueIndexSql => "DROP INDEX ux_tables_natural";
+    protected override string DropUniqueIndexSql => "DROP INDEX ux_tables_natural_ci";
     protected override string TruncateAuditSql => "TRUNCATE TABLE audit_log_entries";
 
     protected override async Task<TestDb?> NewDbAsync()

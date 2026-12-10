@@ -59,6 +59,18 @@ public sealed class SqlServerGovernanceMigrationRunner : GovernanceMigrationRunn
         return Convert.ToInt32(alterSchema, CultureInfo.InvariantCulture) == 1 ? "ALTER privilege on schema dbo" : null;
     }
 
+    protected override string ObjectPrefix => "dbo.";
+
+    protected override async Task VerifyDatabaseRequirementsAsync(DbConnection connection, CancellationToken ct)
+    {
+        var collation = Convert.ToString(await ScalarAsync(connection, SqlServerDatabaseRequirements.CollationSql, ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        var schema = Convert.ToString(await ScalarAsync(connection, SqlServerDatabaseRequirements.DefaultSchemaSql, ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        if (SqlServerDatabaseRequirements.Check(collation, schema) is { } violation)
+        {
+            throw violation;
+        }
+    }
+
     protected override Task RecordRuntimeDdlAuditAsync(int appliedSteps, CancellationToken ct) =>
         _repository.RecordAuditEventAsync(RuntimeDdlAudit.Build(appliedSteps), ct);
 
