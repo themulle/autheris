@@ -30,7 +30,7 @@ public sealed class GovernanceLegacyBaseDetectionTests
         ex.Code.ShouldBe(GovernanceMigrationCodes.UnsupportedBase);
         ex.Message.ShouldContain("baseline_governance_schema");
         ex.Message.ShouldContain("0007");
-        ex.Message.ShouldContain("governance_base_v2");
+        ex.Message.ShouldContain("governance_base_v3");
         ex.Message.ShouldContain("Recreate the governance database with this build; nothing was executed");
     }
 
@@ -84,6 +84,35 @@ public sealed class GovernanceLegacyBaseDetectionTests
         Detect().ShouldBeNull();
         Detect(NewRow1).ShouldBeNull();
         Detect(NewRow1, (2, "a_future_step_name", "x")).ShouldBeNull();
+    }
+
+    [Fact]
+    public void BaseV2History_IsRejectedAsUnsupportedBase()
+    {
+        // A database of the v2 base fails closed whatever its checksum, alone or with its forward steps (issue #1785).
+        foreach (var rows in new[]
+        {
+            new[] { (1, "governance_base_v2", "any") },
+            [(1, "governance_base_v2", "any"), (2, "classification_source_provenance", "x"), (3, "access_profile_assignment_decisions", "x")],
+            [(1, "governance_base_v2", NewChecksum)]
+        })
+        {
+            var ex = Detect(rows);
+            ex.ShouldNotBeNull();
+            ex.Code.ShouldBe(GovernanceMigrationCodes.UnsupportedBase);
+            ex.Message.ShouldContain("governance_base_v2");
+            ex.Message.ShouldContain(GovernanceBaseStep.Name);
+        }
+    }
+
+    [Fact]
+    public void RetiredV2Step_IsRejectedAsUnsupportedBase()
+    {
+        // Hybrid forgery: row 1 is the v3 base but a forward step of v2 is applied.
+        Detect(NewRow1, (2, "classification_source_provenance", "x"))!.Code.ShouldBe(GovernanceMigrationCodes.UnsupportedBase);
+        Detect(NewRow1, (2, "x", "x"), (3, "access_profile_assignment_decisions", "x"))!.Code.ShouldBe(GovernanceMigrationCodes.UnsupportedBase);
+        GovernanceBaseStep.RetiredV2StepNames.ShouldBe([(2, "classification_source_provenance"), (3, "access_profile_assignment_decisions")], ignoreOrder: true);
+        GovernanceBaseStep.Name.ShouldBe("governance_base_v3");
     }
 
     [Fact]

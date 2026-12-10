@@ -163,6 +163,20 @@ WHERE tenant_id = @tenantId AND seq > @sinceSeq
 ORDER BY seq ASC";
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        if (normalizedSince > 0)
+        {
+            // The retention purge keeps the newest change of every tenant, so a cursor beyond the head is never reported as expired
+            // (that would disclose the number of hidden changes); only a cursor whose following changes were purged is.
+            await using var minCmd = conn.CreateCommand();
+            minCmd.CommandText = "SELECT MIN(seq) FROM CATALOG_CHANGES WHERE tenant_id = @tenantId";
+            minCmd.AddBound("@tenantId", tenantId.Value);
+            var rawMin = await minCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            if (rawMin is not null and not DBNull && normalizedSince + 1 < Convert.ToInt64(rawMin, CultureInfo.InvariantCulture))
+            {
+                return new CatalogChangesFeedResult([], normalizedSince, CursorExpired: true);
+            }
+        }
+
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = _dialect is SqlServerGovernanceDialect ? selectSqlServerSql : selectPgSql;
         cmd.AddBound("@tenantId", tenantId.Value);
@@ -218,14 +232,6 @@ UNION SELECT DISTINCT tenant_id FROM GOVERNANCE_DOMAINS UNION SELECT DISTINCT te
         return tenants;
     }
 
-    private static DateTimeOffset ReadCatalogChangeTimestamp(DbDataReader reader, int ordinal)
-    {
-        var raw = reader.GetValue(ordinal);
-        return raw switch
-        {
-            DateTimeOffset dto => dto,
-            DateTime dt => new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc)),
-            _ => DateTimeOffset.Parse(Convert.ToString(raw, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal)
-        };
-    }
+    private static DateTimeOffset ReadCatalogChangeTimestamp(DbDataReader reader, int ordinal) =>
+        UtcTimestamp.FromScalar(reader.GetValue(ordinal)) ?? throw new InvalidOperationException("A required timestamp column was NULL.");
 }

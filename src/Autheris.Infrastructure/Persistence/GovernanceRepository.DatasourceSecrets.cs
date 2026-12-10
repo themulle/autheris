@@ -37,12 +37,7 @@ public partial class GovernanceRepository
                 return null;
             }
 
-            var created = reader.GetValue(4) switch
-            {
-                DateTimeOffset dto => dto,
-                DateTime dt => new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc)),
-                var other => DateTimeOffset.Parse(Convert.ToString(other, System.Globalization.CultureInfo.InvariantCulture)!, System.Globalization.CultureInfo.InvariantCulture)
-            };
+            var created = UtcTimestamp.Read(reader, 4);
             return new DatasourceSecretRecord(reader.GetString(0), reader.GetString(1), reader.GetString(2), (byte[])reader.GetValue(3), created);
         }
 

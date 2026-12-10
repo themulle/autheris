@@ -137,7 +137,7 @@ public static class McpAdminTools
 
         yield return new McpToolDefinition(
             Name: SetDatasetCatalog,
-            Description: "Sets the tags, privacy settings, lifecycle state, declared keys and required filters of a dataset (one atomic update; state, keys and requiredFilters need governance capacity). Every change is audited and returns the new ETag; pass it back as ifMatch to detect concurrent changes. " + ConfirmationHint,
+            Description: "Sets the tags, privacy settings, lifecycle state, declared keys and required filters of a dataset (one atomic update; state, keys and requiredFilters need governance capacity). Every change is audited and returns the new ETag; ifMatch is required (read the ETag first with GET catalog-settings or a previous call) and a stale value is refused. " + ConfirmationHint,
             InputJsonSchema: """
             {
               "type": "object",
@@ -198,7 +198,7 @@ public static class McpAdminTools
                     "maskCategory": { "type": "string" }
                   }
                 },
-                "ifMatch": { "type": "string", "description": "ETag of the settings the change is based on (as returned by this tool or GET catalog-settings); a stale value is refused." },
+                "ifMatch": { "type": "string", "description": "Required. ETag of the settings the change is based on (as returned by this tool or GET catalog-settings); a missing value is refused as PRECONDITION_REQUIRED, a stale one as PRECONDITION_FAILED." },
                 "dryRun": { "type": "boolean", "description": "Validates and reports the result without writing anything or asking for confirmation." },
                 "planId": { "type": "string", "description": "Plan identifier returned by the first (planning) call." },
                 "confirmationToken": { "type": "string", "description": "HMAC-signed confirmation token of the TOTP-confirmed plan." }
@@ -435,6 +435,7 @@ public static class McpAdminTools
         }
 
         var dryRun = req.DryRun == true;
+        var ifMatchMissing = string.IsNullOrWhiteSpace(req.IfMatch);
         var ifMatchValid = TryParseIfMatch(req.IfMatch, out var expected);
         if (!dryRun)
         {
@@ -489,7 +490,8 @@ public static class McpAdminTools
             req.Tags, req.AddTags, req.RemoveTags, req.MinGroupSize, req.NonPersonal, req.Hidden, req.HiddenColumns, req.SamplesDisabled,
             req.State, req.StateReason, keys, req.RequiredFilters?.ToDomain(), protection)
         {
-            IfMatch = expected,
+            // A missing ifMatch never matches: the service refuses it after authorization, as REST answers a missing If-Match with 428.
+            IfMatch = ifMatchMissing ? NeverMatchingPrecondition : expected,
             IfMatchMalformed = !ifMatchValid,
             Malformed = malformed
         };
@@ -505,7 +507,7 @@ public static class McpAdminTools
                 Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.InvalidColumns => "INVALID_COLUMNS",
                 Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.InvalidRequest => "INVALID_REQUEST",
                 Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.InvalidKeyDefinition => "INVALID_KEY_DEFINITION",
-                Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.PreconditionFailed => "PRECONDITION_FAILED",
+                Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.PreconditionFailed => ifMatchMissing ? "PRECONDITION_REQUIRED" : "PRECONDITION_FAILED",
                 Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Unavailable => "UNAVAILABLE",
                 _ => "NOT_FOUND"
             };
@@ -555,9 +557,13 @@ public static class McpAdminTools
         return new McpToolCallResult(true, JsonSerializer.Serialize(response, JsonOptions));
     }
 
+    /// <summary>A precondition list that matches no entity tag (an entity tag is never empty).</summary>
+    private static readonly IReadOnlyList<string> NeverMatchingPrecondition = [string.Empty];
+
     /// <summary>
-    /// Parses the optional <c>ifMatch</c> argument into strong entity tags (weak prefix tolerated, <c>*</c> allowed), the same grammar as the REST header.
-    /// Absent or blank is unconditional; anything else that does not parse is reported as malformed (answered after authorization).
+    /// Parses the <c>ifMatch</c> argument into strong entity tags (weak prefix tolerated, <c>*</c> allowed), the same grammar as the REST header.
+    /// Absent or blank yields no list (the caller treats it as missing); anything else that does not parse is reported as malformed (answered after
+    /// authorization).
     /// </summary>
     private static bool TryParseIfMatch(string? raw, out IReadOnlyList<string>? tags)
     {

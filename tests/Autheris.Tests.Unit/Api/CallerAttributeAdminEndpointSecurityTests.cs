@@ -63,6 +63,7 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
             .BuildServiceProvider();
 
         var ctx = new DefaultHttpContext { User = principal, RequestServices = sp };
+        ctx.Request.Headers.IfNoneMatch = "*";
         ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid(realmPrimarySid),
@@ -159,18 +160,19 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
     }
 
     [Fact]
-    public async Task Absent_if_match_is_unconditional()
+    public async Task Absent_if_match_returns_428_without_write()
     {
         var run = await PutDefinitionAsync(ifMatch: null, allowed: true, description: "v3");
 
-        run.Context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        run.Repository.DefinitionSaves.ShouldBe(1);
+        run.Context.Response.StatusCode.ShouldBe(StatusCodes.Status428PreconditionRequired);
+        run.Body.ShouldContain("PRECONDITION_REQUIRED");
+        run.Repository.DefinitionSaves.ShouldBe(0);
     }
 
     [Fact]
     public async Task DryRun_writes_nothing_and_needs_same_authorization()
     {
-        var preview = await PutDefinitionAsync(ifMatch: null, allowed: true, description: "v2", query: "?dryRun=true");
+        var preview = await PutDefinitionAsync(ifMatch: "*", allowed: true, description: "v2", query: "?dryRun=true");
         var denied = await PutDefinitionAsync(ifMatch: null, allowed: false, description: "v2", query: "?dryRun=true");
         var stale = await PutDefinitionAsync(ifMatch: "\"" + new string('a', 64) + "\"", allowed: true, query: "?dryRun=true");
 
@@ -307,6 +309,7 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
                 ctx.Request.QueryString = new QueryString(query);
             }
 
+            ctx.Request.Headers.IfNoneMatch = "*";
             if (body is not null)
             {
                 ctx.Request.ContentType = "application/json";

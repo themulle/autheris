@@ -206,7 +206,7 @@ public sealed class CatalogSearchWarmupDeltaTests
             UpdatedBy = "admin",
             UpdatedAt = time.GetUtcNow()
         };
-        await classStore.UpsertClassificationMaskRuleAsync(Rule(CatalogTextVisibility.Visible));
+        await classStore.UpsertClassificationMaskRuleAsync(Rule(CatalogTextVisibility.Visible), null);
         var versionProvider = new MutableCatalogVersionProvider(new CatalogVersion(1, 1));
         var bus = new InMemoryEventBus();
         var engine = new CatalogSearchEngine(
@@ -221,7 +221,7 @@ public sealed class CatalogSearchWarmupDeltaTests
         engine.Search(new CatalogSearchQuery("zebrawordz", Mode: CatalogSearchMode.KeywordBm25), _ => true).Count.ShouldBe(1);
 
         // The rule path bumps only the content version and touches no table row.
-        await classStore.UpsertClassificationMaskRuleAsync(Rule(CatalogTextVisibility.Hidden));
+        await classStore.UpsertClassificationMaskRuleAsync(Rule(CatalogTextVisibility.Hidden), null);
         versionProvider.Version = new CatalogVersion(1, 2);
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());

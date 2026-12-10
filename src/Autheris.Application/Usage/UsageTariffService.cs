@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
+using Autheris.Application.Common;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -121,6 +122,13 @@ public sealed class UsageTariffService : IUsageTariffService
             .OrderByDescending(v => v.Version)
             .FirstOrDefault();
 
+        // The precondition names the latest version of this tenant and source (the entity tag of the version list); the store appends only
+        // while that version is still the latest.
+        if (!EntityTagMatch.Matches(request.IfMatch, previous is null ? null : ContentEntityTag.Format(previous.Version)))
+        {
+            throw new ResourcePreconditionFailedException();
+        }
+
         if (previous is not null && request.ValidFrom < previous.ValidFrom)
         {
             throw new UsageTariffValidationException(
@@ -194,7 +202,7 @@ public sealed class UsageTariffService : IUsageTariffService
             CreatedAt: now,
             Reason: reason);
 
-        return await _repository.AddTariffVersionAsync(version, ct).ConfigureAwait(false);
+        return await _repository.AddTariffVersionAsync(version, request.IfMatch is null ? null : previous?.Version ?? 0, ct).ConfigureAwait(false);
     }
 
     public async Task<int> SeedInitialTariffsAsync(CancellationToken ct = default)
@@ -280,7 +288,7 @@ public sealed class UsageTariffService : IUsageTariffService
                 ComputeBasis: entry.ComputeBasis,
                 CreatedBy: "system:initial-seed",
                 CreatedAt: now,
-                Reason: entry.Reason.Trim()), ct).ConfigureAwait(false);
+                Reason: entry.Reason.Trim()), expectedLatestVersion: null, ct).ConfigureAwait(false);
 
             seeded++;
         }

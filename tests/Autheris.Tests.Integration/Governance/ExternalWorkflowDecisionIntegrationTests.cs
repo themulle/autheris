@@ -46,7 +46,7 @@ public sealed class ExternalWorkflowDecisionIntegrationTests(GovernancePostgresF
         var systemId = Guid.NewGuid();
         await store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(new ExternalWorkflowSystem(
             systemId, tenant.Value, "ServiceNow-forged", "sn-forged-client", "https://workflow.example.invalid/events",
-            Secret, Enabled: true, CreatedBy: "admin", CreatedAt: now, DisabledAt: null));
+            Secret, Enabled: true, CreatedBy: "admin", CreatedAt: now, DisabledAt: null), null);
 
         var request = await store.ConsentApprovals.CreateConsentRequestAsync(new ConsentRequest
         {

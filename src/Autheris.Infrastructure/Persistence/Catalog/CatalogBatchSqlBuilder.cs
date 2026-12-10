@@ -698,7 +698,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
             return;
         }
 
-        var now = TimeProvider.System.GetUtcNow().ToString("O");
+        var now = UtcTimestamp.Now();
         var dbDialect = repo.IsPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
         var subChunkSize = DatabaseParameterBudgetProvider.Instance.CalculateEffectiveChunkSize(rows.Count, 4, 2, dbDialect, 50);
 

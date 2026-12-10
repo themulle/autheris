@@ -38,7 +38,109 @@
       "primaryKey": [
         "tenant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
+    },
+    {
+      "name": "ACCESS_PROFILE_ASSIGNMENT_DECISIONS",
+      "columns": [
+        {
+          "name": "decision_id",
+          "type": "UNIQUEIDENTIFIER",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "assignment_id",
+          "type": "UNIQUEIDENTIFIER",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "profile_id",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "subject_type",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "subject_norm",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "decision",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "decided_by",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "decided_at",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "reason",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "decision_id"
+      ],
+      "indexes": [
+        {
+          "name": "IX_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_ASSIGNMENT",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "assignment_id",
+            "decided_at"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "referencedTable": "ACCESS_PROFILES",
+          "referencedColumns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_DECISION",
+          "definition": "([decision]=N\u0027RENEWED\u0027 OR [decision]=N\u0027REJECTED\u0027 OR [decision]=N\u0027APPROVED\u0027)"
+        }
+      ]
     },
     {
       "name": "ACCESS_PROFILE_ASSIGNMENTS",
@@ -126,6 +228,36 @@
           "type": "NVARCHAR",
           "family": "string",
           "nullable": true
+        },
+        {
+          "name": "assignment_id",
+          "type": "UNIQUEIDENTIFIER",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "status",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "rejected_by",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "rejected_at",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "reject_reason",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
         }
       ],
       "primaryKey": [
@@ -136,6 +268,14 @@
       ],
       "indexes": [
         {
+          "name": "IX_ACCESS_PROFILE_ASSIGNMENTS_STATUS",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "status"
+          ]
+        },
+        {
           "name": "IX_ACCESS_PROFILE_ASSIGNMENTS_SUBJECT",
           "unique": false,
           "columns": [
@@ -143,6 +283,34 @@
             "subject_type",
             "subject_norm"
           ]
+        },
+        {
+          "name": "UX_ACCESS_PROFILE_ASSIGNMENTS_ID",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "assignment_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "referencedTable": "ACCESS_PROFILES",
+          "referencedColumns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_ACCESS_PROFILE_ASSIGNMENTS_STATUS",
+          "definition": "([status]=N\u0027REJECTED\u0027 OR [status]=N\u0027APPROVED\u0027 OR [status]=N\u0027PENDING\u0027)"
         }
       ]
     },
@@ -179,7 +347,27 @@
         "profile_id",
         "code"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "referencedTable": "ACCESS_PROFILES",
+          "referencedColumns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_ACCESS_PROFILE_CLASSIFICATION_ACCESS_LEVEL",
+          "definition": "([access_level]=(2) OR [access_level]=(1) OR [access_level]=(0))"
+        }
+      ]
     },
     {
       "name": "ACCESS_PROFILE_ITEMS",
@@ -224,70 +412,22 @@
             "object_ref"
           ]
         }
-      ]
-    },
-    {
-      "name": "ACCESS_PROFILE_WRITE_RULES",
-      "columns": [
+      ],
+      "foreignKeys": [
         {
-          "name": "id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "profile_id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_identifier",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "operation",
-          "type": "INT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "row_scope",
-          "type": "INT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "row_filter_json",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "max_rows_per_statement",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": true
-        },
-        {
-          "name": "columns_json",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
+          "columns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "referencedTable": "ACCESS_PROFILES",
+          "referencedColumns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "onDelete": "CASCADE"
         }
       ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": []
+      "checks": []
     },
     {
       "name": "ACCESS_PROFILES",
@@ -345,7 +485,9 @@
         "tenant_id",
         "profile_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "APPROVAL_STEPS",
@@ -388,8 +530,8 @@
         },
         {
           "name": "decided_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -411,7 +553,20 @@
             "step_number"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "consent_request_id"
+          ],
+          "referencedTable": "CONSENT_REQUESTS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "AUDIT_DEAD_LETTER",
@@ -436,8 +591,8 @@
         },
         {
           "name": "failed_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -450,7 +605,9 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "AUDIT_LOG_ENTRIES",
@@ -538,6 +695,12 @@
           "type": "BIGINT",
           "family": "integer",
           "nullable": false
+        },
+        {
+          "name": "target_table_lc",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
         }
       ],
       "primaryKey": [
@@ -560,14 +723,32 @@
           ]
         },
         {
-          "name": "idx_audit_target_table",
+          "name": "ix_audit_occurred",
           "unique": false,
           "columns": [
-            "target_table",
             "occurred_at"
           ]
+        },
+        {
+          "name": "ix_audit_tenant_seq",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "seq"
+          ]
+        },
+        {
+          "name": "ix_audit_tenant_target",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "target_table_lc",
+            "seq"
+          ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "AUDIT_LOG_TRUNCATE_GUARD",
@@ -588,7 +769,20 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "seq"
+          ],
+          "referencedTable": "AUDIT_LOG_ENTRIES",
+          "referencedColumns": [
+            "seq"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "AUDIT_PURGE_CHECKPOINTS",
@@ -645,7 +839,9 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "autheris_cdc_row_images",
@@ -703,7 +899,18 @@
         "stream_id",
         "key_fingerprint"
       ],
-      "indexes": []
+      "indexes": [
+        {
+          "name": "ix_cdc_row_images_dek",
+          "unique": false,
+          "columns": [
+            "stream_id",
+            "dek_id"
+          ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "autheris_cdc_stream_events",
@@ -796,7 +1003,9 @@
             "produced_ms"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "autheris_cdc_stream_keys",
@@ -856,7 +1065,9 @@
             "kek_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "autheris_cdc_streams",
@@ -960,7 +1171,9 @@
             "table_name"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "autheris_cdc_watermarks",
@@ -1003,8 +1216,8 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -1026,7 +1239,9 @@
         "schema_name",
         "table_name"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "CALLER_ATTRIBUTE_GENERATION",
@@ -1047,7 +1262,13 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "definition": "([id]=(1))"
+        }
+      ]
     },
     {
       "name": "CALLER_ATTRIBUTE_SERVICE_SETS",
@@ -1108,21 +1329,23 @@
         },
         {
           "name": "approved_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "CALLER_ATTRIBUTES",
@@ -1177,8 +1400,8 @@
         },
         {
           "name": "approved_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -1189,15 +1412,17 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "CATALOG_CHANGES",
@@ -1237,7 +1462,17 @@
         "tenant_id",
         "seq"
       ],
-      "indexes": []
+      "indexes": [
+        {
+          "name": "ix_catalog_changes_changed",
+          "unique": false,
+          "columns": [
+            "changed_at"
+          ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "CATALOG_DISCOVERY_ARTIFACTS",
@@ -1280,8 +1515,8 @@
         },
         {
           "name": "uploaded_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -1301,7 +1536,25 @@
         "table_id",
         "provenance"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_CATALOG_DISCOVERY_ARTIFACTS_IMPORT_NO_STATS",
+          "definition": "([provenance]\u003C\u003EN\u0027IMPORT\u0027 OR [statistics_json] IS NULL)"
+        }
+      ]
     },
     {
       "name": "CATALOG_OBJECT_VERSIONS",
@@ -1341,7 +1594,9 @@
         "tenant_id",
         "object_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "CATALOG_STATE",
@@ -1374,7 +1629,14 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "CK_CATALOG_STATE_SINGLETON",
+          "definition": "([id]=(1))"
+        }
+      ]
     },
     {
       "name": "CATALOG_VISIBILITY_GRANTS",
@@ -1505,7 +1767,9 @@
             "is_revoked"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "CLASSIFICATION_MASK_RULES",
@@ -1569,7 +1833,14 @@
         "scope",
         "code"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "CK_CLASSIFICATION_MASK_RULES_CATALOG_TEXT",
+          "definition": "([catalog_text]=N\u0027HIDDEN\u0027 OR [catalog_text]=N\u0027VISIBLE\u0027)"
+        }
+      ]
     },
     {
       "name": "CLOUDEVENT_SUBSCRIPTIONS",
@@ -1659,7 +1930,9 @@
             "is_enabled"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "COLUMN_CATALOG_SETTINGS",
@@ -1690,8 +1963,8 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -1699,7 +1972,20 @@
         "table_id",
         "column_name"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "COLUMN_CLASSIFICATIONS",
@@ -1753,6 +2039,24 @@
           "columns": [
             "table_column_id"
           ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_column_id"
+          ],
+          "referencedTable": "TABLE_COLUMNS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_COLUMN_CLASSIFICATIONS_SOURCE",
+          "definition": "([source]=N\u0027INGESTION\u0027 OR [source]=N\u0027PROPOSAL\u0027 OR [source]=N\u0027OWNER\u0027 OR [source]=N\u0027ADMIN\u0027)"
         }
       ]
     },
@@ -1830,7 +2134,8 @@
           "columns": [
             "scope",
             "table_column_id"
-          ]
+          ],
+          "filter": "([code] IS NULL)"
         },
         {
           "name": "UX_COLUMN_MASK_OVERRIDES_CODE",
@@ -1839,7 +2144,26 @@
             "scope",
             "table_column_id",
             "code"
-          ]
+          ],
+          "filter": "([code] IS NOT NULL)"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_column_id"
+          ],
+          "referencedTable": "TABLE_COLUMNS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_COLUMN_MASK_OVERRIDES_CATALOG_TEXT",
+          "definition": "([catalog_text]=N\u0027HIDDEN\u0027 OR [catalog_text]=N\u0027VISIBLE\u0027)"
         }
       ]
     },
@@ -1876,7 +2200,20 @@
         "consent_id",
         "owner_sid_norm"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "consent_id"
+          ],
+          "referencedTable": "CONSENTS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "CONSENT_COLUMN_RULES",
@@ -1929,7 +2266,20 @@
             "consent_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "consent_id"
+          ],
+          "referencedTable": "CONSENTS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "CONSENT_EVENT_DELIVERIES",
@@ -1987,7 +2337,52 @@
         "event_id",
         "external_system_id"
       ],
-      "indexes": []
+      "indexes": [
+        {
+          "name": "ix_consent_event_deliveries_due",
+          "unique": false,
+          "columns": [
+            "next_attempt_at"
+          ],
+          "filter": "([delivered_at] IS NULL AND [dead_lettered_at] IS NULL)"
+        }
+      ],
+      "foreignKeys": [],
+      "checks": []
+    },
+    {
+      "name": "CONSENT_EVENT_HEADS",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "last_seq",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id"
+      ],
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "CK_CONSENT_EVENT_HEADS_SEQ",
+          "definition": "([last_seq]\u003E=(0))"
+        }
+      ]
     },
     {
       "name": "CONSENT_EVENTS",
@@ -2039,7 +2434,24 @@
         "tenant_id",
         "seq"
       ],
-      "indexes": []
+      "indexes": [
+        {
+          "name": "ix_consent_events_created",
+          "unique": false,
+          "columns": [
+            "created_at"
+          ]
+        },
+        {
+          "name": "ux_consent_events_id",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "CONSENT_REQUESTS",
@@ -2054,7 +2466,7 @@
           "name": "table_id",
           "type": "NVARCHAR",
           "family": "string",
-          "nullable": false
+          "nullable": true
         },
         {
           "name": "requester_sid",
@@ -2088,14 +2500,14 @@
         },
         {
           "name": "requested_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "requested_valid_to",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -2253,6 +2665,14 @@
           ]
         },
         {
+          "name": "ix_consent_requests_status",
+          "unique": false,
+          "columns": [
+            "status",
+            "tenant_id"
+          ]
+        },
+        {
           "name": "IX_CONSENT_REQUESTS_TENANT_UPDATED",
           "unique": false,
           "columns": [
@@ -2260,6 +2680,34 @@
             "updated_at",
             "id"
           ]
+        },
+        {
+          "name": "ux_consent_requests_external_ref",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "external_system_id",
+            "external_reference"
+          ],
+          "filter": "([external_reference] IS NOT NULL)"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_CONSENT_REQUESTS_TABLE",
+          "definition": "([table_id] IS NOT NULL OR ([request_kind]=N\u0027CATALOG\u0027 OR [request_kind]=N\u0027PROFILE_ASSIGNMENT\u0027))"
         }
       ]
     },
@@ -2344,7 +2792,20 @@
             "consent_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "consent_id"
+          ],
+          "referencedTable": "CONSENTS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "CONSENT_ROW_SCOPES",
@@ -2405,6 +2866,24 @@
             "tenant_id",
             "policy_name"
           ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "consent_id"
+          ],
+          "referencedTable": "CONSENTS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_CONSENT_ROW_SCOPES_uncovered",
+          "definition": "([uncovered]=N\u0027SKIP\u0027 OR [uncovered]=N\u0027DENY\u0027)"
         }
       ]
     },
@@ -2470,6 +2949,12 @@
           "type": "DATETIMEOFFSET",
           "family": "datetime",
           "nullable": false
+        },
+        {
+          "name": "row_version",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
         }
       ],
       "primaryKey": [
@@ -2477,7 +2962,9 @@
         "scope_kind",
         "scope_ref"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "CONSENT_WRITE_RULES",
@@ -2534,7 +3021,20 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "consent_id"
+          ],
+          "referencedTable": "CONSENTS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "CONSENTS",
@@ -2583,14 +3083,14 @@
         },
         {
           "name": "valid_from",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "valid_to",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -2607,8 +3107,8 @@
         },
         {
           "name": "revoked_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -2719,6 +3219,14 @@
       ],
       "indexes": [
         {
+          "name": "ix_consents_expiry",
+          "unique": false,
+          "columns": [
+            "valid_to"
+          ],
+          "filter": "([is_revoked]=(0))"
+        },
+        {
           "name": "IX_CONSENTS_GRANT_KIND",
           "unique": false,
           "columns": [
@@ -2733,6 +3241,15 @@
           "columns": [
             "tenant_id",
             "data_source"
+          ],
+          "filter": "([object_pattern] IS NOT NULL)"
+        },
+        {
+          "name": "ix_consents_request",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "consent_request_id"
           ]
         },
         {
@@ -2753,6 +3270,14 @@
           ]
         },
         {
+          "name": "ix_consents_tenant_id",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        },
+        {
           "name": "ix_consents_tenant_table",
           "unique": false,
           "columns": [
@@ -2767,7 +3292,8 @@
           "columns": [
             "consent_request_id",
             "renewal_count"
-          ]
+          ],
+          "filter": "([consent_request_id] IS NOT NULL AND [consent_request_id]\u003C\u003E\u00270e3d5c1a-7b2f-4c8e-9a61-5f0d2b7c4e19\u0027 AND [profile_item_no] IS NULL)"
         },
         {
           "name": "ux_consents_request_item_generation",
@@ -2776,7 +3302,38 @@
             "consent_request_id",
             "profile_item_no",
             "renewal_count"
-          ]
+          ],
+          "filter": "([consent_request_id] IS NOT NULL AND [consent_request_id]\u003C\u003E\u00270e3d5c1a-7b2f-4c8e-9a61-5f0d2b7c4e19\u0027 AND [profile_item_no] IS NOT NULL)"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_CONSENTS_column_set_mode",
+          "definition": "([column_set_mode]=N\u0027ALL_NON_HIDDEN\u0027 OR [column_set_mode]=N\u0027EXPLICIT\u0027)"
+        },
+        {
+          "name": "CK_CONSENTS_pattern_source",
+          "definition": "([object_pattern] IS NULL OR [data_source] IS NOT NULL)"
+        },
+        {
+          "name": "CK_CONSENTS_target",
+          "definition": "([table_id] IS NOT NULL AND [object_pattern] IS NULL OR [table_id] IS NULL AND [object_pattern] IS NOT NULL)"
+        },
+        {
+          "name": "CK_CONSENTS_workflow_mode",
+          "definition": "([workflow_mode]=N\u0027EXTERNAL\u0027 OR [workflow_mode]=N\u0027INTERNAL\u0027)"
         }
       ]
     },
@@ -2797,8 +3354,8 @@
         },
         {
           "name": "day",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATE",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -2827,7 +3384,9 @@
         "application",
         "query_name"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "DATA_CLASSIFICATIONS",
@@ -2897,7 +3456,14 @@
         "scope",
         "code"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "CK_DATA_CLASSIFICATIONS_RANK",
+          "definition": "([restriction_rank]\u003E=(0) AND [restriction_rank]\u003C=(100))"
+        }
+      ]
     },
     {
       "name": "DATA_PRODUCT_VERSIONS",
@@ -2956,7 +3522,9 @@
         "product_id",
         "version"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "DATA_PRODUCTS",
@@ -3114,7 +3682,9 @@
             "id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "DATASOURCE_SECRETS",
@@ -3153,7 +3723,9 @@
       "primaryKey": [
         "secret_ref"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "DOC_LINKS",
@@ -3281,7 +3853,9 @@
             "link_digest"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "DOC_OFFICIAL_DOCUMENTS",
@@ -3372,7 +3946,9 @@
             "updated_at"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "DOC_TENANT_DOCUMENTS",
@@ -3470,7 +4046,9 @@
             "updated_at"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "DOC_TENANT_USAGE",
@@ -3503,7 +4081,9 @@
       "primaryKey": [
         "tenant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "EXTERNAL_WORKFLOW_SYSTEMS",
@@ -3573,6 +4153,12 @@
           "type": "NVARCHAR",
           "family": "string",
           "nullable": false
+        },
+        {
+          "name": "row_version",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
         }
       ],
       "primaryKey": [
@@ -3596,7 +4182,9 @@
             "client_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "FUNCTIONAL_RIGHT_MAPPINGS",
@@ -3633,8 +4221,8 @@
         },
         {
           "name": "approved_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -3651,8 +4239,8 @@
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -3662,7 +4250,9 @@
         "group_or_role",
         "functional_right"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "GOLDEN_QUERIES",
@@ -3747,6 +4337,24 @@
             "source",
             "source_key"
           ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_GOLDEN_QUERIES_SOURCE",
+          "definition": "([source]=N\u0027CONFIG\u0027 OR [source]=N\u0027DBT\u0027)"
         }
       ]
     },
@@ -3889,7 +4497,9 @@
             "external_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "GOVERNANCE_DOMAIN_TABLES",
@@ -3938,7 +4548,32 @@
             "domain_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        },
+        {
+          "columns": [
+            "tenant_id",
+            "domain_id"
+          ],
+          "referencedTable": "GOVERNANCE_DOMAINS",
+          "referencedColumns": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "GOVERNANCE_DOMAINS",
@@ -4035,6 +4670,17 @@
             "name"
           ]
         }
+      ],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "CK_GOVERNANCE_DOMAINS_DEFAULT_CLASS",
+          "definition": "([default_class] IS NULL OR ([default_class]=N\u0027SECRET\u0027 OR [default_class]=N\u0027CONFIDENTIAL\u0027 OR [default_class]=N\u0027INTERNAL\u0027 OR [default_class]=N\u0027PUBLIC\u0027))"
+        },
+        {
+          "name": "CK_GOVERNANCE_DOMAINS_VISIBILITY",
+          "definition": "([visibility]=N\u0027ON_REQUEST\u0027 OR [visibility]=N\u0027OPEN\u0027)"
+        }
       ]
     },
     {
@@ -4062,7 +4708,9 @@
       "primaryKey": [
         "tenant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "GOVERNANCE_MANIFEST_PROPOSALS",
@@ -4151,6 +4799,13 @@
       ],
       "indexes": [
         {
+          "name": "ix_governance_manifest_proposals_expires",
+          "unique": false,
+          "columns": [
+            "expires_at"
+          ]
+        },
+        {
           "name": "IX_GOVERNANCE_MANIFEST_PROPOSALS_EXPIRY",
           "unique": false,
           "columns": [
@@ -4167,7 +4822,9 @@
             "status"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "GRANT_RECORD_HEADS",
@@ -4194,7 +4851,9 @@
       "primaryKey": [
         "tenant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "GRANT_RECORD_HEADS_ARCHIVE",
@@ -4234,7 +4893,9 @@
         "step",
         "tenant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "GRANT_RECORDS",
@@ -4376,7 +5037,19 @@
         "tenant_id",
         "seq"
       ],
-      "indexes": []
+      "indexes": [
+        {
+          "name": "ix_grant_records_consent",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "consent_id",
+            "record_type"
+          ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "IDENTITY_GROUP_MEMBERS",
@@ -4407,8 +5080,8 @@
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -4428,7 +5101,9 @@
             "user_key"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "IDENTITY_GROUP_NESTING",
@@ -4474,7 +5149,9 @@
             "child_group_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "IDENTITY_GROUPS",
@@ -4511,14 +5188,14 @@
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -4541,7 +5218,8 @@
             "tenant_id",
             "realm_id",
             "object_sid"
-          ]
+          ],
+          "filter": "([object_sid] IS NOT NULL)"
         },
         {
           "name": "UX_IDENTITY_GROUPS_EXT",
@@ -4552,7 +5230,9 @@
             "external_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "IDENTITY_LOCKS",
@@ -4589,8 +5269,8 @@
         },
         {
           "name": "locked_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -4599,7 +5279,9 @@
         "realm_id",
         "user_key"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "IDENTITY_USERS",
@@ -4654,20 +5336,20 @@
         },
         {
           "name": "deactivated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -4708,16 +5390,8 @@
             "tenant_id",
             "realm_id",
             "entra_object_id"
-          ]
-        },
-        {
-          "name": "ix_identity_users_tenant_realm_external_id",
-          "unique": true,
-          "columns": [
-            "tenant_id",
-            "realm_id",
-            "external_id"
-          ]
+          ],
+          "filter": "([entra_object_id] IS NOT NULL)"
         },
         {
           "name": "ix_identity_users_tenant_realm_immutable_id",
@@ -4726,7 +5400,8 @@
             "tenant_id",
             "realm_id",
             "immutable_id"
-          ]
+          ],
+          "filter": "([immutable_id] IS NOT NULL)"
         },
         {
           "name": "ix_identity_users_tenant_realm_object_sid",
@@ -4735,7 +5410,8 @@
             "tenant_id",
             "realm_id",
             "object_sid"
-          ]
+          ],
+          "filter": "([object_sid] IS NOT NULL)"
         },
         {
           "name": "ix_identity_users_tenant_realm_upn",
@@ -4744,7 +5420,8 @@
             "tenant_id",
             "realm_id",
             "upn"
-          ]
+          ],
+          "filter": "([upn] IS NOT NULL)"
         },
         {
           "name": "UX_IDENTITY_USERS_EXT",
@@ -4754,6 +5431,123 @@
             "realm_id",
             "external_id"
           ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": []
+    },
+    {
+      "name": "LINEAGE_GRAPH_STATE",
+      "columns": [
+        {
+          "name": "tenant_key",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "version",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_key"
+      ],
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "CK_LINEAGE_GRAPH_STATE_VERSION",
+          "definition": "([version]\u003E=(0))"
+        }
+      ]
+    },
+    {
+      "name": "LINEAGE_NODES",
+      "columns": [
+        {
+          "name": "tenant_key",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "node_id",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "node_type",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "downstream_ids_json",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "owner_team",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "owner_email",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "tenant_id",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "source",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_key",
+        "node_id"
+      ],
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "CK_LINEAGE_NODES_NODE_TYPE",
+          "definition": "([node_type]=N\u0027EXTERNAL_SERVICE\u0027 OR [node_type]=N\u0027PIPELINE\u0027 OR [node_type]=N\u0027DASHBOARD\u0027 OR [node_type]=N\u0027COLUMN\u0027 OR [node_type]=N\u0027TABLE\u0027)"
+        },
+        {
+          "name": "CK_LINEAGE_NODES_SOURCE",
+          "definition": "([source]=N\u0027DBT\u0027)"
         }
       ]
     },
@@ -4815,7 +5609,9 @@
             "audited_at"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "OBJECT_PROTECTION",
@@ -4861,6 +5657,12 @@
           "type": "DATETIMEOFFSET",
           "family": "datetime",
           "nullable": false
+        },
+        {
+          "name": "source",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
         }
       ],
       "primaryKey": [
@@ -4868,7 +5670,33 @@
         "table_id",
         "column_name"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_OBJECT_PROTECTION_CLASS",
+          "definition": "([protection_class] IS NULL OR ([protection_class]=N\u0027SECRET\u0027 OR [protection_class]=N\u0027CONFIDENTIAL\u0027 OR [protection_class]=N\u0027INTERNAL\u0027 OR [protection_class]=N\u0027PUBLIC\u0027))"
+        },
+        {
+          "name": "CK_OBJECT_PROTECTION_MASK_CATEGORY",
+          "definition": "([mask_category] IS NULL OR upper([mask_category])\u003C\u003EN\u0027PUBLIC\u0027)"
+        },
+        {
+          "name": "CK_OBJECT_PROTECTION_SOURCE",
+          "definition": "([source]=N\u0027INGESTION\u0027 OR [source]=N\u0027PROPOSAL\u0027 OR [source]=N\u0027OWNER\u0027 OR [source]=N\u0027ADMIN\u0027)"
+        }
+      ]
     },
     {
       "name": "POLICY_EPOCHS",
@@ -4905,8 +5733,8 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -4914,6 +5742,24 @@
           "type": "BIGINT",
           "family": "integer",
           "nullable": false
+        },
+        {
+          "name": "domain_lc",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "schema_name_lc",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "table_name_lc",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
         }
       ],
       "primaryKey": [
@@ -4928,15 +5774,28 @@
           ]
         },
         {
-          "name": "ux_policy_epochs_natural",
+          "name": "ux_policy_epochs_natural_ci",
           "unique": true,
           "columns": [
-            "domain",
-            "schema_name",
-            "table_name"
+            "domain_lc",
+            "schema_name_lc",
+            "table_name_lc"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "PROCEDURE_DEFINITIONS",
@@ -5048,7 +5907,9 @@
             "updated_at"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "PROFILE_ASSIGNMENT_ITEMS",
@@ -5108,7 +5969,9 @@
         "item_no",
         "owner_sid"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "SCIM_REALM_SYNC_STATE",
@@ -5127,14 +5990,14 @@
         },
         {
           "name": "last_contact_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
           "name": "last_write_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -5148,7 +6011,9 @@
         "tenant_id",
         "realm_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "SEMANTIC_MANIFESTS",
@@ -5203,15 +6068,17 @@
         },
         {
           "name": "imported_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
       "primaryKey": [
         "tenant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "TABLE_CATALOG_SETTINGS",
@@ -5230,8 +6097,8 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -5262,7 +6129,20 @@
       "primaryKey": [
         "table_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "TABLE_COLUMNS",
@@ -5356,6 +6236,12 @@
           "type": "NVARCHAR",
           "family": "string",
           "nullable": true
+        },
+        {
+          "name": "column_name_lc",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
         }
       ],
       "primaryKey": [
@@ -5363,12 +6249,30 @@
       ],
       "indexes": [
         {
-          "name": "ux_table_columns_natural",
+          "name": "ux_table_columns_natural_ci",
           "unique": true,
           "columns": [
             "table_id",
-            "column_name"
+            "column_name_lc"
           ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_TABLE_COLUMNS_column_role",
+          "definition": "([column_role] IS NULL OR ([column_role]=N\u0027measure\u0027 OR [column_role]=N\u0027dimension\u0027))"
         }
       ]
     },
@@ -5413,6 +6317,24 @@
             "table_column_id"
           ]
         }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "index_id"
+          ],
+          "referencedTable": "TABLE_INDEXES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_TABLE_INDEX_COLUMNS_ordinal",
+          "definition": "([column_ordinal]\u003E=(1))"
+        }
       ]
     },
     {
@@ -5455,86 +6377,20 @@
             "index_name"
           ]
         }
-      ]
-    },
-    {
-      "name": "TABLE_PHYSICAL_INDEX_COLUMNS",
-      "columns": [
-        {
-          "name": "index_id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "column_ordinal",
-          "type": "INT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "table_column_id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "is_descending",
-          "type": "BIT",
-          "family": "boolean",
-          "nullable": false
-        }
       ],
-      "primaryKey": [
-        "index_id",
-        "column_ordinal"
-      ],
-      "indexes": [
+      "foreignKeys": [
         {
-          "name": "UX_TABLE_PHYSICAL_INDEX_COLUMNS_COLUMN",
-          "unique": true,
           "columns": [
-            "index_id",
-            "table_column_id"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "TABLE_PHYSICAL_INDEXES",
-      "columns": [
-        {
-          "name": "id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "index_ordinal",
-          "type": "INT",
-          "family": "integer",
-          "nullable": false
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
         }
       ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "UX_TABLE_PHYSICAL_INDEXES_ORDINAL",
-          "unique": true,
-          "columns": [
-            "table_id",
-            "index_ordinal"
-          ]
-        }
-      ]
+      "checks": []
     },
     {
       "name": "TABLE_PRIMARY_KEY_COLUMNS",
@@ -5576,6 +6432,24 @@
             "table_id",
             "table_column_id"
           ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_TABLE_PK_COLUMNS_ordinal",
+          "definition": "([key_ordinal]\u003E=(1))"
         }
       ]
     },
@@ -5627,6 +6501,24 @@
             "relation_id",
             "parent_column"
           ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "relation_id"
+          ],
+          "referencedTable": "TABLE_RELATIONS",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_TABLE_RELATION_KEYS_ordinal",
+          "definition": "([key_ordinal]\u003E=(1))"
         }
       ]
     },
@@ -5688,13 +6580,6 @@
           ]
         },
         {
-          "name": "ix_table_relations_parent",
-          "unique": false,
-          "columns": [
-            "parent_table_id"
-          ]
-        },
-        {
           "name": "UX_TABLE_RELATIONS_NATURAL",
           "unique": true,
           "columns": [
@@ -5703,52 +6588,35 @@
             "relation_name"
           ]
         }
-      ]
-    },
-    {
-      "name": "TABLE_ROW_FILTER_STRATEGIES",
-      "columns": [
+      ],
+      "foreignKeys": [
         {
-          "name": "table_id",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
+          "columns": [
+            "child_table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
         },
         {
-          "name": "strategy",
-          "type": "INT",
-          "family": "integer",
-          "nullable": true
-        },
-        {
-          "name": "duration_seconds",
-          "type": "INT",
-          "family": "integer",
-          "nullable": true
-        },
-        {
-          "name": "max_keys",
-          "type": "INT",
-          "family": "integer",
-          "nullable": true
-        },
-        {
-          "name": "updated_by",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
-          "nullable": false
+          "columns": [
+            "parent_table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
         }
       ],
-      "primaryKey": [
-        "table_id"
-      ],
-      "indexes": []
+      "checks": [
+        {
+          "name": "CK_TABLE_RELATIONS_source",
+          "definition": "([source]=N\u0027dbt\u0027 OR [source]=N\u0027manual\u0027)"
+        }
+      ]
     },
     {
       "name": "TABLE_TAGS",
@@ -5779,8 +6647,8 @@
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -5788,7 +6656,20 @@
         "table_id",
         "tag"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "TABLE_WRITE_POLICIES",
@@ -5873,7 +6754,20 @@
             "mode"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "table_id"
+          ],
+          "referencedTable": "TABLES",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "TABLES",
@@ -6034,22 +6928,20 @@
       ],
       "indexes": [
         {
-          "name": "ix_tables_natural_ci",
-          "unique": false,
+          "name": "ux_tables_natural_ci",
+          "unique": true,
           "columns": [
             "source_name_lc",
             "schema_name_lc",
             "table_name_lc"
           ]
-        },
+        }
+      ],
+      "foreignKeys": [],
+      "checks": [
         {
-          "name": "ux_tables_natural",
-          "unique": true,
-          "columns": [
-            "source_name",
-            "schema_name",
-            "table_name"
-          ]
+          "name": "CK_TABLES_object_kind",
+          "definition": "([object_kind]=N\u0027semantic_model\u0027 OR [object_kind]=N\u0027procedure\u0027 OR [object_kind]=N\u0027metric_view\u0027 OR [object_kind]=N\u0027view\u0027 OR [object_kind]=N\u0027table\u0027)"
         }
       ]
     },
@@ -6076,15 +6968,17 @@
         },
         {
           "name": "first_seen_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
       "primaryKey": [
         "normalized_key"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "TRUSTED_DOCUMENT_APP_ORIGINS",
@@ -6106,7 +7000,20 @@
         "app_id",
         "origin"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "app_id"
+          ],
+          "referencedTable": "TRUSTED_DOCUMENT_APPS",
+          "referencedColumns": [
+            "app_id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "TRUSTED_DOCUMENT_APP_VERSIONS",
@@ -6131,20 +7038,20 @@
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "retired_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         }
       ],
@@ -6152,7 +7059,25 @@
         "app_id",
         "version"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "app_id"
+          ],
+          "referencedTable": "TRUSTED_DOCUMENT_APPS",
+          "referencedColumns": [
+            "app_id"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_TRUSTED_DOCUMENT_APP_VERSIONS_status",
+          "definition": "([status]=N\u0027retired\u0027 OR [status]=N\u0027active\u0027)"
+        }
+      ]
     },
     {
       "name": "TRUSTED_DOCUMENT_APPS",
@@ -6165,21 +7090,23 @@
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
       "primaryKey": [
         "app_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "TRUSTED_DOCUMENT_GENERATION",
@@ -6200,7 +7127,13 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "definition": "([id]=(1))"
+        }
+      ]
     },
     {
       "name": "TRUSTED_DOCUMENT_HASHES",
@@ -6229,7 +7162,22 @@
         "version",
         "hash"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "columns": [
+            "app_id",
+            "version"
+          ],
+          "referencedTable": "TRUSTED_DOCUMENT_APP_VERSIONS",
+          "referencedColumns": [
+            "app_id",
+            "version"
+          ],
+          "onDelete": "NO_ACTION"
+        }
+      ],
+      "checks": []
     },
     {
       "name": "UC_DRIFT_REVERT_INTENTS",
@@ -6289,7 +7237,9 @@
             "created_at"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "UC_GRANT_PROVISIONING",
@@ -6351,7 +7301,9 @@
             "state"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "UC_PROVISIONED_PRIVILEGES",
@@ -6462,7 +7414,9 @@
             "privilege"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "UC_PROVISIONING_FENCES",
@@ -6489,7 +7443,9 @@
       "primaryKey": [
         "data_source"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "USAGE_DAILY",
@@ -6718,7 +7674,9 @@
             "day"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "USAGE_GRANT_DAILY",
@@ -6813,7 +7771,9 @@
             "day"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "USAGE_GRANT_REF",
@@ -6859,7 +7819,9 @@
         "tenant_id",
         "grant_id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "USAGE_GROUP_SET",
@@ -6903,7 +7865,9 @@
             "group_sid"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "USAGE_TARIFF",
@@ -7016,7 +7980,9 @@
         "data_source",
         "version"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "VIRTUAL_FILTER_ACCESS_PROFILES",
@@ -7071,15 +8037,17 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "VIRTUAL_FILTER_GENERATION",
@@ -7100,7 +8068,13 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "definition": "([id]=(1))"
+        }
+      ]
     },
     {
       "name": "VIRTUAL_FILTERS",
@@ -7161,8 +8135,8 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -7211,7 +8185,9 @@
       "primaryKey": [
         "id"
       ],
-      "indexes": []
+      "indexes": [],
+      "foreignKeys": [],
+      "checks": []
     },
     {
       "name": "WEBHOOK_OUTBOX",
@@ -7366,6 +8342,14 @@
           ]
         },
         {
+          "name": "ix_webhook_outbox_purge",
+          "unique": false,
+          "columns": [
+            "state",
+            "updated_ms"
+          ]
+        },
+        {
           "name": "ux_webhook_outbox_dedupe",
           "unique": true,
           "columns": [
@@ -7374,7 +8358,9 @@
             "event_id"
           ]
         }
-      ]
+      ],
+      "foreignKeys": [],
+      "checks": []
     }
   ]
 }

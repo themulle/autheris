@@ -61,8 +61,8 @@ internal static class AuditSqlCore
         reader.GetInt64(o),
         reader.GetString(o + 1),
         reader.GetInt64(o + 2),
-        DateTimeOffset.Parse(reader.GetString(o + 3), CultureInfo.InvariantCulture),
-        DateTimeOffset.Parse(reader.GetString(o + 4), CultureInfo.InvariantCulture),
+        UtcTimestamp.ParseText(reader.GetString(o + 3)),
+        UtcTimestamp.ParseText(reader.GetString(o + 4)),
         reader.GetString(o + 5),
         reader.IsDBNull(o + 6) ? null : reader.GetString(o + 6));
 
@@ -105,7 +105,7 @@ internal static class AuditSqlCore
 
     public static string ComputeAnchorSignature(byte[] anchorKey, long sequence, string entryHash, DateTimeOffset updatedAt)
     {
-        var data = Encoding.UTF8.GetBytes($"anchor-v1|{sequence}|{entryHash}|{updatedAt.ToUniversalTime():O}");
+        var data = Encoding.UTF8.GetBytes($"anchor-v1|{sequence}|{entryHash}|{UtcTimestamp.ToText(updatedAt)}");
         return Convert.ToHexString(HMACSHA256.HashData(anchorKey, data));
     }
 
@@ -211,8 +211,8 @@ internal static class AuditSqlCore
         cmd.AddBound("@firstSeq", checkpoint.FirstSurvivingSequence);
         cmd.AddBound("@prevHash", checkpoint.SurvivingPrevHash);
         cmd.AddBound("@purgedCount", checkpoint.PurgedCount);
-        cmd.AddBound("@purgedThrough", checkpoint.PurgedThroughUtc.ToString("O"));
-        cmd.AddBound("@createdAt", checkpoint.CreatedAtUtc.ToString("O"));
+        cmd.AddBound("@purgedThrough", UtcTimestamp.ToText(checkpoint.PurgedThroughUtc));
+        cmd.AddBound("@createdAt", UtcTimestamp.ToText(checkpoint.CreatedAtUtc));
         cmd.AddBound("@sig", checkpoint.Signature);
         cmd.AddBound("@extSig", (object?)checkpoint.ExternalSignature ?? DBNull.Value);
 
@@ -225,7 +225,7 @@ internal static class AuditSqlCore
         DateTimeOffset thresholdUtc,
         CancellationToken ct)
     {
-        var thresholdIso = thresholdUtc.ToUniversalTime().ToString("O");
+        var thresholdIso = UtcTimestamp.ToText(thresholdUtc);
 
         // 1. Check oldest row
         await using (var minCmd = conn.CreateCommand())
@@ -341,7 +341,7 @@ internal static class AuditSqlCore
         if (since != null)
         {
             whereClauses.Add("occurred_at >= @since");
-            cmd.AddBound("@since", AuditTimestamp.ToStorage(since.Value));
+            cmd.AddBound("@since", UtcTimestamp.ToText(since.Value));
         }
         if (tenantId != null)
         {
@@ -397,7 +397,7 @@ internal static class AuditSqlCore
         if (query.Since is { } since)
         {
             where.Add("occurred_at >= @since");
-            cmd.AddBound("@since", AuditTimestamp.ToStorage(since));
+            cmd.AddBound("@since", UtcTimestamp.ToText(since));
         }
 
         if (query.BeforeSequence is { } before)
@@ -463,8 +463,8 @@ internal static class AuditSqlCore
     {
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = selectMinMaxSql;
-        cmd.AddBound("@from", AuditTimestamp.ToStorage(windowFrom));
-        cmd.AddBound("@to", AuditTimestamp.ToStorage(windowTo));
+        cmd.AddBound("@from", UtcTimestamp.ToText(windowFrom));
+        cmd.AddBound("@to", UtcTimestamp.ToText(windowTo));
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false) || reader.IsDBNull(0) || reader.IsDBNull(1))
@@ -786,7 +786,7 @@ internal static class AuditSqlCore
             cmd.AddBound("@id", Guid.NewGuid().ToString("N"), System.Data.DbType.String);
             cmd.AddBound("@batch", AuditDeadLetterSerializer.SerializeBatch(batch), System.Data.DbType.String);
             cmd.AddBound("@err", errorReason, System.Data.DbType.String);
-            cmd.AddBound("@failed", TimeProvider.System.GetUtcNow().ToString("O"), System.Data.DbType.String);
+            cmd.AddBound("@failed", UtcTimestamp.Now(), System.Data.DbType.DateTimeOffset);
             cmd.AddBound("@tenant", batch.FirstOrDefault()?.TenantId.Value ?? TenantId.Platform.Value, System.Data.DbType.String);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             return true;
@@ -839,6 +839,11 @@ internal static class AuditSqlCore
         return replayed;
     }
 
+    /// <summary>
+    /// Deletes one batch of the purgeable audit prefix through the definer-rights routine <c>autheris_audit_purge_batch</c> of the base schema.
+    /// The runtime connection holds no DELETE right on the audit table: the routine runs in the owner context, deletes only rows below the
+    /// latest signed purge checkpoint (which must match the live chain) and fails closed without one.
+    /// </summary>
     public static async Task<int> ExecutePurgeBatchAsync(
         DbConnection conn,
         IGovernanceSqlDialect dialect,
@@ -846,63 +851,14 @@ internal static class AuditSqlCore
         int batchSize,
         CancellationToken ct)
     {
-        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await using (var authCmd = conn.CreateCommand())
-            {
-                authCmd.Transaction = tx;
-                authCmd.CommandText = dialect is SqlServerGovernanceDialect
-                    ? "EXEC sp_set_session_context @key = N'audit_purge_authorized', @value = 1;"
-                    : "SELECT set_config('autheris.audit_purge_authorized', 'true', true);";
-                await authCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-
-            int rowsPurged;
-            await using (var delCmd = conn.CreateCommand())
-            {
-                delCmd.Transaction = tx;
-                delCmd.CommandText = dialect is SqlServerGovernanceDialect
-                    ? @"WITH CTE AS (
-                          SELECT TOP (@batchSize) id
-                          FROM dbo.AUDIT_LOG_ENTRIES
-                          WHERE seq <= @maxSeq
-                          ORDER BY seq ASC
-                      )
-                      DELETE FROM CTE;"
-                    : @"DELETE FROM AUDIT_LOG_ENTRIES
-                      WHERE ctid IN (
-                          SELECT ctid FROM AUDIT_LOG_ENTRIES
-                          WHERE seq <= @maxSeq
-                          ORDER BY seq ASC
-                          LIMIT @batchSize
-                      )";
-                delCmd.AddBound("@maxSeq", maxSequenceInclusive, System.Data.DbType.Int64);
-                delCmd.AddBound("@batchSize", batchSize, System.Data.DbType.Int32);
-                rowsPurged = await delCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-
-            await tx.CommitAsync(ct).ConfigureAwait(false);
-            return rowsPurged;
-        }
-        catch
-        {
-            try { await tx.RollbackAsync(ct).ConfigureAwait(false); } catch { }
-            throw;
-        }
-        finally
-        {
-            if (dialect is SqlServerGovernanceDialect)
-            {
-                try
-                {
-                    await using var resetCmd = conn.CreateCommand();
-                    resetCmd.CommandText = "EXEC sp_set_session_context @key = N'audit_purge_authorized', @value = NULL;";
-                    await resetCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                }
-                catch { }
-            }
-        }
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = dialect is SqlServerGovernanceDialect
+            ? "EXEC dbo.autheris_audit_purge_batch @maxSeq = @maxSeq, @batchSize = @batchSize;"
+            : "SELECT autheris_audit_purge_batch(@maxSeq, @batchSize)";
+        cmd.AddBound("@maxSeq", maxSequenceInclusive, System.Data.DbType.Int64);
+        cmd.AddBound("@batchSize", batchSize, System.Data.DbType.Int32);
+        var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return result is null or DBNull ? 0 : Convert.ToInt32(result, CultureInfo.InvariantCulture);
     }
 
     public static void LogAuditWriteConflict(Exception ex, int attempt, int max, ILogger? logger)

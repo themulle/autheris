@@ -90,15 +90,15 @@ public sealed class GovernanceSchemaShapeSnapshotTests
     }
 
     [Theory]
-    [InlineData("postgresql", "table_row_filter_strategies", "consent_row_filters")]
-    [InlineData("sqlserver", "TABLE_ROW_FILTER_STRATEGIES", "CONSENT_ROW_FILTERS")]
-    public void EmbeddedSnapshot_CoversTheRowFilterStrategyTable(string engine, string strategies, string rowFilters)
+    [InlineData("postgresql", "consent_row_filters")]
+    [InlineData("sqlserver", "CONSENT_ROW_FILTERS")]
+    public void EmbeddedSnapshot_HasNoRetiredCatalogTables(string engine, string rowFilters)
     {
         var shape = GovernanceSchemaShapeLoader.LoadEmbedded(engine);
 
-        var table = shape.Tables.Single(t => t.Name == strategies);
-        table.Columns.Select(c => c.Name).ShouldBe(["table_id", "strategy", "duration_seconds", "max_keys", "updated_by", "updated_at"]);
-        table.PrimaryKey.ShouldBe(["table_id"]);
+        // Dead schema removed from base v3: no code path reads or writes these tables.
+        string[] retired = ["table_row_filter_strategies", "table_physical_indexes", "table_physical_index_columns", "access_profile_write_rules"];
+        shape.Tables.Select(t => t.Name.ToLowerInvariant()).ShouldNotContain(name => retired.Contains(name));
 
         var filters = shape.Tables.Single(t => t.Name == rowFilters);
         filters.Columns.Select(c => c.Name).ShouldNotContain("key_set_strategy");
@@ -127,8 +127,8 @@ public sealed class GovernanceSchemaShapeSnapshotTests
     }
 
     [Theory]
-    [InlineData("postgresql", "catalog_state", "table_relations", "ix_table_relations_parent", "ix_table_relations_child")]
-    [InlineData("sqlserver", "CATALOG_STATE", "TABLE_RELATIONS", "ix_table_relations_parent", "ix_table_relations_child")]
+    [InlineData("postgresql", "catalog_state", "table_relations", "ux_table_relations_natural", "ix_table_relations_child")]
+    [InlineData("sqlserver", "CATALOG_STATE", "TABLE_RELATIONS", "UX_TABLE_RELATIONS_NATURAL", "ix_table_relations_child")]
     public void EmbeddedSnapshot_CoversCatalogStateAndRelationIndexes(string engine, string catalogState, string relations, string parentIndex, string childIndex)
     {
         var shape = GovernanceSchemaShapeLoader.LoadEmbedded(engine);
@@ -138,7 +138,9 @@ public sealed class GovernanceSchemaShapeSnapshotTests
         stateTable.PrimaryKey.ShouldBe(["id"]);
 
         var relTable = shape.Tables.Single(t => string.Equals(t.Name, relations, StringComparison.Ordinal));
-        relTable.Indexes.Select(i => i.Name).ShouldContain(parentIndex);
+        // The parent lookups use the unique natural key (parent_table_id first); the former prefix index ix_table_relations_parent was redundant.
+        relTable.Indexes.Single(i => i.Name == parentIndex).Columns[0].ShouldBe("parent_table_id");
+        relTable.Indexes.Select(i => i.Name).ShouldNotContain("ix_table_relations_parent");
         relTable.Indexes.Select(i => i.Name).ShouldContain(childIndex);
     }
 }

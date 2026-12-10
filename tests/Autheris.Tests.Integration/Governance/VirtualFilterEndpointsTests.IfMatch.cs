@@ -36,6 +36,7 @@ public sealed partial class VirtualFilterEndpointsTests
         var before = (await _repository.LoadSnapshotAsync()).Filters.Single();
 
         var stale = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
+        stale.Request.Headers.Remove("If-None-Match");
         stale.Request.Headers.IfMatch = StaleTag;
 
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, stale, _service), stale)).ShouldBe(StatusCodes.Status412PreconditionFailed);
@@ -51,6 +52,7 @@ public sealed partial class VirtualFilterEndpointsTests
         var etag = await SeedFilterAsync();
 
         var put = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
+        put.Request.Headers.Remove("If-None-Match");
         put.Request.Headers.IfMatch = etag;
 
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, put, _service), put)).ShouldBe(StatusCodes.Status200OK);
@@ -63,9 +65,12 @@ public sealed partial class VirtualFilterEndpointsTests
     {
         var etagOfFirstRead = await SeedFilterAsync();
         var concurrent = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 100), "FilterAdmin");
+        concurrent.Request.Headers.Remove("If-None-Match");
+        concurrent.Request.Headers.IfMatch = etagOfFirstRead;
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, concurrent, _service), concurrent)).ShouldBe(StatusCodes.Status200OK);
 
         var late = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
+        late.Request.Headers.Remove("If-None-Match");
         late.Request.Headers.IfMatch = etagOfFirstRead;
 
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, late, _service), late)).ShouldBe(StatusCodes.Status412PreconditionFailed);
@@ -77,6 +82,7 @@ public sealed partial class VirtualFilterEndpointsTests
     {
         await SeedFilterAsync();
         var unauthorized = Context(Tenant, DavidFilterBody(), "Consumer");
+        unauthorized.Request.Headers.Remove("If-None-Match");
         unauthorized.Request.Headers.IfMatch = StaleTag;
 
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, unauthorized, _service), unauthorized)).ShouldBe(StatusCodes.Status403Forbidden);
@@ -87,6 +93,7 @@ public sealed partial class VirtualFilterEndpointsTests
     public async Task Star_if_match_on_a_missing_filter_returns_412_and_creates_nothing()
     {
         var put = Context(Tenant, DavidFilterBody(), "FilterAdmin");
+        put.Request.Headers.Remove("If-None-Match");
         put.Request.Headers.IfMatch = "*";
 
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, put, _service), put)).ShouldBe(StatusCodes.Status412PreconditionFailed);
@@ -102,6 +109,7 @@ public sealed partial class VirtualFilterEndpointsTests
         var before = (await _repository.LoadSnapshotAsync()).Profiles.Single();
 
         var stale = Context(Tenant, DavidProfileBody(), "GovernanceAdmin");
+        stale.Request.Headers.Remove("If-None-Match");
         stale.Request.Headers.IfMatch = StaleTag;
 
         (await StatusAsync(await VirtualFilterEndpoints.PutProfileAsync("david", stale, _service), stale)).ShouldBe(StatusCodes.Status412PreconditionFailed);
@@ -115,6 +123,7 @@ public sealed partial class VirtualFilterEndpointsTests
         var etag = await SeedProfileAsync();
 
         var put = Context(Tenant, DavidProfileBody(), "GovernanceAdmin");
+        put.Request.Headers.Remove("If-None-Match");
         put.Request.Headers.IfMatch = etag;
 
         (await StatusAsync(await VirtualFilterEndpoints.PutProfileAsync("david", put, _service), put)).ShouldBe(StatusCodes.Status200OK);
@@ -127,6 +136,7 @@ public sealed partial class VirtualFilterEndpointsTests
     {
         await SeedProfileAsync();
         var unauthorized = Context(Tenant, DavidProfileBody(), "FilterAdmin");
+        unauthorized.Request.Headers.Remove("If-None-Match");
         unauthorized.Request.Headers.IfMatch = StaleTag;
 
         (await StatusAsync(await VirtualFilterEndpoints.PutProfileAsync("david", unauthorized, _service), unauthorized)).ShouldBe(StatusCodes.Status403Forbidden);

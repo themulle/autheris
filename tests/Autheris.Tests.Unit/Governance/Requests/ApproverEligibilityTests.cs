@@ -250,11 +250,11 @@ public sealed class ApproverEligibilityTests
             Task.FromResult(routes);
         public Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(TenantId tenantId, WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) =>
             Task.FromResult<ConsentWorkflowRoute?>(null);
-        public Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(ConsentWorkflowRoute route, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(ConsentWorkflowRoute route, long? expectedRowVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<bool> DeleteWorkflowRouteAsync(TenantId tenantId, WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) =>
             Task.FromResult(false);
-        public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, CancellationToken ct = default) =>
+        public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, long? expectedRowVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) =>
             throw new NotSupportedException();

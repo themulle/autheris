@@ -142,6 +142,23 @@ public sealed class PostgreSqlGovernanceMigrationRunner : GovernanceMigrationRun
         "AND ((t.tgname = 'trg_audit_append_only_row' AND (t.tgtype & 1) = 1 AND (t.tgtype & 2) = 2 AND (t.tgtype & 8) = 8 AND (t.tgtype & 16) = 16 AND (t.tgtype & 32) = 0) " +
         "OR (t.tgname = 'trg_audit_append_only_trunc' AND (t.tgtype & 1) = 0 AND (t.tgtype & 2) = 2 AND (t.tgtype & 32) = 32 AND (t.tgtype & 8) = 0 AND (t.tgtype & 16) = 0))";
 
+    /// <summary>
+    /// The append-only row triggers of the signed ledgers (<c>grant_records</c>, <c>audit_purge_checkpoints</c>: BEFORE UPDATE OR DELETE) and of
+    /// the consent event feed (<c>consent_events</c>: BEFORE UPDATE) call <c>autheris_ledger_append_only</c> and are enabled.
+    /// </summary>
+    internal const string LedgerTriggerPostConditionSql =
+        "SELECT COUNT(*) FROM pg_trigger t WHERE NOT t.tgisinternal " +
+        "AND t.tgenabled IN ('O', 'A') " +
+        "AND t.tgfoid = to_regproc('autheris_ledger_append_only') " +
+        "AND (t.tgtype & 1) = 1 AND (t.tgtype & 2) = 2 AND (t.tgtype & 16) = 16 " +
+        "AND ((t.tgname = 'trg_grant_records_append_only' AND t.tgrelid = to_regclass('grant_records') AND (t.tgtype & 8) = 8) " +
+        "OR (t.tgname = 'trg_audit_purge_checkpoints_append_only' AND t.tgrelid = to_regclass('audit_purge_checkpoints') AND (t.tgtype & 8) = 8) " +
+        "OR (t.tgname = 'trg_consent_events_no_update' AND t.tgrelid = to_regclass('consent_events')))";
+
+    /// <summary>The audit retention purge routine exists and runs with definer rights (the runtime login holds no DELETE on the audit table).</summary>
+    internal const string PurgeRoutinePostConditionSql =
+        "SELECT COUNT(*) FROM pg_proc p WHERE p.oid = to_regprocedure('autheris_audit_purge_batch(bigint, integer)') AND p.prosecdef";
+
     protected override async Task VerifyPostConditionsAsync(DbConnection connection, DbTransaction? transaction, CancellationToken ct)
     {
         var count = Convert.ToInt64(await ScalarAsync(connection, AuditTriggerPostConditionSql, ct, transaction).ConfigureAwait(false), CultureInfo.InvariantCulture);
@@ -149,6 +166,20 @@ public sealed class PostgreSqlGovernanceMigrationRunner : GovernanceMigrationRun
         {
             throw new GovernanceSchemaDriftException(
                 "The append-only audit triggers on AUDIT_LOG_ENTRIES are missing, disabled or misplaced (fail closed).");
+        }
+
+        var ledger = Convert.ToInt64(await ScalarAsync(connection, LedgerTriggerPostConditionSql, ct, transaction).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        if (ledger != 3)
+        {
+            throw new GovernanceSchemaDriftException(
+                "The append-only triggers on GRANT_RECORDS, AUDIT_PURGE_CHECKPOINTS or CONSENT_EVENTS are missing, disabled or misplaced (fail closed).");
+        }
+
+        var routine = Convert.ToInt64(await ScalarAsync(connection, PurgeRoutinePostConditionSql, ct, transaction).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        if (routine != 1)
+        {
+            throw new GovernanceSchemaDriftException(
+                "The audit purge routine autheris_audit_purge_batch is missing or does not run with definer rights (fail closed).");
         }
     }
 }

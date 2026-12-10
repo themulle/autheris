@@ -15,8 +15,8 @@ public sealed class GovernanceDbOptions
 
     /// <summary>
     /// Review PG-7: optional connection string of a separate role that applies the schema (DDL) at startup (PostgreSQL / SQL Server). When set,
-    /// the runtime connection string only needs DML rights (INSERT/SELECT on AUDIT_LOG_ENTRIES), so the runtime account cannot
-    /// alter or truncate the audit table.
+    /// the runtime connection string only needs DML rights (INSERT/SELECT on AUDIT_LOG_ENTRIES, no DELETE) plus EXECUTE on the audit purge
+    /// routine <c>autheris_audit_purge_batch</c>, so the runtime account cannot alter, truncate or delete from the audit table.
     /// </summary>
     public string? MigrationConnectionString { get; init; }
 

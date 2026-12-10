@@ -1,5 +1,0 @@
-{
-  "ops": [
-    { "op": "addColumn", "table": "OBJECT_PROTECTION", "column": { "name": "source", "type": "NVARCHAR", "family": "string", "nullable": false } }
-  ]
-}

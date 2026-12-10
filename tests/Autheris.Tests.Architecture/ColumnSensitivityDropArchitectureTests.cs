@@ -29,7 +29,8 @@ public sealed class ColumnSensitivityDropArchitectureTests
     private static readonly HashSet<string> NonSecretKeyColumns = new(StringComparer.OrdinalIgnoreCase)
     {
         "key_ref", "key_id", "key_fingerprint", "wrapped_key", "key_ordinal", "user_key", "asset_key", "normalized_key", "max_keys",
-        "hmac_secret_protected", "key_set_strategy", "key_set_duration_seconds", "key_set_max_keys", "key_set_max_age_seconds", "source_key"
+        "hmac_secret_protected", "key_set_strategy", "key_set_duration_seconds", "key_set_max_keys", "key_set_max_age_seconds", "source_key",
+        "tenant_key" // lineage tenant group (lower-cased tenant id), issue #1785
     };
 
     private static string Root()

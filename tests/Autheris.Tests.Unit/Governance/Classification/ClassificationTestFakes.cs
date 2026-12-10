@@ -140,8 +140,21 @@ internal sealed class TestInMemoryClassificationStore : IClassificationRepositor
     public Task<DataClassification?> GetClassificationAsync(string scope, string code, CancellationToken ct = default) =>
         Task.FromResult(Definitions.TryGetValue(code, out var d) ? d : null);
 
-    public Task<DataClassification> UpsertClassificationAsync(DataClassification classification, CancellationToken ct = default)
+    /// <summary>Runs right before a conditional write compares: a test can change the row here to simulate a concurrent writer.</summary>
+    public Action? BeforeConditionalWrite { get; set; }
+
+    public Task<DataClassification> UpsertClassificationAsync(DataClassification classification, int? expectedVersion, CancellationToken ct = default)
     {
+        if (expectedVersion is { } expected)
+        {
+            BeforeConditionalWrite?.Invoke();
+            var stored = Definitions.TryGetValue(classification.Code, out var d) ? d.Version : 0;
+            if (stored != expected)
+            {
+                throw new Autheris.Application.Common.ResourcePreconditionFailedException();
+            }
+        }
+
         Definitions[classification.Code] = classification;
         return Task.FromResult(classification);
     }
@@ -152,8 +165,18 @@ internal sealed class TestInMemoryClassificationStore : IClassificationRepositor
     public Task<ClassificationMaskRule?> GetClassificationMaskRuleAsync(string scope, string code, CancellationToken ct = default) =>
         Task.FromResult(MaskRules.TryGetValue(code, out var r) ? r : null);
 
-    public Task<ClassificationMaskRule> UpsertClassificationMaskRuleAsync(ClassificationMaskRule rule, CancellationToken ct = default)
+    public Task<ClassificationMaskRule> UpsertClassificationMaskRuleAsync(ClassificationMaskRule rule, int? expectedVersion, CancellationToken ct = default)
     {
+        if (expectedVersion is { } expected)
+        {
+            BeforeConditionalWrite?.Invoke();
+            var stored = MaskRules.TryGetValue(rule.Code, out var r) ? r.Version : 0;
+            if (stored != expected)
+            {
+                throw new Autheris.Application.Common.ResourcePreconditionFailedException();
+            }
+        }
+
         MaskRules[rule.Code] = rule;
         return Task.FromResult(rule);
     }

@@ -547,7 +547,7 @@ internal static class CatalogKeyDefinitionStore
             AddParameter(cmd, "@domain", table.Domain);
             AddParameter(cmd, "@schema", table.Schema);
             AddParameter(cmd, "@table", table.TableName);
-            var id = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            var id = await CatalogNaturalKeyLookup.ReadSingleValueAsync(cmd, ct).ConfigureAwait(false);
             if (id is null || !Guid.TryParse(Convert.ToString(id, CultureInfo.InvariantCulture), out tableId))
             {
                 return null;

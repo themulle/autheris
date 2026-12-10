@@ -42,8 +42,8 @@ public sealed class ConsentSqlCoreGoldenTests
         var cmd = conn.Commands[0];
         cmd.CommandText.ShouldBe("SELECT 1");
         cmd.Parameters.Select(p => p.Name).ShouldBe(["@now", "@threshold", "@maxResults"]);
-        cmd.Parameters[0].Value.ShouldBe(now.ToString("O"));
-        cmd.Parameters[1].Value.ShouldBe(threshold.ToString("O"));
+        cmd.Parameters[0].Value.ShouldBe(now.ToUniversalTime());
+        cmd.Parameters[1].Value.ShouldBe(threshold.ToUniversalTime());
         cmd.Parameters[2].Value.ShouldBe(25);
     }
 

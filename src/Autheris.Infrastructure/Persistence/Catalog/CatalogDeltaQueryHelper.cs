@@ -315,7 +315,7 @@ internal static class CatalogDeltaQueryHelper
             return;
         }
 
-        var now = TimeProvider.System.GetUtcNow().ToString("O");
+        var now = UtcTimestamp.Now();
         for (var offset = 0; offset < tables.Count; offset += MaxIdentifiersPerChunk)
         {
             var count = Math.Min(MaxIdentifiersPerChunk, tables.Count - offset);

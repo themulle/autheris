@@ -66,7 +66,8 @@ BEGIN
           AND c.relnamespace = 'public'::regnamespace
     LOOP
         IF t = 'audit_log_entries' THEN
-            -- Append-only audit log: runtime account receives SELECT and INSERT only (no UPDATE, DELETE, TRUNCATE, TRIGGER, REFERENCES).
+            -- Append-only audit log: runtime account receives SELECT and INSERT only (no UPDATE, DELETE, TRUNCATE, TRIGGER, REFERENCES);
+            -- the retention purge runs through autheris_audit_purge_batch (EXECUTE granted below).
             EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC, %I', t, app_role);
             EXECUTE format('GRANT SELECT, INSERT ON TABLE public.%I TO %I', t, app_role);
         ELSIF t = 'autheris_schema_migrations' THEN
@@ -80,6 +81,10 @@ BEGIN
             EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I TO %I', t, app_role);
         END IF;
     END LOOP;
+
+    -- Audit retention purge: the runtime role calls the definer-rights routine instead of holding DELETE on the audit table.
+    EXECUTE format('REVOKE ALL ON FUNCTION public.autheris_audit_purge_batch(bigint, integer) FROM PUBLIC, %I', app_role);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public.autheris_audit_purge_batch(bigint, integer) TO %I', app_role);
 
     seq_name := pg_get_serial_sequence('public.audit_log_entries', 'rowid');
     IF seq_name IS NOT NULL THEN

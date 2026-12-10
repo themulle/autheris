@@ -316,6 +316,12 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IFunctionalRightRepository>(sp => (IFunctionalRightRepository)sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Catalog.External.ICatalogChangeStore>(sp => sp.GetRequiredService<TRepository>());
+        // Retention of the catalog change feed and the manifest proposals (DB-backed stores only; GovernanceRetentionHostedService).
+        if (typeof(Autheris.Application.Governance.Retention.IGovernanceRetentionStore).IsAssignableFrom(typeof(TRepository)))
+        {
+            services.AddSingleton(sp => (Autheris.Application.Governance.Retention.IGovernanceRetentionStore)sp.GetRequiredService<TRepository>());
+        }
+
         services.AddSingleton<IClassificationRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Docs.Interfaces.IDocumentRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Mcp.Interfaces.IGoldenQueryRepository>(sp => sp.GetRequiredService<TRepository>());
@@ -349,6 +355,11 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetRequiredService<TRepository>() is GovernanceRepository governanceRepository
                 ? new TableWritePolicyStore(governanceRepository, sp.GetRequiredService<IGovernanceSqlDialect>(), sp.GetService<TimeProvider>())
                 : EmptyTableWritePolicyRepository.Instance);
+        // Issue #1774: the lineage graph survives a restart in the governance store; this replaces the in-memory-only fallback.
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Replace(services, ServiceDescriptor.Singleton<ILineageGraphRepository>(sp =>
+            sp.GetRequiredService<TRepository>() is GovernanceRepository lineageRepository
+                ? new LineageGraphRepository(lineageRepository, sp.GetRequiredService<IGovernanceSqlDialect>(), sp.GetService<TimeProvider>())
+                : NullLineageGraphRepository.Instance));
         services.AddSingleton<Autheris.Application.Procedures.Interfaces.IProcedureDefinitionRepository>(sp =>
             sp.GetRequiredService<TRepository>() is GovernanceRepository governanceRepository
                 ? new Autheris.Infrastructure.Persistence.Procedures.ProcedureDefinitionStore(governanceRepository, sp.GetRequiredService<IGovernanceSqlDialect>())

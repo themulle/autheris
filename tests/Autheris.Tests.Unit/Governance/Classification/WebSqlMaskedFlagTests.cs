@@ -87,7 +87,7 @@ public sealed class WebSqlMaskedFlagTests
             Version = 1,
             UpdatedBy = "admin",
             UpdatedAt = FixedNow
-        });
+        }, null);
 
         var time = new AdjustableClassificationTimeProvider(FixedNow);
         var gwOpts = new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "crm" } };

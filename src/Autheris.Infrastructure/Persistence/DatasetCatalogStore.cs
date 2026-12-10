@@ -267,8 +267,8 @@ internal static class DatasetCatalogStore
         AddParameter(cmd, "@domain", table.Domain);
         AddParameter(cmd, "@schema", table.Schema);
         AddParameter(cmd, "@table", table.TableName);
-        var id = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-        return id is not null && id is not DBNull && Guid.TryParse(Convert.ToString(id, CultureInfo.InvariantCulture), out var parsed) ? parsed : null;
+        var id = await CatalogNaturalKeyLookup.ReadSingleValueAsync(cmd, ct).ConfigureAwait(false);
+        return id is not null && Guid.TryParse(Convert.ToString(id, CultureInfo.InvariantCulture), out var parsed) ? parsed : null;
     }
 
     private static async Task<OverlaySet> LoadAsync(
@@ -713,7 +713,7 @@ internal static class DatasetCatalogStore
             AddParameter(cmd, "@domain", table.Domain);
             AddParameter(cmd, "@schema", table.Schema);
             AddParameter(cmd, "@table", table.TableName);
-            var id = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            var id = await CatalogNaturalKeyLookup.ReadSingleValueAsync(cmd, ct).ConfigureAwait(false);
             if (id is null || !Guid.TryParse(Convert.ToString(id, CultureInfo.InvariantCulture), out tableId))
             {
                 return null;
@@ -750,7 +750,7 @@ internal static class DatasetCatalogStore
 
     private static string SourceName(DatasetTagSource source) => source == DatasetTagSource.Dbt ? DbtSource : AdminSource;
 
-    private static string Now() => DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+    private static DateTimeOffset Now() => UtcTimestamp.Now();
 
     private static Task<int> InsertTagAsync(
         DbConnection conn, DbTransaction tx, KeyDefinitionDialect dialect, Guid tableId, string tag, string source, Sid actor, CancellationToken ct) =>

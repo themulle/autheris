@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -35,8 +34,8 @@ internal static class ScheduledAllowReader
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 if (reader.IsDBNull(1) || !subjectSet.Contains(new Sid(reader.GetString(1)))) continue;
-                if (!DateTimeOffset.TryParse(reader.GetString(2), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var validFrom) ||
-                    !DateTimeOffset.TryParse(reader.GetString(3), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var validTo)) continue;
+                var validFrom = UtcTimestamp.Read(reader, 2);
+                var validTo = UtcTimestamp.Read(reader, 3);
                 if (validFrom > atTime && validTo > validFrom && (earliest is null || validFrom < earliest.Value)) earliest = validFrom;
             }
         }

@@ -141,7 +141,7 @@ internal static class VirtualFilterStore
                     ("@path", filter.ManagedBy?.Path),
                     ("@commit", filter.ManagedBy?.Commit),
                     ("@by", filter.UpdatedBy),
-                    ("@at", filter.UpdatedAt.ToString("O", CultureInfo.InvariantCulture)),
+                    ("@at", UtcTimestamp.ToDb(filter.UpdatedAt)),
                     ("@parametersJson", parametersJson),
                     ("@evalMode", filter.EvaluationMode.ToString()),
                     ("@keySetMaxAgeSec", keySetMaxAgeSeconds),
@@ -177,7 +177,7 @@ internal static class VirtualFilterStore
                     ("@path", profile.ManagedBy?.Path),
                     ("@commit", profile.ManagedBy?.Commit),
                     ("@by", profile.UpdatedBy),
-                    ("@at", profile.UpdatedAt.ToString("O", CultureInfo.InvariantCulture))
+                    ("@at", UtcTimestamp.ToDb(profile.UpdatedAt))
                 ], ct).ConfigureAwait(false);
         }
 
@@ -358,7 +358,7 @@ internal static class VirtualFilterStore
             StoredDefinitionHash = reader.GetString(5),
             ManagedBy = ReadManagedBy(reader, 6),
             UpdatedBy = reader.IsDBNull(8) ? null : reader.GetString(8),
-            UpdatedAt = DateTimeOffset.Parse(reader.GetString(9), CultureInfo.InvariantCulture)
+            UpdatedAt = UtcTimestamp.Read(reader, 9)
         };
     }
 
@@ -381,7 +381,7 @@ internal static class VirtualFilterStore
             StoredDefinitionHash = reader.GetString(4),
             ManagedBy = ReadManagedBy(reader, 5),
             UpdatedBy = reader.IsDBNull(7) ? null : reader.GetString(7),
-            UpdatedAt = DateTimeOffset.Parse(reader.GetString(8), CultureInfo.InvariantCulture)
+            UpdatedAt = UtcTimestamp.Read(reader, 8)
         };
     }
 

@@ -11,7 +11,7 @@ public sealed class ConsentEventsOptions
     /// <summary>Maximum delivery attempts before a consent webhook delivery is dead-lettered.</summary>
     public int MaxAttempts { get; set; } = 12;
 
-    /// <summary>Retention window in days for stored <c>CONSENT_EVENTS</c> rows and cursor feeds (the newest event of each tenant is kept as the sequence head).</summary>
+    /// <summary>Retention window in days for stored <c>CONSENT_EVENTS</c> rows and cursor feeds (the sequence continues from the per-tenant head in <c>CONSENT_EVENT_HEADS</c>, so every older event may be purged).</summary>
     public int RetentionDays { get; set; } = 30;
 
     /// <summary>Polling interval in seconds for claiming pending consent webhook deliveries.</summary>

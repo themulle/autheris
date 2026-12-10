@@ -8,6 +8,12 @@ namespace Autheris.Infrastructure.Persistence.Migrations;
 /// literals emptied, quoted, bracketed and schema-qualified names reduced to the bare lower-case name), so quoting, comments and
 /// qualification cannot hide a forbidden statement. Dynamic SQL is forbidden as a whole, so the lint cannot be bypassed.
 /// A violation fails the step load, and with it startup (fail closed).
+/// Two reviewed exceptions exist. An online index step (header <c>-- online-index: name</c>) runs without a transaction and holds exactly one
+/// <c>CREATE INDEX</c> of that name: on PostgreSQL <c>CONCURRENTLY IF NOT EXISTS</c> (the only place <c>CONCURRENTLY</c> is accepted), on
+/// SQL Server with a <c>-- guard:</c> and optionally <c>WITH (ONLINE = ON)</c>. With a <c>-- phase3:</c> marker, index DDL on
+/// <c>AUDIT_LOG_ENTRIES</c> and the definition of the audit routines (PostgreSQL function <c>autheris_audit_*</c>, SQL Server procedure
+/// <c>autheris_audit_*</c> or trigger <c>trg_audit*</c> on the audit table) are accepted; a routine body is still checked against the
+/// forbidden list.
 /// </summary>
 internal static class StepSqlLint
 {
@@ -38,9 +44,31 @@ internal static class StepSqlLint
     private static readonly Regex AuditObject = Re(@"\b(audit_\w+|trg_audit\w*|autheris_audit\w*|fk_audit\w*)\b");
     private static readonly Regex AuditTable = Re(@"\baudit_log_entries\b");
 
-    // The only forms allowed on the audit table (with a phase3 marker): DROP DEFAULT and an additive ADD COLUMN.
+    // The only forms allowed on the audit table (with a phase3 marker): DROP DEFAULT, an additive ADD COLUMN, and creating or dropping an index.
     private static readonly Regex AuditTableAllowed = Re(
-        @"^alter\s+table\s+(if\s+exists\s+)?audit_log_entries\s+(alter\s+column\s+\w+\s+drop\s+default|drop\s+constraint\s+df_\w+|add\s+(?!constraint\b|foreign\b|primary\b|check\b|unique\b|index\b)[^;]+)$");
+        @"^(alter\s+table\s+(if\s+exists\s+)?audit_log_entries\s+(alter\s+column\s+\w+\s+drop\s+default|drop\s+constraint\s+df_\w+|add\s+(?!constraint\b|foreign\b|primary\b|check\b|unique\b|index\b)[^;]+)" +
+        @"|create\s+(unique\s+)?(nonclustered\s+)?index\s+(concurrently\s+)?(if\s+not\s+exists\s+)?\w+\s+on\s+(only\s+)?audit_log_entries\s*(using\s+\w+\s*)?\([^;]+" +
+        @"|drop\s+index\s+(concurrently\s+)?(if\s+exists\s+)?\w+\s+on\s+audit_log_entries)$");
+
+    // Online index steps: exactly one CREATE INDEX of the declared name. PostgreSQL builds it CONCURRENTLY IF NOT EXISTS, SQL Server optionally ONLINE.
+    private static readonly Regex OnlineIndexPostgreSql = Re(
+        @"^create\s+(unique\s+)?index\s+concurrently\s+if\s+not\s+exists\s+(?<name>\w+)\s+on\s+(only\s+)?\w+\s*(using\s+\w+\s*)?\([^;]+$");
+    private static readonly Regex OnlineIndexSqlServer = Re(
+        @"^create\s+(unique\s+)?(nonclustered\s+)?index\s+(?<name>\w+)\s+on\s+\w+\s*\([^;]+$");
+
+    // Audit routine definitions (phase3 only). PostgreSQL: a dollar-quoted function body; SQL Server: a procedure or trigger that fills its batch.
+    private static readonly Regex PostgreSqlRoutine = new(
+        @"\bcreate\s+(or\s+replace\s+)?function\s+(?<name>(?:""?\w+""?\.)?""?\w+""?)\s*\((?<args>[^)]*)\)(?<head>[^;$]*?)\bas\s+(?<tag>\$[A-Za-z_]*\$)(?<body>.*?)\k<tag>(?<tail>[^;]*);",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline);
+    private static readonly Regex SqlServerRoutineHeader = Re(
+        @"^\s*create\s+or\s+alter\s+(?<kind>procedure|proc|trigger)\s+(?<name>(?:\[?\w+\]?\.)?\[?\w+\]?)(?<rest>.*)$");
+    private static readonly Regex AuditRoutineName = Re(@"^(autheris_audit_\w+)$");
+    private static readonly Regex AuditTriggerName = Re(@"^(trg_audit\w*)$");
+    private static readonly Regex OnAuditTable = Re(@"^\s*on\s+(?:\[?dbo\]?\.)?\[?audit_log_entries\]?\b");
+    private const string RoutinePlaceholder = "CREATE FUNCTION autheris_audit_routine_definition;";
+    private static readonly Regex BatchMarkerLine = Re(@"(?m)^[ \t]*--[ \t]*batch[ \t]*$");
+
+    private static readonly Regex RoutineStaticCalls = Re(@"\bwith\s+execute\s+as\s+(owner|self|caller)\b|\bexec(ute)?\s+sp_set_session_context\b");
 
     private static readonly Regex SensitiveDml = Re(@"^(insert(\s+or\s+\w+)?\s+into|update|delete\s+from|merge\s+into|replace\s+into)\s+(audit_\w+|consent\w*)\b");
     // The one allowed dynamic form (SQL Server): the baseline default constraints are unnamed, so a step looks the generated name up and drops it with
@@ -58,8 +86,11 @@ internal static class StepSqlLint
     private static readonly Regex Blanks = new(@"\s+", RegexOptions.CultureInvariant);
     private static readonly Regex MarkerId = new(@"^[A-Z0-9][A-Z0-9-]{2,40}$", RegexOptions.CultureInvariant);
 
-    /// <summary>Validates the step text and returns the violations (empty when the step is acceptable).</summary>
-    public static IReadOnlyList<string> Validate(string normalizedSql, string? guardSql, string? phase3Marker)
+    /// <summary>
+    /// Validates the step text and returns the violations (empty when the step is acceptable). <paramref name="onlineIndex"/> is the index
+    /// name of an online index step (header <c>-- online-index:</c>) and <paramref name="engine"/> its engine (<c>postgresql</c> or <c>sqlserver</c>).
+    /// </summary>
+    public static IReadOnlyList<string> Validate(string normalizedSql, string? guardSql, string? phase3Marker, string? onlineIndex = null, string? engine = null)
     {
         ArgumentNullException.ThrowIfNull(normalizedSql);
         var violations = new List<string>();
@@ -69,7 +100,13 @@ internal static class StepSqlLint
             violations.Add("the phase3 marker id is malformed");
         }
 
-        var strippedSql = StripComments(normalizedSql);
+        var postgreSqlOnlineIndex = onlineIndex is not null && string.Equals(engine, "postgresql", StringComparison.Ordinal);
+        if (onlineIndex is not null && engine is not ("postgresql" or "sqlserver"))
+        {
+            violations.Add("an online index step needs a known engine");
+        }
+
+        var strippedSql = StripComments(ReplaceAuditRoutines(normalizedSql, violations));
         var normalizedJoined = string.Join(";", Normalize(strippedSql));
         var defaultLookupVariables = DeclaredFromDefaultConstraintLookup.Matches(normalizedJoined)
             .Select(m => m.Groups[1].Value.ToLowerInvariant())
@@ -101,10 +138,15 @@ internal static class StepSqlLint
         var whole = string.Join(";", statements);
         foreach (var (rule, pattern) in Forbidden)
         {
-            if (pattern.IsMatch(whole))
+            if (pattern.IsMatch(whole) && !(postgreSqlOnlineIndex && rule == "CONCURRENTLY"))
             {
                 violations.Add("forbidden: " + rule);
             }
+        }
+
+        if (onlineIndex is not null)
+        {
+            ValidateOnlineIndex(statements, onlineIndex, postgreSqlOnlineIndex, guardSql, violations);
         }
 
         foreach (var statement in statements)
@@ -147,6 +189,133 @@ internal static class StepSqlLint
         }
 
         return violations.Distinct().ToArray();
+    }
+
+    private static void ValidateOnlineIndex(IReadOnlyList<string> statements, string onlineIndex, bool postgreSql, string? guardSql, List<string> violations)
+    {
+        if (statements.Count != 1)
+        {
+            violations.Add("an online index step must contain exactly one CREATE INDEX statement");
+            return;
+        }
+
+        var match = (postgreSql ? OnlineIndexPostgreSql : OnlineIndexSqlServer).Match(statements[0]);
+        if (!match.Success)
+        {
+            violations.Add(postgreSql
+                ? "an online index step on PostgreSQL must be CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS"
+                : "an online index step on SQL Server must be CREATE [UNIQUE] [NONCLUSTERED] INDEX");
+        }
+        else if (!string.Equals(match.Groups["name"].Value, onlineIndex.Trim().ToLowerInvariant(), StringComparison.Ordinal))
+        {
+            violations.Add("the online index step creates another index than its '-- online-index:' header names");
+        }
+
+        if (!postgreSql && guardSql is null)
+        {
+            violations.Add("an online index step on SQL Server needs a '-- guard:' (CREATE INDEX has no IF NOT EXISTS)");
+        }
+    }
+
+    /// <summary>
+    /// Replaces each audit routine definition with a placeholder statement that names an audit object (so the phase3 marker stays
+    /// mandatory) after checking the routine text against the forbidden list. Other routines are left to the regular lint.
+    /// </summary>
+    private static string ReplaceAuditRoutines(string sql, List<string> violations)
+    {
+        var replaced = PostgreSqlRoutine.Replace(sql, m =>
+        {
+            if (!AuditRoutineName.IsMatch(BareName(m.Groups["name"].Value)))
+            {
+                return m.Value;
+            }
+
+            CheckRoutineText(m.Groups["head"].Value + " " + m.Groups["body"].Value + " " + m.Groups["tail"].Value, violations);
+            return RoutinePlaceholder;
+        });
+
+        // A SQL Server routine extends to the end of its batch, so the batch is the unit.
+        var batches = BatchMarkerLine.Split(replaced);
+        if (batches.Length == 1 && !SqlServerRoutineHeader.IsMatch(FirstStatementLine(replaced)))
+        {
+            return replaced;
+        }
+
+        var result = new StringBuilder(replaced.Length);
+        for (var i = 0; i < batches.Length; i++)
+        {
+            var batch = batches[i];
+            var header = SqlServerRoutineHeader.Match(FirstStatementLine(batch));
+            var name = header.Success ? BareName(header.Groups["name"].Value) : string.Empty;
+            var isProcedure = header.Success && header.Groups["kind"].Value.StartsWith("proc", StringComparison.OrdinalIgnoreCase);
+            var auditRoutine = header.Success && (isProcedure
+                ? AuditRoutineName.IsMatch(name)
+                : AuditTriggerName.IsMatch(name) && OnAuditTable.IsMatch(header.Groups["rest"].Value + "\n" + BodyAfterFirstLine(batch)));
+            if (auditRoutine)
+            {
+                CheckRoutineText(BodyAfterFirstLine(batch), violations);
+                batch = "\n" + RoutinePlaceholder + "\n";
+            }
+
+            if (i > 0)
+            {
+                result.Append("\n-- batch\n");
+            }
+
+            result.Append(batch);
+        }
+
+        return result.ToString();
+    }
+
+    private static void CheckRoutineText(string text, List<string> violations)
+    {
+        // Two static forms a definer-rights audit routine needs are not dynamic SQL: the SQL Server EXECUTE AS clause and the call that sets
+        // the purge flag in the session context. Every other EXEC/EXECUTE stays forbidden.
+        var body = RoutineStaticCalls.Replace(string.Join(";", Normalize(StripComments(text))), " routine_static_call ");
+        foreach (var (rule, pattern) in Forbidden)
+        {
+            if (pattern.IsMatch(body))
+            {
+                violations.Add("forbidden in an audit routine: " + rule);
+            }
+        }
+
+        // Inside a routine a transaction statement follows BEGIN or IF without a separator, so it is looked for anywhere.
+        if (RoutineTransactionControl.IsMatch(body))
+        {
+            violations.Add("forbidden in an audit routine: transaction control");
+        }
+    }
+
+    private static readonly Regex RoutineTransactionControl = Re(@"\b(commit|rollback|savepoint|begin\s+(tran|transaction)|save\s+(tran|transaction))\b");
+
+    private static string BareName(string name)
+    {
+        var bare = name.Replace("\"", string.Empty, StringComparison.Ordinal).Replace("[", string.Empty, StringComparison.Ordinal).Replace("]", string.Empty, StringComparison.Ordinal);
+        var dot = bare.LastIndexOf('.', StringComparison.Ordinal);
+        return (dot >= 0 ? bare[(dot + 1)..] : bare).ToLowerInvariant();
+    }
+
+    private static string FirstStatementLine(string batch)
+    {
+        foreach (var line in batch.Split('\n'))
+        {
+            var t = line.Trim();
+            if (t.Length > 0 && !t.StartsWith("--", StringComparison.Ordinal))
+            {
+                return line;
+            }
+        }
+
+        return string.Empty;
+    }
+
+    private static string BodyAfterFirstLine(string batch)
+    {
+        var first = FirstStatementLine(batch);
+        var at = first.Length == 0 ? -1 : batch.IndexOf(first, StringComparison.Ordinal);
+        return at < 0 ? string.Empty : batch[(at + first.Length)..];
     }
 
     /// <summary>Normalises SQL to lower-case statements without comments, literal contents, quoting or schema qualifiers. A line <c>-- batch</c> ends a statement.</summary>

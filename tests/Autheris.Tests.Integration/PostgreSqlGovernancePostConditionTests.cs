@@ -31,7 +31,7 @@ public sealed class PostgreSqlGovernancePostConditionTests : IAsyncLifetime
         await cmd.ExecuteNonQueryAsync();
     }
 
-    private async Task AssertVerifyFailsThenRecoversAsync(string breakSql, string repairSql)
+    private async Task AssertVerifyFailsThenRecoversAsync(string breakSql, string repairSql, string expectedMessage = "append-only audit triggers")
     {
         await GovernanceSchemaTestSupport.RunPostgreSqlAsync(_db.ConnectionString, GovernanceMigrationMode.Verify);
         await ExecAsync(breakSql);
@@ -39,7 +39,7 @@ public sealed class PostgreSqlGovernancePostConditionTests : IAsyncLifetime
         {
             var verify = await Should.ThrowAsync<GovernanceSchemaDriftException>(
                 () => GovernanceSchemaTestSupport.RunPostgreSqlAsync(_db.ConnectionString, GovernanceMigrationMode.Verify));
-            verify.Message.ShouldContain("append-only audit triggers");
+            verify.Message.ShouldContain(expectedMessage);
             await Should.ThrowAsync<GovernanceSchemaDriftException>(
                 () => GovernanceSchemaTestSupport.RunPostgreSqlAsync(_db.ConnectionString, GovernanceMigrationMode.Apply));
         }
@@ -84,4 +84,20 @@ public sealed class PostgreSqlGovernancePostConditionTests : IAsyncLifetime
             "CREATE TRIGGER trg_audit_append_only_trunc BEFORE TRUNCATE ON audit_log_entries FOR EACH STATEMENT EXECUTE FUNCTION noop_trg();",
             "DROP TRIGGER trg_audit_append_only_trunc ON audit_log_entries; " +
             "CREATE TRIGGER trg_audit_append_only_trunc BEFORE TRUNCATE ON audit_log_entries FOR EACH STATEMENT EXECUTE FUNCTION autheris_audit_append_only(); DROP FUNCTION noop_trg();");
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public Task DisabledLedgerTrigger_FailsVerify() =>
+        AssertVerifyFailsThenRecoversAsync(
+            "ALTER TABLE grant_records DISABLE TRIGGER trg_grant_records_append_only",
+            "ALTER TABLE grant_records ENABLE TRIGGER trg_grant_records_append_only",
+            "GRANT_RECORDS, AUDIT_PURGE_CHECKPOINTS or CONSENT_EVENTS");
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public Task PurgeRoutineWithoutDefinerRights_FailsVerify() =>
+        AssertVerifyFailsThenRecoversAsync(
+            "ALTER FUNCTION autheris_audit_purge_batch(bigint, integer) SECURITY INVOKER",
+            "ALTER FUNCTION autheris_audit_purge_batch(bigint, integer) SECURITY DEFINER",
+            "autheris_audit_purge_batch");
 }

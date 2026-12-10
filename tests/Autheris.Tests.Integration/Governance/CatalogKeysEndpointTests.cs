@@ -95,6 +95,11 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         var json = JsonSerializer.Serialize(new Dictionary<string, object?> { ["keys"] = dto });
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(json));
         context.Features.Set(new AuditContext());
+        if (context.Request.Headers.IfMatch.Count == 0)
+        {
+            context.Request.Headers.IfMatch = "*";
+        }
+
         return CatalogApiEndpoints.PatchDatasetCatalogSettingsHandler(id, context, Service(audit), CancellationToken.None);
     }
 

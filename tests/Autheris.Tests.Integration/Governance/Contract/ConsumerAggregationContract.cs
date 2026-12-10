@@ -38,7 +38,7 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
     private async Task<long> CallsAsync(TenantId tenant, string day = Day, string application = "powerbi", string query = "Q") =>
         Convert.ToInt64(await Store.ExecuteScalarAsync(
             "SELECT COALESCE(SUM(calls), 0) FROM CONSUMER_APP_QUERYNAME_DAILY WHERE tenant_id = @t AND table_id = @id AND day = @d AND application = @a AND query_name = @q",
-            ("@t", tenant.Value), ("@id", Table.ToString()), ("@d", day), ("@a", application), ("@q", query)));
+            ("@t", tenant.Value), ("@id", Table.ToString()), ("@d", DateOnly.ParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)), ("@a", application), ("@q", query)));
 
     private async Task<long> RowsAsync() =>
         Convert.ToInt64(await Store.ExecuteScalarAsync("SELECT COUNT(*) FROM CONSUMER_APP_QUERYNAME_DAILY"));
@@ -52,7 +52,7 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
         await using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
-            days.Add(reader.GetString(0));
+            days.Add(reader.GetFieldValue<DateOnly>(0).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
         }
 
         return days;

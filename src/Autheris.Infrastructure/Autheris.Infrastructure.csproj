@@ -27,7 +27,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Persistence\Migrations\Shape\governance-shape.*.json" LogicalName="%(Filename)%(Extension)" />
-    <EmbeddedResource Include="Persistence\Migrations\Base\governance-base.*.sql" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Persistence\Migrations\Base\governance-base-v3.*.sql" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="Persistence\Migrations\Steps\**\*.sql;Persistence\Migrations\Steps\**\*.shape.json" LogicalName="governance-step.%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 

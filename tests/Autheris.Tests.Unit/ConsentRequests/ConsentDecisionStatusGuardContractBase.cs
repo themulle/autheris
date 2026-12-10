@@ -241,8 +241,8 @@ public abstract class ConsentDecisionStatusGuardContractBase : IAsyncLifetime
                 var p4 = insertCmd.CreateParameter(); p4.ParameterName = "@gt"; p4.Value = updatedReq.RequestedGranteeType.ToString(); insertCmd.Parameters.Add(p4);
                 var p5 = insertCmd.CreateParameter(); p5.ParameterName = "@gs"; p5.Value = updatedReq.RequestedGranteeRef; insertCmd.Parameters.Add(p5);
                 var p6 = insertCmd.CreateParameter(); p6.ParameterName = "@gn"; p6.Value = updatedReq.RequestedGranteeRef.ToUpperInvariant(); insertCmd.Parameters.Add(p6);
-                var p7 = insertCmd.CreateParameter(); p7.ParameterName = "@vf"; p7.Value = decision.DecidedAt.ToString("O"); insertCmd.Parameters.Add(p7);
-                var p8 = insertCmd.CreateParameter(); p8.ParameterName = "@vt"; p8.Value = decision.ApprovedValidTo.ToString("O"); insertCmd.Parameters.Add(p8);
+                var p7 = insertCmd.CreateParameter(); p7.ParameterName = "@vf"; p7.Value = decision.DecidedAt.ToUniversalTime(); insertCmd.Parameters.Add(p7);
+                var p8 = insertCmd.CreateParameter(); p8.ParameterName = "@vt"; p8.Value = decision.ApprovedValidTo.ToUniversalTime(); insertCmd.Parameters.Add(p8);
                 var p9 = insertCmd.CreateParameter(); p9.ParameterName = "@tenant"; p9.Value = updatedReq.TenantId.Value; insertCmd.Parameters.Add(p9);
                 var p10 = insertCmd.CreateParameter(); p10.ParameterName = "@cap"; p10.Value = decision.Capacity.ToSqlString(); insertCmd.Parameters.Add(p10);
                 var p11 = insertCmd.CreateParameter(); p11.ParameterName = "@sg"; p11.Value = false; insertCmd.Parameters.Add(p11);

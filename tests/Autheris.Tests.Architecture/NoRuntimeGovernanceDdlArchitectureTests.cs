@@ -113,7 +113,7 @@ public sealed class NoRuntimeGovernanceDdlArchitectureTests
     {
         foreach (var engine in new[] { "postgresql", "sqlserver" })
         {
-            var baseSql = File.ReadAllText(Path.Combine(RepositoryRoot(), "src/Autheris.Infrastructure/Persistence/Migrations/Base", $"governance-base.{engine}.sql"));
+            var baseSql = File.ReadAllText(Path.Combine(RepositoryRoot(), "src/Autheris.Infrastructure/Persistence/Migrations/Base", $"governance-base-v3.{engine}.sql"));
             Ddl.IsMatch(baseSql).ShouldBeTrue($"the {engine} base SQL holds DDL, so the scan would flag it outside Persistence/Migrations");
         }
 

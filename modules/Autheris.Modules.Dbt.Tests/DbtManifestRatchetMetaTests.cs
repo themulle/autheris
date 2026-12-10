@@ -650,7 +650,7 @@ public sealed class DbtManifestRatchetMetaTests
         public Task<DataClassification?> GetClassificationAsync(string scope, string code, CancellationToken ct = default)
             => Task.FromResult<DataClassification?>(null);
 
-        public Task<DataClassification> UpsertClassificationAsync(DataClassification classification, CancellationToken ct = default)
+        public Task<DataClassification> UpsertClassificationAsync(DataClassification classification, int? expectedVersion, CancellationToken ct = default)
             => Task.FromResult(classification);
 
         public Task<IReadOnlyList<ClassificationMaskRule>> GetClassificationMaskRulesAsync(string? tenantScope, CancellationToken ct = default)
@@ -659,7 +659,7 @@ public sealed class DbtManifestRatchetMetaTests
         public Task<ClassificationMaskRule?> GetClassificationMaskRuleAsync(string scope, string code, CancellationToken ct = default)
             => Task.FromResult<ClassificationMaskRule?>(null);
 
-        public Task<ClassificationMaskRule> UpsertClassificationMaskRuleAsync(ClassificationMaskRule rule, CancellationToken ct = default)
+        public Task<ClassificationMaskRule> UpsertClassificationMaskRuleAsync(ClassificationMaskRule rule, int? expectedVersion, CancellationToken ct = default)
             => Task.FromResult(rule);
 
         public Task<IReadOnlyList<ColumnClassification>> GetColumnClassificationsAsync(string tableColumnId, string? tenantScope = null, CancellationToken ct = default)

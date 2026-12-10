@@ -4,7 +4,9 @@ namespace Autheris.Infrastructure.Persistence.Migrations.Shape;
 
 /// <summary>
 /// One operation of a step's shape delta (plan D-5). <c>Op</c> is one of <c>addTable</c>, <c>dropTable</c>, <c>addColumn</c>,
-/// <c>dropColumn</c>, <c>alterColumn</c>, <c>setPrimaryKey</c>, <c>addIndex</c>, <c>dropIndex</c>.
+/// <c>dropColumn</c>, <c>alterColumn</c>, <c>setPrimaryKey</c>, <c>addIndex</c> (optional <c>filter</c>), <c>dropIndex</c>,
+/// <c>addForeignKey</c>, <c>dropForeignKey</c> (<c>foreignKey</c>, matched by structure), <c>addCheck</c> and <c>dropCheck</c>
+/// (<c>check</c>; a drop matches the name, or the normalised definition when the name is null).
 /// </summary>
 internal sealed record ShapeOp(
     string Op,
@@ -13,7 +15,10 @@ internal sealed record ShapeOp(
     SchemaColumn? Column = null,
     IReadOnlyList<string>? Columns = null,
     bool Unique = false,
-    SchemaTable? NewTable = null);
+    SchemaTable? NewTable = null,
+    string? Filter = null,
+    SchemaForeignKey? ForeignKey = null,
+    SchemaCheck? Check = null);
 
 /// <summary>The shape change a migration step (version 2 and higher) makes, as data. Folded onto the frozen v0001 shape.</summary>
 internal sealed record GovernanceSchemaShapeDelta(IReadOnlyList<ShapeOp> Ops)
@@ -96,11 +101,31 @@ internal static class GovernanceSchemaShapeFolder
                 break;
             case "addIndex":
                 Require(!table.Indexes.Any(i => Same(i.Name, op.Name)), op, "the index already exists");
-                tables[at] = table with { Indexes = [.. table.Indexes, new SchemaIndex(op.Name ?? throw Bad(op, "name is missing"), op.Unique, op.Columns ?? throw Bad(op, "columns are missing"))] };
+                tables[at] = table with { Indexes = [.. table.Indexes, new SchemaIndex(op.Name ?? throw Bad(op, "name is missing"), op.Unique, op.Columns ?? throw Bad(op, "columns are missing"), op.Filter)] };
                 break;
             case "dropIndex":
                 Require(table.Indexes.Any(i => Same(i.Name, op.Name)), op, "the index does not exist");
                 tables[at] = table with { Indexes = table.Indexes.Where(i => !Same(i.Name, op.Name)).ToArray() };
+                break;
+            case "addForeignKey":
+                var fk = op.ForeignKey ?? throw Bad(op, "foreignKey is missing");
+                Require(!(table.ForeignKeys ?? []).Any(f => SameForeignKey(f, fk)), op, "the foreign key already exists");
+                tables[at] = table with { ForeignKeys = [.. table.ForeignKeys ?? [], fk] };
+                break;
+            case "dropForeignKey":
+                var dropped = op.ForeignKey ?? throw Bad(op, "foreignKey is missing");
+                Require((table.ForeignKeys ?? []).Any(f => SameForeignKey(f, dropped)), op, "the foreign key does not exist");
+                tables[at] = table with { ForeignKeys = (table.ForeignKeys ?? []).Where(f => !SameForeignKey(f, dropped)).ToArray() };
+                break;
+            case "addCheck":
+                var check = op.Check ?? throw Bad(op, "check is missing");
+                Require(!(table.Checks ?? []).Any(c => SameCheck(c, check)), op, "the check already exists");
+                tables[at] = table with { Checks = [.. table.Checks ?? [], check] };
+                break;
+            case "dropCheck":
+                var droppedCheck = op.Check ?? throw Bad(op, "check is missing");
+                Require((table.Checks ?? []).Any(c => SameCheck(c, droppedCheck)), op, "the check does not exist");
+                tables[at] = table with { Checks = (table.Checks ?? []).Where(c => !SameCheck(c, droppedCheck)).ToArray() };
                 break;
             default:
                 throw Bad(op, "unknown operation");
@@ -108,6 +133,13 @@ internal static class GovernanceSchemaShapeFolder
     }
 
     private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private static bool SameForeignKey(SchemaForeignKey a, SchemaForeignKey b) =>
+        a.Columns.SequenceEqual(b.Columns, StringComparer.OrdinalIgnoreCase) && Same(a.ReferencedTable, b.ReferencedTable)
+        && a.ReferencedColumns.SequenceEqual(b.ReferencedColumns, StringComparer.OrdinalIgnoreCase) && Same(a.OnDelete, b.OnDelete);
+
+    private static bool SameCheck(SchemaCheck a, SchemaCheck b) =>
+        a.Name is not null && b.Name is not null ? Same(a.Name, b.Name) : SchemaDefinitionText.Same(a.Definition, b.Definition);
 
     private static void Require(bool condition, ShapeOp op, string reason)
     {

@@ -104,7 +104,7 @@ public sealed class StepSqlLintTests
     [InlineData("/* TRUNCATE */ CREATE TABLE X (a INT); TRUNCATE\n-- c\nTABLE X;")]
     [InlineData("UPDATE AUDIT_LOG_ENTRIES SET a = 1;")]
     [InlineData("-- phase3: I388-SC-06\nDELETE FROM public.\"AUDIT_LOG_ENTRIES\";")]
-    [InlineData("-- phase3: I388-SC-06\nCREATE INDEX IX_A ON AUDIT_LOG_ENTRIES (a);")]
+    [InlineData("CREATE INDEX IX_A ON AUDIT_LOG_ENTRIES (a);")]
     [InlineData("-- phase3: I388-SC-06\nALTER TABLE AUDIT_LOG_ENTRIES ADD CONSTRAINT ck CHECK (a > 0);")]
     [InlineData("ALTER TABLE AUDIT_LOG_ENTRIES ADD COLUMN extra TEXT;")]
     [InlineData("DROP TABLE audit_purge_checkpoints;")]

@@ -27,7 +27,6 @@ public static class GovernanceGlobalTables
         "TABLE_PRIMARY_KEY_COLUMNS", // Table primary key metadata
         "TABLE_TAGS", // Tags for catalog tables
         "TABLE_CATALOG_SETTINGS", // Global catalog configuration settings
-        "TABLE_ROW_FILTER_STRATEGIES", // Row filter strategies
         "TRUSTED_DOCUMENT_APPS", // Registered trusted document applications
         "TRUSTED_DOCUMENT_APP_VERSIONS", // Trusted document app versions
         "TRUSTED_DOCUMENT_APP_ORIGINS", // Allowed origins for trusted apps

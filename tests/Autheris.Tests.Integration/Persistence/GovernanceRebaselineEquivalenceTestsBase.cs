@@ -4,14 +4,13 @@ using System;
 using System.Data.Common;
 using System.Linq;
 using System.Threading.Tasks;
-using Autheris.Tests.Integration.Persistence.LegacyGovernanceBase;
 using Shouldly;
 using Xunit;
 
 /// <summary>
-/// Proves that the folded base <c>governance_base_v2</c> creates exactly what the retired base plus its 59 steps created (catalog dump and seed
-/// rows), that the catalog dump is able to see the security-relevant objects (audit trigger, audit function body, CHECK and unique constraints),
-/// and that the append-only audit guard of the new base rejects UPDATE, DELETE and TRUNCATE. The dialect subclasses supply the SQL.
+/// Proves that the catalog dump of a fresh base (<c>governance_base_v3</c>) is able to see the security-relevant objects (audit trigger,
+/// audit function body, CHECK and unique constraints), and that the append-only audit guard of the base rejects UPDATE, DELETE and TRUNCATE.
+/// (The v2 equivalence with the retired v1 chain ended with the v3 re-baseline, issue #1785.) The dialect subclasses supply the SQL.
 /// </summary>
 [Trait("Category", "Security")]
 public abstract class GovernanceRebaselineEquivalenceTestsBase
@@ -34,8 +33,17 @@ public abstract class GovernanceRebaselineEquivalenceTestsBase
     protected abstract Task ExecAsync(string connectionString, string sql);
     protected abstract Task<long> CountAsync(string connectionString, string sql);
 
-    /// <summary>Deletes every audit row on one session that carries the purge authorisation (PostgreSQL: transaction-local setting; SQL Server: session context).</summary>
-    protected abstract Task PurgeAuthorizedDeleteAsync(string connectionString);
+    protected abstract string CheckpointTable { get; }
+
+    /// <summary>Calls the definer-rights purge routine with an unbounded sequence and a batch of 100.</summary>
+    protected abstract string PurgeRoutineSql { get; }
+
+    /// <summary>Deletes every audit row on one owner session that sets the purge flag itself (PostgreSQL: transaction-local setting; SQL Server: session context).</summary>
+    protected abstract string FlaggedDeleteSql { get; }
+
+    private string InsertCheckpointSql(long firstSurvivingSeq, string survivingPrevHash) =>
+        $"INSERT INTO {CheckpointTable} (id, first_surviving_seq, surviving_prev_hash, purged_count, purged_through_utc, created_at, signature) "
+        + $"VALUES ('cp-{firstSurvivingSeq}-{survivingPrevHash}', {firstSurvivingSeq}, '{survivingPrevHash}', {firstSurvivingSeq - 1}, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'sig')";
 
     private string InsertAuditSql(string id, int seq) =>
         $"INSERT INTO {AuditTable} (id, occurred_at, event_type, actor_sid, target_table, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq) "
@@ -66,28 +74,6 @@ public abstract class GovernanceRebaselineEquivalenceTestsBase
         return await GovernanceCatalogDump.DumpAsync(Engine, db.ConnectionString);
     }
 
-    [Fact]
-    public Task FreshNewBase_CatalogAndSeedsEqualLegacyBasePlusAllSteps() => WithDbAsync(async fresh =>
-    {
-        var newDump = await DumpOfFreshNewBaseAsync(fresh);
-
-        var legacy = await NewDbAsync();
-        legacy.ShouldNotBeNull();
-        try
-        {
-            await LegacyGovernanceSchemaBuilder.BuildAsync(Engine, legacy.ConnectionString, LegacyGovernanceSchemaBuilder.LastLegacyVersion, writeHistory: false);
-            var legacyDump = await GovernanceCatalogDump.DumpAsync(Engine, legacy.ConnectionString);
-
-            newDump.ShouldContain(l => l.Contains("trg_audit_append_only", StringComparison.Ordinal), "the audit trigger is part of the dump (negative control)");
-            newDump.ShouldContain(l => l.StartsWith("[seeds]", StringComparison.Ordinal), "the seed rows are part of the dump (negative control)");
-            GovernanceCatalogDump.AssertEqual(legacyDump, newDump, "legacy base + steps", "new base");
-        }
-        finally
-        {
-            await legacy.Dispose();
-        }
-    });
-
     private Task AssertDumpDetectsAsync(string mutationSql, string expectedFragment) => WithDbAsync(async db =>
     {
         var before = await DumpOfFreshNewBaseAsync(db);
@@ -110,7 +96,7 @@ public abstract class GovernanceRebaselineEquivalenceTestsBase
     public async Task CatalogDump_DetectsDroppedCheckOrUniqueConstraint()
     {
         await AssertDumpDetectsAsync(DropCheckConstraintSql, "object_kind");
-        await AssertDumpDetectsAsync(DropUniqueIndexSql, "ux_tables_natural");
+        await AssertDumpDetectsAsync(DropUniqueIndexSql, "ux_tables_natural_ci");
     }
 
     [Fact]
@@ -119,20 +105,53 @@ public abstract class GovernanceRebaselineEquivalenceTestsBase
         var cs = db.ConnectionString;
         await ApplyAsync(cs);
         await ExecAsync(cs, InsertAuditSql("a1", 1));
+        await ExecAsync(cs, InsertAuditSql("a2", 2));
         var count = $"SELECT COUNT(*) FROM {AuditTable}";
 
         await Should.ThrowAsync<DbException>(() => ExecAsync(cs, $"UPDATE {AuditTable} SET decision = 'Deny' WHERE id = 'a1'"));
         await Should.ThrowAsync<DbException>(() => ExecAsync(cs, $"DELETE FROM {AuditTable} WHERE id = 'a1'"));
         await Should.ThrowAsync<DbException>(() => ExecAsync(cs, TruncateAuditSql));
-        (await CountAsync(cs, count)).ShouldBe(1, "the rejected statements changed nothing");
-        (await CountAsync(cs, $"SELECT COUNT(*) FROM {AuditTable} WHERE decision = 'Allow'")).ShouldBe(1);
+        (await CountAsync(cs, count)).ShouldBe(2, "the rejected statements changed nothing");
+        (await CountAsync(cs, $"SELECT COUNT(*) FROM {AuditTable} WHERE decision = 'Allow'")).ShouldBe(2);
 
-        await PurgeAuthorizedDeleteAsync(cs);
-        (await CountAsync(cs, count)).ShouldBe(0, "the purge-authorised delete works");
+        // Without a purge checkpoint the purge routine fails closed and nothing can be deleted, not even with the purge flag.
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, PurgeRoutineSql));
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, FlaggedDeleteSql));
+        (await CountAsync(cs, count)).ShouldBe(2);
 
-        // The authorisation is scoped to its transaction/session: a later plain delete is rejected again.
-        await ExecAsync(cs, InsertAuditSql("a2", 2));
+        await ExecAsync(cs, InsertCheckpointSql(2, "p"));
+        await ExecAsync(cs, PurgeRoutineSql);
+        (await CountAsync(cs, count)).ShouldBe(1, "the routine deletes exactly the prefix below the checkpoint");
+        (await CountAsync(cs, $"SELECT COUNT(*) FROM {AuditTable} WHERE seq = 2")).ShouldBe(1);
+
+        // The flag set by a session itself never deletes a row at or above the checkpoint, and a plain delete stays rejected.
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, FlaggedDeleteSql));
         await Should.ThrowAsync<DbException>(() => ExecAsync(cs, $"DELETE FROM {AuditTable} WHERE id = 'a2'"));
         (await CountAsync(cs, count)).ShouldBe(1);
+    });
+
+    [Fact]
+    public Task PurgeRoutine_FailsClosed_WhenTheCheckpointDoesNotMatchTheChain() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await ApplyAsync(cs);
+        await ExecAsync(cs, InsertAuditSql("a1", 1));
+        await ExecAsync(cs, InsertAuditSql("a2", 2));
+        await ExecAsync(cs, InsertCheckpointSql(2, "forged"));
+
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, PurgeRoutineSql));
+        (await CountAsync(cs, $"SELECT COUNT(*) FROM {AuditTable}")).ShouldBe(2);
+    });
+
+    [Fact]
+    public Task Ledgers_RejectUpdateAndDelete() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await ApplyAsync(cs);
+        await ExecAsync(cs, InsertCheckpointSql(5, "p"));
+
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, $"UPDATE {CheckpointTable} SET first_surviving_seq = 99"));
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, $"DELETE FROM {CheckpointTable}"));
+        (await CountAsync(cs, $"SELECT COUNT(*) FROM {CheckpointTable} WHERE first_surviving_seq = 5")).ShouldBe(1);
     });
 }

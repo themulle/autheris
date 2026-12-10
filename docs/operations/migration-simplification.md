@@ -168,25 +168,35 @@ Details and an example manifest: [F-GOV-15, Apply Semantics](../features/f-gov-1
 - `Gateway:RowFilters:KeySetCache` (and `Gateway:DataSources:Connections:*:KeySetCacheAllowed`) was removed as part of key-set consolidation onto row policies (`VirtualFilter.EvaluationMode = KeySet`, `KeySetMaxAge`, `KeySetMaxKeys`, and `Gateway:VirtualFilters:Federation:*`). Setting any key under `Gateway:RowFilters:KeySetCache` fails startup.
 - `Gateway:SqlEndpoints:MaxQueryTimeoutSeconds` was removed (unconsumed; SQL endpoints execute via `GovernedSqlExecutionService` using `Gateway:WebSql:ExecutionTimeoutSeconds`).
 
-## 4a. Governance schema re-baseline (`governance_base_v2`)
+## 4a. Governance schema re-baseline (`governance_base_v3`)
 
-The governance schema of PostgreSQL and SQL Server starts from a single base, migration `0001` named `governance_base_v2`. It contains the complete schema of the former v1.5.0 base with all former forward steps `0002` to `0060` folded in, so a new installation creates the final schema in one step. The SQL is embedded from `src/Autheris.Infrastructure/Persistence/Migrations/Base/governance-base.<engine>.sql` and applied under the existing cross-replica schema lock. The expected shape of the base is the embedded snapshot `governance-shape.<engine>.v0001.json`.
+The governance schema of PostgreSQL and SQL Server starts from a single base, migration `0001` named `governance_base_v3`. It contains the former base `governance_base_v2` (itself the v1.5.0 base with the former steps `0002` to `0060` folded in) together with its forward steps `0002_classification_source_provenance` and `0003_access_profile_assignment_decisions`, plus the tables `consent_event_heads` (per-tenant sequence head of the consent event feed) and `lineage_nodes` / `lineage_graph_state` (the persisted lineage graph). Compared with v2 the catalog natural keys are unique case-insensitively, catalog children and grants reference `TABLES` by foreign key (cascade for children, restrict for grants, requests, protections and write policies), `CONSENT_REQUESTS.table_id` is nullable for requests without a table, every SQL Server object is `dbo`-qualified, and the unused tables `ACCESS_PROFILE_WRITE_RULES`, `TABLE_PHYSICAL_INDEXES`, `TABLE_PHYSICAL_INDEX_COLUMNS` and `TABLE_ROW_FILTER_STRATEGIES` and the legacy `migration_purge_report` seed rows are gone. A new installation creates the final schema in one step. The SQL is embedded from `src/Autheris.Infrastructure/Persistence/Migrations/Base/governance-base-v3.<engine>.sql` and applied under the existing cross-replica schema lock, in one transaction. The script has one section per table group (catalog, documentation, grants and requests, consent event feed, grant ledger, access profiles and policies, classification and protection, products and procedures, identity, events, usage, trusted documents and provisioning, lineage, audit); each section is its own batch. The expected shape of the base is the embedded snapshot `governance-shape.<engine>.v0001.json`; it covers columns, primary keys, named indexes with their filter predicates, foreign keys and CHECK constraints.
 
-**Databases created by an earlier build are not upgraded.** A governance database whose history was written by the former base (`baseline_governance_schema`), or by any of the folded steps, fails closed:
+**Databases created by an earlier build are not upgraded.** A governance database whose history was written by a former base (`baseline_governance_schema` or `governance_base_v2`), or by any of their steps, fails closed:
 
 - Startup, `Autheris.Api --migrate-governance` and `Autheris.Api --verify-governance` end with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` and a drift report.
 - Nothing is executed: the migration lock is released; no DDL runs and no history row is written.
 - `GovernanceDb:Migrations:AllowNewerSchema` does not help, and editing `autheris_schema_migrations` does not help either.
 
-To move such an installation to this build, create a new, empty governance database with this build (`--migrate-governance` or the first start in `Mode=Apply`) and re-create the governance data through the Admin API or through seeding. The role grantee and access profile conversions described in section 4 are part of the base; there is nothing left to convert.
+To move such an installation to this build, create a new, empty governance database with this build (`--migrate-governance` or the first start in `Mode=Apply`) and re-create the governance data through the Admin API or through seeding. There is nothing left to convert.
 
-**Adding a schema change later.** The base files and both `v0001` shape snapshots are immutable. A new change is a forward-only step for both engines:
+**Adding a schema change later.** Once released, the base files and both `v0001` shape snapshots are immutable. A new change is a forward-only step for both engines:
 
-1. `Steps/postgresql/0002_<name>.sql` and `Steps/sqlserver/0002_<name>.sql`, each with a `0002_<name>.shape.json` shape delta (the next free number, no gaps).
+1. `Steps/postgresql/0002_<name>.sql` and `Steps/sqlserver/0002_<name>.sql`, each with a `0002_<name>.shape.json` shape delta (the next free number, no gaps). Delta operations: `addTable`, `dropTable`, `addColumn`, `dropColumn`, `alterColumn`, `setPrimaryKey`, `addIndex` (optional `filter`), `dropIndex`, `addForeignKey`, `dropForeignKey`, `addCheck`, `dropCheck`.
 2. One line `0002 <name> <checksum>` appended to `Golden/GovernanceSteps/checksums.postgresql.txt` and `checksums.sqlserver.txt`.
-3. A step name must not reuse the `(version, name)` pair of a folded step.
+3. A step name must not reuse the `(version, name)` pair of a retired step (`0002` to `0060` of v1, `0002` and `0003` of v2).
 
-The architecture tests (`GovernanceMigrationFreezeTests`) and the `governance-immutability` workflow reject a change to the base files, the shape snapshots or a released golden line.
+Every step is linted when it is loaded (`StepSqlLint`); a violation fails startup. A step runs in one transaction, with two reviewed exceptions:
+
+- **Online index step.** The header `-- online-index: <index name>` marks a step that builds one index without a transaction, so writers are not blocked for the build. The step contains exactly one statement, `CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS <index name> ...` on PostgreSQL (the only place where `CONCURRENTLY` is accepted) and `CREATE [UNIQUE] [NONCLUSTERED] INDEX <index name> ...` with a `-- guard:` on SQL Server (add `WITH (ONLINE = ON)` where the edition supports it). A failed concurrent build leaves an invalid PostgreSQL index; the shape check treats it as missing, so the run fails with `GOVERNANCE_SCHEMA_DRIFT` until the invalid index is dropped and the step runs again.
+- **Audit objects (`-- phase3: <condition id>` marker required).** Index DDL on `AUDIT_LOG_ENTRIES` (`CREATE INDEX`, also as an online index step, and `DROP INDEX`) and the definition of the audit routines: on PostgreSQL `CREATE OR REPLACE FUNCTION autheris_audit_*` with a dollar-quoted body, on SQL Server `CREATE OR ALTER PROCEDURE autheris_audit_*` or `CREATE OR ALTER TRIGGER trg_audit* ON dbo.AUDIT_LOG_ENTRIES`, alone in its batch. The routine body is still checked against the forbidden list (dynamic SQL, transaction control, `GRANT`/`REVOKE`, `TRUNCATE`, role DDL); `WITH EXECUTE AS OWNER` and `EXEC sp_set_session_context` are accepted in SQL Server routines. Every other statement on the audit table stays limited to an additive `ADD COLUMN` and dropping a default.
+
+The architecture tests (`GovernanceMigrationFreezeTests`) and the `governance-immutability` workflow reject a change to a released base file, shape snapshot or golden line. The re-baseline to v3 was a one-time epoch of the immutability script: it applied while the change added `Golden/GovernanceBaseline/base-v3.sha256` and permitted deleting the v2 base files, the v2 steps and the base-v2 golden.
+
+**Regenerating the base artefacts** (before the base is released only):
+
+- Shape snapshots: run the integration test `GovernanceShapeSnapshotGenerator` with `AUTHERIS_GENERATE_GOVERNANCE_SNAPSHOTS=<directory>` (needs a container runtime); it applies the base SQL to fresh databases and writes `governance-shape.<engine>.v0001.json` from the catalog reader. Copy both files to `src/Autheris.Infrastructure/Persistence/Migrations/Shape/`.
+- Goldens: run `GovernanceMigrationFreezeTests.BaseV3_SourcesAndSnapshotsAreByteIdentical` with `AUTHERIS_UPDATE_GOVERNANCE_GOLDENS=1`; it rewrites `base-v3.sha256` and both step checksum goldens from the sources. Run the freeze tests again without the variable afterwards.
 
 ## 5. Installing Signed Release Modules into the Core Image
 

@@ -67,6 +67,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
             AuthenticationScheme = "Test"
         };
         context.Response.Body = new MemoryStream();
+        context.Request.Headers.IfNoneMatch = "*";
         if (query != null) context.Request.QueryString = new QueryString(query);
         if (body != null)
         {

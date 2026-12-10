@@ -80,7 +80,7 @@ public partial class GovernanceRepository
                         cmd.AddBound("@domain", domain);
                         cmd.AddBound("@schema", schema);
                         cmd.AddBound("@name", tableName);
-                        cmd.AddBound("@now", TimeProvider.System.GetUtcNow().ToString("O"));
+                        cmd.AddBound("@now", UtcTimestamp.Now());
                         cmd.ExecuteNonQuery();
                     }
 
@@ -160,7 +160,7 @@ public partial class GovernanceRepository
                                     VALUES (@id, 'finance', 'dbo', 'finance_items', 1, 1, @now)
                                     ON CONFLICT DO NOTHING;";
                 cmd.AddBound("@id", childTableId);
-                cmd.AddBound("@now", TimeProvider.System.GetUtcNow().ToString("O"));
+                cmd.AddBound("@now", UtcTimestamp.Now());
                 cmd.ExecuteNonQuery();
             }
 
@@ -302,7 +302,7 @@ public partial class GovernanceRepository
                         cmd.AddBound("@domain", domain);
                         cmd.AddBound("@schema", schema);
                         cmd.AddBound("@name", tableName);
-                        cmd.AddBound("@now", TimeProvider.System.GetUtcNow().ToString("O"));
+                        cmd.AddBound("@now", UtcTimestamp.Now());
                         cmd.ExecuteNonQuery();
                     }
 

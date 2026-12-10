@@ -69,6 +69,9 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete
         };
         context.Response.Body = new MemoryStream();
+
+        // Writes require a precondition: create-only by default; a test that updates sets If-Match (which replaces this header).
+        context.Request.Headers.IfNoneMatch = "*";
         if (body != null)
         {
             context.Request.ContentType = "application/json";
@@ -411,10 +414,24 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
 
     private async Task<(int Status, string Body)> PutBindingAsync(object binding, Action<IServiceCollection>? configure = null)
     {
+        var (status, body, _) = await PutBindingWithETagAsync(binding, ifMatch: null, configure);
+        return (status, body);
+    }
+
+    // ifMatch null creates the profile (If-None-Match: *); otherwise the profile is replaced under that entity tag.
+    private async Task<(int Status, string Body, string ETag)> PutBindingWithETagAsync(
+        object binding, string? ifMatch, Action<IServiceCollection>? configure = null)
+    {
         var context = Context(Tenant, BindingProfile(binding), "GovernanceAdmin");
+        if (ifMatch is not null)
+        {
+            context.Request.Headers.Remove("If-None-Match");
+            context.Request.Headers.IfMatch = ifMatch;
+        }
+
         var status = await StatusAsync(await VirtualFilterEndpoints.PutProfileAsync("david", context, ServiceWith(configure)), context);
         context.Response.Body.Position = 0;
-        return (status, await new StreamReader(context.Response.Body).ReadToEndAsync());
+        return (status, await new StreamReader(context.Response.Body).ReadToEndAsync(), context.Response.Headers.ETag.ToString());
     }
 
     private static Action<IServiceCollection> CatalogWith(string table, HttpBatchType batch) => services =>
@@ -706,9 +723,12 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
     public async Task PutProfile_ChangingFederationFields_ChangesTheDefinitionHash()
     {
         await PutFilterAsync();
-        var first = await PutBindingAsync(new { filter = "nicht_ausgelieferte_krane", target = "web_crm.*.*.id" });
-        var second = await PutBindingAsync(new { filter = "nicht_ausgelieferte_krane", target = "web_crm.*.*.id", strategy = "short_circuit_only" });
-        var third = await PutBindingAsync(new { filter = "nicht_ausgelieferte_krane", target = "web_crm.*.*.id", max_pushdown_keys = 7 });
+        var first = await PutBindingWithETagAsync(new { filter = "nicht_ausgelieferte_krane", target = "web_crm.*.*.id" }, ifMatch: null);
+        var second = await PutBindingWithETagAsync(
+            new { filter = "nicht_ausgelieferte_krane", target = "web_crm.*.*.id", strategy = "short_circuit_only" }, first.ETag);
+        var third = await PutBindingWithETagAsync(
+            new { filter = "nicht_ausgelieferte_krane", target = "web_crm.*.*.id", max_pushdown_keys = 7 }, second.ETag);
+        new[] { first.Status, second.Status, third.Status }.ShouldAllBe(s => s == StatusCodes.Status200OK);
 
         string Hash(string body) => JsonDocument.Parse(body).RootElement.GetProperty("definition_hash").GetString()!;
         new[] { Hash(first.Body), Hash(second.Body), Hash(third.Body) }.Distinct().Count().ShouldBe(3);

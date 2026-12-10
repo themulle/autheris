@@ -43,8 +43,8 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         var routeB = new ConsentWorkflowRoute(
             Store.TenantB.Value, WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.Internal,
             null, 60, 21, true, "admin-b", FixedNow);
-        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(routeA);
-        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(routeB);
+        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(routeA, null);
+        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(routeB, null);
 
         var routesA = await Store.ConsentWorkflowAdmin.ListWorkflowRoutesAsync(Store.TenantA);
         routesA.Should().ContainSingle().Which.TenantId.Should().Be(Store.TenantA.Value);
@@ -72,11 +72,11 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         var systemId = Guid.NewGuid();
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(new ExternalWorkflowSystem(
             systemId, Store.TenantA.Value, "ServiceNow-A", "client-a",
-            "https://workflow-a.example.com/hook", "protected-a", true, "admin-a", FixedNow, null));
+            "https://workflow-a.example.com/hook", "protected-a", true, "admin-a", FixedNow, null), null);
 
         var hijackAttempt = () => Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(new ExternalWorkflowSystem(
             systemId, Store.TenantB.Value, "Hijacked", "client-b",
-            "https://workflow-b.example.com/hook", "protected-b", true, "admin-b", FixedNow, null));
+            "https://workflow-b.example.com/hook", "protected-b", true, "admin-b", FixedNow, null), null);
         await hijackAttempt.Should().ThrowAsync<UnauthorizedAccessException>();
 
         var storedA = await Store.ConsentWorkflowConfig.GetExternalWorkflowSystemAsync(Store.TenantA, systemId);
@@ -110,8 +110,8 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         var route = new ConsentWorkflowRoute(
             Store.TenantA.Value, WorkflowRouteScopeKind.Domain, "sales", ConsentWorkflowMode.Internal,
             null, 45, 14, true, "admin-a", FixedNow);
-        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route);
-        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route with { MaxDurationDays = 30 });
+        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route, null);
+        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route with { MaxDurationDays = 30 }, null);
 
         var routes = await Store.ConsentWorkflowAdmin.ListWorkflowRoutesAsync(Store.TenantA);
         routes.Where(r => r.ScopeKind == WorkflowRouteScopeKind.Domain && r.ScopeRef == "sales")
@@ -128,10 +128,10 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         var original = new ExternalWorkflowSystem(
             systemId, Store.TenantA.Value, "Sys-Owner-A", "client-owner-a",
             "https://owner-a.example.com/hook", "secret-a", true, "admin-a", FixedNow, null);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(original);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(original, null);
 
         var crossTenant = () => Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(
-            original with { TenantId = Store.TenantB.Value, Name = "Conflicting-Tenant" });
+            original with { TenantId = Store.TenantB.Value, Name = "Conflicting-Tenant" }, null);
         await crossTenant.Should().ThrowAsync<UnauthorizedAccessException>();
 
         var remaining = await Store.GrantExpiry.GetGrantsWithPendingReminderAsync(FixedNow, FixedNow.AddDays(30), 10);
@@ -181,7 +181,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         var route = new ConsentWorkflowRoute(
             Store.TenantA.Value, WorkflowRouteScopeKind.Domain, "owner-soft-delete", ConsentWorkflowMode.Internal,
             null, 30, 14, true, "admin-a", FixedNow);
-        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route);
+        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route, null);
 
         var deleted = await Store.ConsentWorkflowAdmin.DeleteWorkflowRouteAsync(
             Store.TenantA, WorkflowRouteScopeKind.Domain, "owner-soft-delete");
@@ -210,7 +210,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         var x = NewSystem(Store.TenantA.Value, "workflow-bulk-x", ExternalWorkflowSystemRole.Workflow);
         var y = NewSystem(Store.TenantA.Value, "workflow-bulk-y", ExternalWorkflowSystemRole.Workflow);
         var b = NewSystem(Store.TenantB.Value, "workflow-bulk-b", ExternalWorkflowSystemRole.Workflow);
-        foreach (var system in new[] { x, y, b }) await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(system);
+        foreach (var system in new[] { x, y, b }) await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(system, null);
         for (var i = 0; i < 230; i++)
         {
             await AppendAsync(Store.TenantA.Value, "bulk-x-" + i, x.Id);
@@ -234,8 +234,8 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         var workflow = new ExternalWorkflowSystem(
             Guid.NewGuid(), Store.TenantA.Value, "workflow-rt", "workflow-rt", "https://workflow-rt.example.com/hook", "protected", true,
             "admin", FixedNow, null);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow, null);
 
         (await Store.ConsentWorkflowConfig.GetExternalWorkflowSystemAsync(Store.TenantA, observer.Id))!.Role
             .Should().Be(ExternalWorkflowSystemRole.Observer);
@@ -261,7 +261,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         var observerB = NewSystem(Store.TenantB.Value, "observer-b", ExternalWorkflowSystemRole.Observer);
         foreach (var system in new[] { observerA, disabledObserverA, workflowA, observerB })
         {
-            await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(system);
+            await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(system, null);
         }
 
         await AppendAsync(Store.TenantA.Value, "internal-request", null);
@@ -291,7 +291,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         if (!Store.IsAvailable) return;
 
         var observer = NewSystem(Store.TenantA.Value, "observer-once", ExternalWorkflowSystemRole.Observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
 
         await AppendAsync(Store.TenantA.Value, "named-observer", observer.Id);
 
@@ -308,20 +308,20 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
 
         var referenced = NewSystem(Store.TenantA.Value, "workflow-routed", ExternalWorkflowSystemRole.Workflow);
         var free = NewSystem(Store.TenantA.Value, "workflow-free", ExternalWorkflowSystemRole.Workflow);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(referenced);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(free);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(referenced, null);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(free, null);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
             Store.TenantA.Value, WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.External, referenced.Id, 30, 14, true, "admin",
-            FixedNow));
+            FixedNow), null);
 
         var switchReferenced = () => Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(
-            referenced with { Role = ExternalWorkflowSystemRole.Observer });
+            referenced with { Role = ExternalWorkflowSystemRole.Observer }, null);
         (await switchReferenced.Should().ThrowAsync<ConsentDecisionException>())
             .Which.StatusCode.Should().Be(409);
         (await Store.ConsentWorkflowConfig.GetExternalWorkflowSystemAsync(Store.TenantA, referenced.Id))!.Role
             .Should().Be(ExternalWorkflowSystemRole.Workflow);
 
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(free with { Role = ExternalWorkflowSystemRole.Observer });
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(free with { Role = ExternalWorkflowSystemRole.Observer }, null);
         (await Store.ConsentWorkflowConfig.GetExternalWorkflowSystemAsync(Store.TenantA, free.Id))!.Role
             .Should().Be(ExternalWorkflowSystemRole.Observer);
     }
@@ -338,8 +338,8 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
 
         var workflow = NewSystem(Store.TenantA.Value, "workflow-pending", ExternalWorkflowSystemRole.Workflow);
         var observer = NewSystem(Store.TenantA.Value, "observer-target", ExternalWorkflowSystemRole.Observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow, null);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
         var requestId = await SeedPendingRequestAsync(Store.TenantA, "observer_target");
 
         var rerouteToObserver = () => Store.ConsentWorkflowAdmin.RerouteOpenRequestsAsync(
@@ -349,7 +349,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
 
         var routeToObserver = () => Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
             Store.TenantA.Value, WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.External, observer.Id, 30, 14, true, "admin",
-            FixedNow));
+            FixedNow), null);
         (await routeToObserver.Should().ThrowAsync<ConsentDecisionException>()).Which.StatusCode.Should().Be(409);
         (await Store.ConsentWorkflowAdmin.GetWorkflowRouteAsync(Store.TenantA, WorkflowRouteScopeKind.Tenant, "*")).Should().BeNull();
 
@@ -358,7 +358,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         rerouted.ReroutedRequestIds.Should().Contain(requestId);
 
         var switchPending = () => Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(
-            workflow with { Role = ExternalWorkflowSystemRole.Observer });
+            workflow with { Role = ExternalWorkflowSystemRole.Observer }, null);
         (await switchPending.Should().ThrowAsync<ConsentDecisionException>()).Which.StatusCode.Should().Be(409);
         (await Store.ConsentWorkflowConfig.GetExternalWorkflowSystemAsync(Store.TenantA, workflow.Id))!.Role
             .Should().Be(ExternalWorkflowSystemRole.Workflow);
@@ -385,7 +385,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
             CreatedAt: FixedNow,
             DisabledAt: null,
             Role: ExternalWorkflowSystemRole.Observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(pullObserver);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(pullObserver, null);
 
         await AppendAsync(Store.TenantA.Value, "pull-only-subject", null);
 
@@ -408,11 +408,11 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         if (!Store.IsAvailable) return;
 
         var observer = NewSystem(Store.TenantA.Value, "observer-leaving", ExternalWorkflowSystemRole.Observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
         await AppendAsync(Store.TenantA.Value, "seen-as-observer", null);
         (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, 0, 50, observer.Id)).Events.Should().ContainSingle();
 
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer with { Role = ExternalWorkflowSystemRole.Workflow });
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer with { Role = ExternalWorkflowSystemRole.Workflow }, null);
         await AppendAsync(Store.TenantA.Value, "after-the-switch", null);
 
         (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, 0, 50, observer.Id)).Events.Should().BeEmpty();
@@ -425,7 +425,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         if (!Store.IsAvailable) return;
 
         var observer = NewSystem(Store.TenantA.Value, "observer-disable", ExternalWorkflowSystemRole.Observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
 
         var (disabled, _) = await Store.ConsentWorkflowAdmin.DisableExternalWorkflowSystemAsync(
             Store.TenantA, observer.Id, "admin", FixedNow);
@@ -447,7 +447,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         if (!Store.IsAvailable) return;
 
         var observer = NewSystem(Store.TenantA.Value, "observer-decisions", ExternalWorkflowSystemRole.Observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
         var ownerGroup = new Sid("S-1-5-21-1000-1000-1000-4510");
         var requesterSid = new Sid("S-1-5-21-1000-1000-1000-2510");
         var requester = new ClaimsPrincipal(new ClaimsIdentity(
@@ -520,8 +520,8 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
 
         var observer = NewSystem(Store.TenantA.Value, "observer-withdraw", ExternalWorkflowSystemRole.Observer);
         var workflow = NewSystem(Store.TenantA.Value, "workflow-withdraw", ExternalWorkflowSystemRole.Workflow);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow, null);
         var requestId = await SeedPendingRequestAsync(Store.TenantA, "orders_withdraw_" + Guid.NewGuid().ToString("N")[..8], workflow.Id);
 
         (await Store.ConsentApprovals.WithdrawConsentRequestAsync(requestId, new Sid("S-1-5-21-OTHER-REQ"))).Should().BeFalse();
@@ -559,8 +559,8 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
 
         var observer = NewSystem(Store.TenantA.Value, "observer-deprovision", ExternalWorkflowSystemRole.Observer);
         var workflow = NewSystem(Store.TenantA.Value, "workflow-deprovision", ExternalWorkflowSystemRole.Workflow);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow, null);
         var leaver = new Sid("S-1-5-21-1000-1000-1000-1170");
 
         // A consent request yields at most one consent per profile item and renewal generation, so every request-linked grant gets its own origin request.
@@ -627,9 +627,9 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         var observer = NewSystem(Store.TenantA.Value, "observer-renewal", ExternalWorkflowSystemRole.Observer);
         var workflow = NewSystem(Store.TenantA.Value, "workflow-renewal", ExternalWorkflowSystemRole.Workflow);
         var otherTenantObserver = NewSystem(Store.TenantB.Value, "observer-renewal-b", ExternalWorkflowSystemRole.Observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(otherTenantObserver);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow, null);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(otherTenantObserver, null);
         var actor = new Sid("S-1-5-21-ADMIN-1173");
         var grantee = new Sid("S-1-5-21-1000-1000-1000-1173");
 
@@ -678,8 +678,8 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
 
         var observer = NewSystem(Store.TenantA.Value, "observer-profile", ExternalWorkflowSystemRole.Observer);
         var workflow = NewSystem(Store.TenantA.Value, "workflow-profile", ExternalWorkflowSystemRole.Workflow);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow, null);
         var actor = new Sid("S-1-5-21-ADMIN-1173");
         var grantee = new Sid("S-1-5-21-1000-1000-1000-1174");
         var assignmentId = Guid.NewGuid();
@@ -717,7 +717,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         if (!Store.IsAvailable) return;
 
         var observer = NewSystem(Store.TenantA.Value, "observer-rollback-scope", ExternalWorkflowSystemRole.Observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
         var origin = await SeedRoutedOriginAsync("orders_scope_", null);
         var grant = await CreateGrantAsync(new Sid("S-1-5-21-1000-1000-1000-1175"), origin.Table, origin.TableId, null);
 

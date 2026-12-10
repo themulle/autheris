@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -717,8 +716,7 @@ internal static class ConsentGrantSqlCore
                 return false;
             }
 
-            if (DateTimeOffset.TryParse(Convert.ToString(validToObj, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var validTo)
-                && validTo <= clock.GetUtcNow())
+            if (UtcTimestamp.FromScalar(validToObj) is { } validTo && validTo <= clock.GetUtcNow())
             {
                 return false;
             }
@@ -741,7 +739,7 @@ internal static class ConsentGrantSqlCore
         cmd.CommandText = MarkRevoked;
         cmd.AddBound("@id", consentId.ToString());
         cmd.AddBound("@by", actor.Value);
-        cmd.AddBound("@now", (clock ?? TimeProvider.System).GetUtcNow().ToString("O"));
+        cmd.AddBound("@now", UtcTimestamp.Now(clock));
         cmd.AddBound("@reason", reason);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
@@ -754,7 +752,7 @@ internal static class ConsentGrantSqlCore
         cmd.CommandText = MarkRevoked;
         cmd.AddBound("@id", consentId.ToString());
         cmd.AddBound("@by", actor.Value);
-        cmd.AddBound("@now", now.ToString("O"));
+        cmd.AddBound("@now", UtcTimestamp.ToDb(now));
         cmd.AddBound("@reason", reason);
         return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
     }

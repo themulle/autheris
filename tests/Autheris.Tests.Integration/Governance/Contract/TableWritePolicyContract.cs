@@ -39,7 +39,7 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var tableId = Guid.NewGuid();
+        var tableId = await Store.SeedCatalogTableAsync();
         await Repo.UpsertAsync(NewPolicy(Store.TenantA, tableId));
 
         (await Repo.GetAsync(Store.TenantA, tableId)).ShouldNotBeNull();
@@ -53,7 +53,7 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var tableId = Guid.NewGuid();
+        var tableId = await Store.SeedCatalogTableAsync();
         await Repo.UpsertAsync(NewPolicy(Store.TenantA, tableId, maxRows: 25));
 
         (await Repo.DeleteAsync(Store.TenantB, tableId)).ShouldBeFalse();
@@ -78,7 +78,7 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var tableId = Guid.NewGuid();
+        var tableId = await Store.SeedCatalogTableAsync();
         var initial = NewPolicy(Store.TenantA, tableId, maxRows: 50);
         await Repo.UpsertAsync(initial);
         await Repo.UpsertAsync(initial with { MaxRowsPerStatement = 15, RequireRowFilter = false });
@@ -98,7 +98,7 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         // Primary key (tenant_id, table_id) is per tenant: two tenants may store independent policies for the same table id.
-        var tableId = Guid.NewGuid();
+        var tableId = await Store.SeedCatalogTableAsync();
         await Repo.UpsertAsync(NewPolicy(Store.TenantA, tableId, maxRows: 10));
         await Repo.UpsertAsync(NewPolicy(Store.TenantB, tableId, maxRows: 20));
 
@@ -111,8 +111,8 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var id1 = Guid.Parse("00000001-0000-0000-0000-000000000001");
-        var id2 = Guid.Parse("00000002-0000-0000-0000-000000000002");
+        var id1 = await Store.SeedCatalogTableAsync(Guid.Parse("00000001-0000-0000-0000-000000000001"));
+        var id2 = await Store.SeedCatalogTableAsync(Guid.Parse("00000002-0000-0000-0000-000000000002"));
         await Repo.UpsertAsync(NewPolicy(Store.TenantA, id2));
         await Repo.UpsertAsync(NewPolicy(Store.TenantA, id1));
 
@@ -138,7 +138,7 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var tableId = Guid.NewGuid();
+        var tableId = await Store.SeedCatalogTableAsync();
         await Repo.UpsertAsync(NewPolicy(Store.TenantA, tableId));
         (await Repo.DeleteAsync(Store.TenantA, tableId)).ShouldBeTrue();
         (await Repo.DeleteAsync(Store.TenantA, tableId)).ShouldBeFalse();

@@ -166,6 +166,7 @@ public sealed class ConsentWorkflowRouterTests
             ], "Test"))
         };
         httpContext.Response.Body = new MemoryStream();
+        httpContext.Request.Headers.IfNoneMatch = "*";
 
         var result = await ConsentWorkflowAdminEndpoints.UpsertRouteAsync(
             "DOMAIN",
@@ -183,6 +184,6 @@ public sealed class ConsentWorkflowRouterTests
         httpContext.Response.Body.Position = 0;
         using var doc = await JsonDocument.ParseAsync(httpContext.Response.Body);
         doc.RootElement.GetProperty("code").GetString().ShouldBe("VALIDITY_EXCEEDS_MAXIMUM");
-        await adminRepo.DidNotReceive().UpsertWorkflowRouteAsync(Arg.Any<ConsentWorkflowRoute>(), Arg.Any<CancellationToken>());
+        await adminRepo.DidNotReceive().UpsertWorkflowRouteAsync(Arg.Any<ConsentWorkflowRoute>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
     }
 }

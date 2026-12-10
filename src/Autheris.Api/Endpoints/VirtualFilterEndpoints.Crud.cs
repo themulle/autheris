@@ -84,7 +84,7 @@ public static partial class VirtualFilterEndpoints
 
             var tenant = EndpointSecurity.GetRequestTenant(context);
 
-            if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
+            if (!IfMatchPrecondition.TryRead(context, required: true, out var expected, out var preconditionError))
             {
                 return preconditionError!;
             }
@@ -119,7 +119,7 @@ public static partial class VirtualFilterEndpoints
                 return await AuditDeniedAsync(context, security, GatewayRole.GovernanceAdmin).ConfigureAwait(false);
             }
 
-            if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
+            if (!IfMatchPrecondition.TryRead(context, required: true, out var expected, out var preconditionError))
             {
                 return preconditionError!;
             }

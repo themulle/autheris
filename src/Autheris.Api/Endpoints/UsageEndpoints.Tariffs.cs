@@ -219,23 +219,15 @@ public static partial class UsageEndpoints
                 httpContext);
         }
 
-        if (!IfMatchPrecondition.TryRead(httpContext, required: false, out var ifMatch, out var ifMatchError))
+        if (!IfMatchPrecondition.TryRead(httpContext, required: true, out var ifMatch, out var ifMatchError))
         {
             return ifMatchError!;
         }
 
         try
         {
-            // The version list is the guarded state: a version added since the caller's read fails the precondition.
-            if (ifMatch is not null)
-            {
-                var current = await tariffService.GetVersionsAsync(targetTenant, dataSource, ct).ConfigureAwait(false);
-                if (!EntityTagMatch.Matches(ifMatch, TariffListETag(current, targetTenant)))
-                {
-                    return IfMatchPrecondition.Failed(httpContext);
-                }
-            }
-
+            // The version list is the guarded state: the service compares the latest version with the precondition and the store appends only
+            // while it is still the latest, so a version added since the caller's read fails the precondition.
             var command = new CreateUsageTariffVersionRequest(
                 TenantId: targetTenant,
                 DataSource: dataSource,
@@ -252,11 +244,16 @@ public static partial class UsageEndpoints
                 CreatedBy: callerIdentity,
                 Reason: request.Reason,
                 ValidUntil: request.ValidUntil,
-                TraceId: httpContext.TraceIdentifier);
+                TraceId: httpContext.TraceIdentifier,
+                IfMatch: ifMatch);
 
             var created = await tariffService.AddVersionAsync(command, ct).ConfigureAwait(false);
             httpContext.Response.Headers.ETag = IfMatchPrecondition.ToETag(ContentEntityTag.Format(created.Version));
             return Results.Created($"/api/v1/usage/tariffs/{Uri.EscapeDataString(created.DataSource)}/versions", created);
+        }
+        catch (ResourcePreconditionFailedException)
+        {
+            return IfMatchPrecondition.Failed(httpContext);
         }
         catch (UsageTariffValidationException ex)
         {

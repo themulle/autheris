@@ -319,7 +319,7 @@ internal static class UsageStore
         return list;
     }
 
-    public static async Task<UsageTariffVersion> AddTariffVersionAsync(GovernanceRepository repo, UsageTariffVersion tariff, CancellationToken ct)
+    public static async Task<UsageTariffVersion> AddTariffVersionAsync(GovernanceRepository repo, UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tariff);
         TenantScope.RequireTenantString(tariff.TenantId, "USAGE_TARIFF");
@@ -343,6 +343,12 @@ internal static class UsageStore
                     lockCmd.AddBound("@data_source", tariff.DataSource);
                     await using var r = await repo.ExecuteReaderAsync(lockCmd, "Usage.TariffLockLatest", ct).ConfigureAwait(false);
                     if (await r.ReadAsync(ct).ConfigureAwait(false)) prev = r.GetInt32(0);
+                }
+
+                // Compare-and-set on the locked latest version: a version appended since the caller's read refuses the append.
+                if (expectedLatestVersion is { } expected && prev != expected)
+                {
+                    throw new Autheris.Application.Common.ResourcePreconditionFailedException();
                 }
 
                 if (prev > 0)
@@ -432,12 +438,12 @@ internal static class UsageStore
             qCmd.CommandText = "SELECT day, application, query_name FROM CONSUMER_APP_QUERYNAME_DAILY WHERE tenant_id = @tenant_id AND table_id = @table_id AND day >= @f AND day <= @t ORDER BY query_name";
             qCmd.AddBound("@tenant_id", tenantId.Value);
             qCmd.AddBound("@table_id", tableKey);
-            qCmd.AddBound("@f", fromDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-            qCmd.AddBound("@t", toDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            AddDate(qCmd, "@f", fromDay);
+            AddDate(qCmd, "@t", toDay);
             await using var qr = await repo.ExecuteReaderAsync(qCmd, "Usage.ConsumerQueryNames", ct).ConfigureAwait(false);
             while (await qr.ReadAsync(ct).ConfigureAwait(false))
             {
-                var k = (qr.GetString(0), qr.GetString(1));
+                var k = (ReadDate(qr, 0).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), qr.GetString(1));
                 if (!qNames.TryGetValue(k, out var l)) qNames[k] = l = new List<string>();
                 l.Add(qr.GetString(2));
             }

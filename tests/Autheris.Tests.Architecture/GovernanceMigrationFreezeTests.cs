@@ -9,15 +9,21 @@ using Xunit.Abstractions;
 namespace Autheris.Tests.Architecture;
 
 /// <summary>
-/// Issue #388 (WP-388-2, plan D-1 and D-9): the governance base (governance_base_v2) is frozen, released steps keep their checksum, and every
-/// step exists for all engines. Changing the schema needs a new step, never an edit of a released artefact.
+/// Issue #388 (WP-388-2, plan D-1 and D-9): the governance base (governance_base_v3, issue #1785) is frozen, released steps keep their
+/// checksum, and every step exists for all engines. Changing the schema needs a new step, never an edit of a released artefact.
+/// <c>AUTHERIS_UPDATE_GOVERNANCE_GOLDENS=1</c> rewrites the base golden and the step checksum goldens from the sources (for the re-baseline
+/// branch only; on main the immutability script rejects any change of a released golden line).
 /// </summary>
 [Trait("Category", "Security")]
 public sealed partial class GovernanceMigrationFreezeTests(ITestOutputHelper output)
 {
     private static readonly string[] Engines = ["postgresql", "sqlserver"];
     private const string Migrations = "src/Autheris.Infrastructure/Persistence/Migrations/";
-    private const string BaselineGolden = "tests/Autheris.Tests.Architecture/Golden/GovernanceBaseline/base-v2.sha256";
+    private const string BaselineGolden = "tests/Autheris.Tests.Architecture/Golden/GovernanceBaseline/base-v3.sha256";
+    private const string BaseName = "governance_base_v3";
+    private const string UpdateVariable = "AUTHERIS_UPDATE_GOVERNANCE_GOLDENS";
+
+    private static bool Updating => Environment.GetEnvironmentVariable(UpdateVariable) == "1";
     private const string ImmutabilityScript = ".github/scripts/check-governance-immutability.sh";
 
     private static string Root()
@@ -43,22 +49,41 @@ public sealed partial class GovernanceMigrationFreezeTests(ITestOutputHelper out
             .Select(l => l.Split("  ", 2))
             .ToDictionary(p => p[1], p => p[0], StringComparer.Ordinal);
 
+    private static string[] FrozenPaths() =>
+    [
+        .. Engines.Select(e => $"{Migrations}Base/governance-base-v3.{e}.sql"),
+        .. Engines.Select(e => $"{Migrations}Shape/governance-shape.{e}.v0001.json")
+    ];
+
     [Fact]
-    public void BaseV2_SourcesAndSnapshotsAreByteIdentical()
+    public void BaseV3_SourcesAndSnapshotsAreByteIdentical()
     {
+        if (Updating)
+        {
+            var lines = FrozenPaths().Select(p => Sha256Lf(Read(p)) + "  " + p);
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Root(), BaselineGolden))!);
+            File.WriteAllText(Path.Combine(Root(), BaselineGolden), string.Join("\n", lines) + "\n", new UTF8Encoding(false));
+            foreach (var engine in Engines)
+            {
+                var steps = Catalogue(engine).Select(c => $"{c.Version} {c.Name} {c.Checksum}");
+                File.WriteAllText(
+                    Path.Combine(Root(), $"tests/Autheris.Tests.Architecture/Golden/GovernanceSteps/checksums.{engine}.txt"),
+                    "# version name checksum - append only (issue #388); released lines are immutable\n" + string.Join("\n", steps) + "\n",
+                    new UTF8Encoding(false));
+            }
+
+            output.WriteLine($"{UpdateVariable}=1: rewrote {BaselineGolden} and the step checksum goldens.");
+        }
+
         var golden = ReadHashGolden();
 
         golden.Count.ShouldBe(4, "two base SQL files and two v0001 shape snapshots are frozen");
         foreach (var (path, expected) in golden)
         {
-            Sha256Lf(Read(path)).ShouldBe(expected, $"{path} is frozen (governance_base_v2); a schema change needs a new migration step, not an edit.");
+            Sha256Lf(Read(path)).ShouldBe(expected, $"{path} is frozen ({BaseName}); a schema change needs a new migration step, not an edit.");
         }
 
-        foreach (var engine in Engines)
-        {
-            golden.Keys.ShouldContain($"{Migrations}Shape/governance-shape.{engine}.v0001.json");
-            golden.Keys.ShouldContain($"{Migrations}Base/governance-base.{engine}.sql");
-        }
+        golden.Keys.Order(StringComparer.Ordinal).ShouldBe(FrozenPaths().Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -85,16 +110,18 @@ public sealed partial class GovernanceMigrationFreezeTests(ITestOutputHelper out
         var project = Read("src/Autheris.Infrastructure/Autheris.Infrastructure.csproj");
         foreach (var engine in Engines)
         {
-            File.Exists(Path.Combine(Root(), Migrations, "Base", $"governance-base.{engine}.sql")).ShouldBeTrue($"{engine} base SQL must exist");
+            File.Exists(Path.Combine(Root(), Migrations, "Base", $"governance-base-v3.{engine}.sql")).ShouldBeTrue($"{engine} base SQL must exist");
         }
 
-        project.ShouldContain("Persistence\\Migrations\\Base\\governance-base.*.sql");
+        Directory.EnumerateFiles(Path.Combine(Root(), Migrations, "Base")).Select(Path.GetFileName)
+            .ShouldBe(Engines.Select(e => $"governance-base-v3.{e}.sql"), ignoreOrder: true, "the retired base files are removed");
+        project.ShouldContain("Persistence\\Migrations\\Base\\governance-base-v3.*.sql");
     }
 
     [Fact]
     public void FutureStepNames_DoNotCollideWithLegacyStepNames()
     {
-        // The retired steps 0002 to 0060 are recorded in old databases; a new step must never reuse one of their (version, name) pairs.
+        // The retired steps 0002 to 0060 (v1) and 0002/0003 (v2) are recorded in old databases; a new step must never reuse one of their (version, name) pairs.
         var legacy = new HashSet<string>(StringComparer.Ordinal);
         foreach (var engine in Engines)
         {
@@ -107,6 +134,8 @@ public sealed partial class GovernanceMigrationFreezeTests(ITestOutputHelper out
         }
 
         legacy.Count.ShouldBeGreaterThan(0);
+        legacy.Add("0002_classification_source_provenance"); // the forward steps of the retired v2 base (issue #1785)
+        legacy.Add("0003_access_profile_assignment_decisions");
         foreach (var engine in Engines)
         {
             StepFiles(engine).Where(f => f.EndsWith(".sql", StringComparison.Ordinal)).Select(f => f[..^4])
@@ -232,37 +261,39 @@ public sealed partial class GovernanceMigrationFreezeTests(ITestOutputHelper out
     private const string Mig = "src/Autheris.Infrastructure/Persistence/Migrations/";
     private const string GoldenDir = "tests/Autheris.Tests.Architecture/Golden/";
     private const string BaseV2Golden = GoldenDir + "GovernanceBaseline/base-v2.sha256";
+    private const string BaseV3Golden = GoldenDir + "GovernanceBaseline/base-v3.sha256";
 
-    private static readonly string[] LegacyPaths =
+    /// <summary>The artefacts of the v2 base that the v3 re-baseline removes: forward steps, the v2 base files and the v2 golden.</summary>
+    private static readonly string[] RetiredV2Paths =
     [
         Mig + "Steps/postgresql/0002_a.sql", Mig + "Steps/postgresql/0002_a.shape.json",
         Mig + "Steps/sqlserver/0002_a.sql", Mig + "Steps/sqlserver/0002_a.shape.json",
-        Mig + "PostgreSqlBaselineSchema.cs", Mig + "SqlServerBaselineSchema.cs",
-        GoldenDir + "GovernanceBaseline/v1.5.0.sha256"
+        Mig + "Base/governance-base.postgresql.sql", Mig + "Base/governance-base.sqlserver.sql",
+        BaseV2Golden
     ];
 
     private static readonly string[] ShapePaths = [Mig + "Shape/governance-shape.postgresql.v0001.json", Mig + "Shape/governance-shape.sqlserver.v0001.json"];
     private static readonly string[] ChecksumPaths = [GoldenDir + "GovernanceSteps/checksums.postgresql.txt", GoldenDir + "GovernanceSteps/checksums.sqlserver.txt"];
-    private static readonly string[] BasePaths = [Mig + "Base/governance-base.postgresql.sql", Mig + "Base/governance-base.sqlserver.sql"];
+    private static readonly string[] BaseV3Paths = [Mig + "Base/governance-base-v3.postgresql.sql", Mig + "Base/governance-base-v3.sqlserver.sql"];
 
-    /// <summary>Seeds the repository as main looked before the re-baseline: legacy steps, baselines, shapes and goldens.</summary>
-    private static void SeedLegacy(string repo)
+    /// <summary>Seeds the repository as main looked before the v3 re-baseline: v2 base, its forward steps, shapes and goldens.</summary>
+    private static void SeedV2(string repo)
     {
-        foreach (var path in LegacyPaths.Concat(ShapePaths))
+        foreach (var path in RetiredV2Paths.Concat(ShapePaths))
         {
-            Write(repo, path, "legacy " + path + "\n");
+            Write(repo, path, "v2 " + path + "\n");
         }
 
         foreach (var path in ChecksumPaths)
         {
-            Write(repo, path, "0001 baseline_governance_schema AAA\n0002 a BBB\n");
+            Write(repo, path, "0001 governance_base_v2 AAA\n0002 a BBB\n");
         }
     }
 
-    /// <summary>The fold as the re-baseline PR performs it.</summary>
+    /// <summary>The fold as the v3 re-baseline performs it.</summary>
     private static void ApplyFold(string repo)
     {
-        foreach (var path in LegacyPaths)
+        foreach (var path in RetiredV2Paths)
         {
             File.Delete(Path.Combine(repo, path));
         }
@@ -274,20 +305,20 @@ public sealed partial class GovernanceMigrationFreezeTests(ITestOutputHelper out
 
         foreach (var path in ChecksumPaths)
         {
-            Write(repo, path, "0001 governance_base_v2 CCC\n");
+            Write(repo, path, "0001 governance_base_v3 CCC\n");
         }
 
-        foreach (var path in BasePaths.Where(p => !File.Exists(Path.Combine(repo, p))))
+        foreach (var path in BaseV3Paths)
         {
-            Write(repo, path, "-- base\n");
+            Write(repo, path, "-- base v3\n");
         }
 
-        Write(repo, BaseV2Golden, "hash  base\n");
+        Write(repo, BaseV3Golden, "hash  base\n");
     }
 
     private (string Repo, Func<string, Action, (int ExitCode, string Output)> Scenario) NewScenarioRepo(Action<string> seedMain)
     {
-        var repo = Path.Combine(Path.GetTempPath(), "i1585-immutability-" + Guid.NewGuid().ToString("N"));
+        var repo = Path.Combine(Path.GetTempPath(), "i1785-immutability-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(repo);
         Run(repo, "init", "-q", "-b", "main");
         Run(repo, "config", "user.email", "t@example.org");
@@ -308,27 +339,27 @@ public sealed partial class GovernanceMigrationFreezeTests(ITestOutputHelper out
     }
 
     [Fact]
-    public void RebaselineEpoch_AllowsTheFoldOnce_AndExpires()
+    public void RebaselineV3Epoch_AllowsTheFoldOnce_AndExpires()
     {
-        var (repo, scenario) = NewScenarioRepo(SeedLegacy);
+        var (repo, scenario) = NewScenarioRepo(SeedV2);
         try
         {
             var fold = scenario("the fold", () => ApplyFold(repo));
-            fold.ExitCode.ShouldBe(0, $"the fold is allowed while base-v2.sha256 is absent at the merge base: {fold.Output}");
+            fold.ExitCode.ShouldBe(0, $"the fold is allowed while base-v3.sha256 is absent at the merge base: {fold.Output}");
 
             // The fold merges into main: the golden now exists at the merge base and the epoch is over.
             Run(repo, "checkout", "-q", "-B", "main", "pr");
             Run(repo, "checkout", "-q", "main");
 
             scenario("shape edit after the fold", () => Write(repo, ShapePaths[0], "edited\n")).ExitCode.ShouldBe(1, "shape snapshots are immutable again");
-            scenario("base edit after the fold", () => Write(repo, BasePaths[0], "-- edited\n")).ExitCode.ShouldBe(1, "base SQL is immutable");
-            scenario("base delete after the fold", () => File.Delete(Path.Combine(repo, BasePaths[1]))).ExitCode.ShouldBe(1, "base SQL cannot be deleted");
-            scenario("golden edit after the fold", () => Write(repo, BaseV2Golden, "other  base\n")).ExitCode.ShouldBe(1, "the base golden is append-only");
-            scenario("checksum golden edit after the fold", () => Write(repo, ChecksumPaths[0], "0001 governance_base_v2 ZZZ\n")).ExitCode.ShouldBe(1, "released checksum lines are immutable");
+            scenario("base edit after the fold", () => Write(repo, BaseV3Paths[0], "-- edited\n")).ExitCode.ShouldBe(1, "base SQL is immutable");
+            scenario("base delete after the fold", () => File.Delete(Path.Combine(repo, BaseV3Paths[1]))).ExitCode.ShouldBe(1, "base SQL cannot be deleted");
+            scenario("golden edit after the fold", () => Write(repo, BaseV3Golden, "other  base\n")).ExitCode.ShouldBe(1, "the base golden is append-only");
+            scenario("checksum golden edit after the fold", () => Write(repo, ChecksumPaths[0], "0001 governance_base_v3 ZZZ\n")).ExitCode.ShouldBe(1, "released checksum lines are immutable");
             scenario("a new step after the fold", () =>
             {
                 Write(repo, Mig + "Steps/postgresql/0002_x.sql", "CREATE TABLE X (a INT);\n");
-                Write(repo, ChecksumPaths[0], "0001 governance_base_v2 CCC\n0002 x DDD\n");
+                Write(repo, ChecksumPaths[0], "0001 governance_base_v3 CCC\n0002 x DDD\n");
             }).ExitCode.ShouldBe(0, "a forward step is still allowed");
         }
         finally
@@ -338,29 +369,28 @@ public sealed partial class GovernanceMigrationFreezeTests(ITestOutputHelper out
     }
 
     [Fact]
-    public void RebaselineEpoch_RejectsModifyOfBaseAndOtherFiles()
+    public void RebaselineV3Epoch_RejectsModifyOfBaseAndOtherFiles()
     {
         var (repo, scenario) = NewScenarioRepo(r =>
         {
-            SeedLegacy(r);
-            Write(r, BasePaths[1], "-- pre-existing base\n");
+            SeedV2(r);
             Write(r, Mig + "Steps/postgresql/0003_keep.sql", "CREATE TABLE K (a INT);\n");
         });
         try
         {
-            scenario("fold plus a modified base file", () =>
+            scenario("fold plus a kept, modified v2 base file", () =>
             {
                 ApplyFold(repo);
                 File.Delete(Path.Combine(repo, Mig + "Steps/postgresql/0003_keep.sql"));
-                Write(repo, BasePaths[1], "-- modified\n");
-            }).ExitCode.ShouldBe(1, "Base/* may only be added");
+                Write(repo, Mig + "Base/governance-base.sqlserver.sql", "-- modified\n");
+            }).ExitCode.ShouldBe(1, "a v2 base file may only be deleted, never modified");
 
-            scenario("fold plus a modified (not deleted) legacy step", () =>
+            scenario("fold plus a modified (not deleted) v2 step", () =>
             {
                 ApplyFold(repo);
                 File.Delete(Path.Combine(repo, Mig + "Steps/postgresql/0003_keep.sql"));
                 Write(repo, Mig + "Steps/sqlserver/0002_a.sql", "tampered\n");
-            }).ExitCode.ShouldBe(1, "legacy steps may only be deleted, never modified");
+            }).ExitCode.ShouldBe(1, "v2 steps may only be deleted, never modified");
 
             scenario("fold plus a deleted shape snapshot", () =>
             {
@@ -368,11 +398,11 @@ public sealed partial class GovernanceMigrationFreezeTests(ITestOutputHelper out
                 File.Delete(Path.Combine(repo, ShapePaths[0]));
             }).ExitCode.ShouldBe(1, "shape snapshots may only be modified");
 
-            scenario("fold plus a modified unrelated golden", () =>
+            scenario("fold plus a modified (not deleted) v2 golden", () =>
             {
                 ApplyFold(repo);
-                Write(repo, GoldenDir + "GovernanceBaseline/v1.5.0.sha256", "tampered\n");
-            }).ExitCode.ShouldBe(1, "the v1.5.0 golden may only be deleted");
+                Write(repo, BaseV2Golden, "tampered\n");
+            }).ExitCode.ShouldBe(1, "the base-v2 golden may only be deleted");
         }
         finally
         {
@@ -381,24 +411,24 @@ public sealed partial class GovernanceMigrationFreezeTests(ITestOutputHelper out
     }
 
     [Fact]
-    public void RebaselineEpoch_RequiresGoldenAbsentAtMergeBase()
+    public void RebaselineV3Epoch_RequiresGoldenAbsentAtMergeBase()
     {
-        // The golden already exists at the merge base: deleting legacy artefacts and editing shapes is a violation.
+        // The golden already exists at the merge base: deleting v2 artefacts and editing shapes is a violation.
         var (repo, scenario) = NewScenarioRepo(r =>
         {
-            SeedLegacy(r);
-            Write(r, BaseV2Golden, "hash  base\n");
+            SeedV2(r);
+            Write(r, BaseV3Golden, "hash  base\n");
         });
         try
         {
             scenario("fold with the golden present at the merge base", () => ApplyFold(repo)).ExitCode.ShouldBe(1, "the epoch is inert once the golden exists at the merge base");
             scenario("golden deleted and re-added", () =>
             {
-                File.Delete(Path.Combine(repo, BaseV2Golden));
-                Write(repo, BaseV2Golden, "hash  base\n");
+                File.Delete(Path.Combine(repo, BaseV3Golden));
+                Write(repo, BaseV3Golden, "hash  base\n");
                 Write(repo, ShapePaths[0], "edited\n");
             }).ExitCode.ShouldBe(1, "re-adding or modifying the golden does not open the epoch");
-            scenario("no golden added", () => File.Delete(Path.Combine(repo, LegacyPaths[0]))).ExitCode.ShouldBe(1, "deleting a legacy step without the epoch is a violation");
+            scenario("no golden added", () => File.Delete(Path.Combine(repo, RetiredV2Paths[0]))).ExitCode.ShouldBe(1, "deleting a v2 step without the epoch is a violation");
         }
         finally
         {
@@ -406,10 +436,10 @@ public sealed partial class GovernanceMigrationFreezeTests(ITestOutputHelper out
         }
 
         // The golden is absent at the merge base but the diff does not add it: no epoch either.
-        var (repo2, scenario2) = NewScenarioRepo(SeedLegacy);
+        var (repo2, scenario2) = NewScenarioRepo(SeedV2);
         try
         {
-            scenario2("delete without adding the golden", () => File.Delete(Path.Combine(repo2, LegacyPaths[0]))).ExitCode.ShouldBe(1, "no golden added, no epoch");
+            scenario2("delete without adding the golden", () => File.Delete(Path.Combine(repo2, RetiredV2Paths[4]))).ExitCode.ShouldBe(1, "no golden added, no epoch");
             scenario2("modify a shape without adding the golden", () => Write(repo2, ShapePaths[0], "edited\n")).ExitCode.ShouldBe(1, "no golden added, no epoch");
         }
         finally
@@ -478,8 +508,8 @@ public sealed partial class GovernanceMigrationFreezeTests(ITestOutputHelper out
     {
         var steps = new List<(string, string, string)>
         {
-            ("0001", "governance_base_v2", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-                $"{engine}:0001:governance_base_v2:" + Read($"{Migrations}Base/governance-base.{engine}.sql").TrimStart('\uFEFF').ReplaceLineEndings("\n")))))
+            ("0001", BaseName, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+                $"{engine}:0001:{BaseName}:" + Read($"{Migrations}Base/governance-base-v3.{engine}.sql").TrimStart('\uFEFF').ReplaceLineEndings("\n")))))
         };
         foreach (var file in StepFiles(engine).Where(f => f.EndsWith(".sql", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
         {

@@ -2,7 +2,11 @@ using System.Text;
 
 namespace Autheris.Infrastructure.Persistence.Migrations.Shape;
 
-/// <summary>Compares an expected shape with an actual one per plan D-3 (extra tables, columns and indexes are tolerated).</summary>
+/// <summary>
+/// Compares an expected shape with an actual one per plan D-3 (extra tables, columns, indexes, foreign keys and CHECK constraints are
+/// tolerated). Foreign keys are matched by structure, CHECK constraints by name (or by definition when the engine generated the name),
+/// and CHECK definitions and index predicates are compared normalised (<see cref="SchemaDefinitionText"/>).
+/// </summary>
 internal static class GovernanceSchemaShapeComparer
 {
     internal const int MaxMessageLines = 50;
@@ -35,6 +39,8 @@ internal static class GovernanceSchemaShapeComparer
             }
 
             CompareIndexes(table, found, result);
+            CompareForeignKeys(table, found, result);
+            CompareChecks(table, found, result);
         }
 
         return result
@@ -79,7 +85,7 @@ internal static class GovernanceSchemaShapeComparer
             sb.Append("  ... and ").Append(deviations.Count - MaxMessageLines).Append(" more\n");
         }
 
-        sb.Append("Autheris upgrades governance schemas only forward from the base governance_base_v2. Restore the matching backup or load the data into a current schema; ")
+        sb.Append("Autheris upgrades governance schemas only forward from the base ").Append(GovernanceBaseStep.Name).Append(". Restore the matching backup or load the data into a current schema; ")
             .Append("see docs/features/f-gov-12-multi-engine-governance-storage.md#schema-shape-verification.");
         return sb.ToString();
     }
@@ -124,14 +130,68 @@ internal static class GovernanceSchemaShapeComparer
             {
                 result.Add(new SchemaDeviation(SchemaDeviationKind.MissingIndex, expected.Name, index.Name, Describe(index), null));
             }
-            else if (index.Unique != found.Unique || !index.Columns.SequenceEqual(found.Columns, StringComparer.OrdinalIgnoreCase))
+            else if (index.Unique != found.Unique || !index.Columns.SequenceEqual(found.Columns, StringComparer.OrdinalIgnoreCase)
+                || !SchemaDefinitionText.Same(index.Filter, found.Filter))
             {
                 result.Add(new SchemaDeviation(SchemaDeviationKind.WrongIndex, expected.Name, index.Name, Describe(index), Describe(found)));
             }
         }
     }
 
-    private static string Describe(SchemaIndex index) => (index.Unique ? "UNIQUE (" : "(") + Join(index.Columns) + ")";
+    private static void CompareForeignKeys(SchemaTable expected, SchemaTable actual, List<SchemaDeviation> result)
+    {
+        var present = (actual.ForeignKeys ?? []).Select(Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var fk in expected.ForeignKeys ?? [])
+        {
+            if (!present.Contains(Key(fk)))
+            {
+                result.Add(new SchemaDeviation(SchemaDeviationKind.MissingForeignKey, expected.Name, "(" + Join(fk.Columns) + ")", Describe(fk), null));
+            }
+        }
+
+        static string Key(SchemaForeignKey fk) =>
+            string.Join(",", fk.Columns).ToLowerInvariant() + ">" + fk.ReferencedTable.ToLowerInvariant() + "(" +
+            string.Join(",", fk.ReferencedColumns).ToLowerInvariant() + ")" + fk.OnDelete.ToUpperInvariant();
+    }
+
+    private static void CompareChecks(SchemaTable expected, SchemaTable actual, List<SchemaDeviation> result)
+    {
+        var actualChecks = actual.Checks ?? [];
+        var byName = new Dictionary<string, SchemaCheck>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in actualChecks.Where(c => c.Name is not null))
+        {
+            byName.TryAdd(c.Name!, c);
+        }
+
+        var definitions = actualChecks.Select(c => SchemaDefinitionText.Normalize(c.Definition)).ToHashSet(StringComparer.Ordinal);
+
+        // A login without VIEW DEFINITION sees an engine-named CHECK without its definition: each such check can stand for one expected check.
+        var hiddenUnnamed = actualChecks.Count(c => c.Name is null && string.Equals(c.Definition, SchemaDefinitionText.Unreadable, StringComparison.Ordinal));
+        foreach (var check in expected.Checks ?? [])
+        {
+            if (check.Name is null)
+            {
+                if (!definitions.Contains(SchemaDefinitionText.Normalize(check.Definition)) && hiddenUnnamed-- <= 0)
+                {
+                    result.Add(new SchemaDeviation(SchemaDeviationKind.MissingCheck, expected.Name, null, check.Definition, null));
+                }
+            }
+            else if (!byName.TryGetValue(check.Name, out var found))
+            {
+                result.Add(new SchemaDeviation(SchemaDeviationKind.MissingCheck, expected.Name, check.Name, check.Definition, null));
+            }
+            else if (!SchemaDefinitionText.Same(check.Definition, found.Definition))
+            {
+                result.Add(new SchemaDeviation(SchemaDeviationKind.WrongCheck, expected.Name, check.Name, check.Definition, found.Definition));
+            }
+        }
+    }
+
+    private static string Describe(SchemaIndex index) =>
+        (index.Unique ? "UNIQUE (" : "(") + Join(index.Columns) + ")" + (string.IsNullOrWhiteSpace(index.Filter) ? string.Empty : " WHERE " + index.Filter);
+
+    private static string Describe(SchemaForeignKey fk) =>
+        "(" + Join(fk.Columns) + ") REFERENCES " + fk.ReferencedTable + " (" + Join(fk.ReferencedColumns) + ") ON DELETE " + fk.OnDelete;
 
     private static string Join(IReadOnlyList<string> values) => string.Join(", ", values);
 
@@ -147,6 +207,9 @@ internal static class GovernanceSchemaShapeComparer
         SchemaDeviationKind.MissingIndex => "missing index",
         SchemaDeviationKind.WrongIndex => "wrong index",
         SchemaDeviationKind.WrongNullability => "wrong nullability",
+        SchemaDeviationKind.MissingForeignKey => "missing foreign key",
+        SchemaDeviationKind.MissingCheck => "missing check",
+        SchemaDeviationKind.WrongCheck => "wrong check",
         _ => "deviation"
     };
 }

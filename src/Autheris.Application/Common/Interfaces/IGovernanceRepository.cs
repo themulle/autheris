@@ -175,7 +175,8 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
 
     /// <summary>
     /// Compensating deletion for an uncommitted newly created table during failed sync or batch rollback.
-    /// Returns <see langword="false"/> when the table did not exist or deletion is unsupported by the store.
+    /// Returns <see langword="false"/> when the table did not exist, deletion is unsupported by the store, or grants, permission requests,
+    /// protections or write policies still reference the table (it is kept; nothing is deleted).
     /// </summary>
     Task<bool> DeleteTableMetadataAsync(TableIdentifier table, CancellationToken ct = default)
         => Task.FromResult(false);
@@ -606,8 +607,8 @@ public interface IAuditLogRepository
         => Task.FromResult<(long MaxEligibleSequence, long FirstSurvivingSequence, string SurvivingPrevHash, long PurgeCount)?>(null);
 
     /// <summary>
-    /// Deletes up to<paramref name="batchSize"/> entries with sequence numbers &lt;= <paramref name="maxSequenceInclusive"/>.
-    /// Uses transaction-scoped session context to bypass append-only triggers.
+    /// Deletes up to <paramref name="batchSize"/> entries with sequence numbers &lt;= <paramref name="maxSequenceInclusive"/>, never at or
+    /// above the latest stored purge checkpoint (the SQL stores delete through a definer-rights routine; the runtime login holds no DELETE).
     /// </summary>
     Task<int> ExecutePurgeBatchAsync(long maxSequenceInclusive, int batchSize, CancellationToken ct = default)
         => Task.FromResult(0);

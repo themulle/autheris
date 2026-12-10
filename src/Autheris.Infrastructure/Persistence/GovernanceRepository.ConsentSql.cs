@@ -3,7 +3,6 @@ namespace Autheris.Infrastructure.Persistence;
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
-using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -78,8 +77,8 @@ internal static class ConsentSqlCore
         while (reader.Read())
         {
             if (tableOf(reader) is not { } table) continue;
-            var validFrom = DateTimeOffset.Parse(reader.GetString(6), CultureInfo.InvariantCulture);
-            var validTo = DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture);
+            var validFrom = UtcTimestamp.Read(reader, 6);
+            var validTo = UtcTimestamp.Read(reader, 7);
             if (atTime >= validTo) continue;
 
             var gEffectStr = reader.GetString(3);
@@ -115,8 +114,8 @@ internal static class ConsentSqlCore
     {
         while (reader.Read())
         {
-            var validFrom = DateTimeOffset.Parse(reader.GetString(6), CultureInfo.InvariantCulture);
-            var validTo = DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture);
+            var validFrom = UtcTimestamp.Read(reader, 6);
+            var validTo = UtcTimestamp.Read(reader, 7);
             if (effectiveAt >= validTo || (!includeFuture && effectiveAt < validFrom)) continue;
 
             var granteeType = GranteeTypeParsing.ParseStored(reader.GetString(4));
@@ -160,8 +159,8 @@ internal static class ConsentSqlCore
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            var validFrom = DateTimeOffset.Parse(reader.GetString(6), CultureInfo.InvariantCulture);
-            var validTo = DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture);
+            var validFrom = UtcTimestamp.Read(reader, 6);
+            var validTo = UtcTimestamp.Read(reader, 7);
             if (atTime >= validTo || (!includeNotYetValid && atTime < validFrom)) continue;
 
             var granteeSidStr = reader.IsDBNull(5) ? null : reader.GetString(5);
@@ -209,15 +208,15 @@ internal static class ConsentSqlCore
             Enum.Parse<ConsentEffect>(reader.GetString(3), true),
             GranteeTypeParsing.ParseStored(reader.GetString(4)),
             granteeSidStr != null ? new Sid(granteeSidStr) : (Sid?)null,
-            DateTimeOffset.Parse(reader.GetString(6), CultureInfo.InvariantCulture),
-            DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture),
+            UtcTimestamp.Read(reader, 6),
+            UtcTimestamp.Read(reader, 7),
             reader.GetInt32(8) == 1,
             StoredTenant.Parse(reader.IsDBNull(15) ? null : reader.GetString(15)),
             reader,
             17,
             renewalCount: reader.GetInt32(16),
             revokedBySid: reader.IsDBNull(9) ? (Sid?)null : new Sid(reader.GetString(9)),
-            revokedAt: reader.IsDBNull(10) ? null : DateTimeOffset.Parse(reader.GetString(10), CultureInfo.InvariantCulture),
+            revokedAt: UtcTimestamp.ReadNullable(reader, 10),
             revokeReason: reader.IsDBNull(11) ? null : reader.GetString(11));
     }
 
@@ -226,8 +225,8 @@ internal static class ConsentSqlCore
         var consents = new List<Consent>();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
-        cmd.AddBound("@now", now.ToString("O"));
-        cmd.AddBound("@threshold", threshold.ToString("O"));
+        cmd.AddBound("@now", UtcTimestamp.ToDb(now));
+        cmd.AddBound("@threshold", UtcTimestamp.ToDb(threshold));
         cmd.AddBound("@maxResults", Math.Max(1, maxResults));
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -242,8 +241,8 @@ internal static class ConsentSqlCore
                 Enum.Parse<ConsentEffect>(reader.GetString(3), true),
                 GranteeTypeParsing.ParseStored(reader.GetString(4)),
                 granteeSidStr != null ? new Sid(granteeSidStr) : (Sid?)null,
-                DateTimeOffset.Parse(reader.GetString(6), CultureInfo.InvariantCulture),
-                DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture),
+                UtcTimestamp.Read(reader, 6),
+                UtcTimestamp.Read(reader, 7),
                 reader.GetInt32(8) == 1,
                 StoredTenant.Parse(reader.IsDBNull(12) ? null : reader.GetString(12)),
                 reader,
@@ -494,7 +493,7 @@ internal static class ConsentSqlCore
         findCmd.AddBound("@domain", table.Domain);
         findCmd.AddBound("@schema", table.Schema);
         findCmd.AddBound("@table", table.TableName);
-        var idObj = await findCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        var idObj = await CatalogNaturalKeyLookup.ReadSingleValueAsync(findCmd, ct).ConfigureAwait(false);
         if (idObj == null) throw new InvalidOperationException($"Cannot create {operationLabel}: Target table '{table}' does not exist in catalog.");
 
         return Guid.Parse(idObj.ToString()!);
@@ -547,7 +546,7 @@ internal static class ConsentSqlCore
         updateCmd.AddBound("@id", consentId.ToString());
         if (bindReqId) updateCmd.AddBound("@reqId", consentRequestId.ToString());
         updateCmd.AddBound("@sid", revokedBySid.Value);
-        updateCmd.AddBound("@now", now.ToString("O"));
+        updateCmd.AddBound("@now", UtcTimestamp.ToDb(now));
         updateCmd.AddBound("@reason", reason);
         return await updateCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
@@ -567,14 +566,15 @@ internal static class ConsentSqlCore
         {
             cmd.CommandText = InsertConsentRequestSql;
             cmd.AddBound("@id", reqId.ToString());
-            cmd.AddBound("@tid", tableGuid.ToString());
+            // A request without a table target (profile assignment, catalog) stores NULL, never a sentinel id.
+            cmd.AddBound("@tid", tableGuid == Guid.Empty ? DBNull.Value : (object)tableGuid.ToString());
             cmd.AddBound("@sid", request.RequesterSid.Value);
             cmd.AddBound("@gType", request.RequestedGranteeType.ToString());
             cmd.AddBound("@gRef", request.RequestedGranteeRef);
             cmd.AddBound("@just", request.BusinessJustification);
             cmd.AddBound("@status", request.Status);
-            cmd.AddBound("@reqAt", request.RequestedAt.ToString("O"));
-            cmd.AddBound("@reqTo", request.RequestedValidTo.ToUniversalTime().ToString("O"));
+            cmd.AddBound("@reqAt", UtcTimestamp.ToDb(request.RequestedAt));
+            cmd.AddBound("@reqTo", UtcTimestamp.ToDb(request.RequestedValidTo));
             cmd.AddBound("@tenantId", request.TenantId.Value);
             cmd.AddBound("@reqIds", (object?)reqIdentifiersJson ?? DBNull.Value);
             cmd.AddBound("@ctx", (object?)request.ContextJson ?? DBNull.Value);
@@ -629,7 +629,7 @@ internal static class ConsentSqlCore
                 ApproverSid = new Sid(stepReader.GetString(1)),
                 Decision = stepReader.GetString(2),
                 RejectionReason = stepReader.IsDBNull(3) ? null : stepReader.GetString(3),
-                DecidedAt = stepReader.IsDBNull(4) ? null : DateTimeOffset.Parse(stepReader.GetString(4), CultureInfo.InvariantCulture),
+                DecidedAt = UtcTimestamp.ReadNullable(stepReader, 4),
                 ApproverIdentifiers = string.IsNullOrWhiteSpace(idsJson) ? [] : JsonSerializer.Deserialize<List<string>>(idsJson) ?? []
             });
         }
@@ -645,14 +645,14 @@ internal static class ConsentSqlCore
         return ConsentWorkflowSql.BuildConsentRequest(
             reader,
             Guid.Parse(reader.GetString(0)),
-            Guid.Parse(reader.GetString(1)),
+            ConsentWorkflowSql.ReadOptionalGuid(reader, 1) ?? Guid.Empty,
             new Sid(reader.GetString(2)),
             GranteeTypeParsing.ParseStored(reader.GetString(3)),
             reader.GetString(4),
             reader.GetString(5),
             reader.GetString(6),
-            DateTimeOffset.Parse(reader.GetString(7)),
-            DateTimeOffset.Parse(reader.GetString(8)),
+            UtcTimestamp.Read(reader, 7),
+            UtcTimestamp.Read(reader, 8),
             reader.IsDBNull(9) ? default : new TableIdentifier(reader.GetString(9), reader.GetString(10), reader.GetString(11)),
             StoredTenant.Parse(reader.IsDBNull(12) ? null : reader.GetString(12)),
             reqIds ?? new List<string>(),
@@ -672,14 +672,14 @@ internal static class ConsentSqlCore
         return ConsentWorkflowSql.BuildConsentRequest(
             reader,
             Guid.Parse(reader.GetString(0)),
-            Guid.Parse(reader.GetString(1)),
+            ConsentWorkflowSql.ReadOptionalGuid(reader, 1) ?? Guid.Empty,
             new Sid(reader.GetString(2)),
             GranteeTypeParsing.ParseStored(reader.GetString(3)),
             reader.GetString(4),
             reader.GetString(5),
             reader.GetString(6),
-            DateTimeOffset.Parse(reader.GetString(7)),
-            DateTimeOffset.Parse(reader.GetString(8)),
+            UtcTimestamp.Read(reader, 7),
+            UtcTimestamp.Read(reader, 8),
             reader.IsDBNull(9) ? default : new TableIdentifier(reader.GetString(9), reader.GetString(10), reader.GetString(11)),
             tenant,
             new List<string>(),
@@ -745,7 +745,7 @@ internal static class ConsentSqlCore
         stepInsert.AddBound("@reqId", requestId.ToString());
         stepInsert.AddBound("@step", stepNumber);
         stepInsert.AddBound("@sid", approverSid.Value);
-        stepInsert.AddBound("@now", decidedAt.ToString("O"));
+        stepInsert.AddBound("@now", UtcTimestamp.ToDb(decidedAt));
         if (approverIdentifiers is not null)
         {
             stepInsert.AddBound("@ids", JsonSerializer.Serialize(approverIdentifiers));
@@ -763,7 +763,7 @@ internal static class ConsentSqlCore
         stepInsert.AddBound("@reqId", requestId.ToString());
         stepInsert.AddBound("@sid", approverSid.Value);
         stepInsert.AddBound("@reason", reason);
-        stepInsert.AddBound("@now", decidedAt.ToString("O"));
+        stepInsert.AddBound("@now", UtcTimestamp.ToDb(decidedAt));
         await stepInsert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 

@@ -28,8 +28,8 @@ internal static class DatasetSettingsStore
             : $"SELECT id FROM {dialect.Prefix}TABLES WHERE LOWER(source_name) = LOWER(@domain) AND LOWER(schema_name) = LOWER(@schema) AND LOWER(table_name) = LOWER(@table)";
         await using var cmd = CatalogKeyDefinitionStore.StatementCommand(conn, tx, sql,
             ("@domain", table.Domain), ("@schema", table.Schema), ("@table", table.TableName));
-        var id = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-        return id is not null && id is not DBNull && Guid.TryParse(Convert.ToString(id, CultureInfo.InvariantCulture), out var parsed) ? parsed : null;
+        var id = await CatalogNaturalKeyLookup.ReadSingleValueAsync(cmd, ct).ConfigureAwait(false);
+        return id is not null && Guid.TryParse(Convert.ToString(id, CultureInfo.InvariantCulture), out var parsed) ? parsed : null;
     }
 
     internal static async Task<TableRow?> ReadRowAsync(

@@ -136,12 +136,12 @@ public sealed partial class MaskedCatalogTextTests
             CatalogText = piiSpecialText,
             UpdatedBy = "admin",
             UpdatedAt = FixedNow
-        });
+        }, null);
         if (extraRules is not null)
         {
             foreach (var r in extraRules)
             {
-                await classStore.UpsertClassificationMaskRuleAsync(r);
+                await classStore.UpsertClassificationMaskRuleAsync(r, null);
             }
         }
 
@@ -329,7 +329,7 @@ public sealed partial class MaskedCatalogTextTests
             CatalogText = CatalogTextVisibility.Hidden,
             UpdatedBy = "admin",
             UpdatedAt = FixedNow
-        });
+        }, null);
         return classStore;
     }
 
@@ -519,7 +519,7 @@ public sealed partial class MaskedCatalogTextTests
             CatalogText = CatalogTextVisibility.Hidden,
             UpdatedBy = "admin",
             UpdatedAt = FixedNow
-        });
+        }, null);
 
         var table = BuildTable(Guid.NewGuid(), Guid.NewGuid());
         var engine = new CatalogSearchEngine(

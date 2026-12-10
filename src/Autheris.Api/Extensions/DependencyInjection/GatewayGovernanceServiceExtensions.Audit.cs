@@ -43,6 +43,11 @@ public static partial class GatewayGovernanceServiceExtensions
             .ValidateOnStart();
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<AuditRetentionOptions>, AuditRetentionOptionsValidator>();
         services.AddHostedService<AuditRetentionPurgeWorker>();
+        // Idle unless the governance store implements IGovernanceRetentionStore (PostgreSQL / SQL Server).
+        services.AddHostedService(sp => new Autheris.Application.Governance.Retention.GovernanceRetentionHostedService(
+            sp.GetService<Autheris.Application.Governance.Retention.IGovernanceRetentionStore>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<Autheris.Application.Governance.Retention.GovernanceRetentionHostedService>>()));
     }
 
     private static void AddLineageGdprAndConsumerUsage(IServiceCollection services)

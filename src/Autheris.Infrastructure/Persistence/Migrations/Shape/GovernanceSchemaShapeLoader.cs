@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace Autheris.Infrastructure.Persistence.Migrations.Shape;
 
 /// <summary>
-/// Loads the embedded expected shape of an engine (<c>governance-shape.&lt;engine&gt;.v0001.json</c>the frozen v1.5.0 shape). Fail closed (08a):
+/// Loads the embedded expected shape of an engine (<c>governance-shape.&lt;engine&gt;.v0001.json</c>, the shape of the frozen base
+/// <c>governance_base_v3</c>: columns, primary keys, named indexes with their predicates, foreign keys and CHECK constraints). Fail closed (08a):
 /// a missing, empty or unparseable snapshot throws, an empty expected shape must never pass verification.
 /// </summary>
 internal static class GovernanceSchemaShapeLoader
@@ -11,7 +12,8 @@ internal static class GovernanceSchemaShapeLoader
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
-        PropertyNameCaseInsensitive = false
+        PropertyNameCaseInsensitive = false,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
     };
 
     public static string ResourceName(string engine) => $"governance-shape.{engine}.v0001.json";
@@ -67,7 +69,9 @@ internal static class GovernanceSchemaShapeLoader
             Tables = shape.Tables.Select(t => t with
             {
                 PrimaryKey = t.PrimaryKey ?? [],
-                Indexes = (t.Indexes ?? []).Select(i => i with { Columns = i.Columns ?? [] }).ToArray()
+                Indexes = (t.Indexes ?? []).Select(i => i with { Columns = i.Columns ?? [] }).ToArray(),
+                ForeignKeys = (t.ForeignKeys ?? []).Select(f => f with { Columns = f.Columns ?? [], ReferencedColumns = f.ReferencedColumns ?? [] }).ToArray(),
+                Checks = t.Checks ?? []
             }).ToArray()
         };
     }

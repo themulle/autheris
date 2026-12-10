@@ -27,8 +27,8 @@ public partial class GovernanceRepository : IUsageRepository
         TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
         UsageStore.GetTariffsAsync(this, tenant, fromUtc, toUtc, ct);
 
-    public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, CancellationToken ct = default) =>
-        UsageStore.AddTariffVersionAsync(this, tariff, ct);
+    public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default) =>
+        UsageStore.AddTariffVersionAsync(this, tariff, expectedLatestVersion, ct);
 
     public Task<UsageGrantRefRecord?> GetGrantRefAsync(TenantId tenant, string grantId, CancellationToken ct = default) =>
         UsageStore.GetGrantRefAsync(this, tenant, grantId, ct);

@@ -77,7 +77,7 @@ public static partial class ConsentWorkflowAdminEndpoints
             return dryRunError!;
         }
 
-        if (!IfMatchPrecondition.TryRead(context, required: false, out var ifMatch, out var ifMatchError))
+        if (!IfMatchPrecondition.TryRead(context, required: true, out var ifMatch, out var ifMatchError))
         {
             return ifMatchError!;
         }
@@ -162,13 +162,11 @@ public static partial class ConsentWorkflowAdminEndpoints
             }
         }
 
-        if (ifMatch is not null)
+        // The precondition is judged on this read; the store then writes only if the row is still the one read (its row version).
+        var current = await adminRepo.GetWorkflowRouteAsync(tenantId, parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
+        if (!EntityTagMatch.Matches(ifMatch, current is null ? null : RouteETag(current)))
         {
-            var current = await adminRepo.GetWorkflowRouteAsync(tenantId, parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
-            if (!EntityTagMatch.Matches(ifMatch, current is null ? null : RouteETag(current)))
-            {
-                return IfMatchPrecondition.Failed(context);
-            }
+            return IfMatchPrecondition.Failed(context);
         }
 
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
@@ -193,7 +191,11 @@ public static partial class ConsentWorkflowAdminEndpoints
         ConsentWorkflowRoute saved;
         try
         {
-            saved = await adminRepo.UpsertWorkflowRouteAsync(route, ct).ConfigureAwait(false);
+            saved = await adminRepo.UpsertWorkflowRouteAsync(route, current?.RowVersion ?? 0, ct).ConfigureAwait(false);
+        }
+        catch (ResourcePreconditionFailedException)
+        {
+            return IfMatchPrecondition.Failed(context);
         }
         catch (ConsentDecisionException ex) when (ex.ErrorCode == ConsentDecisionErrorCodes.ExternalSystemRoleConflict)
         {
@@ -288,7 +290,7 @@ public static partial class ConsentWorkflowAdminEndpoints
             return dryRunError!;
         }
 
-        if (!IfMatchPrecondition.TryRead(context, required: false, out var ifMatch, out var ifMatchError))
+        if (!IfMatchPrecondition.TryRead(context, required: true, out var ifMatch, out var ifMatchError))
         {
             return ifMatchError!;
         }
@@ -419,7 +421,11 @@ public static partial class ConsentWorkflowAdminEndpoints
         ExternalWorkflowSystem saved;
         try
         {
-            saved = await adminRepo.UpsertExternalWorkflowSystemAsync(system, ct).ConfigureAwait(false);
+            saved = await adminRepo.UpsertExternalWorkflowSystemAsync(system, existing?.RowVersion ?? 0, ct).ConfigureAwait(false);
+        }
+        catch (ResourcePreconditionFailedException)
+        {
+            return IfMatchPrecondition.Failed(context);
         }
         catch (ConsentDecisionException ex) when (ex.ErrorCode == ConsentDecisionErrorCodes.ExternalSystemRoleConflict)
         {

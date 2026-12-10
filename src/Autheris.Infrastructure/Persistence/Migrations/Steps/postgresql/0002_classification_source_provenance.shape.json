@@ -1,5 +1,0 @@
-{
-  "ops": [
-    { "op": "addColumn", "table": "object_protection", "column": { "name": "source", "type": "CHARACTER VARYING(16)", "family": "string", "nullable": false } }
-  ]
-}

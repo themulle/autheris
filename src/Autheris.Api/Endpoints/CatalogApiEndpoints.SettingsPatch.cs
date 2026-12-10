@@ -52,9 +52,14 @@ public static partial class CatalogApiEndpoints
         var dto = await TryReadPatchBodyAsync(httpContext.Request, ct).ConfigureAwait(false);
         var edit = BuildEdit(dto, dryRunValid);
 
-        // An unparsable If-Match is only flagged here: the service answers it after authorization, so it never reveals whether the dataset exists.
-        var ifMatchValid = IfMatchPrecondition.TryRead(httpContext, required: false, out var expected, out _);
-        edit = ifMatchValid ? edit with { IfMatch = expected } : edit with { IfMatchMalformed = true };
+        // The precondition is required. An unparsable one is only flagged here and a missing one never matches: the service answers both after
+        // authorization (412, or 428 when none was sent), so neither reveals whether the dataset exists.
+        var ifMatchValid = IfMatchPrecondition.TryRead(httpContext, required: true, out var expected, out _);
+        edit = ifMatchValid
+            ? edit with { IfMatch = expected }
+            : IfMatchPrecondition.HasPrecondition(httpContext)
+                ? edit with { IfMatchMalformed = true }
+                : edit with { IfMatch = IfMatchPrecondition.NeverMatches };
         try
         {
             edit = edit with { CallerContext = httpContext.GetSecurityContext() };

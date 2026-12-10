@@ -61,8 +61,14 @@ public interface IConsentWorkflowAdminRepository
         string scopeRef,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Inserts or replaces a route. With <paramref name="expectedRowVersion"/> the write is a compare-and-set against the row version the caller
+    /// read (0: the route must not exist yet) and throws <see cref="Autheris.Application.Common.ResourcePreconditionFailedException"/> without
+    /// writing when another writer came in between; null writes unconditionally.
+    /// </summary>
     Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(
         ConsentWorkflowRoute route,
+        long? expectedRowVersion,
         CancellationToken ct = default);
 
     Task<bool> DeleteWorkflowRouteAsync(
@@ -71,8 +77,10 @@ public interface IConsentWorkflowAdminRepository
         string scopeRef,
         CancellationToken ct = default);
 
+    /// <summary>Inserts or replaces an external system; <paramref name="expectedRowVersion"/> as for <see cref="UpsertWorkflowRouteAsync"/>.</summary>
     Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(
         ExternalWorkflowSystem system,
+        long? expectedRowVersion,
         CancellationToken ct = default);
 
     Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(

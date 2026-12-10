@@ -32,8 +32,8 @@ public partial class GovernanceRepository
         cmd.AddBound("@tenantId", tenantId.Value);
         cmd.AddBound("@sid", userSid.Value);
         cmd.AddBound("@sidNorm", ConsentSubjectFilter.NormalizeParameter(userSid.Value));
-        cmd.AddBound("@since", since.ToUniversalTime().ToString("O"));
-        cmd.AddBound("@now", now.ToUniversalTime().ToString("O"));
+        cmd.AddBound("@since", UtcTimestamp.ToDb(since));
+        cmd.AddBound("@now", UtcTimestamp.ToDb(now));
 
         var result = new HashSet<TableIdentifier>();
         await using var reader = await ExecuteReaderAsync(cmd, "Consent.GetRecentlyExpiredTableIds", ct).ConfigureAwait(false);

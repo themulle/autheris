@@ -2,42 +2,69 @@ namespace Autheris.Infrastructure.Persistence;
 
 using System;
 using System.Data.Common;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Common;
 
 public partial class GovernanceRepository
 {
-    private const string DeleteClassificationsPgSql =
-        "DELETE FROM COLUMN_CLASSIFICATIONS WHERE table_column_id IN (SELECT id FROM TABLE_COLUMNS WHERE table_id = @tid)";
-    private const string DeleteClassificationsSqlServerSql =
-        "DELETE FROM dbo.COLUMN_CLASSIFICATIONS WHERE table_column_id IN (SELECT id FROM dbo.TABLE_COLUMNS WHERE table_id = @tid)";
+    /// <summary>
+    /// Rows that keep a catalog table alive: grants, permission requests, protections and write policies restrict the delete (their foreign
+    /// keys have no cascade). They must be revoked or removed first; the delete never removes access decisions implicitly.
+    /// </summary>
+    private const string DependentGrantCountPgSql =
+        "SELECT (SELECT COUNT(*) FROM CONSENTS WHERE table_id = @tid) + (SELECT COUNT(*) FROM CONSENT_REQUESTS WHERE table_id = @tid) + (SELECT COUNT(*) FROM TABLE_WRITE_POLICIES WHERE table_id = @tid)";
 
-    private const string DeleteMaskOverridesPgSql =
-        "DELETE FROM COLUMN_MASK_OVERRIDES WHERE table_column_id IN (SELECT id FROM TABLE_COLUMNS WHERE table_id = @tid)";
-    private const string DeleteMaskOverridesSqlServerSql =
-        "DELETE FROM dbo.COLUMN_MASK_OVERRIDES WHERE table_column_id IN (SELECT id FROM dbo.TABLE_COLUMNS WHERE table_id = @tid)";
+    private const string DependentGrantCountSqlServerSql =
+        "SELECT (SELECT COUNT(*) FROM dbo.CONSENTS WHERE table_id = @tid) + (SELECT COUNT(*) FROM dbo.CONSENT_REQUESTS WHERE table_id = @tid) + (SELECT COUNT(*) FROM dbo.TABLE_WRITE_POLICIES WHERE table_id = @tid)";
 
-    private const string DeleteColumnsPgSql = "DELETE FROM TABLE_COLUMNS WHERE table_id = @tid";
-    private const string DeleteColumnsSqlServerSql = "DELETE FROM dbo.TABLE_COLUMNS WHERE table_id = @tid";
+    // Every child row of a catalog table, children before parents. The foreign keys cascade most of them; the explicit statements keep the
+    // delete complete on both engines (relations restrict on both sides, because SQL Server allows one cascade path per table only).
+    private static readonly string[] ChildDeletePgSql =
+    [
+        "DELETE FROM COLUMN_CLASSIFICATIONS WHERE table_column_id IN (SELECT id FROM TABLE_COLUMNS WHERE table_id = @tid)",
+        "DELETE FROM COLUMN_MASK_OVERRIDES WHERE table_column_id IN (SELECT id FROM TABLE_COLUMNS WHERE table_id = @tid)",
+        "DELETE FROM TABLE_RELATION_KEYS WHERE relation_id IN (SELECT id FROM TABLE_RELATIONS WHERE parent_table_id = @tid OR child_table_id = @tid)",
+        "DELETE FROM TABLE_RELATIONS WHERE parent_table_id = @tid OR child_table_id = @tid",
+        "DELETE FROM TABLE_INDEX_COLUMNS WHERE index_id IN (SELECT id FROM TABLE_INDEXES WHERE table_id = @tid)",
+        "DELETE FROM TABLE_INDEXES WHERE table_id = @tid",
+        "DELETE FROM TABLE_PRIMARY_KEY_COLUMNS WHERE table_id = @tid",
+        "DELETE FROM TABLE_COLUMNS WHERE table_id = @tid",
+        "DELETE FROM TABLE_TAGS WHERE table_id = @tid",
+        "DELETE FROM TABLE_CATALOG_SETTINGS WHERE table_id = @tid",
+        "DELETE FROM COLUMN_CATALOG_SETTINGS WHERE table_id = @tid",
+        "DELETE FROM CATALOG_DISCOVERY_ARTIFACTS WHERE table_id = @tid",
+        "DELETE FROM GOLDEN_QUERIES WHERE table_id = @tid",
+        "DELETE FROM GOVERNANCE_DOMAIN_TABLES WHERE table_id = @tid",
+        "DELETE FROM POLICY_EPOCHS WHERE table_id = @tid",
+        "DELETE FROM TABLES WHERE id = @tid",
+    ];
 
-    private const string DeleteIndexColumnsPgSql =
-        "DELETE FROM TABLE_INDEX_COLUMNS WHERE index_id IN (SELECT id FROM TABLE_INDEXES WHERE table_id = @tid)";
-    private const string DeleteIndexColumnsSqlServerSql =
-        "DELETE FROM dbo.TABLE_INDEX_COLUMNS WHERE index_id IN (SELECT id FROM dbo.TABLE_INDEXES WHERE table_id = @tid)";
+    private static readonly string[] ChildDeleteSqlServerSql =
+    [
+        "DELETE FROM dbo.COLUMN_CLASSIFICATIONS WHERE table_column_id IN (SELECT id FROM dbo.TABLE_COLUMNS WHERE table_id = @tid)",
+        "DELETE FROM dbo.COLUMN_MASK_OVERRIDES WHERE table_column_id IN (SELECT id FROM dbo.TABLE_COLUMNS WHERE table_id = @tid)",
+        "DELETE FROM dbo.TABLE_RELATION_KEYS WHERE relation_id IN (SELECT id FROM dbo.TABLE_RELATIONS WHERE parent_table_id = @tid OR child_table_id = @tid)",
+        "DELETE FROM dbo.TABLE_RELATIONS WHERE parent_table_id = @tid OR child_table_id = @tid",
+        "DELETE FROM dbo.TABLE_INDEX_COLUMNS WHERE index_id IN (SELECT id FROM dbo.TABLE_INDEXES WHERE table_id = @tid)",
+        "DELETE FROM dbo.TABLE_INDEXES WHERE table_id = @tid",
+        "DELETE FROM dbo.TABLE_PRIMARY_KEY_COLUMNS WHERE table_id = @tid",
+        "DELETE FROM dbo.TABLE_COLUMNS WHERE table_id = @tid",
+        "DELETE FROM dbo.TABLE_TAGS WHERE table_id = @tid",
+        "DELETE FROM dbo.TABLE_CATALOG_SETTINGS WHERE table_id = @tid",
+        "DELETE FROM dbo.COLUMN_CATALOG_SETTINGS WHERE table_id = @tid",
+        "DELETE FROM dbo.CATALOG_DISCOVERY_ARTIFACTS WHERE table_id = @tid",
+        "DELETE FROM dbo.GOLDEN_QUERIES WHERE table_id = @tid",
+        "DELETE FROM dbo.GOVERNANCE_DOMAIN_TABLES WHERE table_id = @tid",
+        "DELETE FROM dbo.POLICY_EPOCHS WHERE table_id = @tid",
+        "DELETE FROM dbo.TABLES WHERE id = @tid",
+    ];
 
-    private const string DeleteIndexesPgSql = "DELETE FROM TABLE_INDEXES WHERE table_id = @tid";
-    private const string DeleteIndexesSqlServerSql = "DELETE FROM dbo.TABLE_INDEXES WHERE table_id = @tid";
-
-    private const string DeletePrimaryKeyPgSql = "DELETE FROM TABLE_PRIMARY_KEY_COLUMNS WHERE table_id = @tid";
-    private const string DeletePrimaryKeySqlServerSql = "DELETE FROM dbo.TABLE_PRIMARY_KEY_COLUMNS WHERE table_id = @tid";
-
-    private const string DeletePolicyEpochsPgSql = "DELETE FROM POLICY_EPOCHS WHERE table_id = @tid";
-    private const string DeletePolicyEpochsSqlServerSql = "DELETE FROM dbo.POLICY_EPOCHS WHERE table_id = @tid";
-
-    private const string DeleteTablePgSql = "DELETE FROM TABLES WHERE id = @tid";
-    private const string DeleteTableSqlServerSql = "DELETE FROM dbo.TABLES WHERE id = @tid";
-
+    /// <summary>
+    /// Deletes a catalog table with every child row in one transaction. Returns false (nothing deleted) when the table is unknown or when
+    /// grants, permission requests, protections or write policies still reference it (fail closed: the table is kept).
+    /// </summary>
     public async Task<bool> DeleteTableMetadataAsync(TableIdentifier table, CancellationToken ct = default)
     {
         var deleted = false;
@@ -56,8 +83,8 @@ public partial class GovernanceRepository
                     lookupCmd.AddBound("@domain", table.Domain);
                     lookupCmd.AddBound("@schema", table.Schema);
                     lookupCmd.AddBound("@table", table.TableName);
-                    var rawId = await ExecuteScalarAsync(lookupCmd, "Governance.Catalog.LookupForDelete", ct).ConfigureAwait(false);
-                    if (rawId is not null && rawId != DBNull.Value && Guid.TryParse(rawId.ToString(), out var parsedId))
+                    var rawId = await CatalogNaturalKeyLookup.ReadSingleValueAsync(lookupCmd, ct).ConfigureAwait(false);
+                    if (rawId is not null && Guid.TryParse(Convert.ToString(rawId, CultureInfo.InvariantCulture), out var parsedId))
                     {
                         tableId = parsedId;
                     }
@@ -70,19 +97,30 @@ public partial class GovernanceRepository
                 }
 
                 var tableIdStr = tableId.Value.ToString("D");
-                await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeleteClassificationsSqlServerSql : DeleteClassificationsPgSql, tableIdStr, ct).ConfigureAwait(false);
-                await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeleteMaskOverridesSqlServerSql : DeleteMaskOverridesPgSql, tableIdStr, ct).ConfigureAwait(false);
-                await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeleteColumnsSqlServerSql : DeleteColumnsPgSql, tableIdStr, ct).ConfigureAwait(false);
-
-                if (await CatalogKeyDefinitionStore.TablesExistAsync(conn, tx, KeyDialect, ct, KeyTableProbe).ConfigureAwait(false))
+                await using (var dependents = conn.CreateCommand())
                 {
-                    await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeleteIndexColumnsSqlServerSql : DeleteIndexColumnsPgSql, tableIdStr, ct).ConfigureAwait(false);
-                    await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeleteIndexesSqlServerSql : DeleteIndexesPgSql, tableIdStr, ct).ConfigureAwait(false);
-                    await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeletePrimaryKeySqlServerSql : DeletePrimaryKeyPgSql, tableIdStr, ct).ConfigureAwait(false);
+                    dependents.Transaction = tx;
+                    dependents.CommandText = isSqlServer ? DependentGrantCountSqlServerSql : DependentGrantCountPgSql;
+                    dependents.AddBound("@tid", tableIdStr);
+                    var count = Convert.ToInt64(
+                        await ExecuteScalarAsync(dependents, "Governance.Catalog.DeleteDependents", ct).ConfigureAwait(false),
+                        CultureInfo.InvariantCulture);
+                    dependents.CommandText = isSqlServer ? GovernanceDomainStore.CountProtectionsOfTableSsSql : GovernanceDomainStore.CountProtectionsOfTablePgSql;
+                    count += Convert.ToInt64(
+                        await ExecuteScalarAsync(dependents, "Governance.Catalog.DeleteProtections", ct).ConfigureAwait(false),
+                        CultureInfo.InvariantCulture);
+                    if (count > 0)
+                    {
+                        await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
+                        LogCatalogNotice("The catalog table is still referenced by grants, requests, protections or write policies; it is kept.");
+                        return false;
+                    }
                 }
 
-                await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeletePolicyEpochsSqlServerSql : DeletePolicyEpochsPgSql, tableIdStr, ct).ConfigureAwait(false);
-                await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeleteTableSqlServerSql : DeleteTablePgSql, tableIdStr, ct).ConfigureAwait(false);
+                foreach (var sql in isSqlServer ? ChildDeleteSqlServerSql : ChildDeletePgSql)
+                {
+                    await ExecuteDeleteByTableIdAsync(conn, tx, sql, tableIdStr, ct).ConfigureAwait(false);
+                }
 
                 newVersion = await BumpCatalogVersionInternalAsync(conn, tx, 1, 0, ct).ConfigureAwait(false);
                 await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
