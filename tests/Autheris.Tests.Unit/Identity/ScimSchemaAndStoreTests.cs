@@ -60,7 +60,9 @@ public sealed class ScimSchemaAndStoreTests
         normalizedSql.ShouldContain("ix_identity_users_tenant_realm_immutable_id");
         normalizedSql.ShouldContain("ix_identity_users_tenant_realm_entra_oid");
         normalizedSql.ShouldContain("ix_identity_users_tenant_realm_upn");
-        normalizedSql.ShouldContain("ix_identity_users_tenant_realm_external_id");
+        // external_id uniqueness is enforced by UX_IDENTITY_USERS_EXT (the former filtered duplicate index was redundant).
+        normalizedSql.ShouldContain("ux_identity_users_ext");
+        normalizedSql.ShouldNotContain("ix_identity_users_tenant_realm_external_id");
         normalizedSql.ShouldContain("ix_identity_groups_tenant_realm_object_sid");
         normalizedSql.ShouldContain("ix_identity_group_nesting_child");
 

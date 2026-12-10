@@ -72,7 +72,12 @@ public sealed class SqlServerGovernanceLeastPrivilegeTests : IClassFixture<SqlSe
         await ExecAsync(adminConnectionString, $"CREATE USER [{login}] FOR LOGIN [{login}];");
         if (grantTables)
         {
-            await ExecAsync(adminConnectionString, $$"""
+            await ExecAsync(adminConnectionString, GrantRuntimeSql(login));
+        }
+    }
+
+    /// <summary>The section 7 grants: SELECT/INSERT on the audit table, read-only history, DML elsewhere, EXECUTE on the audit purge procedure.</summary>
+    private static string GrantRuntimeSql(string login) => $$"""
                 DECLARE @t sysname, @sql nvarchar(max);
                 DECLARE c CURSOR FOR SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(N'dbo');
                 OPEN c; FETCH NEXT FROM c INTO @t;
@@ -88,9 +93,8 @@ public sealed class SqlServerGovernanceLeastPrivilegeTests : IClassFixture<SqlSe
                   FETCH NEXT FROM c INTO @t;
                 END
                 CLOSE c; DEALLOCATE c;
-                """);
-        }
-    }
+                GRANT EXECUTE ON dbo.autheris_audit_purge_batch TO [{{login}}];
+                """;
 
     private static async Task DropLoginAsync(string adminConnectionString, string login)
     {
@@ -421,6 +425,85 @@ public sealed class SqlServerGovernanceLeastPrivilegeTests : IClassFixture<SqlSe
         }
 
         await GovernanceSchemaTestSupport.RunSqlServerAsync(_db.ConnectionString, GovernanceMigrationMode.Verify);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RuntimeLogin_PurgesThroughOwnerProcedure_WithoutDeleteGrant()
+    {
+        await using var db = await SqlServerTestDatabase.CreateAsync();
+        await GovernanceSchemaTestSupport.RunSqlServerAsync(db.ConnectionString, GovernanceMigrationMode.Apply);
+        await ExecAsync(db.ConnectionString, $"CREATE USER [{_login}] FOR LOGIN [{_login}];");
+        await ExecAsync(db.ConnectionString, GrantRuntimeSql(_login));
+        var runtime = new SqlConnectionStringBuilder(db.ConnectionString) { UserID = _login, Password = Password, Pooling = false }.ConnectionString;
+        try
+        {
+            for (var seq = 1; seq <= 3; seq++)
+            {
+                await ExecAsync(runtime, "INSERT INTO dbo.AUDIT_LOG_ENTRIES (id, occurred_at, event_type, actor_sid, target_table, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq) " +
+                    $"VALUES (N'lp-{seq}', N'2026-01-01T00:00:00Z', N'E', N'S-1', N'T', N'Allow', N'trace', N'{{}}', N'p{seq}', N'h{seq}', N'tenant-lp', {seq})");
+            }
+
+            (await RuntimeFailsAsync(runtime, "DELETE FROM dbo.AUDIT_LOG_ENTRIES")).Number.ShouldBe(229);
+            (await RuntimeFailsAsync(runtime, "EXEC dbo.autheris_audit_purge_batch @maxSeq = 10, @batchSize = 100")).Number.ShouldBe(50043, "no checkpoint");
+
+            await ExecAsync(runtime, "INSERT INTO dbo.AUDIT_PURGE_CHECKPOINTS (id, first_surviving_seq, surviving_prev_hash, purged_count, purged_through_utc, created_at, signature) " +
+                "VALUES (N'cp-lp', 3, N'p3', 2, N'2026-01-01T00:00:00Z', N'2026-01-01T00:00:00Z', N'sig')");
+            (await RuntimeFailsAsync(runtime, "EXEC sp_set_session_context @key = N'audit_purge_authorized', @value = 1; DELETE FROM dbo.AUDIT_LOG_ENTRIES;"))
+                .Number.ShouldBe(229, "the flag alone grants nothing");
+
+            // Two rows deleted, and the procedure cleared the purge flag of the session before it returned (20 = 2 * 10 + 0).
+            (await ScalarAsync(runtime,
+                "DECLARE @r TABLE (n INT); INSERT INTO @r EXEC dbo.autheris_audit_purge_batch @maxSeq = 9223372036854775807, @batchSize = 100; " +
+                "SELECT (SELECT n FROM @r) * 10 + (SELECT COUNT(*) FROM (SELECT SESSION_CONTEXT(N'audit_purge_authorized') AS v) x WHERE x.v IS NOT NULL)")).ShouldBe(20L);
+            (await ScalarAsync(runtime, "SELECT COUNT(*) FROM dbo.AUDIT_LOG_ENTRIES")).ShouldBe(1L);
+            (await ScalarAsync(runtime, "EXEC dbo.autheris_audit_purge_batch @maxSeq = 9223372036854775807, @batchSize = 100")).ShouldBe(0L, "the surviving row is never deleted");
+
+            foreach (var sql in new[] { "UPDATE dbo.AUDIT_PURGE_CHECKPOINTS SET first_surviving_seq = 99", "DELETE FROM dbo.AUDIT_PURGE_CHECKPOINTS" })
+            {
+                (await RuntimeFailsAsync(runtime, sql)).Number.ShouldBe(50045, sql);
+            }
+        }
+        finally
+        {
+            SqlConnection.ClearAllPools();
+            await ExecAsync(db.ConnectionString, $"IF USER_ID(N'{_login}') IS NOT NULL DROP USER [{_login}];");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RuntimeLogin_CannotUpdateOrDeleteLedgers()
+    {
+        var tenant = "lp-ledger-" + Guid.NewGuid().ToString("N")[..8];
+        await ExecAsync(_runtimeConnectionString,
+            "INSERT INTO dbo.GRANT_RECORDS (tenant_id, seq, id, record_type, grant_source, grantee_type, grantee_ref, object_id, scope_json, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id) " +
+            $"VALUES (N'{tenant}', 1, N'{Guid.NewGuid()}', N'GRANTED', N'CONSENT_REQUEST', N'USER', N'S-1', N'src.dbo.t', N'{{}}', N'S-1', N'{{}}', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), REPLICATE('0', 64), REPLICATE('1', 64), N'sig', N'k1'); " +
+            "INSERT INTO dbo.CONSENT_EVENTS (tenant_id, seq, id, type, subject_id, payload_json, created_at) " +
+            $"VALUES (N'{tenant}', 1, N'{Guid.NewGuid()}', N'consent.granted', N'c1', N'{{}}', SYSDATETIMEOFFSET())");
+
+        foreach (var sql in new[]
+                 {
+                     $"UPDATE dbo.GRANT_RECORDS SET key_id = N'k2' WHERE tenant_id = N'{tenant}'",
+                     $"DELETE FROM dbo.GRANT_RECORDS WHERE tenant_id = N'{tenant}'",
+                     $"UPDATE dbo.CONSENT_EVENTS SET subject_id = N'c2' WHERE tenant_id = N'{tenant}'"
+                 })
+        {
+            (await RuntimeFailsAsync(sql)).Number.ShouldBe(50045, sql);
+        }
+
+        // The retention purge of the consent event feed still deletes events.
+        await ExecAsync(_runtimeConnectionString, $"DELETE FROM dbo.CONSENT_EVENTS WHERE tenant_id = N'{tenant}'");
+        (await ScalarAsync(_runtimeConnectionString, $"SELECT COUNT(*) FROM dbo.GRANT_RECORDS WHERE tenant_id = N'{tenant}'")).ShouldBe(1L);
+    }
+
+    private static async Task<long> ScalarAsync(string connectionString, string sql)
+    {
+        await using var conn = new SqlConnection(connectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        return Convert.ToInt64(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static string FindRepositoryRoot()

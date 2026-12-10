@@ -17,6 +17,9 @@ public sealed partial class ExternalCatalogReader
     /// <summary>Upper bound of raw change windows read to fill one page when whole windows are hidden from the caller.</summary>
     private const int MaxChangeWindowsPerPage = 10;
 
+    private const string CursorExpiredMessage =
+        "Changes after sinceSeq are no longer retained; read the catalog again and restart the feed with sinceSeq=0.";
+
     public async Task<ExternalCatalogResult<ExternalCatalogChangesResponseDto>> GetChangesAsync(
         ClaimsPrincipal user,
         TenantId tenantId,
@@ -63,6 +66,11 @@ public sealed partial class ExternalCatalogReader
         for (var window = 0; window < MaxChangeWindowsPerPage && items.Count < clampedLimit; window++)
         {
             var feed = await _changeStore.ReadCatalogChangesAsync(tenantId, scanned, clampedLimit, ct).ConfigureAwait(false);
+            if (feed.CursorExpired)
+            {
+                return ExternalCatalogResult.Fail<ExternalCatalogChangesResponseDto>(410, "CURSOR_EXPIRED", CursorExpiredMessage);
+            }
+
             lastWindowFull = false;
             if (feed.Changes.Count == 0)
             {

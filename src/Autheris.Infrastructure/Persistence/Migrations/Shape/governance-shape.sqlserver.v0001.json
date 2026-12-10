@@ -649,6 +649,12 @@
           "type": "BIGINT",
           "family": "integer",
           "nullable": false
+        },
+        {
+          "name": "target_table_lc",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
         }
       ],
       "primaryKey": [
@@ -671,11 +677,27 @@
           ]
         },
         {
-          "name": "idx_audit_target_table",
+          "name": "ix_audit_occurred",
           "unique": false,
           "columns": [
-            "target_table",
             "occurred_at"
+          ]
+        },
+        {
+          "name": "ix_audit_tenant_seq",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "seq"
+          ]
+        },
+        {
+          "name": "ix_audit_tenant_target",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "target_table_lc",
+            "seq"
           ]
         }
       ],
@@ -831,7 +853,16 @@
         "stream_id",
         "key_fingerprint"
       ],
-      "indexes": [],
+      "indexes": [
+        {
+          "name": "ix_cdc_row_images_dek",
+          "unique": false,
+          "columns": [
+            "stream_id",
+            "dek_id"
+          ]
+        }
+      ],
       "foreignKeys": [],
       "checks": []
     },
@@ -1385,7 +1416,15 @@
         "tenant_id",
         "seq"
       ],
-      "indexes": [],
+      "indexes": [
+        {
+          "name": "ix_catalog_changes_changed",
+          "unique": false,
+          "columns": [
+            "changed_at"
+          ]
+        }
+      ],
       "foreignKeys": [],
       "checks": []
     },
@@ -2219,7 +2258,16 @@
         "event_id",
         "external_system_id"
       ],
-      "indexes": [],
+      "indexes": [
+        {
+          "name": "ix_consent_event_deliveries_due",
+          "unique": false,
+          "columns": [
+            "next_attempt_at"
+          ],
+          "filter": "([delivered_at] IS NULL AND [dead_lettered_at] IS NULL)"
+        }
+      ],
       "foreignKeys": [],
       "checks": []
     },
@@ -2307,7 +2355,22 @@
         "tenant_id",
         "seq"
       ],
-      "indexes": [],
+      "indexes": [
+        {
+          "name": "ix_consent_events_created",
+          "unique": false,
+          "columns": [
+            "created_at"
+          ]
+        },
+        {
+          "name": "ux_consent_events_id",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        }
+      ],
       "foreignKeys": [],
       "checks": []
     },
@@ -2520,6 +2583,14 @@
             "tenant_id",
             "requester_sid",
             "status"
+          ]
+        },
+        {
+          "name": "ix_consent_requests_status",
+          "unique": false,
+          "columns": [
+            "status",
+            "tenant_id"
           ]
         },
         {
@@ -3026,6 +3097,14 @@
       ],
       "indexes": [
         {
+          "name": "ix_consents_expiry",
+          "unique": false,
+          "columns": [
+            "valid_to"
+          ],
+          "filter": "([is_revoked]=(0))"
+        },
+        {
           "name": "IX_CONSENTS_GRANT_KIND",
           "unique": false,
           "columns": [
@@ -3058,6 +3137,14 @@
             "tenant_id",
             "grantee_sid_norm",
             "is_revoked"
+          ]
+        },
+        {
+          "name": "ix_consents_tenant_id",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "id"
           ]
         },
         {
@@ -4544,6 +4631,13 @@
       ],
       "indexes": [
         {
+          "name": "ix_governance_manifest_proposals_expires",
+          "unique": false,
+          "columns": [
+            "expires_at"
+          ]
+        },
+        {
           "name": "IX_GOVERNANCE_MANIFEST_PROPOSALS_EXPIRY",
           "unique": false,
           "columns": [
@@ -4775,7 +4869,17 @@
         "tenant_id",
         "seq"
       ],
-      "indexes": [],
+      "indexes": [
+        {
+          "name": "ix_grant_records_consent",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "consent_id",
+            "record_type"
+          ]
+        }
+      ],
       "foreignKeys": [],
       "checks": []
     },
@@ -5120,16 +5224,6 @@
             "entra_object_id"
           ],
           "filter": "([entra_object_id] IS NOT NULL)"
-        },
-        {
-          "name": "ix_identity_users_tenant_realm_external_id",
-          "unique": true,
-          "columns": [
-            "tenant_id",
-            "realm_id",
-            "external_id"
-          ],
-          "filter": "([external_id] IS NOT NULL)"
         },
         {
           "name": "ix_identity_users_tenant_realm_immutable_id",
@@ -6316,13 +6410,6 @@
           "unique": false,
           "columns": [
             "child_table_id"
-          ]
-        },
-        {
-          "name": "ix_table_relations_parent",
-          "unique": false,
-          "columns": [
-            "parent_table_id"
           ]
         },
         {
@@ -8098,6 +8185,14 @@
           "columns": [
             "owner_tenant_id",
             "state"
+          ]
+        },
+        {
+          "name": "ix_webhook_outbox_purge",
+          "unique": false,
+          "columns": [
+            "state",
+            "updated_ms"
           ]
         },
         {

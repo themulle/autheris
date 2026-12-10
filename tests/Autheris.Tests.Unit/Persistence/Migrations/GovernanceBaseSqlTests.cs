@@ -60,9 +60,13 @@ public sealed class GovernanceBaseSqlTests
     {
         var batches = GovernanceBaseStep.Batches(GovernanceBaseStep.ReadSql("sqlserver"));
 
+        // The audit trigger plus the append-only triggers of the ledgers; each one alone in its batch.
         var triggerBatches = batches.Where(b => b.Contains("CREATE TRIGGER", StringComparison.OrdinalIgnoreCase)).ToArray();
-        triggerBatches.Length.ShouldBe(1);
-        triggerBatches[0].ShouldStartWith("CREATE TRIGGER dbo.trg_audit_append_only");
+        triggerBatches.Length.ShouldBe(4);
+        triggerBatches.ShouldAllBe(b => b.StartsWith("CREATE TRIGGER dbo.trg_", StringComparison.Ordinal));
+        triggerBatches.ShouldAllBe(b => b.Split("CREATE TRIGGER", StringSplitOptions.None).Length == 2);
+        triggerBatches.Count(b => b.StartsWith("CREATE TRIGGER dbo.trg_audit_append_only ON dbo.AUDIT_LOG_ENTRIES", StringComparison.Ordinal)).ShouldBe(1);
+        batches.Count(b => b.StartsWith("CREATE PROCEDURE dbo.autheris_audit_purge_batch", StringComparison.Ordinal)).ShouldBe(1);
         batches.Count(b => b.Contains("CREATE TABLE", StringComparison.OrdinalIgnoreCase) && b.Contains("CREATE TRIGGER", StringComparison.OrdinalIgnoreCase)).ShouldBe(0);
     }
 

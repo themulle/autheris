@@ -124,4 +124,14 @@ END;
 
 CLOSE c;
 DEALLOCATE c;
+
+-- Audit retention purge: the runtime user calls the owner-context procedure instead of holding DELETE on the audit table.
+IF OBJECT_ID(N'dbo.autheris_audit_purge_batch', N'P') IS NULL
+BEGIN
+    RAISERROR(N'Procedure dbo.autheris_audit_purge_batch does not exist. Run governance schema migrations before provisioning the runtime application user.', 16, 1);
+    RETURN;
+END;
+
+SET @sql = N'GRANT EXECUTE ON dbo.autheris_audit_purge_batch TO ' + @quotedUser + N';';
+EXEC sp_executesql @sql;
 GO

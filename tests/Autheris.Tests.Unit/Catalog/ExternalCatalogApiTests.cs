@@ -374,6 +374,34 @@ public sealed class ExternalCatalogApiTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task ChangesFeed_CursorBeforeRetainedRange_Returns410_WithoutItems_AndNeverForCursorsBeyondTheHead()
+    {
+        await using var harness = ExternalCatalogTestHarness.Create();
+        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
+        harness.AddTable("pg", "ledger_a", ownerTenantId: "tenant-a", hidden: false);
+        harness.AddTable("pg", "ledger_b", ownerTenantId: "tenant-a", hidden: false);
+        harness.AddTable("pg", "ledger_c", ownerTenantId: "tenant-a", hidden: false);
+        await harness.CreateIndexer().IndexOnceAsync();
+        var appCaller = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync", ExternalApiPermissions.CatalogRead);
+        harness.ChangeStore.PurgeBelow("tenant-a", 3);
+
+        var expired = await harness.GetChangesAsync(appCaller, since: 1);
+        expired.StatusCode.Should().Be(StatusCodes.Status410Gone);
+        expired.Body.Should().Contain("CURSOR_EXPIRED");
+        expired.Body.Should().NotContain("ledger_");
+
+        // The retained range starts right after the cursor, the start cursor 0 and a cursor beyond the head are never expired.
+        (await harness.GetChangesAsync(appCaller, since: 2)).StatusCode.Should().Be(StatusCodes.Status200OK);
+        var restart = await harness.GetChangesAsync(appCaller, since: 0);
+        restart.StatusCode.Should().Be(StatusCodes.Status200OK);
+        restart.ReadJson().GetProperty("items").EnumerateArray().ToList().Should().ContainSingle();
+        var beyond = await harness.GetChangesAsync(appCaller, since: 99);
+        beyond.StatusCode.Should().Be(StatusCodes.Status200OK);
+        beyond.ReadJson().GetProperty("items").EnumerateArray().ToList().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ChangesFeed_HidingObject_EmitsRemoved()
     {
         await using var harness = ExternalCatalogTestHarness.Create();

@@ -839,6 +839,11 @@ internal static class AuditSqlCore
         return replayed;
     }
 
+    /// <summary>
+    /// Deletes one batch of the purgeable audit prefix through the definer-rights routine <c>autheris_audit_purge_batch</c> of the base schema.
+    /// The runtime connection holds no DELETE right on the audit table: the routine runs in the owner context, deletes only rows below the
+    /// latest signed purge checkpoint (which must match the live chain) and fails closed without one.
+    /// </summary>
     public static async Task<int> ExecutePurgeBatchAsync(
         DbConnection conn,
         IGovernanceSqlDialect dialect,
@@ -846,63 +851,14 @@ internal static class AuditSqlCore
         int batchSize,
         CancellationToken ct)
     {
-        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await using (var authCmd = conn.CreateCommand())
-            {
-                authCmd.Transaction = tx;
-                authCmd.CommandText = dialect is SqlServerGovernanceDialect
-                    ? "EXEC sp_set_session_context @key = N'audit_purge_authorized', @value = 1;"
-                    : "SELECT set_config('autheris.audit_purge_authorized', 'true', true);";
-                await authCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-
-            int rowsPurged;
-            await using (var delCmd = conn.CreateCommand())
-            {
-                delCmd.Transaction = tx;
-                delCmd.CommandText = dialect is SqlServerGovernanceDialect
-                    ? @"WITH CTE AS (
-                          SELECT TOP (@batchSize) id
-                          FROM dbo.AUDIT_LOG_ENTRIES
-                          WHERE seq <= @maxSeq
-                          ORDER BY seq ASC
-                      )
-                      DELETE FROM CTE;"
-                    : @"DELETE FROM AUDIT_LOG_ENTRIES
-                      WHERE ctid IN (
-                          SELECT ctid FROM AUDIT_LOG_ENTRIES
-                          WHERE seq <= @maxSeq
-                          ORDER BY seq ASC
-                          LIMIT @batchSize
-                      )";
-                delCmd.AddBound("@maxSeq", maxSequenceInclusive, System.Data.DbType.Int64);
-                delCmd.AddBound("@batchSize", batchSize, System.Data.DbType.Int32);
-                rowsPurged = await delCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-
-            await tx.CommitAsync(ct).ConfigureAwait(false);
-            return rowsPurged;
-        }
-        catch
-        {
-            try { await tx.RollbackAsync(ct).ConfigureAwait(false); } catch { }
-            throw;
-        }
-        finally
-        {
-            if (dialect is SqlServerGovernanceDialect)
-            {
-                try
-                {
-                    await using var resetCmd = conn.CreateCommand();
-                    resetCmd.CommandText = "EXEC sp_set_session_context @key = N'audit_purge_authorized', @value = NULL;";
-                    await resetCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                }
-                catch { }
-            }
-        }
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = dialect is SqlServerGovernanceDialect
+            ? "EXEC dbo.autheris_audit_purge_batch @maxSeq = @maxSeq, @batchSize = @batchSize;"
+            : "SELECT autheris_audit_purge_batch(@maxSeq, @batchSize)";
+        cmd.AddBound("@maxSeq", maxSequenceInclusive, System.Data.DbType.Int64);
+        cmd.AddBound("@batchSize", batchSize, System.Data.DbType.Int32);
+        var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return result is null or DBNull ? 0 : Convert.ToInt32(result, CultureInfo.InvariantCulture);
     }
 
     public static void LogAuditWriteConflict(Exception ex, int attempt, int max, ILogger? logger)

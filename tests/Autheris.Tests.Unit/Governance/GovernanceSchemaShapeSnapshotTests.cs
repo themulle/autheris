@@ -127,8 +127,8 @@ public sealed class GovernanceSchemaShapeSnapshotTests
     }
 
     [Theory]
-    [InlineData("postgresql", "catalog_state", "table_relations", "ix_table_relations_parent", "ix_table_relations_child")]
-    [InlineData("sqlserver", "CATALOG_STATE", "TABLE_RELATIONS", "ix_table_relations_parent", "ix_table_relations_child")]
+    [InlineData("postgresql", "catalog_state", "table_relations", "ux_table_relations_natural", "ix_table_relations_child")]
+    [InlineData("sqlserver", "CATALOG_STATE", "TABLE_RELATIONS", "UX_TABLE_RELATIONS_NATURAL", "ix_table_relations_child")]
     public void EmbeddedSnapshot_CoversCatalogStateAndRelationIndexes(string engine, string catalogState, string relations, string parentIndex, string childIndex)
     {
         var shape = GovernanceSchemaShapeLoader.LoadEmbedded(engine);
@@ -138,7 +138,9 @@ public sealed class GovernanceSchemaShapeSnapshotTests
         stateTable.PrimaryKey.ShouldBe(["id"]);
 
         var relTable = shape.Tables.Single(t => string.Equals(t.Name, relations, StringComparison.Ordinal));
-        relTable.Indexes.Select(i => i.Name).ShouldContain(parentIndex);
+        // The parent lookups use the unique natural key (parent_table_id first); the former prefix index ix_table_relations_parent was redundant.
+        relTable.Indexes.Single(i => i.Name == parentIndex).Columns[0].ShouldBe("parent_table_id");
+        relTable.Indexes.Select(i => i.Name).ShouldNotContain("ix_table_relations_parent");
         relTable.Indexes.Select(i => i.Name).ShouldContain(childIndex);
     }
 }

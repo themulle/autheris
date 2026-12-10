@@ -67,5 +67,14 @@ public sealed class SqlServerGovernancePostConditionTests : IClassFixture<MsSqlC
         AssertVerifyFailsThenRecoversAsync(
             "ALTER TABLE dbo.AUDIT_LOG_TRUNCATE_GUARD DROP CONSTRAINT fk_audit_truncate_guard",
             "ALTER TABLE dbo.AUDIT_LOG_TRUNCATE_GUARD ADD CONSTRAINT fk_audit_truncate_guard FOREIGN KEY (seq) REFERENCES dbo.AUDIT_LOG_ENTRIES (seq)",
-            "truncate guard");
+            // The shape verifier compares foreign keys since base v3 and reports the missing guard as drift before the post-condition runs.
+            "GOVERNANCE_SCHEMA_DRIFT");
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public Task DisabledLedgerTrigger_FailsVerify() =>
+        AssertVerifyFailsThenRecoversAsync(
+            "DISABLE TRIGGER dbo.trg_audit_purge_checkpoints_append_only ON dbo.AUDIT_PURGE_CHECKPOINTS",
+            "ENABLE TRIGGER dbo.trg_audit_purge_checkpoints_append_only ON dbo.AUDIT_PURGE_CHECKPOINTS",
+            "GRANT_RECORDS, AUDIT_PURGE_CHECKPOINTS or CONSENT_EVENTS");
 }

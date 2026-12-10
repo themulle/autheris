@@ -156,6 +156,23 @@ public sealed class SqlServerGovernanceMigrationRunner : GovernanceMigrationRunn
         "SELECT COUNT(*) FROM sys.foreign_keys fk WHERE fk.name = N'fk_audit_truncate_guard' " +
         "AND fk.parent_object_id = OBJECT_ID(N'dbo.AUDIT_LOG_TRUNCATE_GUARD') AND fk.referenced_object_id = OBJECT_ID(N'dbo.AUDIT_LOG_ENTRIES') AND fk.is_disabled = 0";
 
+    /// <summary>
+    /// The append-only AFTER triggers of the signed ledgers (<c>GRANT_RECORDS</c>, <c>AUDIT_PURGE_CHECKPOINTS</c>: UPDATE and DELETE) and of the
+    /// consent event feed (<c>CONSENT_EVENTS</c>: UPDATE) exist and are enabled.
+    /// </summary>
+    internal const string LedgerTriggerPostConditionSql =
+        "SELECT COUNT(*) FROM sys.triggers tr WHERE tr.is_disabled = 0 AND tr.is_instead_of_trigger = 0 AND (" +
+        "(tr.name = N'trg_grant_records_append_only' AND tr.parent_id = OBJECT_ID(N'dbo.GRANT_RECORDS') " +
+        "AND (SELECT COUNT(DISTINCT te.type) FROM sys.trigger_events te WHERE te.object_id = tr.object_id AND te.type IN (2, 3)) = 2) " +
+        "OR (tr.name = N'trg_audit_purge_checkpoints_append_only' AND tr.parent_id = OBJECT_ID(N'dbo.AUDIT_PURGE_CHECKPOINTS') " +
+        "AND (SELECT COUNT(DISTINCT te.type) FROM sys.trigger_events te WHERE te.object_id = tr.object_id AND te.type IN (2, 3)) = 2) " +
+        "OR (tr.name = N'trg_consent_events_no_update' AND tr.parent_id = OBJECT_ID(N'dbo.CONSENT_EVENTS') " +
+        "AND EXISTS (SELECT 1 FROM sys.trigger_events te WHERE te.object_id = tr.object_id AND te.type = 2)))";
+
+    /// <summary>The audit retention purge procedure exists and runs in the owner context (EXECUTE AS OWNER).</summary>
+    internal const string PurgeRoutinePostConditionSql =
+        "SELECT COUNT(*) FROM sys.sql_modules m WHERE m.object_id = OBJECT_ID(N'dbo.autheris_audit_purge_batch', N'P') AND m.execute_as_principal_id = -2";
+
     protected override async Task VerifyPostConditionsAsync(DbConnection connection, DbTransaction? transaction, CancellationToken ct)
     {
         var trigger = Convert.ToInt64(await ScalarAsync(connection, AuditTriggerPostConditionSql, ct, transaction).ConfigureAwait(false), CultureInfo.InvariantCulture);
@@ -168,6 +185,20 @@ public sealed class SqlServerGovernanceMigrationRunner : GovernanceMigrationRunn
         if (guard != 1)
         {
             throw new GovernanceSchemaDriftException("The truncate guard of AUDIT_LOG_ENTRIES (fk_audit_truncate_guard) is missing or disabled (fail closed).");
+        }
+
+        var ledger = Convert.ToInt64(await ScalarAsync(connection, LedgerTriggerPostConditionSql, ct, transaction).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        if (ledger != 3)
+        {
+            throw new GovernanceSchemaDriftException(
+                "The append-only triggers on GRANT_RECORDS, AUDIT_PURGE_CHECKPOINTS or CONSENT_EVENTS are missing or disabled (fail closed).");
+        }
+
+        var routine = Convert.ToInt64(await ScalarAsync(connection, PurgeRoutinePostConditionSql, ct, transaction).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        if (routine != 1)
+        {
+            throw new GovernanceSchemaDriftException(
+                "The audit purge procedure dbo.autheris_audit_purge_batch is missing or does not run in the owner context (fail closed).");
         }
     }
 }

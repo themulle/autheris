@@ -259,8 +259,8 @@ Run the migrations as a one-off job with `Autheris.Api --migrate-governance`: it
 ```
 
 - Outside Development, the TLS policy requires `Encrypt=Mandatory` (or `Strict`) and `TrustServerCertificate=false`.
-- `MigrationConnectionString` (optional) runs the DDL with a separate login; the runtime login then only needs `SELECT`/`INSERT`/`UPDATE`/`DELETE` (on `AUDIT_LOG_ENTRIES` only `SELECT`/`INSERT`).
-- The audit log is append-only: an `INSTEAD OF` trigger blocks `UPDATE`/`DELETE`, and an empty guard table with a foreign key blocks `TRUNCATE`. A table owner can remove both, so the runtime login must not have DDL rights.
+- `MigrationConnectionString` (optional) runs the DDL with a separate login; the runtime login then only needs `SELECT`/`INSERT`/`UPDATE`/`DELETE` (on `AUDIT_LOG_ENTRIES` only `SELECT`/`INSERT`) plus `EXECUTE` on `dbo.autheris_audit_purge_batch`, the owner-context procedure through which the audit retention purge deletes (`deploy/sql/governance-app-role.sqlserver.sql` grants exactly this). The runtime login needs no `DELETE` on the audit table.
+- The audit log is append-only: an `INSTEAD OF` trigger blocks `UPDATE` and every `DELETE` outside the purge procedure (owner context, below the latest purge checkpoint), and an empty guard table with a foreign key blocks `TRUNCATE`. `GRANT_RECORDS` and `AUDIT_PURGE_CHECKPOINTS` reject `UPDATE`/`DELETE`, `CONSENT_EVENTS` rejects `UPDATE`. A table owner can remove the triggers, so the runtime login must not have DDL rights.
 - Integration tests: `SqlServer*ContractTests` run against `AUTHERIS_TEST_MSSQL` (connection string of a server on which the login may create databases) or via Testcontainers (Docker).
 
 ---

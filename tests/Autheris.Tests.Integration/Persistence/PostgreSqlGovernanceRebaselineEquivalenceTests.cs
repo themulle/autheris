@@ -19,6 +19,9 @@ public sealed class PostgreSqlGovernanceRebaselineEquivalenceTests : GovernanceR
     protected override string DropCheckConstraintSql => "ALTER TABLE tables DROP CONSTRAINT ck_tables_object_kind";
     protected override string DropUniqueIndexSql => "DROP INDEX ux_tables_natural";
     protected override string TruncateAuditSql => "TRUNCATE TABLE audit_log_entries";
+    protected override string CheckpointTable => "audit_purge_checkpoints";
+    protected override string PurgeRoutineSql => "SELECT autheris_audit_purge_batch(9223372036854775807, 100)";
+    protected override string FlaggedDeleteSql => "BEGIN; SELECT set_config('autheris.audit_purge_authorized', 'true', true); DELETE FROM audit_log_entries; COMMIT;";
 
     protected override async Task<TestDb?> NewDbAsync()
     {
@@ -52,27 +55,5 @@ public sealed class PostgreSqlGovernanceRebaselineEquivalenceTests : GovernanceR
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
         return Convert.ToInt64(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    protected override async Task PurgeAuthorizedDeleteAsync(string connectionString)
-    {
-        await using var conn = new NpgsqlConnection(connectionString);
-        await conn.OpenAsync();
-        await using var tx = await conn.BeginTransactionAsync();
-        await using (var set = conn.CreateCommand())
-        {
-            set.Transaction = tx;
-            set.CommandText = "SELECT set_config('autheris.audit_purge_authorized', 'true', true)";
-            await set.ExecuteNonQueryAsync();
-        }
-
-        await using (var delete = conn.CreateCommand())
-        {
-            delete.Transaction = tx;
-            delete.CommandText = "DELETE FROM audit_log_entries";
-            await delete.ExecuteNonQueryAsync();
-        }
-
-        await tx.CommitAsync();
     }
 }

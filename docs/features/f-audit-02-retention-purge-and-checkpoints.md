@@ -12,7 +12,7 @@ While enterprise compliance regulations (such as GDPR Art. 5(1)(e) Storage Limit
 `F-AUDIT-02` resolves these challenges through a bounded, cryptographic retention purge architecture:
 - **Cryptographic Purge Checkpoint Anchors:** Prior to purging rows `[1..K]`, the system computes and signs a purge checkpoint anchor (`AuditPurgeCheckpoint`) capturing the first surviving sequence ($K+1$), the previous hash of row $K+1$, the purged record count, and the purge horizon timestamp. The checkpoint is stored in `AUDIT_PURGE_CHECKPOINTS` and mirrored to external storage via [`IAuditChainAnchorStore`](../../src/Autheris.Application/Audit/IAuditChainAnchorStore.cs).
 - **Continuous Chain Verification Across Horizons:** The hash chain verifier ([`VerifyAuditHashChainAsync`](../../src/Autheris.Infrastructure/Persistence/GovernanceRepository.Audit.cs)) loads the active purge checkpoint anchor and validates the surviving sequence forward to the current tail anchor, mathematically preserving non-repudiation and tamper-evidence without retaining raw historical rows.
-- **Session-Fenced Trigger Bypass:** The background worker securely bypasses append-only triggers using transaction-scoped session context (`autheris.audit_purge_authorized = 'true'` in PostgreSQL; `SESSION_CONTEXT(N'audit_purge_authorized') = 1` in SQL Server). Unauthorized or ad-hoc SQL deletes without this context remain strictly blocked.
+- **Definer-Rights Purge Routine:** The worker deletes through the routine `autheris_audit_purge_batch` of the base schema (PostgreSQL `SECURITY DEFINER` function, SQL Server procedure `WITH EXECUTE AS OWNER`). The runtime login needs `EXECUTE` on it and no `DELETE` on the audit table. The routine deletes only rows below the latest purge checkpoint, which must match the live chain; the append-only trigger enforces the same bound and additionally requires the owner context, so a session that sets the purge flag itself cannot delete anything.
 - **Bounded Batch Processing:** Purges records in bounded transactions ($\le 5,000$ rows) with configurable inter-batch delays, eliminating lock escalation and preventing transaction log saturation.
 - **Self-Audit Logging:** Emits a Tier A fail-closed audit event (`AUDIT_RETENTION_PURGE`) recording purge metrics under the Zero-Payload Rule (strictly zero actor SIDs or payload data).
 
@@ -61,7 +61,9 @@ flowchart TD
 | [`AuditChainEngine`](../../src/Autheris.Domain/Audit/AuditChainEngine.cs) | Manages cryptographic hashing and anchor construction for audit chains and purge checkpoints. |
 | [`IAuditChainAnchorStore`](../../src/Autheris.Application/Audit/IAuditChainAnchorStore.cs) | Abstraction for persisting purge checkpoints and tail anchors to disk, memory, or cloud KMS storage. |
 | [`AuditPurgeCheckpoint`](../../src/Autheris.Domain/Audit/AuditPurgeCheckpoint.cs) | Immutable domain record containing `FirstSurvivingSequence`, `SurvivingPrevHash`, `PurgedCount`, `PurgedThroughUtc`, and cryptographic signature. |
-| Schema Triggers (`autheris_audit_append_only`) | Database-level triggers enforcing append-only immutability; permits deletions only when session variable `audit_purge_authorized` is set within an active transaction. |
+| Schema Triggers (`autheris_audit_append_only`, `trg_audit_append_only`) | Database-level triggers enforcing append-only immutability. `UPDATE` and `TRUNCATE` are always rejected; a `DELETE` passes only inside the purge routine (purge flag set, owner context) and only for rows below the latest purge checkpoint. |
+| Purge routine (`autheris_audit_purge_batch`) | Definer-rights routine that deletes one bounded batch of the purgeable prefix; fails closed without a checkpoint, when the checkpoint does not match the chain, or (PostgreSQL) when a temporary relation shadows an audit table. |
+| Ledger triggers (`autheris_ledger_append_only`, `trg_grant_records_append_only`, `trg_audit_purge_checkpoints_append_only`, `trg_consent_events_no_update`) | `GRANT_RECORDS` and `AUDIT_PURGE_CHECKPOINTS` reject `UPDATE`/`DELETE`; `CONSENT_EVENTS` rejects `UPDATE`. The migration runner verifies these triggers and the definer rights of the purge routine (fail closed). |
 
 ---
 
@@ -77,36 +79,13 @@ Before deleting any historical audit records up to sequence $K$:
 4. **Atomic Checkpoint Insertion:** The checkpoint is inserted into `AUDIT_PURGE_CHECKPOINTS` and mirrored to external anchor storage via `IAuditChainAnchorStore`.
 5. **Chain Verification Transition:** Any subsequent verification sweep checks `AUDIT_PURGE_CHECKPOINTS` first. If an active checkpoint exists, verification begins at `FirstSurvivingSequence` using `SurvivingPrevHash` as the expected initial hash, successfully verifying the remaining records without requiring deleted entries.
 
-### 3.2 Dialect-Specific Session Bypass
+### 3.2 Definer-Rights Purge Routine
 
-Direct execution of `DELETE FROM AUDIT_LOG_ENTRIES` triggers database aborts:
-- **PostgreSQL:**
-  ```sql
-  -- Inside bounded transaction:
-  SET LOCAL autheris.audit_purge_authorized = 'true';
-  DELETE FROM autheris_audit_log_entries
-  WHERE sequence_number IN (
-      SELECT sequence_number FROM autheris_audit_log_entries
-      WHERE timestamp < @cutoff AND sequence_number < @firstSurviving
-      ORDER BY sequence_number ASC
-      LIMIT 5000
-  );
-  ```
-  The PostgreSQL trigger function checks:
-  ```plpgsql
-  IF current_setting('autheris.audit_purge_authorized', true) = 'true' THEN
-      RETURN OLD;
-  END IF;
-  RAISE EXCEPTION 'autheris_audit_log_entries is append-only' USING ERRCODE = '42501';
-  ```
-- **SQL Server:**
-  ```sql
-  -- Inside bounded transaction:
-  EXEC sp_set_session_context 'audit_purge_authorized', 1;
-  DELETE TOP (5000) FROM AUDIT_LOG_ENTRIES
-  WHERE timestamp < @cutoff AND sequence_number < @firstSurviving;
-  ```
-  The SQL Server trigger checks `SESSION_CONTEXT(N'audit_purge_authorized') = 1` before allowing the delete.
+Direct execution of `DELETE FROM AUDIT_LOG_ENTRIES` is rejected (the runtime login holds no `DELETE` right; the trigger rejects it for every other login). The worker calls the routine once per batch:
+- **PostgreSQL:** `SELECT autheris_audit_purge_batch(@maxSeq, @batchSize)` (`SECURITY DEFINER`, `search_path` pinned at creation).
+- **SQL Server:** `EXEC dbo.autheris_audit_purge_batch @maxSeq, @batchSize` (`WITH EXECUTE AS OWNER`; returns the count as a one-row result).
+
+The routine reads the latest checkpoint (`MAX(first_surviving_seq)`), requires the row at `first_surviving_seq` to exist with `prev_hash = surviving_prev_hash`, clamps `@maxSeq` to `first_surviving_seq - 1`, sets the purge flag only for its own delete and clears it again. The triggers allow a delete only when the flag is set, the statement runs in the owner context (`current_user` owns the table / `USER_NAME() = 'dbo'`) and every deleted row lies below the latest checkpoint. Grants: `deploy/sql/governance-app-role.postgresql.sql` and `.sqlserver.sql` grant `EXECUTE` on the routine to the runtime role.
 
 ### 3.3 Bounded Batching & Resource Protection
 
@@ -196,7 +175,7 @@ Upon completing a purge run, the worker records an audit event:
 ## 6. Security, Zero-Trust & Fail-Closed Behavior
 
 1. **Mandatory Production Retention Floors:** Outside of the `Development` environment, configuring `RetentionDays < 7` causes immediate application startup failure via `AuditRetentionOptionsValidator` (`SEC-AUD161-01`), preventing accidental or malicious elimination of audit trails.
-2. **Immutable Trigger Protection:** The append-only trigger remains active at all times. A malicious user or compromised service account running raw `DELETE FROM AUDIT_LOG_ENTRIES` is denied with database error code `42501` / `50042`, because session authorization is set exclusively inside ephemeral gateway transactions.
+2. **Immutable Trigger Protection:** The append-only trigger remains active at all times. A compromised runtime login cannot delete audit rows directly (no `DELETE` right; `42501` / `229`), the purge flag set by a session itself grants nothing (`42501` / `50042`), and the purge routine never deletes at or above the latest checkpoint, so the surviving row and every newer row are protected. A forged checkpoint inserted with the runtime login is still detected by the signature check of the chain verification.
 3. **Cryptographic Chain Invariance:** Chain verification failure triggers a system-wide read latch (`AuditChainViolationPolicy.DenyDataAccess`). Purge checkpoint anchors guarantee that valid purges preserve verification continuity, while unauthorized row deletions are immediately detected and blocked.
 4. **Distributed Lease Fencing:** Multi-node cluster deployments coordinate purge sweeps through distributed leases, preventing competing workers from creating interleaving checkpoint records.
 5. **Zero-Payload Rule:** Purge self-audit records record execution metadata only, with zero personal actor information or sensitive business payloads.
