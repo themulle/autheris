@@ -114,8 +114,8 @@ public sealed class ConsentWorkflowAdminRouteListTests
 
         public Task<ConsentWorkflowTableInputs> GetRoutingInputsForTableAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(ConsentWorkflowRoute route, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(ConsentWorkflowRoute route, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(
             TenantId tenantId, Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRerouteResult> RerouteOpenRequestsAsync(

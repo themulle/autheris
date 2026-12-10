@@ -150,6 +150,7 @@ public sealed class UsageTariffSecurityTests
         var harness = new TariffHarness();
 
         var ctxToday = harness.CreateHttpContext(role, "tenant-a");
+        ctxToday.Request.Headers.IfNoneMatch = "*";
         var todayRes = await UsageEndpoints.HandleAddTariffVersionAsync(
             "pg-main",
             new UsageEndpoints.CreateTariffVersionHttpRequest(
@@ -163,6 +164,7 @@ public sealed class UsageTariffSecurityTests
         (await ExecuteAsync(todayRes, ctxToday)).Status.ShouldBe(StatusCodes.Status400BadRequest);
 
         var ctxPast = harness.CreateHttpContext(role, "tenant-a");
+        ctxPast.Request.Headers.IfNoneMatch = "*";
         var pastRes = await UsageEndpoints.HandleAddTariffVersionAsync(
             "pg-main",
             new UsageEndpoints.CreateTariffVersionHttpRequest(
@@ -187,6 +189,7 @@ public sealed class UsageTariffSecurityTests
         // Fail audit store -> 503 USAGE_AUDIT_UNAVAILABLE, no repository write.
         harness.Audit.ShouldFail = true;
         var ctxFail = harness.CreateHttpContext("TenantAdmin", "tenant-a");
+        ctxFail.Request.Headers.IfNoneMatch = "*";
         var failRes = await UsageEndpoints.HandleAddTariffVersionAsync(
             "pg-main",
             new UsageEndpoints.CreateTariffVersionHttpRequest(
@@ -204,6 +207,7 @@ public sealed class UsageTariffSecurityTests
         // Restore audit store -> 201 Created, UsageTariffVersionAdded audited before write.
         harness.Audit.ShouldFail = false;
         var ctxOk = harness.CreateHttpContext("TenantAdmin", "tenant-a");
+        ctxOk.Request.Headers.IfNoneMatch = "*";
         var okRes = await UsageEndpoints.HandleAddTariffVersionAsync(
             "pg-main",
             new UsageEndpoints.CreateTariffVersionHttpRequest(
@@ -227,6 +231,7 @@ public sealed class UsageTariffSecurityTests
     {
         var harness = new TariffHarness();
         var ctx = harness.CreateHttpContext("ClusterAdmin", "tenant-a");
+        ctx.Request.Headers.IfNoneMatch = "*";
 
         var res = await UsageEndpoints.HandleAddTariffVersionAsync(
             "*",
@@ -388,6 +393,7 @@ public sealed class UsageTariffSecurityTests
     {
         var harness = new TariffHarness();
         var ctxWrite = harness.CreateHttpContext("ClusterAdmin", "tenant-a", tenantHeader: "tenant-b");
+        ctxWrite.Request.Headers.IfNoneMatch = "*";
 
         (await ExecuteAsync(await CallRouteAsync(2, harness, ctxWrite, null), ctxWrite)).Status.ShouldBe(StatusCodes.Status201Created);
         harness.Repo.Versions.ShouldContain(v => v.TenantId == "tenant-b" && v.DataSource == "pg-main");
@@ -427,6 +433,7 @@ public sealed class UsageTariffSecurityTests
     {
         var harness = new TariffHarness();
         var ctx = harness.CreateHttpContext("ClusterAdmin", "tenant-a");
+        ctx.Request.Headers.IfNoneMatch = "*";
         var json = System.Text.Json.JsonSerializer.Deserialize<UsageEndpoints.CreateTariffVersionHttpRequest>(
             "{\"validFrom\":\"2026-11-16\",\"basePerQuery\":0.5,\"reason\":\"x\",\"tenantId\":\"tenant-z\"}",
             WebJson);
@@ -442,6 +449,7 @@ public sealed class UsageTariffSecurityTests
     {
         var harness = new TariffHarness();
         var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a");
+        ctx.Request.Headers.IfNoneMatch = "*";
 
         (await ExecuteAsync(await CallRouteAsync(2, harness, ctx, null), ctx)).Status.ShouldBe(StatusCodes.Status201Created);
         harness.Repo.Versions.ShouldHaveSingleItem().TenantId.ShouldBe("tenant-a");
@@ -532,6 +540,50 @@ public sealed class UsageTariffSecurityTests
         (await ExecuteAsync(await UsageEndpoints.HandleAddTariffVersionAsync("pg-main", NewVersion(), current, harness.Service), current))
             .Status.ShouldBe(StatusCodes.Status201Created);
         current.Response.Headers.ETag.ToString().ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task Tariff_added_after_read_returns_412_without_write()
+    {
+        var harness = new TariffHarness();
+        harness.Repo.Versions.Add(Seed("tenant-a", "pg-main"));
+
+        // A concurrent writer appends version 2 after the service judged If-Match "1" and before the store appends.
+        harness.Repo.BeforeAppend = () =>
+        {
+            harness.Repo.BeforeAppend = null;
+            harness.Repo.Versions.Add(Seed("tenant-a", "pg-main") with { Version = 2 });
+        };
+        var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a");
+        ctx.Request.Headers.IfMatch = "\"1\"";
+        var (status, body) = await ExecuteAsync(await UsageEndpoints.HandleAddTariffVersionAsync("pg-main", NewVersion(), ctx, harness.Service), ctx);
+
+        status.ShouldBe(StatusCodes.Status412PreconditionFailed);
+        body.ShouldContain("PRECONDITION_FAILED");
+        harness.Repo.Versions.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Tariff_without_precondition_returns_428_and_if_none_match_adds_the_first_version()
+    {
+        var harness = new TariffHarness();
+        var missing = harness.CreateHttpContext("TenantAdmin", "tenant-a");
+        var (status, body) = await ExecuteAsync(await UsageEndpoints.HandleAddTariffVersionAsync("pg-main", NewVersion(), missing, harness.Service), missing);
+
+        status.ShouldBe(StatusCodes.Status428PreconditionRequired);
+        body.ShouldContain("PRECONDITION_REQUIRED");
+        harness.Repo.Versions.ShouldBeEmpty();
+
+        var create = harness.CreateHttpContext("TenantAdmin", "tenant-a");
+        create.Request.Headers.IfNoneMatch = "*";
+        (await ExecuteAsync(await UsageEndpoints.HandleAddTariffVersionAsync("pg-main", NewVersion(), create, harness.Service), create))
+            .Status.ShouldBe(StatusCodes.Status201Created);
+
+        var again = harness.CreateHttpContext("TenantAdmin", "tenant-a");
+        again.Request.Headers.IfNoneMatch = "*";
+        (await ExecuteAsync(await UsageEndpoints.HandleAddTariffVersionAsync("pg-main", NewVersion(), again, harness.Service), again))
+            .Status.ShouldBe(StatusCodes.Status412PreconditionFailed);
+        harness.Repo.Versions.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -661,8 +713,20 @@ public sealed class UsageTariffSecurityTests
             return Task.FromResult<IReadOnlyList<UsageTariffVersion>>(result);
         }
 
-        public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, CancellationToken ct = default)
+        /// <summary>Runs before the store compares the latest version: a test can append a version here to simulate a concurrent writer.</summary>
+        public Action? BeforeAppend { get; set; }
+
+        public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default)
         {
+            BeforeAppend?.Invoke();
+            var latest = Versions.Where(v => string.Equals(v.TenantId, tariff.TenantId, StringComparison.OrdinalIgnoreCase)
+                                             && string.Equals(v.DataSource, tariff.DataSource, StringComparison.OrdinalIgnoreCase))
+                .Select(v => v.Version).DefaultIfEmpty(0).Max();
+            if (expectedLatestVersion is { } expected && latest != expected)
+            {
+                throw new Autheris.Application.Common.ResourcePreconditionFailedException();
+            }
+
             CallCount++;
             int nextVer = Versions.Count + 1;
             var created = tariff with { Version = nextVer };

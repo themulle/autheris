@@ -72,6 +72,9 @@ public sealed class ObserverAdminEndpointTests
             ], "Test"))
         };
         context.Response.Body = new MemoryStream();
+
+        // The admin writes require a precondition; these cases create (or are refused before any write).
+        context.Request.Headers.IfNoneMatch = "*";
         return context;
     }
 
@@ -164,6 +167,8 @@ public sealed class ObserverAdminEndpointTests
     {
         var calls = new List<string>();
         var context = AdminContext();
+        context.Request.Headers.Remove("If-None-Match");
+        context.Request.Headers.IfMatch = "\"" + ConsentWorkflowAdminEndpoints.ExternalSystemETag(System(ExternalWorkflowSystemRole.Workflow)) + "\"";
 
         var result = await ConsentWorkflowAdminEndpoints.UpsertExternalSystemAsync(
             SystemId,

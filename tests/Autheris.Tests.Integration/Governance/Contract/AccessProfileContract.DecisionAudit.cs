@@ -123,4 +123,33 @@ public abstract partial class AccessProfileContract
         first.Items.Select(i => i.Assignment.Id).Intersect(second.Items.Select(i => i.Assignment.Id)).ShouldBeEmpty();
         second.Items.ShouldAllBe(i => i.Assignment.AssignedAt <= last.AssignedAt);
     }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Decision_history_survives_re_request_and_id_stays_stable()
+    {
+        if (!Store.IsAvailable) return;
+        var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
+        var group = Id("grp");
+        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
+
+        // Re-requesting a live assignment keeps its id, even when the caller passes another one.
+        var again = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1") with { Id = Guid.NewGuid() });
+        again.Id.ShouldBe(pending.Id);
+        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Single().Id.ShouldBe(pending.Id);
+
+        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, false, "admin2", "not needed",
+            ProfileDecisionAudit.Entry(Store.TenantA.Value, false, pending.Id, Autheris.Domain.Audit.AuditEventTypes.ConsentDenied));
+        var renewedRequest = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
+
+        renewedRequest.Id.ShouldNotBe(pending.Id, "a rejected assignment is history; the new request is a new assignment");
+        var decisions = Convert.ToInt64(await Store.ExecuteScalarAsync(
+            "SELECT COUNT(*) FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE tenant_id = @t AND assignment_id = @a AND decision = 'REJECTED' AND decided_by = 'admin2'",
+            ("@t", Store.TenantA.Value), ("@a", pending.Id)));
+        decisions.ShouldBe(1);
+        var foreign = Convert.ToInt64(await Store.ExecuteScalarAsync(
+            "SELECT COUNT(*) FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE tenant_id = @t AND assignment_id = @a",
+            ("@t", Store.TenantB.Value), ("@a", pending.Id)));
+        foreign.ShouldBe(0);
+    }
 }

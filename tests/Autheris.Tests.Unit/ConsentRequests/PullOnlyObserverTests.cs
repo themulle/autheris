@@ -60,6 +60,9 @@ public sealed class PullOnlyObserverTests
             ], "Test"))
         };
         context.Response.Body = new MemoryStream();
+
+        // The admin writes require a precondition; these cases create (or are refused before any write).
+        context.Request.Headers.IfNoneMatch = "*";
         return context;
     }
 

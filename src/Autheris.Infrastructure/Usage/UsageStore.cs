@@ -319,7 +319,7 @@ internal static class UsageStore
         return list;
     }
 
-    public static async Task<UsageTariffVersion> AddTariffVersionAsync(GovernanceRepository repo, UsageTariffVersion tariff, CancellationToken ct)
+    public static async Task<UsageTariffVersion> AddTariffVersionAsync(GovernanceRepository repo, UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tariff);
         TenantScope.RequireTenantString(tariff.TenantId, "USAGE_TARIFF");
@@ -343,6 +343,12 @@ internal static class UsageStore
                     lockCmd.AddBound("@data_source", tariff.DataSource);
                     await using var r = await repo.ExecuteReaderAsync(lockCmd, "Usage.TariffLockLatest", ct).ConfigureAwait(false);
                     if (await r.ReadAsync(ct).ConfigureAwait(false)) prev = r.GetInt32(0);
+                }
+
+                // Compare-and-set on the locked latest version: a version appended since the caller's read refuses the append.
+                if (expectedLatestVersion is { } expected && prev != expected)
+                {
+                    throw new Autheris.Application.Common.ResourcePreconditionFailedException();
                 }
 
                 if (prev > 0)

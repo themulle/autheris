@@ -455,6 +455,8 @@ internal sealed class AccessProfileStore(
 
         try
         {
+            await InsertDecisionAsync(
+                scope.Connection, tx, tenantId, profileId, decided, approve ? DecisionApproved : DecisionRejected, trimmedActor, now, decided.RejectReason, ct).ConfigureAwait(false);
             try
             {
                 await _auditInTransaction(decisionAudit, tx, ct).ConfigureAwait(false);
@@ -637,6 +639,7 @@ internal sealed class AccessProfileStore(
         };
         AccessProfileAssignmentRules.ValidateForAssignment(profile, renewed, now, _grantLimits);
         await UpsertAssignmentAsync(scope.Connection, tx, tenantId, profileId, renewed, ct).ConfigureAwait(false);
+        await InsertDecisionAsync(scope.Connection, tx, tenantId, profileId, renewed, DecisionRenewed, renewed.ApprovedBy!, now, reason: null, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         await InvalidateAsync(tenantId, ct).ConfigureAwait(false);
         return renewed;
@@ -669,6 +672,23 @@ internal sealed class AccessProfileStore(
         return (profile, assignment);
     }
 
+    internal const string DecisionApproved = "APPROVED";
+    internal const string DecisionRejected = "REJECTED";
+    internal const string DecisionRenewed = "RENEWED";
+
+    /// <summary>The append-only decision history row: written in the transaction of the decision, so no decision commits without it.</summary>
+    internal const string DecisionInsertSql =
+        "INSERT INTO ACCESS_PROFILE_ASSIGNMENT_DECISIONS (decision_id, tenant_id, assignment_id, profile_id, subject_type, subject_norm, decision, decided_by, decided_at, reason) " +
+        "VALUES (@decisionId, @tenantId, @assignmentId, @profileId, @subjectType, @subjectNorm, @decision, @decidedBy, @decidedAt, @reason)";
+
+    private Task<int> InsertDecisionAsync(
+        DbConnection conn, DbTransaction tx, TenantId tenantId, string profileId, AccessProfileAssignment a, string decision, string decidedBy,
+        DateTimeOffset decidedAt, string? reason, CancellationToken ct) =>
+        ExecAsync(conn, tx, DecisionInsertSql, ct,
+            ("@decisionId", Guid.NewGuid()), ("@tenantId", tenantId.Value), ("@assignmentId", a.Id), ("@profileId", profileId),
+            ("@subjectType", a.SubjectType.ToString()), ("@subjectNorm", ConsentSubjectFilter.Normalize(a.Subject.Trim())), ("@decision", decision),
+            ("@decidedBy", decidedBy.Trim()), ("@decidedAt", Ts(decidedAt)), ("@reason", reason));
+
     private Task<int> UpsertAssignmentAsync(DbConnection conn, DbTransaction tx, TenantId tenantId, string profileId, AccessProfileAssignment a, CancellationToken ct) =>
         ExecAsync(conn, tx, AssignmentUpsertSql, ct,
             ("@profileId", profileId), ("@tenantId", tenantId.Value), ("@subject", a.Subject.Trim()), ("@subjectType", a.SubjectType.ToString()),
@@ -699,13 +719,15 @@ internal sealed class AccessProfileStore(
                 row_scope_json = excluded.row_scope_json, justification = excluded.justification, created_by = excluded.created_by,
                 created_at = excluded.created_at, valid_to = excluded.valid_to";
 
+    // The database keeps the id of a live (pending or approved) assignment whatever the caller passes; only a rejected row, which is history,
+    // is replaced by a new assignment with a new id. The decision of the replaced row stays in ACCESS_PROFILE_ASSIGNMENT_DECISIONS.
     private string AssignmentUpsertSql => dialect == AccessProfileDialect.SqlServer
         ? @"MERGE ACCESS_PROFILE_ASSIGNMENTS WITH (HOLDLOCK) AS t
             USING (SELECT @tenantId AS tenant_id, @profileId AS profile_id, @subjectType AS subject_type, @subjectNorm AS subject_norm) AS s
               ON t.tenant_id = s.tenant_id AND t.profile_id = s.profile_id AND t.subject_type = s.subject_type AND t.subject_norm = s.subject_norm
             WHEN MATCHED THEN UPDATE SET assigned_at = @assignedAt, expires_at = @expiresAt, created_by = @createdBy,
                 approved_by = @approvedBy, approved_at = @approvedAt, justification = @justification, kind = @kind, renewal_count = @renewalCount, deactivated_reason = NULL,
-                assignment_id = @assignmentId, status = @status, rejected_by = @rejectedBy, rejected_at = @rejectedAt, reject_reason = @rejectReason
+                assignment_id = CASE WHEN t.status = 'REJECTED' THEN @assignmentId ELSE t.assignment_id END, status = @status, rejected_by = @rejectedBy, rejected_at = @rejectedAt, reject_reason = @rejectReason
             WHEN NOT MATCHED THEN INSERT (profile_id, tenant_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count, assignment_id, status, rejected_by, rejected_at, reject_reason)
                 VALUES (@profileId, @tenantId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount, @assignmentId, @status, @rejectedBy, @rejectedAt, @rejectReason);"
         : @"INSERT INTO ACCESS_PROFILE_ASSIGNMENTS (profile_id, tenant_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count, assignment_id, status, rejected_by, rejected_at, reject_reason)
@@ -713,7 +735,8 @@ internal sealed class AccessProfileStore(
             ON CONFLICT (tenant_id, profile_id, subject_type, subject_norm) DO UPDATE SET assigned_at = excluded.assigned_at,
                 expires_at = excluded.expires_at, created_by = excluded.created_by, approved_by = excluded.approved_by, approved_at = excluded.approved_at,
                 justification = excluded.justification, kind = excluded.kind, renewal_count = excluded.renewal_count, deactivated_reason = NULL,
-                assignment_id = excluded.assignment_id, status = excluded.status, rejected_by = excluded.rejected_by, rejected_at = excluded.rejected_at, reject_reason = excluded.reject_reason";
+                assignment_id = CASE WHEN ACCESS_PROFILE_ASSIGNMENTS.status = 'REJECTED' THEN excluded.assignment_id ELSE ACCESS_PROFILE_ASSIGNMENTS.assignment_id END,
+                status = excluded.status, rejected_by = excluded.rejected_by, rejected_at = excluded.rejected_at, reject_reason = excluded.reject_reason";
 
     /// <summary>The database value of a timestamp: a UTC <see cref="DateTimeOffset"/>.</summary>
     private object Ts(DateTimeOffset? value) => value is not { } v

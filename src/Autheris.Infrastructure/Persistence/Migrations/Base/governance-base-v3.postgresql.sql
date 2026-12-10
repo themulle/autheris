@@ -375,6 +375,8 @@ CREATE TABLE CONSENTS (
 -- (case-insensitive subject match); rows without it (NULL) are always candidates, the C# filter stays authoritative.
 CREATE INDEX ix_consents_tenant_table ON CONSENTS (tenant_id, table_id, is_revoked);
 CREATE INDEX ix_consents_tenant_grantee ON CONSENTS (tenant_id, grantee_sid_norm, is_revoked);
+-- #1790: request activation checks look up the consents of one request by equality (the partial indexes below cannot serve it).
+CREATE INDEX ix_consents_request ON CONSENTS (tenant_id, consent_request_id);
 
 -- 0051: a consent request is activated at most once per profile item and renewal generation.
 -- (The OpenMetadata sync marker is shared by many sync consents and is therefore excluded.)
@@ -458,6 +460,10 @@ CREATE INDEX ix_consent_requests_requester_status
     ON CONSENT_REQUESTS (tenant_id, requester_sid, status);
 CREATE INDEX ix_consent_requests_bundle
     ON CONSENT_REQUESTS (tenant_id, bundle_id);
+-- #1790: an external reference names one request per tenant and external system (a retried create cannot add a second one).
+CREATE UNIQUE INDEX ux_consent_requests_external_ref
+    ON CONSENT_REQUESTS (tenant_id, external_system_id, external_reference)
+    WHERE external_reference IS NOT NULL;
 
 CREATE TABLE APPROVAL_STEPS (
     id TEXT PRIMARY KEY,
@@ -508,6 +514,7 @@ CREATE TABLE CONSENT_WORKFLOW_ROUTES (
     require_resolvable_approver BOOLEAN NOT NULL DEFAULT TRUE,
     updated_by VARCHAR(256) NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
+    row_version BIGINT NOT NULL DEFAULT 1,
     PRIMARY KEY (tenant_id, scope_kind, scope_ref)
 );
 
@@ -522,7 +529,8 @@ CREATE TABLE EXTERNAL_WORKFLOW_SYSTEMS (
     created_by VARCHAR(256) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     disabled_at TIMESTAMPTZ NULL,
-    system_role VARCHAR(16) NOT NULL DEFAULT 'WORKFLOW'
+    system_role VARCHAR(16) NOT NULL DEFAULT 'WORKFLOW',
+    row_version BIGINT NOT NULL DEFAULT 1
 );
 CREATE UNIQUE INDEX ux_external_workflow_systems_tenant_client
     ON EXTERNAL_WORKFLOW_SYSTEMS (tenant_id, client_id);
@@ -778,6 +786,27 @@ CREATE INDEX ix_access_profile_assignments_subject
     ON access_profile_assignments(tenant_id, subject_type, subject_norm);
 CREATE INDEX ix_access_profile_assignments_status ON access_profile_assignments (tenant_id, status);
 CREATE UNIQUE INDEX ux_access_profile_assignments_id ON access_profile_assignments (tenant_id, assignment_id);
+
+-- #1790: append-only history of assignment decisions (approve, reject, renew), written in the decision transaction, so a decision
+-- survives a re-request that replaces the assignment row.
+CREATE TABLE access_profile_assignment_decisions (
+    decision_id UUID NOT NULL,
+    tenant_id VARCHAR(64) NOT NULL,
+    assignment_id UUID NOT NULL,
+    profile_id VARCHAR(128) NOT NULL,
+    subject_type VARCHAR(32) NOT NULL,
+    subject_norm VARCHAR(256) NOT NULL,
+    decision VARCHAR(16) NOT NULL,
+    decided_by VARCHAR(256) NOT NULL,
+    decided_at TIMESTAMPTZ NOT NULL,
+    reason VARCHAR(512) NULL,
+    CONSTRAINT pk_access_profile_assignment_decisions PRIMARY KEY (tenant_id, decision_id),
+    CONSTRAINT fk_profile_assignment_decisions_profile FOREIGN KEY (tenant_id, profile_id)
+        REFERENCES access_profiles (tenant_id, profile_id) ON DELETE CASCADE,
+    CONSTRAINT ck_access_profile_assignment_decisions_decision CHECK (decision IN ('APPROVED', 'REJECTED', 'RENEWED'))
+);
+CREATE INDEX ix_access_profile_assignment_decisions_assignment
+    ON access_profile_assignment_decisions (tenant_id, assignment_id, decided_at);
 
 CREATE TABLE VIRTUAL_FILTER_GENERATION (
     id INTEGER PRIMARY KEY CHECK (id = 1),

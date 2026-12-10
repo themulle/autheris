@@ -67,9 +67,34 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
             .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogRead)
             .WithMetadata(new ModuleEndpointMetadata(_moduleId))
             .WithTags($"module:{_moduleId}")
-            .AddEndpointFilter((invocationContext, next) => ExecuteModuleSecurityFilterAsync(_moduleId, invocationContext, next));
+            .AddEndpointFilter((invocationContext, next) => ExecuteModuleSecurityFilterAsync(_moduleId, invocationContext, next))
+            .AddEndpointFilter(ModuleIdempotencyKeyFilter.InvokeAsync);
+
+        // The host marker documents the header on a module route that opted in (it is read after the module's own conventions).
+        ((IEndpointConventionBuilder)group).Finally(static endpoint =>
+        {
+            if (endpoint.Metadata.OfType<ModuleIdempotencyKeyMetadata>().Any())
+            {
+                endpoint.Metadata.Add(IdempotencyKeyMetadata.Instance);
+            }
+        });
 
         return group;
+    }
+
+    /// <summary>
+    /// Runs the host <see cref="IdempotencyKeyEndpointFilter"/> for a module route marked with
+    /// <see cref="ModuleEndpointConventions.WithModuleIdempotencyKey{TBuilder}"/>; it runs inside the module security filter, so a replay never
+    /// bypasses the route's checks. Unmarked routes pass straight through.
+    /// </summary>
+    internal static class ModuleIdempotencyKeyFilter
+    {
+        private static readonly IdempotencyKeyEndpointFilter Filter = new();
+
+        internal static ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next) =>
+            invocation.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ModuleIdempotencyKeyMetadata>() is null
+                ? next(invocation)
+                : Filter.InvokeAsync(invocation, next);
     }
 
     /// <summary>

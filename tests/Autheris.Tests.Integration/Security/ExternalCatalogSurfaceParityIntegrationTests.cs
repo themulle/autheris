@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Integration.Security;
 
+using Autheris.Tests.Integration.TestSupport;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -498,7 +499,7 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
             foreach (var table in HiddenTables)
             {
                 using var content = new StringContent("{\"hidden\":true}", Encoding.UTF8, "application/json");
-                using var response = await admin.PatchAsync($"/api/v1/catalog/datasets/{table}/catalog-settings", content);
+                using var response = await admin.PatchWithETagAsync($"/api/v1/catalog/datasets/{table}/catalog-settings", content);
                 response.StatusCode.ShouldBe(HttpStatusCode.OK, $"{table}: {await response.Content.ReadAsStringAsync()}");
             }
         }

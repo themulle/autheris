@@ -43,6 +43,106 @@
       "checks": []
     },
     {
+      "name": "ACCESS_PROFILE_ASSIGNMENT_DECISIONS",
+      "columns": [
+        {
+          "name": "decision_id",
+          "type": "UNIQUEIDENTIFIER",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "assignment_id",
+          "type": "UNIQUEIDENTIFIER",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "profile_id",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "subject_type",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "subject_norm",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "decision",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "decided_by",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "decided_at",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "reason",
+          "type": "NVARCHAR",
+          "family": "string",
+          "nullable": true
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "decision_id"
+      ],
+      "indexes": [
+        {
+          "name": "IX_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_ASSIGNMENT",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "assignment_id",
+            "decided_at"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "referencedTable": "ACCESS_PROFILES",
+          "referencedColumns": [
+            "tenant_id",
+            "profile_id"
+          ],
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "CK_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_DECISION",
+          "definition": "([decision]=N\u0027RENEWED\u0027 OR [decision]=N\u0027REJECTED\u0027 OR [decision]=N\u0027APPROVED\u0027)"
+        }
+      ]
+    },
+    {
       "name": "ACCESS_PROFILE_ASSIGNMENTS",
       "columns": [
         {
@@ -2530,6 +2630,16 @@
             "updated_at",
             "id"
           ]
+        },
+        {
+          "name": "ux_consent_requests_external_ref",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "external_system_id",
+            "external_reference"
+          ],
+          "filter": "([external_reference] IS NOT NULL)"
         }
       ],
       "foreignKeys": [],
@@ -2761,6 +2871,12 @@
           "name": "updated_at",
           "type": "DATETIMEOFFSET",
           "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "row_version",
+          "type": "BIGINT",
+          "family": "integer",
           "nullable": false
         }
       ],
@@ -3042,6 +3158,14 @@
             "data_source"
           ],
           "filter": "([object_pattern] IS NOT NULL)"
+        },
+        {
+          "name": "ix_consents_request",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "consent_request_id"
+          ]
         },
         {
           "name": "IX_CONSENTS_TENANT_GRANT_SOURCE",
@@ -3924,6 +4048,12 @@
           "name": "system_role",
           "type": "NVARCHAR",
           "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "row_version",
+          "type": "BIGINT",
+          "family": "integer",
           "nullable": false
         }
       ],

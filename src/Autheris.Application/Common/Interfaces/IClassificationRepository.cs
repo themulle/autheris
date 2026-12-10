@@ -26,8 +26,14 @@ public interface IClassificationRepository
         string code,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Inserts or replaces a classification. With <paramref name="expectedVersion"/> the write is a compare-and-set against the version the
+    /// caller read (0: the row must not exist yet) and throws <see cref="Autheris.Application.Common.ResourcePreconditionFailedException"/>
+    /// without writing when another writer came in between; null writes unconditionally.
+    /// </summary>
     Task<DataClassification> UpsertClassificationAsync(
         DataClassification classification,
+        int? expectedVersion,
         CancellationToken ct = default);
 
     Task<IReadOnlyList<ClassificationMaskRule>> GetClassificationMaskRulesAsync(
@@ -39,8 +45,10 @@ public interface IClassificationRepository
         string code,
         CancellationToken ct = default);
 
+    /// <summary>Inserts or replaces a mask rule; <paramref name="expectedVersion"/> as for <see cref="UpsertClassificationAsync"/>.</summary>
     Task<ClassificationMaskRule> UpsertClassificationMaskRuleAsync(
         ClassificationMaskRule rule,
+        int? expectedVersion,
         CancellationToken ct = default);
 
     Task<IReadOnlyList<ColumnClassification>> GetColumnClassificationsAsync(

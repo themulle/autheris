@@ -186,7 +186,7 @@ public sealed class ColumnPolicyRowPrefetchTests
             MaskFunction = MaskFunction.Nullify,
             UpdatedBy = "owner",
             UpdatedAt = FixedNow
-        });
+        }, null);
 
         // Same batch: the catalog captured by the prefetch is shared.
         (await resolver.LoadCatalogAsync(Tenant.Value, prefetch)).ShouldBeSameAs(first);

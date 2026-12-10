@@ -74,6 +74,9 @@ public sealed class CatalogSettingsPatchEndpointTests
         ctx.Request.QueryString = new QueryString(query);
         ctx.Request.Body = new MemoryStream(json is null ? [] : Encoding.UTF8.GetBytes(json));
         ctx.Features.Set(new AuditContext());
+
+        // The write requires a precondition; "*" matches the existing dataset (a test that needs another one overrides it).
+        ctx.Request.Headers.IfMatch = "*";
         return ctx;
     }
 

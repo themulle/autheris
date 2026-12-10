@@ -72,7 +72,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             Enabled: true,
             CreatedBy: "admin-e2e",
             CreatedAt: now,
-            DisabledAt: null));
+            DisabledAt: null), null);
 
         await store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
             tenant.Value,
@@ -85,7 +85,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             // The lifecycle test has no SCIM directory; approver resolution is covered by the external decision guard tests.
             RequireResolvableApprover: false,
             UpdatedBy: "admin-e2e",
-            UpdatedAt: now));
+            UpdatedAt: now), null);
 
         // 2. Submit consent request -> PENDING_EXTERNAL_APPROVAL + consent.request.created event
         var requestService = store.Services.GetRequiredService<IConsentRequestService>();

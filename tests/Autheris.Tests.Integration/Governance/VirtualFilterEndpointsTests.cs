@@ -69,6 +69,9 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete
         };
         context.Response.Body = new MemoryStream();
+
+        // Writes require a precondition: create-only by default; a test that updates sets If-Match (which replaces this header).
+        context.Request.Headers.IfNoneMatch = "*";
         if (body != null)
         {
             context.Request.ContentType = "application/json";

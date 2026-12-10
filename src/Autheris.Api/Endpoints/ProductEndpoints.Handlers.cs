@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
+using Autheris.Application.Common;
 using Autheris.Application.Common.Paging;
 using Autheris.Application.Products;
 using Autheris.Domain.Common;
@@ -58,10 +59,12 @@ public static partial class ProductEndpoints
     }
 
     /// <summary>
-    /// Reads <c>dryRun</c> strictly and the optional <c>If-Match</c>; a malformed precondition is answered by the service after its
-    /// authorization. A dry run is marked in the access audit.
+    /// Reads <c>dryRun</c> strictly and the required precondition (<c>If-Match</c> or <c>If-None-Match: *</c>); a malformed or missing one is
+    /// answered by the service after its authorization (412, or 428 when none was sent). <paramref name="createWithoutPrecondition"/> lets a
+    /// request without a precondition create a product that does not exist yet. A dry run is marked in the access audit.
     /// </summary>
-    private static bool TryReadWriteConditions(HttpContext context, out bool dryRun, out IReadOnlyList<string>? ifMatch, out IResult? error)
+    private static bool TryReadWriteConditions(
+        HttpContext context, out bool dryRun, out IReadOnlyList<string>? ifMatch, out IResult? error, bool createWithoutPrecondition = false)
     {
         ifMatch = null;
         if (!DryRunQuery.TryRead(context, out dryRun, out error))
@@ -70,14 +73,14 @@ public static partial class ProductEndpoints
         }
 
         DryRunQuery.MarkAudit(context, dryRun);
-        ifMatch = IfMatchPrecondition.ReadDeferred(context);
+        ifMatch = IfMatchPrecondition.ReadDeferred(context, createWithoutPrecondition ? EntityTagMatch.CreateOnly : null);
         return true;
     }
 
     internal static Task<IResult> PutAsync(string productId, HttpContext context, DataProductService service) =>
         WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
         {
-            if (!TryReadWriteConditions(context, out var dryRun, out var ifMatch, out var conditionError))
+            if (!TryReadWriteConditions(context, out var dryRun, out var ifMatch, out var conditionError, createWithoutPrecondition: true))
             {
                 return conditionError!;
             }
