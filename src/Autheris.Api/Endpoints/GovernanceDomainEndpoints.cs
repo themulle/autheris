@@ -61,6 +61,7 @@ public static class GovernanceDomainEndpoints
 
         app.MapPut(DomainOwnerGroupRoute, AssignOwnerGroupAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+            .WithIfMatch()
             .WithAudit(AuditLevel.Full, AuditEventTypes.OwnerGroupAssigned)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");
@@ -312,7 +313,9 @@ public static class GovernanceDomainEndpoints
 
         DryRunQuery.MarkAudit(http, dryRun);
 
-        int? expectedVersion = null;
+        // The precondition is required. A missing one (and If-None-Match, which a domain that must exist can never satisfy) is passed on as
+        // version 0, which no domain carries: the service refuses it only after its authorization, and a missing header is then answered 428.
+        int expectedVersion = 0;
         if (http.Request.Headers.ContainsKey("If-Match"))
         {
             if (!AccessPolicyEndpoints.TryParseIfMatchVersion(http, allowZero: false, out var parsedVersion, out var ifMatchErr))
@@ -324,6 +327,11 @@ public static class GovernanceDomainEndpoints
         }
 
         var result = await service.AssignOwnerGroupAsync(sec, sec.TenantId, id, request?.OwnerGroupSid, expectedVersion, dryRun, ct).ConfigureAwait(false);
+        if (result.Status == DomainServiceStatus.VersionMismatch && !IfMatchPrecondition.HasPrecondition(http))
+        {
+            return IfMatchPrecondition.Required(http);
+        }
+
         return ToResult(result, http, d =>
         {
             http.Response.Headers.ETag = FormatETag(d.Version);

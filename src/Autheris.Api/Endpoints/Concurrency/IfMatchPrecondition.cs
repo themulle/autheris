@@ -8,7 +8,10 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 
-/// <summary>Marks a route that honours an optional <c>If-Match</c> header on its write.</summary>
+/// <summary>
+/// Marks a route whose write requires a precondition (<c>If-Match</c>, or <c>If-None-Match: *</c> for a create): a request with neither header
+/// that the route refuses as a failed precondition is answered 428 instead of 412.
+/// </summary>
 internal sealed class IfMatchMetadata
 {
     internal static readonly IfMatchMetadata Instance = new();
@@ -27,27 +30,42 @@ internal static class IfMatchPrecondition
     internal static string ToETag(string hash) => string.Concat("\"", hash, "\"");
 
     /// <summary>
-    /// Header absent: ok with a null list (unconditional). <c>*</c>: ok with the wildcard. Otherwise a comma list of entity tags.
-    /// Anything malformed gives 412; an absent header with <paramref name="required"/> gives 428.
+    /// <c>If-Match</c>: a comma list of entity tags or <c>*</c>. <c>If-None-Match: *</c> without <c>If-Match</c>: the create-only list
+    /// (<see cref="EntityTagMatch.CreateOnly"/>). Neither header: ok with a null list (unconditional) unless <paramref name="required"/>, which
+    /// gives 428. Anything malformed, any other <c>If-None-Match</c> value and both headers at once give 412.
     /// </summary>
     internal static bool TryRead(HttpContext context, bool required, out IReadOnlyList<string>? expected, out IResult? error)
     {
         expected = null;
         error = null;
         var values = context.Request.Headers.IfMatch;
+        var noneMatch = context.Request.Headers.IfNoneMatch;
         if (values.Count == 0)
         {
+            if (noneMatch.Count > 0)
+            {
+                if (!IsCreateOnly(noneMatch))
+                {
+                    error = Failed(context);
+                    return false;
+                }
+
+                expected = EntityTagMatch.CreateOnly;
+                return true;
+            }
+
             if (!required)
             {
                 return true;
             }
 
-            error = ApiProblems.Problem(
-                StatusCodes.Status428PreconditionRequired,
-                ApiErrorCodes.PreconditionRequired,
-                "An If-Match header is required for this operation.",
-                context,
-                title: "Precondition Required");
+            error = Required(context);
+            return false;
+        }
+
+        if (noneMatch.Count > 0)
+        {
+            error = Failed(context);
             return false;
         }
 
@@ -63,23 +81,56 @@ internal static class IfMatchPrecondition
     }
 
     /// <summary>
-    /// Reads the header for a write whose authorization runs in the service. A malformed header is not answered here: it becomes a list
-    /// that never matches, so the service answers 412 only after its authorization and the precondition never reveals whether the
-    /// resource exists.
+    /// Reads the required precondition of a write whose authorization runs in the service. Nothing is answered here: a malformed header and a
+    /// missing one become a list that never matches (or <paramref name="whenMissing"/> for a missing one), so the service refuses only after its
+    /// authorization and the precondition never reveals whether the resource exists. <see cref="Failed"/> then tells 428 from 412.
     /// </summary>
-    internal static IReadOnlyList<string>? ReadDeferred(HttpContext context) =>
-        TryRead(context, required: false, out var expected, out _) ? expected : NeverMatches;
+    internal static IReadOnlyList<string> ReadDeferred(HttpContext context, IReadOnlyList<string>? whenMissing = null)
+    {
+        if (TryRead(context, required: true, out var expected, out _))
+        {
+            return expected!;
+        }
+
+        return HasPrecondition(context) ? NeverMatches : whenMissing ?? NeverMatches;
+    }
 
     /// <summary>A precondition list that matches no entity tag (an entity tag is never empty).</summary>
     internal static readonly IReadOnlyList<string> NeverMatches = [string.Empty];
 
-    internal static IResult Failed(HttpContext? context) =>
-        ApiProblems.Problem(
+    /// <summary>True when the request carries an <c>If-Match</c> or an <c>If-None-Match</c> header.</summary>
+    internal static bool HasPrecondition(HttpContext context) =>
+        context.Request.Headers.IfMatch.Count > 0 || context.Request.Headers.IfNoneMatch.Count > 0;
+
+    /// <summary>
+    /// The answer to a refused precondition: 412 with one fixed text, or 428 when the route requires a precondition
+    /// (<see cref="WithIfMatch{TBuilder}"/>) and the request carried none.
+    /// </summary>
+    internal static IResult Failed(HttpContext? context)
+    {
+        if (context is not null && !HasPrecondition(context) && context.GetEndpoint()?.Metadata.GetMetadata<IfMatchMetadata>() is not null)
+        {
+            return Required(context);
+        }
+
+        return ApiProblems.Problem(
             StatusCodes.Status412PreconditionFailed,
             ApiErrorCodes.PreconditionFailed,
             "The resource was changed in the meantime.",
             context,
             title: "Precondition Failed");
+    }
+
+    internal static IResult Required(HttpContext? context) =>
+        ApiProblems.Problem(
+            StatusCodes.Status428PreconditionRequired,
+            ApiErrorCodes.PreconditionRequired,
+            "An If-Match header (or If-None-Match: * to create) is required for this operation.",
+            context,
+            title: "Precondition Required");
+
+    private static bool IsCreateOnly(Microsoft.Extensions.Primitives.StringValues values) =>
+        values.Count == 1 && string.Equals(values[0]?.Trim(), EntityTagMatch.Any, StringComparison.Ordinal);
 
     internal static TBuilder WithIfMatch<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder

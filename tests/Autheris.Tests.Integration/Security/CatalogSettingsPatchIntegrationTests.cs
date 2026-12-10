@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Integration.Security;
 
+using Autheris.Tests.Integration.TestSupport;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -54,7 +55,7 @@ public sealed class CatalogSettingsPatchIntegrationTests : IClassFixture<Catalog
         await SeedAsync();
         using var admin = CreateAdmin();
 
-        using var response = await admin.PatchAsync(
+        using var response = await admin.PatchWithETagAsync(
             $"/api/v1/catalog/datasets/{Orders}/catalog-settings",
             JsonContent.Create(new { tags = new[] { "pii" }, minGroupSize = "5", nonPersonal = true, hidden = true }));
 
@@ -81,8 +82,8 @@ public sealed class CatalogSettingsPatchIntegrationTests : IClassFixture<Catalog
         using var admin = CreateAdmin();
         var before = await ReadAsync();
 
-        using var dry = await admin.PatchAsync($"/api/v1/catalog/datasets/{Orders}/catalog-settings?dryRun=true", JsonContent.Create(new { tags = new[] { "dry" } }));
-        using var unknown = await admin.PatchAsync($"/api/v1/catalog/datasets/{Orders}/catalog-settings", JsonContent.Create(new { bogus = 1 }));
+        using var dry = await admin.PatchWithETagAsync($"/api/v1/catalog/datasets/{Orders}/catalog-settings?dryRun=true", JsonContent.Create(new { tags = new[] { "dry" } }));
+        using var unknown = await admin.PatchWithETagAsync($"/api/v1/catalog/datasets/{Orders}/catalog-settings", JsonContent.Create(new { bogus = 1 }));
 
         dry.StatusCode.ShouldBe(HttpStatusCode.OK);
         unknown.StatusCode.ShouldBe(HttpStatusCode.BadRequest);

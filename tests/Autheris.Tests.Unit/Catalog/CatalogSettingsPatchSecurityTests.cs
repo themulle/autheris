@@ -23,7 +23,7 @@ public sealed class CatalogSettingsPatchSecurityTests
 
     private readonly DatasetSettingsHarness _h = new();
 
-    private static DefaultHttpContext Context(ClaimsPrincipal user, string? json, string? ifMatch = null)
+    private static DefaultHttpContext Context(ClaimsPrincipal user, string? json, string? ifMatch = "*")
     {
         var ctx = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         ctx.Response.Body = new MemoryStream();
@@ -48,7 +48,7 @@ public sealed class CatalogSettingsPatchSecurityTests
         return (ctx.Response.StatusCode, Encoding.UTF8.GetString(((MemoryStream)ctx.Response.Body).ToArray()));
     }
 
-    private async Task<(int Status, string Body)> Patch(ClaimsPrincipal user, string? json, string? ifMatch = null)
+    private async Task<(int Status, string Body)> Patch(ClaimsPrincipal user, string? json, string? ifMatch = "*")
         => await Read(await CatalogApiEndpoints.PatchDatasetCatalogSettingsHandler(Dataset, Context(user, json, ifMatch), _h.Service(), default));
 
     [Fact]
@@ -133,6 +133,27 @@ public sealed class CatalogSettingsPatchSecurityTests
         var (status, _) = await Patch(DatasetSettingsHarness.Root(), """{"state":"quarantined"}""", "not an entity tag");
 
         status.ShouldBe(412);
+        _h.Store.Commits.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Patch_MissingIfMatch_AuthorizedCaller_428_ForbiddenCaller_403()
+    {
+        // Through the route (its metadata marks the precondition as required): a missing one is refused after authorization.
+        var endpoint = new Microsoft.AspNetCore.Http.Endpoint(
+            _ => Task.CompletedTask, new Microsoft.AspNetCore.Http.EndpointMetadataCollection(IfMatchMetadata.Instance), "patch");
+        var allowed = Context(DatasetSettingsHarness.Root(), """{"state":"quarantined"}""", ifMatch: null);
+        allowed.SetEndpoint(endpoint);
+        var denied = Context(DatasetSettingsHarness.NotGovernance(), """{"state":"quarantined"}""", ifMatch: null);
+        denied.SetEndpoint(endpoint);
+
+        var allowedResult = await CatalogApiEndpoints.PatchDatasetCatalogSettingsHandler(Dataset, allowed, _h.Service(), default);
+        await allowedResult.ExecuteAsync(allowed);
+        var deniedResult = await CatalogApiEndpoints.PatchDatasetCatalogSettingsHandler(Dataset, denied, _h.Service(), default);
+        await deniedResult.ExecuteAsync(denied);
+
+        allowed.Response.StatusCode.ShouldBe(428);
+        denied.Response.StatusCode.ShouldBe(403);
         _h.Store.Commits.ShouldBe(0);
     }
 

@@ -51,7 +51,7 @@ public abstract partial class ConsentWorkflowEventsContract
         if (!Store.IsAvailable) return;
 
         var observer = NewSystem(Store.TenantA.Value, "observer-stale-cursor", ExternalWorkflowSystemRole.Observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
         var seqs = await AppendEventsAsync(Store.TenantA, 4, FixedNow);
         var cutoff = FixedNow.AddDays(1);
         await Store.ConsentEventOutbox.PurgeExpiredEventsAsync(cutoff);

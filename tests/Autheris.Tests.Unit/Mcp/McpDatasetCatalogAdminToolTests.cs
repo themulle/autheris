@@ -221,6 +221,26 @@ public sealed class McpDatasetCatalogAdminToolTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Missing_ifMatch_is_precondition_required_after_authorization()
+    {
+        // The service authorizes first; a missing ifMatch reaches it as a list that never matches, so an unauthorized session still gets FORBIDDEN.
+        _datasets.ApplyAsync(default, default!, default!, default!, default, default).ReturnsForAnyArgs(new DatasetCatalogResult(DatasetCatalogOutcome.PreconditionFailed));
+
+        var result = await Run("""{"dataset":"a.b.c","state":"active","planId":"plan_1","confirmationToken":"tok"}""");
+
+        result.IsSuccess.ShouldBeFalse();
+        result.ErrorMessage.ShouldBe("PRECONDITION_REQUIRED");
+        await _datasets.Received(1).ApplyAsync(
+            Arg.Any<ClaimsPrincipal?>(), "a.b.c",
+            Arg.Is<DatasetCatalogEdit>(e => e.IfMatch != null && !Autheris.Application.Common.EntityTagMatch.Matches(e.IfMatch, "any")),
+            "mcp", Arg.Any<CancellationToken>(), false);
+
+        _datasets.ApplyAsync(default, default!, default!, default!, default, default).ReturnsForAnyArgs(new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden));
+        (await Run("""{"dataset":"a.b.c","state":"active","planId":"plan_1","confirmationToken":"tok"}""")).ErrorMessage.ShouldBe("FORBIDDEN");
+    }
+
+    [Fact]
     public void StateTool_IsNotRegistered()
     {
         McpAdminTools.Definitions().ShouldNotContain(d => d.Name == "admin_set_dataset_state");

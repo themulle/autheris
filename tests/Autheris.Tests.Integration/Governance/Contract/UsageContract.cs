@@ -131,7 +131,7 @@ public abstract class UsageContract : GovernanceContractBase
 
         var tasks = Enumerable.Range(0, 4).Select(i => Store.Usage.AddTariffVersionAsync(new UsageTariffVersion(
             Store.TenantA.Value, "pg-conc", 0, Day1.AddDays(i + 1), null,
-            0.01m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "concurrent-" + i)));
+            0.01m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "concurrent-" + i), null));
 
         var versions = await Task.WhenAll(tasks);
         versions.Select(v => v.Version).Distinct().Count().Should().Be(4);
@@ -213,14 +213,33 @@ public abstract class UsageContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Stale_latest_version_is_refused_without_write()
+    {
+        if (!Store.IsAvailable) return;
+
+        UsageTariffVersion Version(string reason) => new(
+            Store.TenantA.Value, "pg-cas", 0, Day1, null, 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, reason);
+
+        (await Store.Usage.AddTariffVersionAsync(Version("first"), 0)).Version.Should().Be(1);
+        await ((Func<Task>)(() => Store.Usage.AddTariffVersionAsync(Version("second-first"), 0)))
+            .Should().ThrowAsync<Autheris.Application.Common.ResourcePreconditionFailedException>();
+        (await Store.Usage.AddTariffVersionAsync(Version("next"), 1)).Version.Should().Be(2);
+        await ((Func<Task>)(() => Store.Usage.AddTariffVersionAsync(Version("stale"), 1)))
+            .Should().ThrowAsync<Autheris.Application.Common.ResourcePreconditionFailedException>();
+
+        (await Store.Usage.GetTariffsAsync(Store.TenantA, DateOnly.MinValue, DateOnly.MaxValue)).Count(t => t.DataSource == "pg-cas").Should().Be(2);
+    }
+
+    [RequiresContainerRuntimeFact]
     public async Task Add_tariff_version_closes_previous_and_consumer_queries_read_usage_daily()
     {
         if (!Store.IsAvailable) return;
 
         var v1 = await Store.Usage.AddTariffVersionAsync(new UsageTariffVersion(
-            Store.TenantA.Value, "pg-main", 0, Day1, null, 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "init"));
+            Store.TenantA.Value, "pg-main", 0, Day1, null, 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "init"), null);
         var v2 = await Store.Usage.AddTariffVersionAsync(new UsageTariffVersion(
-            Store.TenantA.Value, "pg-main", 0, Day2, null, 2m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "bump"));
+            Store.TenantA.Value, "pg-main", 0, Day2, null, 2m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "bump"), null);
 
         v1.Version.Should().Be(1);
         v2.Version.Should().Be(2);
@@ -262,7 +281,7 @@ public abstract class UsageContract : GovernanceContractBase
         await Store.Usage.AccumulateAsync(BuildSnapshot(Store.TenantA, Day1, "S-1-5-21-50-1", [], TableSales.ToString(), "g-hist", rows: 10));
         await Store.Usage.AddTariffVersionAsync(new UsageTariffVersion(
             Store.TenantA.Value, "pg-main", 0, Day1, null,
-            2m, 0.1m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "v1"));
+            2m, 0.1m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "v1"), null);
 
         var day1TariffsBefore = await Store.Usage.GetTariffsAsync(Store.TenantA, Day1, Day1);
         var rowsBefore = await Store.Usage.QueryAsync(new UsageReportQuery(Store.TenantA, Day1, Day1, UsageGroupBy.DataSource, DataSource: "pg-main"));
@@ -270,7 +289,7 @@ public abstract class UsageContract : GovernanceContractBase
 
         await Store.Usage.AddTariffVersionAsync(new UsageTariffVersion(
             Store.TenantA.Value, "pg-main", 0, Day2, null,
-            99m, 5m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "v2"));
+            99m, 5m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "v2"), null);
 
         var day1TariffsAfter = await Store.Usage.GetTariffsAsync(Store.TenantA, Day1, Day1);
         var rowsAfter = await Store.Usage.QueryAsync(new UsageReportQuery(Store.TenantA, Day1, Day1, UsageGroupBy.DataSource, DataSource: "pg-main"));

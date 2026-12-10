@@ -23,7 +23,8 @@ public sealed record CreateUsageTariffVersionRequest(
     string CreatedBy,
     string Reason,
     DateOnly? ValidUntil = null,
-    string? TraceId = null);
+    string? TraceId = null,
+    IReadOnlyList<string>? IfMatch = null);
 
 /// <summary>Thrown when tariff input fails validation (maps to HTTP 400).</summary>
 public sealed class UsageTariffValidationException : ArgumentException

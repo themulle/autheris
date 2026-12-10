@@ -62,6 +62,7 @@ public sealed class CatalogDatasetKeysTenantIsolationTests
         http.Request.QueryString = new QueryString(query);
         http.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(json));
         http.Features.Set(new Autheris.Domain.Audit.AuditContext());
+        http.Request.Headers.IfMatch = "*";
         http.Response.Body = new MemoryStream();
         var result = await CatalogApiEndpoints.PatchDatasetCatalogSettingsHandler(id, http, service, CancellationToken.None);
         var response = new DefaultHttpContext { RequestServices = http.RequestServices };

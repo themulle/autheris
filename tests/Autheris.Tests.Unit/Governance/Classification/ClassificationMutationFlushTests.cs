@@ -71,7 +71,7 @@ public sealed class ClassificationMutationFlushTests
                 CatalogText = CatalogTextVisibility.Hidden,
                 UpdatedBy = "cluster-admin",
                 UpdatedAt = FixedTimestamp
-            });
+            }, null);
 
             repo.VersionFlushes.ShouldBe(4);
         }
@@ -225,7 +225,7 @@ internal sealed class InMemoryClassificationRepository : IClassificationReposito
     public Task<DataClassification?> GetClassificationAsync(string scope, string code, CancellationToken ct = default) =>
         Task.FromResult(_classifications.FirstOrDefault(c => c.Scope == scope && c.Code == code));
 
-    public async Task<DataClassification> UpsertClassificationAsync(DataClassification classification, CancellationToken ct = default)
+    public async Task<DataClassification> UpsertClassificationAsync(DataClassification classification, int? expectedVersion, CancellationToken ct = default)
     {
         _classifications.RemoveAll(c => c.Scope == classification.Scope && c.Code == classification.Code);
         _classifications.Add(classification);
@@ -247,7 +247,7 @@ internal sealed class InMemoryClassificationRepository : IClassificationReposito
     public Task<ClassificationMaskRule?> GetClassificationMaskRuleAsync(string scope, string code, CancellationToken ct = default) =>
         Task.FromResult(_rules.FirstOrDefault(r => r.Scope == scope && r.Code == code));
 
-    public async Task<ClassificationMaskRule> UpsertClassificationMaskRuleAsync(ClassificationMaskRule rule, CancellationToken ct = default)
+    public async Task<ClassificationMaskRule> UpsertClassificationMaskRuleAsync(ClassificationMaskRule rule, int? expectedVersion, CancellationToken ct = default)
     {
         _rules.RemoveAll(r => r.Scope == rule.Scope && r.Code == rule.Code);
         _rules.Add(rule);

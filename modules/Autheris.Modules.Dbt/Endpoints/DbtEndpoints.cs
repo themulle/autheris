@@ -152,7 +152,8 @@ internal static partial class DbtEndpoints
           .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         app.MapPost("/proposals/{id:guid}/decision", HandleProposalDecisionAsync)
-          .WithModuleAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
+          .WithModuleAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved)
+          .WithModuleIdempotencyKey();
 
         // dbt Health & Circuit Breaker Endpoints (F-DBT-1)
         app.MapPost("/run-results", async (

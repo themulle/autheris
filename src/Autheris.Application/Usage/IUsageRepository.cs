@@ -113,7 +113,12 @@ public interface IUsageRepository
 
     Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(TenantId tenant, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default);
 
-    Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, CancellationToken ct = default);
+    /// <summary>
+    /// Appends the next tariff version. With <paramref name="expectedLatestVersion"/> the append is a compare-and-set against the latest version
+    /// the caller read (0: none yet), checked under the store's lock; a mismatch throws
+    /// <see cref="Autheris.Application.Common.ResourcePreconditionFailedException"/> without writing. Null appends unconditionally.
+    /// </summary>
+    Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default);
 
     Task<UsageGrantRefRecord?> GetGrantRefAsync(TenantId tenant, string grantId, CancellationToken ct = default);
 

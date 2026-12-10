@@ -152,7 +152,7 @@ public sealed class UsageTariffServiceTests
 
         // Pre-populate ("*", "*") so it is NOT empty -> must be skipped with warning, while ("t1", "pg-main") IS seeded.
         await repo.AddTariffVersionAsync(new UsageTariffVersion(
-            "*", "*", 0, Today.AddDays(-30), null, 0.2m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", Now, "existing"));
+            "*", "*", 0, Today.AddDays(-30), null, 0.2m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", Now, "existing"), null);
 
         int firstSeed = await svc.SeedInitialTariffsAsync();
         firstSeed.ShouldBe(1);
@@ -182,7 +182,7 @@ public sealed class UsageTariffServiceTests
             return Task.FromResult<IReadOnlyList<UsageTariffVersion>>(result);
         }
 
-        public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, CancellationToken ct = default)
+        public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default)
         {
             var existingIdx = Versions.FindLastIndex(v =>
                 string.Equals(v.TenantId, tariff.TenantId, StringComparison.OrdinalIgnoreCase)

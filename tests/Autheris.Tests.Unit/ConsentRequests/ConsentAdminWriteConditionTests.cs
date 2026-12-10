@@ -63,6 +63,10 @@ public sealed class ConsentAdminWriteConditionTests
         NullFake.Create<IHostEnvironment>((method, _) =>
             method.Name == "get_" + nameof(IHostEnvironment.EnvironmentName) ? Environments.Production : NullFake.UseDefault);
 
+    private static Task<ConsentWorkflowRoute> RefuseStale(long? _) => Task.FromException<ConsentWorkflowRoute>(new Autheris.Application.Common.ResourcePreconditionFailedException());
+
+    private static Task<ConsentWorkflowRoute> Accept(ConsentWorkflowRoute route, long? _) => Task.FromResult(route);
+
     private static DefaultHttpContext AdminContext(string? ifMatch = null, string query = "")
     {
         var context = new DefaultHttpContext
@@ -124,6 +128,64 @@ public sealed class ConsentAdminWriteConditionTests
     }
 
     [Fact]
+    public async Task Concurrent_route_writer_after_read_returns_412()
+    {
+        var stored = StoredRoute with { RowVersion = 3 };
+        long? passedVersion = null;
+        var repo = NullFake.Create<IConsentWorkflowAdminRepository>((method, args) => method.Name switch
+        {
+            nameof(IConsentWorkflowAdminRepository.GetWorkflowRouteAsync) => Task.FromResult<ConsentWorkflowRoute?>(stored),
+            // The store saw another writer commit row version 4 after the handler read version 3.
+            nameof(IConsentWorkflowAdminRepository.UpsertWorkflowRouteAsync) => RefuseStale(passedVersion = (long?)args![1]),
+            _ => NullFake.UseDefault
+        });
+        var context = AdminContext(ifMatch: "\"" + ConsentWorkflowAdminEndpoints.RouteETag(stored) + "\"");
+
+        var result = await ConsentWorkflowAdminEndpoints.UpsertRouteAsync(
+            "TENANT", "*", new ConsentWorkflowAdminEndpoints.UpsertWorkflowRouteRequest("INTERNAL", null, 45, 14),
+            context, repo, ConfigRepo(), new FakeTimeProvider(FixedNow), CancellationToken.None);
+        var (status, code, _, _) = await ExecuteAsync(context, result);
+
+        passedVersion.ShouldBe(3, "the store compares against the row version the precondition was judged on");
+        status.ShouldBe(StatusCodes.Status412PreconditionFailed);
+        code.ShouldBe("PRECONDITION_FAILED");
+    }
+
+    [Fact]
+    public async Task Route_without_precondition_returns_428_without_write()
+    {
+        var calls = new List<string>();
+        var context = AdminContext();
+
+        var (status, code, _, _) = await ExecuteAsync(context, await UpsertRouteAsync(context, calls, StoredRoute));
+
+        status.ShouldBe(StatusCodes.Status428PreconditionRequired);
+        code.ShouldBe("PRECONDITION_REQUIRED");
+        calls.ShouldNotContain(nameof(IConsentWorkflowAdminRepository.UpsertWorkflowRouteAsync));
+    }
+
+    [Fact]
+    public async Task Create_only_route_passes_row_version_zero()
+    {
+        long? passedVersion = -1;
+        var repo = NullFake.Create<IConsentWorkflowAdminRepository>((method, args) => method.Name switch
+        {
+            nameof(IConsentWorkflowAdminRepository.GetWorkflowRouteAsync) => Task.FromResult<ConsentWorkflowRoute?>(null),
+            nameof(IConsentWorkflowAdminRepository.UpsertWorkflowRouteAsync) => Accept((ConsentWorkflowRoute)args![0]!, passedVersion = (long?)args[1]),
+            _ => NullFake.UseDefault
+        });
+        var context = AdminContext();
+        context.Request.Headers.IfNoneMatch = "*";
+
+        var result = await ConsentWorkflowAdminEndpoints.UpsertRouteAsync(
+            "TENANT", "*", new ConsentWorkflowAdminEndpoints.UpsertWorkflowRouteRequest("INTERNAL", null, 45, 14),
+            context, repo, ConfigRepo(), new FakeTimeProvider(FixedNow), CancellationToken.None);
+
+        (await ExecuteAsync(context, result)).Status.ShouldBe(StatusCodes.Status200OK);
+        passedVersion.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Route_get_etag_is_accepted_by_the_next_write()
     {
         var calls = new List<string>();
@@ -182,12 +244,14 @@ public sealed class ConsentAdminWriteConditionTests
     public async Task DryRun_writes_nothing_and_answers_the_same_document()
     {
         var calls = new List<string>();
-        var dry = AdminContext(query: "?dryRun=true");
-        var real = AdminContext();
+        var tag = "\"" + ConsentWorkflowAdminEndpoints.RouteETag(StoredRoute) + "\"";
+        var dry = AdminContext(ifMatch: tag, query: "?dryRun=true");
+        var real = AdminContext(ifMatch: tag);
 
         var dryResult = await ExecuteAsync(dry, await UpsertRouteAsync(dry, calls, StoredRoute));
         calls.ShouldNotContain(nameof(IConsentWorkflowAdminRepository.UpsertWorkflowRouteAsync));
         var drySystem = AdminContext(query: "?dryRun=true");
+        drySystem.Request.Headers.IfNoneMatch = "*";
         (await ExecuteAsync(drySystem, await UpsertSystemAsync(drySystem, calls, UnknownSystemId))).Status.ShouldBe(StatusCodes.Status200OK);
         calls.ShouldNotContain(nameof(IConsentWorkflowAdminRepository.UpsertExternalWorkflowSystemAsync));
         var realResult = await ExecuteAsync(real, await UpsertRouteAsync(real, calls, StoredRoute));

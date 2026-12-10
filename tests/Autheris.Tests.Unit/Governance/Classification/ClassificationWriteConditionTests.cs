@@ -68,6 +68,34 @@ public sealed class ClassificationWriteConditionTests
     }
 
     [Fact]
+    public async Task Concurrent_writer_after_read_returns_412_without_write()
+    {
+        var (service, store) = Build();
+        var created = (await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("v1"), ClassificationAdminScope.Tenant)).Value!;
+        var tag = ClassificationAdminService.EntityTag(created.Version);
+
+        // Another writer commits between the service's read (where the tag still matches) and the store's compare-and-set.
+        store.BeforeConditionalWrite = () => store.Definitions["CUSTOM"] = store.Definitions["CUSTOM"] with { DisplayName = "other", Version = created.Version + 1 };
+        var result = await service.UpsertClassificationAsync(GovernanceAdmin(), "CUSTOM", Definition("mine"), ClassificationAdminScope.Tenant, ifMatch: [tag]);
+
+        result.Status.ShouldBe(ClassificationAdminStatus.PreconditionFailed);
+        store.Definitions["CUSTOM"].DisplayName.ShouldBe("other");
+    }
+
+    [Fact]
+    public async Task Create_only_precondition_creates_once_and_refuses_an_existing_rule()
+    {
+        var (service, store) = Build();
+
+        var first = await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Tenant, ifMatch: EntityTagMatch.CreateOnly);
+        var second = await service.UpsertMaskRuleAsync(GovernanceAdmin(), "CUSTOM", Rule(), ClassificationAdminScope.Tenant, ifMatch: EntityTagMatch.CreateOnly);
+
+        first.IsOk.ShouldBeTrue();
+        second.Status.ShouldBe(ClassificationAdminStatus.PreconditionFailed);
+        store.MaskRules["CUSTOM"].Version.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Star_on_missing_classification_returns_412_and_creates_nothing()
     {
         var (service, store) = Build();

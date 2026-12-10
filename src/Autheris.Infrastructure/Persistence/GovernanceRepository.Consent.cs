@@ -87,24 +87,24 @@ public partial class GovernanceRepository
 
         public const string SelectWorkflowRoutesByTenantSql =
             @"SELECT tenant_id, scope_kind, scope_ref, mode, external_system_id, max_duration_days,
-                     request_timeout_days, require_resolvable_approver, updated_by, updated_at
+                     request_timeout_days, require_resolvable_approver, updated_by, updated_at, row_version
               FROM CONSENT_WORKFLOW_ROUTES
               WHERE tenant_id = @tenant";
 
         public const string SelectExternalWorkflowSystemByIdSql =
-            @"SELECT id, tenant_id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role
+            @"SELECT id, tenant_id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role, row_version
               FROM EXTERNAL_WORKFLOW_SYSTEMS
               WHERE id = @id AND tenant_id = @tenant";
 
         // The system row held for an update that still lets event appends read it (they read the row after the tenant event lock).
         public const string LockExternalWorkflowSystemByIdPgSql =
-            @"SELECT id, tenant_id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role
+            @"SELECT id, tenant_id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role, row_version
               FROM EXTERNAL_WORKFLOW_SYSTEMS
               WHERE id = @id AND tenant_id = @tenant
               FOR NO KEY UPDATE";
 
         public const string LockExternalWorkflowSystemByIdSsSql =
-            @"SELECT id, tenant_id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role
+            @"SELECT id, tenant_id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role, row_version
               FROM EXTERNAL_WORKFLOW_SYSTEMS WITH (UPDLOCK, ROWLOCK)
               WHERE id = @id AND tenant_id = @tenant";
 

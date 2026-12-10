@@ -312,6 +312,11 @@ public sealed class Issue390DeclarationPathTests : IDisposable
         var context = Context();
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object?> { ["keys"] = dto })));
         context.Features.Set(new Autheris.Domain.Audit.AuditContext());
+        if (context.Request.Headers.IfMatch.Count == 0)
+        {
+            context.Request.Headers.IfMatch = "*";
+        }
+
         var service = new Autheris.Application.Governance.Services.DatasetCatalogAdminService(
             _repo, new NoOwnership(), _audit,
             new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }),

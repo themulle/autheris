@@ -21,6 +21,40 @@ public abstract class ClassificationContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
+    public async Task Stale_expected_version_is_refused_without_write()
+    {
+        if (!Store.IsAvailable) return;
+
+        var code = "CAS_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        DataClassification Def(string name) => new()
+        {
+            Scope = Store.TenantA.Value, Code = code, DisplayName = name, RestrictionRank = 50, UpdatedBy = "admin-a", UpdatedAt = FixedTime, Version = 1
+        };
+
+        var created = await Classifications.UpsertClassificationAsync(Def("v1"), 0);
+        created.Version.Should().Be(1);
+        await ((Func<Task>)(() => Classifications.UpsertClassificationAsync(Def("again"), 0)))
+            .Should().ThrowAsync<Autheris.Application.Common.ResourcePreconditionFailedException>();
+        (await Classifications.UpsertClassificationAsync(Def("v2"), 1)).Version.Should().Be(2);
+        await ((Func<Task>)(() => Classifications.UpsertClassificationAsync(Def("stale"), 1)))
+            .Should().ThrowAsync<Autheris.Application.Common.ResourcePreconditionFailedException>();
+
+        var stored = await Classifications.GetClassificationAsync(Store.TenantA.Value, code);
+        stored!.DisplayName.Should().Be("v2");
+        stored.Version.Should().Be(2);
+
+        var rule = new ClassificationMaskRule
+        {
+            Scope = Store.TenantA.Value, Code = code, MaskFunction = MaskFunction.Redact, UpdatedBy = "admin-a", UpdatedAt = FixedTime, Version = 1
+        };
+        (await Classifications.UpsertClassificationMaskRuleAsync(rule, 0)).Version.Should().Be(1);
+        await ((Func<Task>)(() => Classifications.UpsertClassificationMaskRuleAsync(rule with { MaskFunction = MaskFunction.Nullify }, 0)))
+            .Should().ThrowAsync<Autheris.Application.Common.ResourcePreconditionFailedException>();
+        (await Classifications.GetClassificationMaskRuleAsync(Store.TenantA.Value, code))!.MaskFunction.Should().Be(MaskFunction.Redact);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
         if (!Store.IsAvailable) return;
@@ -33,7 +67,7 @@ public abstract class ClassificationContract : GovernanceContractBase
             RestrictionRank = 50,
             UpdatedBy = "admin-a",
             UpdatedAt = FixedTime
-        });
+        }, null);
 
         await Classifications.UpsertClassificationAsync(new DataClassification
         {
@@ -43,7 +77,7 @@ public abstract class ClassificationContract : GovernanceContractBase
             RestrictionRank = 50,
             UpdatedBy = "admin-b",
             UpdatedAt = FixedTime
-        });
+        }, null);
 
         var tenantARows = await Classifications.GetClassificationsAsync(Store.TenantA.Value);
         tenantARows.Select(r => r.Code).Should().Contain("TENANT_A_ONLY").And.NotContain("TENANT_B_ONLY");
@@ -63,7 +97,7 @@ public abstract class ClassificationContract : GovernanceContractBase
             RestrictionRank = 55,
             UpdatedBy = "admin-b",
             UpdatedAt = FixedTime
-        });
+        }, null);
 
         await Classifications.UpsertClassificationAsync(new DataClassification
         {
@@ -73,7 +107,7 @@ public abstract class ClassificationContract : GovernanceContractBase
             RestrictionRank = 70,
             UpdatedBy = "admin-a",
             UpdatedAt = FixedTime
-        });
+        }, null);
 
         var tenantBRow = await Classifications.GetClassificationAsync(Store.TenantB.Value, "SHARED_CUSTOM");
         tenantBRow.Should().NotBeNull();
@@ -110,8 +144,8 @@ public abstract class ClassificationContract : GovernanceContractBase
             UpdatedAt = FixedTime
         };
 
-        var first = await Classifications.UpsertClassificationMaskRuleAsync(rule);
-        var second = await Classifications.UpsertClassificationMaskRuleAsync(rule);
+        var first = await Classifications.UpsertClassificationMaskRuleAsync(rule, null);
+        var second = await Classifications.UpsertClassificationMaskRuleAsync(rule, null);
 
         second.Scope.Should().Be(first.Scope);
         second.Code.Should().Be(first.Code);
@@ -136,7 +170,7 @@ public abstract class ClassificationContract : GovernanceContractBase
             UpdatedAt = FixedTime
         };
 
-        Func<Task> act = () => Classifications.UpsertClassificationAsync(invalidChild);
+        Func<Task> act = () => Classifications.UpsertClassificationAsync(invalidChild, null);
         await act.Should().ThrowAsync<ArgumentException>();
     }
 
@@ -176,7 +210,7 @@ public abstract class ClassificationContract : GovernanceContractBase
             IsActive = false,
             UpdatedBy = "admin-a",
             UpdatedAt = FixedTime
-        });
+        }, null);
 
         var activeOnly = await Classifications.GetClassificationsAsync(Store.TenantA.Value, includeInactive: false);
         activeOnly.Select(c => c.Code).Should().NotContain("RETIRED_TAG");

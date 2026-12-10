@@ -181,6 +181,12 @@ public sealed partial class DataProductService(
             : await _products.ReplaceProductAsync(product, existing.Version, definitionChanged ? revision : null, ct).ConfigureAwait(false);
         if (outcome.Status is not (ProductWriteStatus.Created or ProductWriteStatus.Replaced))
         {
+            // A conditional write lost to a writer that came in after the read: the precondition no longer holds.
+            if (command.IfMatch is not null && outcome.Status is (ProductWriteStatus.AlreadyExists or ProductWriteStatus.VersionMismatch))
+            {
+                throw new ResourcePreconditionFailedException();
+            }
+
             throw new ProductException(ProductFailure.Conflict, ProductErrorCodes.Conflict);
         }
 

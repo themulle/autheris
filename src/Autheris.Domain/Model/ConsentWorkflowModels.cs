@@ -289,7 +289,11 @@ public sealed record ConsentWorkflowRoute(
     int RequestTimeoutDays,
     bool RequireResolvableApprover,
     string UpdatedBy,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt)
+{
+    /// <summary>The stored row version (raised by every write; 0 when not read from the store). The compare-and-set token of an admin write.</summary>
+    public long RowVersion { get; init; }
+}
 
 /// <summary>
 /// Role of an external workflow system (issue #1161). <see cref="Workflow"/> systems can be route targets and decide routed requests;
@@ -368,6 +372,9 @@ public sealed record ExternalWorkflowSystem(
     DateTimeOffset? DisabledAt,
     ExternalWorkflowSystemRole Role = ExternalWorkflowSystemRole.Workflow)
 {
+    /// <summary>The stored row version (raised by every write; 0 when not read from the store). The compare-and-set token of an admin write.</summary>
+    public long RowVersion { get; init; }
+
     /// <summary>True for an enabled observer (issue #1161).</summary>
     public bool IsActiveObserver => Enabled && Role == ExternalWorkflowSystemRole.Observer;
 

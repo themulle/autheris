@@ -556,7 +556,7 @@ public sealed class ClassificationAccessResolverTests
             MaskFunction = MaskFunction.Nullify,
             UpdatedBy = ApproverSid.Value,
             UpdatedAt = FixedNow
-        });
+        }, null);
 
         var v2 = await resolver.LoadCatalogAsync(Tenant.Value);
         v2.MaskRules[ClassificationScopes.PiiCode].MaskFunction.ShouldBe(MaskFunction.Nullify);

@@ -44,6 +44,7 @@ public partial class GovernanceRepository : IClassificationRepository
 
     public async Task<DataClassification> UpsertClassificationAsync(
         DataClassification classification,
+        int? expectedVersion,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(classification);
@@ -80,6 +81,7 @@ public partial class GovernanceRepository : IClassificationRepository
                 }
 
                 stored = await ReadClassificationInTxAsync(conn, tx, normalized.Scope, normalized.Code, ct).ConfigureAwait(false);
+                EnsureVersionAdvancedFrom(expectedVersion, stored?.Version);
                 newVersion = await BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
             }
@@ -97,6 +99,19 @@ public partial class GovernanceRepository : IClassificationRepository
         }
 
         return stored ?? normalized;
+    }
+
+    /// <summary>
+    /// Compare-and-set after the upsert, inside its transaction: the upsert raises the stored version by one (or inserts version 1) against the
+    /// latest committed row, so the write is the caller's only when the version it read is exactly one below the stored one. Anything else means a
+    /// writer came in between; the exception rolls the write back. A null expectation is an unconditional write.
+    /// </summary>
+    internal static void EnsureVersionAdvancedFrom(long? expectedVersion, long? storedVersion)
+    {
+        if (expectedVersion is { } expected && storedVersion != expected + 1)
+        {
+            throw new Autheris.Application.Common.ResourcePreconditionFailedException();
+        }
     }
 
     public async Task<bool> IsClassificationReferencedAsync(
@@ -165,6 +180,7 @@ public partial class GovernanceRepository : IClassificationRepository
 
     public async Task<ClassificationMaskRule> UpsertClassificationMaskRuleAsync(
         ClassificationMaskRule rule,
+        int? expectedVersion,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(rule);
@@ -196,6 +212,7 @@ public partial class GovernanceRepository : IClassificationRepository
                 }
 
                 stored = await ReadMaskRuleInTxAsync(conn, tx, normalized.Scope, normalized.Code, ct).ConfigureAwait(false);
+                EnsureVersionAdvancedFrom(expectedVersion, stored?.Version);
                 newVersion = await BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
             }

@@ -46,7 +46,7 @@ public sealed class ClassificationAuditTests
             Version = 1,
             UpdatedBy = "admin",
             UpdatedAt = FixedNow
-        });
+        }, null);
 
         var emailColId = Guid.NewGuid();
         var ssnColId = Guid.NewGuid();

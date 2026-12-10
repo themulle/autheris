@@ -362,6 +362,8 @@ CREATE INDEX ix_consents_tenant_grantee ON dbo.CONSENTS (tenant_id, grantee_sid_
 CREATE INDEX ix_consents_expiry ON dbo.CONSENTS (valid_to) WHERE is_revoked = 0;
 -- Tenant-scoped keyset paging (ORDER BY id, id > @after).
 CREATE INDEX ix_consents_tenant_id ON dbo.CONSENTS (tenant_id, id);
+-- #1790: request activation checks look up the consents of one request by equality (the filtered indexes below cannot serve it).
+CREATE INDEX ix_consents_request ON dbo.CONSENTS (tenant_id, consent_request_id);
 
 -- 0051: per consent request at most one consent exists per profile item and renewal generation.
 -- (The OpenMetadata sync marker is shared by many sync consents and is therefore excluded.)
@@ -435,6 +437,9 @@ CREATE INDEX IX_CONSENT_REQUESTS_REQUESTER_STATUS ON dbo.CONSENT_REQUESTS (tenan
 CREATE INDEX IX_CONSENT_REQUESTS_BUNDLE ON dbo.CONSENT_REQUESTS (tenant_id, bundle_id);
 -- Status first: serves the cross-tenant timeout sweep (status IN (...)) and the tenant inbox (status IN (...) AND tenant_id = @t).
 CREATE INDEX ix_consent_requests_status ON dbo.CONSENT_REQUESTS (status, tenant_id);
+-- #1790: an external reference names one request per tenant and external system (a retried create cannot add a second one).
+CREATE UNIQUE INDEX ux_consent_requests_external_ref ON dbo.CONSENT_REQUESTS (tenant_id, external_system_id, external_reference)
+    WHERE external_reference IS NOT NULL;
 
 CREATE TABLE dbo.APPROVAL_STEPS (
     id NVARCHAR(128) NOT NULL PRIMARY KEY,
@@ -484,6 +489,7 @@ CREATE TABLE dbo.CONSENT_WORKFLOW_ROUTES (
     require_resolvable_approver BIT NOT NULL CONSTRAINT DF_CONSENT_WORKFLOW_ROUTES_require_resolvable_approver DEFAULT 1,
     updated_by NVARCHAR(256) NOT NULL,
     updated_at DATETIMEOFFSET NOT NULL,
+    row_version BIGINT NOT NULL CONSTRAINT DF_CONSENT_WORKFLOW_ROUTES_row_version DEFAULT 1,
     CONSTRAINT PK_CONSENT_WORKFLOW_ROUTES PRIMARY KEY (tenant_id, scope_kind, scope_ref)
 );
 
@@ -498,7 +504,8 @@ CREATE TABLE dbo.EXTERNAL_WORKFLOW_SYSTEMS (
     created_by NVARCHAR(256) NOT NULL,
     created_at DATETIMEOFFSET NOT NULL,
     disabled_at DATETIMEOFFSET NULL,
-    system_role NVARCHAR(16) NOT NULL CONSTRAINT DF_EXTERNAL_WORKFLOW_SYSTEMS_system_role DEFAULT N'WORKFLOW'
+    system_role NVARCHAR(16) NOT NULL CONSTRAINT DF_EXTERNAL_WORKFLOW_SYSTEMS_system_role DEFAULT N'WORKFLOW',
+    row_version BIGINT NOT NULL CONSTRAINT DF_EXTERNAL_WORKFLOW_SYSTEMS_row_version DEFAULT 1
 );
 CREATE UNIQUE INDEX UX_EXTERNAL_WORKFLOW_SYSTEMS_TENANT_CLIENT ON dbo.EXTERNAL_WORKFLOW_SYSTEMS (tenant_id, client_id);
 CREATE INDEX IX_EXTERNAL_WORKFLOW_SYSTEMS_TENANT_ROLE ON dbo.EXTERNAL_WORKFLOW_SYSTEMS (tenant_id, system_role, enabled);
@@ -737,6 +744,27 @@ CREATE NONCLUSTERED INDEX IX_ACCESS_PROFILE_ASSIGNMENTS_SUBJECT
     ON dbo.ACCESS_PROFILE_ASSIGNMENTS(tenant_id, subject_type, subject_norm);
 CREATE NONCLUSTERED INDEX IX_ACCESS_PROFILE_ASSIGNMENTS_STATUS ON dbo.ACCESS_PROFILE_ASSIGNMENTS (tenant_id, status);
 CREATE UNIQUE NONCLUSTERED INDEX UX_ACCESS_PROFILE_ASSIGNMENTS_ID ON dbo.ACCESS_PROFILE_ASSIGNMENTS (tenant_id, assignment_id);
+
+-- #1790: append-only history of assignment decisions (approve, reject, renew), written in the decision transaction, so a decision
+-- survives a re-request that replaces the assignment row.
+CREATE TABLE dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS (
+    decision_id UNIQUEIDENTIFIER NOT NULL,
+    tenant_id NVARCHAR(64) NOT NULL,
+    assignment_id UNIQUEIDENTIFIER NOT NULL,
+    profile_id NVARCHAR(128) NOT NULL,
+    subject_type NVARCHAR(32) NOT NULL,
+    subject_norm NVARCHAR(256) NOT NULL,
+    decision NVARCHAR(16) NOT NULL,
+    decided_by NVARCHAR(256) NOT NULL,
+    decided_at DATETIMEOFFSET NOT NULL,
+    reason NVARCHAR(512) NULL,
+    CONSTRAINT PK_ACCESS_PROFILE_ASSIGNMENT_DECISIONS PRIMARY KEY (tenant_id, decision_id),
+    CONSTRAINT FK_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_PROFILE FOREIGN KEY (tenant_id, profile_id)
+        REFERENCES dbo.ACCESS_PROFILES (tenant_id, profile_id) ON DELETE CASCADE,
+    CONSTRAINT CK_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_DECISION CHECK (decision IN (N'APPROVED', N'REJECTED', N'RENEWED'))
+);
+CREATE NONCLUSTERED INDEX IX_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_ASSIGNMENT
+    ON dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS (tenant_id, assignment_id, decided_at);
 
 CREATE TABLE dbo.VIRTUAL_FILTER_GENERATION (
     id INT NOT NULL PRIMARY KEY CHECK (id = 1),

@@ -120,7 +120,7 @@ public static class CallerAttributeAdminEndpoints
             var body = await ReadAsync<DefinitionBody>(context).ConfigureAwait(false);
             var tenant = EndpointSecurity.GetRequestTenant(context);
 
-            if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
+            if (!IfMatchPrecondition.TryRead(context, required: true, out var expected, out var preconditionError))
             {
                 return preconditionError!;
             }
@@ -181,7 +181,7 @@ public static class CallerAttributeAdminEndpoints
             var body = await ReadAsync<ServiceSetBody>(context).ConfigureAwait(false);
             var tenant = EndpointSecurity.GetRequestTenant(context);
 
-            if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
+            if (!IfMatchPrecondition.TryRead(context, required: true, out var expected, out var preconditionError))
             {
                 return preconditionError!;
             }

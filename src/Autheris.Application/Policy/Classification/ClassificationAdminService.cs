@@ -241,8 +241,13 @@ public sealed class ClassificationAdminService(
                 return ClassificationAdminResults.Ok(candidate with { Version = existing?.Version ?? 0 });
             }
 
-            var stored = await _repository.UpsertClassificationAsync(candidate, ct).ConfigureAwait(false);
+            // A conditional write compares against the version read above, in the store's transaction: a writer in between makes it fail.
+            var stored = await _repository.UpsertClassificationAsync(candidate, ifMatch is null ? null : existing?.Version ?? 0, ct).ConfigureAwait(false);
             return ClassificationAdminResults.Ok(stored);
+        }
+        catch (ResourcePreconditionFailedException)
+        {
+            return PreconditionFailed<DataClassification>();
         }
         catch (ArgumentException ex)
         {
@@ -312,8 +317,12 @@ public sealed class ClassificationAdminService(
                 return ClassificationAdminResults.Ok(candidate with { Version = existing?.Version ?? 0 });
             }
 
-            var stored = await _repository.UpsertClassificationMaskRuleAsync(candidate, ct).ConfigureAwait(false);
+            var stored = await _repository.UpsertClassificationMaskRuleAsync(candidate, ifMatch is null ? null : existing?.Version ?? 0, ct).ConfigureAwait(false);
             return ClassificationAdminResults.Ok(stored);
+        }
+        catch (ResourcePreconditionFailedException)
+        {
+            return PreconditionFailed<ClassificationMaskRule>();
         }
         catch (ArgumentException ex)
         {

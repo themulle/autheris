@@ -127,6 +127,7 @@ public sealed class VirtualFilterSingleApprovalTests
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete
         };
         ctx.Response.Body = new MemoryStream();
+        ctx.Request.Headers.IfNoneMatch = "*";
         if (body != null)
         {
             ctx.Request.ContentType = "application/json";

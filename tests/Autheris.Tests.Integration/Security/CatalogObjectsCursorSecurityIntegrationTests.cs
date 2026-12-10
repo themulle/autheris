@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Integration.Security;
 
+using Autheris.Tests.Integration.TestSupport;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -110,7 +111,7 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
                     });
                 }
 
-                using var hideResponse = await admin.PatchAsync(
+                using var hideResponse = await admin.PatchWithETagAsync(
                     $"/api/v1/catalog/datasets/{hiddenId}/catalog-settings",
                     System.Net.Http.Json.JsonContent.Create(new { hidden = true }));
                 hideResponse.StatusCode.ShouldBe(HttpStatusCode.OK);

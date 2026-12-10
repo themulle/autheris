@@ -160,7 +160,7 @@ public sealed class ProductWriteConditionTests
         var stored = "\"" + product.Version + "\"";
 
         // GOV-3: the dry run names the stored row's tag, never the prospective version + 1.
-        var dry = AdminContext("""{"ownerGroupSid":"S-1-5-21-1002"}""", "?dryRun=true");
+        var dry = AdminContext("""{"ownerGroupSid":"S-1-5-21-1002"}""", "?dryRun=true", ifMatch: stored);
         await ExecuteAsync(dry, await ProductEndpoints.SetOwnerGroupAsync("sales.orders_view", dry, _h.Service));
         dry.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         dry.Response.Headers.ETag.ToString().ShouldBe(stored);

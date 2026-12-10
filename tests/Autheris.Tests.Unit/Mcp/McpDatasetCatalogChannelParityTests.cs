@@ -102,7 +102,7 @@ public sealed class McpDatasetCatalogChannelParityTests
     [Fact]
     public async Task SetCatalog_DryRun_NoWrite_NoPendingConfirmable()
     {
-        var result = await Run("""{"dataset":"sales.dbo.orders","state":"quarantined","dryRun":true}""", _h.Service());
+        var result = await Run("""{"dataset":"sales.dbo.orders","state":"quarantined","dryRun":true,"ifMatch":"*"}""", _h.Service());
 
         result.IsSuccess.ShouldBeTrue();
         using var doc = JsonDocument.Parse(result.ContentJson);
@@ -174,13 +174,14 @@ public sealed class McpDatasetCatalogChannelParityTests
         ctx.User = DatasetSettingsHarness.Root();
         ctx.Request.Body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(body));
         ctx.Features.Set(new Autheris.Domain.Audit.AuditContext());
+        ctx.Request.Headers.IfMatch = "*";
         var restResult = await CatalogApiEndpoints.PatchDatasetCatalogSettingsHandler(Dataset, ctx, rest.Service(), default);
         var restCtx = new DefaultHttpContext { RequestServices = ctx.RequestServices };
         restCtx.Response.Body = new MemoryStream();
         await restResult.ExecuteAsync(restCtx);
         restCtx.Response.StatusCode.ShouldBe(200);
 
-        var mcpResult = await Run(Confirmed("{\"dataset\":\"sales.dbo.orders\"," + body[1..]), mcp.Service());
+        var mcpResult = await Run(Confirmed("{\"dataset\":\"sales.dbo.orders\",\"ifMatch\":\"*\"," + body[1..]), mcp.Service());
 
         mcpResult.IsSuccess.ShouldBeTrue();
         mcp.Store.ETag.ShouldBe(rest.Store.ETag);
