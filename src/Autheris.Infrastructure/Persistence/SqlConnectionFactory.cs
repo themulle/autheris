@@ -137,6 +137,11 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
             _ => throw UnsupportedProvider(options.Provider)
         };
 
+        // SQL Server: a failure that leaves the session unusable (here or in any later command or read) clears the pool of the connection.
+        var recovery = dialect == DatabaseDialect.SqlServer
+            ? new SqlServerConnectionRecovery(ResolveDataSourceName(options, matchWriteConnection: true), null, _services?.GetService<SourceConnectionFailureTracker>(), _logger)
+            : null;
+
         try
         {
             try
@@ -214,10 +219,16 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
             }
 
             // the raw driver connection never leaves this factory: every statement is checked for source metadata reads first.
-            return WrapWithMetadataGuard(connection, dialect);
+            return WrapWithMetadataGuard(connection, dialect, recovery);
         }
-        catch
+        catch (Exception ex)
         {
+            // a pooled session that fails its pinning commands must not be handed out again
+            if (connection.State != System.Data.ConnectionState.Closed)
+            {
+                recovery?.Observe(connection, ex);
+            }
+
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
@@ -233,8 +244,8 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
     }
 
     /// <summary>Wraps a driver connection in <see cref="MetadataGuardedConnection"/> wired to factory violation telemetry.</summary>
-    internal DbConnection WrapWithMetadataGuard(DbConnection connection, DatabaseDialect dialect) =>
-        new MetadataGuardedConnection(connection, dialect, rule => ReportViolation(dialect, rule));
+    internal DbConnection WrapWithMetadataGuard(DbConnection connection, DatabaseDialect dialect, SqlServerConnectionRecovery? recovery = null) =>
+        new MetadataGuardedConnection(connection, dialect, rule => ReportViolation(dialect, rule), recovery);
 
     /// <summary>Warning and audit event for a blocked statement: dialect and rule id only, never the statement.</summary>
     private void ReportViolation(DatabaseDialect dialect, string rule)
