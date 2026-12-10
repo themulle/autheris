@@ -298,7 +298,7 @@ The client message is always the fixed message of the code; it never contains `E
 - `SQL_POLICY_VIOLATION` is reserved for statement-level rules that do not depend on a table: DDL, a function that is not permitted, a read-only token, a missing write grant or DML transport gate, a table-less statement (with a fixed `hint`: name a table of the source or ask `SHOW FUNCTIONS FROM <source>`; MCP `query_sql` answers the same). A refused function carries a `hint` that names `SHOW FUNCTIONS FROM <source>` and, where the source has one, the permitted form on its dialect (for example `datediff(day, start_date, end_date)` on SQL Server for `date_diff`).
 - `SQL_COMPILER_INVARIANT` and `DML_CHECKED_EXECUTION_REQUIRED` are counted by `autheris_sql_compiler_invariant_failures_total`.
 - Other codes of the tenant middleware: 403 `TENANT_UNKNOWN`, 429 `TENANT_REGISTRATION_RATE_LIMITED`, 503 `TENANT_REGISTRY_UNAVAILABLE`, 403 `CROSS_TENANT_ACCESS_FORBIDDEN`, 401 `UNAUTHORIZED_NO_SID`.
-- GitOps declaration endpoints (for example `/consents/apply`) answer a curated 400 without the JSON parser message.
+- GitOps declaration endpoints (for example `/consent-manifests/apply`) answer a curated 400 without the JSON parser message.
 
 ### 5.7 Error sanitization
 
