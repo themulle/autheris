@@ -530,8 +530,8 @@
         },
         {
           "name": "decided_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -591,8 +591,8 @@
         },
         {
           "name": "failed_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -1216,8 +1216,8 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -1329,14 +1329,14 @@
         },
         {
           "name": "approved_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -1400,8 +1400,8 @@
         },
         {
           "name": "approved_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -1412,8 +1412,8 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -1515,8 +1515,8 @@
         },
         {
           "name": "uploaded_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -1963,8 +1963,8 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -2500,14 +2500,14 @@
         },
         {
           "name": "requested_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "requested_valid_to",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -3083,14 +3083,14 @@
         },
         {
           "name": "valid_from",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "valid_to",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -3107,8 +3107,8 @@
         },
         {
           "name": "revoked_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -3354,8 +3354,8 @@
         },
         {
           "name": "day",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATE",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -4221,8 +4221,8 @@
         },
         {
           "name": "approved_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -4239,8 +4239,8 @@
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -5080,8 +5080,8 @@
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -5188,14 +5188,14 @@
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -5269,8 +5269,8 @@
         },
         {
           "name": "locked_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -5336,20 +5336,20 @@
         },
         {
           "name": "deactivated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -5733,8 +5733,8 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -5990,14 +5990,14 @@
         },
         {
           "name": "last_contact_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
           "name": "last_write_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -6068,8 +6068,8 @@
         },
         {
           "name": "imported_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -6097,8 +6097,8 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -6647,8 +6647,8 @@
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -6968,8 +6968,8 @@
         },
         {
           "name": "first_seen_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -7038,20 +7038,20 @@
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "retired_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": true
         }
       ],
@@ -7090,14 +7090,14 @@
         },
         {
           "name": "created_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -8037,8 +8037,8 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -8135,8 +8135,8 @@
         },
         {
           "name": "updated_at",
-          "type": "NVARCHAR",
-          "family": "string",
+          "type": "DATETIMEOFFSET",
+          "family": "datetime",
           "nullable": false
         },
         {

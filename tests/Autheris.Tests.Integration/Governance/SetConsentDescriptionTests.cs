@@ -146,7 +146,7 @@ public sealed class SetConsentDescriptionTests : IDisposable
         {
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = "UPDATE CONSENTS SET valid_to = @t WHERE id = @id";
-            cmd.Parameters.AddWithValue("@t", DateTimeOffset.UtcNow.AddMinutes(-5).ToString("O"));
+            cmd.Parameters.AddWithValue("@t", DateTimeOffset.UtcNow.AddMinutes(-5));
             cmd.Parameters.AddWithValue("@id", expired.Id.ToString());
             await cmd.ExecuteNonQueryAsync();
         }

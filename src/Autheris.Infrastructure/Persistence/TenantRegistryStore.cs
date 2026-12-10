@@ -129,7 +129,7 @@ internal static class TenantRegistryStore
     {
         await using var cmd = Command(connection,
             "INSERT INTO TENANT_REGISTRY (normalized_key, tenant_id, collided, first_seen_at) VALUES (@k, @t, @c, @at)",
-            ("@k", key), ("@t", tenant), ("@c", collided ? 1 : 0), ("@at", DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
+            ("@k", key), ("@t", tenant), ("@c", collided ? 1 : 0), ("@at", UtcTimestamp.Now()));
         try
         {
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

@@ -40,7 +40,7 @@ public sealed class ConsentGrantSqlCoreGoldenTests
 
         await ConsentGrantSqlCore.ReadRevokeTargetAsync(conn, tx, RevokeTargetSql(dialect), consentId, Actor, CancellationToken.None);
         await ConsentGrantSqlCore.MarkRevokedAsync(conn, tx, consentId, Actor, "because", clock, CancellationToken.None);
-        conn.ScalarResult = Now.AddDays(1).ToString("O");
+        conn.ScalarResult = Now.AddDays(1).ToUniversalTime();
         var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(consentId, Tenant, "desc"), clock, CancellationToken.None);
 
         updated.ShouldBeTrue();
@@ -54,7 +54,7 @@ public sealed class ConsentGrantSqlCoreGoldenTests
         conn.Commands[1].CommandText.ShouldBe(golden.Fragment("RevokeConsentInTransactionAsync", "UPDATE CONSENTS SET is_revoked = 1"));
         conn.Commands[1].TransactionSet.ShouldBeTrue();
         kit.ShouldBindExactly(
-            conn.Commands[1], ("@id", consentId.ToString()), ("@by", Actor.Value), ("@now", Now.ToString("O")), ("@reason", "because"));
+            conn.Commands[1], ("@id", consentId.ToString()), ("@by", Actor.Value), ("@now", Now.ToUniversalTime()), ("@reason", "because"));
 
         conn.Commands[2].CommandText.ShouldBe(golden.Fragment("UpdateConsentDescriptionInTransactionAsync", "SELECT valid_to"));
         conn.Commands[2].TransactionSet.ShouldBeTrue();
@@ -114,7 +114,7 @@ public sealed class ConsentGrantSqlCoreGoldenTests
     {
         using var conn = DialectKit.PostgreSql.NewConnection();
         await using var tx = await conn.BeginTransactionAsync();
-        conn.ScalarResult = Now.AddSeconds(-1).ToString("O");
+        conn.ScalarResult = Now.AddSeconds(-1).ToUniversalTime();
 
         var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(Guid.NewGuid(), Tenant, "x"), new FakeTimeProvider(Now), CancellationToken.None);
 

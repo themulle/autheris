@@ -60,7 +60,7 @@ CREATE TABLE POLICY_EPOCHS (
     schema_name TEXT NOT NULL,
     table_name TEXT NOT NULL,
     epoch INTEGER NOT NULL,
-    updated_at TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
     change_version BIGINT NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX ux_policy_epochs_natural_ci
@@ -138,14 +138,14 @@ CREATE TABLE TABLE_TAGS (
     tag TEXT NOT NULL,
     source TEXT NOT NULL,
     created_by TEXT NOT NULL,
-    created_at TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (table_id, tag)
 );
 
 CREATE TABLE TABLE_CATALOG_SETTINGS (
     table_id TEXT PRIMARY KEY REFERENCES TABLES (id) ON DELETE CASCADE,
     updated_by TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
     min_group_size INTEGER NULL,
     non_personal BOOLEAN NULL,
     discovery_hidden BOOLEAN NOT NULL DEFAULT FALSE,
@@ -163,7 +163,7 @@ CREATE TABLE SEMANTIC_MANIFESTS (
     metrics_count INTEGER NOT NULL,
     manifest_json TEXT NOT NULL,
     imported_by TEXT NOT NULL,
-    imported_at TEXT NOT NULL
+    imported_at TIMESTAMPTZ NOT NULL
 );
 
 -- 0014, 0040: authorized data discovery
@@ -172,7 +172,7 @@ CREATE TABLE COLUMN_CATALOG_SETTINGS (
     column_name CHARACTER VARYING(256) NOT NULL,
     discovery_hidden BOOLEAN NOT NULL DEFAULT FALSE,
     updated_by TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (table_id, column_name)
 );
 
@@ -184,7 +184,7 @@ CREATE TABLE CATALOG_DISCOVERY_ARTIFACTS (
     statistics_json TEXT NULL,
     content_sha256 CHARACTER(64) NOT NULL,
     uploaded_by TEXT NOT NULL,
-    uploaded_at TEXT NOT NULL,
+    uploaded_at TIMESTAMPTZ NOT NULL,
     schema_version INTEGER NOT NULL,
     provenance VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN',
     CONSTRAINT pk_catalog_discovery_artifacts PRIMARY KEY (table_id, provenance),
@@ -321,11 +321,11 @@ CREATE TABLE CONSENTS (
     grantee_type TEXT NOT NULL,
     grantee_sid TEXT,
     grantee_sid_norm TEXT,
-    valid_from TEXT NOT NULL,
-    valid_to TEXT NOT NULL,
+    valid_from TIMESTAMPTZ NOT NULL,
+    valid_to TIMESTAMPTZ NOT NULL,
     is_revoked INTEGER NOT NULL,
     revoked_by_sid TEXT,
-    revoked_at TEXT,
+    revoked_at TIMESTAMPTZ,
     revoke_reason TEXT,
     tenant_id TEXT NOT NULL,
     renewal_count INTEGER NOT NULL DEFAULT 0,
@@ -413,8 +413,8 @@ CREATE TABLE CONSENT_REQUESTS (
     requested_grantee_ref TEXT NOT NULL,
     business_justification TEXT NOT NULL,
     status TEXT NOT NULL,
-    requested_at TEXT NOT NULL,
-    requested_valid_to TEXT NOT NULL,
+    requested_at TIMESTAMPTZ NOT NULL,
+    requested_valid_to TIMESTAMPTZ NOT NULL,
     tenant_id TEXT NOT NULL,
     requester_identifiers_json TEXT,
     context_json TEXT,
@@ -462,7 +462,7 @@ CREATE TABLE APPROVAL_STEPS (
     approver_sid TEXT NOT NULL,
     decision TEXT NOT NULL,
     rejection_reason TEXT,
-    decided_at TEXT,
+    decided_at TIMESTAMPTZ,
     approver_identifiers_json TEXT NULL
 );
 CREATE UNIQUE INDEX ux_approval_steps_req_step
@@ -698,7 +698,7 @@ CREATE TABLE VIRTUAL_FILTERS (
     managed_path TEXT,
     managed_commit TEXT,
     updated_by TEXT,
-    updated_at TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
     parameters_json TEXT NULL,
     evaluation_mode VARCHAR(32) NOT NULL DEFAULT 'Live',
     key_set_max_age_seconds INTEGER NULL,
@@ -718,7 +718,7 @@ CREATE TABLE VIRTUAL_FILTER_ACCESS_PROFILES (
     managed_path TEXT,
     managed_commit TEXT,
     updated_by TEXT,
-    updated_at TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
     UNIQUE (tenant_id, name)
 );
 
@@ -801,9 +801,9 @@ CREATE TABLE CALLER_ATTRIBUTES (
     status INTEGER NOT NULL,
     created_by TEXT NOT NULL,
     approved_by TEXT,
-    approved_at TEXT,
+    approved_at TIMESTAMPTZ,
     updated_by TEXT,
-    updated_at TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
     UNIQUE (tenant_id, name)
 );
 
@@ -817,8 +817,8 @@ CREATE TABLE CALLER_ATTRIBUTE_SERVICE_SETS (
     status INTEGER NOT NULL,
     created_by TEXT NOT NULL,
     approved_by TEXT,
-    approved_at TEXT,
-    updated_at TEXT NOT NULL,
+    approved_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL,
     UNIQUE (tenant_id, application_id, attribute_name)
 );
 
@@ -1169,7 +1169,7 @@ CREATE TABLE TENANT_REGISTRY (
     normalized_key TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,
     collided INTEGER NOT NULL DEFAULT 0,
-    first_seen_at TEXT NOT NULL
+    first_seen_at TIMESTAMPTZ NOT NULL
 );
 
 CREATE TABLE IDENTITY_USERS (
@@ -1303,7 +1303,7 @@ CREATE TABLE autheris_cdc_watermarks (
     table_name TEXT NOT NULL,
     watermark BIGINT NOT NULL,
     fencing_token BIGINT NOT NULL,
-    updated_at TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
     updated_by TEXT NOT NULL,
     watermark_state TEXT NULL,
     PRIMARY KEY (source, domain_name, schema_name, table_name)
@@ -1398,7 +1398,7 @@ CREATE INDEX ix_cloudevent_subs_tenant ON CLOUDEVENT_SUBSCRIPTIONS (tenant_id, i
 CREATE TABLE CONSUMER_APP_QUERYNAME_DAILY (
     tenant_id TEXT NOT NULL,
     table_id TEXT NOT NULL,
-    day TEXT NOT NULL,
+    day DATE NOT NULL,
     application TEXT NOT NULL,
     query_name TEXT NOT NULL,
     calls BIGINT NOT NULL DEFAULT 0,
@@ -1517,8 +1517,8 @@ CREATE TABLE USAGE_TARIFF (
 -- Issue #281: runtime-managed, app-scoped trusted GraphQL documents (the runtime role never runs DDL)
 CREATE TABLE TRUSTED_DOCUMENT_APPS (
     app_id TEXT PRIMARY KEY,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
 );
 
 CREATE TABLE TRUSTED_DOCUMENT_APP_ORIGINS (
@@ -1531,9 +1531,9 @@ CREATE TABLE TRUSTED_DOCUMENT_APP_VERSIONS (
     app_id TEXT NOT NULL REFERENCES TRUSTED_DOCUMENT_APPS (app_id),
     version TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('active', 'retired')),
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    retired_at TEXT,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    retired_at TIMESTAMPTZ,
     PRIMARY KEY (app_id, version)
 );
 
@@ -1683,7 +1683,7 @@ CREATE TABLE AUDIT_DEAD_LETTER (
     id TEXT PRIMARY KEY,
     batch_json TEXT NOT NULL,
     error_message TEXT NOT NULL,
-    failed_at TEXT NOT NULL,
+    failed_at TIMESTAMPTZ NOT NULL,
     tenant_id TEXT NOT NULL
 );
 

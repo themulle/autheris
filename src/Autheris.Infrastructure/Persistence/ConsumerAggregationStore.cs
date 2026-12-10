@@ -32,7 +32,7 @@ internal static class ConsumerAggregationStore
         {
             ("@tenant_id", tenantId.Value),
             ("@table_id", tableId.ToString()),
-            ("@day", day),
+            ("@day", ParseDay(day)),
             ("@application", application),
             ("@query_name", queryName),
             ("@calls", calls)
@@ -50,11 +50,17 @@ internal static class ConsumerAggregationStore
     {
         // Bound retention window to max 400 days
         int boundedDays = Math.Clamp(retentionDays, 1, 400);
-        string cutoff = asOfUtc.AddDays(-boundedDays).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var cutoff = DateOnly.FromDateTime(asOfUtc.ToUniversalTime().AddDays(-boundedDays).UtcDateTime);
 
         var p = new (string Name, object? Value)[] { ("@cutoff", cutoff) };
         return await ExecuteAsync(connection, tx, "DELETE FROM CONSUMER_APP_QUERYNAME_DAILY WHERE day < @cutoff;", p, ct).ConfigureAwait(false);
     }
+
+    /// <summary>The stored day is a DATE column (bound as <see cref="DateOnly"/>); the port carries it as an ISO day (<c>yyyy-MM-dd</c>) and anything else is rejected.</summary>
+    private static DateOnly ParseDay(string day) =>
+        DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            ? parsed
+            : throw new ArgumentException("The day must be an ISO date (yyyy-MM-dd).", nameof(day));
 
     private static async Task<int> ExecuteAsync(DbConnection connection, DbTransaction? tx, string sql, (string Name, object? Value)[] parameters, CancellationToken ct)
     {

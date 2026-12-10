@@ -645,11 +645,11 @@ public sealed class SigningAuditChainAnchorStore : IAuditChainAnchorStore
 
     internal static byte[] Payload(AuditChainAnchor a) =>
         Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
-            $"anchor-ext-v1|{a.Sequence}|{a.EntryHash}|{a.UpdatedAt.ToUniversalTime():O}|{a.Signature}"));
+            $"anchor-ext-v1|{a.Sequence}|{a.EntryHash}|{UtcTimestamp.ToText(a.UpdatedAt)}|{a.Signature}"));
 
     internal static byte[] PurgePayload(AuditPurgeCheckpoint c) =>
         Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
-            $"purge-ext-v1|{c.FirstSurvivingSequence}|{c.SurvivingPrevHash}|{c.PurgedCount}|{c.PurgedThroughUtc.ToUniversalTime():O}|{c.CreatedAtUtc.ToUniversalTime():O}|{c.Signature}"));
+            $"purge-ext-v1|{c.FirstSurvivingSequence}|{c.SurvivingPrevHash}|{c.PurgedCount}|{UtcTimestamp.ToText(c.PurgedThroughUtc)}|{UtcTimestamp.ToText(c.CreatedAtUtc)}|{c.Signature}"));
 
     public AuditChainAnchor? Load()
     {

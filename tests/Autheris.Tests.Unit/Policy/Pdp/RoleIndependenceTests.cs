@@ -111,7 +111,7 @@ public sealed class RoleIndependenceTests
         foreach (var (name, type) in new (string, Type)[]
                  {
                      ("id", typeof(string)), ("table_id", typeof(string)), ("consent_request_id", typeof(string)), ("effect", typeof(string)),
-                     ("grantee_type", typeof(string)), ("grantee_sid", typeof(string)), ("valid_from", typeof(string)), ("valid_to", typeof(string)),
+                     ("grantee_type", typeof(string)), ("grantee_sid", typeof(string)), ("valid_from", typeof(DateTimeOffset)), ("valid_to", typeof(DateTimeOffset)),
                      ("is_revoked", typeof(int)), ("tenant_id", typeof(string))
                  })
         {
@@ -119,7 +119,7 @@ public sealed class RoleIndependenceTests
         }
 
         var now = DateTimeOffset.UtcNow;
-        rows.Rows.Add(Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), null, "Deny", "Role", null, now.AddDays(-1).ToString("O"), now.AddDays(1).ToString("O"), 0, "t");
+        rows.Rows.Add(Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), null, "Deny", "Role", null, now.AddDays(-1), now.AddDays(1), 0, "t");
         using var reader = rows.CreateDataReader();
         var consents = new List<Consent>();
 

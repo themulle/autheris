@@ -93,7 +93,7 @@ public sealed class ScimSchemaAndStoreTests
         var row = new object?[]
         {
             "u-1", "ext-1", "alice", "alice@example.com", "Alice", true, DBNull.Value,
-            created.ToString("O"), created.ToString("O"),
+            created, created,
             ValidAdSid, "imm-1", "alice@example.com", ValidEntraOid
         };
 

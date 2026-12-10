@@ -247,8 +247,8 @@ public partial class GovernanceRepository
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
-                var validFrom = DateTimeOffset.Parse(reader.GetString(6), CultureInfo.InvariantCulture);
-                var validTo = DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture);
+                var validFrom = UtcTimestamp.Read(reader, 6);
+                var validTo = UtcTimestamp.Read(reader, 7);
                 if (atTime >= validTo)
                 {
                     continue;
@@ -336,8 +336,8 @@ public partial class GovernanceRepository
                 Effect = Enum.Parse<ConsentEffect>(reader.GetString(3), ignoreCase: true),
                 GranteeType = GranteeTypeParsing.ParseStored(reader.GetString(4)),
                 GranteeSid = granteeSidStr != null ? new Sid(granteeSidStr) : (Sid?)null,
-                ValidFrom = DateTimeOffset.Parse(reader.GetString(6), CultureInfo.InvariantCulture),
-                ValidTo = DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture),
+                ValidFrom = UtcTimestamp.Read(reader, 6),
+                ValidTo = UtcTimestamp.Read(reader, 7),
                 IsRevoked = Convert.ToInt32(reader.GetValue(8), CultureInfo.InvariantCulture) == 1,
                 TenantId = StoredTenant.Parse(ConsentWorkflowSql.ReadOptionalString(reader, 9)),
                 GrantSource = ConsentWorkflowSql.ReadGrantSource(reader, 10),

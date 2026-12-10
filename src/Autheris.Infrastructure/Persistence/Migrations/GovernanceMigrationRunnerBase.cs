@@ -709,7 +709,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
         AddParameter(cmd, "@version", step.Version);
         AddParameter(cmd, "@name", step.Name);
         AddParameter(cmd, "@checksum", step.Checksum);
-        AddParameter(cmd, "@applied_at", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+        AddParameter(cmd, "@applied_at", UtcTimestamp.ToText(DateTimeOffset.UtcNow));
         AddParameter(cmd, "@applied_by", Environment.MachineName + "/" + Environment.UserName);
         try
         {

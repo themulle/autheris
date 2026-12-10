@@ -531,18 +531,18 @@ public sealed partial class AdvisoryRegressionTests
         dt.Columns.Add("effect", typeof(string));
         dt.Columns.Add("grantee_type", typeof(string));
         dt.Columns.Add("grantee_sid", typeof(string));
-        dt.Columns.Add("valid_from", typeof(string));
-        dt.Columns.Add("valid_to", typeof(string));
+        dt.Columns.Add("valid_from", typeof(DateTimeOffset));
+        dt.Columns.Add("valid_to", typeof(DateTimeOffset));
         dt.Columns.Add("is_revoked", typeof(int));
         dt.Columns.Add("revoked_by_sid", typeof(string));
-        dt.Columns.Add("revoked_at", typeof(string));
+        dt.Columns.Add("revoked_at", typeof(DateTimeOffset));
         dt.Columns.Add("revoke_reason", typeof(string));
         dt.Columns.Add("tenant_id", typeof(string));
         var now = DateTimeOffset.UtcNow;
         var tableId = Guid.NewGuid().ToString();
         foreach (var (sid, id) in rows)
         {
-            dt.Rows.Add(id.ToString(), tableId, DBNull.Value, "Allow", "User", sid, now.AddDays(-1).ToString("O"), now.AddDays(5).ToString("O"), 0, DBNull.Value, DBNull.Value, DBNull.Value, TenantA.Value);
+            dt.Rows.Add(id.ToString(), tableId, DBNull.Value, "Allow", "User", sid, now.AddDays(-1), now.AddDays(5), 0, DBNull.Value, DBNull.Value, DBNull.Value, TenantA.Value);
         }
 
         return dt;

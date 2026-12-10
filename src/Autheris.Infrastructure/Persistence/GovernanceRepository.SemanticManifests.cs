@@ -1,7 +1,6 @@
 namespace Autheris.Infrastructure.Persistence;
 
 using System;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
@@ -58,7 +57,7 @@ public partial class GovernanceRepository : ISemanticManifestStore
             reader.GetInt32(4),
             reader.GetString(5),
             reader.GetString(6),
-            DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+            UtcTimestamp.Read(reader, 7));
     }
 
     public async Task SaveAsync(TenantId tenantId, StoredSemanticManifest manifest, CancellationToken cancellationToken = default)
@@ -81,7 +80,7 @@ public partial class GovernanceRepository : ISemanticManifestStore
         cmd.AddBound("@metrics", manifest.MetricsCount);
         cmd.AddBound("@json", manifest.Json);
         cmd.AddBound("@by", manifest.ImportedBy);
-        cmd.AddBound("@at", manifest.ImportedAt.ToString("O", CultureInfo.InvariantCulture));
+        cmd.AddBound("@at", UtcTimestamp.ToDb(manifest.ImportedAt));
         await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 }

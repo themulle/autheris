@@ -157,7 +157,7 @@ public abstract class ConsentDescriptionRepositoryContractBase : IAsyncLifetime
         var loaded = (await Repo.GetConsentByIdAsync(consent.Id))!;
         (await DescriptionOfAsync(consent.Id)).ShouldBe("after");
         loaded.IsRevoked.ShouldBeFalse();
-        loaded.ValidTo.ShouldBe(consent.ValidTo);
+        loaded.ValidTo.ShouldBe(consent.ValidTo, TimeSpan.FromTicks(10)); // PostgreSQL TIMESTAMPTZ keeps microseconds
         loaded.Effect.ShouldBe(consent.Effect);
 
         await Desc.ReplaceConsentsAsync([], [], Admin, "desc", CallerAuthority(Admin, Tenant), null, [new ConsentDescriptionUpdate(consent.Id, Tenant, null)], CancellationToken.None);

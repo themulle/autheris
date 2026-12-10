@@ -530,8 +530,8 @@
         },
         {
           "name": "decided_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -591,8 +591,8 @@
         },
         {
           "name": "failed_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -1176,8 +1176,8 @@
         },
         {
           "name": "updated_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -1290,14 +1290,14 @@
         },
         {
           "name": "approved_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": true
         },
         {
           "name": "updated_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -1361,8 +1361,8 @@
         },
         {
           "name": "approved_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -1373,8 +1373,8 @@
         },
         {
           "name": "updated_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -1476,8 +1476,8 @@
         },
         {
           "name": "uploaded_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -1924,8 +1924,8 @@
         },
         {
           "name": "updated_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -2461,14 +2461,14 @@
         },
         {
           "name": "requested_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "requested_valid_to",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -3044,14 +3044,14 @@
         },
         {
           "name": "valid_from",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "valid_to",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -3068,8 +3068,8 @@
         },
         {
           "name": "revoked_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": true
         },
         {
@@ -3319,8 +3319,8 @@
         },
         {
           "name": "day",
-          "type": "TEXT",
-          "family": "string",
+          "type": "DATE",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -5698,8 +5698,8 @@
         },
         {
           "name": "updated_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -6015,8 +6015,8 @@
         },
         {
           "name": "imported_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -6044,8 +6044,8 @@
         },
         {
           "name": "updated_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {
@@ -6588,8 +6588,8 @@
         },
         {
           "name": "created_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -6891,8 +6891,8 @@
         },
         {
           "name": "first_seen_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -6961,20 +6961,20 @@
         },
         {
           "name": "created_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "updated_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "retired_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": true
         }
       ],
@@ -7013,14 +7013,14 @@
         },
         {
           "name": "created_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {
           "name": "updated_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -7966,8 +7966,8 @@
         },
         {
           "name": "updated_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         }
       ],
@@ -8065,8 +8065,8 @@
         },
         {
           "name": "updated_at",
-          "type": "TEXT",
-          "family": "string",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
           "nullable": false
         },
         {

@@ -64,8 +64,8 @@ public partial class GovernanceRepository
             cmd.AddBound("@granteeType", consent.GranteeType.ToString());
             cmd.AddBound("@granteeSid", consent.GranteeSid.HasValue ? consent.GranteeSid.Value.Value : (object)DBNull.Value);
             cmd.AddBound("@sidNorm", ConsentSubjectFilter.NormalizeParameter(consent.GranteeSid?.Value));
-            cmd.AddBound("@validFrom", consent.ValidFrom.ToUniversalTime().ToString("O"));
-            cmd.AddBound("@validTo", consent.ValidTo.ToUniversalTime().ToString("O"));
+            cmd.AddBound("@validFrom", UtcTimestamp.ToDb(consent.ValidFrom));
+            cmd.AddBound("@validTo", UtcTimestamp.ToDb(consent.ValidTo));
             cmd.AddBound("@tenantId", tenantIdStr);
             cmd.AddBound("@description", (object?)consent.Description ?? DBNull.Value);
             cmd.AddBound("@renewalCount", consent.RenewalCount, DbType.Int32);

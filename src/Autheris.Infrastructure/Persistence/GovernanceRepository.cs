@@ -429,7 +429,7 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
             cmd.AddBound("@schema", table.Schema);
             cmd.AddBound("@table", table.TableName);
             cmd.AddBound("@changeVersion", (object?)changeVersion ?? DBNull.Value, System.Data.DbType.Int64);
-            cmd.AddBound("@now", TimeProvider.System.GetUtcNow().ToString("O"));
+            cmd.AddBound("@now", UtcTimestamp.Now());
 
             var scalar = await ExecuteScalarAsync(cmd, "Epochs.IncrementExisting", ct).ConfigureAwait(false);
             if (scalar != null && scalar != DBNull.Value)
@@ -466,7 +466,7 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
             insertCmd.AddBound("@schema", table.Schema);
             insertCmd.AddBound("@table", table.TableName);
             insertCmd.AddBound("@changeVersion", (object?)changeVersion ?? DBNull.Value, System.Data.DbType.Int64);
-            insertCmd.AddBound("@now", TimeProvider.System.GetUtcNow().ToString("O"));
+            insertCmd.AddBound("@now", UtcTimestamp.Now());
 
             var insScalar = await ExecuteScalarAsync(insertCmd, "Epochs.InsertOrIncrement", ct).ConfigureAwait(false);
             if (insScalar != null && insScalar != DBNull.Value)
@@ -489,7 +489,7 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
         cmd.Transaction = tx;
         cmd.CommandText = CatalogSql.UpdateTableEpochChangeVersionSql;
         cmd.AddBound("@changeVersion", changeVersion, System.Data.DbType.Int64);
-        cmd.AddBound("@now", TimeProvider.System.GetUtcNow().ToString("O"));
+        cmd.AddBound("@now", UtcTimestamp.Now());
         cmd.AddBound("@domain", table.Domain);
         cmd.AddBound("@schema", table.Schema);
         cmd.AddBound("@table", table.TableName);
@@ -566,7 +566,8 @@ internal static class SqlCoreBinding
         GuardTenantParameter(name, value);
         var parameter = cmd.CreateParameter();
         parameter.ParameterName = name;
-        parameter.Value = value ?? DBNull.Value;
+        // Instants are always bound in UTC (Npgsql rejects other offsets for TIMESTAMPTZ; SQL Server would keep them).
+        parameter.Value = value is DateTimeOffset instant ? UtcTimestamp.ToDb(instant) : value ?? DBNull.Value;
         if (dbType.HasValue)
         {
             parameter.DbType = dbType.Value;
@@ -575,22 +576,7 @@ internal static class SqlCoreBinding
         cmd.Parameters.Add(parameter);
         return parameter;
     }
-    /// <summary>
-    /// Binds an instant to a command. PostgreSQL columns added by later migrations are typed
-    /// TIMESTAMPTZ and reject text parameters, whereas the other engines keep ISO-8601 text.
-    /// </summary>
-    public static DbParameter AddBoundTimestamp(this DbCommand cmd, string name, DateTimeOffset? value)
-    {
-        if (cmd is Npgsql.NpgsqlCommand)
-        {
-            var pg = new Npgsql.NpgsqlParameter(name, NpgsqlTypes.NpgsqlDbType.TimestampTz)
-            {
-                Value = value.HasValue ? value.Value.UtcDateTime : DBNull.Value
-            };
-            cmd.Parameters.Add(pg);
-            return pg;
-        }
-
-        return cmd.AddBound(name, value?.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
-    }
+    /// <summary>Binds an instant (UTC) to a typed instant column (TIMESTAMPTZ / DATETIMEOFFSET); null binds NULL.</summary>
+    public static DbParameter AddBoundTimestamp(this DbCommand cmd, string name, DateTimeOffset? value) =>
+        cmd.AddBound(name, UtcTimestamp.ToDb(value), System.Data.DbType.DateTimeOffset);
 }

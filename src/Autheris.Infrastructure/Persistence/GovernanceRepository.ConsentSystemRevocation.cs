@@ -239,7 +239,7 @@ public partial class GovernanceRepository
         cmd.AddBound("@id", consentId.ToString());
         cmd.AddBound("@t", tenant.Value);
         cmd.AddBound("@by", actor.Value);
-        cmd.AddBound("@now", now.ToString("O"));
+        cmd.AddBound("@now", UtcTimestamp.ToDb(now));
         cmd.AddBound("@reason", reason);
         return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
     }
