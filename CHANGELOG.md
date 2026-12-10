@@ -27,6 +27,7 @@ Patch release for the container images and SQL Server source recovery (#1810). T
 
 ### Security
 - Container base image `mcr.microsoft.com/dotnet/aspnet` raised from 11.0.0 to 11.0.1 (digest-pinned): fixes CVE-2026-128145, CVE-2026-133285, CVE-2026-133298 and CVE-2026-136572 (HIGH) and the medium ASP.NET Core runtime advisories in both the `autheris` and `autheris-full` images. Upgrade the v2.8.0 core image to 2.8.1.
+- Container images upgrade `tar` (CVE-2026-18477, CVE-2026-18508) and `libc-gconv-modules-extra` together with `libc6`/`libc-bin` (CVE-2026-136270) from the Ubuntu security pocket at build time.
 
 ### Fixed
 - SQL Server sources no longer fail every statement with `SQL_PROVIDER_ERROR` until a restart after one broken session (#1810). A timeout, a cancelled command, "A severe error occurred on the current command" (number 0, class 11 or higher) or a transport error now clears the pool of that connection on every source path, so the poisoned session is never handed out again; evictions are logged, counted in `autheris.datasource.connection.evictions{data_source,reason}` and reported by the `DataSources` readiness component as degraded for 60 s. Provider error logs now carry the driver message, the inner exception and the SQL Server error list with every bound value and quoted literal redacted, also for statements that bind caller values; the client response is unchanged.
