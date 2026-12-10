@@ -36,6 +36,8 @@ public static partial class UsageEndpoints
         string Reason = "",
         DateOnly? ValidUntil = null);
 
+    private const string TariffScope = "The route also serves the cluster-wide bucket (scope=global); the handler requires the tenant header for the tenant form.";
+
     private static void MapTariffEndpoints(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/usage/tariffs", (
@@ -47,6 +49,7 @@ public static partial class UsageEndpoints
             CancellationToken ct = default) =>
             HandleGetTariffsAsync(httpContext, tariffService, dataSource, at, scope, ct))
         .RequireAuthorization(GatewayPolicies.UsageAdmin)
+        .WithTenantSelectionInHandler(TariffScope)
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Usage");
@@ -59,6 +62,7 @@ public static partial class UsageEndpoints
             CancellationToken ct = default) =>
             HandleGetTariffVersionsAsync(dataSource, httpContext, tariffService, scope, ct))
         .RequireAuthorization(GatewayPolicies.UsageAdmin)
+        .WithTenantSelectionInHandler(TariffScope)
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Usage");
@@ -72,6 +76,7 @@ public static partial class UsageEndpoints
             CancellationToken ct = default) =>
             HandleAddTariffVersionAsync(dataSource, request, httpContext, tariffService, scope, ct))
         .RequireAuthorization(GatewayPolicies.UsageAdmin)
+        .WithTenantSelectionInHandler(TariffScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.UsageTariffVersionAdded)
         .WithIfMatch()
         .WithIngressTransport(DataSourceTransportFlags.Rest)
@@ -111,7 +116,9 @@ public static partial class UsageEndpoints
         }
 
         global = scope is not null;
-        return null;
+
+        // The tenant form acts on the request tenant: a ClusterAdmin names it with the tenant header (the global bucket takes none).
+        return global ? null : EndpointSecurity.RequireTenantSelectionForClusterAdmin(httpContext);
     }
 
     internal static async Task<IResult> HandleGetTariffsAsync(

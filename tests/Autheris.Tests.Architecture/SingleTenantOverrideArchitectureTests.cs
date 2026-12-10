@@ -39,13 +39,14 @@ public sealed class SingleTenantOverrideArchitectureTests
     };
 
     // Files that may read the tenant header: the factory resolves it, the gateway policy mirrors the same rule, the test auth handler
-    // synthesizes claims, and the endpoint helper only names it in an error message.
+    // synthesizes claims, and the endpoint helper and the tenant selection middleware only name it in an error message.
     private static readonly HashSet<string> TenantHeaderReaders = new(StringComparer.OrdinalIgnoreCase)
     {
         "src/Autheris.Api/Security/SecurityContextFactory.cs",
         "src/Autheris.Api/Security/GatewayPolicies.cs",
         "src/Autheris.Api/Security/TestAuthHandler.cs",
         "src/Autheris.Api/Endpoints/EndpointSecurity.cs",
+        "src/Autheris.Api/Middleware/TenantSelectionMiddleware.cs",
     };
 
     private static readonly Regex SelectorParameter = new(

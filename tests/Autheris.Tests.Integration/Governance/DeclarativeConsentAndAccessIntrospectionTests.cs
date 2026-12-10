@@ -429,6 +429,8 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             itClient.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-IT-1");
             itClient.DefaultRequestHeaders.Add("X-Test-Roles", itRole);
             itClient.DefaultRequestHeaders.Add("X-Test-Tenant", DefaultTenantCaller.Claim.Value);
+            // A ClusterAdmin names the tenant of an administration route with the tenant header (#1781); for a TenantAdmin it is its own tenant.
+            itClient.DefaultRequestHeaders.Add("X-Tenant-ID", DefaultTenantCaller.Claim.Value);
             var itResponse = await itClient.PostAsync(
                 "/api/v1/governance/consent-manifests/apply?mode=apply",
                 new StringContent(manifestJson, Encoding.UTF8, "application/json"));

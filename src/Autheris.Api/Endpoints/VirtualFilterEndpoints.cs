@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
@@ -83,18 +84,25 @@ public static partial class VirtualFilterEndpoints
         return app;
     }
 
+    internal const string EffectiveFiltersRouteId = "governance.effective-filters";
+
     /// <summary>
     /// Phase 6: for <c>user</c> (SID, optional <c>groups</c> and <c>roles</c> as comma separated lists) and <c>table</c>
-    /// (domain.schema.table) which bindings apply, which columns are missing, what supersedes what, the decision and the
-    /// SQL in the table's dialect. Without <c>table</c>: one line per catalog object (<c>page</c>, <c>pageSize</c>).
+    /// (domain.schema.table) of the request tenant, which bindings apply, which columns are missing, what supersedes what, the decision and
+    /// the SQL in the table's dialect. Without <c>table</c>: one item per catalog object, paged with <c>cursor</c> and <c>limit</c>.
     /// </summary>
     internal static async Task<IResult> EffectiveFiltersAsync(HttpContext context, IEffectiveFilterInspector inspector)
     {
+        if (!InMemoryListPaging.TryRead(context, EffectiveFiltersRouteId, out var paging, out var pagingProblem))
+        {
+            return pagingProblem!;
+        }
+
         var security = EndpointSecurity.GetSecurityContext(context);
         var q = context.Request.Query;
         var inspection = await inspector.InspectAsync(
             security,
-            new EffectiveFilterQuery(q["user"], q["groups"], q["roles"], q["tenant"], q["table"], q["page"], q["pageSize"]),
+            new EffectiveFilterQuery(q["user"], q["groups"], q["roles"], q["table"], paging.Position, paging.Page.Limit),
             context.RequestAborted).ConfigureAwait(false);
 
         switch (inspection.Kind)
@@ -108,14 +116,14 @@ public static partial class VirtualFilterEndpoints
             case EffectiveFilterInspectionKind.SingleTable:
                 return Results.Ok(ExplanationView(inspection.User!, inspection.Table!, inspection.Explanation!));
             case EffectiveFilterInspectionKind.Page:
-                var objects = inspection.Items.Select(i => (object)new
+                var items = inspection.Items.Select(i => (object)new
                 {
                     table = i.Table,
                     decision = i.Decision,
                     applied_filters = i.AppliedFilters,
                     reason = i.Reason
                 }).ToList();
-                return Results.Ok(new { user = inspection.User, page = inspection.PageNo, page_size = inspection.PageSize, total = inspection.Total, objects });
+                return Results.Ok(new { user = inspection.User, items, nextCursor = paging.NextCursor(inspection.NextPosition) });
             default:
                 throw new UnreachableException();
         }

@@ -57,6 +57,7 @@ public static class SqlEndpointRoutes
 
         group.MapGet("/{name}", HandleGetEndpoint)
              .WithName("ExecuteSqlEndpointGet")
+             .WithCallerNamedQueryParameters("Saved-query parameters are query keys.")
              .WithMetadata(new ParquetOutputSupportedMetadata())
              .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
              .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);

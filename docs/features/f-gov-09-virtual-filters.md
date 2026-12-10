@@ -202,7 +202,7 @@ Authorization: Bearer <token>
 ```
 
 - `decision` is `allow` (no or applying filters), `deny` (an evaluation error) or `unmatched-deny` (the object is not covered by an in-scope profile).
-- Query parameters: `user` (SID, required), `groups` and `roles` (comma-separated), `tenant` (another tenant only for a canonical `ClusterAdmin`), `table` (`domain.schema.table`). Without `table` the endpoint lists all catalog tables page by page (`page`, `pageSize` 1..500, default 100) and answers `{ user, page, page_size, total, objects: [ { table, decision, applied_filters, reason } ] }`.
+- Query parameters: `user` (SID, required), `groups` and `roles` (comma-separated), `table` (`domain.schema.table`). The inspection runs in the request tenant; a canonical `ClusterAdmin` selects it with the `X-Tenant-ID` header (required for a ClusterAdmin). Without `table` the endpoint lists the catalog tables in identifier order, paged with `cursor` and `limit` (default 50, at most 200), and answers `{ user, items: [ { table, decision, applied_filters, reason } ], nextCursor }`; `nextCursor` is signed and bound to the caller, the tenant and the query.
 - The endpoint delegates authorization, audit and resolution to `IEffectiveFilterInspector` (Application layer). It requires `FilterAdmin`, `GovernanceAdmin` or `SecurityAuditor`; a missing role is audited as `VIRTUAL_FILTER_ADMIN_DENIED` and answered with `403`. Every successful inspection is audited as `VIRTUAL_FILTER_EFFECTIVE_INSPECTED`. Both records are required: an unavailable audit store fails the request closed (`503`). An architecture test forbids repository dependencies in `VirtualFilterEndpoints`.
 
 ---

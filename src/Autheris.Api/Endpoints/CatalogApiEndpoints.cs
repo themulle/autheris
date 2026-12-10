@@ -28,6 +28,8 @@ using Microsoft.Extensions.Options;
 
 public static partial class CatalogApiEndpoints
 {
+    private const string DataSourceScope = "A ClusterAdmin acts on every data source; a tenant administrator is confined to its own tenant by the service.";
+
     public static IEndpointRouteBuilder MapCatalogEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/catalog").WithIngressTransport(DataSourceTransportFlags.Rest);
@@ -115,10 +117,12 @@ public static partial class CatalogApiEndpoints
             return Results.Ok(datasources);
         })
         .RequireAuthorization(GatewayPolicies.AdminOnly)
+        .WithClusterWideScope(DataSourceScope)
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         group.MapPost("/datasources", RegisterDatasourceHandler)
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
+        .WithClusterWideScope("The body names the domain; only a ClusterAdmin may name another tenant's domain.")
         .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         group.MapGet("/search", (
@@ -181,6 +185,7 @@ public static partial class CatalogApiEndpoints
             }
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
+        .WithClusterWideScope(DataSourceScope)
         .WithAudit(AuditLevel.Delegated, AuditEventTypes.DatasourceTested);
 
         // PUT /api/v1/catalog/datasets/{datasetId}/definition

@@ -37,6 +37,7 @@ public static class TokenRevocationEndpoints
             IAuditWriter auditWriter,
             CancellationToken ct) => RevokeAsync(request, context, revocationService, auditWriter, ct))
             .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
+            .WithClusterWideScope("A ClusterAdmin revokes globally; a tenant administrator's key is bound to the own tenant in the handler.")
             .WithAudit(AuditLevel.Delegated, AuditEventTypes.TokenRevoked);
 
         return app;
