@@ -55,6 +55,11 @@ public sealed record Bm25Document(
 /// Thread-safe immutable Okapi BM25F index with weighted per-field scoring, incremental delta segments, and tombstones.
 /// Uses the Robertson-Sparck Jones IDF formula with smoothing.
 /// </summary>
+/// <remarks>
+/// Memory layout (issue #1802): every distinct token is stored once in a term table and documents hold compact sorted term-id
+/// arrays per field instead of one string-keyed dictionary per field, so a token repeated across thousands of tables costs four
+/// bytes per occurrence instead of a string and a dictionary entry.
+/// </remarks>
 public sealed class Bm25SearchIndex
 {
     private const double K1 = 1.5;
@@ -73,11 +78,115 @@ public sealed class Bm25SearchIndex
     /// <summary>A partial match scores this fraction of a whole-word match of the same field statistics.</summary>
     private const double PartialMatchFactor = 0.4;
 
-    private sealed record IndexedDocument(
-        TableIdentifier TableId,
-        Dictionary<string, int>?[] FieldTermFrequencies,
-        int[] FieldLengths,
-        bool HasTokens);
+    private const int NoTerm = -1;
+
+    /// <summary>
+    /// One tokenized table. <see cref="TermIds"/> holds the distinct term ids of every field, each field's range sorted ascending;
+    /// field <c>f</c> occupies <c>[FieldStarts[f], FieldStarts[f + 1])</c> and <see cref="TermFrequencies"/> is parallel to it.
+    /// </summary>
+    private sealed class IndexedDocument(
+        TableIdentifier tableId,
+        int[] termIds,
+        int[] termFrequencies,
+        int[] fieldStarts,
+        int[] fieldLengths,
+        bool hasTokens)
+    {
+        public TableIdentifier TableId { get; } = tableId;
+
+        public int[] TermIds { get; } = termIds;
+
+        public int[] TermFrequencies { get; } = termFrequencies;
+
+        public int[] FieldStarts { get; } = fieldStarts;
+
+        public int[] FieldLengths { get; } = fieldLengths;
+
+        public bool HasTokens { get; } = hasTokens;
+
+        public static IndexedDocument Empty(TableIdentifier tableId) =>
+            new(tableId, [], [], new int[CatalogSearchFieldWeights.FieldCount + 1], new int[CatalogSearchFieldWeights.FieldCount], hasTokens: false);
+
+        public int FieldTermCount(int field) => FieldStarts[field + 1] - FieldStarts[field];
+
+        /// <summary>The term frequency of <paramref name="termId"/> in <paramref name="field"/>, or 0.</summary>
+        public int TermFrequency(int field, int termId)
+        {
+            int start = FieldStarts[field];
+            int count = FieldStarts[field + 1] - start;
+            if (count == 0) return 0;
+
+            int at = Array.BinarySearch(TermIds, start, count, termId);
+            return at >= 0 ? TermFrequencies[at] : 0;
+        }
+    }
+
+    /// <summary>
+    /// Token to term id (OrdinalIgnoreCase, like the statistics). The base table is filled while the base segment is built and is
+    /// read-only afterwards; a delta table layers the tokens that only delta documents contain on top of it and is copied, never
+    /// changed, when a later delta is applied, so every index version reads an immutable table.
+    /// </summary>
+    private sealed class TermTable
+    {
+        private readonly TermTable? _parent;
+        private readonly int _offset;
+        private readonly Dictionary<string, int> _ids;
+        private readonly List<string> _terms;
+
+        public TermTable()
+        {
+            _ids = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            _terms = [];
+        }
+
+        private TermTable(TermTable? parent, int offset, Dictionary<string, int> ids, List<string> terms)
+        {
+            _parent = parent;
+            _offset = offset;
+            _ids = ids;
+            _terms = terms;
+        }
+
+        private int Count => _offset + _terms.Count;
+
+        /// <summary>An empty layer over <paramref name="baseTable"/>.</summary>
+        public static TermTable LayerOver(TermTable baseTable) =>
+            new(baseTable, baseTable.Count, new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase), []);
+
+        /// <summary>A copy of this layer that can take new tokens without changing this one.</summary>
+        public TermTable CopyLayer() =>
+            new(_parent, _offset, new Dictionary<string, int>(_ids, StringComparer.OrdinalIgnoreCase), [.. _terms]);
+
+        public int Find(string token)
+        {
+            if (_parent is not null)
+            {
+                int inParent = _parent.Find(token);
+                if (inParent != NoTerm) return inParent;
+            }
+
+            return _ids.TryGetValue(token, out var id) ? id : NoTerm;
+        }
+
+        public int GetOrAdd(string token)
+        {
+            int found = Find(token);
+            if (found != NoTerm) return found;
+
+            int id = Count;
+            _ids.Add(token, id);
+            _terms.Add(token);
+            return id;
+        }
+
+        public string TermOf(int id) => id < _offset ? _parent!.TermOf(id) : _terms[id - _offset];
+
+        public void TrimExcess()
+        {
+            _ids.TrimExcess();
+            _terms.TrimExcess();
+        }
+    }
 
     private readonly IReadOnlyList<IndexedDocument> _baseDocuments;
     private readonly IReadOnlyDictionary<TableIdentifier, int> _baseTableToIndex;
@@ -87,6 +196,8 @@ public sealed class Bm25SearchIndex
     private readonly IReadOnlyDictionary<TableIdentifier, IndexedDocument> _deltaDocuments;
     private readonly IReadOnlyDictionary<string, int> _termDocCountDeltas;
     private readonly IReadOnlyDictionary<string, int> _tableLevelTermCountDeltas;
+    private readonly TermTable _baseTerms;
+    private readonly TermTable _terms;
     private readonly int _activeDocCount;
     private readonly long[] _totalFieldLengths;
     private readonly double[] _weights;
@@ -109,6 +220,8 @@ public sealed class Bm25SearchIndex
         ArgumentNullException.ThrowIfNull(source);
         _weights = ValidateWeights(fieldWeights ?? CatalogSearchFieldWeights.Default);
 
+        var terms = new TermTable();
+        var builder = new DocumentBuilder();
         var documents = new List<IndexedDocument>();
         var baseTableToIndex = new Dictionary<TableIdentifier, int>();
         var termDocCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -121,33 +234,31 @@ public sealed class Bm25SearchIndex
             {
                 // Replace duplicate identifier cleanly so base segment never holds stale duplicate postings.
                 var prior = documents[priorIdx];
-                AdjustStats(prior, termDocCounts, tableLevelTermCounts, totalFieldLengths, delta: -1);
+                AdjustStats(prior, terms, termDocCounts, tableLevelTermCounts, totalFieldLengths, delta: -1);
 
-                var replacement = TokenizeDocument(entry);
+                var replacement = builder.Build(entry, terms);
                 if (replacement is null)
                 {
                     baseTableToIndex.Remove(entry.TableId);
-                    documents[priorIdx] = new IndexedDocument(
-                        entry.TableId,
-                        new Dictionary<string, int>?[CatalogSearchFieldWeights.FieldCount],
-                        new int[CatalogSearchFieldWeights.FieldCount],
-                        HasTokens: false);
+                    documents[priorIdx] = IndexedDocument.Empty(entry.TableId);
                     continue;
                 }
 
                 documents[priorIdx] = replacement;
-                AdjustStats(replacement, termDocCounts, tableLevelTermCounts, totalFieldLengths, delta: +1);
+                AdjustStats(replacement, terms, termDocCounts, tableLevelTermCounts, totalFieldLengths, delta: +1);
                 continue;
             }
 
-            var doc = TokenizeDocument(entry);
+            var doc = builder.Build(entry, terms);
             if (doc is null) continue;
 
             baseTableToIndex[entry.TableId] = documents.Count;
             documents.Add(doc);
-            AdjustStats(doc, termDocCounts, tableLevelTermCounts, totalFieldLengths, delta: +1);
+            AdjustStats(doc, terms, termDocCounts, tableLevelTermCounts, totalFieldLengths, delta: +1);
         }
 
+        terms.TrimExcess();
+        documents.TrimExcess();
         _baseDocuments = documents;
         _baseTableToIndex = baseTableToIndex;
         _baseTermDocCounts = termDocCounts;
@@ -156,6 +267,8 @@ public sealed class Bm25SearchIndex
         _deltaDocuments = new Dictionary<TableIdentifier, IndexedDocument>();
         _termDocCountDeltas = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         _tableLevelTermCountDeltas = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        _baseTerms = terms;
+        _terms = terms;
         _activeDocCount = baseTableToIndex.Count;
         _totalFieldLengths = totalFieldLengths;
     }
@@ -169,6 +282,8 @@ public sealed class Bm25SearchIndex
         IReadOnlyDictionary<TableIdentifier, IndexedDocument> deltaDocuments,
         IReadOnlyDictionary<string, int> termDocCountDeltas,
         IReadOnlyDictionary<string, int> tableLevelTermCountDeltas,
+        TermTable baseTerms,
+        TermTable terms,
         int activeDocCount,
         long[] totalFieldLengths,
         double[] weights)
@@ -181,6 +296,8 @@ public sealed class Bm25SearchIndex
         _deltaDocuments = deltaDocuments;
         _termDocCountDeltas = termDocCountDeltas;
         _tableLevelTermCountDeltas = tableLevelTermCountDeltas;
+        _baseTerms = baseTerms;
+        _terms = terms;
         _activeDocCount = activeDocCount;
         _totalFieldLengths = totalFieldLengths;
         _weights = weights;
@@ -243,19 +360,23 @@ public sealed class Bm25SearchIndex
         int activeDocCount = _activeDocCount;
         var totalFieldLengths = (long[])_totalFieldLengths.Clone();
 
+        // Tokens new to the index go to a copied delta layer: this instance (and every reader of it) keeps its own table.
+        var terms = ReferenceEquals(_terms, _baseTerms) ? TermTable.LayerOver(_baseTerms) : _terms.CopyLayer();
+        var builder = new DocumentBuilder();
+
         void RemoveActive(TableIdentifier id)
         {
             if (deltaDocuments.Remove(id, out var existingDelta))
             {
                 activeDocCount--;
-                AdjustStats(existingDelta, termDeltas, tableLevelTermDeltas, totalFieldLengths, delta: -1);
+                AdjustStats(existingDelta, terms, termDeltas, tableLevelTermDeltas, totalFieldLengths, delta: -1);
                 return;
             }
 
             if (_baseTableToIndex.TryGetValue(id, out int baseIdx) && tombstones.Add(baseIdx))
             {
                 activeDocCount--;
-                AdjustStats(_baseDocuments[baseIdx], termDeltas, tableLevelTermDeltas, totalFieldLengths, delta: -1);
+                AdjustStats(_baseDocuments[baseIdx], terms, termDeltas, tableLevelTermDeltas, totalFieldLengths, delta: -1);
             }
         }
 
@@ -268,7 +389,7 @@ public sealed class Bm25SearchIndex
 
             RemoveActive(entry.TableId);
 
-            var doc = TokenizeDocument(entry);
+            var doc = builder.Build(entry, terms);
             if (doc is null)
             {
                 continue;
@@ -276,7 +397,7 @@ public sealed class Bm25SearchIndex
 
             deltaDocuments[entry.TableId] = doc;
             activeDocCount++;
-            AdjustStats(doc, termDeltas, tableLevelTermDeltas, totalFieldLengths, delta: +1);
+            AdjustStats(doc, terms, termDeltas, tableLevelTermDeltas, totalFieldLengths, delta: +1);
         }
 
         foreach (var removedId in removalSet)
@@ -293,6 +414,8 @@ public sealed class Bm25SearchIndex
             deltaDocuments,
             termDeltas,
             tableLevelTermDeltas,
+            _baseTerms,
+            terms,
             activeDocCount,
             totalFieldLengths,
             _weights);
@@ -353,7 +476,7 @@ public sealed class Bm25SearchIndex
         return result;
     }
 
-    private sealed record QueryTermPlan(string Term, double? Idf, List<(string Token, double Idf)> Expansions);
+    private sealed record QueryTermPlan(string Term, int TermId, double? Idf, List<(string Token, int TermId, double Idf)> Expansions);
 
     /// <summary>Corpus statistics one query is scored against: document count, document frequency and expansion vocabulary.</summary>
     private sealed record CorpusStats(int DocCount, Func<string, int> DocumentFrequency, string[] Vocabulary);
@@ -367,7 +490,7 @@ public sealed class Bm25SearchIndex
         return Math.Log(1.0 + (stats.DocCount - df + 0.5) / (df + 0.5));
     }
 
-    private static QueryTermPlan[] BuildPlan(string[] queryTerms, CorpusStats stats, string[] vocabulary)
+    private QueryTermPlan[] BuildPlan(string[] queryTerms, CorpusStats stats, string[] vocabulary)
     {
         int count = Math.Min(queryTerms.Length, MaxQueryTerms);
         var plan = new QueryTermPlan[count];
@@ -375,16 +498,16 @@ public sealed class Bm25SearchIndex
         {
             var term = queryTerms[i];
             double? idf = ComputeIdf(stats, term);
-            var expansions = new List<(string Token, double Idf)>();
+            var expansions = new List<(string Token, int TermId, double Idf)>();
             foreach (var candidate in Expand(term, vocabulary))
             {
                 if (ComputeIdf(stats, candidate) is { } expansionIdf)
                 {
-                    expansions.Add((candidate, expansionIdf));
+                    expansions.Add((candidate, _terms.Find(candidate), expansionIdf));
                 }
             }
 
-            plan[i] = new QueryTermPlan(term, idf, expansions);
+            plan[i] = new QueryTermPlan(term, _terms.Find(term), idf, expansions);
         }
 
         return plan;
@@ -413,7 +536,7 @@ public sealed class Bm25SearchIndex
     /// Statistics over the visible documents only: document count, field lengths, document frequency and expansion
     /// vocabulary. Restricted documents therefore cannot move a visible document's score, its rank or its partial matches.
     /// </summary>
-    private static (CorpusStats Full, CorpusStats TableLevel, double[] AvgFieldLength) BuildVisibleStats(
+    private (CorpusStats Full, CorpusStats TableLevel, double[] AvgFieldLength) BuildVisibleStats(
         List<IndexedDocument> visible,
         string[] queryTerms,
         Func<TableIdentifier, bool>? isColumnRestricted,
@@ -438,44 +561,58 @@ public sealed class Bm25SearchIndex
                 new double[CatalogSearchFieldWeights.FieldCount]);
         }
 
-        var relevantSet = relevantTokens.Count > 16
-            ? new HashSet<string>(relevantTokens, StringComparer.OrdinalIgnoreCase)
-            : null;
-        var df = new Dictionary<string, int>(relevantTokens.Count, StringComparer.OrdinalIgnoreCase);
-        var vocabAll = new HashSet<string>(relevantTokens.Count, StringComparer.OrdinalIgnoreCase);
-        var vocabTableLevel = new HashSet<string>(relevantTokens.Count, StringComparer.OrdinalIgnoreCase);
-        var seen = new HashSet<string>(relevantTokens.Count, StringComparer.OrdinalIgnoreCase);
+        // Relevant tokens by term id; every vocabulary token is held by the term table (the vocabulary comes from indexed documents).
+        int relevantCount = relevantTokens.Count;
+        var relevantIds = new int[relevantCount];
+        var relevantByTermId = new Dictionary<int, int>(relevantCount);
+        for (int r = 0; r < relevantCount; r++)
+        {
+            relevantIds[r] = _terms.Find(relevantTokens[r]);
+            if (relevantIds[r] != NoTerm) relevantByTermId.TryAdd(relevantIds[r], r);
+        }
+
+        var df = new int[relevantCount];
+        var lastSeenInDocument = new int[relevantCount];
+        var inAnyField = new bool[relevantCount];
+        var inTableLevelField = new bool[relevantCount];
+        int documentNumber = 0;
+
+        void Count(int r, int field)
+        {
+            if (lastSeenInDocument[r] != documentNumber)
+            {
+                lastSeenInDocument[r] = documentNumber;
+                df[r]++;
+            }
+
+            inAnyField[r] = true;
+            if (field < FirstColumnField) inTableLevelField[r] = true;
+        }
 
         foreach (var doc in visible)
         {
-            seen.Clear();
+            documentNumber++;
 
             // Fields the caller cannot see are not scored, so they must not feed any statistic either.
             int fieldLimit = isColumnRestricted != null && isColumnRestricted(doc.TableId) ? FirstColumnField : CatalogSearchFieldWeights.FieldCount;
             for (int f = 0; f < fieldLimit; f++)
             {
                 totals[f] += doc.FieldLengths[f];
-                var tf = doc.FieldTermFrequencies[f];
-                if (tf is null) continue;
+                int fieldTermCount = doc.FieldTermCount(f);
+                if (fieldTermCount == 0) continue;
 
-                if (relevantSet is null || relevantTokens.Count < tf.Count)
+                if (relevantCount <= fieldTermCount)
                 {
-                    foreach (var token in relevantTokens)
+                    for (int r = 0; r < relevantCount; r++)
                     {
-                        if (!tf.ContainsKey(token)) continue;
-                        if (seen.Add(token)) df[token] = df.GetValueOrDefault(token) + 1;
-                        vocabAll.Add(token);
-                        if (f < FirstColumnField) vocabTableLevel.Add(token);
+                        if (relevantIds[r] != NoTerm && doc.TermFrequency(f, relevantIds[r]) > 0) Count(r, f);
                     }
                 }
                 else
                 {
-                    foreach (var token in tf.Keys)
+                    for (int at = doc.FieldStarts[f]; at < doc.FieldStarts[f + 1]; at++)
                     {
-                        if (!relevantSet.Contains(token)) continue;
-                        if (seen.Add(token)) df[token] = df.GetValueOrDefault(token) + 1;
-                        vocabAll.Add(token);
-                        if (f < FirstColumnField) vocabTableLevel.Add(token);
+                        if (relevantByTermId.TryGetValue(doc.TermIds[at], out int r)) Count(r, f);
                     }
                 }
             }
@@ -487,7 +624,17 @@ public sealed class Bm25SearchIndex
             avg[f] = visible.Count == 0 ? 0.0 : (double)totals[f] / visible.Count;
         }
 
-        Func<string, int> dfOf = t => df.GetValueOrDefault(t);
+        var dfByToken = new Dictionary<string, int>(relevantCount, StringComparer.OrdinalIgnoreCase);
+        var vocabAll = new List<string>(relevantCount);
+        var vocabTableLevel = new List<string>(relevantCount);
+        for (int r = 0; r < relevantCount; r++)
+        {
+            if (df[r] > 0) dfByToken[relevantTokens[r]] = df[r];
+            if (inAnyField[r]) vocabAll.Add(relevantTokens[r]);
+            if (inTableLevelField[r]) vocabTableLevel.Add(relevantTokens[r]);
+        }
+
+        Func<string, int> dfOf = t => dfByToken.GetValueOrDefault(t);
         return (
             new CorpusStats(visible.Count, dfOf, SortVocabulary(vocabAll)),
             new CorpusStats(visible.Count, dfOf, SortVocabulary(vocabTableLevel)),
@@ -507,17 +654,19 @@ public sealed class Bm25SearchIndex
 
     private static double PseudoTf(
         IndexedDocument doc,
-        string token,
+        int termId,
         double[] avgFieldLength,
         double[] weights,
         int fieldLimit)
     {
+        if (termId == NoTerm) return 0.0;
+
         double pseudoTf = 0.0;
         for (int f = 0; f < fieldLimit; f++)
         {
-            var tfMap = doc.FieldTermFrequencies[f];
-            if (tfMap is null || avgFieldLength[f] <= 0.0) continue;
-            if (!tfMap.TryGetValue(token, out var tf)) continue;
+            if (avgFieldLength[f] <= 0.0) continue;
+            int tf = doc.TermFrequency(f, termId);
+            if (tf == 0) continue;
 
             double norm = 1.0 - B + B * (doc.FieldLengths[f] / avgFieldLength[f]);
             pseudoTf += weights[f] * tf / norm;
@@ -608,58 +757,70 @@ public sealed class Bm25SearchIndex
 
         var tableLevelPlan = isColumnRestricted != null ? BuildPlan(queryTerms, tableLevelStats, tableLevelStats.Vocabulary) : fullPlan;
 
-        var results = new List<(TableIdentifier TableId, double Score, IReadOnlyList<string> MatchedTerms)>();
-
-        foreach (var doc in visible)
+        var hits = new List<ScoredDocument>();
+        var matchedScratch = new string[fullPlan.Length];
+        for (int i = 0; i < visible.Count; i++)
         {
-            ScoreDocument(doc, fullPlan, tableLevelPlan, avgFieldLength, _weights, isAllowed: null, isColumnRestricted, results);
+            ScoreDocument(visible[i], i, fullPlan, tableLevelPlan, avgFieldLength, _weights, isColumnRestricted, matchedScratch, hits);
         }
 
-        return results.OrderByDescending(x => x.Score).Take(topK).ToList();
+        // Highest score first; equal scores keep the document order (the order a stable sort by descending score gives).
+        hits.Sort(static (a, b) =>
+        {
+            int byScore = b.Score.CompareTo(a.Score);
+            return byScore != 0 ? byScore : a.Ordinal.CompareTo(b.Ordinal);
+        });
+
+        int take = Math.Min(Math.Max(topK, 0), hits.Count);
+        var results = new List<(TableIdentifier TableId, double Score, IReadOnlyList<string> MatchedTerms)>(take);
+        for (int i = 0; i < take; i++)
+        {
+            var hit = hits[i];
+            results.Add((hit.TableId, hit.Score, hit.MatchedTerms));
+        }
+
+        return results;
     }
+
+    private readonly record struct ScoredDocument(TableIdentifier TableId, double Score, IReadOnlyList<string> MatchedTerms, int Ordinal);
 
     private static void ScoreDocument(
         IndexedDocument doc,
+        int ordinal,
         QueryTermPlan[] fullPlan,
         QueryTermPlan[] tableLevelPlan,
         double[] avgFieldLength,
         double[] weights,
-        Func<TableIdentifier, bool>? isAllowed,
         Func<TableIdentifier, bool>? isColumnRestricted,
-        List<(TableIdentifier TableId, double Score, IReadOnlyList<string> MatchedTerms)> results)
+        string[] matchedScratch,
+        List<ScoredDocument> hits)
     {
-        if (!doc.HasTokens || (isAllowed != null && !isAllowed(doc.TableId)))
-        {
-            return;
-        }
-
         bool restricted = isColumnRestricted != null && isColumnRestricted(doc.TableId);
         int fieldLimit = restricted ? FirstColumnField : CatalogSearchFieldWeights.FieldCount;
         var plan = restricted ? tableLevelPlan : fullPlan;
 
         double score = 0.0;
-        List<string>? matched = null;
+        int matchedCount = 0;
 
         foreach (var entry in plan)
         {
             // BM25F: weighted, per-field length-normalized pseudo term frequency
             double pseudoTf = entry.Idf is not null
-                ? PseudoTf(doc, entry.Term, avgFieldLength, weights, fieldLimit)
+                ? PseudoTf(doc, entry.TermId, avgFieldLength, weights, fieldLimit)
                 : 0.0;
             if (pseudoTf > 0.0)
             {
                 score += Saturate(entry.Idf!.Value, pseudoTf);
-                matched ??= [];
-                matched.Add(entry.Term);
+                matchedScratch[matchedCount++] = entry.Term;
                 continue;
             }
 
             // No whole-word match in this document: the best partial match counts, at a lower weight.
             double bestPartial = 0.0;
             string? bestToken = null;
-            foreach (var (token, expansionIdf) in entry.Expansions)
+            foreach (var (token, termId, expansionIdf) in entry.Expansions)
             {
-                double partialTf = PseudoTf(doc, token, avgFieldLength, weights, fieldLimit);
+                double partialTf = PseudoTf(doc, termId, avgFieldLength, weights, fieldLimit);
                 if (partialTf <= 0.0) continue;
 
                 double partial = PartialMatchFactor * Saturate(expansionIdf, partialTf);
@@ -673,47 +834,72 @@ public sealed class Bm25SearchIndex
             if (bestToken is not null)
             {
                 score += bestPartial;
-                matched ??= [];
-                matched.Add(bestToken);
+                matchedScratch[matchedCount++] = bestToken;
             }
         }
 
         if (double.IsFinite(score) && score > 0.001)
         {
-            results.Add((doc.TableId, score, matched ?? (IReadOnlyList<string>)[]));
+            hits.Add(new ScoredDocument(doc.TableId, score, matchedScratch.AsSpan(0, matchedCount).ToArray(), ordinal));
         }
     }
 
-    private static IndexedDocument? TokenizeDocument(Bm25Document entry)
+    /// <summary>Tokenizes documents into the compact layout; its buffers are reused across the documents of one build.</summary>
+    private sealed class DocumentBuilder
     {
-        var tfs = new Dictionary<string, int>?[CatalogSearchFieldWeights.FieldCount];
-        var lengths = new int[CatalogSearchFieldWeights.FieldCount];
-        bool any = false;
+        private readonly Dictionary<int, int> _fieldFrequencies = [];
+        private readonly List<int> _ids = [];
+        private readonly List<int> _frequencies = [];
+        private int[] _sortBuffer = new int[64];
 
-        for (int f = 0; f < CatalogSearchFieldWeights.FieldCount; f++)
+        public IndexedDocument? Build(Bm25Document entry, TermTable terms)
         {
-            var text = entry.TextOf(f);
-            if (string.IsNullOrWhiteSpace(text)) continue;
+            _ids.Clear();
+            _frequencies.Clear();
+            var starts = new int[CatalogSearchFieldWeights.FieldCount + 1];
+            var lengths = new int[CatalogSearchFieldWeights.FieldCount];
+            bool any = false;
 
-            var tokens = SmartSchemaTokenizer.Tokenize(text, expandAbbreviations: true);
-            if (tokens.Length == 0) continue;
-
-            var tf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var t in tokens)
+            for (int f = 0; f < CatalogSearchFieldWeights.FieldCount; f++)
             {
-                tf[t] = tf.GetValueOrDefault(t) + 1;
+                starts[f] = _ids.Count;
+                var text = entry.TextOf(f);
+                if (string.IsNullOrWhiteSpace(text)) continue;
+
+                var tokens = SmartSchemaTokenizer.Tokenize(text, expandAbbreviations: true);
+                if (tokens.Length == 0) continue;
+
+                _fieldFrequencies.Clear();
+                foreach (var t in tokens)
+                {
+                    int id = terms.GetOrAdd(t);
+                    _fieldFrequencies[id] = _fieldFrequencies.GetValueOrDefault(id) + 1;
+                }
+
+                int distinct = _fieldFrequencies.Count;
+                if (_sortBuffer.Length < distinct) _sortBuffer = new int[Math.Max(distinct, _sortBuffer.Length * 2)];
+                _fieldFrequencies.Keys.CopyTo(_sortBuffer, 0);
+                Array.Sort(_sortBuffer, 0, distinct);
+                for (int i = 0; i < distinct; i++)
+                {
+                    _ids.Add(_sortBuffer[i]);
+                    _frequencies.Add(_fieldFrequencies[_sortBuffer[i]]);
+                }
+
+                lengths[f] = tokens.Length;
+                any = true;
             }
 
-            tfs[f] = tf;
-            lengths[f] = tokens.Length;
-            any = true;
+            starts[CatalogSearchFieldWeights.FieldCount] = _ids.Count;
+            return any
+                ? new IndexedDocument(entry.TableId, [.. _ids], [.. _frequencies], starts, lengths, hasTokens: true)
+                : null;
         }
-
-        return any ? new IndexedDocument(entry.TableId, tfs, lengths, HasTokens: true) : null;
     }
 
     private static void AdjustStats(
         IndexedDocument doc,
+        TermTable terms,
         Dictionary<string, int> termCounts,
         Dictionary<string, int> tableLevelTermCounts,
         long[] totalFieldLengths,
@@ -721,27 +907,25 @@ public sealed class Bm25SearchIndex
     {
         if (!doc.HasTokens) return;
 
-        var seenAll = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var seenTableLevel = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenAll = new HashSet<int>();
+        var seenTableLevel = new HashSet<int>();
 
         for (int f = 0; f < CatalogSearchFieldWeights.FieldCount; f++)
         {
             totalFieldLengths[f] += delta * (long)doc.FieldLengths[f];
 
-            var tf = doc.FieldTermFrequencies[f];
-            if (tf is null) continue;
-
             bool isTableLevel = f < FirstColumnField;
-            foreach (var term in tf.Keys)
+            for (int at = doc.FieldStarts[f]; at < doc.FieldStarts[f + 1]; at++)
             {
-                if (seenAll.Add(term))
+                int termId = doc.TermIds[at];
+                if (seenAll.Add(termId))
                 {
-                    AddCountDelta(termCounts, term, delta);
+                    AddCountDelta(termCounts, terms.TermOf(termId), delta);
                 }
 
-                if (isTableLevel && seenTableLevel.Add(term))
+                if (isTableLevel && seenTableLevel.Add(termId))
                 {
-                    AddCountDelta(tableLevelTermCounts, term, delta);
+                    AddCountDelta(tableLevelTermCounts, terms.TermOf(termId), delta);
                 }
             }
         }

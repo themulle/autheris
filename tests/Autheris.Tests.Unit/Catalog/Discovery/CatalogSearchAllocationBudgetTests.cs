@@ -23,9 +23,10 @@ public sealed class CatalogSearchAllocationCollection
 [Collection(CatalogSearchAllocationCollection.Name)]
 public sealed class CatalogSearchAllocationBudgetTests
 {
-    // Generous: about 50-120 MiB per search remain here (mostly the BM25 scoring of 4,000+ hits and the caller projections); joining and
-    // tokenizing the candidates' text per request allocated 750-1,300 MiB on the same shape.
-    private const long MaxBytesPerSearch = 192L * 1024 * 1024;
+    // About 9-21 MiB per search remain here (issue #1802: compact BM25 index and allocation-free relevant-column matching; 50-120 MiB
+    // before, mostly the per-hit work of the search engine for 4,000+ hits). Joining and tokenizing the candidates' text per request
+    // allocated 750-1,300 MiB on the same shape (#1795).
+    private const long MaxBytesPerSearch = 32L * 1024 * 1024;
 
     private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Lazy<Task<CatalogSearchScale4500Tests.ScaleHarness>> Harness = new(

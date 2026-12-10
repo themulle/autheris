@@ -814,18 +814,7 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
 
                 IReadOnlySet<string>? hiddenTextCols = null;
                 snapshot.HiddenTextColumns?.TryGetValue(kvp.Key, out hiddenTextCols);
-                var matchedCols = meta?.Columns
-                    .Where(c => !c.DiscoveryHidden && kvp.Value.Terms.Any(term =>
-                        c.ColumnName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                        (!(hiddenTextCols?.Contains(c.ColumnName) ?? false) &&
-                         ((!string.IsNullOrEmpty(c.DisplayName) && c.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
-                          (!string.IsNullOrEmpty(c.Description) && c.Description.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
-                          c.Texts.Entries.Values.Any(entry =>
-                              (!string.IsNullOrEmpty(entry.DisplayName) && entry.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
-                              (!string.IsNullOrEmpty(entry.Description) && entry.Description.Contains(term, StringComparison.OrdinalIgnoreCase)))))))
-                    .Select(c => c.ColumnName)
-                    .Take(5)
-                    .ToList() ?? [];
+                var matchedCols = meta is null ? [] : MatchedColumnNames(meta.Columns, kvp.Value.Terms, hiddenTextCols);
 
                 var defaultDisplayName = !string.IsNullOrWhiteSpace(meta?.Table.DisplayName)
                     ? meta.Table.DisplayName
@@ -870,6 +859,69 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
 
         return finalHits;
     }
+
+    /// <summary>Relevant columns of one hit: at most five non-hidden columns whose name, or visible text, contains a matched term.</summary>
+    /// <remarks>Plain loops: this runs for every hit of a search, and a broad query has thousands of hits (issue #1802).</remarks>
+    private static List<string> MatchedColumnNames(
+        IReadOnlyList<TableColumn> columns,
+        List<string> terms,
+        IReadOnlySet<string>? hiddenTextColumns)
+    {
+        const int MaxRelevantColumns = 5;
+        var names = new List<string>();
+        if (terms.Count == 0)
+        {
+            return names;
+        }
+
+        for (int i = 0; i < columns.Count && names.Count < MaxRelevantColumns; i++)
+        {
+            var column = columns[i];
+            if (column.DiscoveryHidden)
+            {
+                continue;
+            }
+
+            bool textVisible = hiddenTextColumns is null || !hiddenTextColumns.Contains(column.ColumnName);
+            foreach (var term in terms)
+            {
+                if (column.ColumnName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    (textVisible && ColumnTextContains(column, term)))
+                {
+                    names.Add(column.ColumnName);
+                    break;
+                }
+            }
+        }
+
+        return names;
+    }
+
+    private static bool ColumnTextContains(TableColumn column, string term)
+    {
+        if (ContainsTerm(column.DisplayName, term) || ContainsTerm(column.Description, term))
+        {
+            return true;
+        }
+
+        if (column.Texts.Entries.IsEmpty)
+        {
+            return false;
+        }
+
+        foreach (var (_, entry) in column.Texts.Entries)
+        {
+            if (ContainsTerm(entry.DisplayName, term) || ContainsTerm(entry.Description, term))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ContainsTerm(string? text, string term) =>
+        !string.IsNullOrEmpty(text) && text.Contains(term, StringComparison.OrdinalIgnoreCase);
 
     private ReadOnlyMemory<float> GetOrComputeQueryEmbedding(string text)
     {
