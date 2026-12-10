@@ -270,6 +270,10 @@ public static class SqlCompilerErrorMapper
         e => e is SqlSourceUnavailableException ? Of(503, GovernedSqlErrorCodes.SourceUnavailable) : null
     ];
 
+    /// <summary>The fixed way out of a refused SQL Server LIKE pattern (no statement text).</summary>
+    internal const string LikePatternExpressionHint =
+        "On this data source a LIKE pattern must be a string literal, a parameter, or a || or CONCAT of string literals and parameters, and ESCAPE is allowed only with a string literal. To search for another expression inside a column, use POSITION(expr IN col) > 0.";
+
     private const string NestedCommentHint = "Nested block comments are not permitted. Remove the inner /* ... */.";
     private const string StrictCommentHint = "Comments are not permitted on this surface. Remove -- and /* */ comments.";
 
@@ -317,7 +321,9 @@ public static class SqlCompilerErrorMapper
         {
             Line = located ? line : null,
             Column = located ? column : null,
-            Hint = $"{publicConstruct} is not supported for this data source. Rewrite the statement without it.",
+            Hint = publicConstruct == SqlConstructCatalog.LikePatternExpression
+                ? LikePatternExpressionHint
+                : $"{publicConstruct} is not supported for this data source. Rewrite the statement without it.",
             Subject = new SqlErrorSubject(SqlErrorSubject.Construct, publicConstruct!)
         };
     }

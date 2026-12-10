@@ -145,7 +145,8 @@ public sealed record LikeExpression(
     Expression? Escape = null,
     bool IsNotLike = false,
     bool IsPatternNormalized = false,
-    bool IsGatewayOwnedPattern = false) : Expression;
+    bool IsGatewayOwnedPattern = false,
+    bool IsCallerPatternExpression = false) : Expression;
 
 public sealed record InListExpression(
     Expression Operand,

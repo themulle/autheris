@@ -7,7 +7,8 @@ using System.Collections.Generic;
 /// <summary>
 /// The closed set of statement-structure constructs a rejection may name. Every label is a constant of this type; nothing derived from
 /// an exception message, a policy or a client literal can be added. Expression-level constructs (casts, literals, intervals, masks,
-/// policy predicates) are deliberately absent: a row policy or a mask can contain them.
+/// policy predicates) are deliberately absent: a row policy or a mask can contain them. The one exception, <see cref="LikePatternExpression"/>,
+/// is raised only by the security visitor on the client tree (never by the generator, which also emits policy and mask trees).
 /// </summary>
 public static class SqlConstructCatalog
 {
@@ -31,6 +32,7 @@ public static class SqlConstructCatalog
     public const string FetchWithTies = "FETCH ... WITH TIES";
     public const string JoinUsing = "JOIN ... USING";
     public const string IntersectMixed = "INTERSECT mixed with UNION or EXCEPT";
+    public const string LikePatternExpression = "like_pattern_expression";
 
     private static readonly string[] NoAnchor = [];
 
@@ -57,6 +59,7 @@ public static class SqlConstructCatalog
         [FetchWithTies] = ["WITH", "TIES"],
         [JoinUsing] = ["USING"],
         [IntersectMixed] = ["INTERSECT"],
+        [LikePatternExpression] = ["LIKE"],
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>True when <paramref name="label"/> is exactly one of the catalogued labels.</summary>
