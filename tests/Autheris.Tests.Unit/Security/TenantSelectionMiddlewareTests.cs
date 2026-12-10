@@ -174,6 +174,8 @@ public sealed class TenantSelectionMiddlewareTests
     [InlineData("""[{"tenantId":"in-array"}]""")]
     [InlineData("""{"tenant":"x"}""")]
     [InlineData("""{"tenantId" broken""")]
+    [InlineData("""{"tenantId":null,"name":"x"}""")]
+    [InlineData("""{"name":"x","TenantId":null}""")]
     public async Task BodyWithoutTopLevelTenantId_ReachesTheRoute_Unchanged(string json)
     {
         var ctx = Request(AdminRoute(), method: "POST", json: json);

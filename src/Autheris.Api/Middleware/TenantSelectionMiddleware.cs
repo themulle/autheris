@@ -145,13 +145,16 @@ public sealed class TenantSelectionMiddleware(RequestDelegate next)
                     return false;
                 }
 
-                if (reader.TokenType == JsonTokenType.PropertyName && IsTenantIdName(ref reader))
+                var isTenantId = reader.TokenType == JsonTokenType.PropertyName && IsTenantIdName(ref reader);
+
+                // Value of the member. A null tenantId selects nothing (clients that serialize every member send it), so only a
+                // non-null value is refused; nested objects and arrays are skipped whole.
+                reader.Read();
+                if (isTenantId && reader.TokenType != JsonTokenType.Null)
                 {
                     return true;
                 }
 
-                // Value of the member: skip nested objects and arrays whole.
-                reader.Read();
                 reader.Skip();
             }
         }
