@@ -575,9 +575,9 @@ public sealed class DescribeDatasetDenseSourcePerformanceTests
             Task.FromResult(map.TryGetValue(table, out var entry) ? entry : null);
         public Task<string?> GetRootFieldAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(map.TryGetValue(table, out var entry) ? entry.QueryField : null);
-        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default) =>
+        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
             Task.FromResult<TableIdentifier?>(null);
-        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableIdentifier>?>(null);
     }
 

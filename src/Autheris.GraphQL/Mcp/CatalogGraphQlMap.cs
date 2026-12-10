@@ -22,7 +22,7 @@ using Microsoft.Extensions.Logging;
 /// snapshot where available, keeps the model while the catalog version is unchanged, coalesces cold builds via single-flight,
 /// and refreshes in the background without blocking request threads.
 /// </summary>
-public sealed class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable, IAsyncDisposable
+public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable, IAsyncDisposable
 {
     internal static readonly TimeSpan DefaultRefreshInterval = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan DefaultBackstopInterval = TimeSpan.FromMinutes(10);
@@ -152,7 +152,7 @@ public sealed class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable, IAsyncD
         return GetRootFieldColdAsync(table, ct);
     }
 
-    public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default)
+    public Task<TableIdentifier?> ResolveRootFieldAsync(string field, TenantId tenant, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
         if (ct.IsCancellationRequested)
@@ -167,13 +167,13 @@ public sealed class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable, IAsyncD
 
         if (Volatile.Read(ref _state) is { } warm)
         {
-            return Task.FromResult(warm.ResolveRootField(field));
+            return Task.FromResult(warm.ResolveRootField(field, tenant));
         }
 
-        return ResolveRootFieldColdAsync(field, ct);
+        return ResolveRootFieldColdAsync(field, tenant, ct);
     }
 
-    public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, CancellationToken ct = default)
+    public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, TenantId tenant, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
         if (ct.IsCancellationRequested)
@@ -205,10 +205,10 @@ public sealed class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable, IAsyncD
 
         if (Volatile.Read(ref _state) is { } warm)
         {
-            return Task.FromResult(ResolveDocumentTablesCore(doc, operations[0], warm.Model));
+            return Task.FromResult(ResolveDocumentTablesCore(doc, warm.Model, tenant));
         }
 
-        return ResolveDocumentTablesColdAsync(doc, operations[0], ct);
+        return ResolveDocumentTablesColdAsync(doc, tenant, ct);
     }
 
     internal async Task WaitForIdleAsync(CancellationToken ct = default)
@@ -253,19 +253,19 @@ public sealed class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable, IAsyncD
         return state.GetRootField(table);
     }
 
-    private async Task<TableIdentifier?> ResolveRootFieldColdAsync(string field, CancellationToken ct)
+    private async Task<TableIdentifier?> ResolveRootFieldColdAsync(string field, TenantId tenant, CancellationToken ct)
     {
         var state = await GetOrBuildStateAsync(ct).ConfigureAwait(false);
-        return state.ResolveRootField(field);
+        return state.ResolveRootField(field, tenant);
     }
 
     private async Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesColdAsync(
         DocumentNode doc,
-        OperationDefinitionNode operation,
+        TenantId tenant,
         CancellationToken ct)
     {
         var state = await GetOrBuildStateAsync(ct).ConfigureAwait(false);
-        return ResolveDocumentTablesCore(doc, operation, state.Model);
+        return ResolveDocumentTablesCore(doc, state.Model, tenant);
     }
 
     private async Task<CachedMapState> GetOrBuildStateAsync(CancellationToken ct)
@@ -647,59 +647,16 @@ public sealed class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable, IAsyncD
         _disposeCts.Dispose();
     }
 
-    private sealed class CachedMapState(
-        CatalogSchemaModel model,
-        CatalogVersion? version,
-        long fullBuildTimestamp,
-        ConcurrentDictionary<string, bool>? transportSeen)
+    private static IReadOnlyList<TableIdentifier>? ResolveDocumentTablesCore(DocumentNode doc, CatalogSchemaModel model, TenantId tenant)
     {
-        private readonly ConcurrentDictionary<TableIdentifier, GraphQlTableMapping> _mappings = new();
-
-        public CatalogSchemaModel Model { get; } = model;
-        public CatalogVersion? Version { get; } = version;
-        public long FullBuildTimestamp { get; } = fullBuildTimestamp;
-        public ConcurrentDictionary<string, bool>? TransportSeen { get; } = transportSeen;
-
-        public GraphQlTableMapping? GetTableMapping(TableIdentifier table)
+        // Data product names resolve like the live endpoint does: neutral names for the caller's tenant, schema names of products never.
+        var names = ProductGraphQlNames.For(model);
+        if (names.HasProducts)
         {
-            if (!Model.TablesByIdentifier.TryGetValue(table, out var entry))
-            {
-                return null;
-            }
-
-            return _mappings.GetOrAdd(entry.Identifier, _ => BuildTableMapping(entry));
+            doc = ProductGraphQlDocumentTranslator.Translate(doc, names, names.ForTenant(tenant), schema: null).Document;
         }
 
-        public string? GetRootField(TableIdentifier table) =>
-            Model.TablesByIdentifier.TryGetValue(table, out var entry) ? entry.QueryFieldName : null;
-
-        public TableIdentifier? ResolveRootField(string field) =>
-            Model.TablesByQueryFieldName.TryGetValue(field, out var entry) ? entry.Identifier : null;
-
-        private static GraphQlTableMapping BuildTableMapping(CatalogTableType entry) => new(
-            entry.Identifier,
-            entry.QueryFieldName,
-            entry.TypeName,
-            entry.FilterTypeName,
-            entry.OrderByTypeName,
-            entry.Columns
-                .Select(static c => new GraphQlColumnMapping(c.ColumnName, c.FieldName, CatalogGraphQlTypeModule.GetScalarName(c.FieldType)))
-                .ToArray(),
-            entry.Relations
-                .Select(static r => new GraphQlRelationMapping(r.FieldName, r.TargetTableIdentifier, r.IsList, r.ParentColumns, r.ChildColumns))
-                .ToArray(),
-            CatalogRootFieldSignatures.ListArguments(entry),
-            // The schema builder adds the aggregate field whenever aggregation is enabled, which production always does (SQL tables only).
-            entry.Metadata.DataSourceType == DataSourceType.Sql ? CatalogRootFieldSignatures.Aggregate(entry) : null,
-            entry.Metadata.DataSourceType == DataSourceType.Sql ? CatalogRootFieldSignatures.Connection(entry) : null,
-            Autheris.Application.DataSources.Services.BulkStreamKey.TryResolve(entry.Metadata)?.Columns ?? []);
-    }
-
-    private static IReadOnlyList<TableIdentifier>? ResolveDocumentTablesCore(
-        DocumentNode doc,
-        OperationDefinitionNode operation,
-        CatalogSchemaModel model)
-    {
+        var operation = doc.Definitions.OfType<OperationDefinitionNode>().First();
         var fragments = doc.Definitions.OfType<FragmentDefinitionNode>().ToDictionary(f => f.Name.Value, StringComparer.Ordinal);
         var walk = new Walk(model, fragments);
         return CollectRoot(operation.SelectionSet, walk, depth: 0) ? walk.Tables.ToList() : null;

@@ -83,10 +83,13 @@ internal static class GraphQlValidationErrorDisclosure
         }
 
         await result.DisposeAsync().ConfigureAwait(false);
-        return new OperationResult(built.ToImmutable())
+        var precise = new OperationResult(built.ToImmutable())
         {
             ContextData = ImmutableDictionary<string, object?>.Empty.Add(ExecutionContextData.ValidationErrors, true)
         };
+
+        // Names come from the translated document: data products are named by their neutral names, placeholders by the client's text.
+        return ProductGraphQlNameScope.Of(context.ContextData) is { } names ? names.MapErrors(precise) : precise;
     }
 
     /// <summary>

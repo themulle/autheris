@@ -200,16 +200,16 @@ public sealed class CatalogGraphQlMapTests : IDisposable
 
         (await map.GetRootFieldAsync(gps)).ShouldBe("fleet_ops_raw_v2_gps_position");
         (await map.GetRootFieldAsync(new TableIdentifier("FLEET-OPS", "RAW_V2", "GPS_POSITION"))).ShouldBe("fleet_ops_raw_v2_gps_position");
-        (await map.ResolveRootFieldAsync("fleet_ops_raw_v2_gps_position")).ShouldBe(gps);
+        (await map.ResolveRootFieldAsync("fleet_ops_raw_v2_gps_position", default)).ShouldBe(gps);
     }
 
     [Fact]
     public async Task RootField_UnknownCaseMismatchedOrOutsideTheSchema_IsNull()
     {
         (await _map.GetRootFieldAsync(Files)).ShouldBeNull();
-        (await _map.ResolveRootFieldAsync("crm_dbo_unknown")).ShouldBeNull();
-        (await _map.ResolveRootFieldAsync("CRM_DBO_ORDERS")).ShouldBeNull();
-        (await _map.ResolveRootFieldAsync("crm_dbo_orders")).ShouldBe(Orders);
+        (await _map.ResolveRootFieldAsync("crm_dbo_unknown", default)).ShouldBeNull();
+        (await _map.ResolveRootFieldAsync("CRM_DBO_ORDERS", default)).ShouldBeNull();
+        (await _map.ResolveRootFieldAsync("crm_dbo_orders", default)).ShouldBe(Orders);
     }
 
     [Fact]
@@ -221,7 +221,7 @@ public sealed class CatalogGraphQlMapTests : IDisposable
         var tables = await _map.ResolveDocumentTablesAsync($$"""
             query Q { c: crm_dbo_customers(first: 5) { id ...F __typename } }
             fragment F on crm_dbo_customers { {{relationField}} { amount } }
-            """);
+            """, default);
 
         tables.ShouldNotBeNull();
         tables.ShouldBe([Customers, Orders], ignoreOrder: true);
@@ -230,7 +230,7 @@ public sealed class CatalogGraphQlMapTests : IDisposable
     [Fact]
     public async Task ResolveDocument_IntrospectionOnly_ReadsNoTable()
     {
-        var tables = await _map.ResolveDocumentTablesAsync("{ __schema { types { name } } __typename }");
+        var tables = await _map.ResolveDocumentTablesAsync("{ __schema { types { name } } __typename }", default);
 
         tables.ShouldNotBeNull();
         tables.ShouldBeEmpty();
@@ -245,7 +245,7 @@ public sealed class CatalogGraphQlMapTests : IDisposable
     [InlineData("{ crm_dbo_customers { ...Missing } }")]
     public async Task ResolveDocument_AnythingElse_FailsClosed(string document)
     {
-        (await _map.ResolveDocumentTablesAsync(document)).ShouldBeNull();
+        (await _map.ResolveDocumentTablesAsync(document, default)).ShouldBeNull();
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public sealed class CatalogGraphQlMapTests : IDisposable
         // Deterministic seam: the walk counts every visited selection and fails closed (null) above MaxVisitedSelections (10_000).
         // Unmemoised, 2^25 = 33,554,432 expansions exceed that cap by a factor of ~3,300, so the NotBeNull assertion below only
         // holds with memoisation. The 30 s hang guard is a last resort and not the assertion.
-        var tables = await _map.ResolveDocumentTablesAsync(document).WaitAsync(WaitHelper.HangGuard);
+        var tables = await _map.ResolveDocumentTablesAsync(document, default).WaitAsync(WaitHelper.HangGuard);
 
         tables.ShouldNotBeNull();
         tables.ShouldBe([Customers, Orders], ignoreOrder: true);
@@ -272,7 +272,7 @@ public sealed class CatalogGraphQlMapTests : IDisposable
     public async Task CyclicFragments_ReturnsNull()
     {
         (await _map.ResolveDocumentTablesAsync(
-            "query Q { crm_dbo_customers { ...A } } fragment A on crm_dbo_customers { ...B } fragment B on crm_dbo_customers { ...A }"))
+            "query Q { crm_dbo_customers { ...A } } fragment A on crm_dbo_customers { ...B } fragment B on crm_dbo_customers { ...A }", default))
             .ShouldBeNull();
     }
 
@@ -283,7 +283,7 @@ public sealed class CatalogGraphQlMapTests : IDisposable
         // MCP-11: more than 10,000 visited selections cannot be resolved, so the guardrail has no table list and denies.
         var fields = string.Join(" ", Enumerable.Repeat("id", 12_000));
 
-        (await _map.ResolveDocumentTablesAsync($"{{ crm_dbo_customers {{ {fields} }} }}")).ShouldBeNull();
+        (await _map.ResolveDocumentTablesAsync($"{{ crm_dbo_customers {{ {fields} }} }}", default)).ShouldBeNull();
     }
 
     [Fact]
@@ -292,7 +292,7 @@ public sealed class CatalogGraphQlMapTests : IDisposable
     {
         var padding = new string(' ', 70 * 1024);
 
-        (await _map.ResolveDocumentTablesAsync($"{{ crm_dbo_customers {{ id }} }}{padding}")).ShouldBeNull();
+        (await _map.ResolveDocumentTablesAsync($"{{ crm_dbo_customers {{ id }} }}{padding}", default)).ShouldBeNull();
     }
 
     [Fact]
@@ -301,11 +301,11 @@ public sealed class CatalogGraphQlMapTests : IDisposable
     {
         // The flat <table>_groups root maps to its table through the shared suffix helper; its row type is not the entity type, so the
         // selection below it is never walked as entity columns or relations. An unknown table stays unresolvable (fail closed).
-        var tables = await _map.ResolveDocumentTablesAsync("{ g: crm_dbo_orders_groups(limit: 5) { id count total: amount_sum customer_orders } }");
+        var tables = await _map.ResolveDocumentTablesAsync("{ g: crm_dbo_orders_groups(limit: 5) { id count total: amount_sum customer_orders } }", default);
 
         tables.ShouldBe([Orders]);
-        (await _map.ResolveDocumentTablesAsync("{ crm_dbo_unknown_groups { count } }")).ShouldBeNull();
-        (await _map.ResolveDocumentTablesAsync("{ crm_dbo_orders_aggregate_x { count } }")).ShouldBeNull();
+        (await _map.ResolveDocumentTablesAsync("{ crm_dbo_unknown_groups { count } }", default)).ShouldBeNull();
+        (await _map.ResolveDocumentTablesAsync("{ crm_dbo_orders_aggregate_x { count } }", default)).ShouldBeNull();
     }
 
     public void Dispose() => _map.Dispose();

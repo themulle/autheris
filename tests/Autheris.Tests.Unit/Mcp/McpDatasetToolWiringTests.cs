@@ -471,10 +471,10 @@ public sealed class McpDatasetToolWiringTests
         public Task<string?> GetRootFieldAsync(TableIdentifier table, CancellationToken ct = default)
             => Task.FromResult<string?>(null);
 
-        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default)
+        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default)
             => Task.FromResult<TableIdentifier?>(null);
 
-        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string documentText, CancellationToken ct = default)
+        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string documentText, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default)
             => Task.FromResult(tables);
     }
 

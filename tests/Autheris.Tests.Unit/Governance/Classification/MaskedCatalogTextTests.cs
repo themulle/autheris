@@ -703,10 +703,10 @@ public sealed partial class MaskedCatalogTextTests
         public Task<string?> GetRootFieldAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult<string?>(table.Equals(id) ? "crm_dbo_customers" : null);
 
-        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default) =>
+        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
             Task.FromResult<TableIdentifier?>(field == "crm_dbo_customers" ? id : null);
 
-        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableIdentifier>?>([id]);
     }
 

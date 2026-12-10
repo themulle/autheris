@@ -149,9 +149,9 @@ public sealed class McpGuardrailErrorCodeTests
     {
         public Task<GraphQlTableMapping?> GetTableAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult<GraphQlTableMapping?>(null);
         public Task<string?> GetRootFieldAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult<string?>(null);
-        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default) =>
+        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
             Task.FromResult<TableIdentifier?>(field == "hidden_field" ? McpErrorTestRig.Table("hidden") : null);
-        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableIdentifier>?>(null);
     }
 
