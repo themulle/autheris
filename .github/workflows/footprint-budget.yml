@@ -40,7 +40,7 @@ jobs:
       - name: Measure binary and runtime footprint
         run: bash benchmarks/scripts/footprint.sh
 
-      - name: Measure CI wall-clock duration
+      - name: Measure CI critical-path duration
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash benchmarks/scripts/ci-duration.sh
