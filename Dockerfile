@@ -7,7 +7,7 @@
 # an offline signature verification against the release public key embedded in the host. Any other value fails the build.
 ARG FLAVOR=core
 
-FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute@sha256:ca396ece3f2a2e62c7a03f1d7d710b8bc7e8c9dea5597d091178d9f5bfca13f0 AS dotnet-base
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf AS dotnet-base
 
 # core: nothing but a flavor marker is added to /app.
 FROM dotnet-base AS modules-core

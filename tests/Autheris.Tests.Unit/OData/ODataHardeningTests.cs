@@ -160,7 +160,7 @@ public sealed class ODataHardeningTests
 
         result.Success.ShouldBeFalse();
         result.StatusCode.ShouldBe(400);
-        result.ErrorCode.ShouldBe("InvalidQueryOption");
+        result.ErrorCode.ShouldBe("INVALID_QUERY_OPTION");
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("$select");
         execService.PageCallCount.ShouldBe(0);
     }
@@ -184,7 +184,7 @@ public sealed class ODataHardeningTests
 
         result.Success.ShouldBeFalse();
         result.StatusCode.ShouldBe(400);
-        result.ErrorCode.ShouldBe("InvalidQueryOption");
+        result.ErrorCode.ShouldBe("INVALID_QUERY_OPTION");
         // #1556 (A4): fixed text in every environment; the property name stays in the log.
         result.ErrorMessage.ShouldBe(ODataErrorCodes.InvalidQueryMessage);
         result.ErrorMessage!.ShouldNotContain("amount");
@@ -215,7 +215,7 @@ public sealed class ODataHardeningTests
         statusResult!.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         var value = (result as IValueHttpResult)?.Value;
         var json = JsonSerializer.Serialize(value);
-        json.ShouldContain("InvalidQueryOption");
+        json.ShouldContain("INVALID_QUERY_OPTION");
         json.ShouldContain("100000");
 
         await handler.DidNotReceive().ExecuteEntitySetQueryAsync(
@@ -249,7 +249,7 @@ public sealed class ODataHardeningTests
 
         result.Success.ShouldBeFalse();
         result.StatusCode.ShouldBe(400);
-        result.ErrorCode.ShouldBe("InvalidQueryOption");
+        result.ErrorCode.ShouldBe("INVALID_QUERY_OPTION");
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("$skip");
         result.ErrorMessage.ShouldNotBeNull().ShouldContain(ODataHandler.MaxSkip.ToString());
         execService.PageCallCount.ShouldBe(0);
@@ -284,12 +284,12 @@ public sealed class ODataHardeningTests
 
         result.Success.ShouldBeFalse();
         result.StatusCode.ShouldBe(StatusCodes.Status504GatewayTimeout);
-        result.ErrorCode.ShouldBe("ExecutionTimeout");
+        result.ErrorCode.ShouldBe("GATEWAY_TIMEOUT");
         result.RetryAfterSeconds.ShouldBe(5);
 
         // Clean JSON without internal database details / stacktrace
         var json = JsonSerializer.Serialize(result.Payload);
-        json.ShouldContain("ExecutionTimeout");
+        json.ShouldContain("GATEWAY_TIMEOUT");
         json.ShouldNotContain(internalDbMessage);
         json.ShouldNotContain("FakeDbException");
         json.ShouldNotContain("Stack");
@@ -316,12 +316,12 @@ public sealed class ODataHardeningTests
 
         result.Success.ShouldBeFalse();
         result.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
-        result.ErrorCode.ShouldBe("ServiceUnavailable");
+        result.ErrorCode.ShouldBe("SERVICE_UNAVAILABLE");
         result.RetryAfterSeconds.ShouldBe(5);
 
         // Clean JSON without internal database details / stacktrace
         var json = JsonSerializer.Serialize(result.Payload);
-        json.ShouldContain("ServiceUnavailable");
+        json.ShouldContain("SERVICE_UNAVAILABLE");
         json.ShouldNotContain(internalDbMessage);
         json.ShouldNotContain("FakeDbException");
         json.ShouldNotContain("Stack");
@@ -336,13 +336,13 @@ public sealed class ODataHardeningTests
         context.Request.Path = "/odata/v4/sales/dbo/invoices";
         context.User = CreateUser();
 
-        var payload = ODataResponseFormatter.FormatErrorResponse("ExecutionTimeout", "The query exceeded the execution time limit.");
+        var payload = ODataResponseFormatter.FormatErrorResponse("GATEWAY_TIMEOUT", "The query exceeded the execution time limit.");
         var handler = Substitute.For<IODataHandler>();
         handler.ExecuteEntitySetQueryAsync(
             Arg.Any<ClaimsPrincipal?>(), Arg.Any<string>(), Arg.Any<TableIdentifier>(),
             Arg.Any<int?>(), Arg.Any<int?>(), Arg.Any<string?>(), Arg.Any<bool>(),
             Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new ODataQueryResult(false, StatusCodes.Status504GatewayTimeout, payload, "ExecutionTimeout", "The query exceeded the execution time limit.", RetryAfterSeconds: 5)));
+            .Returns(Task.FromResult(new ODataQueryResult(false, StatusCodes.Status504GatewayTimeout, payload, "GATEWAY_TIMEOUT", "The query exceeded the execution time limit.", RetryAfterSeconds: 5)));
 
         var result = await ODataEndpoints.HandleEntitySetRequestAsync("sales", "dbo", "invoices", handler, context);
 
@@ -378,8 +378,7 @@ public sealed class ODataHardeningTests
 
         var result = ODataEndpoints.CheckSwaggerAuth(new GatewayOptions(), env, nonAdmin);
 
-        result.ShouldNotBeNull();
-        result.GetType().Name.ShouldContain("Forbid");
+        result.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
     }
 
     [Fact]
@@ -395,7 +394,7 @@ public sealed class ODataHardeningTests
     [InlineData("v4", "finance", "openapi.json")]
     [InlineData("sales", "db.o", "invoices")]
     [InlineData("sales", "dbo", "in\nvoices")]
-    public async Task EntitySetAndCount_SegmentThatCanNeverNameATable_IsNotFoundAndNeverReachesTheHandler(string domain, string schema, string tableName)
+    public async Task EntitySetAndCount_SegmentThatCanNeverNameATable_IsDeniedAndNeverReachesTheHandler(string domain, string schema, string tableName)
     {
         // The handler is never touched: a null reference would fail the test if it were.
         var context = new DefaultHttpContext();
@@ -403,8 +402,8 @@ public sealed class ODataHardeningTests
         var entitySet = await ODataEndpoints.HandleEntitySetRequestAsync(domain, schema, tableName, null!, context);
         var count = await ODataEndpoints.HandleCountRequestAsync(domain, schema, tableName, null!, new DefaultHttpContext());
 
-        entitySet.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
-        count.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
+        entitySet.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        count.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
     }
 
     [Fact]
@@ -505,10 +504,57 @@ public sealed class ODataHardeningTests
 
         result.Success.ShouldBeFalse();
         result.StatusCode.ShouldBe(400);
-        result.ErrorCode.ShouldBe("InvalidQueryOption");
+        result.ErrorCode.ShouldBe("INVALID_QUERY_OPTION");
         result.ErrorMessage.ShouldBe("Invalid $filter expression.");
         result.ErrorMessage.ShouldNotBeNull().ShouldNotContain("SECRET_PARSER_INTERNAL_STATE");
         JsonSerializer.Serialize(result.Payload).ShouldNotContain("SECRET_PARSER_INTERNAL_STATE");
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Development")]
+    [Trait("Category", "Security")]
+    public async Task UnknownAndHidden_AnswerIdentically_InEveryEnvironment(string environment)
+    {
+        var env = new ProdWebEnv { EnvironmentName = environment };
+        var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton<Microsoft.Extensions.Hosting.IHostEnvironment>(env)
+            .BuildServiceProvider();
+        using var memoryCache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        var hiddenHandler = new ODataHandler(
+            new InMemoryTableMetadataRepository(CreateSampleMetadata()),
+            new StubGatewayExecutionService(),
+            NullLogger<ODataHandler>.Instance,
+            new ProdWebEnv(),
+            memoryCache,
+            StaticCatalogVersionProvider.Instance,
+            new Autheris.Application.Tenancy.TenantResolver(() => new TenancyOptions(), null, NullLogger<Autheris.Application.Tenancy.TenantResolver>.Instance),
+            PermissiveDataSourceOptionsResolver.Instance,
+            new Autheris.Application.DataSources.IngressTransportContext(),
+            DenyAllODataQueryPolicyEnforcer.Instance);
+
+        async Task<(int Status, string Body)> RunAsync(Func<HttpContext, Task<IResult>> handle)
+        {
+            var context = new DefaultHttpContext { RequestServices = services, User = CreateUser() };
+            context.Request.Scheme = "http";
+            context.Request.Host = new HostString("localhost");
+            context.Response.Body = new System.IO.MemoryStream();
+            await (await handle(context)).ExecuteAsync(context);
+            context.Response.Body.Position = 0;
+            return (context.Response.StatusCode, await new System.IO.StreamReader(context.Response.Body).ReadToEndAsync());
+        }
+
+        // The same real handler answers all three: an unknown flat name, a path that can never name a table, and a table it denies.
+        var unknownFlat = await RunAsync(ctx => ODataEndpoints.HandleFlatEntitySetRequestAsync("SecretEntity_XYZ", hiddenHandler, ctx));
+        var unknownPath = await RunAsync(ctx => ODataEndpoints.HandleEntitySetRequestAsync("sales", "db.o", "invoices", hiddenHandler, ctx));
+        var hidden = await RunAsync(ctx => ODataEndpoints.HandleEntitySetRequestAsync(Table.Domain, Table.Schema, Table.TableName, hiddenHandler, ctx));
+
+        unknownFlat.Status.ShouldBe(StatusCodes.Status403Forbidden);
+        unknownPath.ShouldBe(unknownFlat);
+        hidden.ShouldBe(unknownFlat);
+        unknownFlat.Body.ShouldContain("\"ACCESS_DENIED\"");
+        unknownFlat.Body.ShouldNotContain("SecretEntity_XYZ");
     }
 
     private sealed class ProdWebEnv : Microsoft.AspNetCore.Hosting.IWebHostEnvironment

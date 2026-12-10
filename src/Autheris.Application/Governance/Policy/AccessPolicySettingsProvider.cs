@@ -179,8 +179,7 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
         TenantId tenant,
         TenantAccessPolicyUpdate update,
         int expectedVersion,
-        Sid actor,
-        CancellationToken ct = default)
+        Sid actor, bool dryRun = false, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(update);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedVersion);
@@ -199,13 +198,28 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
             beforeStored?.UpdatedAt);
 
         normalizedUpdate = PrepareProtectedWebhookUpdate(normalizedUpdate, beforeStored?.Settings);
+        if (dryRun)
+        {
+            // The policy the write would store, with the version it would get; the version check is the store's own rule.
+            var currentVersion = beforeStored?.Version ?? 0;
+            if (currentVersion != expectedVersion)
+            {
+                return new AccessPolicyUpdateResult(
+                    AccessPolicyUpdateStatus.Conflict,
+                    ErrorCode: "PRECONDITION_FAILED",
+                    ErrorMessage: "Tenant access policy version does not match If-Match.");
+            }
+
+            var preview = ClampToDeployment(tenant, normalizedUpdate, currentVersion + 1, actor.Value, _time.GetUtcNow());
+            return new AccessPolicyUpdateResult(AccessPolicyUpdateStatus.Updated, preview);
+        }
 
         var writeResult = await _repository.UpsertAsync(tenant, normalizedUpdate, expectedVersion, actor, ct).ConfigureAwait(false);
         if (!writeResult.Succeeded || writeResult.Stored is null)
         {
             return new AccessPolicyUpdateResult(
                 AccessPolicyUpdateStatus.Conflict,
-                ErrorCode: "VERSION_MISMATCH",
+                ErrorCode: "PRECONDITION_FAILED",
                 ErrorMessage: "Tenant access policy version does not match If-Match.");
         }
 

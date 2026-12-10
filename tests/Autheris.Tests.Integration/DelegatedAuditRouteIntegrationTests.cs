@@ -85,7 +85,7 @@ public sealed class DelegatedAuditRouteIntegrationTests : IClassFixture<Delegate
         var submit = await owner.PostAsJsonAsync("/api/v1/jobs/query", new { query = "SELECT 1" });
         submit.StatusCode.ShouldBe(HttpStatusCode.Accepted);
         using var doc = JsonDocument.Parse(await submit.Content.ReadAsStringAsync());
-        var jobId = doc.RootElement.GetProperty("jobId").GetString()!;
+        var jobId = doc.RootElement.GetProperty("id").GetString()!;
 
         var intruder = CreateClient("S-1-5-21-INTRUDER-MALLORY");
         var response = await intruder.GetAsync($"/api/v1/jobs/{jobId}/result");

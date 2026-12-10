@@ -75,6 +75,10 @@ public static class GovernedSqlErrorCodes
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
     public const string WriteBudgetExhausted = "WRITE_BUDGET_EXHAUSTED";
     public const string DmlWriteConnectionMissing = "DML_WRITE_CONNECTION_MISSING";
+
+    /// <summary>#1801: the data source has no transaction, so governed DML (affected-row cap, check option) cannot be enforced (403).</summary>
+    public const string DmlNotSupportedForSource = "DML_NOT_SUPPORTED_FOR_SOURCE";
+
     public const string RowPolicyExpressionNotAllowed = "ROW_POLICY_EXPRESSION_NOT_ALLOWED";
 
     /// <summary>The client statement calls a function that is not permitted for the data source (403).</summary>
@@ -92,6 +96,7 @@ public static class GovernedSqlErrorCodes
         MethodNotAllowed => "This SQL endpoint cannot be executed via HTTP GET.",
         WriteBudgetExhausted => "Write budget exhausted for this tenant and identity. Retry after the budget window resets.",
         DmlWriteConnectionMissing => "DML execution is not enabled for this data source because no dedicated write connection string is configured.",
+        DmlNotSupportedForSource => "DML is not supported on this data source: it has no transactional affected-row check.",
         QueryCostExceeded => "The statement cost exceeds the allowed limit. Lower the LIMIT or page with page.size, add a filter or use fewer joins.",
         RateLimitExceeded => "Query cost quota exhausted.",
         ServiceUnavailable => "The service is temporarily unavailable.",

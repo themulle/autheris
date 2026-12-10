@@ -86,8 +86,8 @@ public sealed class McpAccessStatusFilterTests
     [Theory]
     [InlineData(McpDatasetTools.SearchCatalog, """{"query":"orders","accessStatus":"GRANTED"}""", DiscoveryAccessState.Granted)]
     [InlineData(McpDatasetTools.SearchCatalog, """{"query":"orders","accessStatus":"REQUEST_ACCESS"}""", DiscoveryAccessState.None)]
-    [InlineData(McpDatasetTools.FindRelevantTables, """{"use_case":"orders","accessStatus":"PENDING"}""", DiscoveryAccessState.Requested)]
-    [InlineData(McpDatasetTools.FindRelevantTables, """{"use_case":"orders","accessStatus":"EXPIRED"}""", DiscoveryAccessState.Expired)]
+    [InlineData(McpDatasetTools.SearchCatalog, """{"query":"orders","includeJoins":true,"accessStatus":"PENDING"}""", DiscoveryAccessState.Requested)]
+    [InlineData(McpDatasetTools.SearchCatalog, """{"query":"orders","includeJoins":true,"accessStatus":"EXPIRED"}""", DiscoveryAccessState.Expired)]
     public async Task SearchTools_PassTheFilterToTheSearch(string tool, string args, DiscoveryAccessState expected)
     {
         var (handler, search) = Handler(Hit("orders", "GRANTED"));
@@ -105,7 +105,7 @@ public sealed class McpAccessStatusFilterTests
     {
         var (handler, search) = Handler(Hit("orders", "GRANTED"));
 
-        await handler.ExecuteToolAsync(Tool(McpDatasetTools.FindRelevantTables), """{"use_case":"orders"}""", Session, CancellationToken.None);
+        await handler.ExecuteToolAsync(Tool(McpDatasetTools.SearchCatalog), """{"query":"orders"}""", Session, CancellationToken.None);
 
         await search.Received(1).SearchCatalogDetailedAsync(
             Arg.Is<CatalogSearchQuery>(q => q.AccessStatus == null), Arg.Any<RequestContext>(), Arg.Any<CancellationToken>());
@@ -114,7 +114,7 @@ public sealed class McpAccessStatusFilterTests
     [Theory]
     [Trait("Category", "Security")]
     [InlineData(McpDatasetTools.SearchCatalog, "query", "\"READABLE<script>\"")]
-    [InlineData(McpDatasetTools.FindRelevantTables, "use_case", "42")]
+    [InlineData(McpDatasetTools.SearchCatalog, "query", "42")]
     public async Task SearchTools_InvalidFilter_IsRejectedWithoutSearchingOrEchoing(string tool, string textArgument, string accessStatusJson)
     {
         var (handler, search) = Handler(Hit("orders", "GRANTED"));
@@ -131,16 +131,16 @@ public sealed class McpAccessStatusFilterTests
     }
 
     [Fact]
-    public async Task FindRelevantTables_CandidatesCarryAccessStatus_AndTheNextStepAsksForAccess()
+    public async Task SearchCatalog_WithJoins_CandidatesCarryAccessStatus_AndTheNextStepAsksForAccess()
     {
         var (handler, _) = Handler(Hit("orders", "GRANTED"), Hit("invoices", "REQUEST_ACCESS"));
 
-        var json = await handler.ExecuteToolAsync(Tool(McpDatasetTools.FindRelevantTables), """{"use_case":"orders"}""", Session, CancellationToken.None);
+        var json = await handler.ExecuteToolAsync(Tool(McpDatasetTools.SearchCatalog), """{"query":"orders","includeJoins":true}""", Session, CancellationToken.None);
 
         using var doc = JsonDocument.Parse(json);
-        doc.RootElement.GetProperty("candidates").EnumerateArray().Select(c => c.GetProperty("accessStatus").GetString())
+        doc.RootElement.GetProperty("datasets").EnumerateArray().Select(c => c.GetProperty("accessStatus").GetString())
             .ShouldBe(["GRANTED", "REQUEST_ACCESS"]);
-        var next = doc.RootElement.GetProperty("recommendedNextStep").GetString()!;
+        var next = doc.RootElement.GetProperty("recommended_next_step").GetString()!;
         next.ShouldContain("accessStatus GRANTED");
         next.ShouldContain("Request access");
     }
@@ -148,21 +148,19 @@ public sealed class McpAccessStatusFilterTests
     [Fact]
     public void RecommendedNextStep_NamesQueryToolsOnlyForReadableCandidates()
     {
-        static McpUseCaseCandidate C(string? status) => new("sales.dbo.t", "sales", null, 1, [], [], status);
+        static string? C(string? status) => status;
 
         McpToolExecutionHandler.RecommendedNextStepFor([C("GRANTED"), C("GRANTED")]).ShouldContain("query_sql");
-        McpToolExecutionHandler.RecommendedNextStepFor([]).ShouldContain("get_table_schema");
+        McpToolExecutionHandler.RecommendedNextStepFor([]).ShouldContain("describe_dataset");
 
         var none = McpToolExecutionHandler.RecommendedNextStepFor([C("REQUEST_ACCESS"), C("PENDING")]);
         none.ShouldNotContain("query_sql");
-        none.ShouldNotContain("get_table_schema");
+        none.ShouldNotContain("describe_dataset");
         none.ShouldContain("request access");
     }
 
     [Theory]
-    [InlineData(McpDatasetTools.ListDatasets)]
     [InlineData(McpDatasetTools.SearchCatalog)]
-    [InlineData(McpDatasetTools.FindRelevantTables)]
     public void ToolSchemas_DeclareTheAccessStatusEnum(string name)
     {
         using var schema = JsonDocument.Parse(Tool(name).InputJsonSchema);
@@ -173,7 +171,6 @@ public sealed class McpAccessStatusFilterTests
         var required = name switch
         {
             McpDatasetTools.SearchCatalog => ""","query":"orders" """,
-            McpDatasetTools.FindRelevantTables => ""","use_case":"orders" """,
             _ => string.Empty
         };
         var validator = new PersistedToolValidator();
@@ -314,7 +311,7 @@ public sealed class McpAccessStatusFilterTests
         var catalog = Substitute.For<IMcpDatasetCatalog>();
 
         var json = await Executor(catalog).ExecuteOperationAsync(
-            Tool(McpDatasetTools.ListDatasets), "{\"accessStatus\":" + accessStatusJson + "}", Session);
+            Tool(McpDatasetTools.SearchCatalog), "{\"accessStatus\":" + accessStatusJson + "}", Session);
 
         json.ShouldContain("INVALID_PARAMS");
         json.ShouldContain("Allowed values: GRANTED, PENDING, EXPIRED, REQUEST_ACCESS");
@@ -331,7 +328,7 @@ public sealed class McpAccessStatusFilterTests
             .Returns(new McpDatasetList([], 0, false));
 
         await Executor(catalog).ExecuteOperationAsync(
-            Tool(McpDatasetTools.ListDatasets), """{"accessStatus":"GRANTED","limit":5,"format":"compact"}""", Session);
+            Tool(McpDatasetTools.SearchCatalog), """{"accessStatus":"GRANTED","limit":5,"format":"compact"}""", Session);
 
         await catalog.Received(1).ListDatasetsAsync(Arg.Any<ClaimsPrincipal>(), null, null, null, 5, null, null, null, "compact", "GRANTED", Arg.Any<CancellationToken>());
     }
@@ -339,7 +336,6 @@ public sealed class McpAccessStatusFilterTests
     [Theory]
     [Trait("Category", "Security")]
     [InlineData(McpDatasetTools.SearchCatalog, "query")]
-    [InlineData(McpDatasetTools.FindRelevantTables, "use_case")]
     public async Task SearchTools_BlankFilter_IsRejected(string tool, string textArgument)
     {
         var (handler, search) = Handler(Hit("orders", "GRANTED"));

@@ -47,6 +47,9 @@ public static class FunctionCatalogExamples
 
     public static string ExampleOf(string name) => SqlFunctionCatalog.Functions[name].Example!;
 
+    /// <summary>The example a single source of <paramref name="dialect"/> lists (its dialect variant when the catalog has one).</summary>
+    public static string ExampleOf(string name, TargetSqlDialect dialect) => SqlFunctionCatalog.Functions[name].For(dialect).Example!;
+
     public static async Task RunAsync(IParityHost host, string sql)
     {
         var result = await new RobinClient(host).WebSqlAsync(sql);
@@ -70,7 +73,7 @@ public sealed class FunctionCatalogExamplePostgresParityTests(ParityPostgresHost
     [MemberData(nameof(FunctionCatalogExamples.PostgresSourceNames), MemberType = typeof(FunctionCatalogExamples))]
     public Task SourceExample_RunsOnPostgres(string name) => ParityCell.RunAsync(
         new ParityCellInfo("functioncatalog", "WebSql", "source_example", name, "postgres"),
-        () => FunctionCatalogExamples.RunAsync(host, FunctionCatalogExamples.SingleSourceSql(FunctionCatalogExamples.ExampleOf(name))));
+        () => FunctionCatalogExamples.RunAsync(host, FunctionCatalogExamples.SingleSourceSql(FunctionCatalogExamples.ExampleOf(name, TargetSqlDialect.PostgreSql))));
 }
 
 /// <summary>Core and SQL Server source examples against the SQL Server container host.</summary>
@@ -89,7 +92,7 @@ public sealed class FunctionCatalogExampleSqlServerParityTests(ParitySqlServerHo
     [MemberData(nameof(FunctionCatalogExamples.SqlServerSourceNames), MemberType = typeof(FunctionCatalogExamples))]
     public Task SourceExample_RunsOnSqlServer(string name) => ParityCell.RunAsync(
         new ParityCellInfo("functioncatalog", "WebSql", "source_example", name, "sqlserver"),
-        () => FunctionCatalogExamples.RunAsync(host, FunctionCatalogExamples.SingleSourceSql(FunctionCatalogExamples.ExampleOf(name))));
+        () => FunctionCatalogExamples.RunAsync(host, FunctionCatalogExamples.SingleSourceSql(FunctionCatalogExamples.ExampleOf(name, TargetSqlDialect.SqlServer))));
 
     [ParityFact]
     public Task Log_WithBaseArgument_RunsOnSqlServer() => ParityCell.RunAsync(

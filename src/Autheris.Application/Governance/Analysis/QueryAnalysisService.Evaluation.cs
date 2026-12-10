@@ -36,11 +36,7 @@ public sealed partial class QueryAnalysisService
         if (!tableLookup.TryGetValue(rawDatasetName, out var table) ||
             !Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(table, effectivePrincipal.GetTenantId(), allowDiscoveryHidden: true))
         {
-            outcome.Diagnostics.Add(new QueryValidationDiagnostic(
-                QueryDiagnosticCodes.UnknownTable,
-                $"Dataset '{rawDatasetName}' does not exist in the catalog.",
-                QueryName: queryName,
-                Dataset: rawDatasetName));
+            outcome.Diagnostics.Add(UnknownDatasetDiagnostic(rawDatasetName, queryName));
             return;
         }
 
@@ -53,13 +49,10 @@ public sealed partial class QueryAnalysisService
             activeConsents,
             ct).ConfigureAwait(false);
 
+        // Name resolution already drops tables hidden from the principal; should one reach this point it gets the unknown answer, byte for byte.
         if (table.Table.DiscoveryHidden && !hasTableGrant && !isOwner && !isAdmin)
         {
-            outcome.HiddenMissingDatasetsCount++;
-            outcome.Diagnostics.Add(new QueryValidationDiagnostic(
-                QueryDiagnosticCodes.UnknownTable,
-                "Referenced dataset does not exist or is not visible to the current principal.",
-                QueryName: queryName));
+            outcome.Diagnostics.Add(UnknownDatasetDiagnostic(rawDatasetName, queryName));
             return;
         }
 
@@ -277,6 +270,14 @@ public sealed partial class QueryAnalysisService
 
         CheckDeprecatedField(tableId, canonicalDataset, catalogCol, sunsetRules, outcome.DeprecatedFields);
     }
+
+    /// <summary>The one answer for a dataset name the caller cannot use: a name that does not exist and a dataset hidden from the caller alike.</summary>
+    private static QueryValidationDiagnostic UnknownDatasetDiagnostic(string rawDatasetName, string queryName) =>
+        new(
+            QueryDiagnosticCodes.UnknownTable,
+            $"Dataset '{rawDatasetName}' does not exist in the catalog.",
+            QueryName: queryName,
+            Dataset: rawDatasetName);
 
     private async Task<(bool HasTableGrant, bool IsOwner)> ResolveTableAccessFlagsAsync(
         TableMetadata table,
@@ -545,7 +546,6 @@ public sealed partial class QueryAnalysisService
         ref bool hasRowFilters,
         ref bool hasMandatoryVirtualFilters,
         ref bool isBlockedByMandatoryFilter,
-        ref int hiddenMissingDatasetsCount,
         ref int totalEstimatedCost,
         ref int? totalEstimatedRows,
         List<AnalyzedFederatedTable>? federatedTables = null,
@@ -624,7 +624,6 @@ public sealed partial class QueryAnalysisService
         if (source.HasRowFilters) hasRowFilters = true;
         if (source.HasMandatoryVirtualFilters) hasMandatoryVirtualFilters = true;
         if (source.IsBlockedByMandatoryFilter) isBlockedByMandatoryFilter = true;
-        hiddenMissingDatasetsCount += source.HiddenMissingDatasetsCount;
         totalEstimatedCost = (int)Math.Min((long)totalEstimatedCost + source.EstimatedCost, int.MaxValue);
         if (source.EstimatedRows.HasValue)
         {
@@ -648,7 +647,6 @@ public sealed partial class QueryAnalysisService
         public bool HasRowFilters { get; set; }
         public bool HasMandatoryVirtualFilters { get; set; }
         public bool IsBlockedByMandatoryFilter { get; set; }
-        public int HiddenMissingDatasetsCount { get; set; }
         public int EstimatedCost { get; set; }
         public int? EstimatedRows { get; set; }
         public QueryStatementCost? StatementCost { get; set; }

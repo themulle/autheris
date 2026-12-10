@@ -4,8 +4,8 @@ using System;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Issues #798 / #804: the caller's access status as the catalog tools report it (<c>accessStatus</c> of <c>list_datasets</c>,
-/// <c>search_catalog</c>, <c>find_relevant_tables</c>) and the parser of the <c>accessStatus</c> filter. The status is the caller's own
+/// Issues #798 / #804: the caller's access status as the catalog tools report it (<c>accessStatus</c> of
+/// <c>search_catalog</c>) and the parser of the <c>accessStatus</c> filter. The status is the caller's own
 /// (<see cref="DiscoveryAccessState"/> of the discovery service); it never names another caller or a grant.
 /// </summary>
 public static class CatalogAccessStatus

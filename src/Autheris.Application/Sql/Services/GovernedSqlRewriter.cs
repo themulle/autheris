@@ -47,7 +47,7 @@ using TrinoSqlEngine.Governance;
 public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 {
     // 07(e): "__rls_ks" is the reserved prefix of the key-set subquery parameters. A pure deny check; the text never decides whether later steps run.
-    private static TrinoSqlEngine.Ast.Security.FunctionNotPermittedException FunctionNotPermitted(SqlQueryMetadata metadata, string functionName)
+    private static TrinoSqlEngine.Ast.Security.FunctionNotPermittedException FunctionNotPermitted(SqlQueryMetadata metadata, string functionName, string? alternative = null)
     {
         int? line = null;
         int? column = null;
@@ -64,7 +64,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             }
         }
 
-        return new TrinoSqlEngine.Ast.Security.FunctionNotPermittedException(functionName, line, column);
+        return new TrinoSqlEngine.Ast.Security.FunctionNotPermittedException(functionName, line, column) { Alternative = alternative };
     }
 
     private static void ThrowIfReservedGatewayIdentifier(string rawSql)
@@ -378,7 +378,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
         if (metadata.ReferencedTables.Count == 0)
         {
-            throw new WebSqlPolicyException("WebSQL statements must reference at least one governed catalog table. Table-less statements (e.g. standalone function calls) are not permitted.");
+            throw new WebSqlTablelessStatementException();
         }
 
         if (metadata.TableFunctionCalls is { Count: > 0 } || metadata.HasSessionProperties || metadata.HasInlineFunctionDefinitions)
@@ -917,7 +917,9 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             {
                 if (!SqlFunctionPolicy.IsFunctionAllowed(functionName, allowedFunctions, additionalDeniedFunctions: null))
                 {
-                    throw FunctionNotPermitted(metadata, functionName);
+                    // The statement's tables are admitted at this stage, so naming the permitted form on their dialect discloses nothing new.
+                    throw FunctionNotPermitted(metadata, functionName, TrinoSqlEngine.Functions.SqlFunctionAlternatives.For(
+                        functionName.ToLowerInvariant(), targetSqlDialect, allowedFunctions, _timeZoneState?.IsAvailable(targetSqlDialect) ?? false));
                 }
             }
         }

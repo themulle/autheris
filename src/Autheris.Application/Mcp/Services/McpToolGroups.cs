@@ -42,9 +42,8 @@ public static class McpToolGroups
         }
 
         Add(McpToolGroup.Catalog,
-            McpDatasetTools.ListDatasets, McpDatasetTools.DescribeDataset, McpDatasetTools.SearchCatalog,
-            McpDatasetTools.FindRelevantTables, McpDatasetTools.GetTableSchema,
-            McpDatasetTools.ListDatasources, McpDatasetTools.ListContainers, McpDatasetTools.GetDataLineage, "query_data_catalog",
+            McpDatasetTools.DescribeDataset, McpDatasetTools.SearchCatalog,
+            McpDatasetTools.ListDatasources, McpDatasetTools.ListContainers, McpDatasetTools.GetDataLineage,
             McpSemanticTools.ListMetrics, McpSemanticTools.DescribeMetric, "get_golden_queries");
 
         Add(McpToolGroup.Query,
@@ -54,7 +53,7 @@ public static class McpToolGroups
             McpSemanticTools.QueryMetrics, "simulate_query", "query_customers", "query_invoices");
 
         Add(McpToolGroup.Api, McpDatasetTools.InvokeApi, McpDatasetTools.DescribeApi);
-        Add(McpToolGroup.Access, McpDatasetTools.GetMyPermissions, McpDatasetTools.DescribeMyAccess, McpDatasetTools.AnalyzeQuery, McpDatasetTools.RequestAccess);
+        Add(McpToolGroup.Access, McpDatasetTools.DescribeMyAccess, McpDatasetTools.AnalyzeQuery, McpDatasetTools.RequestAccess);
 
         // Ungrouped: only Mcp:DisabledTools can switch these off (admin tools are limited to the cluster admin anyway).
         Add(McpToolGroup.None,

@@ -1,6 +1,7 @@
 namespace Autheris.Api.Endpoints;
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints.Paging;
@@ -40,11 +41,47 @@ public static partial class ProductEndpoints
 
     internal static Task<IResult> GetAsync(string productId, HttpContext context, DataProductService service) =>
         WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
-            Results.Ok(View(await service.GetAsync(caller, schema, name, context.RequestAborted).ConfigureAwait(false)))));
+            Written(context, await service.GetAsync(caller, schema, name, context.RequestAborted).ConfigureAwait(false))));
+
+    /// <summary>
+    /// Answers the product with its entity tag (the row version an <c>If-Match</c> names). A dry run of a product that is not stored yet carries
+    /// version 0 and answers no tag: a tag is only ever one a stored row carries.
+    /// </summary>
+    private static IResult Written(HttpContext context, DataProduct product)
+    {
+        if (product.Version > 0)
+        {
+            context.Response.Headers.ETag = IfMatchPrecondition.ToETag(DataProductService.EntityTag(product));
+        }
+
+        return Results.Ok(View(product));
+    }
+
+    /// <summary>
+    /// Reads <c>dryRun</c> strictly and the optional <c>If-Match</c>; a malformed precondition is answered by the service after its
+    /// authorization. A dry run is marked in the access audit.
+    /// </summary>
+    private static bool TryReadWriteConditions(HttpContext context, out bool dryRun, out IReadOnlyList<string>? ifMatch, out IResult? error)
+    {
+        ifMatch = null;
+        if (!DryRunQuery.TryRead(context, out dryRun, out error))
+        {
+            return false;
+        }
+
+        DryRunQuery.MarkAudit(context, dryRun);
+        ifMatch = IfMatchPrecondition.ReadDeferred(context);
+        return true;
+    }
 
     internal static Task<IResult> PutAsync(string productId, HttpContext context, DataProductService service) =>
         WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
         {
+            if (!TryReadWriteConditions(context, out var dryRun, out var ifMatch, out var conditionError))
+            {
+                return conditionError!;
+            }
+
             var body = await ReadAsync<PutBody>(context).ConfigureAwait(false);
             ProtectionClass? defaultClass = null;
             if (!string.IsNullOrWhiteSpace(body.DefaultClass))
@@ -74,22 +111,30 @@ public static partial class ProductEndpoints
                     caller, schema, name, body.Kind, body.Definition ?? string.Empty, ownerGroup, body.Load?.ToModel(),
                     body.Limits is null ? null : new ProductLimits(body.Limits.MaxRows, body.Limits.MaxBytes, body.Limits.MaxRuntimeSeconds),
                     body.Description,
+                    DryRun: dryRun,
                     DefaultClass: defaultClass,
-                    Visibility: visibility),
+                    Visibility: visibility,
+                    IfMatch: ifMatch),
                 context.RequestAborted).ConfigureAwait(false);
-            return Results.Ok(View(saved));
+            return Written(context, saved);
         }));
 
     internal static Task<IResult> SetOwnerGroupAsync(string productId, HttpContext context, DataProductService service) =>
         WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
         {
+            if (!TryReadWriteConditions(context, out var dryRun, out var ifMatch, out var conditionError))
+            {
+                return conditionError!;
+            }
+
             var body = await ReadAsync<OwnerGroupBody>(context).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(body.OwnerGroupSid))
             {
                 throw new ArgumentException("The owner group SID is required.");
             }
 
-            return Results.Ok(View(await service.SetOwnerGroupAsync(caller, schema, name, new Sid(body.OwnerGroupSid.Trim()), context.RequestAborted).ConfigureAwait(false)));
+            return Written(context, await service.SetOwnerGroupAsync(
+                caller, schema, name, new Sid(body.OwnerGroupSid.Trim()), ifMatch, dryRun, context.RequestAborted).ConfigureAwait(false));
         }));
 
     internal static Task<IResult> RetireAsync(string productId, HttpContext context, DataProductService service) =>
@@ -99,8 +144,14 @@ public static partial class ProductEndpoints
     internal static Task<IResult> SettingsAsync(string productId, HttpContext context, DataProductService service) =>
         WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
         {
+            if (!TryReadWriteConditions(context, out var dryRun, out var ifMatch, out var conditionError))
+            {
+                return conditionError!;
+            }
+
             var body = await ReadAsync<SettingsBody>(context).ConfigureAwait(false);
-            return Results.Ok(View(await service.UpdateSettingsAsync(caller, schema, name, body.Description, body.Load?.ToModel(), context.RequestAborted).ConfigureAwait(false)));
+            return Written(context, await service.UpdateSettingsAsync(
+                caller, schema, name, body.Description, body.Load?.ToModel(), ifMatch, dryRun, context.RequestAborted).ConfigureAwait(false));
         }));
 
     internal static Task<IResult> ClassifyAsync(string productId, string column, HttpContext context, DataProductService service) =>

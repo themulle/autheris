@@ -231,7 +231,7 @@ public sealed class ODataEndpointsTests
         var (status, body) = await InvokeAsync(queryString, handler);
 
         status.ShouldBe(StatusCodes.Status501NotImplemented);
-        body.ShouldContain("NotImplemented");
+        body.ShouldContain("NOT_IMPLEMENTED");
         await DidNotExecute(handler);
     }
 
@@ -250,7 +250,7 @@ public sealed class ODataEndpointsTests
         var (status, body) = await InvokeAsync(queryString, handler);
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
-        body.ShouldContain("InvalidQueryOption");
+        body.ShouldContain("INVALID_QUERY_OPTION");
         await DidNotExecute(handler);
     }
 
@@ -268,9 +268,9 @@ public sealed class ODataEndpointsTests
     }
 
     [Theory]
-    [InlineData(StatusCodes.Status429TooManyRequests, "TooManyRequests", 2)]
-    [InlineData(StatusCodes.Status503ServiceUnavailable, "ServiceUnavailable", 5)]
-    [InlineData(StatusCodes.Status504GatewayTimeout, "ExecutionTimeout", 5)]
+    [InlineData(StatusCodes.Status429TooManyRequests, "TOO_MANY_REQUESTS", 2)]
+    [InlineData(StatusCodes.Status503ServiceUnavailable, "SERVICE_UNAVAILABLE", 5)]
+    [InlineData(StatusCodes.Status504GatewayTimeout, "GATEWAY_TIMEOUT", 5)]
     public async Task HandleEntitySetRequestAsync_RetryAfter_IsSetFromHandlerResult(int statusCode, string errorCode, int retryAfter)
     {
         var context = CreateHttpContext();
@@ -312,7 +312,7 @@ public sealed class ODataEndpointsTests
     [InlineData(StatusCodes.Status403Forbidden, "ACCESS_DENIED")]
     [InlineData(StatusCodes.Status404NotFound, "NOT_FOUND")]
     [InlineData(StatusCodes.Status500InternalServerError, "INTERNAL_ERROR")]
-    [InlineData(StatusCodes.Status504GatewayTimeout, "ExecutionTimeout")]
+    [InlineData(StatusCodes.Status504GatewayTimeout, "GATEWAY_TIMEOUT")]
     public async Task HandleEntitySetRequestAsync_PropagatesHandlerErrorsWithODataVersionHeader(int statusCode, string errorCode)
     {
         var context = CreateHttpContext();
@@ -444,7 +444,7 @@ public sealed class ODataEndpointsTests
     }
 
     [Fact]
-    public async Task HandleFlatEntitySetRequestAsync_WhenNotResolved_Returns404AndDoesNotExecute()
+    public async Task HandleFlatEntitySetRequestAsync_WhenNotResolved_IsDeniedAndDoesNotExecute()
     {
         // The handler resolves only names of the caller's authorized set (other tenants, denied or unknown tables resolve to null).
         var context = CreateHttpContext(path: "/odata/v4/finance_dbo_invoices");
@@ -458,8 +458,8 @@ public sealed class ODataEndpointsTests
             context
         );
 
-        var notFound = result.ShouldBeAssignableTo<IStatusCodeHttpResult>();
-        notFound.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
+        var denied = result.ShouldBeAssignableTo<IStatusCodeHttpResult>();
+        denied.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         await DidNotExecute(handler);
     }
 
@@ -476,11 +476,8 @@ public sealed class ODataEndpointsTests
     }
 
     [Theory]
-    [InlineData("/odata", "", "http://localhost:8080/odata")]
-    [InlineData("/odata/sales/dbo/invoices", "", "http://localhost:8080/odata")]
     [InlineData("/odata/v4", "", "http://localhost:8080/odata/v4")]
     [InlineData("/odata/v4/sales/dbo/invoices", "", "http://localhost:8080/odata/v4")]
-    [InlineData("/odata", "/gateway", "http://localhost:8080/gateway/odata")]
     [InlineData("/odata/v4", "/gateway", "http://localhost:8080/gateway/odata/v4")]
     public void ResolveServiceRoot_ExtractsCorrectRoot(string path, string pathBase, string expectedServiceRoot)
     {
@@ -496,11 +493,11 @@ public sealed class ODataEndpointsTests
 
     [Theory]
     [InlineData("Production", 403, "ACCESS_DENIED")]
-    [InlineData("Development", 404, "ResourceNotFound")]
+    [InlineData("Development", 403, "ACCESS_DENIED")]
     [Trait("Category", "Security")]
     public async Task OData_EntitySet_NotFound_Is_Fixed_Access_Denied_Outside_Development(string environment, int status, string code)
     {
-        // NL-T-34 / NL-SC-34: the entity-set name is never echoed; outside Development the answer is the fixed ACCESS_DENIED 403.
+        // NL-T-34 / NL-SC-34: the entity-set name is never echoed; the answer is the fixed ACCESS_DENIED 403 in every environment.
         Microsoft.Extensions.Hosting.IHostEnvironment env = new TestHostEnvironment(environment);
         var context = CreateHttpContext(path: "/odata/v4/SecretEntity_XYZ");
         var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();

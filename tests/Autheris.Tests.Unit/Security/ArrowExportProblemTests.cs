@@ -58,7 +58,7 @@ public sealed class ArrowExportProblemTests
     [Fact]
     public async Task RequiredFilterMissing_HasCode_SEC_PG_15()
     {
-        var p = await RunAsync(Ctx("?table=finance.invoices"), Throwing(new TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException()));
+        var p = await RunAsync(Ctx("?table=default.finance.invoices"), Throwing(new TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException()));
 
         p.StatusCode.ShouldBe(400);
         Code(p).ShouldBe("REQUIRED_FILTER_COLUMN_MISSING");
@@ -67,7 +67,7 @@ public sealed class ArrowExportProblemTests
     [Fact]
     public async Task Unauthenticated_HasUnauthorizedCode_SEC_PG_15()
     {
-        var p = await RunAsync(Ctx("?table=a.b", authenticated: false), null);
+        var p = await RunAsync(Ctx("?table=default.a.b", authenticated: false), null);
 
         p.StatusCode.ShouldBe(401);
         Code(p).ShouldBe("UNAUTHORIZED");
@@ -98,7 +98,7 @@ public sealed class ArrowExportProblemTests
     [InlineData(typeof(ArgumentException), 400, "BAD_REQUEST")]
     public async Task CatchAllBranches_HaveCodes_SEC_PG_15(Type type, int status, string code)
     {
-        var p = await RunAsync(Ctx("?table=finance.invoices"), Throwing((Exception)Activator.CreateInstance(type, "leak-me")!));
+        var p = await RunAsync(Ctx("?table=default.finance.invoices"), Throwing((Exception)Activator.CreateInstance(type, "leak-me")!));
 
         p.StatusCode.ShouldBe(status);
         Code(p).ShouldBe(code);
@@ -109,7 +109,7 @@ public sealed class ArrowExportProblemTests
     public async Task WrappedQuotaExhaustion_SetsRetryAfter()
     {
         // #1650: a wrapped quota exhaustion carries the retry delay like a top-level one, and nothing of the wrapper.
-        var ctx = Ctx("?table=finance.invoices");
+        var ctx = Ctx("?table=default.finance.invoices");
         var p = await RunAsync(ctx, Throwing(new InvalidOperationException("leak-me", new TrinoSqlEngine.Ast.Emit.SqlQuotaExhaustedException(23))));
 
         p.StatusCode.ShouldBe(429);
@@ -122,7 +122,7 @@ public sealed class ArrowExportProblemTests
     [Fact]
     public async Task WrappedCostRejection_CarriesFigures()
     {
-        var p = await RunAsync(Ctx("?table=finance.invoices"), Throwing(new InvalidOperationException("leak-me", new TrinoSqlEngine.Ast.Emit.SqlCostExceededException(120, 100))));
+        var p = await RunAsync(Ctx("?table=default.finance.invoices"), Throwing(new InvalidOperationException("leak-me", new TrinoSqlEngine.Ast.Emit.SqlCostExceededException(120, 100))));
 
         p.StatusCode.ShouldBe(400);
         p.ProblemDetails.Extensions["estimatedCost"].ShouldBe(120);
@@ -132,9 +132,42 @@ public sealed class ArrowExportProblemTests
     [Fact]
     public async Task NoSqlService_HasServiceUnavailableCode_SEC_PG_15()
     {
-        var p = await RunAsync(Ctx("?table=finance.invoices"), null);
+        var p = await RunAsync(Ctx("?table=default.finance.invoices"), null);
 
         p.StatusCode.ShouldBe(503);
         Code(p).ShouldBe("SERVICE_UNAVAILABLE");
+    }
+
+    /// <summary>#1782 (CH-3): the table parameter is the strict dataset id of every channel; a shorter name is never completed.</summary>
+    [Theory]
+    [InlineData("?table=finance.invoices")]
+    [InlineData("?table=invoices")]
+    [InlineData("?table=semantic.orders.extra.part")]
+    [InlineData("?table=%20default.finance.invoices")]
+    public async Task ShortOrMalformedTableName_IsRejected_NeverCompleted(string query)
+    {
+        var sql = new Autheris.Tests.Common.Fakes.StubGovernedSqlExecutionService();
+
+        var p = await RunAsync(Ctx(query), sql);
+
+        p.StatusCode.ShouldBe(400);
+        Code(p).ShouldBe("BAD_REQUEST");
+        p.ProblemDetails.Detail.ShouldBe("Invalid table identifier.");
+        sql.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ShortProductName_ReadsTheRequestTenantsProduct_AndNamesTheFileWithoutHash()
+    {
+        var sql = new Autheris.Tests.Common.Fakes.StubGovernedSqlExecutionService();
+        var ctx = Ctx("?table=products.sales.orders");
+
+        var result = await ArrowExportEndpoints.HandleArrowExportAsync(
+            ctx, Service(), sql, new Autheris.Application.DataSources.Services.GovernedTableReadPlanner(), CancellationToken.None);
+
+        var expanded = Autheris.Application.Products.ProductSource.ObjectOf(new TenantId("t1"), "sales", "orders");
+        sql.Requests.ShouldHaveSingleItem().Sql.ShouldContain($"{expanded.Schema}.{expanded.TableName}");
+        var file = result.ShouldBeOfType<FileContentHttpResult>();
+        file.FileDownloadName.ShouldBe("sales_orders.arrow");
     }
 }

@@ -104,6 +104,31 @@ public sealed class McpQuerySqlDataSourceGuardrailTests
     }
 
     [Fact]
+    public async Task DataSource_RemovedAtRuntime_AnswersLikeUnknown()
+    {
+        // The configured options still list "other"; the hot-reloaded allowlist no longer does.
+        var live = Options();
+        live.DataSources.Allowlist.Remove("other");
+        using var enablement = new Autheris.Application.DataSources.HierarchicalDataSourceOptionsResolver(
+            new Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.FixedMonitor<Autheris.Domain.Options.DataSources.DataSourceConfigurationOptions>(new()),
+            new Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.FixedMonitor<GatewayOptions>(live));
+        var rig = McpErrorTestRig.Create(
+            execute: (_, _, _) => """{"columns":[],"rows":[],"rowCount":0,"truncated":false}""",
+            tables: [Orders("sales"), Orders("other")],
+            options: Options(),
+            liveEnablement: enablement);
+
+        var removed = await CallAsync(rig, "other");
+        var unknown = await CallAsync(rig, "nowhere");
+
+        removed.IsSuccess.ShouldBeFalse();
+        removed.ContentJson.ShouldBe(unknown.ContentJson);
+        removed.ContentJson.ShouldNotContain("other");
+        rig.Executor.Calls.ShouldBeEmpty();
+        (await CallAsync(rig, "sales")).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task DataSource_NotAllowed_SameBytesAsUnknownTable()
     {
         var (rig, _) = Rig();

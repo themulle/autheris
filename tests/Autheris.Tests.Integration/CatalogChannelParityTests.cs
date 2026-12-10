@@ -227,7 +227,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         (await client.GetAsync("/api/v1/catalog/datasets/dom_a.main.orders_a")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         await using var mcp = await McpTestClient.ConnectAsync(client);
-        var (listError, mcpList) = await McpTestClient.CallJsonAsync(mcp, "list_datasets", new { });
+        var (listError, mcpList) = await McpTestClient.CallJsonAsync(mcp, "search_catalog", new { });
         listError.ShouldBeFalse(mcpList.ToString());
         mcpList.GetProperty("datasets").EnumerateArray().Select(d => d.GetProperty("id").GetString()).ShouldBe(["dom_b.main.invoices_b"]);
     }
@@ -491,7 +491,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     }
 
     [Fact]
-    public async Task Parity_DeniedColumn_NotNamedOnRestFilteredMcpGetTableSchemaDescribeDatasetAndGraphQl()
+    public async Task Parity_DeniedColumn_NotNamedOnRestFilteredMcpCompactAndFullDescribeDatasetAndGraphQl()
     {
         var client = await ClientAsync("S-A-USER", TenantA, "Reader");
 
@@ -499,12 +499,10 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         (await GraphQlCatalogAsync(client)).ShouldNotContain(DeniedColumn);
 
         await using var mcp = await McpTestClient.ConnectAsync(client);
-        var (_, schema) = await McpTestClient.CallAsync(mcp, "get_table_schema", new { dataset = OrdersDataset });
+        var (_, schema) = await McpTestClient.CallAsync(mcp, "describe_dataset", new { format = "compact", dataset = OrdersDataset });
         var (_, describe) = await McpTestClient.CallAsync(mcp, "describe_dataset", new { dataset = OrdersDataset });
-        var (_, permissions) = await McpTestClient.CallAsync(mcp, "get_my_permissions", new { dataset = OrdersDataset });
         schema.ShouldNotContain(DeniedColumn);
         describe.ShouldNotContain(DeniedColumn);
-        permissions.ShouldNotContain(DeniedColumn);
         SchemaColumnNames(schema).ShouldContain("amount");
     }
 
@@ -581,7 +579,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         await using var mcp = await McpTestClient.ConnectAsync(client);
         foreach (var dataset in new[] { OrdersDataset, vaultDataset })
         {
-            var (_, schema) = await McpTestClient.CallAsync(mcp, "get_table_schema", new { dataset });
+            var (_, schema) = await McpTestClient.CallAsync(mcp, "describe_dataset", new { format = "compact", dataset });
             var (_, describe) = await McpTestClient.CallAsync(mcp, "describe_dataset", new { dataset });
             schema.ShouldNotContain(DeniedColumn);
             schema.ShouldNotContain(DeniedDescription);
@@ -666,23 +664,19 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         // Reference: without the scope the column is listed on both channels, so its absence below is caused by the scope.
         await using (var plainMcp = await McpTestClient.ConnectAsync(plain))
         {
-            var (_, plainSchema) = await McpTestClient.CallAsync(plainMcp, "get_table_schema", new { dataset });
+            var (_, plainSchema) = await McpTestClient.CallAsync(plainMcp, "describe_dataset", new { format = "compact", dataset });
             SchemaColumnNames(plainSchema).ShouldContain("ssn");
         }
 
         (await PostGraphQlAsync(plain, graphQlQuery)).ShouldContain("ssn");
 
         await using var mcp = await McpTestClient.ConnectAsync(scoped);
-        var (_, schema) = await McpTestClient.CallAsync(mcp, "get_table_schema", new { dataset });
+        var (_, schema) = await McpTestClient.CallAsync(mcp, "describe_dataset", new { format = "compact", dataset });
         var (_, describe) = await McpTestClient.CallAsync(mcp, "describe_dataset", new { dataset });
-        var (_, permissions) = await McpTestClient.CallAsync(mcp, "get_my_permissions", new { dataset });
 
         using var describeDoc = JsonDocument.Parse(describe);
         var describeNames = describeDoc.RootElement.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString()!).ToList();
-        using var permissionsDoc = JsonDocument.Parse(permissions);
-        var permissionNames = permissionsDoc.RootElement.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString()!).ToList();
         SchemaColumnNames(schema).ShouldBe(describeNames, ignoreOrder: true);
-        permissionNames.ShouldBe(describeNames, ignoreOrder: true);
         describeNames.ShouldNotContain("ssn");
         describeNames.ShouldContain("amount");
         (await PostGraphQlAsync(scoped, graphQlQuery)).ShouldNotContain("ssn");
@@ -694,8 +688,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         var client = await ClientAsync("S-B-USER", TenantB, "Reader");
         await using var mcp = await McpTestClient.ConnectAsync(client);
 
-        var (_, schema) = await McpTestClient.CallAsync(mcp, "get_table_schema", new { dataset = "dom_b.main.invoices_b" });
-        var (_, permissions) = await McpTestClient.CallAsync(mcp, "get_my_permissions", new { dataset = "dom_b.main.invoices_b" });
+        var (_, schema) = await McpTestClient.CallAsync(mcp, "describe_dataset", new { format = "compact", dataset = "dom_b.main.invoices_b" });
         var graphQl = await PostGraphQlAllAsync(client,
             "query { catalog(first: 10) { tableName columnNames } }",
             "query { catalogObject(domain: \"dom_b\", schema: \"main\", name: \"invoices_b\") { columnNames columns { name } } }");
@@ -703,7 +696,6 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         foreach (var column in new[] { "secret_note", "amount" })
         {
             schema.ShouldNotContain(column);
-            permissions.ShouldNotContain(column);
             graphQl.ShouldNotContain(column);
         }
     }
@@ -714,7 +706,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         var client = await ClientAsync("S-A-USER", TenantA, "Reader");
         await using var mcp = await McpTestClient.ConnectAsync(client);
 
-        var (_, list) = await McpTestClient.CallAsync(mcp, "list_datasets", new { });
+        var (_, list) = await McpTestClient.CallAsync(mcp, "search_catalog", new { });
         var (_, describe) = await McpTestClient.CallAsync(mcp, "describe_dataset", new { dataset = OrdersDataset });
 
         using var describeDoc = JsonDocument.Parse(describe);
@@ -732,7 +724,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         var objectsClient = await ClientAsync("S-A-USER", TenantA, "Reader");
         objectsClient.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
 
-        foreach (var status in new[] { (string?)null, "granted", "none" })
+        foreach (var status in new[] { (string?)null, "GRANTED", "NONE" })
         {
             var suffix = status is null ? string.Empty : $"?accessStatus={status}";
             var facetsResp = await objectsClient.GetAsync($"/api/v1/catalog/objects/facets{suffix}");

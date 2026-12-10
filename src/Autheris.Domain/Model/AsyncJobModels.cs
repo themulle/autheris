@@ -59,20 +59,32 @@ public sealed record AsyncJobDescriptor(
     string? StepUpTicketId = null,
     bool Truncated = false);
 
-/// <summary>The status of a job as its owner sees it.</summary>
+/// <summary>The kind of an asynchronous operation (wire values <c>QUERY_JOB</c>, <c>SQL_STATEMENT</c>, <c>MATERIALIZATION</c>).</summary>
+public enum AsyncOperationKind
+{
+    QueryJob = 0,
+    SqlStatement = 1,
+    Materialization = 2
+}
+
+/// <summary>The links of an asynchronous operation: <c>result</c> only once it completed, <c>cancel</c> only while it is queued or running.</summary>
+public sealed record AsyncOperationLinks(string Self, string? Result = null, string? Cancel = null);
+
+/// <summary>A query job as its owner sees it: the shared operation shape (<c>id</c>, <c>kind</c>, <c>state</c>, <c>createdAt</c>, <c>links</c>) plus the job details.</summary>
 /// <param name="ErrorCode">The stable code of a failed job (for example <c>STEP_UP_REQUIRED</c>); null when the failure has no governed code.</param>
 /// <param name="TicketId">The step-up challenge of a job that failed with <c>STEP_UP_REQUIRED</c>: approve it and resubmit the job with the
 /// <c>X-Autheris-HitL-Ticket</c> header.</param>
 public sealed record AsyncJobStatusResponse(
-    string JobId,
+    string Id,
+    AsyncOperationKind Kind,
     AsyncJobState State,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? StartedAt,
-    DateTimeOffset? CompletedAt,
-    long? RowsProduced,
-    long? BytesProduced,
-    string? ErrorMessage,
-    string? ResultDownloadUrl,
+    AsyncOperationLinks Links,
+    DateTimeOffset? StartedAt = null,
+    DateTimeOffset? CompletedAt = null,
+    long? RowsProduced = null,
+    long? BytesProduced = null,
+    string? ErrorMessage = null,
     string? ErrorCode = null,
     string? TicketId = null,
     bool Truncated = false);

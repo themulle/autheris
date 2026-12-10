@@ -25,7 +25,7 @@ namespace Autheris.Tests.Architecture;
 public sealed partial class EndpointMetadataPreservationTests
 {
     private const string SnapshotFile = "endpoint-metadata.json";
-    private const int ExpectedMoveCount = 70;
+    private const int ExpectedMoveCount = 75;
 
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 
@@ -228,7 +228,7 @@ public sealed partial class EndpointMetadataPreservationTests
             @new.ShouldStartWith("/api/v1/");
         }
 
-        ApiNamespaceMoves.Moves.Count(m => m.Old.Contains(" /api/governance/", StringComparison.Ordinal)).ShouldBe(14);
+        ApiNamespaceMoves.Moves.Count(m => m.Old.Contains(" /api/governance/", StringComparison.Ordinal)).ShouldBe(19);
         ApiNamespaceMoves.Moves.Count(m => m.Old.Contains(" /api/auth/", StringComparison.Ordinal)).ShouldBe(4);
         ApiNamespaceMoves.Moves.Count(m => m.Old.Contains(" /api/admin/", StringComparison.Ordinal)).ShouldBe(6);
         ApiNamespaceMoves.Moves.Count(m => m.Old.Contains(" /api/webhooks/", StringComparison.Ordinal)).ShouldBe(2);
@@ -239,7 +239,6 @@ public sealed partial class EndpointMetadataPreservationTests
         ApiNamespaceMoves.Moves.Count(m => m.Old.Contains(" /api/v1/governance/consents/", StringComparison.Ordinal)).ShouldBe(4);
         ApiNamespaceMoves.Moves.Count(m => m.Old.Contains(" /api/v1/usage/me", StringComparison.Ordinal)).ShouldBe(1);
         ApiNamespaceMoves.Moves.Count(m => m.Old.Contains(" /api/v1/governance/2fa/", StringComparison.Ordinal)).ShouldBe(2);
-        ApiNamespaceMoves.TemporaryUnmovedRoutes.Length.ShouldBe(5);
         ApiNamespaceMoves.RemovedAfterMove.ShouldAllBe(removed => ApiNamespaceMoves.Moves.Any(m => m.Old == removed));
     }
 }

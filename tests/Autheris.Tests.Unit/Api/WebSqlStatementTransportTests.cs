@@ -208,7 +208,9 @@ public sealed class WebSqlStatementTransportTests
 
         await WebSqlEndpoints.HandleWebSqlRequest(context, sqlService, gatewayOptions, NullLoggerFactory.Instance);
 
+        // A statement that is still running keeps the synchronous 200 answer and adds the poll location.
         context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        context.Response.Headers.Location.ToString().ShouldBe("/api/v1/sql/statements/stmt-1");
         statementManager.LastSubmittedRequest.ShouldNotBeNull();
         statementManager.LastSubmittedRequest.Transport.ShouldBe(SqlTransports.WebSql);
         statementManager.LastSubmittedRequest.RowLimit.ShouldBe(SqlRowLimit.For(gatewayOptions.Value.WebSql));

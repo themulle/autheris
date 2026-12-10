@@ -14,15 +14,18 @@ using Autheris.Api.Middleware;
 using Autheris.Api.Security;
 using Autheris.Application.Governance.Writes;
 using Autheris.Application.Policy.Pdp;
+using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.GraphQL.Types;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Shouldly;
+using TrinoSqlEngine.Ast.Emit;
 using Xunit;
 
 /// <summary>
@@ -43,7 +46,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         public required IOptions<GatewayOptions> Options { get; init; }
     }
 
-    private static async Task<RestHarness> CreateRestHarnessAsync(bool allowDml = true, bool withRowPolicy = false)
+    private static async Task<RestHarness> CreateRestHarnessAsync(bool allowDml = true, bool withRowPolicy = false, string provider = "SqlServer")
     {
         var meta = BuildParamsMetadata();
         var metaRepo = new FakeTableMetadataRepository(meta);
@@ -71,9 +74,9 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
                 {
                     ["analytics"] = new DataSourceConnectionOptions
                     {
-                        Provider = "Databricks",
-                        ConnectionString = "Host=read.databricks.example",
-                        WriteConnectionString = "Host=write.databricks.example"
+                        Provider = provider,
+                        ConnectionString = "Host=read.sql.example",
+                        WriteConnectionString = "Host=write.sql.example"
                     }
                 }
             }
@@ -156,7 +159,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         inserted.AffectedRows.ShouldBe(1);
         inserted.Replayed.ShouldBeFalse();
         inserted.IdempotencyKey.ShouldBe("rest-key-1");
-        h.Connection.LastConnectionString.ShouldBe("Host=write.databricks.example");
+        h.Connection.LastConnectionString.ShouldBe("Host=write.sql.example");
         h.Connection.ExecutedCommands[^1].Sql.ShouldStartWith("INSERT INTO");
         h.Connection.ExecutedCommands[^1].Parameters.ShouldContain(AliceSid);
 
@@ -170,7 +173,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
 
         h.PdpRequests.ShouldNotBeEmpty();
         h.PdpRequests.ShouldAllBe(r => r.Transport == AccessTransport.Rest);
-        var allowAudits = h.Audit.Entries.Where(e => e.Decision == "ALLOW_INTENT" || e.Decision == "ALLOW").ToList();
+        var allowAudits = h.Audit.Entries.Where(e => e.Decision == "ALLOW").ToList();
         allowAudits.ShouldNotBeEmpty();
         allowAudits.ShouldAllBe(e => e.DetailsJson!.Contains("\"transport\":\"REST\""));
     }
@@ -476,5 +479,72 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         public string ContentRootPath { get; set; } = Path.GetTempPath();
         public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
             new Microsoft.Extensions.FileProviders.NullFileProvider();
+    }
+
+    // ---- #1801: a Databricks source has no transaction, so no row write is admitted on it ----
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task BoundedRowWrite_OnDatabricks_IsRefusedBeforeAnyConnection_AndAuditedAsPolicyDenial()
+    {
+        var h = await CreateRestHarnessAsync(provider: "Databricks");
+        var alice = CreateUserPrincipal();
+        var key = new Dictionary<string, object?> { ["param_id"] = "tax_rate" };
+        var row = new Dictionary<string, object?> { ["param_id"] = "tax_rate", ["department_id"] = "FINANCE", ["param_value"] = "0.19" };
+        var writes = new Func<Task<BoundedRowWriteResult>>[]
+        {
+            () => h.Service.InsertRowAsync(alice, TenantA, ParamsTable, row, "dbx-insert", AccessTransport.Rest),
+            () => h.Service.UpsertRowAsync(alice, TenantA, ParamsTable, row, "dbx-upsert"),
+            () => h.Service.UpdateRowByPkAsync(alice, TenantA, ParamsTable, key, new Dictionary<string, object?> { ["param_value"] = "0.2" }, "dbx-update"),
+            () => h.Service.DeleteRowByPkAsync(alice, TenantA, ParamsTable, key, "dbx-delete", AccessTransport.Rest)
+        };
+
+        foreach (var write in writes)
+        {
+            var ex = await Should.ThrowAsync<BoundedRowWriteException>(write);
+            ex.Code.ShouldBe(BoundedRowWriteErrorCodes.DmlNotSupportedForSource);
+        }
+
+        h.Connection.LastConnectionString.ShouldBeEmpty();   // no connection was opened
+        h.Connection.ExecutedCommands.ShouldBeEmpty();
+        h.Audit.Entries.Count.ShouldBe(writes.Length);
+        h.Audit.Entries.ShouldAllBe(e =>
+            e.EventType == AuditEventTypes.WebSqlDmlRejected &&
+            e.Decision == "DENY" &&
+            e.DetailsJson!.Contains("\"reason\":\"" + BoundedRowWriteErrorCodes.DmlNotSupportedForSource + "\""));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RowWrite_Rest_OnDatabricks_Returns403WithTheSameCodeAsWebSql()
+    {
+        var h = await CreateRestHarnessAsync(provider: "Databricks");
+
+        var (status, code, detail) = ShouldBeProblem(await PostAsync(h, RestContext(FinanceRow)));
+
+        status.ShouldBe(StatusCodes.Status403Forbidden);
+        code.ShouldBe(GovernedSqlErrorCodes.DmlNotSupportedForSource);
+        detail.ShouldBe(GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.DmlNotSupportedForSource));
+        h.Connection.ExecutedCommands.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task GraphQlRowMutation_OnDatabricks_CarriesTheSameCodeAsWebSql()
+    {
+        var h = await CreateRestHarnessAsync(provider: "Databricks");
+        var context = new DefaultHttpContext { User = CreateUserPrincipal() };
+        context.Items["TenantId"] = TenantA;
+
+        var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(() => new Mutation().UpsertDatasetRowAsync(
+            ParamsTable.ToString(),
+            [new RowFieldInput("param_id", StringValue: "tax_rate"), new RowFieldInput("param_value", StringValue: "0.19")],
+            "gql-dbx",
+            h.Service,
+            new FakeHttpContextAccessor { HttpContext = context }));
+
+        ex.Errors[0].Code.ShouldBe(GovernedSqlErrorCodes.DmlNotSupportedForSource);
+        ex.Errors[0].Message.ShouldBe(GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.DmlNotSupportedForSource));
+        h.Connection.ExecutedCommands.ShouldBeEmpty();
     }
 }

@@ -160,7 +160,10 @@ public sealed class DataSourceTransportGate : IDataSourceTransportGate
 
         // One audit event for the first denial; nothing was read, and allowed sources are never audited (no partial audit).
         await _recorder.RecordDenialAsync(new TransportDenial(logicalName, canonical, transport, decision.Reason), ct).ConfigureAwait(false);
-        throw new TransportNotAllowedException(logicalName, transport);
+        throw new TransportNotAllowedException(logicalName, transport)
+        {
+            SourceNotUsable = decision.Reason is TransportDecisionReason.UnknownSource or TransportDecisionReason.SourceNotEnabled
+        };
     }
 
     /// <inheritdoc />

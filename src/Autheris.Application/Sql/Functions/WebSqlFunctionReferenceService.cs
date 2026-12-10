@@ -32,6 +32,7 @@ public sealed class WebSqlFunctionReferenceService : IWebSqlFunctionReferenceSer
     private readonly IOptionsMonitor<GatewayOptions> _options;
     private readonly ITimeZoneConversionState? _timeZoneState;
     private readonly IIndividualGrantLimits _grantLimits;
+    private readonly Autheris.Application.DataSources.IDataSourceOptionsResolver? _liveEnablement;
 
     public WebSqlFunctionReferenceService(
         ITableMetadataRepository tables,
@@ -40,8 +41,10 @@ public sealed class WebSqlFunctionReferenceService : IWebSqlFunctionReferenceSer
         IOptionsMonitor<GatewayOptions> options,
         IConsentRepository? consents = null,
         ITimeZoneConversionState? timeZoneState = null,
-        IIndividualGrantLimits? individualGrantLimits = null)
+        IIndividualGrantLimits? individualGrantLimits = null,
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
     {
+        _liveEnablement = liveEnablement;
         _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _tables = tables ?? throw new ArgumentNullException(nameof(tables));
         _discovery = discovery ?? throw new ArgumentNullException(nameof(discovery));
@@ -62,7 +65,8 @@ public sealed class WebSqlFunctionReferenceService : IWebSqlFunctionReferenceSer
         }
 
         var shapes = await TrinoMetadataQueryHandler.ResolveVisibleSourcesAsync(
-            sources, user, tenantId, _tables, _consents, options, new TrinoMetadataVisibility(_discovery, _decisionPoint, _grantLimits), ct).ConfigureAwait(false);
+            sources, user, tenantId, _tables, _consents, options, new TrinoMetadataVisibility(_discovery, _decisionPoint, _grantLimits), ct,
+            _liveEnablement).ConfigureAwait(false);
         return BuildSet(sources, shapes, options.WebSql?.AdditionalAllowedFunctions, _timeZoneState);
     }
 
@@ -106,7 +110,25 @@ public sealed class WebSqlFunctionReferenceService : IWebSqlFunctionReferenceSer
             context = new SqlFunctionContext.Combination([.. shapes.Values.SelectMany(static s => s.SqlDialects).Distinct()]);
         }
 
-        var timeZoneAvailable = timeZoneState is not null && admitted.All(timeZoneState.IsAvailable);
-        return SqlFunctionScopeResolver.Resolve(context, admitted, additionalAllowedFunctions, timeZoneAvailable);
+        return SqlFunctionScopeResolver.Resolve(context, admitted, additionalAllowedFunctions, IsTimeZoneConversionAvailable(context, admitted, timeZoneState));
+    }
+
+    /// <summary>
+    /// Whether <c>convert_timezone</c> can run in <paramref name="context"/>, decided as execution decides it: a single source on its own dialect,
+    /// a combination on the federated engine (DuckDB). Without a source only a function every admitted dialect runs could be listed.
+    /// </summary>
+    internal static bool IsTimeZoneConversionAvailable(SqlFunctionContext context, IReadOnlyList<TargetSqlDialect> admitted, ITimeZoneConversionState? timeZoneState)
+    {
+        if (timeZoneState is null)
+        {
+            return false;
+        }
+
+        return context switch
+        {
+            SqlFunctionContext.SingleSource single => timeZoneState.IsAvailable(single.Dialect),
+            SqlFunctionContext.Combination => timeZoneState.IsAvailable(TargetSqlDialect.DuckDb),
+            _ => admitted.All(timeZoneState.IsAvailable),
+        };
     }
 }

@@ -163,6 +163,9 @@ public static class SqlCompilerErrorMapper
         e => e is Autheris.Application.Sql.WebSqlPolicyException { Code: GovernedSqlErrorCodes.DmlWriteConnectionMissing }
             ? Of(403, GovernedSqlErrorCodes.DmlWriteConnectionMissing)
             : null,
+        e => e is Autheris.Application.Sql.WebSqlPolicyException { Code: GovernedSqlErrorCodes.DmlNotSupportedForSource }
+            ? Of(403, GovernedSqlErrorCodes.DmlNotSupportedForSource)
+            : null,
         e => e is SqlQuotaExhaustedException ? Of(429, GovernedSqlErrorCodes.RateLimitExceeded) : null,
         e => e is SqlQuotaUnavailableException ? Of(503, GovernedSqlErrorCodes.ServiceUnavailable) : null,
         e => e is SqlPagingUnsupportedException ? Of(400, GovernedSqlErrorCodes.PagingUnsupported) : null,
@@ -252,6 +255,10 @@ public static class SqlCompilerErrorMapper
             or Autheris.Application.Analytics.Semantic.SemanticTimeGrainNotAllowedException
             ? new SqlErrorMapping(400, Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.TimeGrainNotAllowedCode, "The requested time grain is not allowed for the selected metrics or time dimension.")
             : null,
+        // A statement without a table: the fixed way out (a table of the source, or SHOW FUNCTIONS); decided from the parse alone.
+        e => e is WebSqlTablelessStatementException
+            ? Of(403, GovernedSqlErrorCodes.PolicyViolation) with { Hint = WebSqlTablelessStatementException.Hint }
+            : null,
         e => e is RowPolicyExpressionRejectedException rpe
             ? new SqlErrorMapping(422, GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed, GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed), Hint: rpe.Hint)
             : null,
@@ -278,10 +285,23 @@ public static class SqlCompilerErrorMapper
         {
             Line = fn.Line is not null && fn.Column is not null ? fn.Line : null,
             Column = fn.Line is not null && fn.Column is not null ? fn.Column : null,
-            Hint = $"The function '{name}' is not permitted for this data source. Remove it or use a permitted function.",
+            Hint = FunctionNotPermittedHint(name, fn),
             Subject = new SqlErrorSubject(SqlErrorSubject.Function, name),
             Reason = fn.Reason == FunctionNotPermittedException.FederatedReason ? fn.Reason : null
         };
+    }
+
+    /// <summary>The way out of a refused function: the permitted form when one is known, and where the permitted functions are listed.</summary>
+    internal static string FunctionNotPermittedHint(string name, FunctionNotPermittedException fn)
+    {
+        if (fn.Reason == FunctionNotPermittedException.FederatedReason)
+        {
+            return $"The function '{name}' is permitted only in a statement on a single data source. Use a core function; SHOW FUNCTIONS FROM <source>, <source> lists the functions permitted for the sources of the statement.";
+        }
+
+        return fn.Alternative is { Length: > 0 } alternative
+            ? $"The function '{name}' is not permitted for this data source. Use {alternative} instead; SHOW FUNCTIONS FROM <source> lists the permitted functions."
+            : $"The function '{name}' is not permitted for this data source. Remove it or use a permitted function; SHOW FUNCTIONS FROM <source> lists them.";
     }
 
     private static SqlErrorMapping MapConstruct(string? publicConstruct, int? line, int? column)

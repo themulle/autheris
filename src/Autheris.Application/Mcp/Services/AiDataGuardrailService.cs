@@ -61,6 +61,8 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
     private readonly Autheris.Application.Security.IHitLStepUpEnforcer _stepUpEnforcer;
     private readonly Autheris.Application.Security.IHitLStepUpTicketContext? _stepUpTicketContext;
     private readonly Autheris.Application.Analytics.ISemanticMetricAccessEvaluator? _semanticMetricAccess;
+    private readonly Autheris.Application.DataSources.IDataSourceOptionsResolver? _liveEnablement;
+    private readonly IOptions<Autheris.Application.Catalog.Services.CatalogDiscoveryOptions>? _discoveryOptions;
 
     private static readonly TimeSpan DefaultRegexTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly Regex EmailRegex = new(@"\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, DefaultRegexTimeout);
@@ -98,8 +100,12 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         IProtectionSnapshotProvider? protectionProvider = null,
         Autheris.Application.Security.IHitLStepUpEnforcer? stepUpEnforcer = null,
         Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null,
-        Autheris.Application.Analytics.ISemanticMetricAccessEvaluator? semanticMetricAccess = null)
+        Autheris.Application.Analytics.ISemanticMetricAccessEvaluator? semanticMetricAccess = null,
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null,
+        IOptions<Autheris.Application.Catalog.Services.CatalogDiscoveryOptions>? discoveryOptions = null)
     {
+        _discoveryOptions = discoveryOptions;
+        _liveEnablement = liveEnablement;
         _stepUpTicketContext = stepUpTicketContext;
         _semanticMetricAccess = semanticMetricAccess;
         _docLinkReader = docLinkReader;
@@ -309,7 +315,9 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         bool unresolvedDescribeGraphQlField = false;
         string? querySqlProcedureName = null;
         bool isQuerySqlProcedureCall = false;
-        if (string.Equals(tool.Name, McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase))
+        // The compact describe names one or more datasets (dataset, datasets); its targets are resolved like every batch below.
+        if (string.Equals(tool.Name, McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase) &&
+            !McpDatasetTools.IsCompactDescribe(tool.Name, request.ArgumentsJson))
         {
             bool hasDataset = McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "dataset", out var dsArg) && !string.IsNullOrWhiteSpace(dsArg);
             bool hasGraphQlField = McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "graphQlField", out var gqlArg) && !string.IsNullOrWhiteSpace(gqlArg);
@@ -416,7 +424,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                     && !string.IsNullOrWhiteSpace(requestedSource))
                 {
                     if (!Autheris.Domain.Common.TenantId.TryParse(sessionContext.TenantId, out var sourceTenant)
-                        || !new Autheris.Application.Sql.Services.SqlDataSourceResolver(_options).TryResolveAllowedDataSource(requestedSource, sourceTenant, out var canonicalSource))
+                        || !new Autheris.Application.Sql.Services.SqlDataSourceResolver(_options, liveEnablement: _liveEnablement).TryResolveAllowedDataSource(requestedSource, sourceTenant, out var canonicalSource))
                     {
                         activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
                         McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
@@ -428,10 +436,29 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                     tableSource = canonicalSource;
                 }
 
-                var (tables, syntaxErr, failure) = await McpDataTargetResolver.TryResolveSqlTablesWithFailureAsync(sql, _sqlEngine, tableSource, cancellationToken).ConfigureAwait(false);
-                resolvedTables = tables;
-                sqlSyntaxError = syntaxErr;
-                sqlFailure = failure;
+                if (Autheris.Application.Sql.Services.TrinoMetadataQueryHandler.IsShowFunctions(sql) &&
+                    !McpDatasetTools.HasArgument(request.ArgumentsJson, "view"))
+                {
+                    // The whole statement is SHOW FUNCTIONS: it reads no table, and the executor answers it under the caller's principal
+                    // with the WebSQL source visibility (an unknown, invisible or not enabled source gets the one fixed denial there).
+                    resolvedTables = [McpDataTargetResolver.SqlShowFunctions];
+                }
+                else
+                {
+                    var (tables, syntaxErr, failure) = await McpDataTargetResolver.TryResolveSqlTablesWithFailureAsync(sql, _sqlEngine, tableSource, cancellationToken).ConfigureAwait(false);
+                    if (syntaxErr is null && tables is [var only] && only.Equals(McpDataTargetResolver.SqlNoTable))
+                    {
+                        // Decided from the parse alone (no catalog read): the same answer POST /api/v1/sql gives, with its fixed way out.
+                        activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
+                        McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
+                        await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", "Statement without a table refused.", false, false, 0, cancellationToken).ConfigureAwait(false);
+                        return McpToolError.FailSql(new Autheris.Application.Sql.WebSqlTablelessStatementException());
+                    }
+
+                    resolvedTables = tables;
+                    sqlSyntaxError = syntaxErr;
+                    sqlFailure = failure;
+                }
             }
         }
         else if (string.Equals(tool.Name, McpDatasetTools.SubmitQueryJob, StringComparison.OrdinalIgnoreCase))
@@ -463,6 +490,15 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         if (resolvedTables is { Count: > 0 } && Autheris.Domain.Common.TenantId.TryParse(sessionContext.TenantId, out var targetTenant))
         {
             resolvedTables = ExpandShortNames(resolvedTables, targetTenant);
+
+            // A semantic statement (FROM semantic.<model>) is decided on the session tenant's semantic model, as the WebSQL semantic route
+            // resolves it; the tenant schema is never taken from the request.
+            if (string.Equals(tool.Name, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase) &&
+                McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "sql", out var semanticSql) &&
+                Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(semanticSql))
+            {
+                resolvedTables = ExpandSemanticSqlReferences(resolvedTables, _options.Value.WebSql?.DefaultDataSourceName, targetTenant);
+            }
         }
 
         if (string.Equals(sqlSyntaxError, McpDataTargetResolver.ConstructNotSupportedMarker, StringComparison.Ordinal))
@@ -486,8 +522,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         }
 
         bool isSelfAccessTool = string.Equals(tool.Name, McpDatasetTools.DescribeMyAccess, StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(tool.Name, McpDatasetTools.AnalyzeQuery, StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(tool.Name, McpDatasetTools.GetMyPermissions, StringComparison.OrdinalIgnoreCase);
+                                string.Equals(tool.Name, McpDatasetTools.AnalyzeQuery, StringComparison.OrdinalIgnoreCase);
 
         if (resolvedTables == null && !isSelfAccessTool && !unresolvedDescribeGraphQlField &&
             (tool.Name.StartsWith("query_", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrWhiteSpace(tool.TargetGraphQLOperation) || McpDatasetTools.IsDatasetTool(tool.Name)))
@@ -508,8 +543,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         foreach (var effectiveTable in abacTables)
         {
             bool isSchemaTool = _options.Value.IsMcpAuthBypassed &&
-                (string.Equals(tool.Name, "query_data_catalog", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(tool.Name, "get_golden_queries", StringComparison.OrdinalIgnoreCase) ||
+                (string.Equals(tool.Name, "get_golden_queries", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(effectiveTable.Domain, "governance", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(effectiveTable.Domain, "catalog", StringComparison.OrdinalIgnoreCase));
 
@@ -579,7 +613,8 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         foreach (TableIdentifier? resolvedTable in checksUnderlyingTables ? gatedTables ?? [] : [])
         {
             if (_tableMetadataRepository == null || resolvedTable == null ||
-                resolvedTable.Value.Equals(McpDatasetTools.CatalogTable))
+                resolvedTable.Value.Equals(McpDatasetTools.CatalogTable) ||
+                resolvedTable.Value.Equals(McpDataTargetResolver.SqlShowFunctions))
             {
                 continue;
             }

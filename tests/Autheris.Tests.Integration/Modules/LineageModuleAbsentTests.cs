@@ -104,14 +104,14 @@ public sealed class LineageModuleAbsentTests : IClassFixture<LineageModuleAbsent
     public async Task Gdpr_report_route_still_served_without_lineage_module()
     {
         using var anonymous = _absent.CreateClient();
-        using var unauthResponse = await anonymous.GetAsync("/api/governance/gdpr/export-pdf?domain=finance&schema=dbo&table=invoices");
+        using var unauthResponse = await anonymous.GetAsync("/api/v1/governance/gdpr/export-pdf?domain=finance&schema=dbo&table=invoices");
         unauthResponse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         using var admin = _absent.CreateClient();
         admin.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-PRIVACY-ADMIN");
         admin.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin,ClusterAdmin");
         admin.DefaultRequestHeaders.Add("X-Test-Tenant-Id", "tenant-lineage");
-        using var response = await admin.GetAsync("/api/governance/gdpr/export-pdf?domain=finance&schema=dbo&table=invoices");
+        using var response = await admin.GetAsync("/api/v1/governance/gdpr/export-pdf?domain=finance&schema=dbo&table=invoices");
         response.StatusCode.ShouldNotBe(HttpStatusCode.NotFound);
 
         using var scope = _absent.Services.CreateScope();

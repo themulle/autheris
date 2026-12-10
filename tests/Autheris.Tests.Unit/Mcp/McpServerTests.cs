@@ -31,14 +31,14 @@ public sealed class McpServerTests
         var tools = registry.GetAvailableTools();
         var customerTool = registry.FindTool("query_customers");
         var invoiceTool = registry.FindTool("query_invoices");
-        var catalogTool = registry.FindTool("query_data_catalog");
+        var removedCatalogTool = registry.FindTool("query_data_catalog");
 
         // Assert
         tools.Count.ShouldBeGreaterThanOrEqualTo(3);
         customerTool.ShouldNotBeNull();
         customerTool.Description.ShouldContain("customer records");
         invoiceTool.ShouldNotBeNull();
-        catalogTool.ShouldNotBeNull();
+        removedCatalogTool.ShouldBeNull();
     }
 
     [Fact]
@@ -168,38 +168,6 @@ public sealed class McpServerTests
         result.ErrorMessage.ShouldNotBeNull();
         result.ErrorMessage.ShouldContain("dataset");
         result.ErrorMessage.ShouldNotContain("Access denied");
-    }
-
-    [Fact]
-    public async Task GatewayMcpQueryExecutor_QueryDataCatalog_ReturnsCatalogAssets()
-    {
-        // Arrange
-        var datasetCatalog = Substitute.For<IMcpDatasetCatalog>();
-        var summary = new McpDatasetSummary("sales.public.orders", "orders", "Orders table", "Confidential", 10);
-        datasetCatalog.ListDatasetsAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new McpDatasetList([summary], 1, false, Offset: 0, Limit: 50, NextOffset: null)));
-
-        var executor = new GatewayMcpQueryExecutor(
-            Substitute.For<IRequestExecutorProvider>(),
-            Substitute.For<IGatewayExecutionService>(),
-            NullLogger<GatewayMcpQueryExecutor>.Instance, Autheris.Tests.Unit.Mcp.McpRowCapTests.Options(100),
-            datasetCatalog: datasetCatalog, persistedToolValidator: new Autheris.Application.Mcp.Services.PersistedToolValidator());
-
-        var tool = new McpToolDefinition("query_data_catalog", "Query data catalog", """{"type":"object","properties":{"tableName":{"type":"string"}}}""", "query_data_catalog");
-        var session = new McpSessionContext("sess-cat", "agent-principal", "tenant-alpha", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
-
-        // Act
-        var json = await executor.ExecuteOperationAsync(tool, """{"tableName":"orders"}""", session);
-
-        // Assert
-        using var doc = JsonDocument.Parse(json);
-        var assets = doc.RootElement.GetProperty("assets");
-        assets.GetArrayLength().ShouldBe(1);
-        assets[0].GetProperty("tableName").GetString().ShouldBe("sales.public.orders");
-        assets[0].GetProperty("classification").GetString().ShouldBe("Confidential");
-        assets[0].TryGetProperty("owner", out _).ShouldBeFalse();
-        assets[0].TryGetProperty("tags", out _).ShouldBeFalse();
-        json.ShouldNotContain("data-governance@autheris.local");
     }
 
     [Fact]

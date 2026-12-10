@@ -29,7 +29,7 @@ public static partial class ODataEndpoints
         }
         if (!IsOpenApiAdmin(context.User))
         {
-            return Results.Forbid();
+            return Autheris.Api.Errors.ApiProblems.Forbidden(httpContext: context);
         }
         return null;
     }

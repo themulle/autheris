@@ -1,6 +1,7 @@
 namespace Autheris.Api.Endpoints;
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -8,6 +9,7 @@ using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
+using Autheris.Application.Common;
 using Autheris.Application.Usage;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -71,11 +73,27 @@ public static partial class UsageEndpoints
             HandleAddTariffVersionAsync(dataSource, request, httpContext, tariffService, scope, ct))
         .RequireAuthorization(GatewayPolicies.UsageAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.UsageTariffVersionAdded)
+        .WithIfMatch()
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Usage");
     }
 
     private const string GlobalTariffScope = "global";
+
+    /// <summary>Entity tag of the version list of one scope and data source: its latest version number; null while it has none.</summary>
+    internal static string? TariffListETag(IReadOnlyList<UsageTariffVersion> versions, string targetTenant)
+    {
+        var latest = 0;
+        foreach (var version in versions)
+        {
+            if (string.Equals(version.TenantId, targetTenant, StringComparison.Ordinal) && version.Version > latest)
+            {
+                latest = version.Version;
+            }
+        }
+
+        return latest == 0 ? null : ContentEntityTag.Format(latest);
+    }
 
     private static IResult? CheckTariffScope(HttpContext httpContext, string? scope, out bool global)
     {
@@ -152,6 +170,11 @@ public static partial class UsageEndpoints
         }
 
         var versions = await tariffService.GetVersionsAsync(targetTenant, dataSource, ct).ConfigureAwait(false);
+        if (TariffListETag(versions, targetTenant) is { } eTag)
+        {
+            httpContext.Response.Headers.ETag = IfMatchPrecondition.ToETag(eTag);
+        }
+
         httpContext.Response.Headers.CacheControl = "no-store";
         return Results.Ok(new { dataSource = dataSource.Trim(), versions });
     }
@@ -189,8 +212,23 @@ public static partial class UsageEndpoints
                 httpContext);
         }
 
+        if (!IfMatchPrecondition.TryRead(httpContext, required: false, out var ifMatch, out var ifMatchError))
+        {
+            return ifMatchError!;
+        }
+
         try
         {
+            // The version list is the guarded state: a version added since the caller's read fails the precondition.
+            if (ifMatch is not null)
+            {
+                var current = await tariffService.GetVersionsAsync(targetTenant, dataSource, ct).ConfigureAwait(false);
+                if (!EntityTagMatch.Matches(ifMatch, TariffListETag(current, targetTenant)))
+                {
+                    return IfMatchPrecondition.Failed(httpContext);
+                }
+            }
+
             var command = new CreateUsageTariffVersionRequest(
                 TenantId: targetTenant,
                 DataSource: dataSource,
@@ -210,6 +248,7 @@ public static partial class UsageEndpoints
                 TraceId: httpContext.TraceIdentifier);
 
             var created = await tariffService.AddVersionAsync(command, ct).ConfigureAwait(false);
+            httpContext.Response.Headers.ETag = IfMatchPrecondition.ToETag(ContentEntityTag.Format(created.Version));
             return Results.Created($"/api/v1/usage/tariffs/{Uri.EscapeDataString(created.DataSource)}/versions", created);
         }
         catch (UsageTariffValidationException ex)

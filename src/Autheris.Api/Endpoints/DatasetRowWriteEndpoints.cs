@@ -71,6 +71,7 @@ public static class DatasetRowWriteEndpoints
         [BoundedRowWriteErrorCodes.RowCheckViolation] = (StatusCodes.Status403Forbidden, "The written row does not satisfy the row-level security policy for the caller."),
         [BoundedRowWriteErrorCodes.RowPolicyExpressionNotAllowed] = (StatusCodes.Status403Forbidden, "The row-level security policy cannot be verified for this write."),
         [BoundedRowWriteErrorCodes.DmlWriteConnectionMissing] = (StatusCodes.Status403Forbidden, "The data source does not have a dedicated write connection configured."),
+        [BoundedRowWriteErrorCodes.DmlNotSupportedForSource] = (StatusCodes.Status403Forbidden, TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(BoundedRowWriteErrorCodes.DmlNotSupportedForSource)),
         [BoundedRowWriteErrorCodes.IdempotencyKeyRequired] = (StatusCodes.Status400BadRequest, "An Idempotency-Key header (at most 256 characters) is required for this write operation."),
         [BoundedRowWriteErrorCodes.IdempotencyConflict] = (StatusCodes.Status409Conflict, "The idempotency key was already used with a different request payload."),
         [BoundedRowWriteErrorCodes.IdempotencyInProgress] = (StatusCodes.Status409Conflict, "A write with this idempotency key is currently in progress."),

@@ -137,12 +137,11 @@ public sealed class McpSearchHitDatasetIdTests
     }
 
     [Fact]
-    public async Task FindRelevantTables_SameTableNameInTwoSchemas_EachCandidateDescribesItsOwnTable()
+    public async Task SearchCatalogWithJoins_SameTableNameInTwoSchemas_EachCandidateDescribesItsOwnTable()
     {
-        var json = await Handler(Discovery()).ExecuteToolAsync(Tool(McpDatasetTools.FindRelevantTables), """{"use_case":"telematic_unit","limit":10}""", Session);
+        var json = await Handler(Discovery()).ExecuteToolAsync(Tool(McpDatasetTools.SearchCatalog), """{"query":"telematic_unit","includeJoins":true,"limit":10}""", Session);
 
-        var result = JsonSerializer.Deserialize<McpUseCaseDiscoveryResult>(json, JsonOpts)!;
-        var ids = result.Candidates.Select(c => c.Dataset).ToList();
+        var ids = JsonDocument.Parse(json).RootElement.GetProperty("datasets").EnumerateArray().Select(c => c.GetProperty("table").GetString()!).ToList();
 
         ids.ShouldBe(["fleet.live.telematic_unit", "fleet.archive.telematic_unit"], ignoreOrder: true);
         var listed = await ListedIdsAsync();
@@ -154,8 +153,8 @@ public sealed class McpSearchHitDatasetIdTests
     }
 
     [Theory]
-    [InlineData(false, "outgoing")]
-    [InlineData(true, "incoming")]
+    [InlineData(false, "OUTGOING")]
+    [InlineData(true, "INCOMING")]
     public async Task SearchCatalog_JoinTarget_UsesFullIdentifier_JoinConditionKeepsTableNames(bool incoming, string direction)
     {
         var discovery = Substitute.For<ICatalogDiscoveryService>();
@@ -163,7 +162,7 @@ public sealed class McpSearchHitDatasetIdTests
             .Returns(Task.FromResult<IReadOnlyList<CatalogSearchHit>>(
                 [Hit(LiveUnit, [new TableRelationship(LiveUnit, "crane_id", Crane, "id", TableRelationshipType.ForeignKey, Incoming: incoming)])]));
 
-        var json = await Handler(discovery).ExecuteToolAsync(Tool(McpDatasetTools.SearchCatalog), """{"query":"unit"}""", Session);
+        var json = await Handler(discovery).ExecuteToolAsync(Tool(McpDatasetTools.SearchCatalog), """{"query":"unit","includeJoins":true}""", Session);
 
         var hit = JsonDocument.Parse(json).RootElement.GetProperty("datasets")[0];
         hit.GetProperty("table").GetString().ShouldBe("fleet.live.telematic_unit");
@@ -175,18 +174,18 @@ public sealed class McpSearchHitDatasetIdTests
     }
 
     [Fact]
-    public async Task FindRelevantTables_HitWithoutDatasetId_AndJoinTarget_UseFullIdentifier()
+    public async Task SearchCatalogWithJoins_HitWithoutDatasetId_AndJoinTarget_UseFullIdentifier()
     {
         var discovery = Substitute.For<ICatalogDiscoveryService>();
         discovery.SearchCatalogDetailedAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<RequestContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<CatalogSearchHit>>(
                 [Hit(ArchiveUnit, [new TableRelationship(ArchiveUnit, "crane_id", Crane, "id", TableRelationshipType.ForeignKey)])]));
 
-        var json = await Handler(discovery).ExecuteToolAsync(Tool(McpDatasetTools.FindRelevantTables), """{"use_case":"unit"}""", Session);
+        var json = await Handler(discovery).ExecuteToolAsync(Tool(McpDatasetTools.SearchCatalog), """{"query":"unit","includeJoins":true}""", Session);
 
-        var candidate = JsonSerializer.Deserialize<McpUseCaseDiscoveryResult>(json, JsonOpts)!.Candidates.ShouldHaveSingleItem();
-        candidate.Dataset.ShouldBe("fleet.archive.telematic_unit");
-        candidate.Relations.ShouldHaveSingleItem().TargetTable.ShouldBe("fleet.live.crane");
+        var candidate = JsonDocument.Parse(json).RootElement.GetProperty("datasets").EnumerateArray().ShouldHaveSingleItem();
+        candidate.GetProperty("table").GetString().ShouldBe("fleet.archive.telematic_unit");
+        candidate.GetProperty("join_relations").EnumerateArray().ShouldHaveSingleItem().GetProperty("target_table").GetString().ShouldBe("fleet.live.crane");
     }
 
     [Fact]
@@ -198,9 +197,9 @@ public sealed class McpSearchHitDatasetIdTests
                 [Hit(new TableIdentifier("fleet", "procedure", "crane_usage"), kind: "procedure", datasetId: "procedure:crane_usage")]));
 
         var search = await Handler(discovery).ExecuteToolAsync(Tool(McpDatasetTools.SearchCatalog), """{"query":"usage"}""", Session);
-        var find = await Handler(discovery).ExecuteToolAsync(Tool(McpDatasetTools.FindRelevantTables), """{"use_case":"usage"}""", Session);
+        var find = await Handler(discovery).ExecuteToolAsync(Tool(McpDatasetTools.SearchCatalog), """{"query":"usage","includeJoins":true}""", Session);
 
         JsonDocument.Parse(search).RootElement.GetProperty("datasets")[0].GetProperty("table").GetString().ShouldBe("procedure:crane_usage");
-        JsonSerializer.Deserialize<McpUseCaseDiscoveryResult>(find, JsonOpts)!.Candidates.ShouldHaveSingleItem().Dataset.ShouldBe("procedure:crane_usage");
+        JsonDocument.Parse(find).RootElement.GetProperty("datasets").EnumerateArray().ShouldHaveSingleItem().GetProperty("table").GetString().ShouldBe("procedure:crane_usage");
     }
 }

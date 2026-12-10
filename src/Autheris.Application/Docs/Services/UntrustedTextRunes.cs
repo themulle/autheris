@@ -53,37 +53,56 @@ internal static class UntrustedTextRunes
             return text;
         }
 
+        // Most catalog text has nothing to strip: return it as is instead of copying it (no allocation on that path).
+        var keepAll = true;
+        var scanMarks = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (!Keep(rune, allowNewlinesAndTabs, ref scanMarks))
+            {
+                keepAll = false;
+                break;
+            }
+        }
+
+        if (keepAll)
+        {
+            return text;
+        }
+
         var builder = new StringBuilder(text.Length);
         var marks = 0;
         foreach (var rune in text.EnumerateRunes())
         {
-            if (allowNewlinesAndTabs && rune.Value is '\n' or '\t')
+            if (Keep(rune, allowNewlinesAndTabs, ref marks))
             {
                 builder.Append(rune);
-                marks = 0;
-                continue;
             }
-
-            if (IsControl(rune) || IsInvisible(rune))
-            {
-                continue;
-            }
-
-            if (IsMark(rune))
-            {
-                if (++marks > MaxConsecutiveMarks)
-                {
-                    continue;
-                }
-            }
-            else
-            {
-                marks = 0;
-            }
-
-            builder.Append(rune);
         }
 
         return builder.ToString();
+    }
+
+    // A lone surrogate enumerates as the replacement character, which is invisible and therefore never kept.
+    private static bool Keep(Rune rune, bool allowNewlinesAndTabs, ref int marks)
+    {
+        if (allowNewlinesAndTabs && rune.Value is '\n' or '\t')
+        {
+            marks = 0;
+            return true;
+        }
+
+        if (IsControl(rune) || IsInvisible(rune))
+        {
+            return false;
+        }
+
+        if (IsMark(rune))
+        {
+            return ++marks <= MaxConsecutiveMarks;
+        }
+
+        marks = 0;
+        return true;
     }
 }

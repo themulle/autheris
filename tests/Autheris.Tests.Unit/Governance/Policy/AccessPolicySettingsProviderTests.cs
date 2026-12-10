@@ -271,6 +271,26 @@ public sealed class AccessPolicySettingsProviderTests
         repo.GetCalls.ShouldBe(2);
     }
 
+    [Fact]
+    public async Task DryRun_writes_nothing_and_applies_the_same_version_rule()
+    {
+        var (provider, repo, audit) = Build();
+
+        var preview = await provider.UpdateAsync(TenantA, new TenantAccessPolicyUpdate(MaxPageSize: 77), 0, GovActor, dryRun: true);
+        var stale = await provider.UpdateAsync(TenantA, new TenantAccessPolicyUpdate(MaxPageSize: 77), 5, GovActor, dryRun: true);
+        var invalid = await provider.UpdateAsync(TenantA, new TenantAccessPolicyUpdate(SelfGrantCeiling: ProtectionClass.Secret), 0, GovActor, dryRun: true);
+
+        preview.Status.ShouldBe(AccessPolicyUpdateStatus.Updated);
+        preview.Policy!.MaxPageSize.ShouldBe(77);
+        preview.Policy.Version.ShouldBe(1);
+        stale.Status.ShouldBe(AccessPolicyUpdateStatus.Conflict);
+        stale.ErrorCode.ShouldBe("PRECONDITION_FAILED");
+        invalid.Status.ShouldBe(AccessPolicyUpdateStatus.Invalid);
+        repo.UpsertCalls.ShouldBe(0);
+        audit.Entries.ShouldBeEmpty();
+        (await provider.GetEffectiveAsync(TenantA)).MaxPageSize.ShouldNotBe(77);
+    }
+
     private sealed class FakePolicyRepo : IAccessPolicySettingsRepository
     {
         public Dictionary<TenantId, StoredTenantAccessPolicy> ByTenant { get; } = [];

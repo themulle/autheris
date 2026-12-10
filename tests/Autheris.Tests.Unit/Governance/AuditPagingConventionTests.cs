@@ -69,16 +69,42 @@ public sealed class AuditPagingConventionTests
     private static async Task<(int Status, string Body)> AuditAsync(
         InMemoryAuditLogRepository repo,
         DefaultHttpContext ctx,
-        string? targetTable = null,
+        string? objectId = null,
         string? updatedAfter = null,
         string? scope = null,
         string? view = null)
     {
-        var result = await GovernanceEndpoints.ListAuditPageAsync(ctx, repo, targetTable, null, updatedAfter, scope, view);
+        var result = await GovernanceEndpoints.ListAuditPageAsync(ctx, repo, objectId, null, updatedAfter, scope, view);
         return await RunAsync(ctx, result);
     }
 
     private static string? NextCursor(string body) => JsonDocument.Parse(body).RootElement.GetProperty("nextCursor").GetString();
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task LegacyTargetTableParameter_IsRefusedNotIgnored()
+    {
+        var repo = await RepoAsync(3);
+
+        var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("targetTable", "default.sales.other")));
+
+        status.ShouldBe(StatusCodes.Status400BadRequest);
+        body.ShouldContain("INVALID_QUERY");
+        body.ShouldNotContain("default.sales.other");
+    }
+
+    [Fact]
+    public async Task Items_CarryObjectId_NotTargetTable()
+    {
+        var repo = await RepoAsync(1);
+
+        var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1"));
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        var item = JsonDocument.Parse(body).RootElement.GetProperty("items")[0];
+        item.GetProperty("objectId").GetString().ShouldBe("default.sales.orders");
+        item.TryGetProperty("targetTable", out _).ShouldBeFalse();
+    }
 
     [Fact]
     [Trait("Category", "Security")]
@@ -96,7 +122,7 @@ public sealed class AuditPagingConventionTests
         var replays = new Dictionary<string, (int Status, string Body)>
         {
             ["other view"] = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "2"), ("cursor", cursor), ("view", "decisions")), view: "decisions"),
-            ["other table filter"] = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "2"), ("cursor", cursor), ("targetTable", "default.sales.orders")), targetTable: "default.sales.orders"),
+            ["other table filter"] = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "2"), ("cursor", cursor), ("objectId", "default.sales.orders")), objectId: "default.sales.orders"),
             ["other tenant"] = await AuditAsync(repo, Ctx("GovernanceAdmin", "t2", ("limit", "2"), ("cursor", cursor))),
             ["platform bucket"] = await AuditAsync(repo, Ctx("ClusterAdmin", "t1", ("limit", "2"), ("cursor", cursor), ("scope", "platform")), scope: "platform"),
             ["time filter"] = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "2"), ("cursor", cursor), ("updatedAfter", "2026-01-01T00:00:00Z")), updatedAfter: "2026-01-01T00:00:00Z"),

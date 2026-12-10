@@ -36,7 +36,7 @@ using Shouldly;
 using Xunit;
 
 [Trait("Category", "Security")]
-public sealed class MaskedCatalogTextTests
+public sealed partial class MaskedCatalogTextTests
 {
     private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-USER-4B");

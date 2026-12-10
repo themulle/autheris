@@ -14,7 +14,7 @@ Heavy analytical queries, federated multi-source aggregations, and large dataset
 
 ## 2. Business Value
 
-- **No HTTP gateway timeouts**: clients submit queries and immediately receive a `jobId` without keeping long-lived TCP connections open.
+- **No HTTP gateway timeouts**: clients submit queries and immediately receive a job `id` without keeping long-lived TCP connections open.
 - **Pre-storage governance (Zero-IDOR security)**: Row-Level Security (RLS) predicates and Dynamic Data Masking (DDM) are applied by the governed SQL pipeline **before** results are written to disk. Result files contain only masked, authorized data.
 - **Tenant and user isolation**: jobs and result files are bound to the submitting caller's tenant and user identity. Access by any other tenant or user returns HTTP `404 Not Found` (no information leakage) and is audited as `ASYNC_JOB_ACCESS_DENIED`.
 - **Fair parallel execution**: a node runs several jobs at once, caps the share of each tenant and serves waiting tenants round-robin, so one tenant cannot starve the others.
@@ -60,8 +60,9 @@ All routes require an authenticated principal with a resolvable user identity; a
 
 | Method | Endpoint | Success | Description |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/jobs/query` | `202` + `Location: /api/v1/jobs/{jobId}/status` | Submits an asynchronous query job. |
-| `GET` | `/api/v1/jobs/{jobId}/status` | `200` | Returns `jobId`, `state` (`Queued`, `Running`, `Completed`, `Failed`, `Cancelled`), timestamps, `rowsProduced`, `bytesProduced`, `errorMessage`, `errorCode`, `ticketId`, `truncated` (`true` when the job's row limit cut rows that existed; the status and the result download then also carry `X-Autheris-Truncated: true`) and, once completed, `resultDownloadUrl`. Only the job owner can read the status. |
+| `POST` | `/api/v1/jobs/query` | `202` + `Location: /api/v1/jobs/{jobId}` + `Retry-After: 2` | Submits an asynchronous query job. Accepts the optional `Idempotency-Key` header: a retry with the same key (same caller, tenant and body) replays the first `202` (same job, `Idempotent-Replayed: true`) instead of submitting a second job; a different body answers `422 IDEMPOTENCY_KEY_REUSED`, a duplicate still in flight `409 CONFLICT`. |
+| `GET` | `/api/v1/jobs` | `200` | The caller's own jobs of the request tenant, newest first: `{items, nextCursor}` paged with `limit` and `cursor`, filtered with `?state=` (`QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`; any other value is `400`). Jobs of other callers or tenants are never listed. In a cluster the list covers the caller's 100 newest jobs on every replica (per-owner index, see 6). |
+| `GET` | `/api/v1/jobs/{jobId}` | `200` | Returns the job: `id`, `kind` (`QUERY_JOB`), `state` (`QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`), `createdAt`, `links` (`self`; `result` only once `COMPLETED`; `cancel` only while `QUEUED` or `RUNNING`), `startedAt`, `completedAt`, `rowsProduced`, `bytesProduced`, `errorMessage`, `errorCode`, `ticketId`, `truncated` (`true` when the job's row limit cut rows that existed; the status and the result download then also carry `X-Autheris-Truncated: true`). While the job is queued or running the answer carries `Retry-After: 2`. Only the job owner can read it. |
 | `GET` | `/api/v1/jobs/{jobId}/result` | `200` | Streams the staged result file (`application/json` or `text/csv`, file name `query-result-{jobId}.{format}`). |
 | `DELETE` | `/api/v1/jobs/{jobId}` | `204` | Cancels a queued or running job and deletes its staged file. `404` when the job is unknown, not owned by the caller or already terminal. |
 
@@ -69,10 +70,11 @@ Error responses (RFC 7807 problem details):
 
 | Status | `Retry-After` | Cause |
 | :--- | :--- | :--- |
-| `404` | – | Unknown job, other tenant or other owner (Zero-IDOR), or result not available (job not `Completed`, file purged). |
-| `429` | `30` | The tenant has `MaxQueuedJobsPerTenant` queued or running jobs on this node, or the node queue (1,000 items) is full. |
-| `503` | `5` | Shutdown: the job queue no longer accepts jobs (worker stopped). |
-| `503` | `5` | The cluster state store is unavailable (cluster-wide topology): every submit, and requests for jobs this node does not hold locally. "Unknown" is never reported as "not found". |
+| `400` | – | `INVALID_FORMAT`: the requested result format is not `json` or `csv`. |
+| `404` | – | `RESOURCE_NOT_FOUND`: unknown or malformed job id, other tenant or other owner (Zero-IDOR), result not available (job not `Completed`, file purged), or async jobs switched off. All cases answer the same body. |
+| `429` | `30` | `TOO_MANY_REQUESTS` (with `retryAfterSeconds`): the tenant has `MaxQueuedJobsPerTenant` queued or running jobs on this node, or the node queue (1,000 items) is full. |
+| `503` | `5` | `SERVICE_UNAVAILABLE`: shutdown, the job queue no longer accepts jobs (worker stopped). |
+| `503` | `5` | `SERVICE_UNAVAILABLE`: the cluster state store is unavailable (cluster-wide topology): every submit, and requests for jobs this node does not hold locally. "Unknown" is never reported as "not found". |
 | `503` | `5` | `GET .../result` for a job owned by another node while the scratch directory is not shared; the problem body carries `code: ASYNC_JOB_RESULT_NODE_LOCAL`. |
 
 MCP agents reach the same job manager through the `submit_query_job`, `get_query_job` and `cancel_query_job` tools (F-AI-12). They return the job handle and the routes above, never rows; jobs submitted over MCP carry the ingress `Mcp`. An MCP step-up ticket (see F-AI-12) reaches the worker the same way as the `X-Autheris-HitL-Ticket` header of an HTTP submit. An agent token downloading a result through `GET /api/v1/jobs/{jobId}/result` passes the agent output guard: JSON results up to 16 MiB are sanitized and scrubbed, CSV results are refused with `406`.
@@ -128,6 +130,7 @@ When the cluster state is cluster-wide (external Redis/Garnet, see [F-OPS-02](f-
 - The record TTL is `MaxTimeoutSeconds + RetentionHours` and is reset on every write.
 - The submit is fail-closed: if the record cannot be written, the job is rejected with `503`. Later writes that fail are logged and counted (`autheris.asyncjobs.cluster_write_failures`); the local state is kept.
 - Status, result and cancel resolve the local entry first and otherwise read the record under the requester's tenant key. Tenant and owner are verified in both cases (mismatch = `404`).
+- The job list (`GET /api/v1/jobs`) reads the per-owner index `asyncjobowner:{tenant}:{sha256(owner)}`: the ids of the owner's 100 newest jobs (no SID in the key). A submit adds its id under a short cluster lock, with the record TTL. Each listed id is read back through its record with the same tenant and owner check, so a stale or foreign entry is never listed. A failed index write does not fail the submit; the job is then listed on its own node only.
 
 ### 6.2 Cross-Node Cancel
 
@@ -240,33 +243,46 @@ curl -X POST "http://localhost:8080/api/v1/jobs/query" \
 **Response (HTTP 202 Accepted):**
 ```http
 HTTP/1.1 202 Accepted
-Location: /api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10/status
+Location: /api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10
+Retry-After: 2
 ```
 ```json
 {
-  "jobId": "3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10",
-  "state": "Queued",
+  "id": "3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10",
+  "kind": "QUERY_JOB",
+  "state": "QUEUED",
   "createdAt": "2026-10-10T03:30:00Z",
-  "resultDownloadUrl": "/api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10/result"
+  "links": {
+    "self": "/api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10",
+    "cancel": "/api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10"
+  }
 }
 ```
 
 ### B. Checking Status & Downloading Results
 
 ```bash
-# Poll status
-curl "http://localhost:8080/api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10/status" \
+# Poll status (wait Retry-After seconds between polls while QUEUED or RUNNING)
+curl "http://localhost:8080/api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10" \
   -H "Authorization: Bearer <jwt-token>"
 
 # {
-#   "jobId": "3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10",
-#   "state": "Completed",
+#   "id": "3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10",
+#   "kind": "QUERY_JOB",
+#   "state": "COMPLETED",
 #   "rowsProduced": 45000,
 #   "bytesProduced": 3410520,
 #   "truncated": false,
 #   "completedAt": "2026-10-10T03:30:14Z",
-#   "resultDownloadUrl": "/api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10/result"
+#   "links": {
+#     "self": "/api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10",
+#     "result": "/api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10/result"
+#   }
 # }
+
+# Find lost job ids: the caller's running jobs
+curl "http://localhost:8080/api/v1/jobs?state=RUNNING&limit=20" \
+  -H "Authorization: Bearer <jwt-token>"
 
 # Download the result
 curl "http://localhost:8080/api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10/result" \

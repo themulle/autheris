@@ -41,7 +41,7 @@ public sealed class DataProductChannels(IParityHost host)
             case "GraphQl":
                 return Describe(await _robin.GraphQlAsync($"{{ {field}(first: 100) {{ {string.Join(" ", columns)} }} }}", field), withMasks: false);
             case "OData":
-                return Describe(await _robin.ODataAsync($"/odata/{ProductSource.Name}/{product.TenantSchema}/{product.Table}?$select={csv}&$orderby=id"), withMasks: false);
+                return Describe(await _robin.ODataAsync($"/odata/v4/{ProductSource.Name}/{product.TenantSchema}/{product.Table}?$select={csv}&$orderby=id"), withMasks: false);
             default:
                 throw new ArgumentOutOfRangeException(nameof(channel), channel, "Unknown channel.");
         }
@@ -61,7 +61,7 @@ public sealed class DataProductChannels(IParityHost host)
         return channel switch
         {
             "GraphQl" => Describe(await _robin.GraphQlAsync("{ default_public_parity_sales(first: 5) { id } }", "default_public_parity_sales"), withMasks: false),
-            "OData" => Describe(await _robin.ODataAsync($"/odata/{table.Domain}/{table.Schema}/{table.TableName}?$select=id&$top=5"), withMasks: false),
+            "OData" => Describe(await _robin.ODataAsync($"/odata/v4/{table.Domain}/{table.Schema}/{table.TableName}?$select=id&$top=5"), withMasks: false),
             _ => throw new ArgumentOutOfRangeException(nameof(channel), channel, "Only GraphQL and OData need a control read."),
         };
     }

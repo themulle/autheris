@@ -42,7 +42,7 @@ public sealed class WebSqlStatementErrorTests
 
         var function = await ErrorOfAsync(SqlFailureClassifier.Classify(new TrinoSqlEngine.Ast.Security.FunctionNotPermittedException("pg_sleep", 1, 8)));
         function.GetProperty("errorName").GetString().ShouldBe(GovernedSqlErrorCodes.FunctionNotPermitted);
-        function.GetProperty("hint").GetString().ShouldBe("The function 'pg_sleep' is not permitted for this data source. Remove it or use a permitted function.");
+        function.GetProperty("hint").GetString().ShouldBe("The function 'pg_sleep' is not permitted for this data source. Remove it or use a permitted function; SHOW FUNCTIONS FROM <source> lists them.");
     }
 
     [Fact]

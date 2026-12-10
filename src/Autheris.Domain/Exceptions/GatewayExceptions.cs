@@ -185,6 +185,13 @@ public sealed class TransportNotAllowedException : GatewaySecurityException
     {
     }
 
+    /// <summary>
+    /// True when the gate denied because the source is not usable at all (unknown, or not enabled: removed from <c>DataSources:Allowlist</c>),
+    /// not because of the transport. A channel that answers a missing dataset with its own fixed denial answers this one the same way, so a
+    /// client cannot tell a dataset of a disabled source from one that does not exist.
+    /// </summary>
+    public bool SourceNotUsable { get; init; }
+
     /// <summary>Strips control characters and caps the length of a caller-supplied name before it is echoed, audited or logged (09).</summary>
     public static string SanitizeName(string? name)
     {

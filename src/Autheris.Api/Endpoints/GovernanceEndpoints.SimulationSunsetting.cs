@@ -41,7 +41,7 @@ public static partial class GovernanceEndpoints
         }
 
         await sunsettingService.RegisterRuleAsync(rule, context.RequestAborted);
-        return Results.Created($"/api/governance/sunsetting/rules/{rule.Id}", rule);
+        return Results.Created($"/api/v1/governance/sunsetting/rules/{rule.Id}", rule);
     }
 
     internal static async Task<IResult> EvaluateSunsettingAsync(

@@ -94,7 +94,7 @@ public static partial class GatewayServiceCollectionExtensions
         services.AddAutherisGovernanceMigrations();
         services.AddAutherisEvents(gatewayOptions);
         services.AddAutherisStorage(gatewayOptions, hostEnv);
-        services.AddAutherisGovernance(gatewayOptions);
+        services.AddAutherisGovernance(gatewayOptions, hostEnv, hostConfiguration);
 
         // the governed table cache (and with it the data product loading) exists only where it is enabled
         if (IsTableCacheEnabled(hostConfiguration))

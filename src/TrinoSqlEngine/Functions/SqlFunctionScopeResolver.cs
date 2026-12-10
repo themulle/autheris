@@ -170,8 +170,10 @@ public static class SqlFunctionScopeResolver
 
             if (catalog.TryGetValue(name, out var entry))
             {
+                // A single source documents the function in its own dialect; every other context keeps the shared text.
+                var (description, signatures, example) = entry.For((context as SqlFunctionContext.SingleSource)?.Dialect);
                 resolved.Add(new ResolvedSqlFunction(name, entry.Kind, scope, dialects.ToImmutable(), isFederated, instance, translated,
-                    !SqlFunctionVolatility.IsVolatile(name), entry.Description, entry.Signatures, entry.Example));
+                    !SqlFunctionVolatility.IsVolatile(name), description, signatures, example));
             }
             else if (instance)
             {

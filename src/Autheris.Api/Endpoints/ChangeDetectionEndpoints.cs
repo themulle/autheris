@@ -33,7 +33,8 @@ public static class ChangeDetectionEndpoints
     {
         // Issue #447: both routes read the table's source (version, change log, current rows); REST ingress.
         var ingress = app.MapGroup("").WithIngressTransport(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Rest);
-        ingress.MapGet("/api/v1/data/{domain}/{schema}/{table}/change-token", HandleGetChangeTokenAsync)
+        // The token sits below "changes" (five segments), so it never shadows the row read GET .../{table}/{id}.
+        ingress.MapGet("/api/v1/data/{domain}/{schema}/{table}/changes/token", HandleGetChangeTokenAsync)
             .WithName("GetDatasetChangeToken")
             .RequireAuthorization()
             .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);

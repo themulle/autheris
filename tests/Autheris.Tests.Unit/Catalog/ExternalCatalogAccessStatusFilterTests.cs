@@ -58,7 +58,7 @@ public sealed class ExternalCatalogAccessStatusFilterTests
         page.GetProperty("totalCount").GetInt32().ShouldBe(3);
         page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("objectId").GetString())
             .ShouldBe(["pg.dbo.t02", "pg.dbo.t05"]);
-        page.GetProperty("items").EnumerateArray().ShouldAllBe(i => i.GetProperty("callerState").GetProperty("access").GetString() == "granted");
+        page.GetProperty("items").EnumerateArray().ShouldAllBe(i => i.GetProperty("callerState").GetProperty("access").GetString() == "GRANTED");
         var cursor = page.GetProperty("nextCursor").GetString();
         cursor.ShouldNotBeNull();
 
@@ -98,7 +98,7 @@ public sealed class ExternalCatalogAccessStatusFilterTests
         var page = (await harness.ListObjectsAsync(User(), accessStatus: "none")).ReadJson();
 
         page.GetProperty("totalCount").GetInt32().ShouldBe(3);
-        page.GetProperty("items").EnumerateArray().ShouldAllBe(i => i.GetProperty("callerState").GetProperty("access").GetString() == "none");
+        page.GetProperty("items").EnumerateArray().ShouldAllBe(i => i.GetProperty("callerState").GetProperty("access").GetString() == "NONE");
     }
 
     [Fact]

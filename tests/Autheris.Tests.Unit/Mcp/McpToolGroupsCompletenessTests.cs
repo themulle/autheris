@@ -79,12 +79,10 @@ public sealed partial class McpToolGroupsCompletenessTests
     }
 
     [Theory]
-    [InlineData("list_datasets", McpToolGroup.Catalog)]
     [InlineData("describe_dataset", McpToolGroup.Catalog)]
     [InlineData("search_catalog", McpToolGroup.Catalog)]
     [InlineData("list_datasources", McpToolGroup.Catalog)]
     [InlineData("get_data_lineage", McpToolGroup.Catalog)]
-    [InlineData("query_data_catalog", McpToolGroup.Catalog)]
     [InlineData("list_metrics", McpToolGroup.Catalog)]
     [InlineData("describe_metric", McpToolGroup.Catalog)]
     [InlineData("get_golden_queries", McpToolGroup.Catalog)]
@@ -99,7 +97,6 @@ public sealed partial class McpToolGroupsCompletenessTests
     [InlineData("query_invoices", McpToolGroup.Query)]
     [InlineData("invoke_api", McpToolGroup.Api)]
     [InlineData("describe_api", McpToolGroup.Api)]
-    [InlineData("get_my_permissions", McpToolGroup.Access)]
     [InlineData("describe_my_access", McpToolGroup.Access)]
     [InlineData("admin_plan_access", McpToolGroup.None)]
     [InlineData("search_docs", McpToolGroup.None)]

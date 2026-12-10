@@ -718,6 +718,27 @@ public sealed class GovernedSqlExecutorX1Tests
         written.ShouldBeFalse();
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task FunctionNotPermitted_Alternative_OnlyWhenPermittedOnDialect()
+    {
+        var service = DevelopmentServiceWithoutDatabase("orders");
+        var tenant = new TenantId(Tenant);
+
+        // Refused at the dialect allowlist of an admitted statement: the permitted form is named.
+        var refused = await Should.ThrowAsync<TrinoSqlEngine.Ast.Security.FunctionNotPermittedException>(
+            () => service.CompileAsync("SELECT day_of_week(amount) AS d FROM orders", Writer(), tenant));
+        refused.Alternative.ShouldNotBeNull().ShouldStartWith("EXTRACT(DAY_OF_WEEK FROM x)");
+
+        // Refused by the denylist before any table is decided: no alternative.
+        var denylisted = await Should.ThrowAsync<TrinoSqlEngine.Ast.Security.FunctionNotPermittedException>(
+            () => service.CompileAsync("SELECT load_extension('x') FROM orders", Writer(), tenant));
+        denylisted.Alternative.ShouldBeNull();
+
+        // A statement without a table is refused from the parse alone, with the fixed way out.
+        await Should.ThrowAsync<WebSqlTablelessStatementException>(() => service.CompileAsync("SELECT MOD(17, 5)", Writer(), tenant));
+    }
+
     // -------------------------------------------------------------------------------------------------------------------
     // WebSql:Enabled gates the client SQL endpoints, not the table reads the gateway plans itself (OData, GraphQL, MCP)
     // -------------------------------------------------------------------------------------------------------------------

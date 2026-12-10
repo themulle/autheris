@@ -112,7 +112,7 @@ public sealed partial class VirtualFilterAdministrationService
         }
     }
 
-    public async Task<VirtualFilterAccessProfile> SaveProfileAsync(VirtualFilterAccessProfile profile, VirtualFilterActor actor, IReadOnlySet<FilterBinding>? explicitKeyBudgets = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
+    public async Task<VirtualFilterAccessProfile> SaveProfileAsync(VirtualFilterAccessProfile profile, VirtualFilterActor actor, IReadOnlySet<FilterBinding>? explicitKeyBudgets = null, IReadOnlyList<string>? expectedHashes = null, bool dryRun = false, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(actor);
@@ -155,6 +155,10 @@ public sealed partial class VirtualFilterAdministrationService
             PendingDeletion = false,
             DeletionRequestedBy = null
         };
+        if (dryRun)
+        {
+            return direct;
+        }
 
         var evt = existing == null ? "ACCESS_PROFILE_CREATED" : "ACCESS_PROFILE_UPDATED";
         // Fail closed: the audit entry (hashes only) is written in the transaction of the change; a failing audit rolls the change back.

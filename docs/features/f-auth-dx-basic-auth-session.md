@@ -38,7 +38,7 @@ One login with user name and password is enough for every surface of the gateway
 | `Session.CookieName` | Must start with `__Host-`. |
 | `Session.SlidingExpirationMinutes` | Expiry after inactivity. |
 | `Session.AbsoluteExpirationMinutes` | Maximum lifetime regardless of activity. |
-| `Session.KeyDirectory` | Data Protection key ring. Required with several replicas (`MultiNodeClusterMode` or `Replicas > 1`) and must be on a shared volume. Otherwise the framework default (user profile) applies, so cookies survive a restart. |
+| `Session.KeyDirectory` | Data Protection key ring. Required with several replicas (`MultiNodeClusterMode` or `Replicas > 1`) and must be on a shared volume. Otherwise the framework default (user profile) applies, so cookies survive a restart. Outside Development a persisted key ring needs `Gateway:DataProtection:Certificate` (key encryption at rest). |
 
 `appsettings.Development.json` ships personas, all with the password `dev`. The SIDs match the seed data:
 

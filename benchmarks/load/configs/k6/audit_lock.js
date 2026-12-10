@@ -95,7 +95,7 @@ export function run() {
 
   let jobId = null;
   try {
-    jobId = submit.json('jobId');
+    jobId = submit.json('id');
   } catch (e) {
     jobId = null;
   }
@@ -106,18 +106,18 @@ export function run() {
 
   let completed = false;
   for (let i = 0; i < 150; i++) {
-    const status = timed(statusMs, () => http.get(`${base}/api/v1/jobs/${jobId}/status`, { headers: HEADERS }));
+    const status = timed(statusMs, () => http.get(`${base}/api/v1/jobs/${jobId}`, { headers: HEADERS }));
     statusReads.add(1);
     if (status.status !== 200) {
       errors.add(1);
       return;
     }
     const state = status.json('state');
-    if (state === 'Completed' || state === 2) {
+    if (state === 'COMPLETED') {
       completed = true;
       break;
     }
-    if (state === 'Failed' || state === 3) {
+    if (state === 'FAILED' || state === 'CANCELLED') {
       errors.add(1);
       return;
     }

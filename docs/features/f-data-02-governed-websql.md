@@ -6,7 +6,7 @@
 
 ## 1. Overview & Problem Statement
 
-Direct database connections over proprietary ports (1433 for MSSQL, 5432 for Postgres) require broad firewall access and expose databases to uncontrolled connection exhaustion. F-DATA-02 introduces a governed HTTP-based WebSQL engine (`POST /api/v1/sql`, `POST /api/sql`, and `POST /v1/statement`) fully compatible with the Trino/Presto query language and REST client protocol.
+Direct database connections over proprietary ports (1433 for MSSQL, 5432 for Postgres) require broad firewall access and expose databases to uncontrolled connection exhaustion. F-DATA-02 introduces a governed HTTP-based WebSQL engine (`POST /api/v1/sql` and `POST /v1/statement`) fully compatible with the Trino/Presto query language and REST client protocol.
 
 Ad-hoc SQL queries are compiled by the governed AST compiler ([F-DIALECT-02](f-dialect-02-ast-sql-compiler.md)): parsed with an ANTLR4 parser, checked against AST security rules, secured with typed consent and tenant row filters and column masks, emitted for the target dialect (PostgreSQL, SQL Server, Oracle) with every value bound as a parameter, and executed over standard HTTPS.
 
@@ -154,6 +154,8 @@ curl -X DELETE http://localhost:8080/v1/statement/20261008_080000_00002_def456 \
 # Response: HTTP 204 No Content
 ```
 
+**WebSQL statements (`POST /api/v1/sql` with `wait_timeout`).** The synchronous contract is unchanged: a statement still `QUEUED` or `RUNNING` when the wait ends answers `200` with `nextUri`, and additionally carries `Location: /api/v1/sql/statements/{id}` and `Retry-After: 2`; a poll (`GET /api/v1/sql/statements/{id}`) answers `200`, with `Retry-After: 2` while the statement is still active. A finished or failed statement answers `200` without `Retry-After`. Besides `nextUri`, `stats`, `columns` and `data`, the body carries `kind` (`SQL_STATEMENT`), `state`, `createdAt` and `links` (`self`; `cancel` while active). `DELETE /api/v1/sql/statements/{id}` cancels. The Trino protocol (`/v1/statement`) keeps its own continuation model.
+
 **Failed statements.** A failed Trino statement (`POST /v1/statement` and its `nextUri`) and a failed asynchronous WebSQL statement (`/api/v1/sql/statements/{id}`) answer with state `FAILED`, no `data`, and an `error` object:
 
 - `errorType` and `errorCode` are the Trino category of the failure (`USER_ERROR`, `INSUFFICIENT_RESOURCES`, `INTERNAL_ERROR`).
@@ -228,7 +230,7 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 #### 4.5.1 Entry points
 
 - HTTP: `POST /api/v1/sql` with a JSON body `{ "sql", "parameters", "dataSource", "view", "page", "next", "resultCache" }`, or the statement alone as `text/plain` or `application/sql`. Optional `resultCache` accepts `{ "maxAgeSeconds"?: <int >= 0>, "store"?: <bool> }`, `"default"`, or deprecated `"bypass"` (alias for `{ "maxAgeSeconds": 0 }`).
-- MCP: `query_sql` takes `query` and optional `limit` and `cursor`; it takes no `parameters` and has no `resultCache`. While `hasMore` is true, call it again with the returned `cursor`. `list_datasets` returns each table's `sqlName` (`<catalog>.<schema>.<table>`).
+- MCP: `query_sql` takes `query` and optional `limit` and `cursor`; it takes no `parameters` and has no `resultCache`. While `hasMore` is true, call it again with the returned `cursor`. `search_catalog` returns each table's `sqlName` (`<catalog>.<schema>.<table>`).
 
 #### 4.5.2 Dialect and names
 
@@ -269,7 +271,7 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 
 - Statements up to `MaxQueryLength` characters (64000 by default); request bodies up to 2 MB. Execution stops after `ExecutionTimeoutSeconds` (30 by default; 504 `SQL_TIMEOUT`).
 - Without `LIMIT` at most `DefaultMaxRows` rows (1000 by default); a `LIMIT` above `MaxAllowedRows` (10000 by default) is capped. `truncated: true` (and the header `X-Autheris-Truncated: true`) means that more rows existed.
-- Response: `columns` (`name`, `type` as a Trino type name, `nullable`, `masked`), `rows` (objects by column name; arrays in column order with `?format=arrays`), `rowCount`, `truncated`, and when present `page`, `next`, `pagingUnavailable`, `resultCache` (`{ "status": "hit" | "miss" | "store" | "bypass" | "ineligible", "ageSeconds"?: <int>, "reason"?: <string> }`, see section 4.5.12) and `indexHints`. `indexHints` lists tables read without a usable index (`reason: NO_USABLE_INDEX`) and the columns an index would help with.
+- Response: `columns` (`name`, `type` as a Trino type name, `nullable`, `masked`), `rows` (objects by column name; arrays in column order with `?format=arrays`), `rowCount`, `truncated`, and when present `page`, `next`, `pagingUnavailable`, `resultCache` (`{ "status": "hit" | "miss" | "store" | "bypass" | "ineligible", "ageSeconds"?: <int>, "reason"?: <string> }`, see section 4.5.12) and `indexHints`. `indexHints` lists tables read without a usable index and the columns an index would help with: `reason: NO_USABLE_INDEX` when the declared indexes do not fit, `INDEXES_UNKNOWN` when the catalog declares no index beyond the key.
 
 #### 4.5.8 Errors
 
@@ -330,9 +332,9 @@ A client that keeps the statement fixed (an app version, a saved report) can sen
 For interactive filter/sort/group/page follow-up queries (for example AG-Grid server-side row models) over slow sources such as Databricks, a governed WebSQL statement can be materialized once into a node-local, identity- and tenant-isolated in-memory DuckDB copy:
 
 - **Opt-in & budgets**: Reuses per-source `DataSources:Connections:<name>:ResultCacheTtlSeconds > 0` (ceiling 1 h, `AutherisEnforced` only; delegated sources and per-user credential sources are refused) and `Gateway:WebSql:ResultCacheMaxMegabytes > 0`. Per-copy caps follow `CrossSource:MaxStagedRowsPerTable` (default 50,000 rows) and `CrossSource:MaxStagedBytesPerTable` (default 32 MiB); per-user and global memory caps use LRU eviction.
-- **Materialize**: `POST /api/v1/sql/materializations` (or `POST /api/v1/sql` with `"materialize": true`) executes the governed statement once (applying RLS, column masking and denied-column checks), captures authoritative governance and table epochs, and returns `{ handle, expiresAt, rowCount, truncated, nodeId, columns }` with `Cache-Control: no-store`. Lifetimes enforce both an idle TTL (15 min) and the absolute TTL ceiling (up to 1 h).
+- **Materialize**: `POST /api/v1/sql/materializations` (or `POST /api/v1/sql` with `"materialize": true`) executes the governed statement once (applying RLS, column masking and denied-column checks), captures authoritative governance and table epochs, and returns `{ handle, kind: "MATERIALIZATION", expiresAt, rowCount, truncated, nodeId, columns, links: { self } }` with `Cache-Control: no-store`. `POST /api/v1/sql/materializations` accepts the optional `Idempotency-Key` header: a retry with the same key and body replays the first answer (same handle) instead of materializing again. Lifetimes enforce both an idle TTL (15 min) and the absolute TTL ceiling (up to 1 h).
 - **Follow-up queries**: Reference the opaque signed handle in `POST /api/v1/sql` via `SELECT ... FROM materialized."<handle>" WHERE ... ORDER BY ... LIMIT ...`. Follow-up statements are read-only `SELECT` queries executed in a sandboxed DuckDB session (`enable_external_access=false`, `SqlFunctionAllowlists.DuckDb`, no DML/DDL) and audited with `served_from=materialization`, `materialization_id`, and `source_statement_digest`.
-- **Status probe**: `GET /api/v1/sql/materializations/{handle}` validates caller binding, TTL, and live governance epochs without returning row data (`200` with `{ expiresAt, rowCount, truncated, nodeId }`, or `410`).
+- **Status probe**: `GET /api/v1/sql/materializations/{handle}` validates caller binding, TTL, and live governance epochs without returning row data (`200` with `{ kind, expiresAt, rowCount, truncated, nodeId, links: { self } }`, or `410`).
 - **Missing or invalid handles (`410 MATERIALIZATION_EXPIRED`)**: Any expired, evicted, governance-invalidated, unknown, tampered, or foreign handle returns `410 Gone` with `{ status: 410, code: "MATERIALIZATION_EXPIRED", reason: "ttl | evicted | governance_changed | unavailable", title: "..." }` and `Cache-Control: no-store` (audited). Foreign, tampered, or unknown handles always receive the same `reason: "unavailable"` response so handle existence cannot be probed across identities or tenants.
 - **Client pattern**: On `410 MATERIALIZATION_EXPIRED`, re-materialize the source query **once** and retry the follow-up query **once**; never loop.
 

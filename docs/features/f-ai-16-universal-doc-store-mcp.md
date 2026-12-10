@@ -136,7 +136,7 @@ Each registered application in the doc lake defines metadata and entry points vi
 
 ### Error code lookup
 
-`lookup_error_code` and `GET /api/v1/docs/errors/{errorCode}` resolve a code against the gateway's error-code registry first. The registry holds every code a client channel returns: REST problem codes, governed SQL codes (WebSQL, REST data, MCP `query_sql`, Trino), GraphQL `extensions.code` values, MCP tool error codes, OData `error.code` values (PascalCase, such as `InvalidQueryOption`) and Trino protocol error names (such as `PERMISSION_DENIED`, `AUTHERIS_ROW_LIMIT`). Matching is case-insensitive.
+`lookup_error_code` and `GET /api/v1/docs/errors/{errorCode}` resolve a code against the gateway's error-code registry first. The registry holds every code a client channel returns: REST problem codes, governed SQL codes (WebSQL, REST data, MCP `query_sql`, Trino), GraphQL `extensions.code` values, MCP tool error codes, OData `error.code` values (UPPER_SNAKE, such as `INVALID_QUERY_OPTION`) and Trino protocol error names (such as `PERMISSION_DENIED`, `AUTHERIS_ROW_LIMIT`). Matching is case-insensitive.
 
 For a registered code the answer carries the code as emitted, its fixed client message (`symptom`), the channels that return it and, for a channel-specific spelling, the code with the same meaning elsewhere (`rootCause`). When a documentation section lists the code (or its equivalent), its content becomes the `resolution` and a runbook section is linked as `runbookRef`; otherwise `sourceFile` is `error-code-registry`. A code that is not registered falls back to the documentation search alone. An architecture test keeps the registry complete for code constants and literal codes at the channel error writers.
 

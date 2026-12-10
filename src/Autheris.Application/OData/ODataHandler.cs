@@ -17,7 +17,7 @@ using Microsoft.Extensions.Logging;
 
 public sealed partial class ODataHandler : IODataHandler
 {
-    private const string GenericDenied = "Access denied.";
+    private const string GenericDenied = ODataErrorCodes.AccessDeniedMessage;
 
     /// <summary>
     /// O6: Upper bound for $skip. Larger offsets make the database read and discard that many filtered rows per page;
@@ -29,8 +29,8 @@ public sealed partial class ODataHandler : IODataHandler
     private const int UnavailableRetryAfterSeconds = 5;
     private const int TimeoutRetryAfterSeconds = 5;
 
-    /// <summary>The entity name index is keyed by the catalog version, so its longer lifetime only bounds memory, not staleness.</summary>
-    private static readonly TimeSpan EntityNameIndexLifetime = TimeSpan.FromMinutes(10);
+    /// <summary>The entity name index is keyed by the catalog version, so its idle lifetime only bounds memory, not staleness.</summary>
+    private static readonly TimeSpan EntityNameIndexIdleLifetime = TimeSpan.FromMinutes(10);
 
     // G3 / RR-L3: detailed denial and not-found messages are only returned in Development (fail-closed when unknown).
     private readonly bool _verboseErrors;
@@ -115,11 +115,21 @@ public sealed partial class ODataHandler : IODataHandler
 
     /// <summary>
     /// DT-A-7: the default tenant is the catalog owner and may see every active table as a candidate (each still passes the table access
-    /// check); every other tenant only its domain and the shared <c>default</c> domain. An unresolved tenant (no claim, no default,
+    /// check); every other tenant only its domain, the shared <c>default</c> domain and its own data products. Another tenant's data products are
+    /// never candidates. An unresolved tenant (no claim, no default,
     /// invalid claim) has no candidates (fail closed).
     /// </summary>
     internal static bool IsExposableObjectKind(DiscoveryObjectKind kind) =>
         kind is not (DiscoveryObjectKind.MetricView or DiscoveryObjectKind.Procedure or DiscoveryObjectKind.SemanticModel);
+
+    /// <summary>
+    /// A data product object of another tenant (reserved product source, a tenant schema that is not the caller's). It is never a candidate,
+    /// not even for the owner tenant, so no document shows another tenant's catalog identity.
+    /// </summary>
+    internal static bool IsForeignProduct(TableIdentifier id, TenantId tenant) =>
+        Autheris.Application.Products.ProductSource.IsProductSource(id.Domain) &&
+        Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IsTenantSchemaName(id.Schema) &&
+        !string.Equals(id.Schema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(tenant), StringComparison.OrdinalIgnoreCase);
 
     private List<Autheris.Domain.Model.TableMetadata> CandidateTablesFor(
         ClaimsPrincipal principal, IEnumerable<Autheris.Domain.Model.TableMetadata> allTables)
@@ -140,9 +150,11 @@ public sealed partial class ODataHandler : IODataHandler
         return Autheris.Application.Services.CatalogVisibility.DropForeignVirtualTables(allTables, tenant)
             .Where(t => t.Table.IsActive &&
                         IsExposableObjectKind(t.Table.ObjectKind) &&
+                        !IsForeignProduct(t.Identifier, tenant) &&
                         (isOwner ||
                          string.Equals(t.Identifier.Domain, tenant.Value, StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(t.Identifier.Domain, "default", StringComparison.OrdinalIgnoreCase)) &&
+                         string.Equals(t.Identifier.Domain, "default", StringComparison.OrdinalIgnoreCase) ||
+                         Autheris.Application.Products.ProductSource.TryParse(t.Identifier, tenant, out _, out _)) &&
                         Autheris.Application.DataSources.TransportDiscoveryFilter.IsVisible(_transportResolver, transport, t))
             .ToList();
     }
@@ -415,84 +427,6 @@ public sealed partial class ODataHandler : IODataHandler
     }
 
     /// <summary>
-    /// The entity set name <c>$metadata</c> shows <paramref name="principal"/> for <paramref name="table"/>, for <c>@odata.context</c>.
-    /// A table whose name never depends on another catalog table keeps its base name without further work. For a table that shares a
-    /// candidate name with other tables, the name is computed over the members of that group the caller passes the metadata rules for,
-    /// which gives the same name as the full authorized set without reading the catalog per query.
-    /// </summary>
-    private async Task<string> EntitySetNameForAsync(ClaimsPrincipal? principal, TableIdentifier table, CancellationToken ct)
-    {
-        var baseName = ODataEntityNames.BaseName(table);
-        if (principal?.Identity?.IsAuthenticated != true)
-        {
-            return baseName;
-        }
-
-        ODataEntityNameIndex index;
-        try
-        {
-            index = await GetEntityNameIndexAsync(ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Could not build the OData entity name index; the context of {Table} uses its base name.", table);
-            return baseName;
-        }
-
-        if (!index.TryGetGroup(table, out var group))
-        {
-            return baseName;
-        }
-
-        // Group members the caller can never see (another tenant's domain, a foreign virtual table, a hidden transport) are dropped
-        // before any decision, so they cost no decision call: a table left alone among the candidates keeps its base name.
-        var candidates = CandidateTablesFor(principal, group);
-        if (candidates.Count < 2)
-        {
-            return baseName;
-        }
-
-        var visible = new List<Autheris.Domain.Model.TableMetadata>(candidates.Count);
-        foreach (var member in candidates)
-        {
-            if ((await AuthorizeForMetadataAsync(principal, member, ct).ConfigureAwait(false)).Visible is { } allowed)
-            {
-                visible.Add(allowed);
-            }
-        }
-
-        return ODataEntityNames.For(visible).NameOf(table) ?? baseName;
-    }
-
-    /// <summary>
-    /// The principal-independent entity name index of the current catalog version. One catalog read per catalog version serves every
-    /// caller; a cold entry is rebuilt with the same content, so the names never depend on the cache state.
-    /// </summary>
-    private async Task<ODataEntityNameIndex> GetEntityNameIndexAsync(CancellationToken ct)
-    {
-        var version = await _versionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
-        var cacheKey = $"odata:names:s{version.StructureVersion}:c{version.ContentVersion}";
-        if (_memoryCache.TryGetValue(cacheKey, out ODataEntityNameIndex? cached) && cached != null)
-        {
-            return cached;
-        }
-
-        var allTables = await CatalogTablePageReader.ReadAllAsync(
-            _metadataRepo,
-            new CatalogTableQuery(IncludeInactive: false),
-            static t => t.Table.IsActive,
-            ct: ct).ConfigureAwait(false);
-        var index = ODataEntityNameIndex.For(allTables);
-        _memoryCache.Set(cacheKey, index, new MemoryCacheEntryOptions
-        {
-            AbsoluteExpirationRelativeToNow = EntityNameIndexLifetime,
-            Size = 256L + index.GroupedTableCount * 1024L
-        });
-
-        return index;
-    }
-
-    /// <summary>
     /// Resolves a flat entity set name through the caller's authorized table set (the cached set <c>$metadata</c> is built from, so the
     /// candidate rules, the access check and the collision suffixes are the same). No catalog read happens while the set is cached.
     /// </summary>
@@ -567,17 +501,17 @@ public sealed partial class ODataHandler : IODataHandler
 
         if (top.HasValue && top.Value < 0)
         {
-            return Error(400, "InvalidQueryOption", "The query parameter '$top' must be a non-negative integer.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$top' must be a non-negative integer.");
         }
 
         if (skip.HasValue && skip.Value < 0)
         {
-            return Error(400, "InvalidQueryOption", "The query parameter '$skip' must be a non-negative integer.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$skip' must be a non-negative integer.");
         }
 
         if (skip.HasValue && skip.Value > MaxSkip)
         {
-            return Error(400, "InvalidQueryOption", $"The query parameter '$skip' must not exceed {MaxSkip}.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, $"The query parameter '$skip' must not exceed {MaxSkip}.");
         }
 
         // 4a.3: $orderby is a comma separated list of "property [asc|desc]".
@@ -586,7 +520,7 @@ public sealed partial class ODataHandler : IODataHandler
         {
             if (!TryParseOrderBy(orderBy, out var parsedOrder, out var orderError))
             {
-                return Error(400, "InvalidQueryOption", orderError);
+                return Error(400, ODataErrorCodes.InvalidQueryOption, orderError);
             }
 
             orderByColumns = parsedOrder;
@@ -601,7 +535,7 @@ public sealed partial class ODataHandler : IODataHandler
         var skipToken = extensions.SkipToken;
         if (skipToken is not null && (skip.HasValue || orderByColumns is not null))
         {
-            return Error(400, "InvalidQueryOption", "The query option '$skiptoken' cannot be combined with '$skip' or '$orderby'.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, "The query option '$skiptoken' cannot be combined with '$skip' or '$orderby'.");
         }
 
         IReadOnlyList<string>? expandNames = null;
@@ -629,7 +563,7 @@ public sealed partial class ODataHandler : IODataHandler
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Invalid OData $filter expression for {Table}.", table);
-                return Error(400, "InvalidQueryOption", "Invalid $filter expression.");
+                return Error(400, ODataErrorCodes.InvalidQueryOption, "Invalid $filter expression.");
             }
         }
 
@@ -731,7 +665,7 @@ public sealed partial class ODataHandler : IODataHandler
 
                 if (includeCount && totalCount == null)
                 {
-                    return Error(501, "NotImplemented", "The total row count cannot be determined for this data source.");
+                    return Error(501, ODataErrorCodes.NotImplemented, "The total row count cannot be determined for this data source.");
                 }
 
                 // A token is honoured only while the key is still readable in clear text and still the caller's read order.
@@ -791,7 +725,7 @@ public sealed partial class ODataHandler : IODataHandler
         {
             // Issue #94 (D-10): without an orderable clear column the pages cannot be positioned deterministically. Refuse
             // instead of returning a page that the next one may duplicate or skip. The text names no column.
-            return Error(400, "InvalidQueryOption", Autheris.Application.DataSources.Services.GovernedTableReadPlanner.NoOrderableColumnMessage);
+            return Error(400, ODataErrorCodes.InvalidQueryOption, Autheris.Application.DataSources.Services.GovernedTableReadPlanner.NoOrderableColumnMessage);
         }
 
         if (effectiveTop == 0)
@@ -830,20 +764,20 @@ public sealed partial class ODataHandler : IODataHandler
         fields = [];
         if (string.IsNullOrWhiteSpace(select))
         {
-            return Error(400, "InvalidQueryOption", "The query parameter '$select' must specify at least one property.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$select' must specify at least one property.");
         }
 
         var parts = select.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length == 0)
         {
-            return Error(400, "InvalidQueryOption", "The query parameter '$select' must specify at least one property.");
+            return Error(400, ODataErrorCodes.InvalidQueryOption, "The query parameter '$select' must specify at least one property.");
         }
 
         foreach (var field in parts)
         {
             if (!SqlIdentifierGuard.IsValidIdentifier(field, maxLength: null))
             {
-                return Error(400, "InvalidQueryOption", $"The column '{field}' in '$select' contains invalid characters.");
+                return Error(400, ODataErrorCodes.InvalidQueryOption, $"The column '{field}' in '$select' contains invalid characters.");
             }
         }
 

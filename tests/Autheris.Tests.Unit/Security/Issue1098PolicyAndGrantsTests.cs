@@ -665,7 +665,7 @@ public sealed class Issue1098PolicyAndGrantsTests
     {
         public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenantId, CancellationToken ct = default) =>
             Task.FromResult(TenantAccessPolicy.FromDeploymentDefaults(tenant, new AccessPolicyOptions()));
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenantId, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenantId, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 

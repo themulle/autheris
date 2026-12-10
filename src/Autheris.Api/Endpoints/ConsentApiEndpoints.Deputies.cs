@@ -43,7 +43,8 @@ public static partial class ConsentApiEndpoints
 
         app.MapPut("/api/v1/governance/deputies/sources/{source}/relations/{externalId}", UpsertDeputyRelationAsync)
             .RequireAuthorization(GatewayPolicies.DeputySync)
-            .WithAudit(AuditLevel.Full, AuditEventTypes.DeputyRelationUpdated);
+            .WithAudit(AuditLevel.Full, AuditEventTypes.DeputyRelationUpdated)
+            .WithIfMatch();
 
         app.MapDelete("/api/v1/governance/deputies/sources/{source}/relations/{externalId}", DeleteDeputyRelationAsync)
             .RequireAuthorization(GatewayPolicies.DeputySync)
@@ -61,9 +62,13 @@ public static partial class ConsentApiEndpoints
         [FromServices] DeputyRelationService deputies,
         IRateLimiterService? rateLimiter = null,
         IOptions<GovernanceOptions>? governanceOptions = null,
-        bool? dryRun = null,
         CancellationToken ct = default)
     {
+        if (!DryRunQuery.TryRead(context, out var isDryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
         if (await EnforceRateLimitAsync(context, rateLimiter, governanceOptions, ConsentApiRateLimitBucket.DecisionsAndRevokes, ct).ConfigureAwait(false) is { } limited)
         {
             return limited;
@@ -74,7 +79,7 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The body must carry the full relation list of the source (relations: []).", context);
         }
 
-        var isDryRun = dryRun == true;
+        DryRunQuery.MarkAudit(context, isDryRun);
         if (!isDryRun && context.User.IsReadOnly())
         {
             return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "A read-only token cannot reconcile deputy relations.", context);
@@ -95,6 +100,11 @@ public static partial class ConsentApiEndpoints
         IOptions<GovernanceOptions>? governanceOptions = null,
         CancellationToken ct = default)
     {
+        if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
         if (await EnforceRateLimitAsync(context, rateLimiter, governanceOptions, ConsentApiRateLimitBucket.DecisionsAndRevokes, ct).ConfigureAwait(false) is { } limited)
         {
             return limited;
@@ -105,13 +115,21 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The body must describe the relation named by the route.", context);
         }
 
-        if (context.User.IsReadOnly())
+        if (!dryRun && context.User.IsReadOnly())
         {
             return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "A read-only token cannot change deputy relations.", context);
         }
 
+        DryRunQuery.MarkAudit(context, dryRun);
         var (caller, tenant, holdsSync) = DeputyCaller(context);
-        var result = await deputies.UpsertAsync(caller, tenant, holdsSync, source, ToEntry(body with { ExternalId = externalId }), ct).ConfigureAwait(false);
+        var result = await deputies.UpsertAsync(
+            caller, tenant, holdsSync, source, ToEntry(body with { ExternalId = externalId }), IfMatchPrecondition.ReadDeferred(context), dryRun, ct).ConfigureAwait(false);
+        var written = result.Created.Count > 0 ? result.Created[0] : result.Updated.Count > 0 ? result.Updated[0].After : null;
+        if (result.Outcome == DeputyRelationOutcome.Ok && written is not null)
+        {
+            context.Response.Headers.ETag = IfMatchPrecondition.ToETag(DeputyRelationService.EntityTag(written));
+        }
+
         return ToResponse(result, context);
     }
 
@@ -199,6 +217,7 @@ public static partial class ConsentApiEndpoints
         }),
         DeputyRelationOutcome.Forbidden => ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "The caller may not read or reconcile these deputy relations.", context),
         DeputyRelationOutcome.NotFound => ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The deputy relation was not found.", context),
+        DeputyRelationOutcome.PreconditionFailed => IfMatchPrecondition.Failed(context),
         DeputyRelationOutcome.Conflict => ApiProblems.Conflict(result.ErrorCode ?? DeputyRelationErrorCodes.ConcurrentChange, result.Message ?? "Concurrent change.", context),
         _ => ApiProblems.Problem(
             StatusCodes.Status422UnprocessableEntity,
@@ -220,6 +239,7 @@ public static partial class ConsentApiEndpoints
         deputy = relation.DeputyRef,
         validFrom = relation.ValidFrom,
         validTo = relation.ValidTo,
+        etag = DeputyRelationService.EntityTag(relation),
         createdBy = relation.CreatedBy.Value,
         createdAt = relation.CreatedAt,
         updatedBy = relation.UpdatedBy?.Value,

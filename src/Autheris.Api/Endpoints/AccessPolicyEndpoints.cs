@@ -73,6 +73,11 @@ public static class AccessPolicyEndpoints
             return Results.Unauthorized();
         }
 
+        if (!DryRunQuery.TryRead(http, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
         if (!capabilities.CanEditPolicy(sec.Principal, sec.TenantId))
         {
             return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Only Data Governance administrators can update tenant access policy settings.", http);
@@ -93,13 +98,14 @@ public static class AccessPolicyEndpoints
             return ApiProblems.Unprocessable("INVALID_ACCESS_POLICY", parseError ?? "Invalid tenant access policy request.", http);
         }
 
-        var result = await provider.UpdateAsync(sec.TenantId, mapped, expectedVersion, sec.UserSid, ct).ConfigureAwait(false);
+        DryRunQuery.MarkAudit(http, dryRun);
+        var result = await provider.UpdateAsync(sec.TenantId, mapped, expectedVersion, sec.UserSid, dryRun, ct).ConfigureAwait(false);
         return result.Status switch
         {
             AccessPolicyUpdateStatus.Updated when result.Policy is not null => OkWithETag(http, result.Policy),
             AccessPolicyUpdateStatus.Conflict => ApiProblems.Problem(
                 StatusCodes.Status412PreconditionFailed,
-                ApiErrorCodes.VersionMismatch,
+                ApiErrorCodes.PreconditionFailed,
                 result.ErrorMessage ?? "Tenant access policy version does not match If-Match.",
                 http,
                 title: "Precondition Failed"),
@@ -160,7 +166,7 @@ public static class AccessPolicyEndpoints
         expectedVersion = 0;
         error = ApiProblems.Problem(
             StatusCodes.Status412PreconditionFailed,
-            ApiErrorCodes.VersionMismatch,
+            ApiErrorCodes.PreconditionFailed,
             "Invalid If-Match ETag format.",
             context,
             title: "Precondition Failed");

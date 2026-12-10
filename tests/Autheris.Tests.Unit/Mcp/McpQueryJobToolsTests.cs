@@ -73,9 +73,9 @@ public sealed class McpQueryJobToolsTests : IDisposable
         var root = doc.RootElement;
         var jobId = root.GetProperty("jobId").GetString()!;
         Guid.TryParseExact(jobId, "D", out _).ShouldBeTrue();
-        root.GetProperty("state").GetString().ShouldBe("Queued");
+        root.GetProperty("state").GetString().ShouldBe("QUEUED");
         root.GetProperty("resultDownloadUrl").GetString().ShouldBe($"/api/v1/jobs/{jobId}/result");
-        root.GetProperty("statusUrl").GetString().ShouldBe($"/api/v1/jobs/{jobId}/status");
+        root.GetProperty("statusUrl").GetString().ShouldBe($"/api/v1/jobs/{jobId}");
         root.EnumerateObject().Select(p => p.Name)
             .ShouldBe(["jobId", "state", "createdAt", "statusUrl", "resultDownloadUrl", "next"], ignoreOrder: true);
         json.ShouldNotContain("customers");
@@ -126,6 +126,21 @@ public sealed class McpQueryJobToolsTests : IDisposable
         json.ShouldContain("\"retryAfterSeconds\":30");
     }
 
+    [Theory]
+    [InlineData(AsyncJobState.Queued)]
+    [InlineData(AsyncJobState.Running)]
+    [InlineData(AsyncJobState.Completed)]
+    [InlineData(AsyncJobState.Failed)]
+    [InlineData(AsyncJobState.Cancelled)]
+    public void JobState_OnMcp_IsTheRestWireValue(AsyncJobState state)
+    {
+        // GET /api/v1/jobs/{id} serializes the state with the API's enum converter; the MCP job tools answer the same UPPER_SNAKE value.
+        var rest = JsonSerializer.Serialize(state, Autheris.Api.Serialization.ApiJson.Apply(new JsonSerializerOptions())).Trim('"');
+
+        state.ToWire().ShouldBe(rest);
+        rest.ShouldBe(rest.ToUpperInvariant());
+    }
+
     [Fact]
     public async Task GetQueryJob_Owner_SeesStatusWithoutDownloadUntilCompleted()
     {
@@ -137,7 +152,7 @@ public sealed class McpQueryJobToolsTests : IDisposable
 
         using var doc = JsonDocument.Parse(json);
         doc.RootElement.GetProperty("jobId").GetString().ShouldBe(jobId);
-        doc.RootElement.GetProperty("state").GetString().ShouldBe("Queued");
+        doc.RootElement.GetProperty("state").GetString().ShouldBe("QUEUED");
         doc.RootElement.TryGetProperty("resultDownloadUrl", out _).ShouldBeFalse();
     }
 
@@ -177,7 +192,7 @@ public sealed class McpQueryJobToolsTests : IDisposable
 
         using var doc = JsonDocument.Parse(own);
         doc.RootElement.GetProperty("cancelled").GetBoolean().ShouldBeTrue();
-        doc.RootElement.GetProperty("state").GetString().ShouldBe("Cancelled");
+        doc.RootElement.GetProperty("state").GetString().ShouldBe("CANCELLED");
     }
 
     [Fact]

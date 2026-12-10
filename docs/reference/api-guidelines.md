@@ -15,7 +15,7 @@ One concept has one name in the external contract (`autheris-external-v1.openapi
 | The key of a column | `columnId` | The string `domain.schema.table.column`: the dataset form followed by the column name, split at the third dot, so the column name may contain `.`. No two-part dataset form. The column name is matched exactly first, then case-insensitively; an ambiguous case-insensitive match is not found. Parsed strictly like `datasetId`; the column name is at most 256 characters. The column uuid is internal and is never accepted or emitted. An unknown dataset, an unknown column, another tenant's column and a caller without classification authority all answer the same 404. |
 | The key of a data product | `productId` | The string `schema.name`: exactly two parts, each 1 to 63 characters, no outer whitespace, and none of `%`, `/`, `\`, `?`, `#` or control characters. Nothing is decoded or trimmed. The product routes take it as `/api/v1/products/{productId}`; the product list and detail responses carry it (`product_id` in the snake_case product view, `productId` in discovery and explain). An unknown product, another tenant's product and a hidden product all answer the same 404. The containers routes keep the uuid. |
 
-Synonyms that must not appear as a property or path parameter of the external contract: `granteeSid`, `grantee`, `granteeId`, `tableId`, `table`, `targetTable`. `ExternalContractVocabularyTests` enforces this on the OpenAPI document. The rule applies to properties and path parameters. The `table` and `grantee` query parameters of the list endpoints are renamed in a later change. A removed synonym is not accepted on input: an unknown property is ignored and is never mapped to a grantee or a table.
+Synonyms that must not appear as a property or path parameter of the external contract: `granteeSid`, `grantee`, `granteeId`, `tableId`, `table`, `targetTable`. `ExternalContractVocabularyTests` enforces this on the OpenAPI document. The rule applies to properties, path parameters and query parameters (`GET /api/v1/consents/requests` takes `tableName`, `GET /api/v1/consents/grant-records/proof` takes `granteeRef.id` and `objectId`, `GET /api/v1/governance/audit` takes and returns `objectId`). A query parameter with a removed name is refused with `400 INVALID_QUERY`, never ignored. A removed synonym is not accepted on input: an unknown property is ignored and is never mapped to a grantee or a table.
 
 ## Enum values
 
@@ -25,6 +25,8 @@ Synonyms that must not appear as a property or path parameter of the external co
 - Persisted values, audit details and hash or signature inputs keep their stored spelling (for example `GranteeType.ToString()`). The wire spelling is used only at HTTP and MCP egress.
 - OpenAPI declares enum-typed strings with a closed `enum` list and a `maxLength` of at most 64, and never an integer alternative.
 - Statuses are UPPER_SNAKE constants (`ApiStatusValues`).
+- The catalog vocabulary follows the same rule: object `kind` (`TABLE`, `VIEW`, `PROCEDURE`, `METRIC_VIEW`, `SEMANTIC_MODEL`), `defaultMaskingState` and `accessState` (`CLEAR`, `MASKED`, `PSEUDONYMISED`), column `role` (`DIMENSION`, `MEASURE`), `callerState.access` (`GRANTED`, `REQUESTED`, `EXPIRED`, `NONE`), `rowScope` (`FULL`, `ROW_RESTRICTED`), container `kind` (`DOMAIN`, `DATA_PRODUCT`), relation `kind` (`FOREIGN_KEY`, `INFERRED`) and change `kind` (`UPSERT`, `REMOVED`). The catalog query filters (`kind`, `accessStatus`, `mode`, `sort`, `direction`, `groupBy`) are case-insensitive.
+- MCP tool results use the same spelling: every enum is an UPPER_SNAKE string, never an integer.
 
 ## Action routes
 
@@ -32,4 +34,13 @@ An action on a resource is a sub-path verb of the resource: `POST /api/v1/consen
 
 ## The `{domain}` path segment
 
-In `/api/v1/data/{domain}/...` and `/odata/{domain}/...`, `{domain}` is the **data-source namespace** (the name of the registered data source). It is not a governance domain and not a catalog container.
+In `/api/v1/data/{domain}/...` and `/odata/v4/{domain}/...`, `{domain}` is the **data-source namespace** (the name of the registered data source). It is not a governance domain and not a catalog container. The OpenAPI description of these routes says so.
+
+## Catalog identity and short names
+
+A data product and a semantic model belong to one tenant. Their catalog identity carries a tenant hash (`products.t_<hash>.<schema>__<name>`, `semantic.t_<hash>.<model>`); clients address and see them by their short names `products.<schema>.<name>` and `semantic.<model>`, which the gateway resolves in the caller's own tenant only.
+
+- `datasetId` and `sqlName` are the client-facing names. They carry the short name of a data product or semantic model and are what a client stores and sends.
+- The structural discovery fields `domain`, `schema` and `name` (REST discovery and `GET /api/v1/catalog/objects`) and the external `objectId` (in the object listing, `GET /api/v1/catalog/objects/{objectId}` and every entry of the change feed `GET /api/v1/catalog/changes`) are the **internal catalog identity**. For a data product or semantic model they contain the tenant schema, always that of the caller's own tenant. `objectId` is the key that correlates a listing, an object read and a change entry; a client must not compose names from it or from the structural fields, it uses `datasetId` or `sqlName`.
+- OData names a data product by its short name (`products_<schema>_<name>`) in `$metadata`, the service document and the flat entity set route, and lists only the caller's own tenant's data products.
+- The GraphQL catalog schema is shared by all tenants; a product root field name contains the catalog identity. Introspection is off in production, so the field names are not listed to clients there; `describe_dataset` names the caller's own field.

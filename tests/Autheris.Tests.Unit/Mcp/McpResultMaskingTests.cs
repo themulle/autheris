@@ -194,13 +194,9 @@ public sealed class McpResultMaskingTests
         McpResultMasking.IsGovernedDataTool(new McpToolDefinition(name, "d", "{}", "query X { x }")).ShouldBeTrue();
 
     [Theory]
-    [InlineData("list_datasets")]
     [InlineData("describe_dataset")]
     [InlineData("describe_my_access")]
     [InlineData("search_catalog")]
-    [InlineData("find_relevant_tables")]
-    [InlineData("get_table_schema")]
-    [InlineData("get_my_permissions")]
     [InlineData("list_datasources")]
     [InlineData("list_containers")]
     [InlineData("get_data_lineage")]

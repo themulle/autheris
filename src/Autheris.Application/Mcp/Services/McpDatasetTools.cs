@@ -11,7 +11,6 @@ using Autheris.Domain.Model;
 /// </summary>
 public static class McpDatasetTools
 {
-    public const string ListDatasets = "list_datasets";
     public const string DescribeDataset = "describe_dataset";
     public const string DescribeMyAccess = "describe_my_access";
     public const string AnalyzeQuery = "analyze_query";
@@ -23,9 +22,6 @@ public static class McpDatasetTools
     public const string QuerySql = "query_sql";
     public const string QueryDataset = "query_dataset";
     public const string SearchCatalog = "search_catalog";
-    public const string FindRelevantTables = "find_relevant_tables";
-    public const string GetTableSchema = "get_table_schema";
-    public const string GetMyPermissions = "get_my_permissions";
     public const string ListDatasources = "list_datasources";
     public const string ListContainers = "list_containers";
     public const string GetDataLineage = "get_data_lineage";
@@ -38,6 +34,26 @@ public static class McpDatasetTools
     public const string GetQueryJob = "get_query_job";
     public const string CancelQueryJob = "cancel_query_job";
     public const string GetChanges = "get_changes";
+
+    /// <summary>The <c>format</c> value of the token-efficient shapes (<c>search_catalog</c> listing, <c>describe_dataset</c> schema).</summary>
+    internal const string CompactFormat = "compact";
+
+    /// <summary>
+    /// <c>search_catalog</c> without a query text browses the catalog page by page (offset, limit, overview, format, graphQlField, tag,
+    /// accessStatus); with a query it searches. Both read catalog metadata only.
+    /// </summary>
+    public static bool IsCatalogBrowse(string? toolName, string? argumentsJson) =>
+        string.Equals(toolName, SearchCatalog, StringComparison.OrdinalIgnoreCase) &&
+        !(TryGetStringArgument(argumentsJson, "query", out var query) && !string.IsNullOrWhiteSpace(query));
+
+    /// <summary>
+    /// <c>describe_dataset</c> with <c>format: "compact"</c>: the token-efficient schema of one or more datasets (<c>dataset</c> or
+    /// <c>datasets</c>). Every named dataset is an access target, parsed by <see cref="TryGetTableSchemaDatasets"/>.
+    /// </summary>
+    public static bool IsCompactDescribe(string? toolName, string? argumentsJson) =>
+        string.Equals(toolName, DescribeDataset, StringComparison.OrdinalIgnoreCase) &&
+        TryGetStringArgument(argumentsJson, "format", out var format) &&
+        string.Equals(format!.Trim(), CompactFormat, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>ABAC pseudo object of the job status and cancel tools: they read no table and are owner-checked by the job manager.</summary>
     public static readonly TableIdentifier QueryJobTable = new("governance", "jobs", "query");
@@ -54,11 +70,10 @@ public static class McpDatasetTools
     public static string BuildAuditPromptText(Autheris.Application.Mcp.Interfaces.IReadPathSwitches? switches, string dataset)
         => new McpAccessHints(switches).AuditPromptText(dataset);
 
-    /// <summary>ABAC object for catalog listings (like <c>query_data_catalog</c>).</summary>
+    /// <summary>ABAC object for catalog listings (<c>search_catalog</c>).</summary>
     public static readonly TableIdentifier CatalogTable = new("governance", "catalog", "datasets");
 
     public static bool IsDatasetTool(string? toolName) =>
-        string.Equals(toolName, ListDatasets, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, DescribeDataset, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, DescribeMyAccess, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, AnalyzeQuery, StringComparison.OrdinalIgnoreCase) ||
@@ -68,9 +83,6 @@ public static class McpDatasetTools
         string.Equals(toolName, QuerySql, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, QueryDataset, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, SearchCatalog, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(toolName, FindRelevantTables, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(toolName, GetTableSchema, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(toolName, GetMyPermissions, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, ListDatasources, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, ListContainers, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, GetDataLineage, StringComparison.OrdinalIgnoreCase) ||
@@ -105,14 +117,12 @@ public static class McpDatasetTools
     /// </summary>
     public static TableIdentifier? TargetTable(string toolName, string? argumentsJson)
     {
-        if (string.Equals(toolName, ListDatasets, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(toolName, SearchCatalog, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(toolName, FindRelevantTables, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(toolName, SearchCatalog, StringComparison.OrdinalIgnoreCase))
         {
             return CatalogTable;
         }
 
-        if (string.Equals(toolName, GetTableSchema, StringComparison.OrdinalIgnoreCase))
+        if (IsCompactDescribe(toolName, argumentsJson))
         {
             // A batch call names several tables, which one table cannot describe: the guardrail resolves all of them via
             // TableSchemaTargets. Only an unambiguous single-table call answers here; anything else is fail-closed (null).
@@ -235,6 +245,10 @@ public static class McpDatasetTools
     public static bool IsHiddenFromReadOnlySession(string? toolName) =>
         string.Equals(toolName, RequestAccess, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The switch-independent part of the <c>search_catalog</c> description.</summary>
+    internal const string SearchCatalogLead =
+        "Finds the datasets (tables) you may see. With query: hybrid semantic and keyword search for natural language intentions (e.g. 'monthly revenue by customer') or exact table codes; returns ranked tables with relevance score, matching columns, your accessStatus per table (GRANTED: you can read it) and, with includeJoins, the declared join conditions. Without query: lists the catalog page by page (offset, limit), as a domain overview (overview: true) or in the compact format.";
+
     internal const string QueryGraphQlResultSentence = " The result is the POST /graphql body. A failure answers {error:{code,message}, errors:[...]} with the GraphQL errors list; data next to errors is a normal result.";
 
     public static IEnumerable<McpToolDefinition> Definitions()
@@ -256,44 +270,24 @@ public static class McpDatasetTools
             TargetGraphQLOperation: QueryGraphQl);
 
         yield return new McpToolDefinition(
-            Name: ListDatasets,
-            Description: "Lists the datasets (tables) you may query with their GraphQL field, and all protocols of the gateway (format 'compact' leaves out the GraphQL field and the protocols). Start here, then call describe_dataset and query with query_graphql.",
-            InputJsonSchema: """
-            {
-              "type": "object",
-              "properties": {
-                "search": { "type": "string", "description": "Optional text matched against dataset ids, descriptions and column names." },
-                "domain": { "type": "string", "description": "Optional business domain filter (e.g. 'sales')." },
-                "tag": { "type": "string", "description": "Optional tag filter to find datasets with a matching tag (e.g. 'finance', 'pii', 'sales')." },
-                "accessStatus": { "type": "string", "enum": ["GRANTED", "PENDING", "EXPIRED", "REQUEST_ACCESS"], "description": "Optional: only datasets with this accessStatus for you (GRANTED: you can read it; REQUEST_ACCESS: visible, request access to read it; PENDING: your access request is open; EXPIRED: your access expired recently). Applied before paging: total and nextOffset count the filtered datasets." },
-                "offset": { "type": "integer", "minimum": 0, "description": "Optional pagination offset (default 0)." },
-                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Optional maximum datasets to return per page (default 50, max 100)." },
-                "language": { "type": "string", "description": "Optional BCP 47 language tag (e.g. 'de', 'en') or Accept-Language range for localized dataset titles and descriptions." },
-                "overview": { "type": "boolean", "description": "When true, returns an aggregated summary of business domains and table counts without paginating individual datasets (optimal for large catalogs in <200 tokens)." },
-                "format": { "type": "string", "enum": ["full", "compact"], "description": "Output format: 'full' (default) or 'compact': each dataset as id, display name (only when it differs from the table name), first sentence of the description, sensitivity and access status; no GraphQL field, column count, tags, size or access paths." },
-                "graphQlField": { "type": "string", "description": "Optional exact GraphQL root query field (case-sensitive, e.g. 'sales_public_orders'); returns zero or one dataset." }
-              }
-            }
-            """,
-            TargetGraphQLOperation: ListDatasets);
-
-        yield return new McpToolDefinition(
             Name: DescribeDataset,
-            Description: "Describes a dataset: the columns you may see with database and GraphQL types, the primary key, sensitivity, how to query it with GraphQL (field, filter, sort and variable types, example query, aggregate field, whether the keyset connection is available (connection.reason no_usable_key | masked_key), relations), the other access paths and curated example queries.",
+            Description: "Describes a dataset (format 'compact': one or more datasets in a token-efficient shape): the columns you may see with database and GraphQL types, the primary key, sensitivity, how to query it with GraphQL (field, filter, sort and variable types, example query, aggregate field, whether the keyset connection is available (connection.reason no_usable_key | masked_key), relations), the other access paths and curated example queries.",
             InputJsonSchema: """
             {
               "type": "object",
               "properties": {
-                "dataset": { "type": "string", "description": "Dataset id as returned by list_datasets (domain.schema.table); alternative to graphQlField and sqlName." },
-                "graphQlField": { "type": "string", "description": "Exact GraphQL root query field as returned by list_datasets (case-sensitive); alternative to dataset and sqlName." },
-                "sqlName": { "type": "string", "description": "Exact three-part SQL name as returned by list_datasets (catalog.schema.table); alternative to dataset and graphQlField." },
+                "dataset": { "type": "string", "description": "Dataset id as returned by search_catalog (domain.schema.table); alternative to graphQlField and sqlName." },
+                "graphQlField": { "type": "string", "description": "Exact GraphQL root query field as returned by search_catalog (case-sensitive); alternative to dataset and sqlName." },
+                "sqlName": { "type": "string", "description": "Exact three-part SQL name as returned by search_catalog (catalog.schema.table); alternative to dataset and graphQlField." },
                 "brief": { "type": "boolean", "description": "When true, returns column signatures only (name, type, access, primaryKey on key columns) plus the primary key order, indexes and required filter columns; no column descriptions, classifications, value profiles, GraphQL block or example queries. Cannot be combined with include graphql or relations." },
                 "language": { "type": "string", "description": "Optional BCP 47 language tag (e.g. 'de', 'en') or Accept-Language range for localized dataset and column descriptions." },
                 "include": { "type": "array", "items": { "type": "string", "enum": ["columns", "keys", "indexes", "relations", "examples", "graphql", "access", "longDescription"] }, "description": "Optional sections to return; sections not listed are omitted (default: all, without column long descriptions). columns: column list with types and access. keys: primaryKeyOrder. indexes: indexes. relations: related datasets you may see, returned in graphQl.relations (without graphql the graphQl member holds only relations). examples: curated queries. graphql: graphQl member with GraphQL field, type names, variable types, aggregate field and connection availability. access: other access paths. longDescription: add it together with columns to receive the long description of each returned column. graphql and relations cannot be combined with brief: true." },
                 "columns": { "type": "array", "items": { "type": "string" }, "description": "Optional column names; only these columns are returned (columnTotal reports the full count)." },
                 "columnOffset": { "type": "integer", "minimum": 0, "description": "Number of columns to skip when paging through the columns (default 0). An answer shortened to the token budget names the next value in _meta.nextColumnOffset." },
                 "columnLimit": { "type": "integer", "minimum": 1, "maximum": 500, "description": "Maximum number of columns to return when paging through the columns." },
-                "relations": { "type": "string", "description": "Optional term; only GraphQL relations whose field or target dataset contains it are returned." }
+                "relations": { "type": "string", "description": "Optional term; only GraphQL relations whose field or target dataset contains it are returned." },
+                "format": { "type": "string", "enum": ["full", "compact"], "description": "'full' (default) or 'compact': token-efficient schema of one or more datasets (dataset or datasets): description, columns (name, type, primaryKey, access, GraphQL field) and declared join relations, without profiling, examples or access paths. compact accepts dataset, datasets, include (only relations is honoured: without it relations are returned) and language." },
+                "datasets": { "type": "array", "items": { "type": "string" }, "maxItems": 50, "description": "With format 'compact' only: several dataset ids described together (e.g. ['sales.public.orders', 'sales.public.customers'])." }
               }
             }
             """,
@@ -307,7 +301,7 @@ public static class McpDatasetTools
               "type": "object",
               "required": ["dataset"],
               "properties": {
-                "dataset": { "type": "string", "description": "Dataset id as returned by list_datasets (domain.schema.table)." },
+                "dataset": { "type": "string", "description": "Dataset id as returned by search_catalog (domain.schema.table)." },
                 "count": { "type": "integer", "minimum": 1, "description": "Number of rows (default {{McpDatasetCatalog.DefaultSampleRows}}, at most {{McpDatasetCatalog.MaxSampleRows}}; larger values are capped)." }
               }
             }
@@ -322,7 +316,7 @@ public static class McpDatasetTools
               "type": "object",
               "required": ["dataset", "justification"],
               "properties": {
-                "dataset": { "type": "string", "description": "Dataset id as returned by list_datasets (domain.schema.table)." },
+                "dataset": { "type": "string", "description": "Dataset id as returned by search_catalog (domain.schema.table)." },
                 "justification": { "type": "string", "minLength": {{Autheris.Application.Governance.Requests.JustificationPolicy.MinLength}}, "maxLength": {{Autheris.Application.Governance.Requests.JustificationPolicy.MaxLength}}, "description": "Business justification ({{Autheris.Application.Governance.Requests.JustificationPolicy.MinLength}} to {{Autheris.Application.Governance.Requests.JustificationPolicy.MaxLength}} characters)." },
                 "durationDays": { "type": "integer", "minimum": 1, "description": "Requested validity in days. Omit for the configured default." },
                 "duration": { "type": "string", "description": "Requested validity as ISO-8601 duration (for example P2W). Wins over durationDays." },
@@ -339,9 +333,9 @@ public static class McpDatasetTools
             {
               "type": "object",
               "properties": {
-                "dataset": { "type": "string", "description": "Dataset id as returned by list_datasets (domain.schema.table); alternative to graphQlField and sqlName." },
-                "graphQlField": { "type": "string", "description": "Exact GraphQL root query field as returned by list_datasets (case-sensitive); alternative to dataset and sqlName." },
-                "sqlName": { "type": "string", "description": "Exact three-part SQL name as returned by list_datasets (catalog.schema.table); alternative to dataset and graphQlField." }
+                "dataset": { "type": "string", "description": "Dataset id as returned by search_catalog (domain.schema.table); alternative to graphQlField and sqlName." },
+                "graphQlField": { "type": "string", "description": "Exact GraphQL root query field as returned by search_catalog (case-sensitive); alternative to dataset and sqlName." },
+                "sqlName": { "type": "string", "description": "Exact three-part SQL name as returned by search_catalog (catalog.schema.table); alternative to dataset and graphQlField." }
               }
             }
             """,
@@ -422,71 +416,27 @@ public static class McpDatasetTools
 
         yield return new McpToolDefinition(
             Name: SearchCatalog,
-            Description: "Performs hybrid semantic vector and keyword search across thousands of tables in the catalog. Input natural language inquiries (e.g. 'monthly revenue by customer', 'unpaid invoices') or exact table codes. Returns ranked candidate tables, relevance score, matching columns, explicit join relations and your accessStatus per table (GRANTED: you can read it). Search your readable tables first with accessStatus 'GRANTED'.",
+            Description: SearchCatalogLead + " Start here, then call describe_dataset and query with query_graphql.",
             InputJsonSchema: """
             {
               "type": "object",
-              "required": ["query"],
               "properties": {
-                "query": { "type": "string", "description": "Search query text (natural language intention, keywords, or exact table codes)." },
+                "query": { "type": "string", "description": "Optional search text (natural language intention, keywords, or exact table codes). Without it the catalog is listed page by page." },
                 "domain": { "type": "string", "description": "Optional business domain filter (e.g. 'sales', 'finance', 'core')." },
-                "limit": { "type": "integer", "description": "Maximum number of candidate tables to return (default: 5, max: 20)." },
-                "tag": { "type": "string", "description": "Optional exact tag filter (case-insensitive), same as on list_datasets; only datasets carrying the tag are returned." },
-                "accessStatus": { "type": "string", "enum": ["GRANTED", "PENDING", "EXPIRED", "REQUEST_ACCESS"], "description": "Optional: only tables with this accessStatus for you, same values as on list_datasets (GRANTED: you can read it; REQUEST_ACCESS: request access first). Applied before ranking and the limit." },
-                "mode": { "type": "string", "enum": ["hybrid", "semantic", "keyword"], "description": "Search mode: 'hybrid' (default), 'semantic', or 'keyword'." },
-                "language": { "type": "string", "description": "Optional BCP 47 language tag (e.g. 'de', 'en') or Accept-Language range for query language bias and localized hit descriptions." }
+                "tag": { "type": "string", "description": "Optional exact tag filter (case-insensitive); only datasets carrying the tag are returned." },
+                "accessStatus": { "type": "string", "enum": ["GRANTED", "PENDING", "EXPIRED", "REQUEST_ACCESS"], "description": "Optional: only datasets with this accessStatus for you (GRANTED: you can read it; REQUEST_ACCESS: visible, request access to read it; PENDING: your access request is open; EXPIRED: your access expired recently). Applied before ranking, paging and the limit." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "With query: maximum ranked tables (default 5, max 20). Without query: datasets per page (default 50, max 100)." },
+                "offset": { "type": "integer", "minimum": 0, "description": "Without query only: pagination offset (default 0)." },
+                "includeJoins": { "type": "boolean", "description": "With query only: true adds join_relations (declared join conditions) per table (default false)." },
+                "mode": { "type": "string", "enum": ["hybrid", "semantic", "keyword"], "description": "With query only: search mode, 'hybrid' (default), 'semantic', or 'keyword'." },
+                "overview": { "type": "boolean", "description": "Without query only: true returns an aggregated summary of business domains and table counts instead of datasets (optimal for large catalogs)." },
+                "format": { "type": "string", "enum": ["full", "compact"], "description": "Without query only: 'full' (default) or 'compact': each dataset as id, display name (only when it differs from the table name), first sentence of the description, sensitivity and access status; no GraphQL field, column count, tags, size or access paths." },
+                "graphQlField": { "type": "string", "description": "Without query only: exact GraphQL root query field (case-sensitive, e.g. 'sales_public_orders'); returns zero or one dataset." },
+                "language": { "type": "string", "description": "Optional BCP 47 language tag (e.g. 'de', 'en') or Accept-Language range for localized titles and descriptions and the query language bias." }
               }
             }
             """,
             TargetGraphQLOperation: SearchCatalog);
-
-        yield return new McpToolDefinition(
-            Name: FindRelevantTables,
-            Description: "Discovers the required tables, columns, and foreign key join conditions for an AI application, report, or dashboard use-case across 10,000+ tables. Performs hybrid semantic and keyword search, returning ranked candidate tables with join conditions and your accessStatus per table (GRANTED: you can read it) in a compact token-efficient response.",
-            InputJsonSchema: """
-            {
-              "type": "object",
-              "required": ["use_case"],
-              "properties": {
-                "use_case": { "type": "string", "description": "Natural language description of the report, app, or query requirement (e.g. 'Customer revenue and margin by sales region')." },
-                "domain": { "type": "string", "description": "Optional business domain filter (e.g. 'sales', 'finance')." },
-                "limit": { "type": "integer", "description": "Maximum candidate tables to return (default: 5, max: 20)." },
-                "language": { "type": "string", "description": "Optional BCP 47 language tag." },
-                "accessStatus": { "type": "string", "enum": ["GRANTED", "PENDING", "EXPIRED", "REQUEST_ACCESS"], "description": "Optional: only tables with this accessStatus for you, same values as on list_datasets (GRANTED: you can read it; REQUEST_ACCESS: request access first). Applied before ranking and the limit." }
-              }
-            }
-            """,
-            TargetGraphQLOperation: FindRelevantTables);
-
-        yield return new McpToolDefinition(
-            Name: GetTableSchema,
-            Description: "Token-efficient schema retrieval for single or multiple datasets. Returns table descriptions, columns (name, type, pk), and foreign-key join relations without bulky profiling or metadata. Ideal for AI Report Generators and Self-Service App Generators.",
-            InputJsonSchema: """
-            {
-              "type": "object",
-              "properties": {
-                "dataset": { "type": "string", "description": "Single dataset identifier (domain.schema.table)." },
-                "datasets": { "type": "array", "items": { "type": "string" }, "description": "Batch of dataset identifiers to describe together (e.g. ['sales.public.orders', 'sales.public.customers'])." },
-                "include_relations": { "type": "boolean", "description": "Whether to include foreign key join relations (default true)." },
-                "language": { "type": "string", "description": "Optional BCP 47 language tag." }
-              }
-            }
-            """,
-            TargetGraphQLOperation: GetTableSchema);
-
-        yield return new McpToolDefinition(
-            Name: GetMyPermissions,
-            Description: "Checks effective permissions, column masking rules and row filters for the current caller on a dataset.",
-            InputJsonSchema: """
-            {
-              "type": "object",
-              "required": ["dataset"],
-              "properties": {
-                "dataset": { "type": "string", "description": "Dataset identifier (domain.schema.table)." }
-              }
-            }
-            """,
-            TargetGraphQLOperation: GetMyPermissions);
 
         yield return new McpToolDefinition(
             Name: ListDatasources,
@@ -595,7 +545,7 @@ public static class McpDatasetTools
 
         yield return new McpToolDefinition(
             Name: GetQueryJob,
-            Description: "Returns the status of one of your async query jobs: 'state' (Queued, Running, Completed, Failed, Cancelled), timestamps, 'rowsProduced', 'bytesProduced', a fixed 'errorMessage' when it failed, and 'resultDownloadUrl' once it is Completed. Only the user who submitted a job can see it." + McpErrorCodes.ErrorsSentence("JOB_NOT_FOUND"),
+            Description: "Returns the status of one of your async query jobs: 'state' (QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED), timestamps, 'rowsProduced', 'bytesProduced', a fixed 'errorMessage' when it failed, and 'resultDownloadUrl' once it is COMPLETED. Only the user who submitted a job can see it." + McpErrorCodes.ErrorsSentence("JOB_NOT_FOUND"),
             InputJsonSchema: """
             {
               "type": "object",
@@ -658,11 +608,11 @@ public static class McpDatasetTools
         return string.IsNullOrWhiteSpace(clean) ? null : clean;
     }
 
-    /// <summary>Upper bound of the datasets one <c>get_table_schema</c> call may name (larger batches are fail-closed).</summary>
+    /// <summary>Upper bound of the datasets one <c>describe_dataset</c> call in the compact format may name (larger batches are fail-closed).</summary>
     public const int MaxTableSchemaDatasets = 50;
 
     /// <summary>
-    /// The datasets a <c>get_table_schema</c> call names: the <c>dataset</c> string and every entry of the <c>datasets</c> array, parsed
+    /// The datasets a <c>describe_dataset</c> call in the compact format names: the <c>dataset</c> string and every entry of the <c>datasets</c> array, parsed
     /// as dataset ids (domain.schema.table) and de-duplicated. Shared by the guardrail (ABAC targets) and the executor, so the schemas
     /// returned are always exactly the tables that were checked. False (fail closed) when the arguments are malformed: no JSON object,
     /// a repeated or wrongly typed property, a non-string entry, an entry that is no dataset id, or more than
@@ -780,7 +730,7 @@ public static class McpDatasetTools
     }
 
     /// <summary>
-    /// The ABAC targets of a <c>get_table_schema</c> call: every requested dataset (<see cref="TryGetTableSchemaDatasets"/>), the catalog
+    /// The ABAC targets of a <c>describe_dataset</c> call in the compact format: every requested dataset (<see cref="TryGetTableSchemaDatasets"/>), the catalog
     /// object when the call names none (the executor then answers with an invalid-params error), or null (fail closed) when the
     /// arguments are malformed.
     /// </summary>
@@ -830,6 +780,38 @@ public static class McpDatasetTools
         }
 
         return false;
+    }
+
+    /// <summary>Whether the arguments carry <paramref name="name"/> (case-insensitive) with a value other than null; unparsable arguments count as present.</summary>
+    public static bool HasArgument(string? argumentsJson, string name)
+    {
+        if (string.IsNullOrWhiteSpace(argumentsJson))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(argumentsJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return true;
+            }
+
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase) && prop.Value.ValueKind != JsonValueKind.Null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
     }
 
     /// <summary>The one boolean conversion of MCP tool arguments: a JSON boolean or the string "true"/"false" (anything else is null).</summary>

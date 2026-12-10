@@ -30,6 +30,10 @@ public static class DatasetDataEndpoints
 {
     private const string GenericForbiddenMessage = "The request was rejected by the gateway security policy.";
 
+    /// <summary>The meaning of the first path segment, shared with the OData routes.</summary>
+    internal const string DomainSegmentDescription =
+        "{domain} is the data-source namespace (the name of the registered data source), not a governance domain and not a catalog container.";
+
     public static IEndpointRouteBuilder MapDatasetDataEndpoints(this IEndpointRouteBuilder app)
     {
         // Issue #447: every route of this group declares its ingress transport via endpoint metadata.
@@ -37,12 +41,14 @@ public static class DatasetDataEndpoints
         // 1. GET /api/v1/data/{domain}/{schema}/{table}
         ingress.MapGet("/api/v1/data/{domain}/{schema}/{table}", HandleQueryThreePartAsync)
             .WithName("QueryDatasetThreePart")
+            .WithDescription(DomainSegmentDescription)
             .RequireAuthorization()
             .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
 
         // 2. GET /api/v1/data/{domain}/{schema}/{table}/{id}
         ingress.MapGet("/api/v1/data/{domain}/{schema}/{table}/{id}", HandleGetByIdAsync)
             .WithName("GetDatasetRecordById")
+            .WithDescription(DomainSegmentDescription)
             .RequireAuthorization()
             .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
 
@@ -228,6 +234,13 @@ public static class DatasetDataEndpoints
             logger.LogInformation("Total count unavailable for {Table}", tableId);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status501NotImplemented, ApiErrorCodes.NotImplemented, TotalCountUnavailableException.FixedMessage, httpContext.RequestAborted).ConfigureAwait(false);
         }
+        catch (Autheris.Application.Sql.WebSqlPolicyException ex) when (Autheris.Application.Sql.Services.SqlDataSourceResolver.IsSourceNotUsableDenial(ex))
+        {
+            // A dataset of a source that is not enabled (also one removed from DataSources:Allowlist at run time) or not allowed for the tenant
+            // is hidden from the catalog, so it answers exactly like a missing dataset, never with the SQL policy code that would confirm it exists.
+            logger.LogInformation("Dataset query for {Table} names a source that is not usable: {Code}", tableId, ex.AuditDenyCode);
+            await WriteDeniedAsync(httpContext).ConfigureAwait(false);
+        }
         catch (Exception ex) when (SqlCompilerErrorMapper.TryMap(ex, out mapped))
         {
             if (mapped.Code == TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.SyntaxError)
@@ -247,12 +260,12 @@ public static class DatasetDataEndpoints
         catch (TableNotFoundException ex)
         {
             logger.LogInformation("Table not found: {Table}", ex.Table);
-            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, GenericForbiddenMessage, httpContext.RequestAborted).ConfigureAwait(false);
+            await WriteDeniedAsync(httpContext).ConfigureAwait(false);
         }
         catch (UnauthorizedAccessException ex)
         {
             logger.LogWarning("Access forbidden to {Table}: {Message}", tableId, ex.Message);
-            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, GenericForbiddenMessage, httpContext.RequestAborted).ConfigureAwait(false);
+            await WriteDeniedAsync(httpContext).ConfigureAwait(false);
         }
         catch (ArgumentException ex)
         {
@@ -265,7 +278,7 @@ public static class DatasetDataEndpoints
             // Policy denials from the SQL/federation layer (e.g. cross-source disabled, incomplete HTTP response,
             // WebSQL policy) are fail-closed 403s, never 500s. Details stay in the log, not in the response.
             logger.LogWarning("Governed data query denied for {Table}: {Message}", tableId, ex.Message);
-            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, GenericForbiddenMessage, httpContext.RequestAborted).ConfigureAwait(false);
+            await WriteDeniedAsync(httpContext).ConfigureAwait(false);
         }
         catch (TimeoutException ex)
         {
@@ -282,6 +295,13 @@ public static class DatasetDataEndpoints
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status500InternalServerError, ApiErrorCodes.InternalError, "An internal error occurred executing the governed query.", httpContext.RequestAborted).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// A hidden, unknown or denied dataset: fixed bytes (no path, trace or correlation id), so a missing dataset cannot be told apart
+    /// from one the caller may not see.
+    /// </summary>
+    private static Task WriteDeniedAsync(HttpContext httpContext) =>
+        ApiProblems.Indistinguishable(StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, GenericForbiddenMessage).ExecuteAsync(httpContext);
 
     private const string InvalidQueryMessage = "The query parameters are invalid.";
     private const string InvalidCursorMessage = "The supplied cursor is invalid.";

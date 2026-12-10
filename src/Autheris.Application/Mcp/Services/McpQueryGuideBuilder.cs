@@ -46,9 +46,7 @@ public static partial class McpQueryGuideBuilder
         }
 
         var discoveryTools = new List<string>();
-        if (Tool(switches, McpDatasetTools.FindRelevantTables)) discoveryTools.Add($"`{McpDatasetTools.FindRelevantTables}`");
         if (Tool(switches, McpDatasetTools.SearchCatalog)) discoveryTools.Add($"`{McpDatasetTools.SearchCatalog}`");
-        if (Tool(switches, McpDatasetTools.ListDatasets)) discoveryTools.Add($"`{McpDatasetTools.ListDatasets}`");
         if (discoveryTools.Count > 0)
         {
             var discoverySuffix = hasGraphQl
@@ -60,7 +58,6 @@ public static partial class McpQueryGuideBuilder
         }
 
         var schemaTools = new List<string>();
-        if (Tool(switches, McpDatasetTools.GetTableSchema)) schemaTools.Add($"`{McpDatasetTools.GetTableSchema}`");
         if (Tool(switches, McpDatasetTools.DescribeDataset)) schemaTools.Add($"`{McpDatasetTools.DescribeDataset}`");
         if (schemaTools.Count > 0)
         {

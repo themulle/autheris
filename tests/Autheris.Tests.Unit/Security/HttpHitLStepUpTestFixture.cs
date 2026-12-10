@@ -414,6 +414,7 @@ internal sealed class HitLHttpTestFixture
         var dataSvc = CreateDataQueryService(ticketCtx);
 
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddSingleton<IHitLStepUpApprovalService>(ApprovalService);
         services.AddSingleton<IRestrictedScopePolicy>(RestrictedScopePolicy.Default);
         services.AddScoped<IHitLStepUpTicketContext>(_ => ticketCtx);

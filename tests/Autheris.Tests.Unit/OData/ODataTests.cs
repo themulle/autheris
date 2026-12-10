@@ -506,10 +506,10 @@ public sealed class ODataTests
     [Fact]
     public void ODataResponseFormatter_FormatErrorResponse_StructuresODataV4Envelope()
     {
-        var errorObj = ODataResponseFormatter.FormatErrorResponse("InvalidQueryOption", "Detailed message");
+        var errorObj = ODataResponseFormatter.FormatErrorResponse("INVALID_QUERY_OPTION", "Detailed message");
         var json = System.Text.Json.JsonSerializer.Serialize(errorObj);
 
-        json.ShouldContain("\"error\":{\"code\":\"InvalidQueryOption\",\"message\":\"Detailed message\"}");
+        json.ShouldContain("\"error\":{\"code\":\"INVALID_QUERY_OPTION\",\"message\":\"Detailed message\"}");
     }
 
     [Fact]
@@ -606,7 +606,7 @@ public sealed class ODataTests
 
         result.Success.ShouldBeFalse();
         result.StatusCode.ShouldBe(400);
-        result.ErrorCode.ShouldBe("InvalidQueryOption");
+        result.ErrorCode.ShouldBe("INVALID_QUERY_OPTION");
         result.ErrorMessage.ShouldNotBeNull().ShouldContain(paramName);
     }
 
@@ -667,7 +667,7 @@ public sealed class ODataTests
 
         result.Success.ShouldBeFalse();
         result.StatusCode.ShouldBe(400);
-        result.ErrorCode.ShouldBe("InvalidQueryOption");
+        result.ErrorCode.ShouldBe("INVALID_QUERY_OPTION");
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("contains invalid characters");
     }
 
@@ -694,7 +694,7 @@ public sealed class ODataTests
 
         result.Success.ShouldBeFalse();
         result.StatusCode.ShouldBe(504);
-        result.ErrorCode.ShouldBe("ExecutionTimeout");
+        result.ErrorCode.ShouldBe("GATEWAY_TIMEOUT");
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("execution time limit");
     }
 
@@ -719,7 +719,7 @@ public sealed class ODataTests
 
         result.Success.ShouldBeFalse();
         result.StatusCode.ShouldBe(504);
-        result.ErrorCode.ShouldBe("ExecutionTimeout");
+        result.ErrorCode.ShouldBe("GATEWAY_TIMEOUT");
     }
 
     [Fact]
@@ -838,7 +838,7 @@ public sealed class ODataTests
         var result = await QueryAsync(handler);
 
         result.StatusCode.ShouldBe(400);
-        result.ErrorCode.ShouldBe("InvalidQueryOption");
+        result.ErrorCode.ShouldBe("INVALID_QUERY_OPTION");
         result.ErrorMessage.ShouldBe(ODataErrorCodes.InvalidQueryMessage); // #1556 (A4): fixed text, no property name
     }
 
@@ -854,7 +854,7 @@ public sealed class ODataTests
         var result = await QueryAsync(handler, includeCount: true);
 
         result.StatusCode.ShouldBe(501);
-        result.ErrorCode.ShouldBe("NotImplemented");
+        result.ErrorCode.ShouldBe("NOT_IMPLEMENTED");
         execService.PageCalls.Count.ShouldBe(1);
         execService.LastPageRequest!.IncludeTotalCount.ShouldBeTrue();
     }
@@ -868,7 +868,7 @@ public sealed class ODataTests
         var result = await QueryAsync(handler, skip: ODataHandler.MaxSkip + 1);
 
         result.StatusCode.ShouldBe(400);
-        result.ErrorCode.ShouldBe("InvalidQueryOption");
+        result.ErrorCode.ShouldBe("INVALID_QUERY_OPTION");
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("$skip");
         execService.PageCallCount.ShouldBe(0);
     }
@@ -881,7 +881,7 @@ public sealed class ODataTests
         var result = await QueryAsync(handler);
 
         result.StatusCode.ShouldBe(429);
-        result.ErrorCode.ShouldBe("TooManyRequests");
+        result.ErrorCode.ShouldBe("TOO_MANY_REQUESTS");
         result.RetryAfterSeconds.ShouldBe(2);
     }
 
@@ -895,7 +895,7 @@ public sealed class ODataTests
         var result = await QueryAsync(handler);
 
         result.StatusCode.ShouldBe(503);
-        result.ErrorCode.ShouldBe("ServiceUnavailable");
+        result.ErrorCode.ShouldBe("SERVICE_UNAVAILABLE");
         result.RetryAfterSeconds.ShouldNotBeNull();
         result.ErrorMessage.ShouldNotBeNull().ShouldNotContain("transient");
     }
@@ -908,7 +908,7 @@ public sealed class ODataTests
         var result = await QueryAsync(handler);
 
         result.StatusCode.ShouldBe(504);
-        result.ErrorCode.ShouldBe("ExecutionTimeout");
+        result.ErrorCode.ShouldBe("GATEWAY_TIMEOUT");
     }
 
     [Fact]
@@ -922,7 +922,7 @@ public sealed class ODataTests
         var result = await QueryAsync(handler, ct: cts.Token);
 
         result.StatusCode.ShouldBe(499);
-        result.ErrorCode.ShouldBe("ClientClosedRequest");
+        result.ErrorCode.ShouldBe("CLIENT_CLOSED_REQUEST");
     }
 
     [Fact]
@@ -933,7 +933,7 @@ public sealed class ODataTests
         var result = await QueryAsync(handler);
 
         result.StatusCode.ShouldBe(400);
-        result.ErrorCode.ShouldBe("ResponseTooLarge");
+        result.ErrorCode.ShouldBe("RESPONSE_TOO_LARGE");
         result.ErrorMessage.ShouldNotBeNull().ShouldContain("$select");
     }
 
@@ -945,7 +945,7 @@ public sealed class ODataTests
         var result = await QueryAsync(handler);
 
         result.StatusCode.ShouldBe(501);
-        result.ErrorCode.ShouldBe("UnsupportedColumnType");
+        result.ErrorCode.ShouldBe("UNSUPPORTED_COLUMN_TYPE");
         result.ErrorMessage.ShouldBe(ODataErrorCodes.UnsupportedColumnTypeMessage);
         result.ErrorMessage!.ShouldNotContain("location");
     }

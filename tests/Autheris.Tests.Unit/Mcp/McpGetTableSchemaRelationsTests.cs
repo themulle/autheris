@@ -20,7 +20,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// Issue #711 A: <c>get_table_schema</c> honours <c>include_relations</c> (default true). Only declared relations of the catalog
+/// Issue #711 A: <c>describe_dataset</c> in the compact format returns relations unless an <c>include</c> list leaves them out. Only declared relations of the catalog
 /// GraphQL schema are listed (MCP-05: never guessed from column names), and only towards a table the caller can see, with the join
 /// columns visible on both sides (the rule of <c>describe_dataset</c>, issue #392).
 /// </summary>
@@ -76,7 +76,7 @@ public sealed class McpGetTableSchemaRelationsTests
             Substitute.For<ILineageGraphStore>(),
             Substitute.For<ITableMetadataRepository>(),
             graphQlMap: map ?? _map);
-        var tool = new McpToolDefinition(McpDatasetTools.GetTableSchema, "Get schema", "{}", TargetGraphQLOperation: "get_table_schema");
+        var tool = new McpToolDefinition(McpDatasetTools.DescribeDataset, "Describe", "{}", TargetGraphQLOperation: McpDatasetTools.DescribeDataset);
         var json = await handler.ExecuteToolAsync(tool, arguments, Session);
         return JsonSerializer.Deserialize<McpTableSchemaResult>(json, JsonOpts)!;
     }
@@ -84,7 +84,7 @@ public sealed class McpGetTableSchemaRelationsTests
     [Fact]
     public async Task IncludeRelationsDefault_ListsDeclaredRelationsWithDatasetIds_BothDirections()
     {
-        var result = await GetTableSchemaAsync("""{"datasets":["sales.public.orders","sales.public.customers"]}""");
+        var result = await GetTableSchemaAsync("""{"format":"compact","datasets":["sales.public.orders","sales.public.customers"]}""");
 
         var orders = result.Tables.Single(t => t.Table() == "orders");
         var relation = orders.Relations.ShouldHaveSingleItem();
@@ -99,7 +99,7 @@ public sealed class McpGetTableSchemaRelationsTests
     [Fact]
     public async Task IncludeRelationsTrue_SameAsDefault()
     {
-        var result = await GetTableSchemaAsync("""{"dataset":"sales.public.orders","include_relations":true}""");
+        var result = await GetTableSchemaAsync("""{"format":"compact","dataset":"sales.public.orders","include":["relations"]}""");
 
         result.Tables.ShouldHaveSingleItem().Relations.ShouldHaveSingleItem().TargetTable.ShouldBe("sales.public.customers");
     }
@@ -107,7 +107,7 @@ public sealed class McpGetTableSchemaRelationsTests
     [Fact]
     public async Task IncludeRelationsFalse_ListsNoRelations_AndReadsNoRelationTarget()
     {
-        var result = await GetTableSchemaAsync("""{"dataset":"sales.public.orders","include_relations":false}""");
+        var result = await GetTableSchemaAsync("""{"format":"compact","dataset":"sales.public.orders","include":["columns"]}""");
 
         result.Tables.ShouldHaveSingleItem().Relations.ShouldBeEmpty();
         await _map.DidNotReceive().GetTableAsync(Customers, Arg.Any<CancellationToken>());
@@ -122,7 +122,7 @@ public sealed class McpGetTableSchemaRelationsTests
             [new GraphQlColumnMapping("id", "id", "Int"), new GraphQlColumnMapping("name", "fullName", "String"), new GraphQlColumnMapping("hidden", "hiddenField", "String")],
             [])));
 
-        var result = await GetTableSchemaAsync("""{"dataset":"sales.public.customers"}""");
+        var result = await GetTableSchemaAsync("""{"format":"compact","dataset":"sales.public.customers"}""");
 
         var table = result.Tables.ShouldHaveSingleItem();
         table.GraphQlField.ShouldBe("sales_public_customers");
@@ -144,7 +144,7 @@ public sealed class McpGetTableSchemaRelationsTests
                 ],
                 PrimaryKeys: ["id"], Sensitivity: "INTERNAL", IsActive: true)));
 
-        var table = (await GetTableSchemaAsync("""{"dataset":"sales.public.customers"}""")).Tables.ShouldHaveSingleItem();
+        var table = (await GetTableSchemaAsync("""{"format":"compact","dataset":"sales.public.customers"}""")).Tables.ShouldHaveSingleItem();
 
         table.Columns.Single(c => c.Name == "id").Access.ShouldBe("clear");
         table.Columns.Single(c => c.Name == "email").Access.ShouldBe("mask");
@@ -156,7 +156,7 @@ public sealed class McpGetTableSchemaRelationsTests
     {
         _map.GetTableAsync(Customers, Arg.Any<CancellationToken>()).Returns(Task.FromResult<GraphQlTableMapping?>(null));
 
-        var result = await GetTableSchemaAsync("""{"dataset":"sales.public.customers"}""");
+        var result = await GetTableSchemaAsync("""{"format":"compact","dataset":"sales.public.customers"}""");
 
         var table = result.Tables.ShouldHaveSingleItem();
         table.GraphQlField.ShouldBeNull();
@@ -167,7 +167,7 @@ public sealed class McpGetTableSchemaRelationsTests
     public async Task CompositeKeyRelation_IsNotSplitIntoSingleColumnRelations()
     {
         // McpTableRelation carries one column pair; a two-column key is not listed rather than misrepresented as two relations.
-        var result = await GetTableSchemaAsync("""{"dataset":"sales.public.orders"}""");
+        var result = await GetTableSchemaAsync("""{"format":"compact","dataset":"sales.public.orders"}""");
 
         result.Tables.ShouldHaveSingleItem().Relations.ShouldNotContain(r => r.TargetTable == "sales.public.regions");
     }
@@ -177,7 +177,7 @@ public sealed class McpGetTableSchemaRelationsTests
     {
         _map.GetTableAsync(Orders, Arg.Any<CancellationToken>()).Returns(Task.FromResult<GraphQlTableMapping?>(null));
 
-        (await GetTableSchemaAsync("""{"dataset":"sales.public.orders"}""")).Tables.ShouldHaveSingleItem().Relations.ShouldBeEmpty();
+        (await GetTableSchemaAsync("""{"format":"compact","dataset":"sales.public.orders"}""")).Tables.ShouldHaveSingleItem().Relations.ShouldBeEmpty();
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class McpGetTableSchemaRelationsTests
     {
         Invisible(Customers);
 
-        var result = await GetTableSchemaAsync("""{"dataset":"sales.public.orders"}""");
+        var result = await GetTableSchemaAsync("""{"format":"compact","dataset":"sales.public.orders"}""");
 
         result.Tables.ShouldHaveSingleItem().Relations.ShouldBeEmpty();
     }
@@ -197,11 +197,11 @@ public sealed class McpGetTableSchemaRelationsTests
     {
         Visible(Orders, "id", "region_code");          // own join column customer_id not listed
         Visible(Customers, "id");
-        (await GetTableSchemaAsync("""{"dataset":"sales.public.orders"}""")).Tables.ShouldHaveSingleItem().Relations.ShouldBeEmpty();
+        (await GetTableSchemaAsync("""{"format":"compact","dataset":"sales.public.orders"}""")).Tables.ShouldHaveSingleItem().Relations.ShouldBeEmpty();
 
         Visible(Orders, "id", "customer_id");
         Visible(Customers, "name");                     // target join column id not listed
-        (await GetTableSchemaAsync("""{"dataset":"sales.public.orders"}""")).Tables.ShouldHaveSingleItem().Relations.ShouldBeEmpty();
+        (await GetTableSchemaAsync("""{"format":"compact","dataset":"sales.public.orders"}""")).Tables.ShouldHaveSingleItem().Relations.ShouldBeEmpty();
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class McpGetTableSchemaRelationsTests
         // MCP-05: customer_id without a declared relation must not produce sales.public.customers.
         Mapping(Orders);
 
-        (await GetTableSchemaAsync("""{"dataset":"sales.public.orders"}""")).Tables.ShouldHaveSingleItem().Relations.ShouldBeEmpty();
+        (await GetTableSchemaAsync("""{"format":"compact","dataset":"sales.public.orders"}""")).Tables.ShouldHaveSingleItem().Relations.ShouldBeEmpty();
     }
 }
 

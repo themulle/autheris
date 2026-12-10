@@ -229,7 +229,7 @@ public sealed partial class McpDatasetCatalog
             graphQl?.QueryField,
             Tags: obj.Tags,
             AccessStatus: status,
-            Kind: obj.Kind.ToWireName(),
+            Kind: obj.Kind.ToWire(),
             Size: null,
             DocumentCount: obj.DocumentCount > 0 ? obj.DocumentCount : null,
             SqlName: isProcedure ? null : SqlNameOf(id, options?.Value));
@@ -261,7 +261,7 @@ public sealed partial class McpDatasetCatalog
             GraphQlField: null,
             Tags: null,
             AccessStatus: "GRANTED",
-            Kind: "procedure");
+            Kind: "PROCEDURE");
     }
 
     private McpDatasetList BuildDiscoveryListResult(
@@ -370,7 +370,7 @@ public sealed partial class McpDatasetCatalog
                 AccessStatus: accessStatus,
                 Indexes: null,
                 View: SummaryView,
-                Kind: obj.Kind.ToWireName(),
+                Kind: obj.Kind.ToWire(),
                 Parameters: procedureParameters,
                 Language: negotiatedLanguage,
                 RequestedLanguage: language,
@@ -404,7 +404,7 @@ public sealed partial class McpDatasetCatalog
                 if (brief)
                 {
                     // Issue #799: a column signature only (name, type, key flag, access).
-                    return new McpDatasetColumn(c.Name, c.DataType, Description: null, c.Pii, primaryKeys.Contains(c.Name), Access: access, Role: c.Role?.ToWireName());
+                    return new McpDatasetColumn(c.Name, c.DataType, Description: null, c.Pii, primaryKeys.Contains(c.Name), Access: access, Role: c.Role?.ToWire());
                 }
 
                 graphQlColumns.TryGetValue(c.Name, out var field);
@@ -431,7 +431,7 @@ public sealed partial class McpDatasetCatalog
                     DisplayName: obj.HiddenTextColumns.Contains(c.Name) ? null : DiscoveryTextSanitizer.SanitizeText(c.DisplayName, DiscoveryTextSanitizer.MaxDisplayNameRunes),
                     Classifications: c.Classifications, ClearRequestable: c.ClearRequestable,
                     LongDescription: obj.HiddenTextColumns.Contains(c.Name) || !includeLongDesc ? null : c.LongDescription,
-                    Role: c.Role?.ToWireName(),
+                    Role: c.Role?.ToWire(),
                     SqlName: c.Name)
                 {
                     Documents = linked.ColumnDocuments.TryGetValue(c.Name, out var columnDocs) ? columnDocs : null
@@ -466,6 +466,8 @@ public sealed partial class McpDatasetCatalog
             graphQlMs = (long)Stopwatch.GetElapsedTime(graphQlStart).TotalMilliseconds;
         }
 
+        // The object is visible to the caller here; its catalog row only supplies the source dialect.
+        var sourceTable = isProcedure || isSemanticModel ? null : await TryReadSourceTableAsync(id, ct).ConfigureAwait(false);
         var (shownDomain, shownSchema, shownTable) = ShownParts(id);
         var fullResult = new McpDatasetDescription(
             datasetId,
@@ -487,7 +489,7 @@ public sealed partial class McpDatasetCatalog
             AccessStatus: accessStatus,
             Indexes: isProcedure ? null : shape.Indexes,
             View: brief ? BriefView : null,
-            Kind: obj.Kind.ToWireName(),
+            Kind: obj.Kind.ToWire(),
             Parameters: procedureParameters,
             RequiredFilterColumns: shape.RequiredFilterColumns.Count == 0 ? null : shape.RequiredFilterColumns,
             RequiredFilterColumnGroups: shape.RequiredFilterColumnGroups.Count == 0 ? null : shape.RequiredFilterColumnGroups,
@@ -501,6 +503,8 @@ public sealed partial class McpDatasetCatalog
             DocumentsTruncated = linked.Truncated,
             SourceDescription = obj.SourceDescription,
             SourceMeta = brief ? null : obj.SourceMeta,
+            SourceDialect = SourceDialectOf(sourceTable),
+            SourceVersion = SourceVersionOf(sourceTable, options?.Value),
             Outputs = procedureOutputs,
             Semantic = obj.Semantic,
             Warnings = obj.Warnings,
@@ -509,6 +513,19 @@ public sealed partial class McpDatasetCatalog
 
         LogDescribeTiming(brief, examplesMs, graphQlMs, totalStart, graphQlAccess?.Relations.Count ?? 0, examples.Count);
         return narrowing is null ? fullResult : McpDescribeNarrowing.Apply(fullResult, narrowing);
+    }
+
+    private async Task<TableMetadata?> TryReadSourceTableAsync(TableIdentifier id, CancellationToken ct)
+    {
+        try
+        {
+            return await _metadataRepository.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The dialect is optional information: a failed read leaves it out and never fails the description.
+            return null;
+        }
     }
 
     private static IReadOnlyList<McpProcedureParameterInfo> MapProcedureParameters(IReadOnlyList<DiscoveryProcedureParameter>? parameters) =>

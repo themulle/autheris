@@ -105,15 +105,15 @@ public sealed class ObjectKindViewChannelTests
         var discovery = DiscoveryTestBuilder.CreateService(tables: repo, pdp: Pdp());
         var viaDiscovery = new McpDatasetCatalog(repo, new FakeDiscoveryConsentRepository(), new NoopExecutionService(), discoveryService: discovery);
         var list = await viaDiscovery.ListDatasetsAsync(caller);
-        list.Datasets.Single(d => d.Id.EndsWith("v_orders", StringComparison.OrdinalIgnoreCase)).Kind.ShouldBe("view");
-        list.Datasets.Single(d => d.Id.EndsWith("t_orders", StringComparison.OrdinalIgnoreCase)).Kind.ShouldBe("table");
+        list.Datasets.Single(d => d.Id.EndsWith("v_orders", StringComparison.OrdinalIgnoreCase)).Kind.ShouldBe("VIEW");
+        list.Datasets.Single(d => d.Id.EndsWith("t_orders", StringComparison.OrdinalIgnoreCase)).Kind.ShouldBe("TABLE");
 
         var legacy = new McpDatasetCatalog(
             repo, new FakeDiscoveryConsentRepository(), new NoopExecutionService(),
             options: Options.Create(new GatewayOptions { Insecure = new InsecureGettingStartedOptions { danger_bypass_mcp_auth = true } }));
         var legacyList = await legacy.ListDatasetsAsync(caller);
-        legacyList.Datasets.Single(d => d.Id.EndsWith("v_orders", StringComparison.OrdinalIgnoreCase)).Kind.ShouldBe("view");
-        legacyList.Datasets.Single(d => d.Id.EndsWith("t_orders", StringComparison.OrdinalIgnoreCase)).Kind.ShouldBe("table");
+        legacyList.Datasets.Single(d => d.Id.EndsWith("v_orders", StringComparison.OrdinalIgnoreCase)).Kind.ShouldBe("VIEW");
+        legacyList.Datasets.Single(d => d.Id.EndsWith("t_orders", StringComparison.OrdinalIgnoreCase)).Kind.ShouldBe("TABLE");
     }
 
     private static TableMetadata MakeMetricView(string name = "sales_mv")
@@ -181,9 +181,9 @@ public sealed class ObjectKindViewChannelTests
 
         var mcp = new McpDatasetCatalog(repo, new FakeDiscoveryConsentRepository(), new NoopExecutionService(), discoveryService: discovery);
         var desc = await mcp.DescribeDatasetAsync(callerUser, "sales.dbo.sales_mv");
-        desc.Kind.ShouldBe("metric_view");
+        desc.Kind.ShouldBe("METRIC_VIEW");
         desc.Columns.Select(c => c.Name).ShouldBe(["region"]);
-        desc.Columns.Single().Role.ShouldBe("dimension");
+        desc.Columns.Single().Role.ShouldBe("DIMENSION");
 
         var allowedCols = new HashSet<string>(["region", "revenue"], StringComparer.OrdinalIgnoreCase);
         var jdbcRows = Autheris.Application.Sql.Services.TrinoJdbcMetadataShapes.BuildForTest(

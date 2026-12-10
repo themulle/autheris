@@ -156,7 +156,7 @@ public sealed class VirtualFilterWebhookTriggerTests : IDisposable
         statusCode.ShouldBe(StatusCodes.Status200OK);
         context.Response.Body.Position = 0;
         using var doc = await JsonDocument.ParseAsync(context.Response.Body);
-        doc.RootElement.GetProperty("status").GetString().ShouldBe("Ignored");
+        doc.RootElement.GetProperty("status").GetString().ShouldBe("IGNORED");
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class VirtualFilterWebhookTriggerTests : IDisposable
         statusCode.ShouldBe(StatusCodes.Status202Accepted);
         context.Response.Body.Position = 0;
         using var doc = await JsonDocument.ParseAsync(context.Response.Body);
-        doc.RootElement.GetProperty("status").GetString().ShouldBe("Accepted");
+        doc.RootElement.GetProperty("status").GetString().ShouldBe("ACCEPTED");
         doc.RootElement.GetProperty("delivery").GetString().ShouldBe(deliveryId);
 
         _service.LastWebhookDeliveryId.ShouldBe(deliveryId);

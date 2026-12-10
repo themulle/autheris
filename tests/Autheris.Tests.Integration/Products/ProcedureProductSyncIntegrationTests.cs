@@ -365,7 +365,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         var callerPrincipal = MakeCallerPrincipal(CallerSid);
         var detail = await reader.GetObjectAsync(callerPrincipal, Store.TenantA, productObjectId.ToString());
         detail.IsSuccess.ShouldBeTrue();
-        detail.Value!.Kind.ShouldBe("procedure");
+        detail.Value!.Kind.ShouldBe("PROCEDURE");
         detail.Value.Parameters.ShouldNotBeNull();
         detail.Value.Parameters!.Select(static p => p.Name).ShouldBe(["p_region"]);
         detail.Value.Outputs.ShouldNotBeNull();
@@ -523,9 +523,9 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         var ungrantedPrincipal = MakeCallerPrincipal(new Sid("S-1-5-21-7777"));
         var detail = await reader.GetObjectAsync(ungrantedPrincipal, Store.TenantA, productObjectId.ToString());
         detail.IsSuccess.ShouldBeTrue();
-        detail.Value!.Kind.ShouldBe("procedure");
+        detail.Value!.Kind.ShouldBe("PROCEDURE");
         detail.Value.CallerState.ShouldNotBeNull();
-        detail.Value.CallerState!.Access.ShouldBe("none");
+        detail.Value.CallerState!.Access.ShouldBe("NONE");
         detail.Value.Columns.ShouldBeEmpty();
         detail.Value.SamplesAvailable.ShouldBeFalse();
         detail.Value.Parameters!.Select(static p => p.Name).ShouldBe(["p_region"]);

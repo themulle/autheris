@@ -125,7 +125,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         var (status, body) = await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", put, _service), put);
 
         status.ShouldBe(StatusCodes.Status200OK);
-        JsonDocument.Parse(body).RootElement.GetProperty("status").GetString().ShouldBe("Active");
+        JsonDocument.Parse(body).RootElement.GetProperty("status").GetString().ShouldBe("ACTIVE");
         (await _registry.GetAsync(default)).TryGetDefinition(new TenantId(Tenant), "cost_center", out _).ShouldBeTrue();
     }
 

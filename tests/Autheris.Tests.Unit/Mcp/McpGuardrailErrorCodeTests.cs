@@ -126,7 +126,7 @@ public sealed class McpGuardrailErrorCodeTests
     [InlineData("describe_dataset", """{"dataset":"sales.public.{0}","brief":false}""")]
     [InlineData("query_dataset", """{"dataset":"sales.public.{0}"}""")]
     [InlineData("sample_rows", """{"dataset":"sales.public.{0}"}""")]
-    [InlineData("get_table_schema", """{"dataset":"sales.public.{0}"}""")]
+    [InlineData("describe_dataset", """{"format":"compact","dataset":"sales.public.{0}"}""")]
     public async Task DatasetTools_UnknownInvisibleInactiveUnclassifiable_AreByteIdentical(string tool, string argsTemplate)
     {
         var rig = DatasetRig();

@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
 using Autheris.Application.Governance.ConsentRequests;
@@ -38,7 +39,10 @@ public enum DeputyRelationOutcome
     Conflict = 3,
 
     /// <summary>The relation does not exist (incremental delete).</summary>
-    NotFound = 4
+    NotFound = 4,
+
+    /// <summary>The <c>If-Match</c> precondition did not match the stored relation; nothing was applied.</summary>
+    PreconditionFailed = 5
 }
 
 /// <summary>Result of a reconciliation, an incremental change or a read.</summary>
@@ -185,6 +189,8 @@ public sealed partial class DeputyRelationService
         bool holdsSyncRight,
         string source,
         DeputyRelationEntry entry,
+        IReadOnlyList<string>? ifMatch = null,
+        bool dryRun = false,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -201,6 +207,13 @@ public sealed partial class DeputyRelationService
         var existing = (await _repository.ListAsync(tenant, new DeputyRelationFilter(Source: source), MaxEntriesPerSource + 1, ct).ConfigureAwait(false) ?? [])
             .Where(e => e.TenantId == tenant && e.Source == source && string.Equals(e.ExternalId, entry.ExternalId?.Trim(), StringComparison.Ordinal))
             .ToList();
+
+        // Judged on the rows the apply below compares; a concurrent change between both is refused there as a conflict.
+        if (!EntityTagMatch.Matches(ifMatch, existing.Count == 0 ? null : EntityTag(existing[0])))
+        {
+            return DeputyRelationResult.Failed(DeputyRelationOutcome.PreconditionFailed);
+        }
+
         var now = _time.GetUtcNow();
         var (desired, rejected) = await BuildDesiredAsync(caller, tenant, source, [entry], existing, now, ct).ConfigureAwait(false);
         if (rejected.Count > 0)
@@ -209,7 +222,19 @@ public sealed partial class DeputyRelationService
             return DeputyRelationResult.Failed(DeputyRelationOutcome.Invalid, rejected[0].Code, rejected[0].Message) with { Rejected = rejected };
         }
 
-        return await ApplyDiffAsync(caller, tenant, capacity, existing, desired, rejected, dryRun: false, now, ct).ConfigureAwait(false);
+        return await ApplyDiffAsync(caller, tenant, capacity, existing, desired, rejected, dryRun, now, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Strong entity tag of a stored relation: its identity, both parties and its window (milliseconds).</summary>
+    public static string EntityTag(DeputyRelation relation)
+    {
+        ArgumentNullException.ThrowIfNull(relation);
+        return ContentEntityTag.Of(
+            relation.Id.ToString("D"),
+            relation.PrincipalRef,
+            relation.DeputyRef,
+            ContentEntityTag.Format(relation.ValidFrom),
+            ContentEntityTag.Format(relation.ValidTo));
     }
 
     /// <summary>Incremental end of one relation of <paramref name="source"/>.</summary>

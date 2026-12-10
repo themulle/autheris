@@ -69,9 +69,10 @@ public sealed partial class ExternalContractVocabularyTests
                 foreach (var p in parameters.EnumerateArray())
                 {
                     var name = p.GetProperty("name").GetString()!;
-                    if (p.GetProperty("in").GetString() == "path" && ForbiddenSynonyms.Contains(name, StringComparer.Ordinal))
+                    var location = p.GetProperty("in").GetString();
+                    if (location is "path" or "query" && ForbiddenSynonyms.Contains(name, StringComparer.Ordinal))
                     {
-                        offenders.Add($"path parameter {name} of {op.Name} {path.Name}");
+                        offenders.Add($"{location} parameter {name} of {op.Name} {path.Name}");
                     }
                 }
             }
@@ -176,7 +177,15 @@ public sealed partial class ExternalContractVocabularyTests
             ("CatalogGrantDto", "capacity"),
             ("CatalogGrantDto", "containerKind"),
             ("SelfGrantRequestBody", "kind"),
-            ("CreateConsentRequestBody", "kind")
+            ("CreateConsentRequestBody", "kind"),
+            ("ExternalCatalogObjectDto", "kind"),
+            ("ExternalCatalogColumnDto", "defaultMaskingState"),
+            ("ExternalCatalogColumnDto", "accessState"),
+            ("ExternalCatalogColumnDto", "role"),
+            ("ExternalCatalogCallerStateDto", "access"),
+            ("ExternalCatalogCallerStateDto", "rowScope"),
+            ("ExternalCatalogRelationDto", "kind"),
+            ("ExternalCatalogChangeDto", "kind")
         ];
         foreach (var (schema, property) in mustBeEnums)
         {
@@ -259,13 +268,6 @@ public sealed partial class ExternalContractVocabularyTests
                     var child = $"{path}.{prop.Name}";
                     if (prop.Name == "enum" && prop.Value.ValueKind == JsonValueKind.Array)
                     {
-                        // The catalog vocabulary (lowercase kinds, relation kinds, masking states) is migrated together with the
-                        // catalog channel and is the only temporary exception.
-                        if (IsCatalogVocabulary(path))
-                        {
-                            continue;
-                        }
-
                         foreach (var value in prop.Value.EnumerateArray())
                         {
                             var text = value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
@@ -292,7 +294,4 @@ public sealed partial class ExternalContractVocabularyTests
                 break;
         }
     }
-
-    private static bool IsCatalogVocabulary(string path) =>
-        path.Contains("ExternalCatalog", StringComparison.Ordinal) || path.Contains("/api/v1/catalog", StringComparison.Ordinal);
 }

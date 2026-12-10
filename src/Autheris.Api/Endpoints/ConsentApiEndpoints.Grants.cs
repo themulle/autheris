@@ -372,13 +372,15 @@ public static partial class ConsentApiEndpoints
             ct).ConfigureAwait(false);
     }
 
+    private static readonly string[] RetiredProofQueryNames = ["grantee", "table"];
+
     internal static async Task<IResult> EvaluateProofAsync(
         HttpContext context,
         IGrantRecordExportService exportService,
         IRateLimiterService? rateLimiter = null,
         IOptions<GovernanceOptions>? governanceOptions = null,
-        string? grantee = null,
-        string? table = null,
+        [FromQuery(Name = "granteeRef.id")] string? granteeRefId = null,
+        [FromQuery(Name = "objectId")] string? objectId = null,
         string? scopeHash = null,
         DateTimeOffset? at = null,
         CancellationToken ct = default)
@@ -388,8 +390,17 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
+        // The earlier names are refused, never ignored: a dropped filter would widen the proof to every grantee or table.
+        foreach (var retired in RetiredProofQueryNames)
+        {
+            if (context.Request.Query.ContainsKey(retired))
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, $"The query parameter '{retired}' is not supported.", context);
+            }
+        }
+
         var (tenantId, _, _, _, _, _) = ResolveCaller(context);
-        var proof = await exportService.EvaluateProofAsync(tenantId, grantee, table, scopeHash, at, ct).ConfigureAwait(false);
+        var proof = await exportService.EvaluateProofAsync(tenantId, granteeRefId, objectId, scopeHash, at, ct).ConfigureAwait(false);
         return Results.Ok(proof);
     }
 

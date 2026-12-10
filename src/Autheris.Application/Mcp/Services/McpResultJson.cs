@@ -7,12 +7,14 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Autheris.Domain.Common;
 
 /// <summary>
 /// Issue #702: serializer options of MCP tool results. A member whose value is <c>null</c> or an object without members
 /// (an empty dictionary, or an object whose members are all omitted) is not written: it costs the client context and
 /// carries no information. Arrays are always written, also when empty, and dictionary entries (row values) are never
-/// omitted. A member marked <c>[JsonIgnore(Condition = JsonIgnoreCondition.Never)]</c> is always written.
+/// omitted. A member marked <c>[JsonIgnore(Condition = JsonIgnoreCondition.Never)]</c> is always written. Enum values are written
+/// as UPPER_SNAKE strings (the HTTP wire spelling), never as integers.
 /// </summary>
 public static class McpResultJson
 {
@@ -24,7 +26,9 @@ public static class McpResultJson
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            // Enums leave MCP like every other channel: UPPER_SNAKE strings, never integers.
+            Converters = { new JsonStringEnumConverter(EnumWireNamingPolicy.Instance, allowIntegerValues: false) }
         };
         options.TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { info => OmitEmptyMembers(info, options) } };
         options.MakeReadOnly();

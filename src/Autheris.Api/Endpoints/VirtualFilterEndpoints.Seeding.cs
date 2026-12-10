@@ -178,7 +178,7 @@ public static partial class VirtualFilterEndpoints
                     var pushRef = refProp.GetString();
                     if (!string.Equals(pushRef, opt.GitRef, StringComparison.OrdinalIgnoreCase))
                     {
-                        return Results.Ok(new { status = "Ignored", reason = $"Push ref '{pushRef}' does not match configured ref '{opt.GitRef}'." });
+                        return Results.Ok(new { status = ApiStatusValues.Ignored, reason = $"Push ref '{pushRef}' does not match configured ref '{opt.GitRef}'." });
                     }
                 }
             }
@@ -202,7 +202,7 @@ public static partial class VirtualFilterEndpoints
 
         return Results.Json(new
         {
-            status = "Accepted",
+            status = ApiStatusValues.Accepted,
             delivery = deliveryId,
             message = recorded ? "Sync triggered" : "Delivery already processed"
         }, statusCode: StatusCodes.Status202Accepted);

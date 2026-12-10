@@ -21,7 +21,7 @@ public sealed class McpBudgetShorteningTests
     {
         var json = ListResult(100, 400);
 
-        McpBudgetShortening.TryShorten(McpDatasetTools.ListDatasets, json, 8_000, 2_000, out var shortened).ShouldBeTrue();
+        McpBudgetShortening.TryShorten(McpDatasetTools.SearchCatalog, json, 8_000, 2_000, out var shortened).ShouldBeTrue();
 
         shortened.Length.ShouldBeLessThanOrEqualTo(8_000);
         using var doc = JsonDocument.Parse(shortened);
@@ -41,7 +41,7 @@ public sealed class McpBudgetShorteningTests
     {
         var json = ListResult(100, 400, offset: 200);
 
-        McpBudgetShortening.TryShorten(McpDatasetTools.ListDatasets, json, 8_000, 2_000, out var shortened).ShouldBeTrue();
+        McpBudgetShortening.TryShorten(McpDatasetTools.SearchCatalog, json, 8_000, 2_000, out var shortened).ShouldBeTrue();
 
         using var doc = JsonDocument.Parse(shortened);
         var kept = doc.RootElement.GetProperty("datasets").GetArrayLength();
@@ -53,7 +53,7 @@ public sealed class McpBudgetShorteningTests
     {
         var json = ListResult(20, 800);
 
-        McpBudgetShortening.TryShorten(McpDatasetTools.SearchCatalog, json, 4_000, 1_000, out var shortened).ShouldBeTrue();
+        McpBudgetShortening.TryShorten(McpDatasetTools.SearchCatalog, json, """{"query":"orders"}""", 4_000, 1_000, out var shortened).ShouldBeTrue();
 
         using var doc = JsonDocument.Parse(shortened);
         var note = doc.RootElement.GetProperty("_meta").GetProperty("note").GetString()!;
@@ -68,9 +68,9 @@ public sealed class McpBudgetShorteningTests
 
     [Fact]
     public void TryShorten_ResultWithoutDatasets_IsNotShortened() =>
-        McpBudgetShortening.TryShorten(McpDatasetTools.ListDatasets, "{\"x\":1}", 1_000, 250, out _).ShouldBeFalse();
+        McpBudgetShortening.TryShorten(McpDatasetTools.SearchCatalog, "{\"x\":1}", 1_000, 250, out _).ShouldBeFalse();
 
     [Fact]
     public void TryShorten_BudgetSmallerThanEnvelope_FallsBack() =>
-        McpBudgetShortening.TryShorten(McpDatasetTools.ListDatasets, ListResult(5, 400), 10, 3, out _).ShouldBeFalse();
+        McpBudgetShortening.TryShorten(McpDatasetTools.SearchCatalog, ListResult(5, 400), 10, 3, out _).ShouldBeFalse();
 }

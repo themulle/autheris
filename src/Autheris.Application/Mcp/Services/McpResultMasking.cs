@@ -25,13 +25,13 @@ public static class McpResultMasking
     /// <summary>Curated tools backed by a GraphQL operation or table; they report from the GraphQL result or the table fast path.</summary>
     private static readonly FrozenSet<string> CuratedDataTools = new[]
     {
-        "query_customers", "query_invoices", "query_data_catalog",
+        "query_customers", "query_invoices",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     private static readonly FrozenSet<string> MetadataTools = new[]
     {
-        McpDatasetTools.ListDatasets, McpDatasetTools.DescribeDataset, McpDatasetTools.DescribeMyAccess, McpDatasetTools.AnalyzeQuery, McpDatasetTools.RequestAccess,
-        McpDatasetTools.SearchCatalog, McpDatasetTools.FindRelevantTables, McpDatasetTools.GetTableSchema, McpDatasetTools.GetMyPermissions,
+        McpDatasetTools.DescribeDataset, McpDatasetTools.DescribeMyAccess, McpDatasetTools.AnalyzeQuery, McpDatasetTools.RequestAccess,
+        McpDatasetTools.SearchCatalog,
         McpDatasetTools.ListDatasources, McpDatasetTools.ListContainers, McpDatasetTools.GetDataLineage, McpDatasetTools.DescribeApi,
         McpSemanticTools.ListMetrics, McpSemanticTools.DescribeMetric, "simulate_query", "get_golden_queries",
         McpDatasetTools.SubmitQueryJob, McpDatasetTools.GetQueryJob, McpDatasetTools.CancelQueryJob,

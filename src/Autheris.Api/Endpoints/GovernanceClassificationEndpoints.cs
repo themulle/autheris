@@ -117,7 +117,7 @@ public static class GovernanceClassificationEndpoints
 
         // 5. Decide a proposal: one decision by a Data Governance member or the data owner, APPROVE or REJECT.
         app.MapPost("/api/v1/governance/classification/proposals/{proposalId:guid}/decision", DecideProposalAsync)
-            .RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned);
+            .RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned).WithIdempotencyKey();
 
         // 7. Inspect Current Active Governance WORM Configuration Hash
         app.MapGet("/api/v1/governance/classification/config-hash", (

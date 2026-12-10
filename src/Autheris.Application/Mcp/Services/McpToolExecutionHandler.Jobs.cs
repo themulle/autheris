@@ -71,7 +71,7 @@ public sealed partial class McpToolExecutionHandler
             {
                 jobId,
                 cancelled,
-                state = (after ?? job).State.ToString(),
+                state = (after ?? job).State.ToWire(),
             }, JsonOpts);
         }
         catch (ClusterStateUnavailableException)
@@ -147,18 +147,18 @@ public sealed partial class McpToolExecutionHandler
         return JsonSerializer.Serialize(new
         {
             jobId = job.JobId,
-            state = job.State.ToString(),
+            state = job.State.ToWire(),
             createdAt = job.CreatedAt,
-            statusUrl = $"{JobsRoute}/{job.JobId}/status",
+            statusUrl = $"{JobsRoute}/{job.JobId}",
             resultDownloadUrl = $"{JobsRoute}/{job.JobId}/result",
-            next = $"Call {McpDatasetTools.GetQueryJob} with this jobId until state is Completed, then download resultDownloadUrl over HTTP with the same bearer token.",
+            next = $"Call {McpDatasetTools.GetQueryJob} with this jobId until state is COMPLETED, then download resultDownloadUrl over HTTP with the same bearer token.",
         }, JsonOpts);
     }
 
     private static object JobStatus(AsyncJobDescriptor job) => new
     {
         jobId = job.JobId,
-        state = job.State.ToString(),
+        state = job.State.ToWire(),
         createdAt = job.CreatedAt,
         startedAt = job.StartedAt,
         completedAt = job.CompletedAt,

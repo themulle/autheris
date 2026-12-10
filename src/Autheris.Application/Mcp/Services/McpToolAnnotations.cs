@@ -69,12 +69,12 @@ public static class McpToolAnnotations
         }
 
         Add(Effect.Read,
-            McpDatasetTools.ListDatasets, McpDatasetTools.DescribeDataset, McpDatasetTools.SearchCatalog,
-            McpDatasetTools.FindRelevantTables, McpDatasetTools.GetTableSchema, McpDatasetTools.ListDatasources, McpDatasetTools.ListContainers,
-            McpDatasetTools.GetDataLineage, McpDatasetTools.DescribeApi, McpDatasetTools.GetMyPermissions,
+            McpDatasetTools.DescribeDataset, McpDatasetTools.SearchCatalog,
+            McpDatasetTools.ListDatasources, McpDatasetTools.ListContainers,
+            McpDatasetTools.GetDataLineage, McpDatasetTools.DescribeApi,
             McpDatasetTools.DescribeMyAccess, McpDatasetTools.AnalyzeQuery, McpDatasetTools.QueryGraphQl, McpDatasetTools.QueryDataset,
             McpDatasetTools.SampleRows, McpDatasetTools.GetQueryJob, McpDatasetTools.GetChanges, McpSemanticTools.ListMetrics, McpSemanticTools.DescribeMetric,
-            McpSemanticTools.QueryMetrics, "query_data_catalog", "get_golden_queries", "simulate_query",
+            McpSemanticTools.QueryMetrics, "get_golden_queries", "simulate_query",
             "query_customers", "query_invoices", McpAdminTools.ResolvePrincipal,
             McpDocTools.SearchDocs, McpDocTools.LookupErrorCode, McpDocTools.GetProcedure,
             McpDocTools.ListDocTopics, McpDocTools.ListApplications, McpDocTools.ReadDocument);

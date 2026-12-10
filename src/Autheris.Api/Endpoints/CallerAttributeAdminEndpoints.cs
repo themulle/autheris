@@ -95,7 +95,7 @@ public static class CallerAttributeAdminEndpoints
             {
                 tenant = a.Definition.Tenant.Value,
                 name = a.Definition.Name,
-                status = a.Definition.Status.ToString(),
+                status = a.Definition.Status.ToWire(),
                 hash = a.DefinitionHash,
                 value_type = a.Definition.ValueType.ToString(),
                 cardinality = a.Definition.Cardinality.ToString(),
@@ -112,6 +112,11 @@ public static class CallerAttributeAdminEndpoints
     internal static Task<IResult> PutDefinitionAsync(string name, HttpContext context, CallerAttributeAdministrationService service) =>
         ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
         {
+            if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
+            {
+                return dryRunError!;
+            }
+
             var body = await ReadAsync<DefinitionBody>(context).ConfigureAwait(false);
             var tenant = EndpointSecurity.GetRequestTenant(context);
 
@@ -121,10 +126,11 @@ public static class CallerAttributeAdminEndpoints
             }
 
             var definition = body.ToModel(name, tenant);
-            await service.SaveDefinitionAsync(definition, actor, expected, context.RequestAborted).ConfigureAwait(false);
+            DryRunQuery.MarkAudit(context, dryRun);
+            await service.SaveDefinitionAsync(definition, actor, expected, dryRun, context.RequestAborted).ConfigureAwait(false);
             var hash = definition.ComputeDefinitionHash();
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(hash);
-            return Results.Ok(new { name, status = "Active", hash });
+            return Results.Ok(new { name, status = ApiStatusValues.Active, hash });
         });
 
     internal static Task<IResult> DeleteDefinitionAsync(string name, HttpContext context, CallerAttributeAdministrationService service) =>
@@ -133,7 +139,7 @@ public static class CallerAttributeAdminEndpoints
             var tenant = EndpointSecurity.GetRequestTenant(context);
 
             await service.DeleteDefinitionAsync(tenant, name, actor, context.RequestAborted).ConfigureAwait(false);
-            return Results.Ok(new { name, status = "Deleted" });
+            return Results.Ok(new { name, status = ApiStatusValues.Deleted });
         });
 
     // ---- service sets ----------------------------------------------------------------------------------------------------------------
@@ -155,7 +161,7 @@ public static class CallerAttributeAdminEndpoints
                 tenant = s.Set.Tenant.Value,
                 application_id = s.Set.ApplicationId,
                 attribute = s.Set.AttributeName,
-                status = s.Set.Status.ToString(),
+                status = s.Set.Status.ToWire(),
                 hash = s.Set.ComputeValuesHash(),
                 value_count = s.Set.Values.Count,
                 created_by = s.CreatedBy,
@@ -167,6 +173,11 @@ public static class CallerAttributeAdminEndpoints
     internal static Task<IResult> PutServiceSetAsync(HttpContext context, CallerAttributeAdministrationService service) =>
         ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
         {
+            if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
+            {
+                return dryRunError!;
+            }
+
             var body = await ReadAsync<ServiceSetBody>(context).ConfigureAwait(false);
             var tenant = EndpointSecurity.GetRequestTenant(context);
 
@@ -175,11 +186,12 @@ public static class CallerAttributeAdminEndpoints
                 return preconditionError!;
             }
 
-            await service.SaveServiceSetAsync(tenant, body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, expected, context.RequestAborted).ConfigureAwait(false);
+            DryRunQuery.MarkAudit(context, dryRun);
+            await service.SaveServiceSetAsync(tenant, body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, expected, dryRun, context.RequestAborted).ConfigureAwait(false);
             var applied = new ServiceAttributeSet(Guid.Empty, tenant, CallerAttributeNameRules.CanonicalApplicationId(body.ApplicationId ?? string.Empty), body.Attribute ?? string.Empty, body.Values ?? [], FilterApprovalStatus.Active);
             var setHash = applied.ComputeValuesHash();
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(setHash);
-            return Results.Ok(new { status = "Active", hash = setHash });
+            return Results.Ok(new { status = ApiStatusValues.Active, hash = setHash });
         });
 
     // ---- simulation ------------------------------------------------------------------------------------------------------------------

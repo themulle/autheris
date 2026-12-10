@@ -238,6 +238,7 @@ public sealed partial class GovernanceDomainService(
         Guid domainId,
         int expectedVersion,
         UpdateGovernanceDomainInput cmd,
+        bool dryRun = false,
         CancellationToken ct = default)
     {
         if (!_capabilities.IsGovernance(caller.Principal, tenant))
@@ -275,7 +276,7 @@ public sealed partial class GovernanceDomainService(
         {
             return new DomainServiceResult<GovernanceDomain>(
                 DomainServiceStatus.VersionMismatch,
-                ErrorCode: "VERSION_MISMATCH",
+                ErrorCode: "PRECONDITION_FAILED",
                 ErrorMessage: "Governance domain version does not match If-Match.");
         }
 
@@ -293,6 +294,11 @@ public sealed partial class GovernanceDomainService(
             return delegatedError;
         }
 
+        if (dryRun)
+        {
+            return Ok(updatedModel with { Version = before.Version }); // GOV-3: the stored row's version, never the prospective one
+        }
+
         var outcome = await RunAtomicWriteAsync<GovernanceDomain>(async innerCt =>
         {
             var result = await _domains.UpsertAsync(updatedModel, expectedVersion, caller.UserSid, innerCt).ConfigureAwait(false);
@@ -302,7 +308,7 @@ public sealed partial class GovernanceDomainService(
             {
                 var current = await _domains.GetAsync(tenant, domainId, innerCt).ConfigureAwait(false);
                 return current is not null && current.Version != expectedVersion
-                    ? (new(DomainServiceStatus.VersionMismatch, ErrorCode: "VERSION_MISMATCH", ErrorMessage: "Governance domain version does not match If-Match."), null)
+                    ? (new(DomainServiceStatus.VersionMismatch, ErrorCode: "PRECONDITION_FAILED", ErrorMessage: "Governance domain version does not match If-Match."), null)
                     : (new(DomainServiceStatus.Conflict, ErrorCode: "DOMAIN_CONFLICT", ErrorMessage: "A governance domain with that name already exists."), null);
             }
 
@@ -347,7 +353,7 @@ public sealed partial class GovernanceDomainService(
         {
             return new DomainServiceResult<bool>(
                 DomainServiceStatus.VersionMismatch,
-                ErrorCode: "VERSION_MISMATCH",
+                ErrorCode: "PRECONDITION_FAILED",
                 ErrorMessage: "Governance domain version does not match If-Match.");
         }
 
@@ -358,7 +364,7 @@ public sealed partial class GovernanceDomainService(
         var outcome = await RunAtomicWriteAsync<bool>(async innerCt =>
         {
             if (!await _domains.DeleteAsync(tenant, domainId, expectedVersion, innerCt).ConfigureAwait(false))
-                return (new(DomainServiceStatus.VersionMismatch, ErrorCode: "VERSION_MISMATCH", ErrorMessage: "Governance domain version does not match If-Match."), null);
+                return (new(DomainServiceStatus.VersionMismatch, ErrorCode: "PRECONDITION_FAILED", ErrorMessage: "Governance domain version does not match If-Match."), null);
             return (new(DomainServiceStatus.Deleted, true), c => RecordDomainAuditAsync(tenant, caller.UserSid, domainId, "deleted", before, null, c));
         }, ct).ConfigureAwait(false);
 
@@ -381,6 +387,7 @@ public sealed partial class GovernanceDomainService(
         Guid domainId,
         string? rawOwnerGroupSid,
         int? expectedVersion = null,
+        bool dryRun = false,
         CancellationToken ct = default)
     {
         if (!_capabilities.IsGovernance(caller.Principal, tenant))
@@ -409,8 +416,13 @@ public sealed partial class GovernanceDomainService(
         {
             return new DomainServiceResult<GovernanceDomain>(
                 DomainServiceStatus.VersionMismatch,
-                ErrorCode: "VERSION_MISMATCH",
+                ErrorCode: "PRECONDITION_FAILED",
                 ErrorMessage: "Governance domain version does not match If-Match.");
+        }
+
+        if (dryRun)
+        {
+            return Ok(before with { OwnerGroupSid = ownerGroupSid }); // GOV-3: the stored row's version, never the prospective one
         }
 
         var outcome = await RunAtomicWriteAsync<GovernanceDomain>(async innerCt =>
@@ -419,7 +431,7 @@ public sealed partial class GovernanceDomainService(
             if (result.Status == GovernanceDomainWriteStatus.NotFound)
                 return (NotFound<GovernanceDomain>("DOMAIN_NOT_FOUND", "Governance domain was not found."), null);
             if (!result.Succeeded || result.Domain is null)
-                return (new(DomainServiceStatus.VersionMismatch, ErrorCode: "VERSION_MISMATCH", ErrorMessage: "Governance domain version conflict while assigning owner group."), null);
+                return (new(DomainServiceStatus.VersionMismatch, ErrorCode: "PRECONDITION_FAILED", ErrorMessage: "Governance domain version conflict while assigning owner group."), null);
             var assigned = result.Domain;
             return (Ok(assigned), c => RecordOwnerGroupAuditAsync(tenant, caller.UserSid, assigned, before.OwnerGroupSid, ownerGroupSid, c));
         }, ct).ConfigureAwait(false);
@@ -484,7 +496,7 @@ public sealed partial class GovernanceDomainService(
         Guid domainId,
         IReadOnlyList<Guid>? tableIds,
         CancellationToken ct = default) =>
-        AssignTablesAsync(caller, tenant, domainId, tableIds, datasets: null, ct);
+        AssignTablesAsync(caller, tenant, domainId, tableIds, datasets: null, ct: ct);
 
     public async Task<DomainServiceResult<int>> AssignTablesAsync(
         SecurityPrincipalContext caller,
@@ -492,6 +504,7 @@ public sealed partial class GovernanceDomainService(
         Guid domainId,
         IReadOnlyList<Guid>? tableIds,
         IReadOnlyList<string>? datasets,
+        bool dryRun = false,
         CancellationToken ct = default)
     {
         if (!_capabilities.IsGovernance(caller.Principal, tenant))
@@ -581,6 +594,11 @@ public sealed partial class GovernanceDomainService(
         }
 
         var distinct = resolvedIds.Distinct().ToList();
+        if (dryRun)
+        {
+            return Ok(distinct.Count);
+        }
+
         var previousContainers = distinct.Count > 0
             ? await _domains.GetContainersForTablesAsync(tenant, distinct, ct).ConfigureAwait(false)
             : null;

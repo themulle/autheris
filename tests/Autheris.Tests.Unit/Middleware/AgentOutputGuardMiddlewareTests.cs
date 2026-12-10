@@ -68,7 +68,6 @@ public sealed class AgentOutputGuardMiddlewareTests
     [Theory]
     [InlineData("/graphql")]
     [InlineData("/api/v1/sql")]
-    [InlineData("/api/sql")]
     [InlineData("/api/v1/sql/statements/abc")]
     public async Task AgentToken_EmailAndIban_AreScrubbed_OnGraphQlAndWebSql(string path)
     {
@@ -257,7 +256,7 @@ public sealed class AgentOutputGuardMiddlewareTests
     [InlineData("GET", "/api/v1/data/sales/public/customers/42")]
     [InlineData("GET", "/api/v1/data/sales/public/orders/bulk")]
     [InlineData("GET", "/api/v1/data/sales.public.customers")]
-    [InlineData("GET", "/api/v1/data/sales/public/customers/change-token")]
+    [InlineData("GET", "/api/v1/data/sales/public/customers/changes/token")]
     [InlineData("POST", "/api/v1/data/sales/public/customers/changes")]
     [InlineData("GET", "/api/v1/procedures/get_customers")]
     [InlineData("POST", "/api/v1/procedures/get_customers")]
@@ -349,7 +348,7 @@ public sealed class AgentOutputGuardMiddlewareTests
     [InlineData("GET", "/api/v1/sql/openapi.json", null, "application/json")]
     [InlineData("GET", "/api/v1/queries/openapi.json", null, "application/json")]
     [InlineData("GET", "/api/v1/procedures/openapi.json", null, "application/json")]
-    [InlineData("GET", "/odata/$metadata", null, "application/xml")]
+    [InlineData("GET", "/odata/v4/$metadata", null, "application/xml")]
     [InlineData("GET", "/api/v1/catalog/datasets", null, "application/json")]
     [InlineData("POST", "/mcp", "application/json, text/event-stream", "text/event-stream")]
     public async Task AgentToken_AllowListedNonDataRoutes_PassThrough(string method, string path, string? accept, string contentType)

@@ -137,9 +137,9 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
 
         // Ranking: name prefixes, then every granted (unrestricted) match before every ungranted (restricted) one.
         var rest = all.Skip(NamePrefixCount).ToList();
-        var firstUngranted = rest.FindIndex(static i => i.CallerState!.Access != "granted");
+        var firstUngranted = rest.FindIndex(static i => i.CallerState!.Access != "GRANTED");
         firstUngranted.ShouldBeGreaterThan(0);
-        rest.Skip(firstUngranted).ShouldAllBe(static i => i.CallerState!.Access != "granted");
+        rest.Skip(firstUngranted).ShouldAllBe(static i => i.CallerState!.Access != "GRANTED");
     }
 
     [Fact]
@@ -308,8 +308,8 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         // Name prefixes first, then every granted match before every ungranted one; the ungranted ones share one visible score, so
         // they follow in key order.
         var rest = all.Skip(NamePrefixCount).ToList();
-        var firstUngranted = rest.FindIndex(static i => i.CallerState!.Access != "granted");
-        firstUngranted.ShouldBe(rest.Count(static i => i.CallerState!.Access == "granted"));
+        var firstUngranted = rest.FindIndex(static i => i.CallerState!.Access != "GRANTED");
+        firstUngranted.ShouldBe(rest.Count(static i => i.CallerState!.Access == "GRANTED"));
         var ungranted = rest.Skip(firstUngranted).Select(static i => i.ObjectId).ToList();
         ungranted.ShouldBe(ungranted.Order(StringComparer.OrdinalIgnoreCase).ToList());
 

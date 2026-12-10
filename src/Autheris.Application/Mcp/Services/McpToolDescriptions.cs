@@ -52,18 +52,16 @@ internal static class McpToolDescriptions
         var hints = new McpAccessHints(switches);
         var hasGql = hints.Tool(McpDatasetTools.QueryGraphQl);
         var hasSql = hints.Tool(McpDatasetTools.QuerySql);
-        var hasList = hints.Tool(McpDatasetTools.ListDatasets);
+        var hasList = hints.Tool(McpDatasetTools.SearchCatalog);
 
         return canonical.Name switch
         {
             McpDatasetTools.QueryGraphQl => canonical with { Description = hints.QueryGraphQlDescription() },
-            McpDatasetTools.ListDatasets => ApplyListDatasets(canonical, hints, hasGql),
             McpDatasetTools.DescribeDataset => ApplyDescribeDataset(canonical, hasGql, hasSql, hasList),
             McpDatasetTools.DescribeMyAccess => ApplyDescribeMyAccess(canonical, hasGql, hasSql, hasList),
             McpDatasetTools.SampleRows => ApplyDatasetRefSchema(canonical, hasList),
             McpDatasetTools.RequestAccess => ApplyDatasetRefSchema(canonical, hasList),
-            McpDatasetTools.SearchCatalog => ApplySearchCatalog(canonical, hasList),
-            McpDatasetTools.FindRelevantTables => ApplyFindRelevantTables(canonical, hasList),
+            McpDatasetTools.SearchCatalog => ApplySearchCatalog(canonical, hints, hasGql),
             McpDatasetTools.ListContainers => hints.Tool(McpDatasetTools.RequestAccess)
                 ? canonical
                 : canonical with
@@ -82,26 +80,6 @@ internal static class McpToolDescriptions
                 },
             _ => canonical
         };
-    }
-
-    private static McpToolDefinition ApplyListDatasets(McpToolDefinition canonical, McpAccessHints hints, bool hasGql)
-    {
-        var description = hints.ListDatasetsDescription();
-        if (hasGql)
-        {
-            return canonical with { Description = description };
-        }
-
-        var schema = TransformSchema(canonical.InputJsonSchema, props =>
-        {
-            props.Remove("graphQlField");
-            SetPropertyDescription(
-                props,
-                "format",
-                "Output format: 'full' (default) or 'compact': each dataset as id, display name (only when it differs from the table name), first sentence of the description, sensitivity and access status; no column count, tags, size or access paths.");
-        });
-
-        return canonical with { Description = description, InputJsonSchema = schema };
     }
 
     private static McpToolDefinition ApplyDescribeDataset(McpToolDefinition canonical, bool hasGql, bool hasSql, bool hasList)
@@ -141,6 +119,10 @@ internal static class McpToolDescriptions
                     props,
                     "relations",
                     "Optional term; only relations whose target dataset contains it are returned.");
+                SetPropertyDescription(
+                    props,
+                    "format",
+                    "'full' (default) or 'compact': token-efficient schema of one or more datasets (dataset or datasets): description, columns (name, type, primaryKey, access) and declared join relations, without profiling, examples or access paths. compact accepts dataset, datasets, include (only relations is honoured: without it relations are returned) and language.");
             }
             else if (!hasList || !hasSql)
             {
@@ -223,42 +205,24 @@ internal static class McpToolDescriptions
         return canonical with { InputJsonSchema = schema };
     }
 
-    private static McpToolDefinition ApplySearchCatalog(McpToolDefinition canonical, bool hasList)
+    private static McpToolDefinition ApplySearchCatalog(McpToolDefinition canonical, McpAccessHints hints, bool hasGql)
     {
-        if (hasList)
+        var description = hints.SearchCatalogDescription();
+        if (hasGql)
         {
-            return canonical;
+            return canonical with { Description = description };
         }
 
         var schema = TransformSchema(canonical.InputJsonSchema, props =>
         {
+            props.Remove("graphQlField");
             SetPropertyDescription(
                 props,
-                "tag",
-                "Optional exact tag filter (case-insensitive); only datasets carrying the tag are returned.");
-            SetPropertyDescription(
-                props,
-                "accessStatus",
-                "Optional: only tables with this accessStatus for you (GRANTED: you can read it; REQUEST_ACCESS: request access first). Applied before ranking and the limit.");
+                "format",
+                "Without query only: 'full' (default) or 'compact': each dataset as id, display name (only when it differs from the table name), first sentence of the description, sensitivity and access status; no column count, tags, size or access paths.");
         });
 
-        return canonical with { InputJsonSchema = schema };
-    }
-
-    private static McpToolDefinition ApplyFindRelevantTables(McpToolDefinition canonical, bool hasList)
-    {
-        if (hasList)
-        {
-            return canonical;
-        }
-
-        var schema = TransformSchema(canonical.InputJsonSchema, props =>
-            SetPropertyDescription(
-                props,
-                "accessStatus",
-                "Optional: only tables with this accessStatus for you (GRANTED: you can read it; REQUEST_ACCESS: request access first). Applied before ranking and the limit."));
-
-        return canonical with { InputJsonSchema = schema };
+        return canonical with { Description = description, InputJsonSchema = schema };
     }
 
     private static McpToolDefinition ApplyDescribeApi(McpToolDefinition canonical, IReadPathSwitches switches)
@@ -282,7 +246,7 @@ internal static class McpToolDescriptions
 
     private static string DatasetIdDescription(bool hasList, bool hasGql, bool hasSql)
     {
-        var listPart = hasList ? " as returned by list_datasets" : string.Empty;
+        var listPart = hasList ? " as returned by search_catalog" : string.Empty;
         var alts = new List<string>(2);
         if (hasGql) alts.Add("graphQlField");
         if (hasSql) alts.Add("sqlName");
@@ -292,14 +256,14 @@ internal static class McpToolDescriptions
 
     private static string GraphQlFieldDescription(bool hasList, bool hasSql)
     {
-        var listPart = hasList ? " as returned by list_datasets" : string.Empty;
+        var listPart = hasList ? " as returned by search_catalog" : string.Empty;
         var altPart = hasSql ? "dataset and sqlName" : "dataset";
         return $"Exact GraphQL root query field{listPart} (case-sensitive); alternative to {altPart}.";
     }
 
     private static string SqlNameDescription(bool hasList, bool hasGql)
     {
-        var listPart = hasList ? " as returned by list_datasets" : string.Empty;
+        var listPart = hasList ? " as returned by search_catalog" : string.Empty;
         var altPart = hasGql ? "dataset and graphQlField" : "dataset";
         return $"Exact three-part SQL name{listPart} (catalog.schema.table); alternative to {altPart}.";
     }

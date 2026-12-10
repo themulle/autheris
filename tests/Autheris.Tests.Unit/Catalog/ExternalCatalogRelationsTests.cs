@@ -48,7 +48,7 @@ public sealed class ExternalCatalogRelationsTests
         relations.GetProperty("incomingCount").GetInt32().ShouldBe(0);
         var outgoing = relations.GetProperty("outgoing").EnumerateArray().ToList();
         outgoing.Select(static o => o.GetProperty("target").GetProperty("name").GetString()).ShouldBe(["customers", "products"]);
-        outgoing[0].GetProperty("kind").GetString().ShouldBe("foreign_key");
+        outgoing[0].GetProperty("kind").GetString().ShouldBe("FOREIGN_KEY");
         outgoing[0].GetProperty("target").GetProperty("objectId").GetString().ShouldBe(customers.Identifier.ToString());
         var pair = outgoing[0].GetProperty("columns").EnumerateArray().Single();
         pair.GetProperty("from").GetString().ShouldBe("customer_id");

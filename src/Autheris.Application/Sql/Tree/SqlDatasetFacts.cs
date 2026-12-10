@@ -168,7 +168,7 @@ public static class SqlDatasetFacts
 
             if (protection is not null && protection.Container.Id != Guid.Empty)
             {
-                var kind = protection.Container.Kind.ToString();
+                var kind = protection.Container.Kind.ToWire();
                 if (!string.IsNullOrWhiteSpace(kind))
                 {
                     result[table.Identifier] = new SqlDatasetFactContainer(kind, protection.Container.Id);

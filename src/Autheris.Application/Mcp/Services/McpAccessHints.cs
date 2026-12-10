@@ -7,7 +7,7 @@ using Autheris.Application.Mcp.Interfaces;
 
 /// <summary>
 /// The access hints a client reads (catalog guidance, endpoint and dataset access paths, the
-/// <c>list_datasets</c> description, the server instructions). Reads only the startup switches, names a tool only when
+/// <c>search_catalog</c> description, the server instructions). Reads only the startup switches, names a tool only when
 /// its switch is on (null switches fail closed) and never names a disabled feature. Stateless: no cache
 /// is shared between instances. The switches are startup-only, so a hint built at startup cannot go stale; execution
 /// enforces <see cref="IReadPathSwitches.IsToolEnabled"/> independently and a hint never grants access.
@@ -70,15 +70,15 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
     /// <summary>Discovery and schema tools named in the catalog tips; empty when none is enabled.</summary>
     public string Tip(int total)
     {
-        var find = Quoted(McpDatasetTools.FindRelevantTables, McpDatasetTools.SearchCatalog);
-        var schema = Quoted(McpDatasetTools.GetTableSchema, McpDatasetTools.DescribeDataset);
+        var find = Quoted(McpDatasetTools.SearchCatalog);
+        var schema = Tool(McpDatasetTools.DescribeDataset) ? $"'{McpDatasetTools.DescribeDataset}' with format 'compact'" : string.Empty;
         if (find.Length == 0 && schema.Length == 0)
         {
             return string.Empty;
         }
 
         var sentence = new List<string>(2);
-        if (find.Length > 0) sentence.Add($"use {find} for natural language discovery");
+        if (find.Length > 0) sentence.Add($"use {find} with a query for natural language discovery");
         if (schema.Length > 0) sentence.Add($"use {schema} for concise schemas");
         return $" [Tip: Catalog contains {total} datasets. For token-efficient querying, {string.Join(", and ", sentence)}.]";
     }
@@ -86,45 +86,31 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
     /// <summary>The overview tail: other discovery tools, only the enabled ones.</summary>
     public string OverviewGuidance(int tables, int domains)
     {
-        var find = Quoted(McpDatasetTools.FindRelevantTables, McpDatasetTools.SearchCatalog);
-        var text = Tool(McpDatasetTools.ListDatasets)
-            ? $"Catalog contains {tables} tables across {domains} domains. Use 'domain' parameter in list_datasets"
-            : $"Catalog contains {tables} tables across {domains} domains";
-        return find.Length == 0 ? text + "." : $"{text}, or use {find} for natural language table discovery.";
+        return Tool(McpDatasetTools.SearchCatalog)
+            ? $"Catalog contains {tables} tables across {domains} domains. Use the 'domain' parameter of search_catalog, or a query for natural language table discovery."
+            : $"Catalog contains {tables} tables across {domains} domains.";
     }
 
     public string GraphQlEndpointDescription() =>
         "Preferred query path: query, filter, sort, page and follow relations between datasets in one request." +
         (Tool(McpDatasetTools.QueryGraphQl) ? " Use the query_graphql tool." : string.Empty);
 
-    public string ListDatasetsDescription()
+    /// <summary>The <c>search_catalog</c> description; names the next tools only when they are enabled.</summary>
+    public string SearchCatalogDescription()
     {
-        var hasGql = Tool(McpDatasetTools.QueryGraphQl);
-        var hasSql = Tool(McpDatasetTools.QuerySql);
-        var hasDataset = Tool(McpDatasetTools.QueryDataset);
-
-        var lead = hasGql
-            ? "Lists the datasets (tables) you may query with their GraphQL field, and all protocols of the gateway (format 'compact' leaves out the GraphQL field and the protocols)."
-            : hasSql
-                ? "Lists the datasets (tables) you may query with their SQL name, and all protocols of the gateway (format 'compact' leaves out the SQL name and the protocols)."
-                : hasDataset
-                    ? "Lists the datasets (tables) you may query and all protocols of the gateway (format 'compact' leaves out the protocols)."
-                    : "Lists the datasets (tables) in the catalog (format 'compact' leaves out extended metadata).";
-
         var next = new List<string>(2);
         if (Tool(McpDatasetTools.DescribeDataset)) next.Add("call describe_dataset");
-        if (hasGql) next.Add("query with query_graphql");
-        else if (hasSql) next.Add("query with query_sql");
-        else if (hasDataset) next.Add("query with query_dataset");
-        return lead + (next.Count == 0 ? string.Empty : " Start here, then " + string.Join(" and ", next) + ".");
+        if (Tool(McpDatasetTools.QueryGraphQl)) next.Add("query with query_graphql");
+        else if (Tool(McpDatasetTools.QuerySql)) next.Add("query with query_sql");
+        else if (Tool(McpDatasetTools.QueryDataset)) next.Add("query with query_dataset");
+        return McpDatasetTools.SearchCatalogLead + (next.Count == 0 ? string.Empty : " Start here, then " + string.Join(" and ", next) + ".");
     }
 
     public string ServerInstructions()
     {
         var text = "Autheris is a governed data gateway. Results are filtered and masked for your identity; hidden datasets and columns do not appear.";
         var steps = new List<string>(3);
-        var find = Plain(McpDatasetTools.FindRelevantTables, McpDatasetTools.SearchCatalog);
-        if (find.Length > 0) steps.Add($"call {find} to find candidate tables and foreign key join conditions");
+        if (Tool(McpDatasetTools.SearchCatalog)) steps.Add("call search_catalog to find candidate tables (includeJoins: true adds the join conditions)");
         var queryRule = QueryToolRule();
         if (Tool(McpDatasetTools.DescribeDataset))
         {
@@ -133,10 +119,6 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
                 : "keys and relations";
             var beforeQuery = queryRule.Length > 0 ? " before you write a query" : string.Empty;
             steps.Add($"call describe_dataset (without brief) for the columns, {describeDetails}{beforeQuery}");
-        }
-        else if (Tool(McpDatasetTools.GetTableSchema))
-        {
-            steps.Add("call get_table_schema for the columns");
         }
 
         if (queryRule.Length > 0) steps.Add("query the data");
@@ -152,7 +134,7 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
         }
 
         var tail = new List<string>(2);
-        if (Tool(McpDatasetTools.ListDatasets)) tail.Add("Use list_datasets(overview: true) for domain summaries.");
+        if (Tool(McpDatasetTools.SearchCatalog)) tail.Add("Use search_catalog(overview: true) for domain summaries.");
         if (Tool(McpDatasetTools.SampleRows)) tail.Add("sample_rows inspects sample records.");
         return tail.Count == 0 ? text : text + "\n" + string.Join(' ', tail);
     }
@@ -177,17 +159,13 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
     /// <summary>The tip under the catalog summary; null when no discovery or schema tool is enabled.</summary>
     public string? CatalogSummaryTip()
     {
-        var find = BacktickList(McpDatasetTools.FindRelevantTables, McpDatasetTools.SearchCatalog);
+        var find = BacktickList(McpDatasetTools.SearchCatalog);
         var hasQuery = HasAnyQueryTool();
         string? schema = null;
         if (Tool(McpDatasetTools.DescribeDataset))
         {
             schema = $"`{McpDatasetTools.DescribeDataset}` for the columns, "
                 + (Tool(McpDatasetTools.QueryGraphQl) ? "GraphQL field and relations" : "keys and relations");
-        }
-        else if (Tool(McpDatasetTools.GetTableSchema))
-        {
-            schema = $"`{McpDatasetTools.GetTableSchema}` for the columns";
         }
 
         if (find.Length == 0 && schema is null) return null;
@@ -201,7 +179,7 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
     public string ExplorePromptText(string ds)
     {
         var steps = new List<string>(3);
-        var inspect = Plain(McpDatasetTools.DescribeDataset, McpDatasetTools.GetMyPermissions);
+        var inspect = Plain(McpDatasetTools.DescribeDataset, McpDatasetTools.DescribeMyAccess);
         if (inspect.Length > 0) steps.Add($"Call {inspect} for '{ds}' to view accessible columns, data types, and masking rules.");
         if (Tool(McpDatasetTools.SampleRows)) steps.Add("Call sample_rows with count=5 to inspect representative records.");
         var query = Plain(McpDatasetTools.QueryGraphQl, McpDatasetTools.QuerySql, McpDatasetTools.QueryDataset);

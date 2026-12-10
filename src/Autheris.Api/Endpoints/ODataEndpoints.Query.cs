@@ -16,14 +16,10 @@ using Autheris.Domain.Interfaces;
 using Autheris.Application.OData;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
 public static partial class ODataEndpoints
 {
-    /// <summary>
-    /// Befund 4a.2 & SR15-31: Support single-segment entity set name path (/odata/v4/lwetem_prod_md_crane) as an alias
-    /// matching the OData 4.0 CSDL EntitySet name, strictly isolated to the caller's tenant catalog.
-    /// </summary>
+    /// <summary>True for the HTTP methods the read-only OData surface refuses with 405.</summary>
     internal static bool IsWriteMethod(string? method) =>
         HttpMethods.IsPost(method ?? string.Empty) ||
         HttpMethods.IsPut(method ?? string.Empty) ||
@@ -31,37 +27,22 @@ public static partial class ODataEndpoints
         HttpMethods.IsDelete(method ?? string.Empty) ||
         string.Equals(method, "MERGE", StringComparison.OrdinalIgnoreCase);
 
-    internal static IResult HandleBatchMethodNotAllowed(HttpContext context)
-    {
-        context.Response.Headers["OData-Version"] = "4.0";
-        context.Response.Headers.Allow = "GET, HEAD, OPTIONS";
-        return ODataError(StatusCodes.Status405MethodNotAllowed, "MethodNotAllowed", "OData $batch requests are not permitted. The gateway OData surface is strictly read-only.");
-    }
-
-    /// <summary>The answer for an entity set that cannot be resolved: denied outside Development (no existence oracle), not found in Development.</summary>
-    private static IResult UnknownEntitySet(HttpContext context)
-    {
-        var env = context.RequestServices?.GetService<IHostEnvironment>();
-        if (env != null && !env.IsDevelopment())
-        {
-            return Results.Json(
-                new { error = new { code = "ACCESS_DENIED", message = "Access to the table is denied or the table does not exist." } },
-                statusCode: StatusCodes.Status403Forbidden,
-                contentType: "application/json;odata.metadata=minimal;charset=utf-8"
-            );
-        }
-
-        return Results.NotFound(new { error = new { code = "ResourceNotFound", message = "The requested entity set was not found." } });
-    }
+    /// <summary>
+    /// The answer for an entity set that cannot be resolved: the same status, code and message as a table hidden from the caller, in
+    /// every environment (no existence oracle).
+    /// </summary>
+    private static IResult UnknownEntitySet() =>
+        ODataError(StatusCodes.Status403Forbidden, ODataErrorCodes.AccessDenied, ODataErrorCodes.AccessDeniedMessage);
 
     internal static async Task<IResult> HandleFlatEntitySetRequestAsync(
         string entitySetName,
         IODataHandler odataHandler,
         HttpContext context)
     {
+        // A '$' segment ($batch, $metadata typos) is no entity set name: the OData not-found body, never a bare status.
         if (entitySetName.StartsWith('$', StringComparison.Ordinal))
         {
-            return Results.NotFound();
+            return ODataError(StatusCodes.Status404NotFound, ODataErrorCodes.ResourceNotFound, ODataErrorCodes.FixedMessage(ODataErrorCodes.ResourceNotFound)!);
         }
 
         // DT-A-7: the name resolves within the caller's authorized table set (the default tenant, the catalog owner, sees every table;
@@ -77,7 +58,7 @@ public static partial class ODataEndpoints
                 return metricResult;
             }
 
-            return UnknownEntitySet(context);
+            return UnknownEntitySet();
         }
 
         return await HandleEntitySetRequestAsync(
@@ -100,7 +81,7 @@ public static partial class ODataEndpoints
         // A segment that can never name a table (a dot, a control character) is answered like an unknown entity set, never as a server error.
         if (!TableIdentifier.TryCreate(domain, schema, tableName, out var tableId))
         {
-            return UnknownEntitySet(context);
+            return UnknownEntitySet();
         }
 
         // A short product route (/products/<schema>/<name>) names the product object of the request tenant.
@@ -122,11 +103,7 @@ public static partial class ODataEndpoints
         {
             if (!int.TryParse(topVal, out var t) || t < 0)
             {
-                return Results.Json(
-                    new { error = new { code = "InvalidQueryOption", message = "The query parameter '$top' must be a non-negative integer." } },
-                    statusCode: StatusCodes.Status400BadRequest,
-                    contentType: "application/json;odata.metadata=minimal;charset=utf-8"
-                );
+                return ODataError(StatusCodes.Status400BadRequest, ODataErrorCodes.InvalidQueryOption, "The query parameter '$top' must be a non-negative integer.");
             }
             top = t;
         }
@@ -136,19 +113,11 @@ public static partial class ODataEndpoints
         {
             if (!long.TryParse(skipVal, out var s) || s < 0)
             {
-                return Results.Json(
-                    new { error = new { code = "InvalidQueryOption", message = "The query parameter '$skip' must be a non-negative integer." } },
-                    statusCode: StatusCodes.Status400BadRequest,
-                    contentType: "application/json;odata.metadata=minimal;charset=utf-8"
-                );
+                return ODataError(StatusCodes.Status400BadRequest, ODataErrorCodes.InvalidQueryOption, "The query parameter '$skip' must be a non-negative integer.");
             }
             if (s > ODataHandler.MaxSkip)
             {
-                return Results.Json(
-                    new { error = new { code = "InvalidQueryOption", message = $"The query parameter '$skip' must not exceed {ODataHandler.MaxSkip}." } },
-                    statusCode: StatusCodes.Status400BadRequest,
-                    contentType: "application/json;odata.metadata=minimal;charset=utf-8"
-                );
+                return ODataError(StatusCodes.Status400BadRequest, ODataErrorCodes.InvalidQueryOption, $"The query parameter '$skip' must not exceed {ODataHandler.MaxSkip}.");
             }
             skip = (int)s;
         }
@@ -161,7 +130,7 @@ public static partial class ODataEndpoints
         {
             if (!bool.TryParse(countVal, out includeCount))
             {
-                return ODataError(StatusCodes.Status400BadRequest, "InvalidQueryOption", "The query parameter '$count' must be 'true' or 'false'.");
+                return ODataError(StatusCodes.Status400BadRequest, ODataErrorCodes.InvalidQueryOption, "The query parameter '$count' must be 'true' or 'false'.");
             }
         }
         else if (context.Request.Query.TryGetValue("$inlinecount", out var inlineCountVal))
@@ -175,7 +144,7 @@ public static partial class ODataEndpoints
             var acceptEval = ParquetContentNegotiation.Evaluate(context.Request);
             if (!acceptEval.ParquetPreferred && !acceptEval.HasJsonAlternative)
             {
-                return Results.StatusCode(StatusCodes.Status406NotAcceptable);
+                return ODataError(StatusCodes.Status406NotAcceptable, ODataErrorCodes.NotAcceptable, ODataErrorCodes.FixedMessage(ODataErrorCodes.NotAcceptable)!);
             }
         }
 
@@ -270,13 +239,13 @@ public static partial class ODataEndpoints
         {
             if (key.StartsWith('$', StringComparison.Ordinal))
             {
-                return ODataError(StatusCodes.Status400BadRequest, "InvalidQueryOption", "The '/$count' segment takes no query options.");
+                return ODataError(StatusCodes.Status400BadRequest, ODataErrorCodes.InvalidQueryOption, "The '/$count' segment takes no query options.");
             }
         }
 
         if (!TableIdentifier.TryCreate(domain, schema, tableName, out var countTable))
         {
-            return UnknownEntitySet(context);
+            return UnknownEntitySet();
         }
 
         countTable = RequestCatalogNames.Expand(context, countTable);
@@ -335,15 +304,15 @@ public static partial class ODataEndpoints
             var shownKey = key.Length > 64 ? key[..64] : key;
             if (NotImplementedSystemQueryOptions.Contains(key))
             {
-                return ODataError(StatusCodes.Status501NotImplemented, "NotImplemented", $"The query option '{shownKey}' is not supported by this service.");
+                return ODataError(StatusCodes.Status501NotImplemented, ODataErrorCodes.NotImplemented, $"The query option '{shownKey}' is not supported by this service.");
             }
             if (!SupportedSystemQueryOptions.Contains(key))
             {
-                return ODataError(StatusCodes.Status400BadRequest, "InvalidQueryOption", $"The query option '{shownKey}' is unknown.");
+                return ODataError(StatusCodes.Status400BadRequest, ODataErrorCodes.InvalidQueryOption, $"The query option '{shownKey}' is unknown.");
             }
             if (values.Count > 1)
             {
-                return ODataError(StatusCodes.Status400BadRequest, "InvalidQueryOption", $"The query option '{shownKey}' must not be specified more than once.");
+                return ODataError(StatusCodes.Status400BadRequest, ODataErrorCodes.InvalidQueryOption, $"The query option '{shownKey}' must not be specified more than once.");
             }
             if (string.Equals(key, "$format", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(values.ToString(), "json", StringComparison.OrdinalIgnoreCase) &&
@@ -351,7 +320,7 @@ public static partial class ODataEndpoints
                 !string.Equals(values.ToString(), "application/vnd.apache.parquet", StringComparison.OrdinalIgnoreCase) &&
                 !values.ToString().StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
             {
-                return ODataError(StatusCodes.Status400BadRequest, "InvalidQueryOption", "The query option '$format' supports 'json' and 'parquet' only.");
+                return ODataError(StatusCodes.Status400BadRequest, ODataErrorCodes.InvalidQueryOption, "The query option '$format' supports 'json' and 'parquet' only.");
             }
         }
 
@@ -365,16 +334,12 @@ public static partial class ODataEndpoints
             contentType: "application/json;odata.metadata=minimal;charset=utf-8");
 
     /// <summary>
-    /// Resolves the canonical OData service root URL based on whether the caller accessed /odata/v4 or /odata.
-    /// Preserves request scheme, host, path base (if reverse proxied), and the appropriate base segment.
+    /// Resolves the OData service root URL (<c>/odata/v4</c>), keeping the request scheme, host and path base (reverse proxy).
     /// </summary>
     internal static string ResolveServiceRoot(HttpContext context)
     {
-        var path = context.Request.Path.Value ?? string.Empty;
-        var isV4 = path.StartsWith("/odata/v4", StringComparison.OrdinalIgnoreCase);
-        var baseSegment = isV4 ? "/odata/v4" : "/odata";
         var pathBase = context.Request.PathBase.Value?.TrimEnd('/') ?? string.Empty;
-        return $"{context.Request.Scheme}://{context.Request.Host}{pathBase}{baseSegment}";
+        return $"{context.Request.Scheme}://{context.Request.Host}{pathBase}/odata/v4";
     }
 
     /// <summary>

@@ -79,6 +79,7 @@ public static partial class ClassificationAdminEndpoints
             // The mask rule is read with the same caller, scope and authorization as the classification itself.
             var rule = await service.GetMaskRuleAsync(caller, code, parsedScope, ct).ConfigureAwait(false);
             var maskRule = rule.Status == ClassificationAdminStatus.Ok ? ToResponse(rule.Value!) : null;
+            http.Response.Headers.ETag = IfMatchPrecondition.ToETag(ClassificationAdminService.EntityTag(result.Value!.Version));
             return Results.Ok(ToDetailResponse(result.Value!, maskRule));
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
@@ -100,16 +101,24 @@ public static partial class ClassificationAdminEndpoints
                 return InvalidScope(http);
             }
 
+            if (!DryRunQuery.TryRead(http, out var dryRun, out var dryRunError))
+            {
+                return dryRunError!;
+            }
+
             if (body is null || !TryParseDefinition(body, out var input))
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The classification definition is not valid.", http);
             }
 
-            var result = await service.UpsertClassificationAsync(BuildCaller(http), code, input, parsedScope, ct).ConfigureAwait(false);
-            return ToResult(result, http, ToResponse);
+            DryRunQuery.MarkAudit(http, dryRun);
+            var result = await service.UpsertClassificationAsync(
+                BuildCaller(http), code, input, parsedScope, IfMatchPrecondition.ReadDeferred(http), dryRun, ct).ConfigureAwait(false);
+            return ToResult(result, http, c => WithETag(http, c.Version, ToResponse(c)));
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationChanged)
+        .WithIfMatch()
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
 
@@ -127,16 +136,24 @@ public static partial class ClassificationAdminEndpoints
                 return InvalidScope(http);
             }
 
+            if (!DryRunQuery.TryRead(http, out var dryRun, out var dryRunError))
+            {
+                return dryRunError!;
+            }
+
             if (body is null || !TryParseMaskRule(body, out var input))
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The mask rule is not valid.", http);
             }
 
-            var result = await service.UpsertMaskRuleAsync(BuildCaller(http), code, input, parsedScope, ct).ConfigureAwait(false);
-            return ToResult(result, http, ToResponse);
+            DryRunQuery.MarkAudit(http, dryRun);
+            var result = await service.UpsertMaskRuleAsync(
+                BuildCaller(http), code, input, parsedScope, IfMatchPrecondition.ReadDeferred(http), dryRun, ct).ConfigureAwait(false);
+            return ToResult(result, http, r => WithETag(http, r.Version, ToResponse(r)));
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.MaskRuleChanged)
+        .WithIfMatch()
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
 
@@ -180,8 +197,23 @@ public static partial class ClassificationAdminEndpoints
             ClassificationAdminStatus.NotFound => ApiProblems.NotFound(result.ErrorCode ?? ApiErrorCodes.ResourceNotFound, "The requested resource was not found.", http),
             ClassificationAdminStatus.Forbidden => ApiProblems.Forbidden(result.ErrorCode ?? ApiErrorCodes.AccessDenied, "The caller is not permitted to perform this classification change.", http),
             ClassificationAdminStatus.Conflict => ApiProblems.Conflict(result.ErrorCode ?? ApiErrorCodes.Conflict, "The classification is still referenced.", http),
+            ClassificationAdminStatus.PreconditionFailed => IfMatchPrecondition.Failed(http),
             _ => ApiProblems.BadRequest(result.ErrorCode ?? ApiErrorCodes.BadRequest, "The classification request is not valid.", http)
         };
+
+    /// <summary>
+    /// Sets the entity tag (the row version) of a written classification or mask rule. A dry run answers the stored row's version, and no tag
+    /// when there is no row yet (version 0): a tag is only ever one a stored row carries.
+    /// </summary>
+    internal static object WithETag(HttpContext http, int version, object response)
+    {
+        if (version > 0)
+        {
+            http.Response.Headers.ETag = IfMatchPrecondition.ToETag(ClassificationAdminService.EntityTag(version));
+        }
+
+        return response;
+    }
 
     private static bool TryParseDefinition(ClassificationDefinitionRequest body, out ClassificationDefinitionInput input)
     {

@@ -93,7 +93,7 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
 
         var state = await GetCallerStateAsync(harness, table, User());
 
-        state.GetProperty("access").GetString().ShouldBe("granted");
+        state.GetProperty("access").GetString().ShouldBe("GRANTED");
         Description(state).ShouldBe("Only EU orders of your region.");
     }
 
@@ -191,7 +191,7 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
 
         var state = await GetCallerStateAsync(harness, table, User());
 
-        state.GetProperty("access").GetString().ShouldNotBe("granted");
+        state.GetProperty("access").GetString().ShouldNotBe("GRANTED");
         Description(state).ShouldBeNull();
     }
 
@@ -240,7 +240,7 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
 
         var state = await GetCallerStateAsync(harness, table, User());
 
-        state.GetProperty("access").GetString().ShouldBe("granted");
+        state.GetProperty("access").GetString().ShouldBe("GRANTED");
         Description(state).ShouldBeNull();
 
         var list = await harness.ListObjectsAsync(User());
@@ -299,7 +299,7 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
 
         var state = await GetCallerStateAsync(harness, table, User());
 
-        state.GetProperty("access").GetString().ShouldNotBe("granted");
+        state.GetProperty("access").GetString().ShouldNotBe("GRANTED");
         Description(state).ShouldBeNull();
     }
 }

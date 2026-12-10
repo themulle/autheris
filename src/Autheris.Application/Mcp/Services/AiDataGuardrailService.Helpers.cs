@@ -122,27 +122,29 @@ public sealed partial class AiDataGuardrailService
     /// never on a table name alone: a tool that parses table names from user input always reaches the decision point.
     /// </summary>
     private static bool IsCatalogToolTarget(McpToolDefinition tool, TableIdentifier table) =>
-        tool.Name.Equals("query_data_catalog", StringComparison.OrdinalIgnoreCase) ||
         tool.Name.Equals("get_golden_queries", StringComparison.OrdinalIgnoreCase) ||
-        // Metadata tools read no data rows; discovery visibility governs them. get_table_schema stays an access target per table.
+        // Metadata tools read no data rows; discovery visibility governs them. describe_dataset (also compact) stays an access target per table.
         (McpDatasetTools.IsDatasetTool(tool.Name) && !McpDatasetTools.ReadsRows(tool.Name) &&
-         !tool.Name.Equals(McpDatasetTools.GetTableSchema, StringComparison.OrdinalIgnoreCase) &&
          !tool.Name.Equals(McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase)) ||
         McpSemanticTools.IsSemanticTool(tool.Name) ||
         ((tool.Name.Equals("query_graphql", StringComparison.OrdinalIgnoreCase) ||
           tool.Name.Equals("simulate_query", StringComparison.OrdinalIgnoreCase)) && table.Equals(McpDatasetTools.CatalogTable)) ||
-        (tool.Name.Equals(McpDatasetTools.InvokeApi, StringComparison.OrdinalIgnoreCase) && table.Equals(McpDataTargetResolver.ApiNoTable));
+        (tool.Name.Equals(McpDatasetTools.InvokeApi, StringComparison.OrdinalIgnoreCase) && table.Equals(McpDataTargetResolver.ApiNoTable)) ||
+        // SHOW FUNCTIONS reads no table; the function reference decides the visibility of the named sources.
+        (tool.Name.Equals(McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase) && table.Equals(McpDataTargetResolver.SqlShowFunctions));
 
     /// <summary>
     /// describe_dataset with brief:true never emits value-bearing statistics. When not brief, a visible dataset for which the
     /// caller holds no data grant (such as an open container or a catalog grant) also emits no value-bearing statistics
     /// (DiscoveryAccessMapper withholds them unless the read decision is allowed); when the caller holds a data grant (or admin
-    /// view), the decision point decides so a policy denial blocks value-bearing profiles.
+    /// view), the decision point decides so a policy denial blocks value-bearing profiles. The compact format is never value-free.
     /// </summary>
     private async ValueTask<bool> IsValueFreeDescribeAsync(
         McpToolDefinition tool, string? argumentsJson, McpSessionContext sessionContext, TableIdentifier table, CancellationToken ct)
     {
-        if (!tool.Name.Equals(McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase))
+        // The compact format (former get_table_schema) always needs a data grant: every named dataset reaches the decision point.
+        if (!tool.Name.Equals(McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase) ||
+            McpDatasetTools.IsCompactDescribe(tool.Name, argumentsJson))
         {
             return false;
         }
@@ -205,6 +207,22 @@ public sealed partial class AiDataGuardrailService
         }
 
         return expanded ?? tables;
+    }
+
+    /// <summary>The resolved targets of a semantic statement with every <c>semantic.&lt;model&gt;</c> reference mapped to the tenant's semantic model.</summary>
+    private static IReadOnlyList<TableIdentifier> ExpandSemanticSqlReferences(IReadOnlyList<TableIdentifier> tables, string? defaultDataSource, TenantId tenant)
+    {
+        var expanded = new List<TableIdentifier>(tables.Count);
+        foreach (var table in tables)
+        {
+            var id = Autheris.Application.Catalog.CatalogObjectNames.ExpandSemanticSqlReference(table, defaultDataSource, tenant);
+            if (!expanded.Contains(id))
+            {
+                expanded.Add(id);
+            }
+        }
+
+        return expanded;
     }
 
     /// <summary>Reason codes of a denied decision for the audit trail: codes only, never predicate values or policy text.</summary>
@@ -369,7 +387,7 @@ public sealed partial class AiDataGuardrailService
         {
             return McpDataTargetResolver.ResolveInvokeApiTables(argumentsJson, sqlEngine, defaultDataSourceName);
         }
-        if (string.Equals(tool.Name, McpDatasetTools.GetTableSchema, StringComparison.OrdinalIgnoreCase))
+        if (McpDatasetTools.IsCompactDescribe(tool.Name, argumentsJson))
         {
             // Every requested dataset ('dataset' and each 'datasets' entry) is an ABAC target, parsed exactly as the executor parses
             // them; malformed or unresolvable arguments are null (fail closed).
@@ -493,7 +511,6 @@ public sealed partial class AiDataGuardrailService
     private static bool IsBuiltInTableTool(string name) =>
         name.Equals("query_customers", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("query_invoices", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("query_data_catalog", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("get_golden_queries", StringComparison.OrdinalIgnoreCase) ||
         McpDatasetTools.IsDatasetTool(name) ||
         McpSemanticTools.IsSemanticTool(name);
@@ -502,8 +519,7 @@ public sealed partial class AiDataGuardrailService
     {
         if (McpDatasetTools.IsDatasetTool(tool.Name)) return McpDatasetTools.ReadsRows(tool.Name);
         if (McpSemanticTools.IsSemanticTool(tool.Name)) return McpSemanticTools.ReadsRows(tool.Name);
-        if (tool.Name.Equals("get_golden_queries", StringComparison.OrdinalIgnoreCase) ||
-            tool.Name.Equals("query_data_catalog", StringComparison.OrdinalIgnoreCase))
+        if (tool.Name.Equals("get_golden_queries", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -732,7 +748,6 @@ public sealed partial class AiDataGuardrailService
     private static TableIdentifier? ParseTableIdentifierFromTool(McpToolDefinition tool, string? argumentsJson = null)
     {
         if (tool.TargetTable != null) return tool.TargetTable;
-        if (tool.Name.Equals("query_data_catalog", StringComparison.OrdinalIgnoreCase)) return new TableIdentifier("governance", "catalog", "assets");
         if (tool.Name.Equals("get_golden_queries", StringComparison.OrdinalIgnoreCase)) return new TableIdentifier("governance", "mcp", "golden_queries");
         if (McpDatasetTools.IsDatasetTool(tool.Name)) return McpDatasetTools.TargetTable(tool.Name, argumentsJson);
         if (McpSemanticTools.IsSemanticTool(tool.Name)) return McpSemanticTools.SemanticCatalogTable;
@@ -806,7 +821,6 @@ public sealed partial class AiDataGuardrailService
         {
             "query_customers" => $$"""{"tenantId":"{{encodedTenant}}","customers":[{"id":"CUST-1001","name":"Erika Mustermann","email":"erika.mustermann@acme-corp.com","iban":"DE89 3704 0044 0532 0130 00","healthCondition":"Diabetes Type 2","tier":"Enterprise"},{"id":"CUST-1002","name":"Max Mustermann","email":"max.mustermann@partner.org","iban":"DE12 5001 0517 0648 4898 90","tier":"Standard"}]}""",
             "query_invoices" => $$"""{"tenantId":"{{encodedTenant}}","invoices":[{"invoiceId":"INV-2026-001","amount":14500.00,"currency":"EUR","status":"PAID"},{"invoiceId":"INV-2026-002","amount":3200.50,"currency":"EUR","status":"PENDING"}]}""",
-            "query_data_catalog" => $$"""{"tenantId":"{{encodedTenant}}","assets":[{"tableName":"customers","classification":"CONFIDENTIAL","sensitivity":"HIGH","owner":"data-steward-sales@company.com","tags":["PII","GDPR.Article9","Financial"]}]}""",
             "get_golden_queries" => $$"""{"tenantId":"{{encodedTenant}}","queries":[{"id":"golden_customers_active","domain":"finance","tableName":"customers","title":"Get Active Customers with Account Details","queryText":"query GetActiveCustomers { customers(filter: { status: \"ACTIVE\" }) { id name email iban } }"}]}""",
             _ => JsonSerializer.Serialize(new
             {

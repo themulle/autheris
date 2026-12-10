@@ -182,9 +182,9 @@ public class ODataIntegrationTests : IClassFixture<ODataIntegrationTests.HostFix
     }
 
     [Theory]
-    [InlineData("?$top=-1", "InvalidQueryOption")]
-    [InlineData("?$top=notanumber", "InvalidQueryOption")]
-    [InlineData("?$skip=-5", "InvalidQueryOption")]
+    [InlineData("?$top=-1", "INVALID_QUERY_OPTION")]
+    [InlineData("?$top=notanumber", "INVALID_QUERY_OPTION")]
+    [InlineData("?$skip=-5", "INVALID_QUERY_OPTION")]
     public async Task ODataEntitySet_WithInvalidQueryOptions_Returns400BadRequest(string queryString, string expectedErrorCode)
     {
         var client = _factory.CreateClient();
@@ -204,7 +204,7 @@ public class ODataIntegrationTests : IClassFixture<ODataIntegrationTests.HostFix
         // Excel and WinInet send text/html in the Accept header by default
         client.DefaultRequestHeaders.Add("Accept", "text/html, application/xhtml+xml, application/json;odata.metadata=minimal, */*");
 
-        var response = await client.GetAsync("/odata");
+        var response = await client.GetAsync("/odata/v4");
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         response.Headers.GetValues("OData-Version").ShouldContain("4.0");
         response.Headers.WwwAuthenticate.ToString().ShouldContain("Basic");
@@ -225,14 +225,13 @@ public class ODataIntegrationTests : IClassFixture<ODataIntegrationTests.HostFix
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", userSid.Value);
 
-        var response = await client.GetAsync("/odata");
+        var response = await client.GetAsync("/odata/v4");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Headers.GetValues("OData-Version").ShouldContain("4.0");
 
         var body = await response.Content.ReadAsStringAsync();
         // Power Query strictly validates that @odata.context matches the requested service root
-        body.ShouldContain("/odata/$metadata");
-        body.ShouldNotContain("/odata/v4/$metadata");
+        body.ShouldContain("/odata/v4/$metadata");
     }
 
     [Fact]
@@ -241,7 +240,7 @@ public class ODataIntegrationTests : IClassFixture<ODataIntegrationTests.HostFix
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-EXCEL-USER");
 
-        var response = await client.GetAsync("/odata/$metadata");
+        var response = await client.GetAsync("/odata/v4/$metadata");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Headers.GetValues("OData-Version").ShouldContain("4.0");
         response.Content.Headers.ContentType?.MediaType.ShouldBe("application/xml");
@@ -260,12 +259,12 @@ public class ODataIntegrationTests : IClassFixture<ODataIntegrationTests.HostFix
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", userSid.Value);
 
-        var response = await client.GetAsync("/odata/default/main/odata_rows?$top=5");
+        var response = await client.GetAsync("/odata/v4/default/main/odata_rows?$top=5");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Headers.GetValues("OData-Version").ShouldContain("4.0");
 
         var body = await response.Content.ReadAsStringAsync();
-        body.ShouldContain("/odata/$metadata#default_main_odata_rows");
+        body.ShouldContain("/odata/v4/$metadata#default_main_odata_rows");
         body.ShouldContain("alpha");
     }
 }

@@ -77,7 +77,7 @@ public sealed class SwaggerUiPathTests
 
         var nonAdmin = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "Analyst")], "TestAuth"));
         Autheris.Api.Endpoints.ODataEndpoints.ServeSwagger("", new GatewayOptions(), Context("/ui/swagger", nonAdmin), Env("Production"))
-            .ShouldBeOfType<ForbidHttpResult>();
+            .ShouldBeOfType<ProblemHttpResult>().StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
         var admin = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "ClusterAdmin")], "TestAuth"));
         Autheris.Api.Endpoints.ODataEndpoints.ServeSwagger("", new GatewayOptions(), Context("/ui/swagger", admin), Env("Production"))

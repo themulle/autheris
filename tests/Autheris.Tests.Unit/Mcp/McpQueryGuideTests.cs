@@ -67,7 +67,7 @@ public sealed class McpQueryGuideTests
         // Execution paths & discovery tools
         guide.ShouldContain("POST /graphql");
         guide.ShouldContain("query_graphql");
-        guide.ShouldContain("find_relevant_tables");
+        guide.ShouldContain("search_catalog");
         guide.ShouldContain("describe_dataset");
         guide.ShouldContain("query_sql");
         guide.ShouldContain("query_dataset");
@@ -151,8 +151,7 @@ public sealed class McpQueryGuideTests
         guide.ShouldNotContain("query_sql");
         guide.ShouldNotContain("query_dataset");
         guide.ShouldNotContain("describe_dataset");
-        guide.ShouldContain("find_relevant_tables");
-        guide.ShouldContain("get_table_schema");
+        guide.ShouldContain("search_catalog");
     }
 
     [Fact]
@@ -408,7 +407,7 @@ public sealed class McpQueryGuideTests
             Mcp = new McpOptions
             {
                 Tools = new McpToolGroupOptions { Query = false, Api = false },
-                DisabledTools = ["describe_dataset", "find_relevant_tables", "get_table_schema", "describe_my_access", "list_datasets", "call_procedure"]
+                DisabledTools = ["describe_dataset", "search_catalog", "describe_my_access", "call_procedure"]
             }
         });
 
@@ -417,8 +416,8 @@ public sealed class McpQueryGuideTests
             var section7 = Section7(McpQueryGuideBuilder.Build(switches, new GraphQLOptions()));
             foreach (var tool in new[]
             {
-                "query_graphql", "query_sql", "query_dataset", "describe_dataset", "find_relevant_tables",
-                "get_table_schema", "describe_my_access", "list_datasets", "call_procedure"
+                "query_graphql", "query_sql", "query_dataset", "describe_dataset", "search_catalog",
+                "describe_my_access", "call_procedure"
             })
             {
                 section7.ShouldNotContain(tool);

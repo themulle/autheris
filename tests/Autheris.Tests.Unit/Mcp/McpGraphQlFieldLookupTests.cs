@@ -336,7 +336,7 @@ public sealed class McpGraphQlFieldLookupTests
         var executor = CreateExecutor(useDiscovery: useDiscovery);
 
         var hitJson = await executor.ExecuteOperationAsync(
-            Tool(McpDatasetTools.ListDatasets),
+            Tool(McpDatasetTools.SearchCatalog),
             $$"""{"graphQlField":"{{OrdersField}}"}""",
             Session);
         using var hitDoc = JsonDocument.Parse(hitJson);
@@ -345,7 +345,7 @@ public sealed class McpGraphQlFieldLookupTests
         datasets.ShouldHaveSingleItem().GetProperty("id").GetString().ShouldBe("sales.public.orders");
 
         var wrongCaseJson = await executor.ExecuteOperationAsync(
-            Tool(McpDatasetTools.ListDatasets),
+            Tool(McpDatasetTools.SearchCatalog),
             """{"graphQlField":"SALES_PUBLIC_ORDERS"}""",
             Session);
         using var wrongDoc = JsonDocument.Parse(wrongCaseJson);
@@ -353,7 +353,7 @@ public sealed class McpGraphQlFieldLookupTests
         wrongDoc.RootElement.GetProperty("datasets").GetArrayLength().ShouldBe(0);
 
         var hiddenJson = await executor.ExecuteOperationAsync(
-            Tool(McpDatasetTools.ListDatasets),
+            Tool(McpDatasetTools.SearchCatalog),
             $$"""{"graphQlField":"{{SecretField}}"}""",
             Session);
         using var hiddenDoc = JsonDocument.Parse(hiddenJson);

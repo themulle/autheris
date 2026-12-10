@@ -108,7 +108,7 @@ public sealed class ShowFunctionsGrammarTests
 
         var result = TrinoMetadataQueryHandler.ShowFunctionsResult("SHOW FUNCTIONS LIKE 'upper'", set, "upper", null);
 
-        result.Columns.ShouldBe(["Function", "Return Type", "Argument Types", "Function Type", "Deterministic", "Description", "Scope"]);
+        result.Columns.ShouldBe(["Function", "Return Type", "Argument Types", "Function Type", "Deterministic", "Description", "Scope", "Example"]);
         result.Rows.ShouldNotBeEmpty();
         result.Rows.ShouldAllBe(r => (string)r["Function"]! == "upper" && (string)r["Scope"]! == "core" && (string)r["Function Type"]! == "scalar");
         TrinoMetadataQueryHandler.ShowFunctionsResult("x", set, null, 3).Truncated.ShouldBeTrue();

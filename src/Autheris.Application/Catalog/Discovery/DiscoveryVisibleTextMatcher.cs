@@ -3,7 +3,6 @@ namespace Autheris.Application.Catalog.Discovery;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using Autheris.Application.Catalog.Search;
 using Autheris.Domain.Model;
 
@@ -28,11 +27,30 @@ internal static class DiscoveryVisibleTextMatcher
             return true;
         }
 
-        var visible = VisibleColumnNames(projected);
+        // Runs for every search candidate: a membership scan instead of a name set per call. The projected columns follow the source
+        // order, so the scan starting after the previous hit finds the next column at once; any order is still answered correctly.
+        var next = 0;
         foreach (var column in table.Columns)
         {
-            if (!visible.Contains(column.ColumnName))
+            if (!HasVisibleColumn(projected.Columns, column.ColumnName, ref next))
             {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasVisibleColumn(IReadOnlyList<DiscoveryColumn> columns, string name, ref int next)
+    {
+        var count = columns.Count;
+        for (var offset = 0; offset < count; offset++)
+        {
+            var i = (next + offset) % count;
+            var column = columns[i];
+            if (DiscoveryColumnVisibility.IsVisible(column.State) && string.Equals(column.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                next = i + 1;
                 return true;
             }
         }
@@ -141,17 +159,35 @@ internal static class DiscoveryVisibleTextMatcher
         return false;
     }
 
+    // Counts the query terms that match a token of any of the fields. Each field is tokenized once per catalog text through the shared
+    // token cache (the tokens of a text never depend on the caller); which fields count is decided here, per request, by the caller's
+    // field enumeration. The union of the per-field tokens equals the tokens of the joined field text, so the count is the same.
     private static int CountMatchingFieldTerms(string[] terms, IEnumerable<string> fields)
     {
-        var text = new StringBuilder();
+        Span<bool> matched = terms.Length <= 64 ? stackalloc bool[terms.Length] : new bool[terms.Length];
+        var count = 0;
         foreach (var field in fields)
         {
-            text.Append(field).Append(' ');
+            var tokens = DiscoveryFieldTokenCache.TokensOf(field);
+            if (tokens.Length == 0)
+            {
+                continue;
+            }
+
+            for (var i = 0; i < terms.Length; i++)
+            {
+                if (!matched[i] && DiscoveryFieldTokenCache.AnyTokenMatches(tokens, terms[i], MinContainedTokenLength))
+                {
+                    matched[i] = true;
+                    if (++count == terms.Length)
+                    {
+                        return count;
+                    }
+                }
+            }
         }
 
-        return text.Length == 0
-            ? 0
-            : CountMatchingTerms(terms, SmartSchemaTokenizer.Tokenize(text.ToString(), expandAbbreviations: true));
+        return count;
     }
 
     private static IEnumerable<string> TableLevelDirectFields(TableMetadata table)
@@ -214,25 +250,6 @@ internal static class DiscoveryVisibleTextMatcher
         }
     }
 
-    private static int CountMatchingTerms(string[] terms, string[] tokens)
-    {
-        var count = 0;
-        foreach (var term in terms)
-        {
-            foreach (var token in tokens)
-            {
-                if (token.Contains(term, StringComparison.Ordinal) ||
-                    (token.Length >= MinContainedTokenLength && term.Contains(token, StringComparison.Ordinal)))
-                {
-                    count++;
-                    break;
-                }
-            }
-        }
-
-        return count;
-    }
-
     /// <summary>At least one query term matches a token of the caller-visible text, with the same tokenization the index uses.</summary>
     public static bool MatchesAnyTerm(TableMetadata table, DiscoveryObject projected, string query) =>
         VisibleTermMatchCount(table, projected, query) > 0;
@@ -255,20 +272,6 @@ internal static class DiscoveryVisibleTextMatcher
         return terms.Length == 0
             ? 0
             : CountMatchingFieldTerms(terms, VisibleFields(table, projected, includeSourceText));
-    }
-
-    private static HashSet<string> VisibleColumnNames(DiscoveryObject projected)
-    {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var column in projected.Columns)
-        {
-            if (DiscoveryColumnVisibility.IsVisible(column.State))
-            {
-                names.Add(column.Name);
-            }
-        }
-
-        return names;
     }
 
     private static IEnumerable<string> VisibleFields(TableMetadata table, DiscoveryObject projected, bool includeSourceText = true)

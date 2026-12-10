@@ -25,7 +25,7 @@ using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Catalog.Discovery;
 
 /// <summary>
-/// MCP dataset tools (list_datasets, describe_dataset, sample_rows). Visibility follows the GraphQL catalog
+/// MCP dataset tools (search_catalog listing, describe_dataset, sample_rows). Visibility follows the GraphQL catalog
 /// (<see cref="McpCatalogVisibility"/>); rows are read only through <see cref="IGatewayExecutionService"/>, so consent,
 /// Grants, row filters and masking apply exactly as for REST and GraphQL.
 /// </summary>
@@ -390,7 +390,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
                     graphQl?.QueryField,
                     Tags: t.CatalogTags,
                     AccessStatus: status,
-                    Kind: t.Table.ObjectKind.ToWireName(),
+                    Kind: t.Table.ObjectKind.ToWire(),
                     Size: DatasetSizeClassifier.Resolve(t),
                     SqlName: SqlNameOf(t.Identifier, options?.Value)));
             }
@@ -593,6 +593,8 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
                 SqlName: SqlNameOf(id, options?.Value))
             {
                 SourceDescription = DiscoveryTextSanitizer.SanitizeSourceDescription(table.Table.SourceDescription),
+                SourceDialect = SourceDialectOf(table),
+                SourceVersion = SourceVersionOf(table, options?.Value),
                 Warnings = shape == CatalogOutputShape.Full && Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.IsUnpagedHttpTable(table)
                     ? [McpDatasetDescription.UnpagedHttpNotice]
                     : null,
@@ -693,6 +695,8 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         {
             SourceDescription = DiscoveryTextSanitizer.SanitizeSourceDescription(table.Table.SourceDescription),
             SourceMeta = DiscoveryTextSanitizer.SanitizeSourceMeta(table.Table.SourceMeta),
+            SourceDialect = SourceDialectOf(table),
+            SourceVersion = SourceVersionOf(table, options?.Value),
             Warnings = shape == CatalogOutputShape.Full && Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.IsUnpagedHttpTable(table)
                 ? [McpDatasetDescription.UnpagedHttpNotice]
                 : null,
@@ -847,6 +851,23 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
             Kind: "procedure",
             Parameters: parameters);
     }
+
+    /// <summary>The SQL dialect the gateway compiles for on the table's source (lower-case wire name), or null for a table that is not executable SQL.</summary>
+    internal static string? SourceDialectOf(TableMetadata? table) =>
+        table is { Table.DataSourceType: DataSourceType.Sql } &&
+        DatabaseDialectExtensions.TryParseDialect(table.Table.SourceType, out var dialect) &&
+        Autheris.Application.Sql.SqlDialectMapper.IsExecutable(dialect) &&
+        Autheris.Application.Sql.SqlDialectMapper.TryToTargetDialect(dialect, out var target)
+            ? target.ToString().ToLowerInvariant()
+            : null;
+
+    /// <summary>The configured SQL Server version of the table's source connection, or null (other dialects, nothing configured).</summary>
+    internal static string? SourceVersionOf(TableMetadata? table, GatewayOptions? gatewayOptions) =>
+        gatewayOptions is not null && SourceDialectOf(table) == "sqlserver" &&
+        Autheris.Application.Sql.Services.SqlDataSourceResolver.ResolveConnectionOptions(
+            gatewayOptions, Autheris.Application.Sql.Services.DataSourceAllowlistGuard.LogicalDataSource(table!))?.SqlServerVersion is { Length: > 0 } version
+            ? version
+            : null;
 
     /// <summary>Value of <see cref="McpDatasetDescription.View"/> for the allow-listed summary.</summary>
     public const string SummaryView = "summary";
@@ -1196,7 +1217,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     public static string DatasetId(TableIdentifier id) => Autheris.Application.Catalog.CatalogObjectNames.ShortName(id).ToLowerInvariant();
 
     /// <summary>
-    /// The <c>list_datasets</c> id of a search hit (#627): the procedure id for a procedure, otherwise the table's dataset id,
+    /// The <c>search_catalog</c> id of a search hit (#627): the procedure id for a procedure, otherwise the table's dataset id,
     /// so a hit can be passed to <c>describe_dataset</c> unchanged.
     /// </summary>
     public static string DatasetIdOf(CatalogSearchHit hit) =>

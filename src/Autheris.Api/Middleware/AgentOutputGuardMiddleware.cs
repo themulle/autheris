@@ -293,7 +293,6 @@ public sealed class AgentOutputGuardMiddleware
                path.StartsWithSegments(ApiRoutes.Dev, StringComparison.OrdinalIgnoreCase) ||
                IsExemptConsentsRoute(path) ||
                path.StartsWithSegments(ApiRoutes.Governance, StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/governance", StringComparison.OrdinalIgnoreCase) ||
                (path.StartsWithSegments("/api/v1/catalog", StringComparison.OrdinalIgnoreCase) &&
                 !IsCatalogSamplePath(path)) ||
                path.StartsWithSegments(ApiRoutes.MeUsage, StringComparison.OrdinalIgnoreCase) ||
@@ -335,14 +334,9 @@ public sealed class AgentOutputGuardMiddleware
             return true;
         }
 
-        if (path.Equals("/odata", StringComparison.OrdinalIgnoreCase) ||
-            path.Equals("/odata/", StringComparison.OrdinalIgnoreCase) ||
-            path.Equals("/odata/v4", StringComparison.OrdinalIgnoreCase) ||
+        if (path.Equals("/odata/v4", StringComparison.OrdinalIgnoreCase) ||
             path.Equals("/odata/v4/", StringComparison.OrdinalIgnoreCase) ||
-            path.Equals("/odata/$metadata", StringComparison.OrdinalIgnoreCase) ||
             path.Equals("/odata/v4/$metadata", StringComparison.OrdinalIgnoreCase) ||
-            path.Equals("/odata/$batch", StringComparison.OrdinalIgnoreCase) ||
-            path.Equals("/odata/v4/$batch", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWithSegments("/odata/v4/$openapi", StringComparison.OrdinalIgnoreCase))
         {
             return true;

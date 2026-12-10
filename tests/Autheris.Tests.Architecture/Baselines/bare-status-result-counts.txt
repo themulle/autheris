@@ -5,7 +5,6 @@ modules/Autheris.Modules.Events/Endpoints/CdcStreamAdminEndpoints.cs|9
 modules/Autheris.Modules.Events/Endpoints/StreamingCdcEndpoints.cs|9
 modules/Autheris.Modules.Lineage/Endpoints/LineageEndpoints.cs|4
 src/Autheris.Api/Endpoints/AccessPolicyEndpoints.cs|2
-src/Autheris.Api/Endpoints/AsyncJobEndpoints.cs|12
 src/Autheris.Api/Endpoints/AuthzMigrationReportEndpoints.cs|1
 src/Autheris.Api/Endpoints/CatalogApiEndpoints.Containers.cs|2
 src/Autheris.Api/Endpoints/CatalogApiEndpoints.GraphQlSchemaStatus.cs|1
@@ -13,9 +12,6 @@ src/Autheris.Api/Endpoints/DataContractEndpoints.cs|1
 src/Autheris.Api/Endpoints/GovernanceApiEndpoints.cs|2
 src/Autheris.Api/Endpoints/GovernanceEndpoints.SimulationSunsetting.cs|2
 src/Autheris.Api/Endpoints/McpEndpoints.cs|1
-src/Autheris.Api/Endpoints/ODataEndpoints.Metadata.cs|1
-src/Autheris.Api/Endpoints/ODataEndpoints.Query.cs|2
-src/Autheris.Api/Endpoints/ODataEndpoints.cs|1
 src/Autheris.Api/Endpoints/ProductEndpoints.Sync.cs|3
 src/Autheris.Api/Endpoints/SqlEndpointRoutes.cs|1
 src/Autheris.Api/Endpoints/TenantRegistryAdminEndpoints.cs|1

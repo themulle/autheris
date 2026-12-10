@@ -297,7 +297,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
             var httpFacts = singleHttpDoc.RootElement.GetProperty("datasetFacts");
             singleMcpDoc.RootElement.GetProperty("datasetFacts").GetRawText().ShouldBe(httpFacts.GetRawText());
             var entry = httpFacts.GetProperty("tables")[0];
-            entry.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DataProduct");
+            entry.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DATA_PRODUCT");
             entry.GetProperty("container").GetProperty("id").GetGuid().ShouldBe(singleProductId);
             assertSingle(entry);
         }
@@ -315,7 +315,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
             var httpFacts = multiHttpDoc.RootElement.GetProperty("datasetFacts");
             multiMcpDoc.RootElement.GetProperty("datasetFacts").GetRawText().ShouldBe(httpFacts.GetRawText());
             var entry = httpFacts.GetProperty("tables")[0];
-            entry.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DataProduct");
+            entry.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DATA_PRODUCT");
             entry.GetProperty("container").GetProperty("id").GetGuid().ShouldBe(multiProductId);
             assertMulti(entry);
         }

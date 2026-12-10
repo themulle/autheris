@@ -495,19 +495,19 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         list.IsSuccess.ShouldBeTrue();
         var item = list.Value!.Items.ShouldHaveSingleItem();
         item.ObjectId.ShouldBe(objectId.ToString());
-        item.Kind.ShouldBe("procedure");
+        item.Kind.ShouldBe("PROCEDURE");
         item.SamplesAvailable.ShouldBeFalse();
         item.Columns.ShouldBeEmpty();
         item.CallerState.ShouldNotBeNull();
-        item.CallerState!.Access.ShouldBe("none");
+        item.CallerState!.Access.ShouldBe("NONE");
         item.Parameters!.Select(static p => (p.Name, p.Type, p.Required)).ShouldBe([("customer_id", "int", true)]);
         item.Outputs!.Select(static o => (o.Name, o.Type)).ShouldBe([("order_id", "int"), ("total", "decimal(10,2)")]);
 
         var detail = await reader.GetObjectAsync(userPrincipal, TenantA, objectId.ToString());
         detail.IsSuccess.ShouldBeTrue();
-        detail.Value!.Kind.ShouldBe("procedure");
+        detail.Value!.Kind.ShouldBe("PROCEDURE");
         detail.Value.Columns.ShouldBeEmpty();
-        detail.Value.CallerState!.Access.ShouldBe("none");
+        detail.Value.CallerState!.Access.ShouldBe("NONE");
 
         // Default OnRequest procedure without an Open domain remains 404 OBJECT_NOT_FOUND to ungranted callers.
         var closedDetail = await reader.GetObjectAsync(userPrincipal, TenantA, closedObjectId.ToString());

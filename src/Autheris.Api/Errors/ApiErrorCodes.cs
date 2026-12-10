@@ -139,6 +139,9 @@ public static class ApiErrorCodes
     public const string UsageQuotaUnavailable = "USAGE_QUOTA_UNAVAILABLE";
     public const string IdempotencyKeyRequired = "IDEMPOTENCY_KEY_REQUIRED";
     public const string PreconditionRequired = "PRECONDITION_REQUIRED";
+
+    /// <summary>The one 412 code: a stale or malformed <c>If-Match</c> (entity tag or version) on any write.</summary>
+    public const string PreconditionFailed = "PRECONDITION_FAILED";
     public const string IdempotencyKeyReused = "IDEMPOTENCY_KEY_REUSED";
     public const string CursorExpired = "CURSOR_EXPIRED";
     public const string GrantAlreadyEnded = "GRANT_ALREADY_ENDED";
@@ -152,11 +155,12 @@ public static class ApiErrorCodes
     public const string DocQuotaExceeded = "DOC_QUOTA_EXCEEDED";
     public const string DocTooLarge = "DOC_TOO_LARGE";
     public const string DocEmpty = "DOC_EMPTY";
-    public const string VersionMismatch = "VERSION_MISMATCH";
     public const string ZipBombDetected = "ZIP_BOMB_DETECTED";
     public const string ZipSlipAttempt = "ZIP_SLIP_ATTEMPT";
     public const string TargetNotWritable = "TARGET_NOT_WRITABLE";
     public const string StepUpRequired = "STEP_UP_REQUIRED";
+    public const string InvalidFormat = Autheris.Application.Runtime.Jobs.Services.AsyncQueryJobFormat.InvalidFormatCode;
+    public const string AsyncJobResultNodeLocal = Autheris.Application.Runtime.Jobs.Services.AsyncJobResultUnavailableException.Code;
 
     // Git sync commit rejections (#1636): fixed codes; the specific cause travels in the closed-set "reason" extension.
     public const string ProductSyncRejected = Autheris.Application.Products.Sync.ProductSyncRejectedException.StableCode;

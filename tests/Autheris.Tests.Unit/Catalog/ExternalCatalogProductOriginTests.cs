@@ -201,7 +201,7 @@ public sealed class ExternalCatalogProductOriginTests
             var byId = page.Value!.Items.ToDictionary(static i => i.ObjectId);
 
             var singleDto = byId[singleMeta.Identifier.ToString()];
-            singleDto.Kind.ShouldBe("table");
+            singleDto.Kind.ShouldBe("TABLE");
             singleDto.Origin.ShouldBe(new ExternalCatalogOriginDto("erp", "dbo", "orders"));
             singleDto.Origins.ShouldBe([new ExternalCatalogOriginDto("erp", "dbo", "orders")]);
             singleDto.ReferencedTables.ShouldBeNull();
@@ -381,7 +381,7 @@ public sealed class ExternalCatalogProductOriginTests
     private static void AssertProcedureDto(ExternalCatalogObjectDto dto, TableIdentifier expectedId, string expectedProductSchema)
     {
         dto.ObjectId.ShouldBe(expectedId.ToString());
-        dto.Kind.ShouldBe("procedure");
+        dto.Kind.ShouldBe("PROCEDURE");
         dto.Domain.ShouldBe(ProductSource.Name);
         dto.Schema.ShouldBe(expectedId.Schema);
         dto.Name.ShouldBe($"{expectedProductSchema}__get_orders");

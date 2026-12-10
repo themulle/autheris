@@ -25,13 +25,33 @@ public enum SqlFunctionKind
 /// <summary>One overload of a function in Trino-style types (varchar, bigint, double, decimal, date, timestamp, boolean, T).</summary>
 public sealed record SqlFunctionSignature(ImmutableArray<string> Args, string Returns);
 
-/// <summary>Documentation of one function name. Which names are permitted where is computed from the allowlists, never stored here.</summary>
+/// <summary>
+/// Documentation of one function name. Which names are permitted where is computed from the allowlists, never stored here.
+/// <paramref name="Dialects"/> overrides description, signatures or example for a single source of one dialect (for example SQL Server's
+/// <c>datediff(day, a, b)</c> against Databricks' <c>datediff(end, start)</c>).
+/// </summary>
 public sealed record SqlFunctionCatalogEntry(
     string Name,
     SqlFunctionKind Kind,
     string Description,
     ImmutableArray<SqlFunctionSignature> Signatures,
-    string? Example);
+    string? Example,
+    FrozenDictionary<TargetSqlDialect, SqlFunctionDialectVariant>? Dialects = null)
+{
+    /// <summary>The documentation for a single source of <paramref name="dialect"/>: the variant's members where set, else the shared ones.</summary>
+    public (string Description, ImmutableArray<SqlFunctionSignature> Signatures, string? Example) For(TargetSqlDialect? dialect)
+    {
+        if (dialect is { } d && Dialects is not null && Dialects.TryGetValue(d, out var variant))
+        {
+            return (variant.Description ?? Description, variant.Signatures.IsDefaultOrEmpty ? Signatures : variant.Signatures, variant.Example ?? Example);
+        }
+
+        return (Description, Signatures, Example);
+    }
+}
+
+/// <summary>Dialect-specific documentation of a function; a null or empty member keeps the shared one.</summary>
+public sealed record SqlFunctionDialectVariant(string? Description, ImmutableArray<SqlFunctionSignature> Signatures, string? Example);
 
 /// <summary>A syntax construct that needs no allowlist entry (CAST, CASE, ...).</summary>
 public sealed record SqlConstructEntry(string Name, string Syntax, string Description);
@@ -118,23 +138,14 @@ public static class SqlFunctionCatalog
                 _ => throw new InvalidOperationException($"The function catalog entry '{f.Name}' has an unknown kind."),
             };
 
-            var signatures = ImmutableArray.CreateBuilder<SqlFunctionSignature>();
-            foreach (var s in f.Signatures ?? [])
-            {
-                if (s is null || s.Args is null || string.IsNullOrWhiteSpace(s.Returns) || s.Args.Exists(string.IsNullOrWhiteSpace))
-                {
-                    throw new InvalidOperationException($"The function catalog entry '{f.Name}' has an incomplete signature.");
-                }
-
-                signatures.Add(new SqlFunctionSignature([.. s.Args], s.Returns));
-            }
-
+            var signatures = ParseSignatures(f.Name, f.Signatures);
             if (f.Example is not null && string.IsNullOrWhiteSpace(f.Example))
             {
                 throw new InvalidOperationException($"The function catalog entry '{f.Name}' has an empty example.");
             }
 
-            if (!functions.TryAdd(f.Name, new SqlFunctionCatalogEntry(f.Name, kind, f.Description, signatures.ToImmutable(), f.Example)))
+            var dialects = ParseDialects(f.Name, f.Dialects);
+            if (!functions.TryAdd(f.Name, new SqlFunctionCatalogEntry(f.Name, kind, f.Description, signatures, f.Example, dialects)))
             {
                 throw new InvalidOperationException($"The function catalog lists '{f.Name}' twice.");
             }
@@ -156,6 +167,55 @@ public static class SqlFunctionCatalog
         return new Loaded(file.Version, functions.ToFrozenDictionary(StringComparer.Ordinal), constructs.ToImmutable());
     }
 
+    private static ImmutableArray<SqlFunctionSignature> ParseSignatures(string name, List<SignatureDto>? dtos)
+    {
+        var signatures = ImmutableArray.CreateBuilder<SqlFunctionSignature>();
+        foreach (var s in dtos ?? [])
+        {
+            if (s is null || s.Args is null || string.IsNullOrWhiteSpace(s.Returns) || s.Args.Exists(string.IsNullOrWhiteSpace))
+            {
+                throw new InvalidOperationException($"The function catalog entry '{name}' has an incomplete signature.");
+            }
+
+            signatures.Add(new SqlFunctionSignature([.. s.Args], s.Returns));
+        }
+
+        return signatures.ToImmutable();
+    }
+
+    private static FrozenDictionary<TargetSqlDialect, SqlFunctionDialectVariant>? ParseDialects(string name, Dictionary<string, DialectDto?>? dtos)
+    {
+        if (dtos is null)
+        {
+            return null;
+        }
+
+        var result = new Dictionary<TargetSqlDialect, SqlFunctionDialectVariant>();
+        foreach (var (key, dto) in dtos)
+        {
+            var dialect = key switch
+            {
+                "sqlserver" => TargetSqlDialect.SqlServer,
+                "postgresql" => TargetSqlDialect.PostgreSql,
+                "oracle" => TargetSqlDialect.Oracle,
+                "duckdb" => TargetSqlDialect.DuckDb,
+                "databricks" => TargetSqlDialect.Databricks,
+                _ => throw new InvalidOperationException($"The function catalog entry '{name}' names an unknown dialect."),
+            };
+
+            if (dto is null || (dto.Description is null && dto.Signatures is null && dto.Example is null)
+                || (dto.Description is not null && string.IsNullOrWhiteSpace(dto.Description))
+                || (dto.Example is not null && string.IsNullOrWhiteSpace(dto.Example)))
+            {
+                throw new InvalidOperationException($"The function catalog entry '{name}' has an empty dialect variant.");
+            }
+
+            result[dialect] = new SqlFunctionDialectVariant(dto.Description, ParseSignatures(name, dto.Signatures), dto.Example);
+        }
+
+        return result.ToFrozenDictionary();
+    }
+
     private sealed record Loaded(int Version, FrozenDictionary<string, SqlFunctionCatalogEntry> Functions, ImmutableArray<SqlConstructEntry> Constructs);
 
     private sealed class CatalogFile
@@ -169,6 +229,14 @@ public static class SqlFunctionCatalog
     {
         [JsonPropertyName("name")] public string? Name { get; init; }
         [JsonPropertyName("kind")] public string? Kind { get; init; }
+        [JsonPropertyName("description")] public string? Description { get; init; }
+        [JsonPropertyName("signatures")] public List<SignatureDto>? Signatures { get; init; }
+        [JsonPropertyName("example")] public string? Example { get; init; }
+        [JsonPropertyName("dialects")] public Dictionary<string, DialectDto?>? Dialects { get; init; }
+    }
+
+    private sealed class DialectDto
+    {
         [JsonPropertyName("description")] public string? Description { get; init; }
         [JsonPropertyName("signatures")] public List<SignatureDto>? Signatures { get; init; }
         [JsonPropertyName("example")] public string? Example { get; init; }

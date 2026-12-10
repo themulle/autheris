@@ -398,6 +398,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             throw;
         }
 
+        await AddToOwnerIndexAsync(descriptor, CancellationToken.None).ConfigureAwait(false);
         return descriptor;
     }
 

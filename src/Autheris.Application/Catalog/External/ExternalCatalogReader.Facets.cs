@@ -51,7 +51,7 @@ public sealed partial class ExternalCatalogReader
             return ExternalCatalogResult.Fail<ExternalCatalogFacetsDto>(
                 400,
                 "INVALID_QUERY",
-                "Invalid search mode. Allowed values: hybrid, keyword, semantic.");
+                "Invalid search mode. Allowed values: HYBRID, KEYWORD, SEMANTIC.");
         }
 
         bool isServicePrincipal = IsAppOnlyPrincipal(user);

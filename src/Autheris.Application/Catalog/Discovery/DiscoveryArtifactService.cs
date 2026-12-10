@@ -297,7 +297,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
         // Sample rows are stored rows of the whole table and cannot be row filtered: a caller who reads only part of the rows, or whose
         // row scope cannot be determined, gets the same answer as for a table without samples.
-        if (decision is not null && DiscoveryAccessMapper.IsRowRestrictedOrUndetermined(decision))
+        if (decision is not null && DiscoveryAccessMapper.IsRowRestrictedOrUndetermined(table, decision))
         {
             return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
         }
@@ -351,7 +351,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             // A caller without an allowed decision carries no row state, so the import preview (unfiltered rows of the whole table) is
             // offered only when the table's configuration restricts no reader's rows; otherwise, or when that cannot be determined, none.
             if (serveImport && decision is not { IsAllowed: true } &&
-                await IsTableRowRestrictedOrUndeterminedAsync(_rowRestrictionProbe, resolution.Tenant!.Value, id, ct).ConfigureAwait(false))
+                await IsTableRowRestrictedOrUndeterminedAsync(_rowRestrictionProbe, resolution.Tenant!.Value, table, ct).ConfigureAwait(false))
             {
                 return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
             }
@@ -388,12 +388,18 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
     }
 
+    /// <summary>
+    /// The caller-independent row restriction of a table: a tenant column (governed reads return only the caller's tenant rows) or the
+    /// configuration answer of the probe; without a probe the answer is "restricted".
+    /// </summary>
     internal static async ValueTask<bool> IsTableRowRestrictedOrUndeterminedAsync(
         ITableRowRestrictionProbe? probe,
         TenantId tenant,
-        TableIdentifier table,
+        TableMetadata table,
         CancellationToken ct) =>
-        probe is null || await probe.IsRowRestrictedOrUndeterminedAsync(tenant, table, ct).ConfigureAwait(false);
+        probe is null ||
+        DiscoveryAccessMapper.HasTenantColumn(table) ||
+        await probe.IsRowRestrictedOrUndeterminedAsync(tenant, table.Identifier, ct).ConfigureAwait(false);
 
     private async Task<(bool Ok, EffectiveProtection? Protection)> TryLoadProtectionAsync(
         TenantId tenantId,

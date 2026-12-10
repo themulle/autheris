@@ -39,7 +39,8 @@ internal sealed class McpErrorTestRig
         IEnumerable<TableMetadata>? tables = null,
         GatewayOptions? options = null,
         IGraphQlCatalogMap? graphQlCatalogMap = null,
-        IAccessPlanningService? planning = null)
+        IAccessPlanningService? planning = null,
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
     {
         options ??= new GatewayOptions { Mcp = new McpOptions { Enabled = true } };
         var switches = ReadPathSwitches.From(options);
@@ -53,7 +54,8 @@ internal sealed class McpErrorTestRig
             tableMetadataRepository: new InMemoryTableMetadataRepository([.. tables ?? []]),
             graphQlCatalogMap: graphQlCatalogMap,
             accessPlanningService: planning,
-            switches: switches);
+            switches: switches,
+            liveEnablement: liveEnablement);
         return new McpErrorTestRig { Guardrail = guardrail, Audit = audit, Executor = executor };
     }
 

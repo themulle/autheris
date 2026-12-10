@@ -240,13 +240,13 @@ public sealed partial class TransportEnforcementTests : IClassFixture<TransportE
         var submit = await client.PostAsJsonAsync("/api/v1/jobs/query", new { query = "SELECT id, name FROM src_s.main.s_items", format = "json" });
         submit.StatusCode.ShouldBe(HttpStatusCode.Accepted, await BodyAsync(submit));
         using var accepted = JsonDocument.Parse(await BodyAsync(submit));
-        var jobId = accepted.RootElement.GetProperty("jobId").GetString()!;
+        var jobId = accepted.RootElement.GetProperty("id").GetString()!;
 
         string state = "";
         await Autheris.Tests.Common.WaitHelper.WaitUntil(
             async () =>
             {
-                using var status = JsonDocument.Parse(await BodyAsync(await client.GetAsync($"/api/v1/jobs/{jobId}/status")));
+                using var status = JsonDocument.Parse(await BodyAsync(await client.GetAsync($"/api/v1/jobs/{jobId}")));
                 state = status.RootElement.GetProperty("state").ToString();
                 return state is "FAILED";
             },
@@ -737,7 +737,7 @@ public sealed partial class TransportEnforcementTests : IClassFixture<TransportE
     {
         await EnsureSeededAsync();
         using var client = Client();
-        const string url = "/api/v1/data/src_s/main/s_items/change-token";
+        const string url = "/api/v1/data/src_s/main/s_items/changes/token";
 
         SourceSAllows("WebSql, GraphQL, OData, Mcp, Trino");
         var before = await TakeAsync();

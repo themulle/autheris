@@ -110,14 +110,14 @@ public sealed class DocsAuditTests
         var stale = await Deposit(store, audit, "app", "dup", replaceVersion: 99);
 
         denied.ShouldContain("DOC_EXISTS");
-        stale.ShouldContain("VERSION_MISMATCH");
+        stale.ShouldContain("PRECONDITION_FAILED");
         audit.Entries.Count.ShouldBe(3);
         audit.Entries[0].Decision.ShouldBe("ALLOW");
         audit.Entries[1].Decision.ShouldBe("DENY");
         audit.Entries[1].EventType.ShouldBe(AuditEventTypes.DocIngestionDocumentApplied);
         audit.Entries[1].DetailsJson.ShouldContain("DOC_EXISTS");
         audit.Entries[2].Decision.ShouldBe("DENY");
-        audit.Entries[2].DetailsJson.ShouldContain("VERSION_MISMATCH");
+        audit.Entries[2].DetailsJson.ShouldContain("PRECONDITION_FAILED");
     }
 
     [Fact]

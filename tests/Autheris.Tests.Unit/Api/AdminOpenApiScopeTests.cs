@@ -10,7 +10,6 @@ public sealed class AdminOpenApiScopeTests
     [InlineData("api/v1/governance/classifications")]
     [InlineData("api/v1/admin/consent/routes")]
     [InlineData("api/v1/admin/trusted-documents")]
-    [InlineData("api/governance/foo")]
     [InlineData("api/v1/tenants/{id}")]
     public void Includes_AllowlistedPrefixes(string path) => AdminOpenApiScope.Includes(path).ShouldBeTrue();
 

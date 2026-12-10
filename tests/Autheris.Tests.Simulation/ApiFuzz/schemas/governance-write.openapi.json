@@ -100,7 +100,7 @@
     ]
    }
   },
-  "/api/governance/sunsetting/rules": {
+  "/api/v1/governance/sunsetting/rules": {
    "post": {
     "requestBody": {
      "required": false,
@@ -123,7 +123,7 @@
     }
    }
   },
-  "/api/governance/sunsetting/evaluate": {
+  "/api/v1/governance/sunsetting/evaluate": {
    "post": {
     "requestBody": {
      "required": false,

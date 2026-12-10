@@ -464,7 +464,7 @@ public sealed class TrinoQueryResultsWriterTests
         functionError.GetProperty("errorCode").GetInt32().ShouldBe(4);
         functionError.GetProperty("message").GetString().ShouldBe(
             TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FunctionNotPermitted)
-            + " Hint: The function 'pg_sleep' is not permitted for this data source. Remove it or use a permitted function.");
+            + " Hint: The function 'pg_sleep' is not permitted for this data source. Remove it or use a permitted function; SHOW FUNCTIONS FROM <source> lists them.");
     }
 
     [Theory]

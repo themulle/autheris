@@ -96,7 +96,8 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             protectionProvider: rewrite.ProtectionProvider,
             servicePresence: rewrite.ServicePresence,
             hitlStepUpEnforcer: rewrite.HitLStepUpEnforcer,
-            analysisCache: rewrite.AnalysisCache);
+            analysisCache: rewrite.AnalysisCache,
+            liveEnablement: rewrite.LiveEnablement);
 
         _executor = new GovernedSqlExecutor(
             _rewriter,
@@ -116,7 +117,8 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             execution.WriteBudgetStore,
             execution.ScopeGuard,
             rewrite.ClientIpResolver,
-            execution.ResultCache);
+            execution.ResultCache,
+            execution.LiveEnablement);
     }
 
     /// <summary>Fail-closed: a cross-source query without a federated executor is rejected, never executed locally.</summary>
