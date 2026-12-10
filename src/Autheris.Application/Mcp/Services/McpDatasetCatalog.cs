@@ -243,7 +243,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         {
             graphQlTarget = graphQlMap == null || string.IsNullOrWhiteSpace(graphQlField)
                 ? null
-                : await graphQlMap.ResolveRootFieldAsync(graphQlField, ct).ConfigureAwait(false);
+                : await graphQlMap.ResolveRootFieldAsync(graphQlField, McpCatalogVisibility.SafeTenantId(principal), ct).ConfigureAwait(false);
             if (graphQlTarget is null)
             {
                 return EmptyDatasetList(offset, limit, language, overview);
@@ -491,7 +491,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         McpDescribeNarrowing.Request? narrowing,
         CancellationToken ct = default)
     {
-        var effectiveDataset = await ResolveDescribeTargetAsync(dataset, graphQlField, sqlName, ct).ConfigureAwait(false);
+        var effectiveDataset = await ResolveDescribeTargetAsync(principal, dataset, graphQlField, sqlName, ct).ConfigureAwait(false);
         if (effectiveDataset.TrimStart().StartsWith("procedure:", StringComparison.OrdinalIgnoreCase))
         {
             var procDesc = await DescribeProcedureDatasetAsync(principal, effectiveDataset.Trim(), ct).ConfigureAwait(false);

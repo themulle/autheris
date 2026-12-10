@@ -202,6 +202,8 @@ public static partial class GatewayServiceCollectionExtensions
 
         gqlBuilder
             .UseDocumentParser()
+            // Issue #1776: tenant-neutral data product names are rewritten to the caller tenant's schema names before any check sees them.
+            .UseRequest<Autheris.GraphQL.Interceptors.ProductNameTranslationMiddleware>()
             // Issue #1198: table-roots-only scopes are enforced before validation and cost, on every request (cache hits included).
             .UseRequest<Autheris.GraphQL.Interceptors.TableRootsOnlyScopeMiddleware>()
             .UseDocumentValidation()
@@ -215,6 +217,7 @@ public static partial class GatewayServiceCollectionExtensions
             .UseRequest<Autheris.GraphQL.Interceptors.PaginationTruncationMiddleware>()
             .TryAddTypeInterceptor<Autheris.GraphQL.Catalog.CatalogSchemaBuildProgressTypeInterceptor>()
             .TryAddTypeInterceptor<Autheris.GraphQL.Federation.SubgraphFieldMaskingTypeInterceptor>()
+            .TryAddTypeInterceptor<Autheris.GraphQL.Catalog.ProductIntrospectionTypeInterceptor>()
             .UseRequest<Autheris.GraphQL.Catalog.CatalogOperationCleanupMiddleware>()
             .UseOperationCache()
             .UseOperationCompiler()

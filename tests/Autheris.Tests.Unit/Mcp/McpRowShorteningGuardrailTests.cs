@@ -231,10 +231,10 @@ public sealed class McpRowShorteningGuardrailTests
         public Task<string?> GetRootFieldAsync(Autheris.Domain.Common.TableIdentifier table, System.Threading.CancellationToken ct = default) =>
             Task.FromResult<string?>(null);
 
-        public Task<Autheris.Domain.Common.TableIdentifier?> ResolveRootFieldAsync(string field, System.Threading.CancellationToken ct = default) =>
+        public Task<Autheris.Domain.Common.TableIdentifier?> ResolveRootFieldAsync(string field, Autheris.Domain.Common.TenantId tenant, System.Threading.CancellationToken ct = default) =>
             Task.FromResult<Autheris.Domain.Common.TableIdentifier?>(null);
 
-        public Task<System.Collections.Generic.IReadOnlyList<Autheris.Domain.Common.TableIdentifier>?> ResolveDocumentTablesAsync(string document, System.Threading.CancellationToken ct = default) =>
+        public Task<System.Collections.Generic.IReadOnlyList<Autheris.Domain.Common.TableIdentifier>?> ResolveDocumentTablesAsync(string document, Autheris.Domain.Common.TenantId tenant, System.Threading.CancellationToken ct = default) =>
             Task.FromResult<System.Collections.Generic.IReadOnlyList<Autheris.Domain.Common.TableIdentifier>?>([McpErrorTestRig.Table("orders")]);
     }
 }

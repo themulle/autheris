@@ -672,7 +672,7 @@ public sealed partial class McpDatasetCatalog
         return BuildDiscoveryListResult([], total: 0, effectiveOffset, effectiveLimit, format: null, negotiatedLanguage, language);
     }
 
-    private async Task<string> ResolveDescribeTargetAsync(string? dataset, string? graphQlField, string? sqlName, CancellationToken ct)
+    private async Task<string> ResolveDescribeTargetAsync(ClaimsPrincipal principal, string? dataset, string? graphQlField, string? sqlName, CancellationToken ct)
     {
         bool hasDataset = !string.IsNullOrWhiteSpace(dataset);
         bool hasGraphQlField = !string.IsNullOrWhiteSpace(graphQlField);
@@ -698,7 +698,7 @@ public sealed partial class McpDatasetCatalog
             return sqlName!;
         }
 
-        var resolved = graphQlMap is null ? null : await graphQlMap.ResolveRootFieldAsync(graphQlField!, ct).ConfigureAwait(false);
+        var resolved = graphQlMap is null ? null : await graphQlMap.ResolveRootFieldAsync(graphQlField!, McpCatalogVisibility.SafeTenantId(principal), ct).ConfigureAwait(false);
         return resolved is { } id
             ? DatasetId(id)
             : throw new TableNotFoundException(new TableIdentifier("_", "_", "_"));
@@ -736,7 +736,7 @@ public sealed partial class McpDatasetCatalog
             return await explanationService!.ExplainMyAccessAsync(principal, tableId, ct).ConfigureAwait(false);
         }
 
-        var resolved = graphQlMap is null ? null : await graphQlMap.ResolveRootFieldAsync(graphQlField!, ct).ConfigureAwait(false);
+        var resolved = graphQlMap is null ? null : await graphQlMap.ResolveRootFieldAsync(graphQlField!, McpCatalogVisibility.SafeTenantId(principal), ct).ConfigureAwait(false);
         if (resolved is not { } targetId)
         {
             return NotFoundAccessDto(graphQlField!);

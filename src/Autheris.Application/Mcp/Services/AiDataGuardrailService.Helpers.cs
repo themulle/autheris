@@ -500,11 +500,15 @@ public sealed partial class AiDataGuardrailService
         return json;
     }
 
-    private async Task<IReadOnlyList<TableIdentifier>?> ResolveGraphQlTablesAsync(string? argumentsJson, CancellationToken ct)
+    /// <summary>The session's server-resolved tenant (data product names resolve for it only); no tenant when it does not parse.</summary>
+    private static TenantId SessionTenant(McpSessionContext sessionContext) =>
+        TenantId.TryParse(sessionContext.TenantId, out var tenant) ? tenant : default;
+
+    private async Task<IReadOnlyList<TableIdentifier>?> ResolveGraphQlTablesAsync(string? argumentsJson, TenantId tenant, CancellationToken ct)
     {
         if (_graphQlCatalogMap == null || !McpDatasetTools.TryGetStringArgument(argumentsJson, "query", out var query) || string.IsNullOrWhiteSpace(query))
             return null;
-        var tables = await _graphQlCatalogMap.ResolveDocumentTablesAsync(query, ct).ConfigureAwait(false);
+        var tables = await _graphQlCatalogMap.ResolveDocumentTablesAsync(query, tenant, ct).ConfigureAwait(false);
         return tables switch { null => null, { Count: 0 } => [McpDatasetTools.CatalogTable], _ => tables };
     }
 

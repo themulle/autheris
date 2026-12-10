@@ -34,8 +34,11 @@ public sealed record ParityProduct(string Schema, string Name, string TenantSche
 
     public string ObjectName => $"{ProductSource.Name}.{TenantSchema}.{Table}";
 
-    /// <summary>The root query field of the product in the GraphQL schema.</summary>
-    public string GraphQlField => $"{ProductSource.Name}_{TenantSchema}_{Table}";
+    /// <summary>The tenant-neutral root query field a client of the product's tenant sends (#1776).</summary>
+    public string GraphQlField => $"{ProductSource.Name}_{Schema}_{Name}";
+
+    /// <summary>The root query field of the product in the shared GraphQL schema (its catalog identity; never a client name).</summary>
+    public string GraphQlSchemaField => $"{ProductSource.Name}_{TenantSchema}_{Table}";
 
     public TableIdentifier Identifier => new(ProductSource.Name, TenantSchema, Table);
 }
@@ -136,7 +139,7 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     {
         var required = new[] { "p1", "p4", "p5", "p6", "p7" }
             .Where(k => _products.ContainsKey(k) && !_failures.ContainsKey(k))
-            .Select(k => _products[k].GraphQlField)
+            .Select(k => _products[k].GraphQlSchemaField)
             .ToArray();
         var events = Services.GetRequiredService<IRequestExecutorEvents>();
         var created = new SemaphoreSlim(0);
