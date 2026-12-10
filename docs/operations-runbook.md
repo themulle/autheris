@@ -478,7 +478,7 @@ For high-throughput environments, configure ASP.NET Core Kestrel limits in `apps
 ```
 * **Host allow-list (`Gateway:Hosting:AllowedHosts`):** Required outside Development; the gateway refuses to start when the list is empty or contains the bare wildcard `*`. Entries are an exact host (`gateway.corp.example`), `host:port` (that port only) or `*.suffix` (sub-domains only). The `Host` header (the forwarded host when `Gateway:ReverseProxy:Enabled` is true) must match an entry, otherwise the request is answered with `400`. `/health*` is exempt so probes that send the pod IP as `Host` keep working. The CSRF `Origin`/`Referer` check uses the same list (in addition to `Gateway:GraphQL:TrustedOrigins`); `Origin == Host` alone is not trusted. In Development an empty list accepts loopback names only (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`); other host names such as a compose service name must be listed. Helm: `gateway.allowedHosts` (defaults to the ingress hosts); environment variable form: `Gateway__Hosting__AllowedHosts__0`.
 * **Garbage Collection:** Ensure Server GC is enabled in container runtime (`DOTNET_gcServer=1`).
-* **Connection Pooling:** Set upstream database `MaxPoolSize` according to pod replica count to avoid exhausting database connection pools (`MaxPoolSize=100` per pod on typical setups).
+* **Connection Pooling:** Set upstream database `MaxPoolSize` according to pod replica count to avoid exhausting database connection pools (`MaxPoolSize=100` per pod on typical setups); see section 9.5 for the source settings.
 * **Redis Sizing:** Maintain an active connection pool with `abortConnect=false` and keep-alive pings enabled; L2 policy cache size rarely exceeds 200 MB even with 50,000 active consents.
 
 
@@ -508,6 +508,45 @@ Bounded in-process caches (BitFaster `ConcurrentLru`, eviction only produces a r
 | Masking regular expressions | 2,000 patterns |
 
 Validate a deployment with a load test at the design peak before go-live (ramp to 600 rps, then 1.5× for headroom) and watch, in this order: audit write latency, decision cache hit ratio, consent cache misses after epoch bumps, gateway memory, and thread-pool queue length.
+
+### 9.5 Source Connection Tuning
+
+Pool and timeout settings of a SQL data source come from `Gateway:DataSources:Configuration` (`Profiles:<source>`, falling back to `Defaults`) and are added to the source connection string when the connection is opened. **A keyword the connection string already sets always wins**, in any spelling (`Max Pool Size`, `max pool size`, `MaxPoolSize`).
+
+| Setting | SQL Server | PostgreSQL | Oracle | Meaning |
+| :--- | :--- | :--- | :--- | :--- |
+| `MinPoolSize` | `Min Pool Size` | `Minimum Pool Size` | `Min Pool Size` | Pool minimum. Lowered to an explicit maximum of the connection string. |
+| `MaxPoolSize` | `Max Pool Size` | `Maximum Pool Size` | `Max Pool Size` | Pool maximum per replica (driver default 100). Raised to an explicit minimum of the connection string. |
+| `CommandTimeoutSeconds` | `Command Timeout` | `Command Timeout` | not applied | Driver default command timeout. Paths that set their own timeout keep it (governed reads use `Gateway:WebSql:ExecutionTimeoutSeconds`). |
+| `QueryTimeoutSeconds` | | | | Overall deadline of a governed read, from connection open to the last row written to the client, including slow clients. Default 300, capped by `Ceilings:QueryTimeoutCeilingSeconds`. On expiry the reader is cancelled, the read transaction rolled back, and the caller gets `504 SQL_TIMEOUT` (MCP `QUERY_TIMEOUT`); a response already streaming is aborted. |
+
+SQL Server connections also get `Pool Blocking Period=NeverBlock` unless the connection string sets it. With the driver default (`Auto`), one failed open makes every further open of the pool fail at once for 5 s, doubling up to 60 s, even after the server is back; `NeverBlock` lets the pool recover as soon as the source does.
+
+Size `MaxPoolSize` as the source's connection budget divided by the replica count. Concurrency per replica is already bounded by the Interactive resource group (50) and `MaxConcurrentReadsPerUserAndTable` (4).
+
+**Readiness.** `/health/ready` probes every enabled SQL data source (SQL Server, PostgreSQL, Oracle; not Databricks or HTTP sources) with `SELECT 1` through the governed connection factory. One probe is limited to 3 s, a result is reused for 10 s, and probes run single-flight per source, so readiness polls never pile up on a hanging source. The default data source (`Gateway:WebSql:DefaultDataSourceName`) fails readiness (503) after 3 consecutive failed probes (about 30 s): without it the gateway cannot serve its main workload. A failing source other than `Gateway:WebSql:DefaultDataSourceName` is reported as `degraded` and never takes the replica out of the load balancer: one broken ERP source must not make every replica unready. The component (`DataSources`, visible in Development and in the admin system metrics) names the failing sources by their configured name only; host, connection string and driver message are logged (`Readiness probe of data source {DataSource} failed`). A login blocked by the SQL Server login breaker counts as a failed probe; the probe never bypasses the breaker. Readiness only removes a replica from the load balancer, it does not restart it.
+
+**Login breaker and Kerberos.** After a rejected SQL Server login the factory refuses connections of that source for `Connections:<source>:LoginFailureCooldownSeconds` (300 s) without contacting the server. The block is lifted early when the credential files change: the Kerberos credential cache (`WindowsAuth:KerberosCachePath`, otherwise a `FILE:` `KRB5CCNAME`), the keytab and the NTLM user file. A sidecar that renews the ticket therefore ends the block at once. An expired ticket that fails before reaching the server (`KerberosNegotiation`) never opens the breaker. Use a keytab (`KerberosKeytabPath`) so the Kerberos library acquires new tickets itself.
+
+**Data product loads.** A product without `limits.maxRuntimeSeconds` runs at most 300 s per load (an explicit value up to the 900 s cap stays). Loads stop when the host shuts down.
+
+**Writes.** REST row writes, GraphQL mutations and WebSQL DML keep the written rows locked until the commit. The write budget and the required outcome audit before the commit are bounded to 15 s (fixed); so is every wait for the process-wide audit append lock. On expiry the write is rolled back and the caller gets 503: a slow governance database never holds source locks, and no write commits without its audit record.
+
+**Metrics.** Prometheus and OTLP export:
+
+| Metric | Content |
+| :--- | :--- |
+| `autheris.sqlclient.pool{counter}` | Microsoft.Data.SqlClient pool counters (10 s sample): `active-hard-connections`, `number-of-pooled-connections`, `number-of-free-connections`, `number-of-stasis-connections`, `number-of-active-connection-pools`, `hard-connects` and `hard-disconnects` per interval, and the other pool counters. |
+| `autheris.datasource.reachable{data_source}` | 1 when the last readiness probe of the source succeeded, 0 when it failed. |
+| `System.Runtime` meter | GC heap size and collections, GC pause time, thread pool queue length and thread count, lock contention, exceptions. |
+
+The `Npgsql` meter is not exported because its pool name tag defaults to the connection string.
+
+**A source connection hangs.** Before restarting the pod, collect:
+1. Logs: `Timeout expired` together with `max pool size`, `ResourceGroupTimeout` / `ResourceGroupQueueFull`, `SQL Server login failed`, `Readiness probe of data source`, `SQL_TIMEOUT`, `The audit store did not accept the record in time`.
+2. Metrics: `autheris.sqlclient.pool{counter="number-of-free-connections"}` at 0 with `active-hard-connections` at the pool maximum means the pool is exhausted; `autheris.datasource.reachable` per source; thread pool queue length.
+3. On SQL Server, for the gateway login: `sys.dm_exec_requests` (`wait_type`, `blocking_session_id`; `ASYNC_NETWORK_IO` means a slow client), `sys.dm_exec_sessions.open_transaction_count`, `sys.dm_tran_locks`. `SESSION_CONTEXT(N'autheris.user_sid')` names the caller of a session.
+4. Optional: `dotnet-counters monitor -p 1 System.Runtime Microsoft.Data.SqlClient.EventSource` and `dotnet-dump collect` from an ephemeral debug container.
 
 ## 10. CDC Webhook Subscriptions: Key Provisioning and Rotation
 

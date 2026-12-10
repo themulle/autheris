@@ -38,6 +38,8 @@ public static class GatewayTelemetryServiceExtensions
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<TelemetryOptions>, OtlpTransportOptionsValidator>();
         services.AddOptions<TelemetryOptions>().ValidateOnStart();
         services.AddDataSourceTelemetryPolicy();
+        // SqlClient pool counters as autheris.sqlclient.pool (Prometheus and OTLP); SqlClient itself has no Meter.
+        services.AddHostedService<SqlClientMetricsBridgeService>();
 
         if (!telemetryOptions.Enabled)
         {
@@ -98,6 +100,10 @@ public static class GatewayTelemetryServiceExtensions
             metrics.AddMeter("Microsoft.AspNetCore.Hosting");
             metrics.AddMeter("Microsoft.AspNetCore.Server.Kestrel");
             metrics.AddMeter("System.Net.Http");
+            foreach (var meter in AutherisTelemetrySources.RuntimeMeters)
+            {
+                metrics.AddMeter(meter);
+            }
 
             var metricEndpoint = ResolveOtlpEndpoint(telemetryOptions, "METRICS");
             if (!string.IsNullOrWhiteSpace(metricEndpoint) && telemetryOptions.Otlp.Metrics)

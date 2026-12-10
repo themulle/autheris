@@ -25,6 +25,7 @@ public sealed class GatewayHealthCheckService : IGatewayHealthCheckService
     private readonly TimeProvider _timeProvider;
     private readonly ICatalogDirtyFlag? _catalogDirtyFlag;
     private readonly GovernanceSchemaVersionReadinessCheck? _schemaReadinessCheck;
+    private readonly DataSourceReadinessCheck? _dataSourceReadiness;
 
     public GatewayHealthCheckService(
         IOptions<GatewayOptions> options,
@@ -38,8 +39,10 @@ public sealed class GatewayHealthCheckService : IGatewayHealthCheckService
         IOptions<CatalogSearchOptions>? catalogSearchOptions = null,
         TimeProvider? timeProvider = null,
         ICatalogDirtyFlag? catalogDirtyFlag = null,
-        GovernanceSchemaVersionReadinessCheck? schemaReadinessCheck = null)
+        GovernanceSchemaVersionReadinessCheck? schemaReadinessCheck = null,
+        DataSourceReadinessCheck? dataSourceReadiness = null)
     {
+        _dataSourceReadiness = dataSourceReadiness;
         _catalogDirtyFlag = catalogDirtyFlag;
         _schemaReadinessCheck = schemaReadinessCheck;
         _auditChainMonitor = auditChainMonitor;
@@ -214,6 +217,20 @@ public sealed class GatewayHealthCheckService : IGatewayHealthCheckService
             if (!schemaResult.IsHealthy)
             {
                 overallHealthy = false;
+            }
+        }
+
+        // 6. Data sources: a failing source is degraded; only the default data source can fail readiness (after repeated failures).
+        if (_dataSourceReadiness is not null)
+        {
+            var sources = await _dataSourceReadiness.EvaluateAsync(ct).ConfigureAwait(false);
+            if (sources is { } readiness)
+            {
+                components.Add(readiness.Component);
+                if (readiness.FailsReadiness)
+                {
+                    overallHealthy = false;
+                }
             }
         }
 

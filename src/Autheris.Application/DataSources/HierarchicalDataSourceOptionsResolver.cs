@@ -345,6 +345,9 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
         }
     }
 
+    /// <summary>Overall statement deadline when neither the profile nor <c>Defaults</c> sets <c>QueryTimeoutSeconds</c>.</summary>
+    public const int DefaultQueryTimeoutSeconds = 300;
+
     private static EffectiveDataSourceProfile BuildProfile(
         string dataSourceName,
         DataSourceProfileOptions? profileOptions,
@@ -378,10 +381,11 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
         long budgetCeiling = Math.Max(1L, ceilings.MaxAggregateRowBudgetCeiling);
         long budget = relaxed ? Math.Max(1L, rawBudget) : Math.Clamp(rawBudget, 1L, budgetCeiling);
 
+        // the overall wall-clock deadline of a governed read (open, execute and streaming every row to the client); the per-call
+        // command timeout is a separate, shorter busy timeout, so it is no fallback here.
         int rawQueryTimeout = profileOptions?.QueryTimeoutSeconds
             ?? fallbackDefaults.QueryTimeoutSeconds
-            ?? connectionOptions?.CommandTimeoutSeconds
-            ?? 30;
+            ?? DefaultQueryTimeoutSeconds;
         int queryTimeoutCeiling = Math.Max(1, ceilings.QueryTimeoutCeilingSeconds);
         int queryTimeoutSec = relaxed ? Math.Max(1, rawQueryTimeout) : Math.Clamp(rawQueryTimeout, 1, queryTimeoutCeiling);
         TimeSpan queryTimeout = TimeSpan.FromSeconds(queryTimeoutSec);

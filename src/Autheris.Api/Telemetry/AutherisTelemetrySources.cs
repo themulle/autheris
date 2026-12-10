@@ -36,6 +36,16 @@ public static class AutherisTelemetrySources
         SqlParserCache
     ];
 
+    /// <summary>
+    /// Built-in runtime meters exported next to the Autheris meters: <c>System.Runtime</c> (GC heap, collections, pause time, thread pool
+    /// queue, lock contention). Its tags carry no request data. The <c>Npgsql</c> meter is not exported: its pool name tag defaults to the
+    /// connection string (host, database, user).
+    /// </summary>
+    public static readonly string[] RuntimeMeters =
+    [
+        "System.Runtime"
+    ];
+
     public static bool IsExposedMeter(Instrument instrument)
     {
         if (instrument == null)
@@ -44,6 +54,14 @@ public static class AutherisTelemetrySources
         }
 
         var meterName = instrument.Meter.Name;
+        foreach (var name in RuntimeMeters)
+        {
+            if (string.Equals(meterName, name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
         foreach (var name in AllMeters)
         {
             if (string.Equals(meterName, name, StringComparison.OrdinalIgnoreCase))
