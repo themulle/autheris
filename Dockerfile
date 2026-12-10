@@ -7,7 +7,7 @@
 # an offline signature verification against the release public key embedded in the host. Any other value fails the build.
 ARG FLAVOR=core
 
-FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf AS dotnet-base
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.1-resolute@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30 AS dotnet-base
 
 # core: nothing but a flavor marker is added to /app.
 FROM dotnet-base AS modules-core
@@ -66,7 +66,7 @@ RUN apt-get update \
     && apt-get --only-upgrade install -y libpcre2-8-0 apt libapt-pkg7.0 libc6 libc-bin perl-base \
         openssl libssl3t64 openssl-provider-legacy \
         util-linux bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 login mount \
-        passwd login.defs libzstd1 \
+        passwd login.defs libzstd1 tar libc-gconv-modules-extra \
     && apt-get install -y --no-install-recommends \
         libgssapi-krb5-2 \
         gss-ntlmssp \

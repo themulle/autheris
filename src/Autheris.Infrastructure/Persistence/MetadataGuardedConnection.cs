@@ -10,18 +10,20 @@ namespace Autheris.Infrastructure.Persistence;
 /// <see cref="SqlConnectionFactory"/> returns this decorator for every data-source connection. Each command is checked by
 /// <see cref="SourceMetadataGuard"/> before the inner command runs; a violation throws, reports the rule id only (never the
 /// statement) and never reaches the driver. The raw connection never leaves the factory and there is no way to unwrap it
-/// outside this namespace.
+/// outside this namespace. For SQL Server, command and reader failures are reported to <see cref="SqlServerConnectionRecovery"/>, which
+/// clears the pool when the session is no longer usable.
 /// </summary>
 [SuppressMessage("Design", "CA1010", Justification = "Thin delegating wrapper.")]
 internal sealed class MetadataGuardedConnection : DbConnection
 {
     private readonly DbConnection _inner;
 
-    public MetadataGuardedConnection(DbConnection inner, DatabaseDialect dialect, Action<string>? onViolation = null)
+    public MetadataGuardedConnection(DbConnection inner, DatabaseDialect dialect, Action<string>? onViolation = null, SqlServerConnectionRecovery? recovery = null)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         Dialect = dialect;
         OnViolation = onViolation;
+        Recovery = recovery;
         _inner.StateChange += (_, e) => OnStateChange(e);
     }
 
@@ -30,6 +32,12 @@ internal sealed class MetadataGuardedConnection : DbConnection
     internal DatabaseDialect Dialect { get; }
 
     internal Action<string>? OnViolation { get; }
+
+    /// <summary>Pool recovery of a SQL Server source connection; null for other dialects (their drivers discard broken sessions).</summary>
+    internal SqlServerConnectionRecovery? Recovery { get; }
+
+    /// <summary>Reports a failed command or read; a failure that leaves the session unusable evicts it from the pool. Never throws.</summary>
+    internal void ObserveFailure(Exception error) => Recovery?.Observe(_inner, error);
 
     [AllowNull]
     public override string ConnectionString
@@ -193,7 +201,7 @@ internal sealed class MetadataGuardedCommand : DbCommand
 
     public override void Prepare()
     {
-        Check();
+        _ = Check();
         _inner.Prepare();
     }
 
@@ -201,38 +209,103 @@ internal sealed class MetadataGuardedCommand : DbCommand
 
     public override int ExecuteNonQuery()
     {
-        Check();
-        return _inner.ExecuteNonQuery();
+        var connection = Check();
+        if (connection.Recovery is null)
+        {
+            return _inner.ExecuteNonQuery();
+        }
+
+        try
+        {
+            return _inner.ExecuteNonQuery();
+        }
+        catch (Exception ex)
+        {
+            connection.ObserveFailure(ex);
+            throw;
+        }
     }
 
     public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
     {
-        Check();
-        return _inner.ExecuteNonQueryAsync(cancellationToken);
+        var connection = Check();
+        return connection.Recovery is null ? _inner.ExecuteNonQueryAsync(cancellationToken) : Observed(_inner.ExecuteNonQueryAsync(cancellationToken), connection);
     }
 
     public override object? ExecuteScalar()
     {
-        Check();
-        return _inner.ExecuteScalar();
+        var connection = Check();
+        if (connection.Recovery is null)
+        {
+            return _inner.ExecuteScalar();
+        }
+
+        try
+        {
+            return _inner.ExecuteScalar();
+        }
+        catch (Exception ex)
+        {
+            connection.ObserveFailure(ex);
+            throw;
+        }
     }
 
     public override Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
     {
-        Check();
-        return _inner.ExecuteScalarAsync(cancellationToken);
+        var connection = Check();
+        return connection.Recovery is null ? _inner.ExecuteScalarAsync(cancellationToken) : Observed(_inner.ExecuteScalarAsync(cancellationToken), connection);
     }
 
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
-        Check(behavior);
-        return _inner.ExecuteReader(behavior);
+        var connection = Check(behavior);
+        if (connection.Recovery is null)
+        {
+            return _inner.ExecuteReader(behavior);
+        }
+
+        try
+        {
+            return new FailureObservingDataReader(_inner.ExecuteReader(behavior), connection);
+        }
+        catch (Exception ex)
+        {
+            connection.ObserveFailure(ex);
+            throw;
+        }
     }
 
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
     {
-        Check(behavior);
-        return await _inner.ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false);
+        var connection = Check(behavior);
+        if (connection.Recovery is null)
+        {
+            return await _inner.ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return new FailureObservingDataReader(await _inner.ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false), connection);
+        }
+        catch (Exception ex)
+        {
+            connection.ObserveFailure(ex);
+            throw;
+        }
+    }
+
+    private static async Task<T> Observed<T>(Task<T> execution, MetadataGuardedConnection connection)
+    {
+        try
+        {
+            return await execution.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            connection.ObserveFailure(ex);
+            throw;
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -245,12 +318,12 @@ internal sealed class MetadataGuardedCommand : DbCommand
         base.Dispose(disposing);
     }
 
-    private void Check(CommandBehavior behavior = CommandBehavior.Default)
+    private MetadataGuardedConnection Check(CommandBehavior behavior = CommandBehavior.Default)
     {
         var connection = _connection ?? throw new InvalidOperationException("The command is not attached to a connection.");
         if (SourceMetadataGuard.IsSuppressed)
         {
-            return;
+            return connection;
         }
 
         string? rule = null;
@@ -260,7 +333,7 @@ internal sealed class MetadataGuardedCommand : DbCommand
         }
         else if (!SourceMetadataGuard.TryFindViolation(_inner.CommandText, connection.Dialect, out rule))
         {
-            return;
+            return connection;
         }
 
         connection.OnViolation?.Invoke(rule);

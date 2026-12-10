@@ -86,6 +86,8 @@ public static class GatewayStorageServiceExtensions
         services.AddSingleton<Autheris.Application.Governance.Provisioning.UcProvisioningState>();
         services.AddScoped<Autheris.Application.Governance.Provisioning.UcProvisioningReconciler>();
         services.AddHostedService<Autheris.Application.Governance.Provisioning.UcProvisioningService>();
+        // Issue #1810: SQL Server connections evicted after an error that leaves the session unusable (read by the readiness check).
+        services.AddSingleton(sp => new Autheris.Infrastructure.Persistence.SourceConnectionFailureTracker(sp.GetService<TimeProvider>()));
         services.AddSingleton<ISqlConnectionFactory, SqlConnectionFactory>();
         services.AddSingleton<ISqlSourceDescriber, Autheris.Infrastructure.Persistence.SqlSourceDescriber>();
         services.AddSingleton<Autheris.Application.Sql.Interfaces.IProviderExecutionGuard>(

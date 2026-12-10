@@ -247,7 +247,7 @@ Measures the latency of one governed `SELECT` on the paid request path: SQL pars
 * **Source**: database `benchdata`, read-only role `bench_reader`, data source `bench` (`Provider=PostgreSql`, `DefaultSchema=public`, `SSL Mode=VerifyFull`).
 * **Tables**: 5,000 in total. 4,999 empty filler tables `t0001..t4999` (`id integer` primary key, `label text`, `value numeric(12,2)`) and the target table `gq_orders` (`id`, `region`, `email`, `amount`) with 200 rows: odd ids are region `EU`, even ids `US`, `email = customer<id>@example.com`.
 * **Catalog**: one `PUT /api/v1/catalog/datasets/bench.public.<table>/definition` per table (8 in parallel). Every answer must be HTTP 200 with `"status":"SAVED"` (compared case-insensitively); the number of saved tables is recorded as `fixture.catalogTables`.
-* **Grant**: one declarative consent manifest (`POST /api/v1/governance/consents/apply?mode=apply`) to a group SID with `validUntil` 30 days ahead: `id`, `region` and `amount` are `Clear`, `email` is `Mask`, and the row filter is `region EQ ["EU"]` (`LITERAL`).
+* **Grant**: one declarative consent manifest (`POST /api/v1/governance/consent-manifests/apply?mode=apply`) to a group SID with `validUntil` 30 days ahead: `id`, `region` and `amount` are `Clear`, `email` is `Mask`, and the row filter is `region EQ ["EU"]` (`LITERAL`).
 
 #### Authentication (benchmark-only setup)
 The Mode=Both setup (BasicAuth seeding admin plus ForwardAuth caller) exists only for this benchmark and is not a recommended deployment configuration. Test authentication exists only in Development, which changes defaults and would not be representative, so the instance runs in Production with `Gateway:Authentication:Mode=Both`:
