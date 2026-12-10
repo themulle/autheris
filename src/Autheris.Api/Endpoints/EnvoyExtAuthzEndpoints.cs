@@ -75,7 +75,9 @@ public static class EnvoyExtAuthzEndpoints
             // NL-SC-22: the PDP text passes the control-character strip and length cap before it is echoed; the protocol shape stays.
             var safeBody = ApiProblems.SanitizeOperatorText(decision.HttpResponse.DeniedResponse?.Body, "Access Denied by Autheris PDP");
             return Results.Json(new { error = safeBody, status = statusCode }, statusCode: statusCode);
-        }).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
+        }).RequireAuthorization()
+            .WithCallerNamedQueryParameters("The query is the one of the checked upstream request.")
+            .WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
 
         // GET /api/v1/envoy/export/envoyfilter.yaml: Export Istio EnvoyFilter CRD
         app.MapGet("/api/v1/envoy/export/envoyfilter.yaml", (

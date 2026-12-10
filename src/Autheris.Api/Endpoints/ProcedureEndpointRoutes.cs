@@ -50,7 +50,7 @@ public static class ProcedureEndpointRoutes
             .RequireAuthorization()
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        group.MapGet("/{name}", HandleGet).WithName("ExecuteProcedureGet").RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
+        group.MapGet("/{name}", HandleGet).WithName("ExecuteProcedureGet").WithCallerNamedQueryParameters("Procedure arguments are query keys.").RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
         group.MapPost("/{name}", HandlePost).WithName("ExecuteProcedurePost").WithReadOnlyTokenAccess(HttpMethods.Post, strictRawPath: true).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
         return app;
     }
