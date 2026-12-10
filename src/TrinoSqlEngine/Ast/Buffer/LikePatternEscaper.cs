@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using TrinoSqlEngine;
+using TrinoSqlEngine.Ast.Builder;
 using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Nodes;
 
@@ -55,7 +56,8 @@ internal static class LikePatternEscaper
         LikeExpression like,
         TargetSqlDialect? dialect,
         int? maxQueryLength,
-        IReadOnlySet<string>? gatewayParameters = null)
+        IReadOnlySet<string>? gatewayParameters = null,
+        bool nameRefusal = false)
     {
         char? userEscape = ValidateUserEscape(like.Escape);
         if (like.IsPatternNormalized || ContainsPolicyParameter(like.Pattern) || IsRenderedPolicyMarker(like.Pattern))
@@ -74,9 +76,18 @@ internal static class LikePatternEscaper
                 return like with { IsPatternNormalized = true, IsGatewayOwnedPattern = true };
             }
 
-            throw new SqlCompileNotSupportedException(
-                SqlCompileNotSupportedReason.Construct,
-                "SQL Server LIKE requires a string literal pattern");
+            // A caller value pattern (parameters and string literals, joined by || or CONCAT) is admitted without an ESCAPE clause: the
+            // generator wraps it so every '[' is the one-character class "[[]" (literal); % and _ keep their meaning, '\' is literal.
+            // A caller ESCAPE is refused here: a REPLACE over the value cannot keep the caller's escape sequences intact.
+            if (userEscape is null && IsCallerValuePattern(like.Pattern))
+            {
+                return like with { IsPatternNormalized = true, IsCallerPatternExpression = true };
+            }
+
+            // Named only on the client tree (the security visitor); the generator also emits policy and mask trees, which stay unnamed.
+            throw nameRefusal
+                ? new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "SQL Server LIKE pattern expression", SqlConstructCatalog.LikePatternExpression)
+                : new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "SQL Server LIKE pattern expression");
         }
 
         if (like.Pattern is not LiteralExpression { Type: LiteralType.String, Value: string patternText } patternLiteral)
@@ -104,6 +115,31 @@ internal static class LikePatternEscaper
             Pattern = patternLiteral with { Value = rewritten },
             IsPatternNormalized = true
         };
+    }
+
+    /// <summary>
+    /// True when a SQL Server LIKE pattern is built from caller values only: scalar parameters and string literals, joined by <c>||</c> or
+    /// <c>CONCAT</c>, in parentheses. Any column, other function or operator makes it an expression (refused).
+    /// </summary>
+    private static bool IsCallerValuePattern(Expression pattern) => pattern switch
+    {
+        ParameterReference { ListIndex: null, ListCount: null } => true,
+        LiteralExpression { Type: LiteralType.String } => true,
+        ParenthesizedExpression p => IsCallerValuePattern(p.Expression),
+        BinaryExpression { Operator: BinaryOperator.Concat } b => IsCallerValuePattern(b.Left) && IsCallerValuePattern(b.Right),
+        FunctionCallExpression { Name.IsSimple: true, Distinct: false, Window: null, IsStar: false, Filter: null, OrderWithin: null, Arguments.Count: > 0 } call
+            when call.Name.SimpleName.Equals("concat", StringComparison.OrdinalIgnoreCase) => AllCallerValues(call.Arguments),
+        _ => false
+    };
+
+    private static bool AllCallerValues(IReadOnlyList<Expression> arguments)
+    {
+        foreach (var argument in arguments)
+        {
+            if (!IsCallerValuePattern(argument)) return false;
+        }
+
+        return true;
     }
 
     private static char? ValidateUserEscape(Expression? escape)

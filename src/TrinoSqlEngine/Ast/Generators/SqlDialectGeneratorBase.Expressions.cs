@@ -106,6 +106,23 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
                     context.RegisterConstantFragment(bracketStart, builder.Length - bracketStart);
                     builder.Append(')');
                 }
+                else if (normalized.IsCallerPatternExpression)
+                {
+                    // SQL Server: '[' of a caller value (or a literal part of it) opens a character class. REPLACE turns each into the class
+                    // "[[]", which matches '[' only; % and _ keep their meaning and no ESCAPE is emitted, so '\' stays literal. The value stays
+                    // bound. CAST to nvarchar(max) because REPLACE keeps the type of its first argument (no truncation of the longer result).
+                    builder.Append("REPLACE(CAST(");
+                    GeneratePredicateOperand(normalized.Pattern, ref builder, context);
+                    builder.Append(" AS nvarchar(max)), ");
+                    int bracketStart = builder.Length;
+                    builder.Append("'['");
+                    context.RegisterConstantFragment(bracketStart, builder.Length - bracketStart);
+                    builder.Append(", ");
+                    bracketStart = builder.Length;
+                    builder.Append("'[[]'");
+                    context.RegisterConstantFragment(bracketStart, builder.Length - bracketStart);
+                    builder.Append(')');
+                }
                 else
                 {
                     GeneratePredicateOperand(normalized.Pattern, ref builder, context);
@@ -123,7 +140,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
                     builder.Append(normalized.Pattern is LiteralExpression { Type: LiteralType.String } || TargetDialect == TargetSqlDialect.Databricks ? LikeEscapeLiteral() : "''");
                     context.RegisterConstantFragment(escapeStart, builder.Length - escapeStart);
                 }
-                else if (TargetDialect == TargetSqlDialect.SqlServer)
+                else if (TargetDialect == TargetSqlDialect.SqlServer && !normalized.IsCallerPatternExpression)
                 {
                     builder.Append(" ESCAPE ");
                     int escapeStart = builder.Length;

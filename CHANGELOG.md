@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-10
+
+Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. It contains the API unification (#1570), which is **breaking for API clients**: read *Client migration* below before upgrading. Two forward governance schema steps run on startup: `0002_classification_source_provenance` and `0003_access_profile_assignment_decisions`. **Breaking for multi-replica installs:** a shared Data Protection key ring must be encrypted with a certificate (#1780; chart value `gateway.dataProtection.certificate.existingSecret`), and a canonical ClusterAdmin must send `X-Tenant-ID` on single-tenant administration routes (#1781).
+
 ### Client migration
 Everything an API client has to change when upgrading from 2.7.0. All changes ship without aliases. Removed and moved routes answer `404`; an old query parameter answers `400 INVALID_QUERY` on the routes that validate their parameters and is ignored on the others; the old tenant selectors answer `400 INVALID_QUERY` (see *Tenant selection*). Details are in the **Breaking** entries.
 
@@ -92,6 +96,7 @@ Everything an API client has to change when upgrading from 2.7.0. All changes sh
 - Data product loads without `limits.maxRuntimeSeconds` run at most 300 s (was 900 s); an explicit limit up to 900 s stays, and loads stop on host shutdown (#1796).
 
 ### Fixed
+- SQL Server sources: a caller parameter as `LIKE` pattern (`col LIKE @p`, `'%' || @p || '%'`, `CONCAT('%', @p, '%')`) is no longer refused with `422 SQL_CONSTRUCT_NOT_SUPPORTED` on WebSQL, MCP `query_sql` and dry runs. The value stays bound; `[` in it is literal text (the gateway emits `REPLACE(..., '[', '[[]')`), `%` and `_` stay wildcards, `\` is literal. `ESCAPE` remains limited to string-literal patterns. Any other pattern (a column, a function over a column) is still refused, now with `subject.construct` `like_pattern_expression` and a hint (`POSITION(expr IN col) > 0`); the MCP query guide states the rule (#1807).
 - Governance cache invalidation: a cache target whose full-invalidation fallback throws is logged and skipped, so the targets after it (consent, epoch, protection, unmask, table invalidation log) are still invalidated instead of staying stale until their TTL (#1783).
 - `GET /api/v1/me/inbox` no longer answers `503` when every source returns its full per-source cap: the merge is bounded by the number of sources times the per-source cap, and only a source that answers above its own cap fails closed (#1783).
 - `Gateway:DataSources:Configuration` `MinPoolSize`, `MaxPoolSize` and `CommandTimeoutSeconds` were ignored; they now reach the source connection string (SQL Server, PostgreSQL; Oracle pool sizes only). A keyword the connection string sets wins. SQL Server sources default to `Pool Blocking Period=NeverBlock`, so the pool recovers as soon as the source does instead of refusing opens for up to 60 s after one failed open (#1796).

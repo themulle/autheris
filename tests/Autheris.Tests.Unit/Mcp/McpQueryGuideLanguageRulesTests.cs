@@ -27,7 +27,7 @@ public sealed class McpQueryGuideLanguageRulesTests
             [
                 new TableCatalogEntry(
                     T,
-                    [new CatalogColumn("x", "INTEGER"), new CatalogColumn("created_at", "TIMESTAMP"), new CatalogColumn("Menge kg", "DOUBLE")],
+                    [new CatalogColumn("x", "INTEGER"), new CatalogColumn("created_at", "TIMESTAMP"), new CatalogColumn("Menge kg", "DOUBLE"), new CatalogColumn("label", "VARCHAR")],
                     null,
                     1)
             ],
@@ -91,6 +91,22 @@ public sealed class McpQueryGuideLanguageRulesTests
         Refusal("SELECT datename(month, created_at) AS n FROM t", TargetSqlDialect.SqlServer).ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData(TargetSqlDialect.SqlServer)]
+    [InlineData(TargetSqlDialect.PostgreSql)]
+    [InlineData(TargetSqlDialect.Oracle)]
+    [InlineData(TargetSqlDialect.DuckDb)]
+    public void LikePatterns_AsStated(TargetSqlDialect dialect)
+    {
+        Refusal("SELECT x FROM t WHERE label LIKE '%12%'", dialect).ShouldBeNull();
+        Refusal("SELECT x FROM t WHERE label LIKE __param_p", dialect).ShouldBeNull();
+        Refusal("SELECT x FROM t WHERE label LIKE '%' || __param_p || '%'", dialect).ShouldBeNull();
+        Refusal("SELECT x FROM t WHERE label LIKE concat('%', __param_p, '%')", dialect).ShouldBeNull();
+        Refusal("SELECT x FROM t WHERE position(__param_p IN label) > 0", dialect).ShouldBeNull();
+        Refusal("SELECT x FROM t WHERE label LIKE concat('%', label)", dialect)
+            .ShouldBe(dialect == TargetSqlDialect.SqlServer ? GovernedSqlErrorCodes.ConstructNotSupported : null);
+    }
+
     [Fact]
     public void Guide_StatesTheRules_WithTheirCodes()
     {
@@ -108,6 +124,9 @@ public sealed class McpQueryGuideLanguageRulesTests
         guide.ShouldContain("`convert_timezone('UTC', 'Europe/Berlin', ts)`");
         guide.ShouldContain("`INDEXES_UNKNOWN`");
         guide.ShouldContain("`SHOW FUNCTIONS FROM <source>`");
+        guide.ShouldContain("**LIKE on SQL Server:**");
+        guide.ShouldContain("`[a-z]` is literal text, not a character class");
+        guide.ShouldContain("`like_pattern_expression`");
     }
 
     private sealed class NoPolicies : IPolicyPredicateProvider, IColumnMaskProvider

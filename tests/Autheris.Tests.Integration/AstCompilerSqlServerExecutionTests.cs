@@ -99,7 +99,7 @@ public sealed class AstCompilerSqlServerFixture : IAsyncLifetime
             INSERT dbo.Nums VALUES (1);
             """;
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = ddl;
+        cmd.CommandText = ddl + AstCompilerSqlServerExecutionTests.SerialsDdl;
         await cmd.ExecuteNonQueryAsync();
     }
 
@@ -147,7 +147,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Secret", "nvarchar(200)")), "TenantId", 1),
         new TableCatalogEntry(Cyc, ImmutableArray.Create(
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("ParentId", "int")), "TenantId", 1),
-        new TableCatalogEntry(Nums, ImmutableArray.Create(new CatalogColumn("Id", "int")), null, 1)
+        new TableCatalogEntry(Nums, ImmutableArray.Create(new CatalogColumn("Id", "int")), null, 1), SerialsEntry
     }, "dbo");
 
     private sealed class Policies : IPolicyPredicateProvider, IColumnMaskProvider
