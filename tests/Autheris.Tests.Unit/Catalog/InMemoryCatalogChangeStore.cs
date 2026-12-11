@@ -16,6 +16,9 @@ internal sealed class InMemoryCatalogChangeStore : ICatalogChangeStore
 
     public HashSet<string> ExtraTenantIds { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Runs at the start of every feed read: lets a test commit a retention purge between a reader's decision and its page read.</summary>
+    public Action? BeforeRead { get; set; }
+
     public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(
         TenantId tenantId,
         CancellationToken ct = default)
@@ -64,20 +67,17 @@ internal sealed class InMemoryCatalogChangeStore : ICatalogChangeStore
         int limit,
         CancellationToken ct = default)
     {
+        BeforeRead?.Invoke();
         if (!_changesByTenant.TryGetValue(tenantId.Value, out var all))
         {
             return Task.FromResult(new CatalogChangesFeedResult([], 0));
         }
 
-        // Same contract as the SQL store: a non-zero cursor whose following changes were purged is expired.
-        if (sinceSeq > 0 && all.Count > 0 && sinceSeq + 1 < all.Min(static c => c.Seq))
-        {
-            return Task.FromResult(new CatalogChangesFeedResult([], sinceSeq, CursorExpired: true));
-        }
-
+        // Same contract as the SQL store: one read; a non-zero cursor whose first following change is more than one past it crossed a purge gap.
         var headSeq = _nextSeqByTenant.TryGetValue(tenantId.Value, out var s) ? s : 0L;
         var items = all.Where(c => c.Seq > sinceSeq).OrderBy(c => c.Seq).Take(limit).ToList();
-        return Task.FromResult(new CatalogChangesFeedResult(items, headSeq));
+        var expired = sinceSeq > 0 && items.Count > 0 && items[0].Seq > sinceSeq + 1;
+        return Task.FromResult(new CatalogChangesFeedResult(items, headSeq, expired));
     }
 
     /// <summary>Retention purge of one tenant's feed below <paramref name="seqExclusive"/>, keeping the newest change like the SQL store.</summary>

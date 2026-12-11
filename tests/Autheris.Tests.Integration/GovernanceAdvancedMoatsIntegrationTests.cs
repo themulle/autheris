@@ -101,5 +101,6 @@ public sealed class GovernanceAdvancedMoatsIntegrationTests : IClassFixture<Gove
         var hardSunsetText = await evalHardSunsetResponse.Content.ReadAsStringAsync();
         hardSunsetText.ShouldContain("permanently decommissioned");
         hardSunsetText.ShouldContain("new_uuid");
+        hardSunsetText.ShouldContain("HARD_SUNSET");
     }
 }

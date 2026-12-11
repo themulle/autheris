@@ -119,9 +119,9 @@ internal static class LikePatternEscaper
 
     /// <summary>
     /// True when a SQL Server LIKE pattern is built from caller values only: scalar parameters and string literals, joined by <c>||</c> or
-    /// <c>CONCAT</c>, in parentheses. Any column, other function or operator makes it an expression (refused).
+    /// <c>CONCAT</c>, in parentheses. Any column, other function or operator makes it an expression (refused on SQL Server).
     /// </summary>
-    private static bool IsCallerValuePattern(Expression pattern) => pattern switch
+    internal static bool IsCallerValuePattern(Expression pattern) => pattern switch
     {
         ParameterReference { ListIndex: null, ListCount: null } => true,
         LiteralExpression { Type: LiteralType.String } => true,

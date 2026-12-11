@@ -236,10 +236,31 @@ gateway:
     # the application refuses to start outside Development with an unencrypted persisted key ring). A kubernetes.io/tls Secret (tls.crt +
     # unencrypted PKCS#8/PKCS#1 tls.key, RSA, for example issued by cert-manager) that you create before installing; the default name is a
     # placeholder. Mounted read-only at /etc/autheris/dataprotection/current.
+    # Renewal: Data Protection finds the decryption certificate by thumbprint, so a Secret that is renewed in place with a NEW private key
+    # makes every existing key unreadable. The gateway then refuses to start, naming the key ids and the missing thumbprint, instead of
+    # silently creating a new key (TOTP enrolments, webhook URLs, cursors and sessions would be lost). A renewal that keeps the private key
+    # is safe: the gateway accepts the renewed certificate for the old keys. With cert-manager, keep the key on renewal:
+    #   apiVersion: cert-manager.io/v1
+    #   kind: Certificate
+    #   metadata:
+    #     name: autheris-dataprotection-certificate
+    #   spec:
+    #     secretName: autheris-dataprotection-certificate
+    #     commonName: autheris-dataprotection
+    #     duration: 87600h          # 10 years: the certificate only encrypts keys at rest, nobody validates it
+    #     renewBefore: 720h
+    #     privateKey:
+    #       algorithm: RSA
+    #       size: 3072
+    #       rotationPolicy: Never   # REQUIRED: the default (Always, since cert-manager 1.18) replaces the key and loses the key ring
+    #     issuerRef:
+    #       name: <your-issuer>
+    #       kind: ClusterIssuer
     certificate:
       existingSecret: "autheris-dataprotection-certificate"
-    # Rotation: list the names of the previous kubernetes.io/tls Secrets here (newest first) when you switch certificate.existingSecret; they
-    # only decrypt keys written before the rotation. Keep an entry until those keys have expired (90 days by default).
+    # Rotation to a new private key: create a NEW Secret (a second Certificate with another secretName), switch certificate.existingSecret
+    # to it and list the previous Secret names here (newest first); they only decrypt keys written before the rotation. Keep an entry until
+    # those keys have expired (90 days by default). Never delete or re-key the previous Secret while it is listed.
     previousCertificates: []
 
   # Audit chain anchor. Production needs a persistent anchor: an external signer key, a persistent volume claim, or both.

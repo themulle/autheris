@@ -234,11 +234,12 @@ public static class DatasetDataEndpoints
             logger.LogInformation("Total count unavailable for {Table}", tableId);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status501NotImplemented, ApiErrorCodes.NotImplemented, TotalCountUnavailableException.FixedMessage, httpContext.RequestAborted).ConfigureAwait(false);
         }
-        catch (Autheris.Application.Sql.WebSqlPolicyException ex) when (Autheris.Application.Sql.Services.SqlDataSourceResolver.IsSourceNotUsableDenial(ex))
+        catch (Exception ex) when (Autheris.Application.Sql.Services.SqlDataSourceResolver.IsSourceNotUsableDenial(ex))
         {
-            // A dataset of a source that is not enabled (also one removed from DataSources:Allowlist at run time) or not allowed for the tenant
-            // is hidden from the catalog, so it answers exactly like a missing dataset, never with the SQL policy code that would confirm it exists.
-            logger.LogInformation("Dataset query for {Table} names a source that is not usable: {Code}", tableId, ex.AuditDenyCode);
+            // A dataset of a source that is not enabled (also one removed from DataSources:Allowlist at run time, or disabled between the rewrite
+            // and the transport gate) or not allowed for the tenant is hidden from the catalog, so it answers exactly like a missing dataset, never
+            // with the SQL policy or transport code that would confirm it exists.
+            logger.LogInformation("Dataset query for {Table} names a source that is not usable: {Kind}", tableId, ex.GetType().Name);
             await WriteDeniedAsync(httpContext).ConfigureAwait(false);
         }
         catch (Exception ex) when (SqlCompilerErrorMapper.TryMap(ex, out mapped))

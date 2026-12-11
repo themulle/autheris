@@ -274,6 +274,39 @@ public sealed class LinkedDocumentExposureTests
         unknown.ShouldContain("NOT_FOUND");
     }
 
+    [Theory]
+    [InlineData("RUNBOOK")]
+    [InlineData("Runbook")]
+    [InlineData("runbook")]
+    public async Task ReadDocument_Category_IsUpperSnake_AndBothInputSpellingsAreAccepted(string category)
+    {
+        // #1822: the category of read_document follows the UPPER_SNAKE wire rule; the earlier PascalCase input keeps working
+        var h = new Harness();
+        await h.SeedAsync(Tenant, "wire-doc");
+
+        var json = JsonDocument.Parse(await McpDocTools.ExecuteReadDocumentAsync(h.Store, $$"""{ "appId": "{{App}}", "category": "{{category}}", "docId": "wire-doc" }""", Session())).RootElement;
+
+        json.GetProperty("category").GetString().ShouldBe("RUNBOOK");
+    }
+
+    [Theory]
+    [InlineData("API_ENDPOINT", true)]
+    [InlineData("ApiEndpoint", true)]
+    [InlineData("api_endpoint", true)]
+    [InlineData("1", false)]
+    [InlineData("Runbook,Guide", false)]
+    [InlineData("API-ENDPOINT", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void TryParseCategory_AcceptsDefinedNamesOnly(string? text, bool accepted)
+    {
+        McpDocTools.TryParseCategory(text, out var category).ShouldBe(accepted);
+        if (accepted)
+        {
+            category.ShouldBe(DocCategory.ApiEndpoint);
+        }
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task ReadDocument_WrapsUntrustedMarkdown()

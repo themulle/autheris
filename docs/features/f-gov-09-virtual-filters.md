@@ -115,7 +115,7 @@ Authorization: Bearer <token>
   "profiles": [
     {
       "name": "analyst_emea_sales",
-      "grantee": { "type": "group", "sid": "S-1-5-21-1004336348-1177238915-682003330-5120" },
+      "grantee": { "type": "GROUP", "sid": "S-1-5-21-1004336348-1177238915-682003330-5120" },
       "scope": "sales.dbo.*",
       "uncovered": "deny",
       "bindings": [
@@ -189,7 +189,7 @@ Authorization: Bearer <token>
 {
   "user": "S-1-5-21-12345678-500",
   "table": "sales.dbo.orders",
-  "dialect": "SqlServer",
+  "dialect": "SQL_SERVER",
   "generation": 42,
   "decision": "allow",
   "reason": null,

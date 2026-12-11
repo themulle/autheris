@@ -147,18 +147,19 @@ public sealed class DataProtectionKeyEncryptionTests : IDisposable
 
     [Trait("Category", "Security")]
     [Fact]
-    public void KeysSealedWithUnknownCertificate_AreRejected()
+    public void KeysSealedWithUnknownCertificate_FailTheStart()
     {
+        // #1819: a key ring none of the configured certificates can decrypt fails closed instead of silently starting a new key
         var dir = Path.Combine(_root, "unknown");
-        string sealedValue;
         using (var before = Host(Options(dir, Pfx(WritePfx("first")))))
         {
-            sealedValue = Seal(before);
+            Seal(before);
         }
 
-        using var after = Host(Options(dir, Pfx(WritePfx("second"))));
+        var ex = Should.Throw<ValidationException>(() => Host(Options(dir, Pfx(WritePfx("second")))));
 
-        TryOpen(after, sealedValue).ShouldBeFalse();
+        ex.Message.ShouldContain("Gateway:DataProtection:DecryptionCertificates");
+        ex.Message.ShouldNotContain(_root);
     }
 
     [Trait("Category", "Security")]

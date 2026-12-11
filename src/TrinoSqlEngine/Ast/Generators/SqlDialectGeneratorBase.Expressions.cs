@@ -123,6 +123,25 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
                     context.RegisterConstantFragment(bracketStart, builder.Length - bracketStart);
                     builder.Append(')');
                 }
+                else if (TargetDialect == TargetSqlDialect.Databricks && normalized.Escape == null &&
+                         normalized.Pattern is not LiteralExpression { Type: LiteralType.String } &&
+                         LikePatternEscaper.IsCallerValuePattern(normalized.Pattern))
+                {
+                    // Databricks has no "no escape" spelling, so the clause below escapes with a backslash. A backslash in a caller value (or a literal part of
+                    // it) is doubled so it matches itself, as on PostgreSQL (ESCAPE '') and SQL Server; % and _ keep their meaning and the
+                    // value stays bound.
+                    builder.Append("replace(");
+                    GeneratePredicateOperand(normalized.Pattern, ref builder, context);
+                    builder.Append(", ");
+                    int backslashStart = builder.Length;
+                    builder.Append(LikeEscapeLiteral());
+                    context.RegisterConstantFragment(backslashStart, builder.Length - backslashStart);
+                    builder.Append(", ");
+                    backslashStart = builder.Length;
+                    builder.Append("'\\\\\\\\'");
+                    context.RegisterConstantFragment(backslashStart, builder.Length - backslashStart);
+                    builder.Append(')');
+                }
                 else
                 {
                     GeneratePredicateOperand(normalized.Pattern, ref builder, context);

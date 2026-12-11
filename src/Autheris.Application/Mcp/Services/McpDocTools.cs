@@ -13,6 +13,7 @@ using Autheris.Application.Audit;
 using Autheris.Application.Docs.Interfaces;
 using Autheris.Application.Docs.Services;
 using Autheris.Domain.Audit;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
@@ -189,7 +190,7 @@ public static partial class McpDocTools
               "required": ["query"],
               "properties": {
                 "query": { "type": "string", "description": "Search terms (keywords, topics, error codes or concepts)." },
-                "category": { "type": "string", "enum": ["Runbook", "Architecture", "Adr", "ApiEndpoint", "ErrorCode", "Configuration", "Guide"], "description": "Optional category filter." },
+                "category": { "type": "string", "enum": ["RUNBOOK", "ARCHITECTURE", "ADR", "API_ENDPOINT", "ERROR_CODE", "CONFIGURATION", "GUIDE"], "description": "Optional category filter." },
                 "dataset": { "type": "string", "description": "Optional dataset id (domain.schema.table). Restricts results to documents linked to that dataset." },
                 "column": { "type": "string", "description": "Optional column of 'dataset'. Restricts results to documents linked to that column." },
                 "limit": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Maximum number of matching sections to return (default 5, at most 20)." }
@@ -264,7 +265,7 @@ public static partial class McpDocTools
               "required": ["appId", "category", "title", "content"],
               "properties": {
                 "appId": { "type": "string", "description": "Application identifier (e.g. 'billing-service', 'autheris')." },
-                "category": { "type": "string", "enum": ["Runbook", "Architecture", "Adr", "ApiEndpoint", "ErrorCode", "Configuration", "Guide"], "description": "Document category." },
+                "category": { "type": "string", "enum": ["RUNBOOK", "ARCHITECTURE", "ADR", "API_ENDPOINT", "ERROR_CODE", "CONFIGURATION", "GUIDE"], "description": "Document category." },
                 "title": { "type": "string", "description": "Title of the document or runbook." },
                 "content": { "type": "string", "description": "Markdown content or specification text." },
                 "docId": { "type": "string", "description": "Optional custom document ID/slug." },
@@ -310,7 +311,7 @@ public static partial class McpDocTools
                     query = q.GetString();
                 }
                 if (root.TryGetProperty("category", out var c) && c.ValueKind == JsonValueKind.String &&
-                    Enum.TryParse<DocCategory>(c.GetString(), true, out var parsedCat))
+                    TryParseCategory(c.GetString(), out var parsedCat))
                 {
                     category = parsedCat;
                 }
@@ -610,7 +611,7 @@ public static partial class McpDocTools
 
             if (root.TryGetProperty("category", out var cProp) && cProp.ValueKind == JsonValueKind.String)
             {
-                if (Enum.TryParse<DocCategory>(cProp.GetString(), true, out var parsedCat))
+                if (TryParseCategory(cProp.GetString(), out var parsedCat))
                 {
                     category = parsedCat;
                 }
@@ -747,6 +748,31 @@ public static partial class McpDocTools
         }
 
         return JsonSerializer.Serialize(result, IndentedOptions);
+    }
+
+    /// <summary>
+    /// A document category from tool input: the UPPER_SNAKE wire name (as listed in the tool schemas) or the earlier PascalCase member name,
+    /// ignoring case. Numeric, comma-list and unknown values are refused.
+    /// </summary>
+    internal static bool TryParseCategory(string? text, out DocCategory category)
+    {
+        if (EnumWireFormat.TryParse(text, out category))
+        {
+            return true;
+        }
+
+        var trimmed = text?.Trim();
+        foreach (var candidate in Enum.GetValues<DocCategory>())
+        {
+            if (string.Equals(candidate.ToString(), trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                category = candidate;
+                return true;
+            }
+        }
+
+        category = default;
+        return false;
     }
 
     private static string SerializeDocPayload<T>(T payload, bool isUntrusted, bool truncated)

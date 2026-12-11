@@ -41,9 +41,10 @@ public sealed partial class ExternalCatalogReader
 
         var readFrom = sinceSeq;
         var best = 0L;
+        var purgeGap = false;
         if (cursor is not null)
         {
-            if (!CatalogChangesCursor.TryUnseal(_cursorKey, tenantId.Value, callerScope, cursor, now, out var sealedSince, out var sealedPosition, out var sealedBest))
+            if (!CatalogChangesCursor.TryUnseal(_cursorKey, tenantId.Value, callerScope, cursor, now, out var sealedSince, out var sealedPosition, out var sealedBest, out var sealedGap))
             {
                 return ExternalCatalogResult.Fail<ExternalCatalogChangesResponseDto>(400, "INVALID_CURSOR", InvalidCursorMessage);
             }
@@ -55,22 +56,26 @@ public sealed partial class ExternalCatalogReader
 
             readFrom = sealedPosition;
             best = sealedBest;
+            purgeGap = sealedGap;
         }
 
         // Only changes the caller may see are returned, and nextSinceSeq is derived from those alone: it never reflects
         // the sequence of a hidden change. When whole raw windows are hidden, the scan position travels only inside the
         // sealed cursor, so a client still makes progress without learning any hidden sequence.
+        //
+        // Expiry is decided from the window rows themselves (a purge gap before the first row, see CatalogChangesFeedResult), never from a
+        // separate MIN(seq) read, so it cannot race the retention purge. It is reported only together with a change the caller may see: a
+        // purge gap followed by hidden changes alone is not answered with 410 (that would let a free sinceSeq probe the tenant's retained floor,
+        // which in a quiet tenant is its head, or tell a caller that something it cannot see changed). Without a visible change the page is
+        // otherwise answered exactly like a page without a gap; a cursor carries the gap sealed, so the 410 still arrives with the first visible
+        // change after it and no visible change is ever skipped silently.
         var items = new List<ExternalCatalogChangeDto>(clampedLimit);
         var scanned = readFrom;
         var lastWindowFull = false;
         for (var window = 0; window < MaxChangeWindowsPerPage && items.Count < clampedLimit; window++)
         {
             var feed = await _changeStore.ReadCatalogChangesAsync(tenantId, scanned, clampedLimit, ct).ConfigureAwait(false);
-            if (feed.CursorExpired)
-            {
-                return ExternalCatalogResult.Fail<ExternalCatalogChangesResponseDto>(410, "CURSOR_EXPIRED", CursorExpiredMessage);
-            }
-
+            purgeGap |= feed.CursorExpired;
             lastWindowFull = false;
             if (feed.Changes.Count == 0)
             {
@@ -88,6 +93,11 @@ public sealed partial class ExternalCatalogReader
             lastWindowFull = true;
         }
 
+        if (purgeGap && items.Count > 0)
+        {
+            return ExternalCatalogResult.Fail<ExternalCatalogChangesResponseDto>(410, "CURSOR_EXPIRED", CursorExpiredMessage);
+        }
+
         // The checkpoint never moves backwards while a cursor chain is followed: it keeps the highest visible sequence
         // delivered so far, which comes from visible items only.
         string? nextCursor = null;
@@ -99,7 +109,7 @@ public sealed partial class ExternalCatalogReader
         var nextSinceSeq = Math.Max(Math.Max(best, sinceSeq), items.Count == 0 ? 0L : items.Max(static c => c.Seq));
         if (items.Count < clampedLimit && lastWindowFull && scanned > readFrom)
         {
-            nextCursor = CatalogChangesCursor.Seal(_cursorKey, tenantId.Value, callerScope, sinceSeq, scanned, nextSinceSeq, now);
+            nextCursor = CatalogChangesCursor.Seal(_cursorKey, tenantId.Value, callerScope, sinceSeq, scanned, nextSinceSeq, now, purgeGap);
         }
 
         return ExternalCatalogResult.Ok(new ExternalCatalogChangesResponseDto(items, nextSinceSeq, nextCursor));

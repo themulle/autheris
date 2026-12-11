@@ -137,16 +137,8 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
     }
 
     /// <summary>The discovery decision of <c>describe_dataset</c> and the catalog search for the session principal; null (nothing) without discovery.</summary>
-    private McpSemanticTools.DiscoverableFilter? DiscoverableFor(ClaimsPrincipal? principal)
-    {
-        if (_discoveryService is not { } discovery || principal is null)
-        {
-            return null;
-        }
-
-        var caller = new CatalogCaller(principal, McpCatalogVisibility.SafeTenantId(principal), CatalogChannel.Mcp);
-        return (candidates, token) => discovery.FilterDiscoverableAsync(candidates, caller, token);
-    }
+    private Autheris.Application.Catalog.Semantic.SemanticMetricDiscoverability.DiscoverableFilter? DiscoverableFor(ClaimsPrincipal? principal) =>
+        Autheris.Application.Catalog.Semantic.SemanticMetricDiscoverability.For(_discoveryService, principal, CatalogChannel.Mcp);
 
     public bool CanHandle(string toolName) =>
         string.Equals(toolName, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase) ||
@@ -291,6 +283,13 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
             return CreateMcpError(
                 sessionContext.TenantId, tool.Name, "QUERY_TIMEOUT",
                 "The query exceeded the maximum allowed execution duration.");
+        }
+        catch (TransportNotAllowedException ex) when (ex.SourceNotUsable)
+        {
+            // A source that is unknown or not enabled (also one disabled between the rewrite and the transport gate) hides its datasets: the
+            // answer is the rewrite's refusal of a source that is not usable, never the transport code that would confirm the dataset exists.
+            return McpToolError.FailSql(new Autheris.Application.Sql.WebSqlPolicyException(
+                Autheris.Application.Sql.Services.SqlDataSourceResolver.DataSourceNotEnabledMessage)).ContentJson;
         }
         catch (TransportNotAllowedException)
         {
@@ -598,7 +597,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
             {
                 dataset = lineage.Dataset,
                 name = lineage.Name,
-                type = lineage.Type.ToString(),
+                type = lineage.Type.ToWire(),
                 upstreamNodes = lineage.UpstreamNodes,
                 downstreamNodes = lineage.DownstreamNodes,
                 depth = lineage.Depth,

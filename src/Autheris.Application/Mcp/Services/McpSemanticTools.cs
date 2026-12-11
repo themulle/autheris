@@ -106,12 +106,6 @@ public static class McpSemanticTools
     }
 
     /// <summary>
-    /// The discovery decision on catalog objects for the caller (<c>IDiscoveryService.FilterDiscoverableAsync</c>): the subset of the candidates
-    /// the caller may discover. A metric is shown only when every semantic model it is computed from is in that subset.
-    /// </summary>
-    public delegate ValueTask<IReadOnlySet<TableIdentifier>> DiscoverableFilter(IReadOnlyCollection<TableIdentifier> candidates, CancellationToken ct);
-
-    /// <summary>
     /// <c>list_metrics</c>: the metrics of the caller's tenant whose semantic models the caller can discover (<paramref name="discoverable"/>;
     /// without it a caller who is no manifest administrator gets nothing).
     /// </summary>
@@ -120,7 +114,7 @@ public static class McpSemanticTools
         ClaimsPrincipal? principal,
         SemanticTenancy tenancy,
         string? argumentsJson,
-        DiscoverableFilter? discoverable = null,
+        SemanticMetricDiscoverability.DiscoverableFilter? discoverable = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(catalog);
@@ -145,7 +139,7 @@ public static class McpSemanticTools
         // A1-3 / A1-6: the caller's own tenant partition (no SID or no tenant standing = nothing); descriptive fields unless administrator.
         var tenant = tenancy.ResolveCallerTenant(principal);
         IReadOnlyList<DbtMetric> metrics = tenant is { } t
-            ? await DiscoverableMetricsAsync(
+            ? await SemanticMetricDiscoverability.FilterAsync(
                 await catalog.ListMetricsAsync(datasetFilter, t, ct).ConfigureAwait(false), catalog, t, principal, discoverable, ct).ConfigureAwait(false)
             : [];
         return JsonSerializer.Serialize(new
@@ -163,7 +157,7 @@ public static class McpSemanticTools
         ClaimsPrincipal? principal,
         SemanticTenancy tenancy,
         string? argumentsJson,
-        DiscoverableFilter? discoverable = null,
+        SemanticMetricDiscoverability.DiscoverableFilter? discoverable = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(catalog);
@@ -195,7 +189,7 @@ public static class McpSemanticTools
             ? await catalog.GetMetricAsync(metricName, t, ct).ConfigureAwait(false)
             : null;
         if (metric != null &&
-            (await DiscoverableMetricsAsync([metric], catalog, tenant!.Value, principal, discoverable, ct).ConfigureAwait(false)).Count == 0)
+            (await SemanticMetricDiscoverability.FilterAsync([metric], catalog, tenant!.Value, principal, discoverable, ct).ConfigureAwait(false)).Count == 0)
         {
             metric = null;
         }
@@ -206,103 +200,6 @@ public static class McpSemanticTools
         }
 
         return JsonSerializer.Serialize(SemanticMetricCatalogProjection.ProjectOne(metric, principal), IndentedOptions);
-    }
-
-    /// <summary>
-    /// The metrics of <paramref name="metrics"/> the caller may see: a manifest administrator sees every metric of the tenant; any other caller
-    /// only a metric every semantic model of which (the models the query path computes it from, ratio and derived inputs included) is
-    /// discoverable for the caller, the decision <c>describe_dataset</c> and the catalog search make. No filter, a metric that cannot be
-    /// planned, and any failure yield nothing (fail closed).
-    /// </summary>
-    internal static async Task<IReadOnlyList<DbtMetric>> DiscoverableMetricsAsync(
-        IReadOnlyList<DbtMetric> metrics,
-        ISemanticCatalogService catalog,
-        TenantId catalogTenant,
-        ClaimsPrincipal? principal,
-        DiscoverableFilter? discoverable,
-        CancellationToken ct)
-    {
-        if (metrics.Count == 0 || SemanticMetricCatalogProjection.SeesDefinitionDetails(principal))
-        {
-            return metrics;
-        }
-
-        var callerTenant = principal is null ? default : McpCatalogVisibility.SafeTenantId(principal);
-        if (discoverable is null || string.IsNullOrWhiteSpace(callerTenant.Value))
-        {
-            return [];
-        }
-
-        try
-        {
-            var models = await catalog.ListSemanticModelsAsync(catalogTenant, ct).ConfigureAwait(false);
-            if (models.Count == 0)
-            {
-                return [];
-            }
-
-            var catalogMetrics = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase);
-            foreach (var m in await catalog.ListMetricsAsync(null, catalogTenant, ct).ConfigureAwait(false))
-            {
-                catalogMetrics.TryAdd(m.Name, m);
-            }
-
-            var modelsByMetric = new List<(DbtMetric Metric, TableIdentifier[] Models)>(metrics.Count);
-            var candidates = new HashSet<TableIdentifier>();
-            foreach (var metric in metrics)
-            {
-                if (ModelObjectsOf(metric, models, catalogMetrics, callerTenant) is { Length: > 0 } ids)
-                {
-                    modelsByMetric.Add((metric, ids));
-                    candidates.UnionWith(ids);
-                }
-            }
-
-            if (candidates.Count == 0)
-            {
-                return [];
-            }
-
-            var visible = await discoverable(candidates, ct).ConfigureAwait(false);
-            var result = new List<DbtMetric>(modelsByMetric.Count);
-            foreach (var (metric, ids) in modelsByMetric)
-            {
-                if (Array.TrueForAll(ids, visible.Contains))
-                {
-                    result.Add(metric);
-                }
-            }
-
-            return result;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return [];
-        }
-    }
-
-    /// <summary>The catalog objects of the semantic models <paramref name="metric"/> is computed from; empty when it cannot be planned.</summary>
-    private static TableIdentifier[] ModelObjectsOf(
-        DbtMetric metric,
-        IReadOnlyList<DbtSemanticModel> models,
-        IReadOnlyDictionary<string, DbtMetric> catalogMetrics,
-        TenantId callerTenant)
-    {
-        try
-        {
-            var plan = SemanticMetricUnitPlanner.Plan([metric], models, catalogMetrics);
-            var ids = new HashSet<TableIdentifier>();
-            foreach (var measure in plan.AllRequiredMeasures.Values)
-            {
-                ids.Add(SemanticVirtualTables.IdentifierFor(callerTenant, measure.Model.Name));
-            }
-
-            return [.. ids];
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)
-        {
-            return [];
-        }
     }
 
     /// <summary>

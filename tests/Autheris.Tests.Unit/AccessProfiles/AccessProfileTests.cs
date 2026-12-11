@@ -822,7 +822,7 @@ public sealed class AccessProfileTests
         var (status, body) = await ExecuteResultAsync(result, context);
 
         status.ShouldBe(StatusCodes.Status201Created);
-        body.ShouldContain("prof-david-strict-");
+        body.ShouldSatisfyAllConditions(() => body.ShouldContain("prof-david-strict-"), () => body.ShouldContain("\"maskingMode\":\"STRICT\"", Case.Sensitive)); // #1822
 
         // Verify stored in repository
         var profiles = await repo.GetProfilesForSubjectAsync(TenantLiebherr, "david");

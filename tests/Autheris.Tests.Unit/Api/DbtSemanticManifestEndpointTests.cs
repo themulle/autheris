@@ -119,7 +119,7 @@ public sealed class DbtSemanticManifestEndpointTests
         (await host.Catalog.GetMetricAsync("revenue", new TenantId("tenant-b"))).ShouldBeNull();
 
         var restB = Context(Principal("tenant-b", "Analyst"));
-        var rest = await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(restB, host.Catalog, host.Tenancy), restB);
+        var rest = await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(restB, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), restB);
         using var doc = JsonDocument.Parse(rest.Body);
         doc.RootElement.GetProperty("total").GetInt32().ShouldBe(0);
         doc.RootElement.GetProperty("manifestVersion").GetString().ShouldBe("1.0");
@@ -137,7 +137,7 @@ public sealed class DbtSemanticManifestEndpointTests
         import.Status.ShouldBe(403);
         (await host.Catalog.ListMetricsAsync(null, Autheris.Tests.Common.TestTenants.Default)).ShouldBeEmpty();
         var list = Context(Principal(null, "Analyst"));
-        TotalMetrics(await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(list, host.Catalog, host.Tenancy), list)).ShouldBe(0);
+        TotalMetrics(await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(list, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), list)).ShouldBe(0);
     }
 
     [Theory]
@@ -152,7 +152,7 @@ public sealed class DbtSemanticManifestEndpointTests
         (await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(noSid, new ModuleRequestContext(), host.Ingestion, host.Tenancy), noSid)).Status.ShouldBe(403);
 
         var list = Context(Principal("tenant-a", "Analyst", sid: false));
-        TotalMetrics(await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(list, host.Catalog, host.Tenancy), list)).ShouldBe(0);
+        TotalMetrics(await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(list, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), list)).ShouldBe(0);
     }
 
     [Fact]
@@ -164,10 +164,10 @@ public sealed class DbtSemanticManifestEndpointTests
         (await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(admin, new ModuleRequestContext(), host.Ingestion, host.Tenancy), admin)).Status.ShouldBe(200);
 
         var analyst = Context(Principal("tenant-b", "Analyst"));
-        var list = await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(analyst, host.Catalog, host.Tenancy), analyst);
+        var list = await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(analyst, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), analyst);
         list.Body.ShouldNotContain("revenue");
         var sameTenant = Context(Principal(DefaultTenantCaller.Claim.Value, "Analyst"));
-        (await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(sameTenant, host.Catalog, host.Tenancy), sameTenant)).Body.ShouldContain("revenue");
+        (await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(sameTenant, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), sameTenant)).Body.ShouldContain("revenue");
     }
 
     [Fact]
@@ -337,9 +337,9 @@ public sealed class DbtSemanticManifestEndpointTests
         await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(import, new ModuleRequestContext(), host.Ingestion, host.Tenancy), import);
 
         var analyst = Context(Principal("tenant-a", "Analyst"));
-        var analystJson = (await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(analyst, host.Catalog, host.Tenancy), analyst)).Body;
+        var analystJson = (await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(analyst, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), analyst)).Body;
         var admin = Context(Principal("tenant-a", "GovernanceAdmin"));
-        var adminJson = (await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(admin, host.Catalog, host.Tenancy), admin)).Body;
+        var adminJson = (await RunAsync(await AnalyticsEndpoints.HandleListMetricsAsync(admin, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All()), admin)).Body;
 
         analystJson.ShouldContain("revenue");
         analystJson.ShouldContain("v5");
