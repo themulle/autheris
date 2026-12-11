@@ -45,6 +45,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Discovery artifacts are not relabelled** (#1787): an upload never changes the tenant of a stored artifact, and an artifact of another tenant is not overwritten (the upload answers `Forbidden`, the dbt synthetic samples are skipped with a warning).
 - **Complete catalog delete** (#1788): deleting a catalog table also removes its relations (both directions), tags, settings, column settings, discovery artifacts, golden queries and domain assignments.
 - **Consent event feed sequence** (#1786, #1785): the per-tenant sequence continues from `CONSENT_EVENT_HEADS` instead of `MAX(seq) + 1`, so the retention purge may delete every old event without the sequence restarting; a cursor beyond the head or below the retained range answers `CursorExpired`.
+- **SQL Server pool kept on cancel and timeout** (#1815, also in 2.8.2): a cancelled or timed-out statement (client abort, statement deadline, command timeout, number 0 class 11 to 19, `3980`) on a session that is still open no longer clears the pool of the source. The ANSI pin and verification of every rental act as the probe of a pooled session: a session that fails them has its pool cleared and the rental is retried once with a fresh session. Fatal and transport errors still clear the pool. Pool clears are limited to one per data source every 5 s; skipped clears are counted in `autheris.datasource.connection.evictions.suppressed{data_source,reason}`, rental probe failures in `autheris.datasource.connection.evictions` with `reason="probe_failed"`.
+- **`ProviderMessage` visible in logs** (#1815): the redacted driver message of a provider error is no longer replaced by `[redacted]` by the log redactor.
+- **Merged pool sizes validated** (#1815): startup fails when a data source profile merged with `Defaults` has `MinPoolSize` above `MaxPoolSize`.
+- **CDC data source profile** (#1815): CDC and custom-query pollers get the pool and timeout profile of their data source, and their evictions are recorded under the source name for the readiness check.
+- **Compose image** (#1815): `docker-compose.yml` pins the 2.8.1 image by digest.
 
 ## [2.8.1] - 2026-12-10
 
