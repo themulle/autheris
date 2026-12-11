@@ -328,14 +328,10 @@ public enum ArtifactProvenance
 
 public static class ArtifactProvenanceExtensions
 {
+    /// <summary>Exact read of a stored provenance (ordinal; the persisted vocabulary); any other text is <see cref="ArtifactProvenance.Unknown"/>.</summary>
     public static ArtifactProvenance Parse(string? raw)
     {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return ArtifactProvenance.Unknown;
-        }
-
-        return raw.Trim().ToUpperInvariant() switch
+        return raw switch
         {
             "IMPORT" => ArtifactProvenance.Import,
             "UPLOAD" => ArtifactProvenance.Upload,

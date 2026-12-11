@@ -152,4 +152,32 @@ public abstract partial class AccessProfileContract
             ("@t", Store.TenantB.Value), ("@a", pending.Id)));
         foreign.ShouldBe(0);
     }
+
+    /// <summary>
+    /// Issue #1818 (GOV2-4): the decision history is append-only. Deleting the profile (also the bulk-consent rollback path) keeps its
+    /// decisions, and the store refuses an UPDATE or DELETE of a decision row.
+    /// </summary>
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Decision_history_survives_profile_deletion_and_rejects_update_and_delete()
+    {
+        if (!Store.IsAvailable) return;
+        var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
+        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(Id("grp"), "admin1"));
+        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, false, "admin2", "not needed",
+            ProfileDecisionAudit.Entry(Store.TenantA.Value, false, pending.Id, Autheris.Domain.Audit.AuditEventTypes.ConsentDenied));
+
+        (await Repo.DeleteProfileAsync(Store.TenantA, p.ProfileId, System.Threading.CancellationToken.None)).ShouldBeTrue();
+
+        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId)).ShouldBeNull();
+        Convert.ToInt64(await Store.ExecuteScalarAsync(
+            "SELECT COUNT(*) FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE tenant_id = @t AND profile_id = @p AND assignment_id = @a AND decision = 'REJECTED'",
+            ("@t", Store.TenantA.Value), ("@p", p.ProfileId), ("@a", pending.Id))).ShouldBe(1);
+        await Should.ThrowAsync<System.Data.Common.DbException>(() => Store.ExecuteScalarAsync(
+            "UPDATE ACCESS_PROFILE_ASSIGNMENT_DECISIONS SET decision = 'APPROVED' WHERE tenant_id = @t AND profile_id = @p",
+            ("@t", Store.TenantA.Value), ("@p", p.ProfileId)));
+        await Should.ThrowAsync<System.Data.Common.DbException>(() => Store.ExecuteScalarAsync(
+            "DELETE FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE tenant_id = @t AND profile_id = @p",
+            ("@t", Store.TenantA.Value), ("@p", p.ProfileId)));
+    }
 }

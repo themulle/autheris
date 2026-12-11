@@ -401,13 +401,14 @@ public sealed class CatalogVisibilityGrantStore(
     private static CatalogVisibilityGrant ReadRow(DbDataReader reader)
     {
         var kindRaw = reader.GetString(2);
-        var kind = ConsentWorkflowSqlMapping.TryParseContainerKind(kindRaw, out var parsedKind)
+        // Persisted vocabularies are read exactly; an unknown value fails closed instead of defaulting to a kind or capacity.
+        var kind = ConsentWorkflowSqlMapping.TryParseStoredContainerKind(kindRaw, out var parsedKind)
             ? parsedKind
-            : ContainerKind.Domain;
+            : throw new Autheris.Domain.Exceptions.StoredValueIntegrityException("catalog_visibility_grants.container_kind");
         var capRaw = reader.GetString(9);
         var capacity = ConsentWorkflowSqlMapping.TryParseApproverCapacity(capRaw, out var parsedCap)
             ? parsedCap
-            : ApproverCapacity.DataOwner;
+            : throw new Autheris.Domain.Exceptions.StoredValueIntegrityException("catalog_visibility_grants.approver_capacity");
 
         return new CatalogVisibilityGrant
         {

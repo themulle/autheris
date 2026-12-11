@@ -128,6 +128,49 @@ public sealed class SqlServerGovernanceSchemaShapeTests : IClassFixture<SqlServe
         deviation.Name.ShouldBe("ux_tables_natural_ci");
     }
 
+    /// <summary>
+    /// Issue #1818 (GOV2-1): a disabled index, a disabled FK and CHECK, and an FK or CHECK re-enabled without validation (not trusted)
+    /// are not enforced, so the shape check reports them as missing; re-enabling them WITH CHECK clears the drift.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DisabledOrUntrustedIndexForeignKeyAndCheck_AreReportedAsDrift()
+    {
+        await using var db = await SqlServerTestDatabase.CreateAsync();
+        await GovernanceSchemaTestSupport.RunSqlServerAsync(db.ConnectionString, GovernanceMigrationMode.Apply);
+        await ExecAsync(
+            db.ConnectionString,
+            "ALTER INDEX ux_tables_natural_ci ON dbo.TABLES DISABLE; " +
+            "ALTER TABLE dbo.CONSENTS NOCHECK CONSTRAINT FK_CONSENTS_TABLE; " +
+            "ALTER TABLE dbo.CONSENTS NOCHECK CONSTRAINT CK_CONSENTS_target;");
+
+        var disabled = await Should.ThrowAsync<GovernanceSchemaDriftException>(
+            () => GovernanceSchemaTestSupport.RunSqlServerAsync(db.ConnectionString, GovernanceMigrationMode.Verify));
+
+        disabled.Deviations.ShouldContain(d => d.Kind == SchemaDeviationKind.MissingIndex && d.Table == "TABLES" && d.Name == "ux_tables_natural_ci");
+        disabled.Deviations.ShouldContain(d => d.Kind == SchemaDeviationKind.MissingForeignKey && d.Table == "CONSENTS" && d.Name == "(table_id)");
+        disabled.Deviations.ShouldContain(d => d.Kind == SchemaDeviationKind.MissingCheck && d.Table == "CONSENTS" && d.Name == "CK_CONSENTS_target");
+
+        // Enabled again but not validated: still not trusted, still drift.
+        await ExecAsync(
+            db.ConnectionString,
+            "ALTER INDEX ux_tables_natural_ci ON dbo.TABLES REBUILD; " +
+            "ALTER TABLE dbo.CONSENTS CHECK CONSTRAINT FK_CONSENTS_TABLE; " +
+            "ALTER TABLE dbo.CONSENTS CHECK CONSTRAINT CK_CONSENTS_target;");
+        (await ScalarAsync(db.ConnectionString, "SELECT COUNT(*) FROM sys.foreign_keys WHERE name = N'FK_CONSENTS_TABLE' AND is_not_trusted = 1")).ShouldBe(1);
+        var untrusted = await Should.ThrowAsync<GovernanceSchemaDriftException>(
+            () => GovernanceSchemaTestSupport.RunSqlServerAsync(db.ConnectionString, GovernanceMigrationMode.Verify));
+        untrusted.Deviations.Count.ShouldBe(2);
+        untrusted.Deviations.ShouldContain(d => d.Kind == SchemaDeviationKind.MissingForeignKey && d.Table == "CONSENTS");
+        untrusted.Deviations.ShouldContain(d => d.Kind == SchemaDeviationKind.MissingCheck && d.Table == "CONSENTS");
+
+        await ExecAsync(
+            db.ConnectionString,
+            "ALTER TABLE dbo.CONSENTS WITH CHECK CHECK CONSTRAINT FK_CONSENTS_TABLE; " +
+            "ALTER TABLE dbo.CONSENTS WITH CHECK CHECK CONSTRAINT CK_CONSENTS_target;");
+        await GovernanceSchemaTestSupport.RunSqlServerAsync(db.ConnectionString, GovernanceMigrationMode.Verify);
+    }
+
     [Fact]
     public async Task DriftMessage_ContainsNoConnectionDetails()
     {

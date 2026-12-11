@@ -1,0 +1,13 @@
+{
+  "ops": [
+    {"op": "dropCheck", "table": "CONSENTS", "check": {"name": "ck_consents_grant_source", "definition": "([grant_source]=N'SELF_GRANT' OR [grant_source]=N'ACCESS_PLAN' OR [grant_source]=N'DECLARATIVE' OR [grant_source]=N'BULK' OR [grant_source]=N'OWNER' OR [grant_source]=N'ACCESS_PROFILE' OR [grant_source]=N'CONSENT_REQUEST')"}},
+    {"op": "addCheck", "table": "CONSENTS", "check": {"name": "ck_consents_grant_source", "definition": "([grant_source]=N'OPENMETADATA_SYNC' OR [grant_source]=N'SELF_GRANT' OR [grant_source]=N'ACCESS_PLAN' OR [grant_source]=N'DECLARATIVE' OR [grant_source]=N'BULK' OR [grant_source]=N'OWNER' OR [grant_source]=N'ACCESS_PROFILE' OR [grant_source]=N'CONSENT_REQUEST')"}},
+    {"op": "dropCheck", "table": "GRANT_RECORDS", "check": {"name": "ck_grant_records_grant_source", "definition": "([grant_source]=N'SELF_GRANT' OR [grant_source]=N'ACCESS_PLAN' OR [grant_source]=N'DECLARATIVE' OR [grant_source]=N'BULK' OR [grant_source]=N'OWNER' OR [grant_source]=N'ACCESS_PROFILE' OR [grant_source]=N'CONSENT_REQUEST')"}},
+    {"op": "addCheck", "table": "GRANT_RECORDS", "check": {"name": "ck_grant_records_grant_source", "definition": "([grant_source]=N'OPENMETADATA_SYNC' OR [grant_source]=N'SELF_GRANT' OR [grant_source]=N'ACCESS_PLAN' OR [grant_source]=N'DECLARATIVE' OR [grant_source]=N'BULK' OR [grant_source]=N'OWNER' OR [grant_source]=N'ACCESS_PROFILE' OR [grant_source]=N'CONSENT_REQUEST')"}},
+    {"op": "dropIndex", "table": "CONSENTS", "name": "ux_consents_request_generation"},
+    {"op": "dropIndex", "table": "CONSENTS", "name": "ux_consents_request_item_generation"},
+    {"op": "addIndex", "table": "CONSENTS", "name": "ux_consents_request_renewal", "unique": true, "columns": ["consent_request_id", "renewal_count"], "filter": "([consent_request_id] IS NOT NULL AND [profile_item_no] IS NULL)"},
+    {"op": "addIndex", "table": "CONSENTS", "name": "ux_consents_request_item_renewal", "unique": true, "columns": ["consent_request_id", "profile_item_no", "renewal_count"], "filter": "([consent_request_id] IS NOT NULL AND [profile_item_no] IS NOT NULL)"},
+    {"op": "dropForeignKey", "table": "ACCESS_PROFILE_ASSIGNMENT_DECISIONS", "foreignKey": {"columns": ["tenant_id", "profile_id"], "referencedTable": "ACCESS_PROFILES", "referencedColumns": ["tenant_id", "profile_id"], "onDelete": "CASCADE"}}
+  ]
+}

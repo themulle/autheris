@@ -38,7 +38,10 @@ public enum ConsentGrantSource
     Bulk = 3,
     Declarative = 4,
     AccessPlan = 5,
-    SelfGrant = 6
+    SelfGrant = 6,
+
+    /// <summary>A consent the OpenMetadata sync creates and reconciles; it carries no consent request id.</summary>
+    OpenMetadataSync = 7
 }
 
 /// <summary>
@@ -52,6 +55,10 @@ public enum WorkflowRouteScopeKind
     Domain = 1
 }
 
+/// <summary>
+/// The stored spellings of the consent workflow vocabularies. Every <c>TryParse*</c> reads a persisted value exactly (ordinal, no trimming
+/// or case folding), as the persisted vocabulary contract requires; only <see cref="TryParseContainerKind"/> is lenient, for API input.
+/// </summary>
 public static class ConsentWorkflowSqlMapping
 {
     public static string ToSqlString(this ConsentGrantSource source) => source switch
@@ -63,12 +70,13 @@ public static class ConsentWorkflowSqlMapping
         ConsentGrantSource.Declarative => "DECLARATIVE",
         ConsentGrantSource.AccessPlan => "ACCESS_PLAN",
         ConsentGrantSource.SelfGrant => "SELF_GRANT",
+        ConsentGrantSource.OpenMetadataSync => "OPENMETADATA_SYNC",
         _ => throw new ArgumentOutOfRangeException(nameof(source), source, "Unsupported consent grant source.")
     };
 
     public static bool TryParseGrantSource(string? value, out ConsentGrantSource source)
     {
-        switch (value?.Trim().ToUpperInvariant())
+        switch (value)
         {
             case "CONSENT_REQUEST":
                 source = ConsentGrantSource.ConsentRequest;
@@ -91,6 +99,9 @@ public static class ConsentWorkflowSqlMapping
             case "SELF_GRANT":
                 source = ConsentGrantSource.SelfGrant;
                 return true;
+            case "OPENMETADATA_SYNC":
+                source = ConsentGrantSource.OpenMetadataSync;
+                return true;
             default:
                 source = ConsentGrantSource.ConsentRequest;
                 return false;
@@ -111,7 +122,7 @@ public static class ConsentWorkflowSqlMapping
 
     public static bool TryParseWorkflowMode(string? value, out ConsentWorkflowMode mode)
     {
-        switch (value?.Trim().ToUpperInvariant())
+        switch (value)
         {
             case "INTERNAL":
                 mode = ConsentWorkflowMode.Internal;
@@ -141,10 +152,9 @@ public static class ConsentWorkflowSqlMapping
 
     public static bool TryParseRequestKind(string? value, out ConsentRequestKind kind)
     {
-        switch (value?.Trim().ToUpperInvariant())
+        switch (value)
         {
             case "DATA":
-            case "CONSENT":
                 kind = ConsentRequestKind.Data;
                 return true;
             case "PROFILE_ASSIGNMENT":
@@ -181,7 +191,7 @@ public static class ConsentWorkflowSqlMapping
     /// </summary>
     public static bool TryParseGrantKind(string? value, out PermissionGrantKind grantKind)
     {
-        switch (value?.Trim().ToUpperInvariant())
+        switch (value)
         {
             case "DATA":
                 grantKind = PermissionGrantKind.Data;
@@ -212,7 +222,7 @@ public static class ConsentWorkflowSqlMapping
 
     public static bool TryParseApproverCapacity(string? value, out ApproverCapacity capacity)
     {
-        switch (value?.Trim().ToUpperInvariant())
+        switch (value)
         {
             case "DATA_OWNER":
                 capacity = ApproverCapacity.DataOwner;
@@ -239,6 +249,23 @@ public static class ConsentWorkflowSqlMapping
         _ => throw new ArgumentOutOfRangeException(nameof(containerKind), containerKind, "Unsupported container kind.")
     };
 
+    /// <summary>Exact read of a stored container kind (the persisted vocabulary); API input uses the lenient <see cref="TryParseContainerKind"/>.</summary>
+    public static bool TryParseStoredContainerKind(string? value, out ContainerKind containerKind)
+    {
+        switch (value)
+        {
+            case "DOMAIN":
+                containerKind = ContainerKind.Domain;
+                return true;
+            case "DATA_PRODUCT":
+                containerKind = ContainerKind.DataProduct;
+                return true;
+            default:
+                containerKind = default;
+                return false;
+        }
+    }
+
     public static bool TryParseContainerKind(string? value, out ContainerKind containerKind)
     {
         switch (value?.Trim().ToUpperInvariant())
@@ -264,7 +291,7 @@ public static class ConsentWorkflowSqlMapping
 
     public static bool TryParseRouteScopeKind(string? value, out WorkflowRouteScopeKind scopeKind)
     {
-        switch (value?.Trim().ToUpperInvariant())
+        switch (value)
         {
             case "TENANT":
                 scopeKind = WorkflowRouteScopeKind.Tenant;

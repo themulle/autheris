@@ -113,10 +113,12 @@ public sealed class DiscoveryArtifactProvenanceTests
     [InlineData("", ArtifactProvenance.Unknown)]
     [InlineData("UNKNOWN", ArtifactProvenance.Unknown)]
     [InlineData("something_unexpected", ArtifactProvenance.Unknown)]
-    [InlineData("import", ArtifactProvenance.Import)]
     [InlineData("IMPORT", ArtifactProvenance.Import)]
-    [InlineData("upload", ArtifactProvenance.Upload)]
     [InlineData("UPLOAD", ArtifactProvenance.Upload)]
+    // Issue #1791: the stored provenance is read exactly; another spelling is no provenance.
+    [InlineData("import", ArtifactProvenance.Unknown)]
+    [InlineData(" UPLOAD", ArtifactProvenance.Unknown)]
+    [InlineData("Upload", ArtifactProvenance.Unknown)]
     public void Unknown_parsed_as_unknown(string? raw, ArtifactProvenance expected)
     {
         ArtifactProvenanceExtensions.Parse(raw).ShouldBe(expected);

@@ -142,19 +142,24 @@ internal static class ConsentSqlCore
         }
     }
 
-    public static async Task<List<Consent>> ReadActiveConsentsByRequestIdAsync(DbConnection conn, Guid consentRequestId, DateTimeOffset atTime, bool includeNotYetValid, CancellationToken ct)
-    {
-        var consents = new List<Consent>();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = @"SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type,
+    private const string SelectActiveSystemConsentsSql = @"SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type,
                                    c.grantee_sid, c.valid_from, c.valid_to,
                                    c.is_revoked, t.source_name, t.schema_name, t.table_name,
                                    c.tenant_id,
                                    c.grant_source, c.grant_record_seq, c.profile_assignment_id, c.expiry_notice_stage, c.grant_kind, c.approver_capacity, c.self_grant, c.target_columns
                             FROM CONSENTS c
                             JOIN TABLES t ON c.table_id = t.id
-                            WHERE c.is_revoked = 0 AND c.consent_request_id = @reqId";
-        cmd.AddBound("@reqId", consentRequestId.ToString());
+                            WHERE c.is_revoked = 0 AND ";
+
+    private const string SelectActiveRequestConsentsSql = SelectActiveSystemConsentsSql + "c.consent_request_id = @reqId";
+    private const string SelectActiveSyncConsentsSql = SelectActiveSystemConsentsSql + "c.grant_source = @source AND c.consent_request_id IS NULL";
+
+    public static async Task<List<Consent>> ReadActiveSystemConsentsAsync(DbConnection conn, SystemConsentOwner owner, DateTimeOffset atTime, bool includeNotYetValid, CancellationToken ct)
+    {
+        var consents = new List<Consent>();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = owner.SyncSource is null ? SelectActiveRequestConsentsSql : SelectActiveSyncConsentsSql;
+        BindOwner(cmd, owner);
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -499,13 +504,17 @@ internal static class ConsentSqlCore
         return Guid.Parse(idObj.ToString()!);
     }
 
-    public static async Task<(TableIdentifier? Table, string? RawTenant, Consent? Consent)> ReadSystemRevokeTargetAsync(DbConnection conn, DbTransaction? tx, string selectSql, Guid consentId, Guid consentRequestId, CancellationToken ct)
+    private static DbParameter BindOwner(DbCommand cmd, SystemConsentOwner owner) => owner.SyncSource is { } source
+        ? cmd.AddBound("@source", source.ToSqlString())
+        : cmd.AddBound("@reqId", owner.ConsentRequestId!.Value.ToString());
+
+    public static async Task<(TableIdentifier? Table, string? RawTenant, Consent? Consent)> ReadSystemRevokeTargetAsync(DbConnection conn, DbTransaction? tx, string selectSql, Guid consentId, SystemConsentOwner owner, CancellationToken ct)
     {
         await using var getCmd = conn.CreateCommand();
         getCmd.Transaction = tx;
         getCmd.CommandText = selectSql;
         getCmd.AddBound("@id", consentId.ToString());
-        getCmd.AddBound("@reqId", consentRequestId.ToString());
+        BindOwner(getCmd, owner);
 
         await using var reader = await getCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false)) return (null, null, null);
@@ -525,7 +534,7 @@ internal static class ConsentSqlCore
             Id = consentId,
             TableId = tableGuid,
             TableIdentifier = tableId,
-            ConsentRequestId = consentRequestId,
+            ConsentRequestId = owner.ConsentRequestId,
             Effect = effect,
             TenantId = TenantId.TryParse(rawTenant, out var parsedTenant) ? parsedTenant : default,
             GranteeType = granteeType,

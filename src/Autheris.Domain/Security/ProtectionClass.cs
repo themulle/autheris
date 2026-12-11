@@ -38,6 +38,18 @@ public static class ProtectionClassExtensions
     public static ProtectionClass ParseOrConfidential(string? value) =>
         TryParse(value, out var parsed) ? parsed : ProtectionClass.Confidential;
 
+    /// <summary>
+    /// Exact read of a stored protection class (its canonical name, ordinal; the persisted vocabulary). Any other text, including another
+    /// spelling of a known class, fails closed to <see cref="ProtectionClass.Confidential"/>. Input parsing uses the lenient <see cref="TryParse"/>.
+    /// </summary>
+    public static ProtectionClass ParseStoredOrConfidential(string? stored) => stored switch
+    {
+        "PUBLIC" => ProtectionClass.Public,
+        "INTERNAL" => ProtectionClass.Internal,
+        "SECRET" => ProtectionClass.Secret,
+        _ => ProtectionClass.Confidential
+    };
+
     public static ProtectionClass NormalizeOrConfidential(this ProtectionClass value) =>
         value is >= ProtectionClass.Public and <= ProtectionClass.Secret ? value : ProtectionClass.Confidential;
 

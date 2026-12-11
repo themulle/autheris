@@ -196,8 +196,7 @@ public sealed class GrantWriterCallSiteTests
             ], "test")));
         await Should.ThrowAsync<GrantRecordUnavailableException>(() => repo.RevokeConsentAsync(
             consent.Id, new Sid("S-1-5-21-ADMIN"), "revoke", adminAuthority));
-        await Should.ThrowAsync<GrantRecordUnavailableException>(() => repo.RevokeSystemConsentAsync(
-            consent.Id, Guid.NewGuid(), new Sid("system:sync"), "sync-revoke"));
+        await Should.ThrowAsync<GrantRecordUnavailableException>(() => repo.RevokeSystemConsentAsync(consent.Id, SystemConsentOwner.OriginRequest(Guid.NewGuid()), new Sid("system:sync"), "sync-revoke"));
     }
 
     [Fact]

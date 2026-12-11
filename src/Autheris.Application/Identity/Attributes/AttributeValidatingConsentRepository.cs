@@ -154,11 +154,11 @@ public sealed class AttributeValidatingConsentRepository : IConsentRepository, I
     public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) =>
         _inner.GetExpiringConsentsAsync(threshold, maxResults, ct);
 
-    public Task<IReadOnlyList<Consent>> GetActiveConsentsByConsentRequestIdAsync(Guid consentRequestId, DateTimeOffset atTime, CancellationToken ct = default) =>
-        _inner.GetActiveConsentsByConsentRequestIdAsync(consentRequestId, atTime, ct);
+    public Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(SystemConsentOwner owner, DateTimeOffset atTime, CancellationToken ct = default) =>
+        _inner.GetActiveSystemConsentsAsync(owner, atTime, ct);
 
-    public Task<bool> RevokeSystemConsentAsync(Guid consentId, Guid consentRequestId, Sid revokedBySid, string reason, CancellationToken ct = default) =>
-        _inner.RevokeSystemConsentAsync(consentId, consentRequestId, revokedBySid, reason, ct);
+    public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default) =>
+        _inner.RevokeSystemConsentAsync(consentId, owner, revokedBySid, reason, ct);
 
     public Task<bool> RevokeSystemConsentByIdAsync(
         TenantId tenantId, Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) =>

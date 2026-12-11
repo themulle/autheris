@@ -1,0 +1,13 @@
+{
+  "ops": [
+    {"op": "dropCheck", "table": "consents", "check": {"name": "ck_consents_grant_source", "definition": "CHECK (((grant_source)::text = ANY ((ARRAY['CONSENT_REQUEST'::character varying, 'ACCESS_PROFILE'::character varying, 'OWNER'::character varying, 'BULK'::character varying, 'DECLARATIVE'::character varying, 'ACCESS_PLAN'::character varying, 'SELF_GRANT'::character varying])::text[])))"}},
+    {"op": "addCheck", "table": "consents", "check": {"name": "ck_consents_grant_source", "definition": "CHECK (((grant_source)::text = ANY ((ARRAY['CONSENT_REQUEST'::character varying, 'ACCESS_PROFILE'::character varying, 'OWNER'::character varying, 'BULK'::character varying, 'DECLARATIVE'::character varying, 'ACCESS_PLAN'::character varying, 'SELF_GRANT'::character varying, 'OPENMETADATA_SYNC'::character varying])::text[])))"}},
+    {"op": "dropCheck", "table": "grant_records", "check": {"name": "ck_grant_records_grant_source", "definition": "CHECK (((grant_source)::text = ANY ((ARRAY['CONSENT_REQUEST'::character varying, 'ACCESS_PROFILE'::character varying, 'OWNER'::character varying, 'BULK'::character varying, 'DECLARATIVE'::character varying, 'ACCESS_PLAN'::character varying, 'SELF_GRANT'::character varying])::text[])))"}},
+    {"op": "addCheck", "table": "grant_records", "check": {"name": "ck_grant_records_grant_source", "definition": "CHECK (((grant_source)::text = ANY ((ARRAY['CONSENT_REQUEST'::character varying, 'ACCESS_PROFILE'::character varying, 'OWNER'::character varying, 'BULK'::character varying, 'DECLARATIVE'::character varying, 'ACCESS_PLAN'::character varying, 'SELF_GRANT'::character varying, 'OPENMETADATA_SYNC'::character varying])::text[])))"}},
+    {"op": "dropIndex", "table": "consents", "name": "ux_consents_request_generation"},
+    {"op": "dropIndex", "table": "consents", "name": "ux_consents_request_item_generation"},
+    {"op": "addIndex", "table": "consents", "name": "ux_consents_request_renewal", "unique": true, "columns": ["consent_request_id", "renewal_count"], "filter": "((consent_request_id IS NOT NULL) AND (profile_item_no IS NULL))"},
+    {"op": "addIndex", "table": "consents", "name": "ux_consents_request_item_renewal", "unique": true, "columns": ["consent_request_id", "profile_item_no", "renewal_count"], "filter": "((consent_request_id IS NOT NULL) AND (profile_item_no IS NOT NULL))"},
+    {"op": "dropForeignKey", "table": "access_profile_assignment_decisions", "foreignKey": {"columns": ["tenant_id", "profile_id"], "referencedTable": "access_profiles", "referencedColumns": ["tenant_id", "profile_id"], "onDelete": "CASCADE"}}
+  ]
+}
