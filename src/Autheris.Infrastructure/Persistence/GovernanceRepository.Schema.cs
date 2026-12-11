@@ -213,7 +213,7 @@ public partial class GovernanceRepository
             {
                 cmd.Transaction = trans;
                 cmd.CommandText = @"INSERT INTO TABLE_RELATIONS (id, parent_table_id, child_table_id, relation_name, cardinality)
-                                    SELECT @relId, id, @childId, 'items', 'OneToMany'
+                                    SELECT @relId, id, @childId, 'items', 'ONE_TO_MANY'
                                     FROM TABLES
                                     WHERE schema_name = 'dbo' AND table_name = 'finance_table_1'
                                     ON CONFLICT DO NOTHING;";

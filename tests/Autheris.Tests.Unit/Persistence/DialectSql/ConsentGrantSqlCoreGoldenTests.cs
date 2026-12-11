@@ -67,10 +67,12 @@ public sealed class ConsentGrantSqlCoreGoldenTests
     }
 
     [Theory]
-    [InlineData("User", "s-1-5-21-1000-2000-3000-500", "S-1-5-21-1000-2000-3000-500", 0, true, false)]
-    [InlineData("User", "s-1-5-21-admin", "S-1-5-21-ADMIN", 0, false, false)]
-    [InlineData("User", "S-1-5-21-OTHER", "S-1-5-21-ADMIN", 1, false, true)]
-    [InlineData("Group", "S-1-5-21-ADMIN", "S-1-5-21-ADMIN", 0, false, false)]
+    [InlineData("USER", "s-1-5-21-1000-2000-3000-500", "S-1-5-21-1000-2000-3000-500", 0, true, false)]
+    [InlineData("USER", "s-1-5-21-admin", "S-1-5-21-ADMIN", 0, false, false)]
+    [InlineData("USER", "S-1-5-21-OTHER", "S-1-5-21-ADMIN", 1, false, true)]
+    [InlineData("GROUP", "S-1-5-21-ADMIN", "S-1-5-21-ADMIN", 0, false, false)]
+    [InlineData("SERVICE_PRINCIPAL", "S-1-5-21-ADMIN", "S-1-5-21-ADMIN", 0, true, false)]
+    [InlineData("User", "S-1-5-21-ADMIN", "S-1-5-21-ADMIN", 0, false, false)]
     public async Task ReadRevokeTarget_MapsTheLockedRow_WithoutDecidingAnything(
         string granteeType, string granteeSid, string actorSid, int isRevoked, bool expectSelf, bool expectAlreadyRevoked)
     {

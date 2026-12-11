@@ -309,7 +309,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = requesterSid.Value,
             BusinessJustification = "Audit invoices",
-            Status = "PENDING_APPROVAL",
+            Status = "PENDING",
             TenantId = new TenantId("tenant-1")
         };
 
@@ -330,12 +330,12 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
 
         // Act
         var allRequests = await repo.GetRequestsByRequesterSidAsync(requesterSid, new TenantId("tenant-1"));
-        var pendingRequests = await repo.GetRequestsByRequesterSidAsync(requesterSid, new TenantId("tenant-1"), status: "PENDING_APPROVAL");
+        var pendingRequests = await repo.GetRequestsByRequesterSidAsync(requesterSid, new TenantId("tenant-1"), status: "PENDING");
 
         // Assert
         allRequests.Count.ShouldBe(2);
         pendingRequests.Count.ShouldBe(1);
-        pendingRequests[0].Status.ShouldBe("PENDING_APPROVAL");
+        pendingRequests[0].Status.ShouldBe("PENDING");
         pendingRequests[0].BusinessJustification.ShouldBe("Audit invoices");
     }
 

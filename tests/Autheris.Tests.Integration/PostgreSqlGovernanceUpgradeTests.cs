@@ -30,6 +30,7 @@ public sealed class PostgreSqlGovernanceUpgradeTests : GovernanceUpgradeTestsBas
     protected override string TenantDefaultCountSql(string table) => $"SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '{table}' AND column_name = 'tenant_id' AND column_default IS NOT NULL";
     protected override string RequestTenantNullableSql => "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'consent_requests' AND column_name = 'tenant_id' AND is_nullable = 'YES'";
     protected override string AuditHashesSql => "SELECT md5(string_agg(entry_hash, ',' ORDER BY seq)) FROM audit_log_entries";
+    protected override string TrueLiteral => "TRUE";
     protected override string HistoryTableCountSql => "SELECT COUNT(*) FROM pg_class WHERE relname = 'autheris_schema_migrations'";
     protected override string DropSomeBaselineTableSql => "DROP TABLE consumer_app_queryname_daily";
     protected override string ConflictingObjectSql => "CREATE FUNCTION autheris_audit_append_only() RETURNS trigger AS $f$ BEGIN RETURN NULL; END; $f$ LANGUAGE plpgsql";
@@ -93,7 +94,8 @@ public sealed class PostgreSqlGovernanceUpgradeTests : GovernanceUpgradeTestsBas
         int lockTimeoutSeconds = 300,
         bool requireLeastPrivilege = false,
         List<string>? log = null,
-        List<string>? trace = null)
+        List<string>? trace = null,
+        int? stepCap = null)
     {
         var options = Opts(connectionString, mode, allowNewer, lockTimeoutSeconds, requireLeastPrivilege);
         using var repository = GovernanceSchemaTestSupport.UnmigratedPostgreSql(options);
@@ -101,6 +103,7 @@ public sealed class PostgreSqlGovernanceUpgradeTests : GovernanceUpgradeTestsBas
             repository, options, log is null ? null : new CaptureLogger<PostgreSqlGovernanceMigrationRunner>(log))
         {
             AdditionalSteps = extra ?? [],
+            StepVersionCapOverride = stepCap,
             Trace = trace is null ? null : s => { lock (trace) { trace.Add(s); } }
         };
         await runner.RunAsync();

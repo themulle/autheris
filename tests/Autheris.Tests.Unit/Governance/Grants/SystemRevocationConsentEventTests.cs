@@ -689,9 +689,9 @@ public sealed class SystemRevocationConsentEventTests
         }
 
         table.Rows.Add(
-            "sales", "dbo", "orders", tenant, "User", Leaver.Value, isRevoked ? 1 : 0, "REQUEST",
+            "sales", "dbo", "orders", tenant, "USER", Leaver.Value, isRevoked ? 1 : 0, "CONSENT_REQUEST",
             requestId?.ToString("D") ?? (object)DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value,
-            Guid.NewGuid().ToString("D"), "Allow", DBNull.Value, DBNull.Value);
+            Guid.NewGuid().ToString("D"), "ALLOW", DBNull.Value, DBNull.Value);
         return table;
     }
 
@@ -708,7 +708,7 @@ public sealed class SystemRevocationConsentEventTests
         }
 
         table.Rows.Add(
-            "sales", "dbo", "orders", Tenant.Value, Guid.NewGuid().ToString("D"), "Allow", "User", Leaver.Value, "REQUEST",
+            "sales", "dbo", "orders", Tenant.Value, Guid.NewGuid().ToString("D"), "ALLOW", "USER", Leaver.Value, "CONSENT_REQUEST",
             DBNull.Value, DBNull.Value, DBNull.Value);
         return table;
     }

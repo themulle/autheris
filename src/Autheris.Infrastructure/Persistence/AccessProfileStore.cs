@@ -120,7 +120,7 @@ internal sealed class AccessProfileStore(
             var first = true;
             foreach (var group in chunk.GroupBy(t => t.Type))
             {
-                sql.Append(first ? "" : " OR ").Append($"(a.subject_type = '{group.Key}' AND (a.subject_norm IN (");
+                sql.Append(first ? "" : " OR ").Append($"(a.subject_type = '{PersistedVocabularies.AccessProfileSubjectType.ToStored(group.Key)}' AND (a.subject_norm IN (");
                 sql.Append(string.Join(",", group.Select(t =>
                 {
                     var name = "@k" + index++;
@@ -686,15 +686,15 @@ internal sealed class AccessProfileStore(
         DateTimeOffset decidedAt, string? reason, CancellationToken ct) =>
         ExecAsync(conn, tx, DecisionInsertSql, ct,
             ("@decisionId", Guid.NewGuid()), ("@tenantId", tenantId.Value), ("@assignmentId", a.Id), ("@profileId", profileId),
-            ("@subjectType", a.SubjectType.ToString()), ("@subjectNorm", ConsentSubjectFilter.Normalize(a.Subject.Trim())), ("@decision", decision),
+            ("@subjectType", PersistedVocabularies.AccessProfileSubjectType.ToStored(a.SubjectType)), ("@subjectNorm", ConsentSubjectFilter.Normalize(a.Subject.Trim())), ("@decision", decision),
             ("@decidedBy", decidedBy.Trim()), ("@decidedAt", Ts(decidedAt)), ("@reason", reason));
 
     private Task<int> UpsertAssignmentAsync(DbConnection conn, DbTransaction tx, TenantId tenantId, string profileId, AccessProfileAssignment a, CancellationToken ct) =>
         ExecAsync(conn, tx, AssignmentUpsertSql, ct,
-            ("@profileId", profileId), ("@tenantId", tenantId.Value), ("@subject", a.Subject.Trim()), ("@subjectType", a.SubjectType.ToString()),
+            ("@profileId", profileId), ("@tenantId", tenantId.Value), ("@subject", a.Subject.Trim()), ("@subjectType", PersistedVocabularies.AccessProfileSubjectType.ToStored(a.SubjectType)),
             ("@subjectNorm", ConsentSubjectFilter.Normalize(a.Subject.Trim())), ("@assignedAt", Ts(a.AssignedAt)), ("@expiresAt", Ts(a.ExpiresAt)),
             ("@createdBy", a.CreatedBy), ("@approvedBy", a.ApprovedBy), ("@approvedAt", Ts(a.ApprovedAt)), ("@justification", a.Justification),
-            ("@kind", a.Kind.ToString()), ("@renewalCount", a.RenewalCount),
+            ("@kind", PersistedVocabularies.AccessProfileAssignmentKind.ToStored(a.Kind)), ("@renewalCount", a.RenewalCount),
             ("@assignmentId", a.Id == Guid.Empty ? Guid.NewGuid() : a.Id), ("@status", StatusToWire(a.Status)), ("@rejectedBy", a.RejectedBy),
             ("@rejectedAt", Ts(a.RejectedAt)), ("@rejectReason", a.RejectReason));
 
@@ -702,7 +702,7 @@ internal sealed class AccessProfileStore(
         ExecAsync(conn, tx,
             // PERS-06: assignments are keyed by the normalised subject, so a different spelling removes the same row.
             "DELETE FROM ACCESS_PROFILE_ASSIGNMENTS WHERE tenant_id = @tenantId AND profile_id = @profileId AND subject_type = @subjectType AND subject_norm = @subjectNorm", ct,
-            ("@tenantId", tenantId.Value), ("@profileId", profileId), ("@subjectType", type.ToString()), ("@subjectNorm", ConsentSubjectFilter.Normalize(subject.Trim())));
+            ("@tenantId", tenantId.Value), ("@profileId", profileId), ("@subjectType", PersistedVocabularies.AccessProfileSubjectType.ToStored(type)), ("@subjectNorm", ConsentSubjectFilter.Normalize(subject.Trim())));
 
     // ------------------------------------------------------------- dialect
 
@@ -923,9 +923,7 @@ internal sealed class AccessProfileStore(
     private AccessProfileAssignment ReadAssignment(DbDataReader reader, int o) => new()
     {
         Subject = reader.GetString(o),
-        SubjectType = Enum.TryParse<AccessProfileSubjectType>(reader.GetString(o + 1), true, out var st)
-            ? st
-            : throw new InvalidDataException("Unknown access profile subject type; refusing to interpret the assignment."),
+        SubjectType = PersistedVocabularies.AccessProfileSubjectType.FromStored(reader.GetString(o + 1)),
         AssignedAt = ReadTs(reader, o + 2) ?? DateTimeOffset.UtcNow,
         ExpiresAt = ReadTs(reader, o + 3),
         CreatedBy = reader.IsDBNull(o + 4) ? null : reader.GetString(o + 4),
@@ -943,7 +941,7 @@ internal sealed class AccessProfileStore(
 
     internal AccessProfileAssignmentKind ReadKind(string rawKind)
     {
-        if (Enum.TryParse<AccessProfileAssignmentKind>(rawKind, true, out var k) && Enum.IsDefined(k))
+        if (PersistedVocabularies.AccessProfileAssignmentKind.TryFromStored(rawKind, out var k))
         {
             return k;
         }

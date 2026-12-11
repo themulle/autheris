@@ -80,7 +80,7 @@ public sealed class PostgreSqlConsentQueryContractTests : ConsentQueryContractTe
             INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active)
             SELECT 'sc02-t' || g, 'X', 'src', 'sch', 'tbl' || g, 'tbl' || g, 1 FROM generate_series(1, 50) g;
             INSERT INTO CONSENTS (id, effect, grantee_type, valid_from, valid_to, is_revoked, tenant_id, table_id, grantee_sid_norm)
-            SELECT 'sc02-c' || g, 'ALLOW', 'User', now(), now() + interval '30 days', 0,
+            SELECT 'sc02-c' || g, 'ALLOW', 'USER', now(), now() + interval '30 days', 0,
                    'sc02-tenant-' || (g % 20), 'sc02-t' || (g % 50 + 1), 'S-SC02-' || g
             FROM generate_series(1, 400) g;
             ANALYZE TABLES;

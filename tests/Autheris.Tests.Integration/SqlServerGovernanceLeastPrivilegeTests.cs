@@ -480,7 +480,7 @@ public sealed class SqlServerGovernanceLeastPrivilegeTests : IClassFixture<SqlSe
         var tenant = "lp-ledger-" + Guid.NewGuid().ToString("N")[..8];
         await ExecAsync(_runtimeConnectionString,
             "INSERT INTO dbo.GRANT_RECORDS (tenant_id, seq, id, record_type, grant_source, grantee_type, grantee_ref, object_id, scope_json, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id) " +
-            $"VALUES (N'{tenant}', 1, N'{Guid.NewGuid()}', N'GRANTED', N'CONSENT_REQUEST', N'USER', N'S-1', N'src.dbo.t', N'{{}}', N'S-1', N'{{}}', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), REPLICATE('0', 64), REPLICATE('1', 64), N'sig', N'k1'); " +
+            $"VALUES (N'{tenant}', 1, N'{Guid.NewGuid()}', N'ISSUED', N'CONSENT_REQUEST', N'USER', N'S-1', N'src.dbo.t', N'{{}}', N'S-1', N'{{}}', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), REPLICATE('0', 64), REPLICATE('1', 64), N'sig', N'k1'); " +
             "INSERT INTO dbo.CONSENT_EVENTS (tenant_id, seq, id, type, subject_id, payload_json, created_at) " +
             $"VALUES (N'{tenant}', 1, N'{Guid.NewGuid()}', N'consent.granted', N'c1', N'{{}}', SYSDATETIMEOFFSET())");
 

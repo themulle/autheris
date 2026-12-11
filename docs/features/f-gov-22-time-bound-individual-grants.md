@@ -154,6 +154,10 @@ Expiry is evaluated on every read; nothing in storage is rewritten. A clamp appl
 
 The class of a stored consent is not known at read time, so the consent clamp uses `RegularMaxDays` for every user consent as a backstop; the write paths enforce the exact class maximum. A grant past its clamped expiry is inactive (fail closed). The consent decision cache TTL (`ComputeDecisionCacheTtl`) is bounded by the stored `ValidTo` of the active consents and by the base TTL (10 minutes, 60 seconds for highly sensitive tables), so a cached decision built from a clamped grant ends at the latest one base TTL after the clamped expiry.
 
+### Retention of terminal grants
+
+`GovernanceRetentionHostedService` deletes a consent 400 days after it reached a terminal state: after `revoked_at` for a revoked consent, after the **stored** `valid_to` for an expired one (the clamped expiry does not shorten retention). An expired table grant is deleted only once its `EXPIRED` record is in the grant ledger, and no consent is deleted while its Unity Catalog provisioning is not `REVOKED`. Decided consent requests (`APPROVED`, `REJECTED`, `WITHDRAWN`, `EXPIRED`) are deleted 400 days after their last update once no consent, catalog visibility grant or open request of the same bundle references them. Child rows (column rules, row filters, write rules, row scopes, approving owners, approval steps, profile assignment items) go with their parent; the grant ledger (`GRANT_RECORDS`) and the consent event feed keep every row.
+
 ### Report of clamped grants
 
 `GET /api/v1/grants?clamped=true` lists the individual grants whose effective expiry is earlier than the stored one (add `state=ALL` to include grants that are already past their clamped expiry). In the owner, reviewer, auditor and administrator views each item carries `validTo`, `effectiveValidTo`, `clamped: true` and the message `individual grant without expiry/over limit, treated as expiring at <instant>`. Clamped grants are re-approved through the normal renewal path. The endpoint is described in [F-GOV-11, section 7](f-gov-11-declarative-access-profiles.md#7-grant-listing-get-apiv1grants).

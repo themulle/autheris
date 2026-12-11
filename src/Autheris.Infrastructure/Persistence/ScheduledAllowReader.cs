@@ -26,7 +26,7 @@ internal static class ScheduledAllowReader
         await using var conn = await openConnection(ct).ConfigureAwait(false);
         foreach (var chunk in ConsentSubjectFilter.Chunks(ConsentSubjectFilter.DistinctNormalized(subjectList)))
         {
-            var sql = @"SELECT c.grantee_type, c.grantee_sid, c.valid_from, c.valid_to FROM CONSENTS c WHERE c.is_revoked = 0 AND c.tenant_id = @tenantId AND c.grant_kind = 'DATA' AND UPPER(c.effect) = 'ALLOW'" + ConsentSubjectFilter.InListPredicate(chunk.Count);
+            var sql = @"SELECT c.grantee_type, c.grantee_sid, c.valid_from, c.valid_to FROM CONSENTS c WHERE c.is_revoked = 0 AND c.tenant_id = @tenantId AND c.grant_kind = 'DATA' AND c.effect = 'ALLOW'" + ConsentSubjectFilter.InListPredicate(chunk.Count);
             await using var cmd = createCommand(conn, sql);
             for (var si = 0; si < chunk.Count; si++) cmd.AddBound("@s" + si, chunk[si]);
             cmd.AddBound("@tenantId", tenant.Value);

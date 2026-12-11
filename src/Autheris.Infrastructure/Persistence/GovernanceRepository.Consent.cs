@@ -220,7 +220,7 @@ public partial class GovernanceRepository
                                 JOIN TABLES t ON c.table_id = t.id
                                 WHERE c.is_revoked = 0 AND c.tenant_id = @tenantId AND (c.valid_to IS NULL OR c.valid_to > @atTime)"
                                 + (dataOnly ? " AND c.grant_kind = 'DATA'" : string.Empty)
-                                + (maxRows > 0 ? " AND UPPER(c.effect) = 'ALLOW'" : string.Empty)
+                                + (maxRows > 0 ? " AND c.effect = 'ALLOW'" : string.Empty)
                                 + (afterId.HasValue ? " AND c.id > @afterId" : string.Empty)
                                 + ConsentSubjectFilter.InListPredicate(chunk.Count)
                                 + (maxRows > 0 ? " ORDER BY c.id OFFSET 0 ROWS FETCH NEXT @maxRows ROWS ONLY" : string.Empty);
@@ -376,7 +376,7 @@ public partial class GovernanceRepository
             ObjectId: consent.IsPatternGrant
                 ? consent.ObjectPattern!
                 : (!string.IsNullOrWhiteSpace(consent.TableIdentifier.TableName) ? consent.TableIdentifier.ToString() : consent.TableId.ToString("D")),
-            GranteeType: consent.GranteeType.ToString(),
+            GranteeType: PersistedVocabularies.GrantLedgerGranteeType.ToStored(consent.GranteeType),
             GranteeRef: consent.GranteeSid?.Value,
             RequestId: consent.ConsentRequestId,
             GrantSource: consent.GrantSource,
@@ -402,7 +402,7 @@ public partial class GovernanceRepository
             draft,
             tenantIdStr,
             requestedBy,
-            JsonSerializer.Serialize(new { Source = consent.GrantSource.ToSqlString(), Effect = consent.Effect.ToString() }),
+            JsonSerializer.Serialize(new { Source = consent.GrantSource.ToSqlString(), Effect = PersistedVocabularies.GrantLedgerEffect.ToStored(consent.Effect) }),
             now,
             recordType);
         var grantRecord = await grantWriter.InsertAndGrantAsync(tx, draft, input, ct).ConfigureAwait(false);

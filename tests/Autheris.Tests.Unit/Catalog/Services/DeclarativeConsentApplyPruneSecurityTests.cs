@@ -367,7 +367,8 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
             ConsentGrantSource.ConsentRequest,
             ConsentGrantSource.AccessProfile,
             ConsentGrantSource.Bulk,
-            ConsentGrantSource.AccessPlan
+            ConsentGrantSource.AccessPlan,
+            (ConsentGrantSource)99 // an unknown member is never treated as declarative
         };
 
         var preserved = nonDeclarativeSources.Select((s, i) => SeedConsent($"tbl_{i}", s)).ToList();

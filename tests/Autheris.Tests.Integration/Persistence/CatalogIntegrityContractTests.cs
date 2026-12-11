@@ -76,13 +76,13 @@ public abstract class CatalogIntegrityContractBase
 
     private static Task<int> InsertConsentAsync(DbConnection conn, string tableId) => ExecAsync(conn,
         "INSERT INTO CONSENTS (id, table_id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, tenant_id) " +
-        "VALUES (@id, @tid, 'Allow', 'User', 'S-1-5-21-W2', '2026-01-01T00:00:00.0000000+00:00', '2099-01-01T00:00:00.0000000+00:00', 0, 'tenant-a')",
+        "VALUES (@id, @tid, 'ALLOW', 'USER', 'S-1-5-21-W2', '2026-01-01T00:00:00.0000000+00:00', '2099-01-01T00:00:00.0000000+00:00', 0, 'tenant-a')",
         ("@id", Guid.NewGuid().ToString()), ("@tid", tableId));
 
     private static Task<int> InsertRequestAsync(DbConnection conn, string? tableId, string kind) => ExecAsync(conn,
         "INSERT INTO CONSENT_REQUESTS (id, table_id, requester_sid, requested_grantee_type, requested_grantee_ref, business_justification, status, " +
         "requested_at, requested_valid_to, tenant_id, requested_valid_from, updated_at, request_kind) " +
-        "VALUES (@id, @tid, 'S-1-5-21-W2', 'User', 'S-1-5-21-W2', 'contract', 'PENDING', '2026-01-01T00:00:00.0000000+00:00', " +
+        "VALUES (@id, @tid, 'S-1-5-21-W2', 'USER', 'S-1-5-21-W2', 'contract', 'PENDING', '2026-01-01T00:00:00.0000000+00:00', " +
         "'2099-01-01T00:00:00.0000000+00:00', 'tenant-a', @at, @at, @kind)",
         ("@id", Guid.NewGuid().ToString()), ("@tid", tableId), ("@at", DateTimeOffset.UtcNow), ("@kind", kind));
 
@@ -156,7 +156,7 @@ public abstract class CatalogIntegrityContractBase
             ("@id", Guid.NewGuid().ToString()), ("@tid", tid), ("@sha", new string('b', 64)), ("@at", now));
         foreach (var (relId, parent, child) in new[] { (Guid.NewGuid().ToString(), other, tid), (Guid.NewGuid().ToString(), tid, other) })
         {
-            await ExecAsync(conn, "INSERT INTO TABLE_RELATIONS (id, parent_table_id, child_table_id, relation_name, cardinality) VALUES (@id, @p, @c, @n, 'OneToMany')",
+            await ExecAsync(conn, "INSERT INTO TABLE_RELATIONS (id, parent_table_id, child_table_id, relation_name, cardinality) VALUES (@id, @p, @c, @n, 'ONE_TO_MANY')",
                 ("@id", relId), ("@p", parent), ("@c", child), ("@n", "rel_" + relId[..8]));
             await ExecAsync(conn, "INSERT INTO TABLE_RELATION_KEYS (relation_id, key_ordinal, parent_column, child_column) VALUES (@id, 1, 'id', 'customer_id')", ("@id", relId));
         }
@@ -382,6 +382,33 @@ public sealed class PostgreSqlGovernanceDataIntegrityTests
 
         findings.ShouldContain(f => f.StartsWith("TABLES: case-insensitive duplicate natural keys", StringComparison.Ordinal));
         findings.ShouldAllBe(f => !f.Contains("Emp", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Checks_ReportPolicyEpochNaturalKeyDrift()
+    {
+        await using var db = await PostgreSqlTestDatabase.CreateAsync();
+        if (!db.IsAvailable)
+        {
+            return;
+        }
+
+        await GovernanceSchemaTestSupport.RunPostgreSqlAsync(db.ConnectionString, GovernanceMigrationMode.Apply);
+        var id = Guid.NewGuid().ToString();
+        await ExecAsync(db.ConnectionString,
+            $"INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active) VALUES ('{id}', 'Test', 'hr', 'dbo', 'Emp', 'a', 1); " +
+            $"INSERT INTO POLICY_EPOCHS (table_id, domain, schema_name, table_name, epoch, updated_at) VALUES ('{id}', 'HR', 'dbo', 'emp', 1, CURRENT_TIMESTAMP);");
+
+        await using var conn = new NpgsqlConnection(db.ConnectionString);
+        await conn.OpenAsync();
+        (await GovernanceDataIntegrityChecks.FindViolationsAsync(conn, string.Empty, CancellationToken.None))
+            .ShouldNotContain(f => f.StartsWith("POLICY_EPOCHS: natural key differs", StringComparison.Ordinal), "a case-only difference is the same key");
+
+        await ExecAsync(db.ConnectionString, $"UPDATE POLICY_EPOCHS SET domain = 'finance' WHERE table_id = '{id}';");
+        var findings = await GovernanceDataIntegrityChecks.FindViolationsAsync(conn, string.Empty, CancellationToken.None);
+
+        findings.ShouldContain("POLICY_EPOCHS: natural key differs from TABLES (1)");
+        findings.ShouldAllBe(f => !f.Contains("finance", StringComparison.Ordinal));
     }
 }
 

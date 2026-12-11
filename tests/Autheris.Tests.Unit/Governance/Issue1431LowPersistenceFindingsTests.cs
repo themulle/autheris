@@ -451,7 +451,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
             req.Id.ToString("D"),
             req.TableId.ToString("D"),
             req.RequesterSid.Value,
-            req.RequestedGranteeType.ToString(),
+            Autheris.Infrastructure.Persistence.PersistedVocabularies.GranteeType.ToStored(req.RequestedGranteeType),
             req.RequestedGranteeRef,
             req.BusinessJustification,
             req.Status,

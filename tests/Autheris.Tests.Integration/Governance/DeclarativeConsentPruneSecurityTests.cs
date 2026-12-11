@@ -75,13 +75,28 @@ public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
         var keepConsent = await _repo.CreateConsentAsync(MakeConsent(keepId, _tableKeep, ConsentGrantSource.Declarative));
         var pruneConsent = await _repo.CreateConsentAsync(MakeConsent(pruneId, _tablePrune, ConsentGrantSource.Declarative));
         var reqConsent = await _repo.CreateConsentAsync(MakeConsent(reqId, _tableReq, ConsentGrantSource.ConsentRequest));
-        var unknownConsent = await _repo.CreateConsentAsync(MakeConsent(reqId, _tableReq, ConsentGrantSource.Bulk));
+        var bulkConsent = await _repo.CreateConsentAsync(MakeConsent(reqId, _tableReq, ConsentGrantSource.Bulk));
 
-        await using (var cmd = _repo.RawConnection().CreateCommand())
+        // A NULL or unknown grant source can no longer be stored: the column is NOT NULL and ck_consents_grant_source (step 0002)
+        // refuses any value outside the vocabulary, so a legacy row can never be mistaken for a declarative one. The read side of an
+        // unknown value is covered by the unit tests (StoredVocabularyTests, DeclarativeConsentApplyPruneSecurityTests).
+        foreach (var (legacy, sqlState) in new[]
+                 {
+                     ("'UNKNOWN_LEGACY'", Npgsql.PostgresErrorCodes.CheckViolation),
+                     ("'Declarative'", Npgsql.PostgresErrorCodes.CheckViolation),
+                     ("'declarative'", Npgsql.PostgresErrorCodes.CheckViolation),
+                     ("NULL", Npgsql.PostgresErrorCodes.NotNullViolation)
+                 })
         {
-            cmd.CommandText = "UPDATE CONSENTS SET grant_source = 'UNKNOWN_LEGACY' WHERE id = @id";
-            cmd.Parameters.AddWithValue("@id", unknownConsent.Id.ToString());
-            await cmd.ExecuteNonQueryAsync();
+            await using var cmd = _repo.RawConnection().CreateCommand();
+            cmd.CommandText = $"UPDATE CONSENTS SET grant_source = {legacy} WHERE id = @id";
+            cmd.Parameters.AddWithValue("@id", bulkConsent.Id.ToString());
+            var refused = await Should.ThrowAsync<Npgsql.PostgresException>(() => cmd.ExecuteNonQueryAsync());
+            refused.SqlState.ShouldBe(sqlState, legacy);
+            if (sqlState == Npgsql.PostgresErrorCodes.CheckViolation)
+            {
+                refused.ConstraintName.ShouldBe("ck_consents_grant_source", legacy);
+            }
         }
 
         var svc = new DeclarativeConsentApplyService(_repo, _repo, _repo);
@@ -97,7 +112,8 @@ public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
         (await _repo.GetConsentByIdAsync(pruneConsent.Id))!.RevokeReason.ShouldBe("PRUNED_BY_MANIFEST");
         (await _repo.GetConsentByIdAsync(keepConsent.Id))!.IsRevoked.ShouldBeFalse();
         (await _repo.GetConsentByIdAsync(reqConsent.Id))!.IsRevoked.ShouldBeFalse();
-        (await _repo.GetConsentByIdAsync(unknownConsent.Id))!.IsRevoked.ShouldBeFalse();
+        (await _repo.GetConsentByIdAsync(bulkConsent.Id))!.IsRevoked.ShouldBeFalse();
+        (await _repo.GetConsentByIdAsync(bulkConsent.Id))!.GrantSource.ShouldBe(ConsentGrantSource.Bulk);
     }
 
     [Fact]

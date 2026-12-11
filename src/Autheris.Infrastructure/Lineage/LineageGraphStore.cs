@@ -15,6 +15,12 @@ public sealed class LineageGraphStore : ILineageGraphStore
     private readonly ILineageGraphRepository _repository;
     private Snapshot _snapshot = Snapshot.Empty;
 
+    // Counts the merges of this process, so a reload that loaded before a local ingestion never overwrites it.
+    private long _localWrites;
+
+    // The persisted graph version the in-memory graph reflects; zero until a load saw a persisted graph.
+    private long _loadedVersion;
+
     public LineageGraphStore()
         : this(NullLineageGraphRepository.Instance)
     {
@@ -67,8 +73,10 @@ public sealed class LineageGraphStore : ILineageGraphStore
     public async Task<bool> RestoreAsync(CancellationToken ct = default)
     {
         IReadOnlyList<LineageNode> persisted;
+        long version;
         try
         {
+            version = await _repository.GetGraphVersionAsync(ct).ConfigureAwait(false);
             persisted = await _repository.LoadAllAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -78,6 +86,7 @@ public sealed class LineageGraphStore : ILineageGraphStore
 
         lock (_gate)
         {
+            _loadedVersion = version;
             var current = _snapshot;
             var ingestedGroups = new HashSet<string?>(current.Nodes.Values.Select(n => LineageTenantGroup.Of(n.TenantId)), StringComparer.Ordinal);
             var merged = new Dictionary<string, LineageNode>(current.Nodes, StringComparer.Ordinal);
@@ -90,6 +99,43 @@ public sealed class LineageGraphStore : ILineageGraphStore
             }
 
             _snapshot = Snapshot.Build(merged);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Reloads the persisted graph when its version moved since the last load, so a replica picks up the ingestion of another replica.
+    /// The persisted graph replaces the in-memory graph as a whole (every ingestion of this process was persisted first). A local
+    /// ingestion that merged while the load ran wins: the loaded graph is dropped and the next call loads again. Returns true when the
+    /// graph was replaced; a load failure propagates and leaves the graph as it is.
+    /// </summary>
+    public async Task<bool> ReloadIfChangedAsync(CancellationToken ct = default)
+    {
+        var version = await _repository.GetGraphVersionAsync(ct).ConfigureAwait(false);
+        if (version == 0 || version == Volatile.Read(ref _loadedVersion))
+        {
+            return false;
+        }
+
+        var localWrites = Volatile.Read(ref _localWrites);
+        var persisted = await _repository.LoadAllAsync(ct).ConfigureAwait(false);
+        var nodes = new Dictionary<string, LineageNode>(persisted.Count, StringComparer.Ordinal);
+        foreach (var node in persisted)
+        {
+            nodes.TryAdd(node.Id, node);
+        }
+
+        var snapshot = Snapshot.Build(nodes);
+        lock (_gate)
+        {
+            if (_localWrites != localWrites)
+            {
+                return false;
+            }
+
+            _snapshot = snapshot;
+            _loadedVersion = version;
         }
 
         return true;
@@ -120,6 +166,7 @@ public sealed class LineageGraphStore : ILineageGraphStore
             }
 
             _snapshot = Snapshot.Build(merged);
+            _localWrites++;
         }
     }
 

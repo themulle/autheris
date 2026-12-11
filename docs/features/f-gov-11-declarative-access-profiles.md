@@ -33,7 +33,7 @@ CREATE TABLE access_profile_assignments (
     profile_id VARCHAR(128) NOT NULL,
     tenant_id VARCHAR(64) NOT NULL,
     subject VARCHAR(256) NOT NULL,
-    subject_type VARCHAR(32) NOT NULL DEFAULT 'User',       -- User | Group | Role
+    subject_type VARCHAR(32) NOT NULL DEFAULT 'USER',       -- USER | GROUP | ROLE
     subject_norm VARCHAR(256) NULL,                         -- upper-invariant subject for case-insensitive lookup
     assigned_at TIMESTAMPTZ NOT NULL,                       -- start of the current grant period (a renewal restarts it)
     expires_at TIMESTAMPTZ NULL,
@@ -41,7 +41,7 @@ CREATE TABLE access_profile_assignments (
     approved_by VARCHAR(256) NULL,                          -- second person (four-eyes)
     approved_at TIMESTAMPTZ NULL,
     justification TEXT NULL,
-    kind VARCHAR(32) NOT NULL DEFAULT 'Standard',           -- Standard | BreakGlass
+    kind VARCHAR(32) NOT NULL DEFAULT 'STANDARD',           -- STANDARD
     renewal_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (tenant_id, profile_id, subject_type, subject),
     FOREIGN KEY (tenant_id, profile_id) REFERENCES access_profiles (tenant_id, profile_id) ON DELETE CASCADE

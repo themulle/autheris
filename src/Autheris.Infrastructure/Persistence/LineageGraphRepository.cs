@@ -35,6 +35,9 @@ public sealed class LineageGraphRepository(GovernanceRepository repository, IGov
     private const string SelectSql =
         "SELECT tenant_key, node_id, name, node_type, downstream_ids_json, owner_team, owner_email, tenant_id FROM LINEAGE_NODES ORDER BY tenant_key, node_id";
 
+    // Version rows are never deleted and only grow, so the sum grows with every replace of any group.
+    private const string VersionSql = "SELECT COALESCE(SUM(version), 0) FROM LINEAGE_GRAPH_STATE";
+
     private const string PgAdvanceVersionSql =
         "INSERT INTO lineage_graph_state (tenant_key, version, updated_at) VALUES (@key, 1, @now) " +
         "ON CONFLICT (tenant_key) DO UPDATE SET version = lineage_graph_state.version + 1, updated_at = EXCLUDED.updated_at";
@@ -78,6 +81,15 @@ public sealed class LineageGraphRepository(GovernanceRepository repository, IGov
         }
 
         return nodes;
+    }
+
+    public async Task<long> GetGraphVersionAsync(CancellationToken ct = default)
+    {
+        await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = VersionSql;
+        var value = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return value is null or DBNull ? 0L : Convert.ToInt64(value, CultureInfo.InvariantCulture);
     }
 
     public async Task ReplaceTenantGraphAsync(string? tenantId, IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)

@@ -1,4 +1,5 @@
 using Autheris.Domain.Common;
+using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence;
 using Microsoft.Extensions.Logging;
@@ -13,7 +14,7 @@ public sealed class RelationRowAssemblerTests
     private static readonly TableIdentifier Parent = new("sales", "dbo", "orders");
     private static readonly TableIdentifier Child = new("sales", "dbo", "lines");
 
-    private static RelationRowData Row(Guid id, int? ordinal, string? parent, string? child, string cardinality = "OneToMany") =>
+    private static RelationRowData Row(Guid id, int? ordinal, string? parent, string? child, string cardinality = "ONE_TO_MANY") =>
         new(id.ToString(), Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), "items", cardinality, Parent, Child, ordinal, parent, child);
 
     [Fact]
@@ -52,11 +53,13 @@ public sealed class RelationRowAssemblerTests
     }
 
     [Fact]
-    public void Assemble_UnknownCardinality_FallsBackToOneToMany()
+    [Trait("Category", "Security")]
+    public void Assemble_UnknownCardinality_FailsClosed()
     {
-        var result = RelationRowAssembler.Assemble([Row(Guid.NewGuid(), 1, "a", "x", "Bogus")]);
-
-        result.ShouldHaveSingleItem().Cardinality.ShouldBe(RelationCardinality.OneToMany);
+        foreach (var stored in new[] { "Bogus", "OneToMany", "one_to_many", "1" })
+        {
+            Should.Throw<StoredValueIntegrityException>(() => RelationRowAssembler.Assemble([Row(Guid.NewGuid(), 1, "a", "x", stored)]));
+        }
     }
 
     [Fact]

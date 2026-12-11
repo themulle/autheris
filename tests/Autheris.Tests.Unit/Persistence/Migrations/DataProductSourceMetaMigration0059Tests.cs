@@ -90,14 +90,14 @@ public sealed class DataProductSourceMetaMigration0059Tests
         row["id"] = Guid.NewGuid().ToString("D");
         row["schema_name"] = "sales";
         row["name"] = "orders_view";
-        row["kind"] = nameof(DataProductKind.View);
+        row["kind"] = "VIEW";
         row["definition"] = "SELECT id FROM crm.public.orders";
         row["definition_hash"] = "sha256:0123";
         row["base_objects_json"] = "[\"crm.public.orders\"]";
         row["columns_json"] = "[]";
         row["owner"] = "S-1-5-21-1001";
-        row["creator_authority"] = nameof(ProductCreatorAuthority.GitSync);
-        row["status"] = nameof(DataProductStatus.Active);
+        row["creator_authority"] = "GIT_SYNC";
+        row["status"] = "ACTIVE";
         row["managed_by"] = "Git";
         row["load_settings_json"] = "{\"strategy\":\"Full\",\"schedule\":\"Daily\",\"watermarkColumn\":null,\"lookbackDays\":null}";
         row["limits_json"] = "{\"maxRows\":1000,\"timeoutSeconds\":30}";

@@ -14,6 +14,12 @@ public interface ILineageGraphRepository
     Task<IReadOnlyList<LineageNode>> LoadAllAsync(CancellationToken ct = default);
 
     Task ReplaceTenantGraphAsync(string? tenantId, IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default);
+
+    /// <summary>
+    /// A monotonic version of the whole persisted graph: it grows with every replace of any tenant group, so a replica reloads the graph
+    /// when the value moved. Zero means nothing was ever persisted.
+    /// </summary>
+    Task<long> GetGraphVersionAsync(CancellationToken ct = default);
 }
 
 /// <summary>No durable lineage storage: the graph lives in memory until the next ingestion.</summary>
@@ -24,4 +30,6 @@ public sealed class NullLineageGraphRepository : ILineageGraphRepository
     public Task<IReadOnlyList<LineageNode>> LoadAllAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<LineageNode>>([]);
 
     public Task ReplaceTenantGraphAsync(string? tenantId, IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default) => Task.CompletedTask;
+
+    public Task<long> GetGraphVersionAsync(CancellationToken ct = default) => Task.FromResult(0L);
 }

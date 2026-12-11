@@ -97,7 +97,7 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
                 select.CommandText = IsSqlServer ? SupersedeSelectSsSql : SupersedeSelectPgSql;
                 select.AddBound("@tenantId", tenant);
                 select.AddBound("@scope", proposal.ScopeName);
-                select.AddBound("@pending", ManifestProposalStatus.Pending.ToString());
+                select.AddBound("@pending", PersistedVocabularies.ManifestProposalStatus.ToStored(ManifestProposalStatus.Pending));
                 await using var reader = await select.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 while (await reader.ReadAsync(ct).ConfigureAwait(false))
                 {
@@ -110,11 +110,11 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
                 await using var update = conn.CreateCommand();
                 update.Transaction = tx;
                 update.CommandText = IsSqlServer ? SupersedeSsSql : SupersedePgSql;
-                update.AddBound("@superseded", ManifestProposalStatus.Superseded.ToString());
+                update.AddBound("@superseded", PersistedVocabularies.ManifestProposalStatus.ToStored(ManifestProposalStatus.Superseded));
                 update.AddBound("@now", proposal.SubmittedAt.ToUniversalTime(), DbType.DateTimeOffset);
                 update.AddBound("@tenantId", tenant);
                 update.AddBound("@scope", proposal.ScopeName);
-                update.AddBound("@pending", ManifestProposalStatus.Pending.ToString());
+                update.AddBound("@pending", PersistedVocabularies.ManifestProposalStatus.ToStored(ManifestProposalStatus.Pending));
                 await update.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
@@ -130,7 +130,7 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
                 insert.AddBound("@manifest", proposal.ManifestJson);
                 insert.AddBound("@diff", proposal.DiffJson);
                 insert.AddBound("@stateHash", proposal.StateHash);
-                insert.AddBound("@status", ManifestProposalStatus.Pending.ToString());
+                insert.AddBound("@status", PersistedVocabularies.ManifestProposalStatus.ToStored(ManifestProposalStatus.Pending));
                 insert.AddBound("@expiresAt", proposal.ExpiresAt.ToUniversalTime(), DbType.DateTimeOffset);
                 await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
@@ -171,13 +171,13 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = IsSqlServer ? TransitionSsSql : TransitionPgSql;
-        cmd.AddBound("@to", to.ToString());
+        cmd.AddBound("@to", PersistedVocabularies.ManifestProposalStatus.ToStored(to));
         cmd.AddBound("@decidedBy", decidedBy.HasValue ? decidedBy.Value.Value : DBNull.Value);
         cmd.AddBound("@decidedAt", decidedAt.HasValue ? decidedAt.Value.ToUniversalTime() : DBNull.Value, DbType.DateTimeOffset);
         cmd.AddBound("@reason", rejectReason is null ? DBNull.Value : rejectReason);
         cmd.AddBound("@tenantId", tenant);
         cmd.AddBound("@id", id.ToString("D"));
-        cmd.AddBound("@from", from.ToString());
+        cmd.AddBound("@from", PersistedVocabularies.ManifestProposalStatus.ToStored(from));
         return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
     }
 
@@ -193,7 +193,7 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
         cmd.AddBound("@stateHash", stateHash);
         cmd.AddBound("@tenantId", tenant);
         cmd.AddBound("@id", id.ToString("D"));
-        cmd.AddBound("@pending", ManifestProposalStatus.Pending.ToString());
+        cmd.AddBound("@pending", PersistedVocabularies.ManifestProposalStatus.ToStored(ManifestProposalStatus.Pending));
         return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
     }
 
@@ -204,7 +204,7 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = IsSqlServer ? ExpiredSsSql : ExpiredPgSql;
-        cmd.AddBound("@pending", ManifestProposalStatus.Pending.ToString());
+        cmd.AddBound("@pending", PersistedVocabularies.ManifestProposalStatus.ToStored(ManifestProposalStatus.Pending));
         cmd.AddBound("@now", now.ToUniversalTime(), DbType.DateTimeOffset);
         cmd.AddBound("@max", max);
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -227,7 +227,7 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
             ? (IsSqlServer ? PendingListSsSql : PendingListPgSql)
             : (IsSqlServer ? PendingListAfterSsSql : PendingListAfterPgSql);
         cmd.AddBound("@tenantId", tenant);
-        cmd.AddBound("@pending", ManifestProposalStatus.Pending.ToString());
+        cmd.AddBound("@pending", PersistedVocabularies.ManifestProposalStatus.ToStored(ManifestProposalStatus.Pending));
         cmd.AddBound("@now", now.ToUniversalTime(), DbType.DateTimeOffset);
         cmd.AddBound("@max", Math.Clamp(max, 1, MaxListPending));
         if (after is { } key)
@@ -261,7 +261,7 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
         DiffJson = reader.GetString(6),
         StateHash = reader.GetString(7),
         // An unknown stored status is never pending (fail closed).
-        Status = Enum.TryParse<ManifestProposalStatus>(reader.GetString(8), ignoreCase: false, out var status) && Enum.IsDefined(status)
+        Status = PersistedVocabularies.ManifestProposalStatus.TryFromStored(reader.GetString(8), out var status)
             ? status
             : ManifestProposalStatus.Expired,
         DecidedBy = ConsentWorkflowSql.ReadOptionalSid(reader, 9),

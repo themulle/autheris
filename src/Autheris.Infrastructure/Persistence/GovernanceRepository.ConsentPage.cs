@@ -127,7 +127,7 @@ public partial class GovernanceRepository
 
             if (query.GranteeType is { } type)
             {
-                cmd.AddBound("@gtype", type.ToString());
+                cmd.AddBound("@gtype", PersistedVocabularies.GranteeType.ToStored(type));
             }
 
             if (granteesNorm is { Count: > 0 })
@@ -167,8 +167,8 @@ public partial class GovernanceRepository
                         Guid.Parse(reader.GetString(1)),
                         new TableIdentifier(reader.GetString(11), reader.GetString(12), reader.GetString(13)),
                         reader.IsDBNull(2) ? null : Guid.Parse(reader.GetString(2)),
-                        Enum.Parse<ConsentEffect>(reader.GetString(3), true),
-                        GranteeTypeParsing.ParseStored(reader.GetString(4)),
+                        PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3)),
+                        PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
                         reader.IsDBNull(5) ? (Sid?)null : new Sid(reader.GetString(5)),
                         UtcTimestamp.Read(reader, 6),
                         UtcTimestamp.Read(reader, 7),
