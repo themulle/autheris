@@ -208,7 +208,10 @@ public sealed class DataSourceReadinessCheck
             {
                 reachable = false;
                 // the exception (host names, driver messages) stays in the log; the health output only names the source
-                _logger.LogWarning(ex, "Readiness probe of data source {DataSource} failed ({ExceptionType}).", name, ex.GetType().Name);
+                var auth = SqlSourceAuthLogFields.From(ex);
+                _logger.LogWarning(ex,
+                    "Readiness probe of data source {DataSource} failed ({ExceptionType}). WindowsAuthFailureCategory={WindowsAuthFailureCategory} NtlmStep={NtlmStep} NtlmStatus={NtlmStatus} NtlmExceptionType={NtlmExceptionType} NtlmExceptionMessage={NtlmExceptionMessage}",
+                    name, ex.GetType().Name, auth.WindowsAuthFailureCategory, auth.NtlmStep, auth.NtlmStatus, auth.NtlmExceptionType, auth.NtlmExceptionMessage);
             }
         }
 

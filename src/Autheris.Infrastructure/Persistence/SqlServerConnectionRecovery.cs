@@ -23,6 +23,9 @@ internal static class SourceConnectionEvictionReasons
 
     /// <summary>The session failed the pin-and-verify commands run on every rental (for example a session a cancelled command left unusable).</summary>
     public const string ProbeFailed = "probe_failed";
+
+    /// <summary>Managed NTLM could not build the SSPI token while opening the connection (SqlClient <c>GenClientContext</c>).</summary>
+    public const string SspiFailed = "sspi_failed";
 }
 
 /// <summary>
@@ -236,11 +239,19 @@ internal sealed class SqlServerConnectionRecovery
         Evict(driverConnection, error, SqlServerConnectionFailureClassifier.Classify(error, state) ?? SourceConnectionEvictionReasons.ProbeFailed, state);
     }
 
-    private void Evict(DbConnection driverConnection, Exception error, string reason, ConnectionState state)
+    /// <summary>
+    /// Observes a managed NTLM SSPI failure while opening <paramref name="driverConnection"/>: the pool of the connection is cleared
+    /// (rate-limited like every eviction). Returns true when this call cleared the pool, so the caller can also drop the shared provider of
+    /// that pool and the next open starts from a fresh pool and provider. Never throws and never retries the login.
+    /// </summary>
+    public bool ObserveSspiFailure(DbConnection driverConnection, Exception error) =>
+        Evict(driverConnection, error, SourceConnectionEvictionReasons.SspiFailed, StateOf(driverConnection));
+
+    private bool Evict(DbConnection driverConnection, Exception error, string reason, ConnectionState state)
     {
         if (Interlocked.Exchange(ref _evicted, 1) != 0)
         {
-            return;
+            return false;
         }
 
         // the interval is per named source; an unnamed connection cannot be told apart from another source and is never suppressed
@@ -251,7 +262,7 @@ internal sealed class SqlServerConnectionRecovery
                 new KeyValuePair<string, object?>("reason", reason));
             _logger?.LogDebug("Clearing the SQL Server pool of data source {DataSource} ({Reason}) was skipped: it was cleared less than {IntervalSeconds} s ago.",
                 _dataSource, reason, PoolClearInterval.TotalSeconds);
-            return;
+            return false;
         }
 
         var sql = FindSqlException(error);
@@ -272,6 +283,7 @@ internal sealed class SqlServerConnectionRecovery
         _logger?.LogWarning(
             "SQL Server connection of data source {DataSource} removed from the pool ({Reason}); the pool was cleared so the session is not reused. ErrorType={ErrorType} ErrorNumber={ErrorNumber} ErrorSeverityClass={ErrorSeverityClass} ErrorState={ErrorState} ConnectionState={ConnectionState} ClientConnectionId={ClientConnectionId}",
             _dataSource, reason, (sql ?? error).GetType().Name, sql?.Number, sql?.Class, sql?.State, state, sql?.ClientConnectionId);
+        return true;
     }
 
     private static ConnectionState StateOf(DbConnection driverConnection)

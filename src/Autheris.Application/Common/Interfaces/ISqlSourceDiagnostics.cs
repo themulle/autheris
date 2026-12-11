@@ -71,3 +71,36 @@ public interface ISqlSourceDescriber
 {
     SqlSourceDescription Describe(DataSourceConnectionOptions options);
 }
+
+/// <summary>
+/// The source authentication diagnostics of an error for structured logs: the category and the managed NTLM step, status, exception type
+/// and bounded, scrubbed exception message of the first <see cref="ISqlSourceDiagnosticException"/> in the exception chain. All values are
+/// non-secret; all are null when the chain has no such exception.
+/// </summary>
+public readonly record struct SqlSourceAuthLogFields(
+    string? WindowsAuthFailureCategory,
+    string? NtlmStep,
+    string? NtlmStatus,
+    string? NtlmExceptionType,
+    string? NtlmExceptionMessage)
+{
+    public static SqlSourceAuthLogFields From(Exception? error)
+    {
+        var depth = 0;
+        for (var current = error; current is not null && depth++ < 16; current = current.InnerException)
+        {
+            if (current is ISqlSourceDiagnosticException diagnostic)
+            {
+                var fields = diagnostic.DiagnosticFields;
+                return new SqlSourceAuthLogFields(
+                    diagnostic.CategoryName,
+                    fields.GetValueOrDefault("NtlmStep"),
+                    fields.GetValueOrDefault("NtlmStatus"),
+                    fields.GetValueOrDefault("NtlmExceptionType"),
+                    fields.GetValueOrDefault("NtlmExceptionMessage"));
+            }
+        }
+
+        return default;
+    }
+}
