@@ -570,7 +570,7 @@ public sealed class ExternalCatalogApiTests
         cursor.StartsWith("s1.", StringComparison.Ordinal).Should().BeTrue();
 
         // Neither the body nor the decoded cursor discloses a hidden object or the scan position.
-        first.Body.Contains("h_", StringComparison.Ordinal).Should().BeFalse();
+        HiddenCatalogNames.In(firstJson, hidden: 25).Should().BeEmpty();
         var b64 = cursor[3..].Replace('-', '+').Replace('_', '/');
         b64 = b64.PadRight(b64.Length + (4 - b64.Length % 4) % 4, '=');
         var decoded = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(b64));
@@ -584,7 +584,7 @@ public sealed class ExternalCatalogApiTests
         items[0].GetProperty("objectId").GetString().Should().Be("pg.dbo.z_visible");
         secondJson.GetProperty("nextCursor").ValueKind.Should().Be(JsonValueKind.Null);
         secondJson.GetProperty("nextSinceSeq").GetInt64().Should().Be(items[0].GetProperty("seq").GetInt64());
-        second.Body.Contains("h_", StringComparison.Ordinal).Should().BeFalse();
+        HiddenCatalogNames.In(secondJson, hidden: 25).Should().BeEmpty();
     }
 
     [Fact]

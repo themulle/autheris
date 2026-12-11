@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using System.Text;
 using Autheris.Application.Streaming;
 using Autheris.Application.Streaming.Crypto;
+using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging;
@@ -18,7 +19,6 @@ namespace Autheris.Tests.Unit.CdcStream;
 public sealed class CdcStreamScrubbingTests
 {
     private const string Sentinel = "SENTINEL-ROW-VALUE-7731";
-    private static readonly CdcStreamId Id = new("0123456789abcdef0123456789abcdef");
 
     private sealed class Capture : ILogger<CdcStreamCrypto>
     {
@@ -32,10 +32,39 @@ public sealed class CdcStreamScrubbingTests
     [Fact]
     public async Task RoundTripAndIntegrityFailure_LeakNothing()
     {
+        // The meter is process-wide and other tests emit on it in parallel: a stream id of its own scopes the listener to the
+        // measurements of this test; every label of such a measurement is still checked.
+        var id = CdcStreamId.New();
         var labels = new List<string>();
         using var listener = new MeterListener();
-        listener.InstrumentPublished = (i, l) => { if (i.Name.StartsWith("autheris_cdc_stream_")) l.EnableMeasurementEvents(i); };
-        listener.SetMeasurementEventCallback<long>((_, _, tags, _) => { foreach (var t in tags) labels.Add($"{t.Key}={t.Value}"); });
+        listener.InstrumentPublished = (i, l) =>
+        {
+            if (ReferenceEquals(i.Meter, GatewayDiagnostics.Meter) && i.Name.StartsWith("autheris_cdc_stream_", StringComparison.Ordinal))
+            {
+                l.EnableMeasurementEvents(i);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            var ours = false;
+            foreach (var t in tags)
+            {
+                ours |= t.Key == "stream" && Equals(t.Value, id.Value);
+            }
+
+            if (!ours)
+            {
+                return;
+            }
+
+            lock (labels)
+            {
+                foreach (var t in tags)
+                {
+                    labels.Add($"{t.Key}={t.Value}");
+                }
+            }
+        });
         listener.Start();
 
         var store = new FakeKeyStore();
@@ -47,15 +76,16 @@ public sealed class CdcStreamScrubbingTests
 
         var payload = CdcPayloadCodec.EncodeChange(new CdcChangePayload(
             new Dictionary<string, object?> { ["Id"] = Sentinel }, null, new Dictionary<string, object?> { ["Name"] = Sentinel }, false, false));
-        var blob = await crypto.ProtectEventAsync(Id, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, "acme", null, payload);
-        var rec = new CdcStreamEventRecord(Id, 2, 1, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, "acme", null, blob, DateTimeOffset.UnixEpoch);
+        var blob = await crypto.ProtectEventAsync(id, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, "acme", null, payload);
+        var rec = new CdcStreamEventRecord(id, 2, 1, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, "acme", null, blob, DateTimeOffset.UnixEpoch);
         var ex = await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () => await crypto.UnprotectEventAsync(rec)); // wrong offset -> integrity failure
 
         var haystack = string.Join("\n", log.Lines.Append(ex.ToString()).Append(string.Join(",", labels)));
         haystack.ShouldNotContain(Sentinel);
         haystack.ShouldNotContain(Convert.ToBase64String(store.Keys[0].WrappedKey));
         haystack.ShouldNotContain(Convert.ToHexStringLower(store.Keys[0].WrappedKey));
-        labels.ShouldAllBe(l => l == $"stream={Id.Value}");
+        labels.ShouldNotBeEmpty();
+        labels.ShouldAllBe(l => l == $"stream={id.Value}");
         log.Lines.ShouldNotBeEmpty();
         Encoding.UTF8.GetString(blob.Data).ShouldNotContain(Sentinel);
     }
