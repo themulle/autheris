@@ -223,7 +223,6 @@ public sealed class UserLikeEscapeEmissionTests
     [InlineData(TargetSqlDialect.PostgreSql)]
     [InlineData(TargetSqlDialect.Oracle)]
     [InlineData(TargetSqlDialect.DuckDb)]
-    [InlineData(TargetSqlDialect.Databricks)]
     public void OtherDialects_CallerParameterPattern_AreNotWrapped(TargetSqlDialect dialect)
     {
         var compiled = Compile("SELECT id FROM orders WHERE name LIKE '%' || __param_p || '%'", dialect);
@@ -231,6 +230,96 @@ public sealed class UserLikeEscapeEmissionTests
         Assert.DoesNotContain("REPLACE(", compiled.Sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("[[]", compiled.Sql, StringComparison.Ordinal);
         Assert.Contains(compiled.Parameters, p => p.SourceName == "p");
+    }
+
+    [Theory]
+    [InlineData("SELECT id FROM orders WHERE name LIKE __param_p")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE '%' || __param_p || '%'")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE concat('%', __param_p)")]
+    [InlineData("SELECT id FROM orders WHERE name NOT LIKE (__param_p || '%')")]
+    public void Databricks_CallerParameterPattern_TreatsBackslashLiterally(string sql)
+    {
+        // #1819: a '\' in the bound value is doubled under ESCAPE '\\' (Spark literal of one backslash), so it matches itself
+        var compiled = Compile(sql, TargetSqlDialect.Databricks);
+
+        Assert.Contains("LIKE replace(", compiled.Sql, StringComparison.Ordinal);
+        Assert.Contains(", '\\\\', '\\\\\\\\') ESCAPE '\\\\'", compiled.Sql, StringComparison.Ordinal);
+        Assert.Contains(compiled.Parameters, p => p.SourceName == "p");
+        Assert.DoesNotContain("__param_p", compiled.Sql, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("SELECT id FROM orders WHERE name LIKE 'a%'")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE __param_p ESCAPE '!'")]
+    [InlineData("SELECT id, name LIKE email AS m FROM orders")]
+    public void Databricks_LiteralEscapedOrColumnPatterns_AreNotWrapped(string sql)
+    {
+        var compiled = Compile(sql, TargetSqlDialect.Databricks);
+
+        Assert.DoesNotContain("replace(", compiled.Sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Databricks_And_PostgreSql_CallerPatterns_EmitTheGoldenSql()
+    {
+        const string sql = "SELECT id FROM orders WHERE name LIKE '%' || __param_p || '%'";
+
+        var pg = Compile(sql, TargetSqlDialect.PostgreSql).Sql;
+        var databricks = Compile(sql, TargetSqlDialect.Databricks).Sql;
+
+        Assert.EndsWith("WHERE \"name\" LIKE ($2 || $3 || $2) ESCAPE ''", pg, StringComparison.Ordinal);
+        Assert.EndsWith(@"WHERE `name` LIKE replace((:p2 || :p3 || :p2), '\\', '\\\\') ESCAPE '\\'", databricks, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a\\b")]
+    [InlineData("a\\%")]
+    [InlineData("a\\_")]
+    [InlineData("\\")]
+    [InlineData("50%")]
+    [InlineData("a_b")]
+    [InlineData("plain")]
+    public void Databricks_And_PostgreSql_CallerPatterns_MatchTheSameValues(string callerValue)
+    {
+        // the two emitted forms: PostgreSQL binds the value under ESCAPE '' (no escape character); Databricks binds it under ESCAPE '\'
+        // after replace(value, '\', '\\'). Both must select the same rows for every caller value.
+        string[] rows = ["a\\b", "ab", "a%", "a\\%", "a\\x", "a_", "a\\_", "\\", "50%", "500", "a_b", "axb", "plain", "xplainx", ""];
+        var pattern = "%" + callerValue + "%";
+
+        foreach (var row in rows)
+        {
+            var postgres = LikeMatches(row, pattern, escape: null);
+            var databricks = LikeMatches(row, pattern.Replace("\\", "\\\\", StringComparison.Ordinal), escape: '\\');
+            Assert.True(postgres == databricks, $"row '{row}' pattern '{pattern}': PostgreSQL {postgres}, Databricks {databricks}");
+        }
+    }
+
+    // reference SQL LIKE: % any run, _ one character, the escape character makes the next character literal
+    private static bool LikeMatches(string value, string pattern, char? escape)
+    {
+        var regex = new System.Text.StringBuilder("^");
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            var c = pattern[i];
+            if (escape is { } e && c == e && i + 1 < pattern.Length)
+            {
+                regex.Append(System.Text.RegularExpressions.Regex.Escape(pattern[++i].ToString()));
+            }
+            else if (c == '%')
+            {
+                regex.Append(".*");
+            }
+            else if (c == '_')
+            {
+                regex.Append('.');
+            }
+            else
+            {
+                regex.Append(System.Text.RegularExpressions.Regex.Escape(c.ToString()));
+            }
+        }
+
+        return System.Text.RegularExpressions.Regex.IsMatch(value, regex.Append('$').ToString(), System.Text.RegularExpressions.RegexOptions.Singleline);
     }
 
     private static int CountOccurrences(string text, string token)

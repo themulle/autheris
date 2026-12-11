@@ -1127,7 +1127,7 @@ Identity realms are read from `Authentication:Realms` once at start and register
 | Everybody else | consent path: tables and columns allowed by the caller's active consents | same |
 | No principal, unauthenticated, invalid tenant claim | nothing | nothing |
 
-**Semantic metric catalog.** The in-memory semantic catalog (dbt semantic manifest, metric queries) is partitioned per tenant. A tenant sees only its own partition; the default tenant is the partition of principals without tenant claim. `GET /api/v1/analytics/metrics` returns the full metric definition (filter template, type parameters, meta) only to `GovernanceAdmin` and `DbtAdmin`; everybody else gets name, type, label, description and unit.
+**Semantic metric catalog.** The in-memory semantic catalog (dbt semantic manifest, metric queries) is partitioned per tenant. A tenant sees only its own partition; the default tenant is the partition of principals without tenant claim. `GET /api/v1/analytics/metrics` returns the full metric definition (filter template, type parameters, meta) only to `GovernanceAdmin` and `DbtAdmin`; everybody else gets name, type, label, description and unit, and only for metrics whose semantic models (ratio and derived inputs included) the caller can discover. This is the same decision as MCP `list_metrics` and `describe_metric`, also for agent tokens; without a discovery decision the list is empty (fail closed), and the `ETag` hashes the filtered list.
 
 The tenant signal of the tenant administrator view is derived from consent records and is not a hard tenant boundary; a dedicated tenant-owner attribute for tables is a separate topic.
 

@@ -128,7 +128,7 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
             SigningCredentials = new SigningCredentials(new RsaSecurityKey(key) { KeyId = kid }, SecurityAlgorithms.RsaSha256)
         });
 
-    private async Task<HttpStatusCode> PostGovernanceAsync(string token)
+    private async Task<HttpStatusCode> PostGovernanceAsync(string token, string tenant = TenantA)
     {
         using var client = _fixture.Factory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/integrations/dbt/governance?dryRun=true")
@@ -136,6 +136,9 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
             Content = new StringContent("{}", Encoding.UTF8, "application/json")
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // The governance import acts on the request tenant, so a ClusterAdmin names it (#1816); it is the realm's fixed tenant here.
+        request.Headers.Add("X-Tenant-ID", tenant);
         return (await client.SendAsync(request)).StatusCode;
     }
 
@@ -188,7 +191,7 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
     public async Task WorkloadIdentity_TokenFromOtherTenantRealm_NoCrossTenantAccess()
     {
         // The second realm maps the same subject to TenantAdmin in another tenant only: no ClusterAdmin, no access to the governance import.
-        var status = await PostGovernanceAsync(Token(_fixture.KeyB, "kid-b", IssuerB, MappedSubject));
+        var status = await PostGovernanceAsync(Token(_fixture.KeyB, "kid-b", IssuerB, MappedSubject), TenantB);
 
         status.ShouldBe(HttpStatusCode.Forbidden);
 

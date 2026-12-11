@@ -236,6 +236,7 @@ POST /api/v1/integrations/dbt/semantic-manifest
 POST /api/v1/integrations/dbt/sync
 POST /api/v1/jobs/query
 POST /api/v1/lifecycle/deprovision
+POST /api/v1/lineage/openlineage/sync
 POST /api/v1/me/2fa/enroll
 POST /api/v1/me/2fa/verify-enrollment
 POST /api/v1/olap/query

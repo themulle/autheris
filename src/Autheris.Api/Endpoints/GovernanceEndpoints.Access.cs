@@ -423,7 +423,7 @@ public static partial class GovernanceEndpoints
         {
             profileId,
             subject = trimmedSubject,
-            maskingMode = mode.ToString(),
+            maskingMode = mode.ToWire(),
             tablesMatched,
             rowScope = profile.RowScope,
             validTo,

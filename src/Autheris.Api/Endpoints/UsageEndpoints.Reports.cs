@@ -123,7 +123,8 @@ public static partial class UsageEndpoints
                 string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
-                HandleTableReportAsync(datasetId, httpContext, reportService, options, from, to, by, limit, cursor, format, ct)),
+                HandleTableReportAsync(datasetId, httpContext, reportService, options, from, to, by, limit, cursor, format, ct))
+                .WithSingleTenantScope(UsageOfRequestTenant),
             GatewayPolicies.AuthenticatedCaller,
             AuditLevel.Delegated,
             AuditEventTypes.UsageReportRead);
@@ -177,7 +178,8 @@ public static partial class UsageEndpoints
                 string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
-                HandleGrantReportAsync(grantId, httpContext, reportService, from, to, limit, cursor, format, ct)),
+                HandleGrantReportAsync(grantId, httpContext, reportService, from, to, limit, cursor, format, ct))
+                .WithSingleTenantScope(UsageOfRequestTenant),
             GatewayPolicies.AuthenticatedCaller,
             AuditLevel.Delegated,
             AuditEventTypes.UsageReportRead);
@@ -193,6 +195,8 @@ public static partial class UsageEndpoints
             AuditLevel.Delegated,
             AuditEventTypes.UsageDataErased);
     }
+
+    private const string UsageOfRequestTenant = "Owners and usage administrators read the usage of the request tenant; the handler decides the authority.";
 
     private static void ConfigureReportEndpoint(
         RouteHandlerBuilder builder,

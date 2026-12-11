@@ -103,7 +103,7 @@ internal static class CatalogDatasetDetailIncludes
             {
                 Lineage = view is null
                     ? new CatalogDatasetLineage(false, [], UpstreamNodes: [])
-                    : new CatalogDatasetLineage(true, view.DownstreamNodes, view.Name, view.Type.ToString(), view.OwnerTeam, view.UpstreamNodes, view.Truncated)
+                    : new CatalogDatasetLineage(true, view.DownstreamNodes, view.Name, view.Type.ToWire(), view.OwnerTeam, view.UpstreamNodes, view.Truncated)
             };
         }
 

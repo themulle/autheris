@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy.Pdp;
+using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
@@ -141,9 +142,9 @@ public sealed class ProductDiscoveryService(
             }
 
             return new ProductDiscoveryItem(
-                product.Schema, product.Name, product.Kind.ToString(), product.Status.ToString(), product.Load.Mode.ToString(), product.Description,
+                product.Schema, product.Name, product.Kind.ToWire(), product.Status.ToWire(), product.Load.Mode.ToWire(), product.Description,
                 product.OwnerGroupSid?.Value, refreshTimes.LoadedAt(product),
-                [.. product.Columns.Select(c => new ProductDiscoveryColumn(c.Name, c.DataType, c.Class.ToString(), StateOf(view, c.Name)))]);
+                [.. product.Columns.Select(c => new ProductDiscoveryColumn(c.Name, c.DataType, c.Class.ToWire(), StateOf(view, c.Name)))]);
         }, ct).ConfigureAwait(false);
         return new ProductDiscoveryPage(page.Items, page.NextAfter);
     }
@@ -177,9 +178,9 @@ public sealed class ProductDiscoveryService(
 
         var loadedAt = refreshTimes.LoadedAt(product);
         return new ProductExplanation(
-            product.Schema, product.Name, product.Kind.ToString(), view.Granted, BaseRulesApply: false,
-            DecidedBy: "product-grant", product.Load.Mode.ToString(), ProductFreshness.Evaluate(product, loadedAt, _time.GetUtcNow()).ToString(),
-            [.. product.Columns.Select(c => new ProductExplainColumn(c.Name, c.Class.ToString(), StateOf(view, c.Name)))],
+            product.Schema, product.Name, product.Kind.ToWire(), view.Granted, BaseRulesApply: false,
+            DecidedBy: "product-grant", product.Load.Mode.ToWire(), ProductFreshness.Evaluate(product, loadedAt, _time.GetUtcNow()).ToWire(),
+            [.. product.Columns.Select(c => new ProductExplainColumn(c.Name, c.Class.ToWire(), StateOf(view, c.Name)))],
             privileged ? [.. product.BaseObjects.Select(b => b.ToQualifiedName())] : null,
             privileged ? product.DefinitionHash : null,
             privileged ? [.. product.Columns.SelectMany(c => c.Lineage)] : null);

@@ -10,6 +10,8 @@ using Autheris.Api.Endpoints.Support;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Application.Analytics;
+using Autheris.Application.Catalog.Discovery;
+using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Sql.Interfaces;
@@ -20,6 +22,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
 /// <summary>
@@ -348,10 +351,11 @@ public static class AnalyticsEndpoints
         HttpContext httpContext,
         ISemanticCatalogService semanticCatalog,
         SemanticTenancy semanticTenancy,
+        [FromServices] IDiscoveryService? discovery = null,
         string? dataset = null,
         CancellationToken ct = default)
     {
-        var inner = await HandleListMetricsAsync(httpContext, semanticCatalog, semanticTenancy, dataset, ct).ConfigureAwait(false);
+        var inner = await HandleListMetricsAsync(httpContext, semanticCatalog, semanticTenancy, discovery, dataset, ct).ConfigureAwait(false);
         return await Caching.ConditionalGet.RespondAsync(httpContext, inner).ConfigureAwait(false);
     }
 
@@ -359,13 +363,21 @@ public static class AnalyticsEndpoints
         HttpContext httpContext,
         ISemanticCatalogService semanticCatalog,
         SemanticTenancy semanticTenancy,
+        IDiscoveryService? discovery = null,
         string? dataset = null,
         CancellationToken ct = default)
     {
         // A1-3 / A1-6 (d): the caller's own partition and its own version only; no SID or no tenant standing sees an empty catalog.
+        // Only metrics whose semantic models the caller can discover are listed: the same decision as MCP list_metrics (no discovery = nothing).
         var tenant = semanticTenancy.ResolveCallerTenant(httpContext.User) is null ? (TenantId?)null : EndpointSecurity.GetRequestTenant(httpContext);
         IReadOnlyList<DbtMetric> metrics = tenant is { } t
-            ? await semanticCatalog.ListMetricsAsync(string.IsNullOrWhiteSpace(dataset) ? null : dataset, t, ct).ConfigureAwait(false)
+            ? await SemanticMetricDiscoverability.FilterAsync(
+                await semanticCatalog.ListMetricsAsync(string.IsNullOrWhiteSpace(dataset) ? null : dataset, t, ct).ConfigureAwait(false),
+                semanticCatalog,
+                t,
+                httpContext.User,
+                SemanticMetricDiscoverability.For(discovery, httpContext.User, CatalogChannel.Rest),
+                ct).ConfigureAwait(false)
             : [];
         var version = tenant is { } vt
             ? await semanticCatalog.GetManifestVersionAsync(vt, ct).ConfigureAwait(false)

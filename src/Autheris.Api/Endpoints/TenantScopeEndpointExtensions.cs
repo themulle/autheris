@@ -32,7 +32,9 @@ public sealed record CallerNamedQueryParametersMetadata(string Reason);
 /// <summary>
 /// The tenant scope rule of the API. Every route that requires an administration policy acts on the request tenant unless it declares otherwise
 /// with <see cref="WithClusterWideScope{TBuilder}"/> or <see cref="WithTenantSelectionInHandler{TBuilder}"/>: a canonical ClusterAdmin must name the
-/// tenant with the <c>X-Tenant-ID</c> header there, so a forgotten header never writes into the ClusterAdmin's home tenant.
+/// tenant with the <c>X-Tenant-ID</c> header there, so a forgotten header never writes into the ClusterAdmin's home tenant. A route that decides
+/// administrative authority in its handler opts into the same rule with <see cref="WithSingleTenantScope{TBuilder}"/>; module routes declare
+/// their scope with the module conventions, which the module registrar translates into <see cref="TenantScopeMetadata"/>.
 /// </summary>
 public static class TenantScopeEndpointExtensions
 {
@@ -74,6 +76,14 @@ public static class TenantScopeEndpointExtensions
     public static TBuilder WithClusterWideScope<TBuilder>(this TBuilder builder, string reason)
         where TBuilder : IEndpointConventionBuilder =>
         builder.WithTenantScope(TenantScope.ClusterWide, reason);
+
+    /// <summary>
+    /// The route acts on the request tenant although it requires no administration policy: its handler (or service) decides administrative
+    /// authority, so a canonical ClusterAdmin must name the tenant with the header. <paramref name="reason"/> says why.
+    /// </summary>
+    public static TBuilder WithSingleTenantScope<TBuilder>(this TBuilder builder, string reason)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithTenantScope(TenantScope.SingleTenant, reason);
 
     /// <summary>The handler requires the tenant header for the single-tenant form of the route; <paramref name="reason"/> says why.</summary>
     public static TBuilder WithTenantSelectionInHandler<TBuilder>(this TBuilder builder, string reason)

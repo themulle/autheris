@@ -59,6 +59,9 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
+
+        // The proposal routes act on the request tenant, so a ClusterAdmin (an ADMIN SID without roles) names it (#1816); it is the default tenant.
+        client.DefaultRequestHeaders.Add("X-Tenant-ID", DefaultTestTenant.Value);
         if (userSid.HasValue)
         {
             client.DefaultRequestHeaders.Add("X-Test-User-Sid", userSid.Value.Value);

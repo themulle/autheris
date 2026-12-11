@@ -80,7 +80,7 @@ public sealed class McpSemanticToolsTests
             new Claim("tenant_id", tenant)
         ], "TestAuth"));
 
-    private static readonly McpSemanticTools.DiscoverableFilter AllDiscoverable =
+    private static readonly Autheris.Application.Catalog.Semantic.SemanticMetricDiscoverability.DiscoverableFilter AllDiscoverable =
         (candidates, _) => ValueTask.FromResult<IReadOnlySet<Autheris.Domain.Common.TableIdentifier>>(new HashSet<Autheris.Domain.Common.TableIdentifier>(candidates));
 
     private static DbtSemanticModel InternalModel(string name = "internal_model", string measure = "m") =>
@@ -164,7 +164,7 @@ public sealed class McpSemanticToolsTests
     private static Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService HidingSecretModel() =>
         new(id => !string.Equals(id.TableName, "secret_model", System.StringComparison.Ordinal));
 
-    private static McpSemanticTools.DiscoverableFilter Filter(Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService discovery, string tenant) =>
+    private static Autheris.Application.Catalog.Semantic.SemanticMetricDiscoverability.DiscoverableFilter Filter(Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService discovery, string tenant) =>
         (candidates, ct) => discovery.FilterDiscoverableAsync(
             candidates, new Autheris.Application.Catalog.Interfaces.CatalogCaller(Analyst(tenant), new Autheris.Domain.Common.TenantId(tenant), Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp), ct);
 
@@ -211,7 +211,7 @@ public sealed class McpSemanticToolsTests
 
         var list = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst("tenant-a"), tenancy, null);
         var describe = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, Analyst("tenant-a"), tenancy, """{ "metric": "open_metric" }""");
-        McpSemanticTools.DiscoverableFilter failing = (_, _) => throw new System.InvalidOperationException("discovery down");
+        Autheris.Application.Catalog.Semantic.SemanticMetricDiscoverability.DiscoverableFilter failing = (_, _) => throw new System.InvalidOperationException("discovery down");
         var failed = await McpSemanticTools.ExecuteListMetricsAsync(catalog, Analyst("tenant-a"), tenancy, null, failing);
 
         list.ShouldNotContain("open_metric");

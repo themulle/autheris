@@ -79,7 +79,8 @@ public static class DataProtectionKeyRing
     /// <summary>
     /// Registers Data Protection once, with the shared application name and, when configured, a persisted key ring. With a key encryption
     /// certificate the keys are encrypted at rest; the certificate and the listed old certificates decrypt them. The certificates are loaded
-    /// here because the decryption certificates can only be handed to Data Protection at registration; a load failure aborts the start.
+    /// here because the decryption certificates can only be handed to Data Protection at registration; a load failure aborts the start, and so
+    /// does a non-expired key in the ring that none of them can decrypt (<see cref="DataProtectionKeyRingCertificateCheck"/>).
     /// </summary>
     public static IServiceCollection AddAutherisDataProtection(
         this IServiceCollection services,
@@ -100,8 +101,11 @@ public static class DataProtectionKeyRing
                         certificate, $"{DataProtectionKeyEncryption.DecryptionCertificatesKey}:{index}", resolveSecret))
                     .Prepend(current)
                     .ToArray();
+                // keys that no configured certificate decrypts fail the start here instead of being skipped (Data Protection would then
+                // create a new key and every value sealed with the old ones would be lost); a renewal that kept the RSA key gets an alias.
+                var aliases = DataProtectionKeyRingCertificateCheck.Verify(directory, decryption, TimeProvider.System.GetUtcNow());
                 builder.ProtectKeysWithCertificate(current);
-                builder.UnprotectKeysWithAnyCertificate(decryption);
+                builder.UnprotectKeysWithAnyCertificate([.. decryption, .. aliases]);
             }
         }
 

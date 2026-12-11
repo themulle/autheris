@@ -18,7 +18,7 @@ public sealed class AnalyticsMetricsCachingTests
         {
             ctx.Request.Headers.IfNoneMatch = ifNoneMatch;
         }
-        var result = await AnalyticsEndpoints.HandleListMetricsCachedAsync(ctx, host.Catalog, host.Tenancy);
+        var result = await AnalyticsEndpoints.HandleListMetricsCachedAsync(ctx, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All());
         var (status, body) = await Kit.RunAsync(result, ctx);
         return (status, ctx.Response.Headers.ETag.ToString(), body);
     }

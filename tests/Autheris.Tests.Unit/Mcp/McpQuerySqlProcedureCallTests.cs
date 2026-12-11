@@ -479,6 +479,16 @@ public sealed partial class McpQuerySqlProcedureCallTests
         nextException = new TransportNotAllowedException("salesdb", Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Mcp);
         var transport = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(McpDatasetTools.QuerySql, args), Session());
         McpErrorEnvelopeAssert.Code(transport).ShouldBe(McpErrorCodes.TransportNotAllowed);
+
+        // #1817: a source disabled between the rewrite and the transport gate answers like the rewrite's refusal of a source that is not
+        // usable, never with the transport code that would confirm the dataset exists.
+        nextException = new TransportNotAllowedException("salesdb", Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Mcp) { SourceNotUsable = true };
+        var notUsable = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(McpDatasetTools.QuerySql, args), Session());
+        var rewriteRefusal = McpToolError.FailSql(new Autheris.Application.Sql.WebSqlPolicyException(
+            Autheris.Application.Sql.Services.SqlDataSourceResolver.DataSourceNotEnabledMessage));
+        McpErrorEnvelopeAssert.Code(notUsable).ShouldBe(McpErrorEnvelopeAssert.Code(rewriteRefusal));
+        notUsable.ContentJson.ShouldNotContain(McpErrorCodes.TransportNotAllowed);
+        notUsable.ContentJson.ShouldNotContain("salesdb");
     }
 
     [Fact]
