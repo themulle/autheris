@@ -25,7 +25,7 @@ namespace Autheris.Infrastructure.Persistence;
 ///   <item>Never logs or includes plaintext passwords in exception messages or connection strings.</item>
 ///   <item>Detects and rejects the common anti-pattern of putting <c>User ID=DOMAIN\user</c> without <c>Integrated Security=true</c>,
 ///   which would send an AD credential as a SQL login and risk locking the Active Directory account after failed attempts.</item>
-///   <item>Supports .NET's managed NTLM (<c>System.Net.Security.UseManagedNtlm</c>) via a per-connection <see cref="SspiContextProvider"/>
+///   <item>Supports .NET's managed NTLM (<c>System.Net.Security.UseManagedNtlm</c>) via a per-source (shared, pooled) <see cref="SspiContextProvider"/>
 ///   as well as pre-mounted <c>NTLM_USER_FILE</c> (<c>DOMAIN:USER:PASSWORD</c>, mode <c>0400</c>/<c>0600</c>) and
 ///   per-datasource <see cref="SqlServerWindowsAuthOptions"/> backed by <see cref="SecretReferenceResolver"/> (<c>file:/run/secrets/...</c> or Key Vault).</item>
 ///   <item>Classifies runtime <see cref="SqlException"/> / GSSAPI / SSPI failures into actionable operator diagnostics.</item>
@@ -52,7 +52,7 @@ public static class SqlServerWindowsAuthConfigurator
     }
 
     /// <summary>
-    /// Prepares the SQL Server connection string, optional per-connection <see cref="SspiContextProvider"/> (using
+    /// Prepares the SQL Server connection string, optional per-source (shared, pooled) <see cref="SspiContextProvider"/> (using
     /// <c>System.Net.Security.UseManagedNtlm</c>), and GSSAPI environment for Windows Authentication (NTLM / Kerberos).
     /// </summary>
     public static string PrepareConnection(
@@ -110,7 +110,8 @@ public static class SqlServerWindowsAuthConfigurator
                 logger,
                 gssStateDirectory,
                 getEnvironmentVariable,
-                setEnvironmentVariable);
+                setEnvironmentVariable,
+                pooledConnectionString: builder.ConnectionString);
         }
         else if (builder.IntegratedSecurity)
         {
@@ -123,10 +124,9 @@ public static class SqlServerWindowsAuthConfigurator
                     ManagedNtlmPolicy.Resolve(null, getEnvironmentVariable))
                 {
                     EnableManagedNtlmSwitch();
-                    sspiContextProvider = new ManagedNtlmSspiContextProvider(
-                        new NetworkCredential(ambientUser, ambientPassword, ambientDomain ?? string.Empty),
-                        targetSpnOverride: null,
-                        package: "NTLM");
+                    // one provider per configuration, so SqlClient pools the source (its pool key compares the provider by reference)
+                    sspiContextProvider = ManagedNtlmProviderCache.Shared.GetOrCreate(builder.ConnectionString,
+                        new NetworkCredential(ambientUser, ambientPassword, ambientDomain ?? string.Empty), null, "NTLM", disableChannelBinding: false);
                 }
             }
         }
@@ -150,7 +150,7 @@ public static class SqlServerWindowsAuthConfigurator
     /// <summary>
     /// Configures the GSSAPI environment variables (<c>NTLM_USER_FILE</c>, <c>NTLMUSER</c>, <c>NETBIOS_DOMAIN_NAME</c>,
     /// <c>KRB5_CONFIG</c>, <c>KRB5_CLIENT_KTNAME</c>, <c>KRB5CCNAME</c>) and, when <see cref="SqlServerWindowsAuthOptions.UseManagedNtlm"/>
-    /// is enabled, creates a per-connection <see cref="SspiContextProvider"/> backed by <c>System.Net.Security.UseManagedNtlm</c>.
+    /// is enabled, creates a <see cref="SspiContextProvider"/> backed by <c>System.Net.Security.UseManagedNtlm</c>.
     /// </summary>
     public static void ConfigureGssEnvironment(
         SqlServerWindowsAuthOptions winAuth,
@@ -173,7 +173,7 @@ public static class SqlServerWindowsAuthConfigurator
     private static void ConfigureGssEnvironmentAndSspiProvider(
         SqlServerWindowsAuthOptions winAuth, IKeyVaultSecretProvider? secrets, IHostEnvironment? environment,
         out SspiContextProvider? sspiContextProvider, ILogger? logger = null, string? gssStateDirectory = null,
-        Func<string, string?>? getEnvVar = null, Action<string, string>? setEnvVar = null)
+        Func<string, string?>? getEnvVar = null, Action<string, string>? setEnvVar = null, string? pooledConnectionString = null)
     {
         ArgumentNullException.ThrowIfNull(winAuth);
         sspiContextProvider = null;
@@ -267,11 +267,10 @@ public static class SqlServerWindowsAuthConfigurator
         if (ManagedNtlmPolicy.Resolve(winAuth.UseManagedNtlm, getEnvironmentVariable) && !string.IsNullOrWhiteSpace(username) && !string.IsNullOrWhiteSpace(resolvedPassword))
         {
             EnableManagedNtlmSwitch();
-            sspiContextProvider = new ManagedNtlmSspiContextProvider(
-                new NetworkCredential(username, resolvedPassword, domain ?? string.Empty),
-                winAuth.ServicePrincipalName,
-                package: "NTLM",
-                disableChannelBinding: winAuth.DisableChannelBinding);
+            var credential = new NetworkCredential(username, resolvedPassword, domain ?? string.Empty);
+            sspiContextProvider = pooledConnectionString is null
+                ? new ManagedNtlmSspiContextProvider(credential, winAuth.ServicePrincipalName, package: "NTLM", disableChannelBinding: winAuth.DisableChannelBinding)
+                : ManagedNtlmProviderCache.Shared.GetOrCreate(pooledConnectionString, credential, winAuth.ServicePrincipalName, "NTLM", winAuth.DisableChannelBinding);
         }
 
         // Process-wide identity guard (only for the real native environment; injected setters are test doubles).
