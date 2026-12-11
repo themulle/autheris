@@ -21,6 +21,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.8.2] - 2026-12-11
+
+Patch release with follow-ups to the SQL Server source recovery of 2.8.1 (#1815). No schema or configuration changes. Upgrade from 2.8.1 if a SQL Server source sees client aborts, statement deadlines or command timeouts: 2.8.1 cleared the whole pool of the source on each of them.
+
+### Fixed
+- A cancelled or timed-out SQL Server statement (client abort, statement deadline, command timeout, "Operation cancelled by user", number 0 class 11 to 19, `3980`) on a session that is still open no longer clears the pool of the source and forces every caller to log in again (#1815). The ANSI pin and verification run on every rental now act as the probe of a pooled session: a session that fails them has its pool cleared and the rental is retried once with a fresh session, so a poisoned session is still never handed out. Fatal (class 20 or higher) and transport errors still clear the pool. The pool of one data source is cleared at most once every 5 s; skipped clears are counted in `autheris.datasource.connection.evictions.suppressed{data_source,reason}`, and rental probe failures in `autheris.datasource.connection.evictions` with `reason="probe_failed"`.
+- The redacted driver message of a provider error (`ProviderMessage`, added in 2.8.1) now reaches the logs; the log redactor replaced it with `[redacted]` like every other field ending in `Message` (#1815).
+- Startup fails with a clear message when a data source profile inherits a pool size from `Gateway:DataSources:Configuration:Defaults` and the merged `MinPoolSize` exceeds `MaxPoolSize`; before, every open of that source failed at runtime (#1815).
+- CDC and custom-query pollers get the pool and timeout profile of their data source instead of `Defaults`, and their connection evictions are recorded under the source name, so the readiness check sees them (#1815).
+- `docker-compose.yml` pins the 2.8.1 image by digest instead of 2.7.0, whose base image carries HIGH vulnerabilities and lacks the 2.8.1 recovery (#1815).
+
 ## [2.8.1] - 2026-12-10
 
 Patch release for the container images and SQL Server source recovery (#1810). The v2.8.0 `autheris-full` image was not published: its release vulnerability gate found HIGH vulnerabilities in the .NET 11.0.0 runtime of the base image, which became known after the core image had been scanned. The release binaries were not affected (they are built with SDK 11.0.101 and ship runtime 11.0.1).
