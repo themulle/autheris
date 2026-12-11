@@ -32,6 +32,7 @@ internal static class LineageEndpoints
                 HttpContext context,
                 CancellationToken ct) => SyncOpenLineageAsync(openLineageClient, requestContext, context, ct))
             .RequireAuthorization(GovernanceAdminPolicy)
+            .WithModuleSingleTenantScope("Pushes the lineage graph of the request tenant.")
             .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
     }
 

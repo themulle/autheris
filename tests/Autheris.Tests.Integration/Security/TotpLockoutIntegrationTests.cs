@@ -65,6 +65,9 @@ public sealed class TotpLockoutIntegrationTests : IClassFixture<TotpLockoutInteg
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", ApproverSid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin,GovernanceAdmin");
         client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
+
+        // The ticket decision acts on the request tenant, so a ClusterAdmin names it (#1816).
+        client.DefaultRequestHeaders.Add("X-Tenant-ID", Tenant);
         return client;
     }
 

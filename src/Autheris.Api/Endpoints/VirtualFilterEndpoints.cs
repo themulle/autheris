@@ -66,6 +66,7 @@ public static partial class VirtualFilterEndpoints
         group.MapGet("/config-sync/status", (HttpContext context, VirtualFilterAdministrationService service, IOptions<GatewayOptions>? options) =>
             ConfigSyncStatusAsync(context, service, options))
             .RequireAuthorization(GatewayPolicies.VirtualFilterRead)
+            .WithClusterWideScope("A ClusterAdmin sees the sync status of every tenant (or of the tenant it selects); tenant administrators are confined to their tenant by the handler.")
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapGet("/effective-filters", (HttpContext context, IEffectiveFilterInspector inspector) =>
             EffectiveFiltersAsync(context, inspector))

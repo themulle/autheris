@@ -131,8 +131,9 @@ public sealed partial class ProductGraphQlNameScope
 
     /// <summary>
     /// The tenant of the request, decided by the server only: an in-process session principal (MCP) contributes its tenant claim alone; an
-    /// HTTP request uses the resolved request tenant (claim tenant, or the <c>X-Tenant-ID</c> tenant of a canonical ClusterAdmin). A
-    /// mismatch, an invalid claim or no tenant resolves no tenant, so no neutral name resolves (fail closed).
+    /// HTTP request uses the resolved request tenant (claim tenant, or the <c>X-Tenant-ID</c> tenant that a canonical ClusterAdmin selected,
+    /// which takes precedence over its home tenant claim). Any other mismatch, an invalid claim or no tenant resolves no tenant, so no neutral
+    /// name resolves (fail closed).
     /// </summary>
     public static TenantId ResolveTenant(RequestContext context)
     {
@@ -154,7 +155,7 @@ public sealed partial class ProductGraphQlNameScope
         }
     }
 
-    private static TenantId ResolveHttpTenant(ClaimsPrincipal? principal, HttpContext? httpContext)
+    internal static TenantId ResolveHttpTenant(ClaimsPrincipal? principal, HttpContext? httpContext)
     {
         var claim = TenantClaimReader.Read(principal);
         if (claim.Kind == ClaimTenantKind.Invalid)
@@ -166,6 +167,14 @@ public sealed partial class ProductGraphQlNameScope
         TenantId? requestTenant = null;
         if (httpContext?.Items.TryGetValue(SecurityPrincipalContext.ItemKey, out var secObj) == true && secObj is SecurityPrincipalContext secCtx)
         {
+            // A canonical ClusterAdmin that selected a tenant with the validated header acts on that tenant, not on its home tenant claim.
+            if (secCtx.TenantSelectedByHeader &&
+                secCtx.ResolvedTenant is { } selected && !string.IsNullOrWhiteSpace(selected.Value) &&
+                ClusterAdminPolicy.IsCanonicalClusterAdmin(principal))
+            {
+                return selected;
+            }
+
             if (secCtx.ResolvedTenant is { } resolved && !string.IsNullOrWhiteSpace(resolved.Value))
             {
                 requestTenant = resolved;

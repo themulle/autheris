@@ -129,6 +129,9 @@ public sealed class TypedAggregationEndToEndTests : IClassFixture<TypedAggregati
         c.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-E2E-AGG");
         c.DefaultRequestHeaders.Add("X-Test-Roles", roles);
         c.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
+
+        // The semantic manifest import acts on the request tenant, so a ClusterAdmin names it (#1816); it equals the claim tenant here.
+        c.DefaultRequestHeaders.Add("X-Tenant-ID", tenant);
         c.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         return c;
     }

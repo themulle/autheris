@@ -70,6 +70,12 @@ public static partial class GovernanceEndpoints
         string? view = null,
         TimeProvider? timeProvider = null)
     {
+        // The tenant form reads the request tenant, so a canonical ClusterAdmin names it; the platform bucket refuses a tenant override below.
+        if (scope is null && EndpointSecurity.RequireTenantSelectionForClusterAdmin(context) is { } selectionRequired)
+        {
+            return selectionRequired;
+        }
+
         var effectiveTenant = ResolveRequestTenant(context);
         var tenantWide = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]);
         if (scope is not null)
@@ -179,7 +185,9 @@ public static partial class GovernanceEndpoints
     private static void MapAuditAndComplianceEndpoints(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/governance/audit", ListAuditPageAsync)
-            .RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditRead);
+            .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+            .WithTenantSelectionInHandler("Serves the platform bucket (scope=platform) and the request tenant; the handler requires the tenant header for the tenant form.")
+            .WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditRead);
 
         // P11: Automated Schema Deprecation & Client-Impact Sunsetting (Smart Sunsetting Engine)
         app.MapGet("/api/v1/governance/sunsetting/rules", async (
@@ -225,6 +233,7 @@ public static partial class GovernanceEndpoints
             HttpContext context,
             CancellationToken ct) => ExportGdprPdfAsync(domain, schema, table, subjectSid, timeWindowDays, gdprService, pdfExporter, context, ct))
           .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+          .WithSingleTenantScope("The handler decides the governance authority; the disclosure report covers the request tenant.")
           .WithAudit(AuditLevel.Full, AuditEventTypes.AuditExport);
     }
 
