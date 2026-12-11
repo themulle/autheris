@@ -561,7 +561,7 @@ The `Npgsql` meter is not exported because its pool name tag defaults to the con
 
 A SQL Server source with `WindowsAuth:Mode = Ntlm` and managed NTLM (log line `authentication path: Integrated-ManagedNtlm`) builds the NTLM tokens in the gateway process (`NegotiateAuthentication`, `System.Net.Security.UseManagedNtlm`). When a token cannot be built, SqlClient fails the open with an SSPI error (`procedure=GenClientContext`, number 0, class 11). This is a client-side failure: the server never judged the login. A wrong password or a locked account returns `18456`, and a missing channel binding under Extended Protection returns `18452`.
 
-Each managed NTLM open uses a new provider and a new SqlClient pool: SqlClient compares the provider of a pool key by reference, so managed NTLM connections are not reused across opens, and every probe and statement performs a full NTLM login.
+SqlClient compares the provider of a pool key by reference, so the gateway uses one provider per source configuration (connection string, domain, user, password, SPN, channel binding setting). All opens of a source share one SqlClient pool, and an idle pooled session is reused without a new NTLM login. A rotated password (or another changed setting) gives a new provider and a new pool; the old pool's idle sessions are closed by SqlClient within 2 to 8 minutes.
 
 **What the log shows.** The readiness probe warning (`Readiness probe of data source ... failed`) and the provider error log (`WebSQL provider error ...`) carry these fields:
 
@@ -572,7 +572,7 @@ Each managed NTLM open uses a new provider and a new SqlClient pool: SqlClient c
 | `NtlmStatus` | The `NegotiateAuthenticationStatusCode` when the step returned one, for example `InvalidToken`, `UnknownCredentials`, `QopNotSupported`. |
 | `NtlmExceptionType` / `NtlmExceptionMessage` | The exception the step threw, and its message: at most 300 characters, scrubbed of secrets. |
 
-**Self-healing.** On such a failure, the pool of the connection is cleared (at most once every 5 s per source). The clear is counted in `autheris.datasource.connection.evictions{reason="sspi_failed"}`, and the `DataSources` readiness component reports the source as degraded. The next open starts with a new provider. The login itself is not retried, and the login circuit breaker stays in force.
+**Self-healing.** On such a failure, the pool of the connection is cleared (at most once every 5 s per source). The clear is counted in `autheris.datasource.connection.evictions{reason="sspi_failed"}`, and the `DataSources` readiness component reports the source as degraded. When this clear ran (it was not skipped by the 5 s interval), the source's provider is dropped as well, so the next open starts with a new provider and a new pool. The login itself is not retried, and the login circuit breaker stays in force.
 
 **Before restarting the pod**, collect:
 1. The fields above from several failing probes of every affected source. Note whether the step and status are the same for all sources.

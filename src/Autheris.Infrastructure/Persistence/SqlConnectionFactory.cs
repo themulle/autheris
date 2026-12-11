@@ -166,8 +166,12 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
                 _loginBreaker.RecordFailure(options, classified);
                 if (managedProvider is not null && classified is SqlServerWindowsAuthException { Category: SqlServerWindowsAuthFailureCategory.NtlmNegotiation })
                 {
-                    // the client could not build the NTLM token: drop the pool (rate-limited) so no state of this login is kept
-                    recovery?.ObserveSspiFailure(connection, openEx);
+                    // the client could not build the NTLM token: drop the pool (rate-limited) and, with it, the shared provider of that
+                    // pool, so the next open starts from a fresh pool and provider and no state of this login is kept
+                    if (recovery?.ObserveSspiFailure(connection, openEx) == true)
+                    {
+                        ManagedNtlmProviderCache.Shared.Invalidate(managedProvider);
+                    }
                 }
 
                 throw classified;

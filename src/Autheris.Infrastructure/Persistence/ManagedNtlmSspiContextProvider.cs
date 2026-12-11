@@ -68,21 +68,46 @@ public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDispo
         _channelBindingAccessor = channelBindingAccessor;
         _negotiationFactory = negotiationFactory ?? NegotiateAuthenticationNegotiation.Create;
         _sessionKeyAccessor = sessionKeyAccessor ?? ReadSqlClientSession;
-        // SqlClient compares the provider of a pool key by reference (ConnectionPoolKey uses ==), so this equality never merges pools;
-        // it only keeps GetHashCode consistent for providers of the same credential identity.
-        _identity = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
-            string.Join('\u001f', credential.Domain, credential.UserName, credential.Password, targetSpnOverride, _package))));
+        // SqlClient compares the provider of a pool key by reference (ConnectionPoolKey uses ==), so this equality never merges pools:
+        // pooling needs the one shared instance from ManagedNtlmProviderCache. The identity keeps GetHashCode consistent and tells the
+        // cache whether a cached instance still matches the configured credential (a rotated password is a new identity).
+        _identity = IdentityOf(credential, targetSpnOverride, _package, disableChannelBinding);
         SqlServerWindowsAuthConfigurator.EnableManagedNtlmSwitch();
     }
 
     private readonly string _identity;
+
+    /// <summary>Hash of the credential identity (domain, user, password, SPN override, package, channel binding setting); never the secret itself.</summary>
+    internal string Identity => _identity;
+
+    /// <summary>The identity hash a provider built from these arguments has (see <see cref="Identity"/>).</summary>
+    internal static string IdentityOf(NetworkCredential credential, string? targetSpnOverride, string? package, bool disableChannelBinding) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\u001f',
+            credential.Domain, credential.UserName, credential.Password, targetSpnOverride,
+            string.IsNullOrWhiteSpace(package) ? "NTLM" : package, disableChannelBinding ? "no-cb" : "cb"))));
+
+    /// <summary>Whether <see cref="Dispose"/> was called; a disposed provider is never handed out by the cache again.</summary>
+    internal bool IsDisposed
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _disposed;
+            }
+        }
+    }
 
     public override bool Equals(object? obj) =>
         obj is ManagedNtlmSspiContextProvider other && string.Equals(_identity, other._identity, StringComparison.Ordinal);
 
     public override int GetHashCode() => _identity.GetHashCode(StringComparison.Ordinal);
 
-    /// <summary>The most recent failure of <see cref="TryGenerateContext"/> (cleared when a new negotiation starts); never contains secrets.</summary>
+    /// <summary>
+    /// The most recent failure of <see cref="TryGenerateContext"/> on any connection of this provider; never contains secrets. It is not
+    /// cleared when another connection starts a negotiation (the provider is shared by its pool), so a failing open always finds the failure
+    /// recorded just before SqlClient raised the SSPI error.
+    /// </summary>
     public ManagedNtlmFailure? LastFailure => Volatile.Read(ref _lastFailure);
 
     /// <summary>Issue #230: Status message describing TLS Channel Binding extraction.</summary>
@@ -130,7 +155,6 @@ public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDispo
                 session = _sessionKeyAccessor(this) ?? _unkeyedSession;
                 if (incomingBlob.IsEmpty)
                 {
-                    Volatile.Write(ref _lastFailure, null);
                     // a restarted login of the same connection replaces only its own negotiation
                     if (_negotiations.TryGetValue(session, out var previous))
                     {
