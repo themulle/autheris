@@ -207,17 +207,28 @@ public sealed class Issue341GraphQlInternalErrorTests : IClassFixture<Issue341Gr
         using (var scope = host.Services.CreateScope())
         {
             var repo = scope.ServiceProvider.GetRequiredService<Autheris.Application.Common.Interfaces.ITableMetadataRepository>();
-            var tableId = Guid.NewGuid();
-            await repo.UpsertTableMetadataAsync(new Autheris.Domain.Model.TableMetadata
+            Autheris.Domain.Model.TableMetadata Metadata(Autheris.Domain.Model.DataSourceType type)
             {
-                Table = new Autheris.Domain.Model.Table
+                var tableId = Guid.NewGuid();
+                return new Autheris.Domain.Model.TableMetadata
                 {
-                    Id = tableId, DisplayName = "lakeorders", TableName = "lakeorders", SchemaName = "main", SourceType = "PostgreSql", SourceName = "default",
-                    IsActive = true, DataSourceType = (Autheris.Domain.Model.DataSourceType)99, // no executor registered for this type
-                },
-                Identifier = id,
-                Columns = [new Autheris.Domain.Model.TableColumn { TableId = tableId, ColumnName = "id", DataType = "integer" }],
-            });
+                    Table = new Autheris.Domain.Model.Table
+                    {
+                        Id = tableId, DisplayName = "lakeorders", TableName = "lakeorders", SchemaName = "main", SourceType = "PostgreSql", SourceName = "default",
+                        IsActive = true, DataSourceType = type,
+                    },
+                    Identifier = id,
+                    Columns = [new Autheris.Domain.Model.TableColumn { TableId = tableId, ColumnName = "id", DataType = "integer" }],
+                };
+            }
+
+            // A type outside the vocabulary can no longer be stored (ck_tables_data_source_type, step 0002): the database refuses it.
+            var refused = await Should.ThrowAsync<Npgsql.PostgresException>(() => repo.UpsertTableMetadataAsync(Metadata((Autheris.Domain.Model.DataSourceType)99)));
+            refused.SqlState.ShouldBe(Npgsql.PostgresErrorCodes.CheckViolation);
+            refused.ConstraintName.ShouldBe("ck_tables_data_source_type");
+
+            // A known type whose executor is not registered stays reachable: the Lakehouse module (Delta executor) is not enabled here.
+            await repo.UpsertTableMetadataAsync(Metadata(Autheris.Domain.Model.DataSourceType.LakehouseDelta));
         }
 
         var result = await SendAsync("{ table(domain: \"default\", name: \"lakeorders\", schema: \"main\") { jsonRows } }", "Reader", host);

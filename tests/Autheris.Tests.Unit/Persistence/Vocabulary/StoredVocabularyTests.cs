@@ -72,6 +72,17 @@ public sealed class StoredVocabularyTests
     }
 
     [Theory]
+    [InlineData("UNKNOWN_LEGACY")]
+    [InlineData("MANIFEST")]
+    [InlineData("0")]
+    public void GrantSource_UnknownValue_FailsClosedOnRead(string stored)
+    {
+        var ex = Should.Throw<StoredValueIntegrityException>(() => ConsentWorkflowSql.RequireGrantSource(stored, "grant_source"));
+        ex.ErrorCode.ShouldBe(StoredValueIntegrityException.Code);
+        ex.Message.ShouldNotContain(stored);
+    }
+
+    [Theory]
     [InlineData("2")]
     [InlineData("Full")]
     [InlineData("full")]
