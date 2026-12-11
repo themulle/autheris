@@ -61,6 +61,32 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
+    public async Task Replicas_converge_when_the_graph_version_moves()
+    {
+        if (!Store.IsAvailable) return;
+
+        await using var other = await Store.CreateAdditionalStoreAsync();
+        var replicaA = new LineageGraphStore(Repo);
+        var replicaB = new LineageGraphStore(RepositoryOf(other));
+        (await replicaB.RestoreAsync()).ShouldBeTrue();
+        (await Repo.GetGraphVersionAsync()).ShouldBe(0L);
+
+        await replicaA.UpdateGraphAsync([Node("dwh.a", "Tenant-A", LineageNodeType.Table, "dwh.b"), Node("dwh.b", "Tenant-A")]);
+        var afterFirst = await Repo.GetGraphVersionAsync();
+        afterFirst.ShouldBeGreaterThan(0);
+
+        (await replicaB.ReloadIfChangedAsync()).ShouldBeTrue();
+        replicaB.GetUpstreamNodeIds("dwh.b").ShouldBe(["dwh.a"]);
+        (await replicaB.ReloadIfChangedAsync()).ShouldBeFalse("the version did not move");
+
+        // A replace of another group moves the version as well; replica A converges on replica B's write.
+        await replicaB.UpdateGraphAsync([Node("u1", null)]);
+        (await Repo.GetGraphVersionAsync()).ShouldBeGreaterThan(afterFirst);
+        (await replicaA.ReloadIfChangedAsync()).ShouldBeTrue();
+        replicaA.GetAllNodes().Select(n => n.Id).Order(StringComparer.Ordinal).ShouldBe(["dwh.a", "dwh.b", "u1"]);
+    }
+
+    [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public async Task Replace_of_one_tenant_keeps_other_tenants()
     {

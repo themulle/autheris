@@ -8,16 +8,20 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 /// <summary>
-/// Periodic retention purge of the catalog change feed and the manifest proposals. The retention periods are fixed: a catalog change stays in
-/// the feed for <see cref="CatalogChangesRetentionDays"/> days (the newest change of every tenant is always kept; an older cursor receives
-/// <c>410 CURSOR_EXPIRED</c>), a manifest proposal is kept for <see cref="ManifestProposalRetentionDays"/> days after its lifetime ended.
-/// Each table is purged in batches until a batch comes back short; a failure of one table is logged and never stops the other table or the
-/// host. The deletes are idempotent, so concurrent replicas need no lease. Without a SQL governance store the service stays idle.
+/// Periodic retention purge of the catalog change feed, the manifest proposals and the terminal consents and consent requests. The retention
+/// periods are fixed: a catalog change stays in the feed for <see cref="CatalogChangesRetentionDays"/> days (the newest change of every tenant
+/// is always kept; an older cursor receives <c>410 CURSOR_EXPIRED</c>), a manifest proposal is kept for <see cref="ManifestProposalRetentionDays"/>
+/// days after its lifetime ended, and a revoked or expired consent and a decided consent request are kept for
+/// <see cref="TerminalConsentRetentionDays"/> days after their terminal state (the default data-access audit horizon). Consents are purged
+/// before requests, so a request whose consents left in the same cycle follows them. The grant ledger and the consent event feed are never
+/// touched. Each table is purged in batches until a batch comes back short; a failure of one table is logged and never stops the other tables
+/// or the host. The deletes are idempotent, so concurrent replicas need no lease. Without a SQL governance store the service stays idle.
 /// </summary>
 public sealed class GovernanceRetentionHostedService : BackgroundService
 {
     public const int CatalogChangesRetentionDays = 90;
     public const int ManifestProposalRetentionDays = 90;
+    public const int TerminalConsentRetentionDays = 400;
     internal const int BatchSize = 1000;
 
     /// <summary>Upper bound of batches per table and cycle, so one cycle never runs unbounded.</summary>
@@ -60,12 +64,12 @@ public sealed class GovernanceRetentionHostedService : BackgroundService
         }
     }
 
-    /// <summary>Runs one purge cycle over both tables; returns the number of deleted rows per table.</summary>
-    public async Task<(int CatalogChanges, int ManifestProposals)> RunCycleAsync(CancellationToken ct)
+    /// <summary>Runs one purge cycle over all tables; returns the number of deleted rows per table.</summary>
+    public async Task<(int CatalogChanges, int ManifestProposals, int Consents, int ConsentRequests)> RunCycleAsync(CancellationToken ct)
     {
         if (_store is null)
         {
-            return (0, 0);
+            return (0, 0, 0, 0);
         }
 
         var store = _store;
@@ -74,7 +78,10 @@ public sealed class GovernanceRetentionHostedService : BackgroundService
         var proposalCutoff = now.AddDays(-ManifestProposalRetentionDays);
         var catalogChanges = await PurgeTableAsync("catalog changes", (b, token) => store.PurgeCatalogChangesAsync(catalogCutoff, b, token), ct).ConfigureAwait(false);
         var proposals = await PurgeTableAsync("manifest proposals", (b, token) => store.PurgeManifestProposalsAsync(proposalCutoff, b, token), ct).ConfigureAwait(false);
-        return (catalogChanges, proposals);
+        var consentCutoff = now.AddDays(-TerminalConsentRetentionDays);
+        var consents = await PurgeTableAsync("terminal consents", (b, token) => store.PurgeTerminalConsentsAsync(consentCutoff, b, token), ct).ConfigureAwait(false);
+        var requests = await PurgeTableAsync("terminal consent requests", (b, token) => store.PurgeTerminalConsentRequestsAsync(consentCutoff, b, token), ct).ConfigureAwait(false);
+        return (catalogChanges, proposals, consents, requests);
     }
 
     private async Task<int> PurgeTableAsync(string table, Func<int, CancellationToken, Task<int>> purge, CancellationToken ct)

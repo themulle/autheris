@@ -78,6 +78,8 @@ public sealed class DbtLineagePersistenceTests
     {
         private readonly Dictionary<string, IReadOnlyCollection<LineageNode>> _graphs = new(StringComparer.Ordinal);
 
+        private long _version;
+
         public bool FailWrites { get; init; }
 
         public Task<IReadOnlyList<LineageNode>> LoadAllAsync(CancellationToken ct = default) =>
@@ -91,7 +93,10 @@ public sealed class DbtLineagePersistenceTests
             }
 
             _graphs[tenantId ?? string.Empty] = nodes.ToList();
+            _version++;
             return Task.CompletedTask;
         }
+
+        public Task<long> GetGraphVersionAsync(CancellationToken ct = default) => Task.FromResult(_version);
     }
 }
