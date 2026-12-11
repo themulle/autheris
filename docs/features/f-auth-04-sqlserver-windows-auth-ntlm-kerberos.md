@@ -113,7 +113,8 @@ Which combination applies to SQL Server:
 
 - **Image default:** managed NTLM through the custom `ManagedNtlmSspiContextProvider` (`SspiContextProvider` backed by `NegotiateAuthentication`). The images set `DOTNET_System_Net_Security_UseManagedNtlm=true`; credentials are held per connection, not in the process environment.
 - **GSS (gss-ntlmssp) only** when `UseManagedNtlm` resolves to `false`. This path uses the process-wide variables `NTLM_USER_FILE`, `NTLMUSER` and `NETBIOS_DOMAIN_NAME`, so it supports exactly one Windows account per process: a second data source with a different account is refused at connection time (`GssIdentityRegistry`, fail closed). Use managed NTLM for several accounts. Do not mix managed and GSS data sources in one process: the AppContext switch `System.Net.Security.UseManagedNtlm` is process-wide.
-- The provider is part of the SqlClient connection pool key; it compares by credential identity (domain, user, password, SPN, package), so equal credentials share a pool and different accounts never do.
+- The provider is part of the SqlClient connection pool key. SqlClient compares it by reference, and a new provider is created for every open, so managed NTLM connections are not reused across opens and different accounts never share a pool. SqlClient logs every physical connection of a pool in with the provider of the pool key; the provider therefore keeps the negotiation state (the `NegotiateAuthentication` and the channel binding) per physical connection.
+- `WindowsAuth.DisableChannelBinding` (default `false`) turns the channel binding off for one source. It is for diagnosis only: it weakens Extended Protection, and a warning is logged when it is on (operations runbook 9.6).
 - Managed NTLM has not yet been verified against a real Windows SQL Server. The first probe (section 3.5) against a real server is the verification; the failure category tells which step failed.
 
 #### `PasswordRef` per environment
