@@ -1,4 +1,5 @@
 using System;
+using System.Data.Common;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Retention;
 using Autheris.Tests.Common;
@@ -103,8 +104,8 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
             ("@id", id), ("@table", tableId), ("@status", status), ("@at", LongAgo.AddDays(-100)), ("@tenant", tenant),
             ("@updated", updatedAt), ("@bundle", bundle));
         await Store.ExecuteNonQueryAsync(
-            "INSERT INTO APPROVAL_STEPS (id, consent_request_id, step_number, approver_sid, decision) VALUES (@id, @request, 1, 'S-1-5-21-OWNER', @status)",
-            ("@id", Guid.NewGuid().ToString()), ("@request", id), ("@status", status));
+            "INSERT INTO APPROVAL_STEPS (id, consent_request_id, step_number, approver_sid, decision) VALUES (@id, @request, 1, 'S-1-5-21-OWNER', @decision)",
+            ("@id", Guid.NewGuid().ToString()), ("@request", id), ("@decision", status == "REJECTED" ? "REJECTED" : "APPROVED")); // a stored step is a decision (APPROVED or REJECTED)
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO PROFILE_ASSIGNMENT_ITEMS (tenant_id, request_id, item_no, object_ref, owner_sid, owner_decision) VALUES (@tenant, @request, 1, 'contract.dbo.t', 'S-1-5-21-OWNER', 'APPROVED')",
             ("@tenant", tenant), ("@request", id));
@@ -192,7 +193,8 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
         var tenant = Store.TenantA.Value;
         var rejected = await RequestAsync(tenant, "REJECTED", LongAgo);
         var pending = await RequestAsync(tenant, "PENDING", LongAgo);
-        var unknownStatus = await RequestAsync(tenant, "SOMETHING_NEW", LongAgo);
+        // An unknown status never reaches the purge: the CHECK constraint of CONSENT_REQUESTS.status rejects it.
+        await Should.ThrowAsync<DbException>(() => RequestAsync(tenant, "SOMETHING_NEW", LongAgo));
         var recent = await RequestAsync(tenant, "WITHDRAWN", Recent);
         var approvedActive = await RequestAsync(tenant, "APPROVED", LongAgo);
         await ConsentAsync(tenant, Future, requestId: approvedActive);
@@ -201,7 +203,7 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
         var visibility = await RequestAsync(tenant, "APPROVED", LongAgo);
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO CATALOG_VISIBILITY_GRANTS (id, tenant_id, container_kind, container_id, grantee_type, grantee_sid, grantee_sid_norm, valid_from, " +
-            "granted_by_sid, approver_capacity, request_id, created_at) VALUES (@id, @tenant, 'DOMAIN', @container, 'USER', 'S-1', 'S-1', @at, 'S-2', 'OWNER', @request, @at)",
+            "granted_by_sid, approver_capacity, request_id, created_at) VALUES (@id, @tenant, 'DOMAIN', @container, 'USER', 'S-1', 'S-1', @at, 'S-2', 'DATA_OWNER', @request, @at)",
             ("@id", Guid.NewGuid().ToString()), ("@tenant", tenant), ("@container", Guid.NewGuid().ToString()), ("@at", LongAgo), ("@request", visibility));
         var bundle = Guid.NewGuid().ToString();
         var bundled = await RequestAsync(tenant, "REJECTED", LongAgo, bundle);
@@ -212,7 +214,6 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
         (await RequestExistsAsync(rejected)).ShouldBeFalse();
         (await RequestExistsAsync(approvedDone)).ShouldBeFalse("its only consent left in the same cycle");
         (await RequestExistsAsync(pending)).ShouldBeTrue();
-        (await RequestExistsAsync(unknownStatus)).ShouldBeTrue("an unknown status is never terminal");
         (await RequestExistsAsync(recent)).ShouldBeTrue();
         (await RequestExistsAsync(approvedActive)).ShouldBeTrue("an active consent references it");
         (await RequestExistsAsync(visibility)).ShouldBeTrue("a catalog visibility grant references it");
