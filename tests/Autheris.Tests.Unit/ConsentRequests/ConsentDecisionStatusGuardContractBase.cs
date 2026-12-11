@@ -174,7 +174,7 @@ public abstract class ConsentDecisionStatusGuardContractBase : IAsyncLifetime
         await Should.ThrowAsync<ConsentRequestStatusConflictException>(() => Repo.RejectConsentRequestAsync(req.Id, new Sid(other), "Too late"));
         (await Repo.GetConsentRequestAsync(req.Id))!.Status.ShouldBe("APPROVED");
         (await CountApprovalStepsAsync(req.Id)).ShouldBe(1);
-        (await Repo.GetActiveConsentsByConsentRequestIdAsync(req.Id, DateTimeOffset.UtcNow)).Count.ShouldBe(1);
+        (await Repo.GetActiveSystemConsentsAsync(SystemConsentOwner.OriginRequest(req.Id), DateTimeOffset.UtcNow)).Count.ShouldBe(1);
     }
 
     // ---------------- W-6 / W-9 (concurrency) ----------------
@@ -210,7 +210,7 @@ public abstract class ConsentDecisionStatusGuardContractBase : IAsyncLifetime
         results.Count(r => r.Outcome == Autheris.Application.Governance.Requests.DecisionCasOutcome.Applied).ShouldBe(1);
         results.Count(r => r.Outcome == Autheris.Application.Governance.Requests.DecisionCasOutcome.AlreadyDecided).ShouldBe(1);
         (await CountApprovalStepsAsync(req.Id)).ShouldBe(1);
-        var active = await Repo.GetActiveConsentsByConsentRequestIdAsync(req.Id, DateTimeOffset.UtcNow);
+        var active = await Repo.GetActiveSystemConsentsAsync(SystemConsentOwner.OriginRequest(req.Id), DateTimeOffset.UtcNow);
         active.Count.ShouldBe(1);
     }
 

@@ -14,7 +14,7 @@ This register lists the columns of the governance database (`governance_base_v3`
 ## Erasure behaviour
 
 - **Mutable**: the row is changed or deleted through the owning API (Admin API, SCIM) or a retention sweep. Personal data leaves the store with the row.
-- **Append-only**: the row is never updated in place. `AUDIT_LOG_ENTRIES` and `GRANT_RECORDS` are hash-chained and signed, `CONSENT_EVENTS` is an ordered feed; database triggers reject updates. Editing a row would break the tamper evidence the store exists for, so personal data in these tables is removed only by the retention purge of the whole row. An erasure request does not rewrite them; they are retained for the accountability of access decisions until the retention purge removes them.
+- **Append-only**: the row is never updated in place. `AUDIT_LOG_ENTRIES` and `GRANT_RECORDS` are hash-chained and signed, `CONSENT_EVENTS` is an ordered feed, `ACCESS_PROFILE_ASSIGNMENT_DECISIONS` is the decision history of profile assignments (kept when its profile is deleted); database triggers (on PostgreSQL rules for the decision history) reject updates. Editing a row would break the tamper evidence the store exists for, so personal data in these tables is removed only by the retention purge of the whole row. An erasure request does not rewrite them; they are retained for the accountability of access decisions until the retention purge removes them.
 
 Secrets are not personal data in this sense and are stored protected only (`datasource_secrets.ciphertext`, wrapped CDC data keys, protected webhook secrets); no clear-text secret column exists.
 
@@ -47,9 +47,9 @@ Secrets are not personal data in this sense and are stored protected only (`data
 | `ACCESS_PROFILE_ASSIGNMENTS` | `subject`, `subject_norm` | Principal | Mutable |
 | `ACCESS_PROFILE_ASSIGNMENTS` | `created_by`, `approved_by`, `rejected_by` | Actor | Mutable |
 | `ACCESS_PROFILE_ASSIGNMENTS` | `justification`, `reject_reason`, `deactivated_reason` | Free text | Mutable |
-| `ACCESS_PROFILE_ASSIGNMENT_DECISIONS` | `subject_norm` | Principal | Mutable |
-| `ACCESS_PROFILE_ASSIGNMENT_DECISIONS` | `decided_by` | Actor | Mutable |
-| `ACCESS_PROFILE_ASSIGNMENT_DECISIONS` | `reason` | Free text | Mutable |
+| `ACCESS_PROFILE_ASSIGNMENT_DECISIONS` | `subject_norm` | Principal | Append-only |
+| `ACCESS_PROFILE_ASSIGNMENT_DECISIONS` | `decided_by` | Actor | Append-only |
+| `ACCESS_PROFILE_ASSIGNMENT_DECISIONS` | `reason` | Free text | Append-only |
 | `GOVERNANCE_DEPUTY_RELATIONS` | `principal_ref`, `principal_lookup`, `principal_alt_lookup`, `deputy_ref`, `deputy_lookup`, `deputy_alt_lookup` | Principal | Mutable |
 | `GOVERNANCE_DEPUTY_RELATIONS` | `created_by`, `updated_by` | Actor | Mutable |
 | `CLOUDEVENT_SUBSCRIPTIONS` | `created_by_sid` | Principal | Mutable |

@@ -357,7 +357,7 @@ public sealed class McpHybridToolsTests
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
         var session = CreateSessionContext("user:frank", "tenant-1");
 
-        _lineageGraphStore.GetNode("sales.public.orders")
+        _lineageGraphStore.GetNode("sales.public.orders", Arg.Any<string?>())
             .Returns(new LineageNode("sales.public.orders", "Orders Dataset", LineageNodeType.Table, ["analytics.sales_mrr"], "OrderTeam", "team@orders.com"));
         StubVisibleDataset(new TableIdentifier("sales", "public", "orders"));
         StubVisibleDataset(new TableIdentifier("default", "analytics", "sales_mrr"));
@@ -391,7 +391,7 @@ public sealed class McpHybridToolsTests
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
 
         // Tenant-less or same-tenant node, but the catalog does not show the dataset to the caller (GetDatasetDetailAsync is null).
-        _lineageGraphStore.GetNode("hr.public.salaries")
+        _lineageGraphStore.GetNode("hr.public.salaries", Arg.Any<string?>())
             .Returns(new LineageNode("hr.public.salaries", "PayrollNodeName", LineageNodeType.Table, ["hr.public.bonus"], "HR", TenantId: nodeTenant));
 
         var resultJson = await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "hr.public.salaries" }), CreateSessionContext("user:frank", "tenant-1"));
@@ -409,7 +409,7 @@ public sealed class McpHybridToolsTests
             _sqlExecutionService, _dataQueryService, _catalogDiscoveryService, _apiDispatcherService, _lineageGraphStore, _metadataRepo);
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
 
-        _lineageGraphStore.GetNode("sales.public.orders")
+        _lineageGraphStore.GetNode("sales.public.orders", Arg.Any<string?>())
             .Returns(new LineageNode("sales.public.orders", "Orders", LineageNodeType.Table, ["sales.public.revenue", "hr.public.commissions", "dashboard-42"]));
         StubVisibleDataset(new TableIdentifier("sales", "public", "orders"));
         StubVisibleDataset(new TableIdentifier("sales", "public", "revenue"));

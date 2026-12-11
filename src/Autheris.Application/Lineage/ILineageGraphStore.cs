@@ -35,6 +35,21 @@ public interface ILineageGraphStore
             .ToArray();
     }
 
+    /// <summary>
+    /// The node of <paramref name="nodeId"/> as the tenant <paramref name="tenantId"/> sees it: the node of its tenant group, else the
+    /// untenanted node; never a node of another tenant. Tenants that ingested the same catalog table each keep their own node.
+    /// </summary>
+    LineageNode? GetNode(string nodeId, string? tenantId)
+    {
+        var node = GetNode(nodeId);
+        var group = LineageTenantGroup.Of(node?.TenantId);
+        return node is not null && (group is null || string.Equals(group, LineageTenantGroup.Of(tenantId), StringComparison.Ordinal)) ? node : null;
+    }
+
+    /// <summary>The upstream ids of the node that <see cref="GetNode(string, string?)"/> resolves for <paramref name="tenantId"/>.</summary>
+    IReadOnlyCollection<string> GetUpstreamNodeIds(string nodeId, string? tenantId) =>
+        GetNode(nodeId, tenantId) is null ? [] : GetUpstreamNodeIds(nodeId);
+
     /// <summary>Persists the nodes (per tenant group) before replacing them in memory; a failed persist leaves the graph unchanged.</summary>
     Task UpdateGraphAsync(IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
     {

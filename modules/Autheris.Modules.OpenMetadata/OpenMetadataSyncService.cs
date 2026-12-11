@@ -35,9 +35,10 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
     };
 
     /// <summary>
-    /// SEC H-19: Marker stored in <see cref="Consent.ConsentRequestId"/> for consents created by this sync (used for reconcile).
+    /// SEC H-19: the owner of the consents this sync creates: grant source <see cref="ConsentGrantSource.OpenMetadataSync"/> without a
+    /// consent request id (used for reconcile and system revocation).
     /// </summary>
-    internal static readonly Guid OpenMetadataSyncConsentMarker = new("0e3d5c1a-7b2f-4c8e-9a61-5f0d2b7c4e19");
+    internal static readonly SystemConsentOwner SyncConsentOwner = SystemConsentOwner.OpenMetadataSync;
     private static readonly Sid SyncActorSid = new("system:openmetadata-sync");
     private static readonly HashSet<string> AllowDataOperations = new(StringComparer.OrdinalIgnoreCase) { "ViewAll", "ViewSampleData" };
     private static readonly HashSet<string> DenyDataOperations = new(StringComparer.OrdinalIgnoreCase) { "All", "ViewAll", "ViewSampleData" };
@@ -286,8 +287,8 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
     /// <summary>
     /// SEC E-05 / EX-02 / H-19: Computes the consents the sync would actually hold (after AutoCreateConsents,
     /// RoleToGatewayRoleMap, explicit SID maps and the four-eyes / Art. 9 / sensitivity exclusion), then reconciles them
-    /// against ALL active consents carrying <see cref="OpenMetadataSyncConsentMarker"/> (no subject or table filter):
-    /// matching consents are refreshed to the short validity window, everything else with the marker is revoked
+    /// against ALL active consents of <see cref="SyncConsentOwner"/> (no subject or table filter):
+    /// matching consents are refreshed to the short validity window, every other sync consent is revoked
     /// (deleted roles/users, filtered tables, former auto-grants after AutoCreateConsents was switched off), and missing
     /// ones are created. All reads happen before the first write; an exception in that phase aborts without changes.
     /// </summary>
@@ -467,7 +468,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
             return new ReconcileOutcome(syncedConsentsCount, true);
         }
 
-        var existingSyncConsents = await _consentRepo.GetActiveConsentsByConsentRequestIdAsync(OpenMetadataSyncConsentMarker, DateTimeOffset.UtcNow, ct)
+        var existingSyncConsents = await _consentRepo.GetActiveSystemConsentsAsync(SyncConsentOwner, DateTimeOffset.UtcNow, ct)
                                    ?? Array.Empty<Consent>();
 
         var managedTenants = new HashSet<TenantId>();
@@ -504,7 +505,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
 
         foreach (var existing in existingSyncConsents)
         {
-            if (existing.ConsentRequestId != OpenMetadataSyncConsentMarker)
+            if (!SyncConsentOwner.Owns(existing))
             {
                 continue;
             }
@@ -543,10 +544,10 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
 
             try
             {
-                // SEC E-05: system revocation bound to the sync marker (the sync actor is no data owner of the table).
+                // SEC E-05: system revocation bound to the sync grant source (the sync actor is no data owner of the table).
                 var revoked = await _consentRepo.RevokeSystemConsentAsync(
                     existing.Id,
-                    OpenMetadataSyncConsentMarker,
+                    SyncConsentOwner,
                     SyncActorSid,
                     "OpenMetadata sync no longer grants this access (source rule removed, grantee/table unmapped, auto-grant disabled or excluded).",
                     ct);
@@ -590,7 +591,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
     }
 
     /// <summary>
-    /// Refreshes an OpenMetadata-synced consent via an audited fail-closed revoke followed by a new consent (same marker,
+    /// Refreshes an OpenMetadata-synced consent via an audited fail-closed revoke followed by a new consent (same grant source,
     /// principal and tenant). A failing create leaves the old consent revoked (fail closed); the next run recreates it.
     /// </summary>
     private async Task RefreshSyncConsentAsync(
@@ -598,7 +599,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
     {
         var revoked = await _consentRepo.RevokeSystemConsentAsync(
             existing.Id,
-            OpenMetadataSyncConsentMarker,
+            SyncConsentOwner,
             SyncActorSid,
             newValidTo > existing.ValidTo
                 ? "OpenMetadata sync refreshes this consent to the extended window (revoked and recreated)."
@@ -1068,7 +1069,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
             TableId = table.Table.Id,
             TableIdentifier = table.Identifier,
             TenantId = tenantId,
-            ConsentRequestId = OpenMetadataSyncConsentMarker,
+            GrantSource = ConsentGrantSource.OpenMetadataSync,
             GranteeType = granteeType,
             GranteeSid = sid,
             Effect = effect,

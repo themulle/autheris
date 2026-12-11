@@ -74,15 +74,23 @@ public sealed class OpenMetadataReconcileAndAlationHardeningTests
 
     private static OpenMetadataEntityReference PolicyRef() => new() { Id = PolicyId, Name = "R4Policy" };
 
-    private static Consent SyncConsent(TableIdentifier table, GranteeType type, string grantee, ConsentEffect effect = ConsentEffect.Allow, DateTimeOffset? validTo = null) => new()
+    private static Consent SyncConsent(
+        TableIdentifier table,
+        GranteeType type,
+        string grantee,
+        ConsentEffect effect = ConsentEffect.Allow,
+        DateTimeOffset? validTo = null,
+        ConsentGrantSource grantSource = ConsentGrantSource.OpenMetadataSync,
+        Guid? consentRequestId = null) => new()
     {
+        ConsentRequestId = consentRequestId,
         TenantId = Autheris.Tests.Common.TestTenants.Default,
         Id = Guid.NewGuid(),
         TableIdentifier = table,
         GranteeType = type,
         GranteeSid = new Sid(grantee),
         Effect = effect,
-        ConsentRequestId = OpenMetadataSyncService.OpenMetadataSyncConsentMarker,
+        GrantSource = grantSource,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-30),
         ValidTo = validTo ?? DateTimeOffset.UtcNow.AddDays(300)
     };
@@ -176,8 +184,31 @@ public sealed class OpenMetadataReconcileAndAlationHardeningTests
         result.Success.ShouldBeTrue();
         f.Revoked.ShouldBe(new[] { rawOmRole.Id, deletedUser.Id, legacyRoleAllow.Id, stillGranted.Id }, ignoreOrder: true);
         f.Created.Count.ShouldBe(1); // the still granted consent is refreshed via fail-closed revoke + recreate, not duplicated
-        f.ConsentRepo.RequestedConsentRequestIds.ShouldBe([OpenMetadataSyncService.OpenMetadataSyncConsentMarker]);
+        f.ConsentRepo.RequestedOwners.ShouldBe([SystemConsentOwner.OpenMetadataSync]);
         f.ConsentRepo.UserRevokeCalls.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// Issue #1814 (DB-22): the sync owns only consents of its grant source without a request id. A consent that still carries the former
+    /// marker request id, or a sync-sourced consent bound to a request, is not the sync's and is never revoked by it.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task E05_Reconcile_OwnsOnlySyncGrantSourceConsentsWithoutRequestId()
+    {
+        var formerMarker = SyncConsent(OrdersId, GranteeType.User, "S-1-5-21-FORMER-MARKER", grantSource: ConsentGrantSource.ConsentRequest,
+            consentRequestId: new Guid("0e3d5c1a-7b2f-4c8e-9a61-5f0d2b7c4e19"));
+        var boundToRequest = SyncConsent(OrdersId, GranteeType.User, "S-1-5-21-BOUND", consentRequestId: Guid.NewGuid());
+        var stale = SyncConsent(OrdersId, GranteeType.User, "S-1-5-21-STALE");
+
+        var f = CreateOm(Om(), [Orders()], teams: [OrderTeam()], existingSyncConsents: [formerMarker, boundToRequest, stale]);
+
+        (await f.Service.SyncPermissionsAsync()).Success.ShouldBeTrue();
+
+        f.Revoked.ShouldContain(stale.Id);
+        f.Revoked.ShouldNotContain(formerMarker.Id);
+        f.Revoked.ShouldNotContain(boundToRequest.Id);
+        f.Created.ShouldAllBe(c => c.GrantSource == ConsentGrantSource.OpenMetadataSync && c.ConsentRequestId == null);
     }
 
     [Fact]
@@ -240,7 +271,7 @@ public sealed class OpenMetadataReconcileAndAlationHardeningTests
         result.Warnings.ShouldContain(w => w.Contains("policy/role/team", StringComparison.Ordinal));
         f.Revoked.ShouldBeEmpty();
         f.Created.ShouldBeEmpty();
-        f.ConsentRepo.RequestedConsentRequestIds.ShouldBeEmpty();
+        f.ConsentRepo.RequestedOwners.ShouldBeEmpty();
         f.Upserted.Count.ShouldBe(1); // table metadata sync is independent of the consent block
     }
 
@@ -283,7 +314,7 @@ public sealed class OpenMetadataReconcileAndAlationHardeningTests
         await f.Service.SyncPermissionsAsync();
 
         var created = f.Created.ShouldHaveSingleItem();
-        created.ConsentRequestId.ShouldBe(OpenMetadataSyncService.OpenMetadataSyncConsentMarker);
+        created.GrantSource.ShouldBe(ConsentGrantSource.OpenMetadataSync);
         created.ValidTo.ShouldBeGreaterThanOrEqualTo(before.AddMinutes(59));
         created.ValidTo.ShouldBeLessThanOrEqualTo(DateTimeOffset.UtcNow.AddMinutes(61));
     }
@@ -299,7 +330,7 @@ public sealed class OpenMetadataReconcileAndAlationHardeningTests
         // Fail-closed refresh revokes the existing consent (audited) and recreates a fresh grant with the refresh window.
         f.Revoked.ShouldHaveSingleItem().ShouldBe(existing.Id);
         var created = f.Created.ShouldHaveSingleItem();
-        created.ConsentRequestId.ShouldBe(OpenMetadataSyncService.OpenMetadataSyncConsentMarker);
+        created.GrantSource.ShouldBe(ConsentGrantSource.OpenMetadataSync);
         created.GranteeSid!.Value.Value.ShouldBe(OrderTeamSid);
         created.ValidTo.ShouldBeLessThanOrEqualTo(DateTimeOffset.UtcNow.AddMinutes(61));
     }
@@ -308,12 +339,12 @@ public sealed class OpenMetadataReconcileAndAlationHardeningTests
     [Trait("Category", "Security")]
     public async Task PERS_04_Sync_ExpiredSyncConsent_IsRecreated_NeverExtended()
     {
-        // Expired consents are never returned by GetActiveConsentsByConsentRequestIdAsync, so they fall to the create loop.
+        // Expired consents are never returned by GetActiveSystemConsentsAsync, so they fall to the create loop.
         var f = CreateOm(Om(), [Orders()], teams: [OrderTeam()], existingSyncConsents: []);
 
         await f.Service.SyncPermissionsAsync();
 
-        f.Created.ShouldHaveSingleItem().ConsentRequestId.ShouldBe(OpenMetadataSyncService.OpenMetadataSyncConsentMarker);
+        f.Created.ShouldHaveSingleItem().GrantSource.ShouldBe(ConsentGrantSource.OpenMetadataSync);
     }
 
     [Fact]
@@ -352,7 +383,7 @@ public sealed class OpenMetadataReconcileAndAlationHardeningTests
 
         f.Revoked.ShouldHaveSingleItem().ShouldBe(existing.Id);
         var created = f.Created.ShouldHaveSingleItem();
-        created.ConsentRequestId.ShouldBe(OpenMetadataSyncService.OpenMetadataSyncConsentMarker);
+        created.GrantSource.ShouldBe(ConsentGrantSource.OpenMetadataSync);
     }
 
     // ------------------------------------------------------------------ E-06

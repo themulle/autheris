@@ -19,7 +19,7 @@ public sealed class RecordingConsentRepository : IConsentRepository
     private readonly List<Consent> _created = [];
     private readonly HashSet<Guid> _revokedIds = [];
     private readonly List<Guid> _revokedOrder = [];
-    private readonly List<Guid> _requestedConsentRequestIds = [];
+    private readonly List<SystemConsentOwner> _requestedOwners = [];
     private int _userRevokeCalls;
 
     public RecordingConsentRepository(params Consent[] seed)
@@ -39,9 +39,9 @@ public sealed class RecordingConsentRepository : IConsentRepository
         get { lock (_gate) { return _revokedOrder.ToArray(); } }
     }
 
-    public IReadOnlyList<Guid> RequestedConsentRequestIds
+    public IReadOnlyList<SystemConsentOwner> RequestedOwners
     {
-        get { lock (_gate) { return _requestedConsentRequestIds.ToArray(); } }
+        get { lock (_gate) { return _requestedOwners.ToArray(); } }
     }
 
     public int UserRevokeCalls => Volatile.Read(ref _userRevokeCalls);
@@ -98,11 +98,11 @@ public sealed class RecordingConsentRepository : IConsentRepository
             .Take(maxResults)
             .ToList());
 
-    public Task<IReadOnlyList<Consent>> GetActiveConsentsByConsentRequestIdAsync(Guid consentRequestId, DateTimeOffset atTime, CancellationToken ct = default)
+    public Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(SystemConsentOwner owner, DateTimeOffset atTime, CancellationToken ct = default)
     {
-        lock (_gate) { _requestedConsentRequestIds.Add(consentRequestId); }
+        lock (_gate) { _requestedOwners.Add(owner); }
         return Task.FromResult<IReadOnlyList<Consent>>(ActiveSnapshot()
-            .Where(c => c.ConsentRequestId == consentRequestId && c.IsActive(atTime, GrantLimits))
+            .Where(c => owner.Owns(c) && c.IsActive(atTime, GrantLimits))
             .ToList());
     }
 
@@ -132,7 +132,7 @@ public sealed class RecordingConsentRepository : IConsentRepository
         return Task.CompletedTask;
     }
 
-    public Task<bool> RevokeSystemConsentAsync(Guid consentId, Guid consentRequestId, Sid revokedBySid, string reason, CancellationToken ct = default)
+    public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default)
     {
         if (OnRevokeSystemConsent is not null && !OnRevokeSystemConsent(consentId))
         {
@@ -141,7 +141,7 @@ public sealed class RecordingConsentRepository : IConsentRepository
 
         lock (_gate)
         {
-            var match = _consents.Any(c => c.Id == consentId && c.ConsentRequestId == consentRequestId && !_revokedIds.Contains(consentId));
+            var match = _consents.Any(c => c.Id == consentId && owner.Owns(c) && !_revokedIds.Contains(consentId));
             if (match)
             {
                 _revokedIds.Add(consentId);

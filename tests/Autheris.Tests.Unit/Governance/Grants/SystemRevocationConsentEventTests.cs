@@ -140,10 +140,10 @@ public sealed class SystemRevocationConsentEventTests
         conn.EnqueueReader(SystemRevokeTargetRow());
         conn.EnqueueReader(OriginRequestRow(originRequest, "EXTERNAL", system));
 
-        (await repo.RevokeSystemConsentAsync(consentId, originRequest, actor, "Access no longer needed")).ShouldBeTrue();
+        (await repo.RevokeSystemConsentAsync(consentId, SystemConsentOwner.OriginRequest(originRequest), actor, "Access no longer needed")).ShouldBeTrue();
 
         conn.EnqueueReader(new DataTable());
-        (await repo.RevokeSystemConsentAsync(consentId, originRequest, actor, "Second attempt")).ShouldBeFalse();
+        (await repo.RevokeSystemConsentAsync(consentId, SystemConsentOwner.OriginRequest(originRequest), actor, "Second attempt")).ShouldBeFalse();
 
         var appended = EventInserts(conn).ShouldHaveSingleItem();
         Bound(appended, "@type").ShouldBe(ConsentEventTypes.GrantRevoked);

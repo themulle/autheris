@@ -128,7 +128,7 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
         {
             "RevokeConsentAsync" => Repo.RevokeConsentAsync(id, actor, "r", caller),
             "ReplaceConsentsAsync" => Repo.ReplaceConsentsAsync([id], [], actor, "r", caller),
-            _ => Repo.RevokeSystemConsentAsync(id, SyncMarker, actor, "r")
+            _ => Repo.RevokeSystemConsentAsync(id, SystemConsentOwner.OriginRequest(SyncMarker), actor, "r")
         };
     }
 

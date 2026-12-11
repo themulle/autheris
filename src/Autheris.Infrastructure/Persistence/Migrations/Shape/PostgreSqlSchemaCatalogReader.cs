@@ -76,12 +76,15 @@ internal sealed class PostgreSqlSchemaCatalogReader : IGovernanceSchemaCatalogRe
                 .Select(g => new SchemaIndex(g.Key, Bool(g.First()[1]), g.Select(r => Str(r[2])).ToArray(), g.First()[4] is null ? null : Str(g.First()[4])))
                 .ToArray();
 
+            // A NOT VALID constraint (never validated against the existing rows) and an FK whose enforcement triggers are disabled are not
+            // what the snapshot promises, so they are reported as missing (drift), like an invalid index.
             var foreignKeyRows = await RowsAsync(
                 session,
                 $"SELECT con.conname::text, a.attname::text, rc.relname::text, ra.attname::text, con.confdeltype::text, k.ord FROM pg_constraint con " +
                 $"JOIN pg_class rc ON rc.oid = con.confrelid CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(attnum, refattnum, ord) " +
                 $"JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum JOIN pg_attribute ra ON ra.attrelid = con.confrelid AND ra.attnum = k.refattnum " +
-                $"WHERE con.conrelid = {Resolve} AND con.contype = 'f' ORDER BY con.conname, k.ord",
+                $"WHERE con.conrelid = {Resolve} AND con.contype = 'f' AND con.convalidated " +
+                $"AND NOT EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgconstraint = con.oid AND tg.tgenabled = 'D') ORDER BY con.conname, k.ord",
                 6,
                 ct,
                 ("@n", name)).ConfigureAwait(false);
@@ -94,7 +97,7 @@ internal sealed class PostgreSqlSchemaCatalogReader : IGovernanceSchemaCatalogRe
 
             var checkRows = await RowsAsync(
                 session,
-                $"SELECT con.conname::text, pg_get_constraintdef(con.oid) FROM pg_constraint con WHERE con.conrelid = {Resolve} AND con.contype = 'c' ORDER BY con.conname",
+                $"SELECT con.conname::text, pg_get_constraintdef(con.oid) FROM pg_constraint con WHERE con.conrelid = {Resolve} AND con.contype = 'c' AND con.convalidated ORDER BY con.conname",
                 2,
                 ct,
                 ("@n", name)).ConfigureAwait(false);

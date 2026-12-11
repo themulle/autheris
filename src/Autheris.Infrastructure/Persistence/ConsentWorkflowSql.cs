@@ -135,7 +135,7 @@ internal static class ConsentWorkflowSql
         }
 
         var raw = Convert.ToString(reader.GetValue(ordinal), CultureInfo.InvariantCulture);
-        return ConsentWorkflowSqlMapping.TryParseContainerKind(raw, out var parsed) ? parsed : null;
+        return ConsentWorkflowSqlMapping.TryParseStoredContainerKind(raw, out var parsed) ? parsed : null;
     }
 
     public static Sid? ReadOptionalSid(DbDataReader reader, int ordinal)

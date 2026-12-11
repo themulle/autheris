@@ -593,8 +593,8 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         (await deprovisioning.RevokeAllForSubjectAsync(Store.TenantA, leaver, "SCIM_DEPROVISION")).GrantsRevoked.Should().Be(0);
 
         var actor = new Sid("external-system:" + workflow.Id.ToString("D"));
-        (await Store.Consents.RevokeSystemConsentAsync(externalGrant.Id, externalOrigin.RequestId, actor, "Access no longer needed")).Should().BeTrue();
-        (await Store.Consents.RevokeSystemConsentAsync(externalGrant.Id, externalOrigin.RequestId, actor, "Second attempt")).Should().BeFalse();
+        (await Store.Consents.RevokeSystemConsentAsync(externalGrant.Id, SystemConsentOwner.OriginRequest(externalOrigin.RequestId), actor, "Access no longer needed")).Should().BeTrue();
+        (await Store.Consents.RevokeSystemConsentAsync(externalGrant.Id, SystemConsentOwner.OriginRequest(externalOrigin.RequestId), actor, "Second attempt")).Should().BeFalse();
 
         var observed = (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, 0, 50, observer.Id)).Events
             .Where(e => e.Type == ConsentEventTypes.GrantRevoked).ToList();

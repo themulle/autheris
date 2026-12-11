@@ -392,18 +392,20 @@ public interface IConsentRepository
     Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default);
 
     /// <summary>
-    /// SEC E-05 / EX-02: All non-revoked, not yet expired consents carrying <paramref name="consentRequestId"/>
-    /// (e.g. the OpenMetadata sync marker) – without any subject, role, table or tenant filter (used for reconcile).
+    /// SEC E-05 / EX-02: All non-revoked, not yet expired consents of <paramref name="owner"/> (the consents of one origin request, or
+    /// the consents of a sync grant source such as the OpenMetadata sync) – without any subject, role, table or tenant filter (used for
+    /// reconcile). The default owner is refused.
     /// </summary>
-    Task<IReadOnlyList<Consent>> GetActiveConsentsByConsentRequestIdAsync(Guid consentRequestId, DateTimeOffset atTime, CancellationToken ct = default);
+    Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(SystemConsentOwner owner, DateTimeOffset atTime, CancellationToken ct = default);
 
     /// <summary>
-    /// SEC E-05 / EX-02: System revocation of a consent owned by an automated sync. Only revokes when the consent carries
-    /// <paramref name="consentRequestId"/> (the sync marker); there is no data-owner check because the system actor is not
-    /// a table owner and a revocation can only tighten access. Returns false when nothing was revoked. A revocation appends its
-    /// grant.revoked consent event in the same transaction; callers append none.
+    /// SEC E-05 / EX-02: System revocation of a consent owned by an automated sync or an external workflow system. Only revokes when
+    /// the consent belongs to <paramref name="owner"/> (its origin request, or the sync grant source without a request id); there is no
+    /// data-owner check because the system actor is not a table owner and a revocation can only tighten access. Returns false when
+    /// nothing was revoked; the default owner is refused. A revocation appends its grant.revoked consent event in the same transaction;
+    /// callers append none.
     /// </summary>
-    Task<bool> RevokeSystemConsentAsync(Guid consentId, Guid consentRequestId, Sid revokedBySid, string reason, CancellationToken ct = default);
+    Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default);
 
     /// <summary>
     /// System revocation of one consent by id, scoped to <paramref name="tenantId"/>: a consent of another tenant is never touched.

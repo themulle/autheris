@@ -113,13 +113,15 @@ public sealed class PersistedVocabularyCheckConstraintTests
     public void CheckConstraints_MatchVocabularies(string engine, string tableColumn)
     {
         var (table, column, nullable, expected) = Columns.Single(c => c.Table + "." + c.Column == tableColumn);
-        // The constraints are added by the forward step 0002_persisted_vocabulary; a few older ones live in the base and are upper case on SQL Server.
+        // The constraints are added by the forward step 0002_persisted_vocabulary (0003 widens the grant source); a few older ones live in the
+        // base and are upper case on SQL Server.
         var sql = string.Join("\n", [GovernanceBaseStep.ReadSql(engine), .. SqlMigrationStep.LoadEmbedded(engine).Select(s => s.Sql)]);
         var name = $"ck_{table.ToLowerInvariant()}_{column}";
         var pattern = new Regex(
             $@"CONSTRAINT\s+{Regex.Escape(name)}\s+CHECK\s*\((?<null>{column}\s+IS\s+NULL\s+OR\s+)?{column}\s+IN\s*\((?<list>[^)]*)\)\)",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-        var match = pattern.Match(sql);
+        // A later step may replace a constraint (drop and re-add); the last definition is the current one.
+        var match = pattern.Matches(sql) is { Count: > 0 } matches ? matches[^1] : pattern.Match(sql);
         match.Success.ShouldBeTrue($"{engine}: {name} is missing or not an IN list");
         match.Groups["null"].Success.ShouldBe(nullable, $"{engine}: {name} nullability");
 

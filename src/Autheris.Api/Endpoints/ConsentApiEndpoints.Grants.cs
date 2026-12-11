@@ -189,7 +189,7 @@ public static partial class ConsentApiEndpoints
         if (isServicePrincipal)
         {
             var actorSid = new Sid(string.Concat("external-system:", callerSystem!.Id.ToString("D")));
-            var revoked = await consentRepo.RevokeSystemConsentAsync(id, consent.ConsentRequestId!.Value, actorSid, reason, ct).ConfigureAwait(false);
+            var revoked = await consentRepo.RevokeSystemConsentAsync(id, SystemConsentOwner.OriginRequest(consent.ConsentRequestId!.Value), actorSid, reason, ct).ConfigureAwait(false);
             if (!revoked)
             {
                 return ApiProblems.Conflict(ApiErrorCodes.GrantAlreadyEnded, $"Consent grant '{id}' has already expired or been revoked.", context);
