@@ -270,7 +270,8 @@ public static class SqlServerWindowsAuthConfigurator
             sspiContextProvider = new ManagedNtlmSspiContextProvider(
                 new NetworkCredential(username, resolvedPassword, domain ?? string.Empty),
                 winAuth.ServicePrincipalName,
-                package: "NTLM");
+                package: "NTLM",
+                disableChannelBinding: winAuth.DisableChannelBinding);
         }
 
         // Process-wide identity guard (only for the real native environment; injected setters are test doubles).
@@ -596,7 +597,8 @@ public static class SqlServerWindowsAuthConfigurator
                 sqlNumber, sqlState, sqlClass,
                 managedNtlmFailure?.StatusCode,
                 managedNtlmFailure?.Step,
-                managedNtlmFailure?.ExceptionType);
+                managedNtlmFailure?.ExceptionType,
+                managedNtlmFailure?.ExceptionMessage);
         }
 
         // 2b. Kerberos SPN / KDC failure
@@ -1067,170 +1069,3 @@ public sealed record ChannelBindingExtractionResult(
     string? StatusMessage,
     bool Success,
     Exception? Error);
-
-/// <summary>
-/// Issue #102: Custom <see cref="SspiContextProvider"/> for <see cref="SqlConnection"/> that uses .NET's
-/// <see cref="NegotiateAuthentication"/> with explicit per-datasource <see cref="NetworkCredential"/> and
-/// <c>System.Net.Security.UseManagedNtlm = true</c>.
-/// Issue #230: Under EPA, extracts the TLS session channel binding and populates <see cref="NegotiateAuthenticationClientOptions.Binding"/>.
-/// </summary>
-public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDisposable
-{
-    private readonly NetworkCredential _credential;
-    private readonly string? _targetSpnOverride;
-    private readonly string _package;
-    private readonly Func<SspiContextProvider, ChannelBinding?>? _channelBindingAccessor;
-    private NegotiateAuthentication? _negotiateAuth;
-    private ChannelBinding? _channelBinding;
-    private ManagedNtlmFailure? _lastFailure;
-    private string? _channelBindingStatus;
-    private ChannelBindingKind? _channelBindingKindUsed;
-
-    public ManagedNtlmSspiContextProvider(
-        NetworkCredential credential,
-        string? targetSpnOverride = null,
-        string package = "NTLM",
-        Func<SspiContextProvider, ChannelBinding?>? channelBindingAccessor = null)
-    {
-        ArgumentNullException.ThrowIfNull(credential);
-        _credential = credential;
-        _targetSpnOverride = targetSpnOverride;
-        _package = string.IsNullOrWhiteSpace(package) ? "NTLM" : package;
-        _channelBindingAccessor = channelBindingAccessor;
-        // SqlClient makes the SspiContextProvider part of the connection pool key and expects a stable identity per resource. A provider is
-        // created per open, so equality is by credential identity: equal credentials share a pool, different accounts or passwords never do.
-        _identity = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
-            string.Join('\u001f', credential.Domain, credential.UserName, credential.Password, targetSpnOverride, _package))));
-        SqlServerWindowsAuthConfigurator.EnableManagedNtlmSwitch();
-    }
-
-    private readonly string _identity;
-
-    public override bool Equals(object? obj) =>
-        obj is ManagedNtlmSspiContextProvider other && string.Equals(_identity, other._identity, StringComparison.Ordinal);
-
-    public override int GetHashCode() => _identity.GetHashCode(StringComparison.Ordinal);
-
-    /// <summary>The most recent failure of <see cref="TryGenerateContext"/> (cleared when a new negotiation starts); never contains secrets.</summary>
-    public ManagedNtlmFailure? LastFailure => Volatile.Read(ref _lastFailure);
-
-    /// <summary>Issue #230: Status message describing TLS Channel Binding extraction.</summary>
-    public string? ChannelBindingStatus => Volatile.Read(ref _channelBindingStatus);
-
-    /// <summary>Issue #230: The TLS Channel Binding kind used for this session, if acquired.</summary>
-    public ChannelBindingKind? ChannelBindingKindUsed => _channelBindingKindUsed;
-
-    /// <summary>Issue #230: Indicates whether a valid TLS Channel Binding was acquired and assigned to NegotiateAuthentication.</summary>
-    public bool ChannelBindingAcquired => _channelBindingKindUsed is not null;
-
-    protected override bool GenerateContext(
-        ReadOnlySpan<byte> incomingBlob,
-        IBufferWriter<byte> outgoingBlobWriter,
-        SspiAuthenticationParameters authParams) =>
-        TryGenerateContext(incomingBlob, outgoingBlobWriter, authParams.Resource);
-
-    /// <summary>
-    /// Performs one negotiation step. An empty <paramref name="incomingBlob"/> starts a new negotiation (negotiate message);
-    /// a non-empty one is the server challenge. Failures are recorded in <see cref="LastFailure"/> instead of being swallowed.
-    /// Under EPA, the TLS session channel binding is extracted and passed to <see cref="NegotiateAuthenticationClientOptions.Binding"/>.
-    /// </summary>
-    public bool TryGenerateContext(ReadOnlySpan<byte> incomingBlob, IBufferWriter<byte> outgoingBlobWriter, string? resource)
-    {
-        string step = incomingBlob.IsEmpty ? ManagedNtlmFailure.NegotiateStep : ManagedNtlmFailure.ChallengeStep;
-        try
-        {
-            if (incomingBlob.IsEmpty)
-            {
-                Volatile.Write(ref _lastFailure, null);
-                _negotiateAuth?.Dispose();
-                _negotiateAuth = null;
-                _channelBinding?.Dispose();
-                _channelBinding = null;
-                _channelBindingKindUsed = null;
-
-                string? targetName = !string.IsNullOrWhiteSpace(_targetSpnOverride) ? _targetSpnOverride : resource;
-
-                ChannelBinding? binding = null;
-                if (_channelBindingAccessor is not null)
-                {
-                    binding = _channelBindingAccessor(this);
-                    _channelBinding = binding;
-                    if (binding is not null && !binding.IsInvalid)
-                    {
-                        _channelBindingKindUsed = ChannelBindingKind.Endpoint;
-                        Volatile.Write(ref _channelBindingStatus, "Channel binding provided via custom accessor.");
-                    }
-                    else
-                    {
-                        Volatile.Write(ref _channelBindingStatus, "Custom channel binding accessor returned null or invalid binding.");
-                    }
-                }
-                else
-                {
-                    var extraction = SqlClientChannelBindingExtractor.ExtractChannelBinding(this);
-                    binding = extraction.Binding;
-                    _channelBinding = binding;
-                    _channelBindingKindUsed = extraction.Kind;
-                    Volatile.Write(ref _channelBindingStatus, extraction.StatusMessage);
-                }
-
-                _negotiateAuth = new NegotiateAuthentication(new NegotiateAuthenticationClientOptions
-                {
-                    Package = _package,
-                    Credential = _credential,
-                    TargetName = targetName,
-                    Binding = binding
-                });
-            }
-
-            if (_negotiateAuth is null)
-            {
-                Record(step, null, "InvalidOperationException", "No negotiation was started before the server challenge.");
-                return false;
-            }
-
-            byte[]? sendBuff = _negotiateAuth.GetOutgoingBlob(incomingBlob, out var statusCode);
-            if (statusCode is not NegotiateAuthenticationStatusCode.Completed and not NegotiateAuthenticationStatusCode.ContinueNeeded)
-            {
-                Record(step, statusCode.ToString(), null, null);
-                return false;
-            }
-
-            if (sendBuff is { Length: > 0 })
-            {
-                outgoingBlobWriter.Write(sendBuff);
-            }
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            // NegotiateAuthentication messages carry no credentials; the type and a bounded message are kept for diagnostics.
-            string message = ex.Message.Length > 300 ? ex.Message[..300] : ex.Message;
-            Record(step, null, ex.GetType().Name, message);
-            return false;
-        }
-    }
-
-    private void Record(string step, string? statusCode, string? exceptionType, string? exceptionMessage) =>
-        Volatile.Write(ref _lastFailure, new ManagedNtlmFailure(step, statusCode, exceptionType, exceptionMessage));
-
-    public void Dispose()
-    {
-        _negotiateAuth?.Dispose();
-        _negotiateAuth = null;
-        _channelBinding?.Dispose();
-        _channelBinding = null;
-    }
-}
-
-/// <summary>Why a managed NTLM negotiation step failed. Contains no credentials.</summary>
-/// <param name="Step"><c>negotiate</c> or <c>challenge</c>.</param>
-/// <param name="StatusCode">Name of the <see cref="NegotiateAuthenticationStatusCode"/>, when the step returned one.</param>
-/// <param name="ExceptionType">Exception type name, when the step threw.</param>
-/// <param name="ExceptionMessage">Bounded exception message, when the step threw.</param>
-public sealed record ManagedNtlmFailure(string Step, string? StatusCode, string? ExceptionType, string? ExceptionMessage)
-{
-    public const string NegotiateStep = "negotiate";
-    public const string ChallengeStep = "challenge";
-}

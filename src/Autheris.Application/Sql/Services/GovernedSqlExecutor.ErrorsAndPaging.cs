@@ -100,16 +100,18 @@ public sealed partial class GovernedSqlExecutor
         bool recursionLimit = mapped.Code == GovernedSqlErrorCodes.LimitExceeded;
         // the driver texts with every bound value, quoted literal and echoed data value removed (none for a recursion limit)
         var details = recursionLimit ? default : ProviderErrorDetails.Describe(error, BoundValuesOf(compiled, clientValues));
+        // the Windows authentication category and managed NTLM step/status of a failed login (non-secret, set only for a source auth failure)
+        var auth = SqlSourceAuthLogFields.From(error);
         if (clientListsBound || recursionLimit)
         {
             // driver messages can carry bound values; the exception is not logged when caller values or client lists are bound.
-            _logger?.LogWarning("WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorNumber={ErrorNumber} ErrorSeverityClass={ErrorSeverityClass} ErrorState={ErrorState} ErrorClass={ErrorClass} ProviderMessage={ProviderMessage} InnerError={InnerError} ProviderErrors={ProviderErrors} ClientConnectionId={ClientConnectionId} TraceId={TraceId}",
-                dataSourceName, dialect, diagnostics.ErrorType, diagnostics.ErrorNumber, diagnostics.ErrorSeverityClass, diagnostics.SqlState, diagnostics.ErrorClass, details.Message, details.InnerError, details.Errors, details.ClientConnectionId, traceId);
+            _logger?.LogWarning("WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorNumber={ErrorNumber} ErrorSeverityClass={ErrorSeverityClass} ErrorState={ErrorState} ErrorClass={ErrorClass} ProviderMessage={ProviderMessage} InnerError={InnerError} ProviderErrors={ProviderErrors} ClientConnectionId={ClientConnectionId} WindowsAuthFailureCategory={WindowsAuthFailureCategory} NtlmStep={NtlmStep} NtlmStatus={NtlmStatus} NtlmExceptionType={NtlmExceptionType} NtlmExceptionMessage={NtlmExceptionMessage} TraceId={TraceId}",
+                dataSourceName, dialect, diagnostics.ErrorType, diagnostics.ErrorNumber, diagnostics.ErrorSeverityClass, diagnostics.SqlState, diagnostics.ErrorClass, details.Message, details.InnerError, details.Errors, details.ClientConnectionId, auth.WindowsAuthFailureCategory, auth.NtlmStep, auth.NtlmStatus, auth.NtlmExceptionType, auth.NtlmExceptionMessage, traceId);
         }
         else
         {
-            _logger?.LogWarning(error, "WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorNumber={ErrorNumber} ErrorSeverityClass={ErrorSeverityClass} ErrorState={ErrorState} ErrorClass={ErrorClass} ProviderMessage={ProviderMessage} InnerError={InnerError} ProviderErrors={ProviderErrors} ClientConnectionId={ClientConnectionId} TraceId={TraceId}",
-                dataSourceName, dialect, diagnostics.ErrorType, diagnostics.ErrorNumber, diagnostics.ErrorSeverityClass, diagnostics.SqlState, diagnostics.ErrorClass, details.Message, details.InnerError, details.Errors, details.ClientConnectionId, traceId);
+            _logger?.LogWarning(error, "WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorNumber={ErrorNumber} ErrorSeverityClass={ErrorSeverityClass} ErrorState={ErrorState} ErrorClass={ErrorClass} ProviderMessage={ProviderMessage} InnerError={InnerError} ProviderErrors={ProviderErrors} ClientConnectionId={ClientConnectionId} WindowsAuthFailureCategory={WindowsAuthFailureCategory} NtlmStep={NtlmStep} NtlmStatus={NtlmStatus} NtlmExceptionType={NtlmExceptionType} NtlmExceptionMessage={NtlmExceptionMessage} TraceId={TraceId}",
+                dataSourceName, dialect, diagnostics.ErrorType, diagnostics.ErrorNumber, diagnostics.ErrorSeverityClass, diagnostics.SqlState, diagnostics.ErrorClass, details.Message, details.InnerError, details.Errors, details.ClientConnectionId, auth.WindowsAuthFailureCategory, auth.NtlmStep, auth.NtlmStatus, auth.NtlmExceptionType, auth.NtlmExceptionMessage, traceId);
         }
 
         return mapped;

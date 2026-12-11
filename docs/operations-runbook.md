@@ -545,7 +545,7 @@ Size `MaxPoolSize` as the source's connection budget divided by the replica coun
 | :--- | :--- |
 | `autheris.sqlclient.pool{counter}` | Microsoft.Data.SqlClient pool counters (10 s sample): `active-hard-connections`, `number-of-pooled-connections`, `number-of-free-connections`, `number-of-stasis-connections`, `number-of-active-connection-pools`, `hard-connects` and `hard-disconnects` per interval, and the other pool counters. |
 | `autheris.datasource.reachable{data_source}` | 1 when the last readiness probe of the source succeeded, 0 when it failed. |
-| `autheris.datasource.connection.evictions{data_source,reason}` | SQL Server source connections whose pool was cleared after an error that leaves the session unusable; `reason` is `severe_error`, `timeout`, `connection_broken` or `probe_failed` (the session failed the pin and verification of a rental). |
+| `autheris.datasource.connection.evictions{data_source,reason}` | SQL Server source connections whose pool was cleared after an error that leaves the session unusable; `reason` is `severe_error`, `timeout`, `connection_broken`, `probe_failed` (the session failed the pin and verification of a rental) or `sspi_failed` (managed NTLM could not build the login token, see 9.6). |
 | `autheris.datasource.connection.evictions.suppressed{data_source,reason}` | Pool clears skipped because the pool of the source was cleared less than 5 s before. |
 | `System.Runtime` meter | GC heap size and collections, GC pause time, thread pool queue length and thread count, lock contention, exceptions. |
 
@@ -556,6 +556,29 @@ The `Npgsql` meter is not exported because its pool name tag defaults to the con
 2. Metrics: `autheris.sqlclient.pool{counter="number-of-free-connections"}` at 0 with `active-hard-connections` at the pool maximum means the pool is exhausted; `autheris.datasource.reachable` per source; thread pool queue length.
 3. On SQL Server, for the gateway login: `sys.dm_exec_requests` (`wait_type`, `blocking_session_id`; `ASYNC_NETWORK_IO` means a slow client), `sys.dm_exec_sessions.open_transaction_count`, `sys.dm_tran_locks`. `SESSION_CONTEXT(N'autheris.user_sid')` names the caller of a session.
 4. Optional: `dotnet-counters monitor -p 1 System.Runtime Microsoft.Data.SqlClient.EventSource` and `dotnet-dump collect` from an ephemeral debug container.
+
+### 9.6 Managed NTLM failures (`GenClientContext`)
+
+A SQL Server source with `WindowsAuth:Mode = Ntlm` and managed NTLM (log line `authentication path: Integrated-ManagedNtlm`) builds the NTLM tokens in the gateway process (`NegotiateAuthentication`, `System.Net.Security.UseManagedNtlm`). When a token cannot be built, SqlClient fails the open with an SSPI error (`procedure=GenClientContext`, number 0, class 11). This is a client-side failure: the server never judged the login. A wrong password or a locked account returns `18456`, and a missing channel binding under Extended Protection returns `18452`.
+
+Each managed NTLM open uses a new provider and a new SqlClient pool: SqlClient compares the provider of a pool key by reference, so managed NTLM connections are not reused across opens, and every probe and statement performs a full NTLM login.
+
+**What the log shows.** The readiness probe warning (`Readiness probe of data source ... failed`) and the provider error log (`WebSQL provider error ...`) carry these fields:
+
+| Field | Content |
+| :--- | :--- |
+| `WindowsAuthFailureCategory` | `NtlmNegotiation` for a managed NTLM token failure (`KerberosNegotiation`, `GssapiUnavailable`, `LoginRejected`, `LoginBlocked` for the other cases). |
+| `NtlmStep` | `negotiate` (first token) or `challenge` (answer to the server challenge). |
+| `NtlmStatus` | The `NegotiateAuthenticationStatusCode` when the step returned one, for example `InvalidToken`, `UnknownCredentials`, `QopNotSupported`. |
+| `NtlmExceptionType` / `NtlmExceptionMessage` | The exception the step threw, and its message: at most 300 characters, scrubbed of secrets. |
+
+**Self-healing.** On such a failure, the pool of the connection is cleared (at most once every 5 s per source). The clear is counted in `autheris.datasource.connection.evictions{reason="sspi_failed"}`, and the `DataSources` readiness component reports the source as degraded. The next open starts with a new provider. The login itself is not retried, and the login circuit breaker stays in force.
+
+**Before restarting the pod**, collect:
+1. The fields above from several failing probes of every affected source. Note whether the step and status are the same for all sources.
+2. A connection from a second process (another pod) with the same account. If it fails too, the cause is outside the gateway process.
+3. Optional: channel binding test. Set `DataSources:Connections:<name>:WindowsAuth:DisableChannelBinding=true` on one affected source and restart only that configuration (or roll one replica). If the source works afterwards, channel binding is involved. If the server enforces Extended Protection, the login fails with `18452` instead of `GenClientContext`, which also shows that the token itself can be built. The switch weakens Extended Protection and logs a warning at startup. Use it for diagnosis only and remove it again.
+4. Report the fields and the result of steps 2 and 3 in the issue before restarting.
 
 ## 10. CDC Webhook Subscriptions: Key Provisioning and Rotation
 

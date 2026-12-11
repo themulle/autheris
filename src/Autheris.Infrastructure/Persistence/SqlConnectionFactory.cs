@@ -164,6 +164,12 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
                 var classified = SqlServerWindowsAuthConfigurator.ClassifyOpenException(
                     openEx, options, managedNtlmUsed: managedProvider is not null, managedNtlmFailure: managedProvider?.LastFailure);
                 _loginBreaker.RecordFailure(options, classified);
+                if (managedProvider is not null && classified is SqlServerWindowsAuthException { Category: SqlServerWindowsAuthFailureCategory.NtlmNegotiation })
+                {
+                    // the client could not build the NTLM token: drop the pool (rate-limited) so no state of this login is kept
+                    recovery?.ObserveSspiFailure(connection, openEx);
+                }
+
                 throw classified;
             }
 
@@ -305,6 +311,13 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
             "SQL Server data source authentication path: {AuthPath} (managed NTLM setting: {UseManagedNtlm}).",
             SqlServerWindowsAuthConfigurator.DescribeAuthPath(options),
             ManagedNtlmPolicy.Resolve(options.WindowsAuth?.UseManagedNtlm));
+
+        if (options.WindowsAuth is { DisableChannelBinding: true })
+        {
+            _logger.LogWarning(
+                "SQL Server data source {DataSource} has WindowsAuth:DisableChannelBinding=true: managed NTLM sends no TLS channel binding, which weakens Extended Protection for Authentication. Use it for diagnosis only and turn it off again.",
+                ResolveDataSourceName(options, matchWriteConnection: true) ?? "unnamed");
+        }
     }
 
     private async Task<DbConnection> CreateDatabricksConnectionAsync(DataSourceConnectionOptions options, CancellationToken ct)

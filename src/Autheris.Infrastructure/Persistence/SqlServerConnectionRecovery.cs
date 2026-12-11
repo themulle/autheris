@@ -23,6 +23,9 @@ internal static class SourceConnectionEvictionReasons
 
     /// <summary>The session failed the pin-and-verify commands run on every rental (for example a session a cancelled command left unusable).</summary>
     public const string ProbeFailed = "probe_failed";
+
+    /// <summary>Managed NTLM could not build the SSPI token while opening the connection (SqlClient <c>GenClientContext</c>).</summary>
+    public const string SspiFailed = "sspi_failed";
 }
 
 /// <summary>
@@ -235,6 +238,13 @@ internal sealed class SqlServerConnectionRecovery
         var state = StateOf(driverConnection);
         Evict(driverConnection, error, SqlServerConnectionFailureClassifier.Classify(error, state) ?? SourceConnectionEvictionReasons.ProbeFailed, state);
     }
+
+    /// <summary>
+    /// Observes a managed NTLM SSPI failure while opening <paramref name="driverConnection"/>: the pool of the connection is cleared
+    /// (rate-limited like every eviction) so the next open starts from a fresh pool and provider. Never throws and never retries the login.
+    /// </summary>
+    public void ObserveSspiFailure(DbConnection driverConnection, Exception error) =>
+        Evict(driverConnection, error, SourceConnectionEvictionReasons.SspiFailed, StateOf(driverConnection));
 
     private void Evict(DbConnection driverConnection, Exception error, string reason, ConnectionState state)
     {
