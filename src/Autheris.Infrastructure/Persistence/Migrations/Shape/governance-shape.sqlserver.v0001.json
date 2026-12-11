@@ -137,12 +137,8 @@
       ],
       "checks": [
         {
-          "name": "ck_access_profile_assignment_decisions_decision",
+          "name": "CK_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_DECISION",
           "definition": "([decision]=N\u0027RENEWED\u0027 OR [decision]=N\u0027REJECTED\u0027 OR [decision]=N\u0027APPROVED\u0027)"
-        },
-        {
-          "name": "ck_access_profile_assignment_decisions_subject_type",
-          "definition": "([subject_type]=N\u0027ROLE\u0027 OR [subject_type]=N\u0027GROUP\u0027 OR [subject_type]=N\u0027USER\u0027)"
         }
       ]
     },
@@ -313,16 +309,8 @@
       ],
       "checks": [
         {
-          "name": "ck_access_profile_assignments_kind",
-          "definition": "([kind]=N\u0027STANDARD\u0027)"
-        },
-        {
-          "name": "ck_access_profile_assignments_status",
+          "name": "CK_ACCESS_PROFILE_ASSIGNMENTS_STATUS",
           "definition": "([status]=N\u0027REJECTED\u0027 OR [status]=N\u0027APPROVED\u0027 OR [status]=N\u0027PENDING\u0027)"
-        },
-        {
-          "name": "ck_access_profile_assignments_subject_type",
-          "definition": "([subject_type]=N\u0027ROLE\u0027 OR [subject_type]=N\u0027GROUP\u0027 OR [subject_type]=N\u0027USER\u0027)"
         }
       ]
     },
@@ -578,12 +566,7 @@
           "onDelete": "CASCADE"
         }
       ],
-      "checks": [
-        {
-          "name": "ck_approval_steps_decision",
-          "definition": "([decision]=N\u0027REJECTED\u0027 OR [decision]=N\u0027APPROVED\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "AUDIT_DEAD_LETTER",
@@ -1022,16 +1005,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_autheris_cdc_stream_events_kind",
-          "definition": "([kind]=(4) OR [kind]=(3) OR [kind]=(2) OR [kind]=(1))"
-        },
-        {
-          "name": "ck_autheris_cdc_stream_events_operation",
-          "definition": "([operation] IS NULL OR ([operation]=(4) OR [operation]=(3) OR [operation]=(2) OR [operation]=(1)))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "autheris_cdc_stream_keys",
@@ -1199,12 +1173,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_autheris_cdc_streams_status",
-          "definition": "([status]=(4) OR [status]=(3) OR [status]=(2) OR [status]=(1))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "autheris_cdc_watermarks",
@@ -1503,12 +1472,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_catalog_changes_kind",
-          "definition": "([kind]=N\u0027REMOVED\u0027 OR [kind]=N\u0027UPSERT\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "CATALOG_DISCOVERY_ARTIFACTS",
@@ -1587,12 +1551,8 @@
       ],
       "checks": [
         {
-          "name": "ck_catalog_discovery_artifacts_import_no_stats",
+          "name": "CK_CATALOG_DISCOVERY_ARTIFACTS_IMPORT_NO_STATS",
           "definition": "([provenance]\u003C\u003EN\u0027IMPORT\u0027 OR [statistics_json] IS NULL)"
-        },
-        {
-          "name": "ck_catalog_discovery_artifacts_provenance",
-          "definition": "([provenance]=N\u0027UPLOAD\u0027 OR [provenance]=N\u0027IMPORT\u0027 OR [provenance]=N\u0027UNKNOWN\u0027)"
         }
       ]
     },
@@ -1809,20 +1769,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_catalog_visibility_grants_approver_capacity",
-          "definition": "([approver_capacity]=N\u0027SELF_GRANT\u0027 OR [approver_capacity]=N\u0027IT_ADMIN\u0027 OR [approver_capacity]=N\u0027GOVERNANCE\u0027 OR [approver_capacity]=N\u0027DATA_OWNER\u0027)"
-        },
-        {
-          "name": "ck_catalog_visibility_grants_container_kind",
-          "definition": "([container_kind]=N\u0027DATA_PRODUCT\u0027 OR [container_kind]=N\u0027DOMAIN\u0027)"
-        },
-        {
-          "name": "ck_catalog_visibility_grants_grantee_type",
-          "definition": "([grantee_type]=N\u0027SERVICE_PRINCIPAL\u0027 OR [grantee_type]=N\u0027GROUP\u0027 OR [grantee_type]=N\u0027USER\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "CLASSIFICATION_MASK_RULES",
@@ -2332,12 +2279,7 @@
           "onDelete": "CASCADE"
         }
       ],
-      "checks": [
-        {
-          "name": "ck_consent_column_rules_access_level",
-          "definition": "([access_level]=(3) OR [access_level]=(2) OR [access_level]=(1) OR [access_level]=(0))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "CONSENT_EVENT_DELIVERIES",
@@ -2764,36 +2706,8 @@
       ],
       "checks": [
         {
-          "name": "ck_consent_requests_approver_capacity",
-          "definition": "([approver_capacity] IS NULL OR ([approver_capacity]=N\u0027SELF_GRANT\u0027 OR [approver_capacity]=N\u0027IT_ADMIN\u0027 OR [approver_capacity]=N\u0027GOVERNANCE\u0027 OR [approver_capacity]=N\u0027DATA_OWNER\u0027))"
-        },
-        {
-          "name": "ck_consent_requests_container_kind",
-          "definition": "([container_kind] IS NULL OR ([container_kind]=N\u0027DATA_PRODUCT\u0027 OR [container_kind]=N\u0027DOMAIN\u0027))"
-        },
-        {
-          "name": "ck_consent_requests_grant_kind",
-          "definition": "([grant_kind]=N\u0027CATALOG\u0027 OR [grant_kind]=N\u0027UNMASK\u0027 OR [grant_kind]=N\u0027DATA\u0027)"
-        },
-        {
-          "name": "ck_consent_requests_request_kind",
-          "definition": "([request_kind]=N\u0027CATALOG\u0027 OR [request_kind]=N\u0027UNMASK\u0027 OR [request_kind]=N\u0027PROFILE_ASSIGNMENT\u0027 OR [request_kind]=N\u0027DATA\u0027)"
-        },
-        {
-          "name": "ck_consent_requests_requested_grantee_type",
-          "definition": "([requested_grantee_type]=N\u0027SERVICE_PRINCIPAL\u0027 OR [requested_grantee_type]=N\u0027GROUP\u0027 OR [requested_grantee_type]=N\u0027USER\u0027)"
-        },
-        {
-          "name": "ck_consent_requests_status",
-          "definition": "([status]=N\u0027EXPIRED\u0027 OR [status]=N\u0027WITHDRAWN\u0027 OR [status]=N\u0027REJECTED\u0027 OR [status]=N\u0027APPROVED\u0027 OR [status]=N\u0027PENDING_EXTERNAL_APPROVAL\u0027 OR [status]=N\u0027PENDING_SECOND_APPROVAL\u0027 OR [status]=N\u0027PENDING\u0027)"
-        },
-        {
-          "name": "ck_consent_requests_table",
+          "name": "CK_CONSENT_REQUESTS_TABLE",
           "definition": "([table_id] IS NOT NULL OR ([request_kind]=N\u0027CATALOG\u0027 OR [request_kind]=N\u0027PROFILE_ASSIGNMENT\u0027))"
-        },
-        {
-          "name": "ck_consent_requests_workflow_mode",
-          "definition": "([workflow_mode]=N\u0027EXTERNAL\u0027 OR [workflow_mode]=N\u0027INTERNAL\u0027)"
         }
       ]
     },
@@ -2891,12 +2805,7 @@
           "onDelete": "CASCADE"
         }
       ],
-      "checks": [
-        {
-          "name": "ck_consent_row_filters_filter_type",
-          "definition": "([filter_type]=(2) OR [filter_type]=(0))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "CONSENT_ROW_SCOPES",
@@ -3055,16 +2964,7 @@
       ],
       "indexes": [],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_consent_workflow_routes_mode",
-          "definition": "([mode]=N\u0027EXTERNAL\u0027 OR [mode]=N\u0027INTERNAL\u0027)"
-        },
-        {
-          "name": "ck_consent_workflow_routes_scope_kind",
-          "definition": "([scope_kind]=N\u0027DOMAIN\u0027 OR [scope_kind]=N\u0027TENANT\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "CONSENT_WRITE_RULES",
@@ -3134,12 +3034,7 @@
           "onDelete": "CASCADE"
         }
       ],
-      "checks": [
-        {
-          "name": "ck_consent_write_rules_operation",
-          "definition": "([operation]=(4) OR [operation]=(3) OR [operation]=(2) OR [operation]=(1))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "CONSENTS",
@@ -3437,27 +3332,7 @@
           "definition": "([table_id] IS NOT NULL AND [object_pattern] IS NULL OR [table_id] IS NULL AND [object_pattern] IS NOT NULL)"
         },
         {
-          "name": "ck_consents_approver_capacity",
-          "definition": "([approver_capacity] IS NULL OR ([approver_capacity]=N\u0027SELF_GRANT\u0027 OR [approver_capacity]=N\u0027IT_ADMIN\u0027 OR [approver_capacity]=N\u0027GOVERNANCE\u0027 OR [approver_capacity]=N\u0027DATA_OWNER\u0027))"
-        },
-        {
-          "name": "ck_consents_effect",
-          "definition": "([effect]=N\u0027DENY\u0027 OR [effect]=N\u0027ALLOW\u0027)"
-        },
-        {
-          "name": "ck_consents_grant_kind",
-          "definition": "([grant_kind]=N\u0027CATALOG\u0027 OR [grant_kind]=N\u0027UNMASK\u0027 OR [grant_kind]=N\u0027DATA\u0027)"
-        },
-        {
-          "name": "ck_consents_grant_source",
-          "definition": "([grant_source]=N\u0027SELF_GRANT\u0027 OR [grant_source]=N\u0027ACCESS_PLAN\u0027 OR [grant_source]=N\u0027DECLARATIVE\u0027 OR [grant_source]=N\u0027BULK\u0027 OR [grant_source]=N\u0027OWNER\u0027 OR [grant_source]=N\u0027ACCESS_PROFILE\u0027 OR [grant_source]=N\u0027CONSENT_REQUEST\u0027)"
-        },
-        {
-          "name": "ck_consents_grantee_type",
-          "definition": "([grantee_type]=N\u0027SERVICE_PRINCIPAL\u0027 OR [grantee_type]=N\u0027GROUP\u0027 OR [grantee_type]=N\u0027USER\u0027)"
-        },
-        {
-          "name": "ck_consents_workflow_mode",
+          "name": "CK_CONSENTS_workflow_mode",
           "definition": "([workflow_mode]=N\u0027EXTERNAL\u0027 OR [workflow_mode]=N\u0027INTERNAL\u0027)"
         }
       ]
@@ -3649,12 +3524,7 @@
       ],
       "indexes": [],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_data_product_versions_authority",
-          "definition": "([authority]=N\u0027GIT_SYNC\u0027 OR [authority]=N\u0027DATA_PRODUCT_ADMIN\u0027 OR [authority]=N\u0027BASE_OWNER\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "DATA_PRODUCTS",
@@ -3814,28 +3684,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_data_products_authority",
-          "definition": "([authority]=N\u0027GIT_SYNC\u0027 OR [authority]=N\u0027DATA_PRODUCT_ADMIN\u0027 OR [authority]=N\u0027BASE_OWNER\u0027)"
-        },
-        {
-          "name": "ck_data_products_default_class",
-          "definition": "([default_class] IS NULL OR ([default_class]=N\u0027SECRET\u0027 OR [default_class]=N\u0027CONFIDENTIAL\u0027 OR [default_class]=N\u0027INTERNAL\u0027 OR [default_class]=N\u0027PUBLIC\u0027))"
-        },
-        {
-          "name": "ck_data_products_kind",
-          "definition": "([kind]=N\u0027SEMANTIC_MODEL\u0027 OR [kind]=N\u0027PROCEDURE\u0027 OR [kind]=N\u0027VIEW\u0027)"
-        },
-        {
-          "name": "ck_data_products_status",
-          "definition": "([status]=N\u0027RETIRED\u0027 OR [status]=N\u0027INVALID\u0027 OR [status]=N\u0027STALE\u0027 OR [status]=N\u0027ACTIVE\u0027)"
-        },
-        {
-          "name": "ck_data_products_visibility",
-          "definition": "([visibility]=N\u0027ON_REQUEST\u0027 OR [visibility]=N\u0027OPEN\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "DATASOURCE_SECRETS",
@@ -4006,20 +3855,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_doc_links_category",
-          "definition": "([category]=N\u0027\u0027 OR [category]=N\u0027GUIDE\u0027 OR [category]=N\u0027CONFIGURATION\u0027 OR [category]=N\u0027ERROR_CODE\u0027 OR [category]=N\u0027API_ENDPOINT\u0027 OR [category]=N\u0027ADR\u0027 OR [category]=N\u0027ARCHITECTURE\u0027 OR [category]=N\u0027RUNBOOK\u0027)"
-        },
-        {
-          "name": "ck_doc_links_source_kind",
-          "definition": "([source_kind]=N\u0027APPLICATION\u0027 OR [source_kind]=N\u0027DOCUMENT\u0027)"
-        },
-        {
-          "name": "ck_doc_links_target_kind",
-          "definition": "([target_kind]=N\u0027COLUMN\u0027 OR [target_kind]=N\u0027PROCEDURE\u0027 OR [target_kind]=N\u0027VIEW\u0027 OR [target_kind]=N\u0027TABLE\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "DOC_OFFICIAL_DOCUMENTS",
@@ -4112,12 +3948,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_doc_official_documents_category",
-          "definition": "([category]=N\u0027GUIDE\u0027 OR [category]=N\u0027CONFIGURATION\u0027 OR [category]=N\u0027ERROR_CODE\u0027 OR [category]=N\u0027API_ENDPOINT\u0027 OR [category]=N\u0027ADR\u0027 OR [category]=N\u0027ARCHITECTURE\u0027 OR [category]=N\u0027RUNBOOK\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "DOC_TENANT_DOCUMENTS",
@@ -4217,12 +4048,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_doc_tenant_documents_category",
-          "definition": "([category]=N\u0027GUIDE\u0027 OR [category]=N\u0027CONFIGURATION\u0027 OR [category]=N\u0027ERROR_CODE\u0027 OR [category]=N\u0027API_ENDPOINT\u0027 OR [category]=N\u0027ADR\u0027 OR [category]=N\u0027ARCHITECTURE\u0027 OR [category]=N\u0027RUNBOOK\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "DOC_TENANT_USAGE",
@@ -4358,12 +4184,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_external_workflow_systems_system_role",
-          "definition": "([system_role]=N\u0027OBSERVER\u0027 OR [system_role]=N\u0027WORKFLOW\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "FUNCTIONAL_RIGHT_MAPPINGS",
@@ -5003,12 +4824,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_governance_manifest_proposals_status",
-          "definition": "([status]=N\u0027SUPERSEDED\u0027 OR [status]=N\u0027EXPIRED\u0027 OR [status]=N\u0027REJECTED\u0027 OR [status]=N\u0027CONFIRMED\u0027 OR [status]=N\u0027PENDING\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "GRANT_RECORD_HEADS",
@@ -5233,16 +5049,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_grant_records_grant_source",
-          "definition": "([grant_source]=N\u0027SELF_GRANT\u0027 OR [grant_source]=N\u0027ACCESS_PLAN\u0027 OR [grant_source]=N\u0027DECLARATIVE\u0027 OR [grant_source]=N\u0027BULK\u0027 OR [grant_source]=N\u0027OWNER\u0027 OR [grant_source]=N\u0027ACCESS_PROFILE\u0027 OR [grant_source]=N\u0027CONSENT_REQUEST\u0027)"
-        },
-        {
-          "name": "ck_grant_records_record_type",
-          "definition": "([record_type]=N\u0027REQUEST_EXPIRED\u0027 OR [record_type]=N\u0027REJECTED\u0027 OR [record_type]=N\u0027EXPIRED\u0027 OR [record_type]=N\u0027REVOKED\u0027 OR [record_type]=N\u0027RENEWED\u0027 OR [record_type]=N\u0027ISSUED\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "IDENTITY_GROUP_MEMBERS",
@@ -6102,16 +5909,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_procedure_definitions_origin",
-          "definition": "([origin]=N\u0027GIT\u0027)"
-        },
-        {
-          "name": "ck_procedure_definitions_state",
-          "definition": "([state]=N\u0027RETIRED\u0027 OR [state]=N\u0027ACTIVE\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "PROFILE_ASSIGNMENT_ITEMS",
@@ -6173,12 +5971,7 @@
       ],
       "indexes": [],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_profile_assignment_items_owner_decision",
-          "definition": "([owner_decision]=N\u0027REJECTED\u0027 OR [owner_decision]=N\u0027APPROVED\u0027 OR [owner_decision]=N\u0027PENDING\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "SCIM_REALM_SYNC_STATE",
@@ -6822,10 +6615,6 @@
         {
           "name": "CK_TABLE_RELATIONS_source",
           "definition": "([source]=N\u0027dbt\u0027 OR [source]=N\u0027manual\u0027)"
-        },
-        {
-          "name": "ck_table_relations_cardinality",
-          "definition": "([cardinality]=N\u0027ONE_TO_ONE\u0027 OR [cardinality]=N\u0027MANY_TO_ONE\u0027 OR [cardinality]=N\u0027ONE_TO_MANY\u0027)"
         }
       ]
     },
@@ -6978,12 +6767,7 @@
           "onDelete": "NO_ACTION"
         }
       ],
-      "checks": [
-        {
-          "name": "ck_table_write_policies_mode",
-          "definition": "([mode]=N\u0027FULL\u0027 OR [mode]=N\u0027BOUNDED_SINGLE_TABLE\u0027 OR [mode]=N\u0027READ_ONLY\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "TABLES",
@@ -7158,10 +6942,6 @@
         {
           "name": "CK_TABLES_object_kind",
           "definition": "([object_kind]=N\u0027semantic_model\u0027 OR [object_kind]=N\u0027procedure\u0027 OR [object_kind]=N\u0027metric_view\u0027 OR [object_kind]=N\u0027view\u0027 OR [object_kind]=N\u0027table\u0027)"
-        },
-        {
-          "name": "ck_tables_data_source_type",
-          "definition": "([data_source_type]=(7) OR [data_source_type]=(3) OR [data_source_type]=(2) OR [data_source_type]=(1) OR [data_source_type]=(0))"
         }
       ]
     },
@@ -7523,12 +7303,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_uc_grant_provisioning_state",
-          "definition": "([state]=N\u0027REVOKED\u0027 OR [state]=N\u0027FAILED\u0027 OR [state]=N\u0027UNSUPPORTED\u0027 OR [state]=N\u0027PROVISIONED\u0027 OR [state]=N\u0027PENDING\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "UC_PROVISIONED_PRIVILEGES",
@@ -7641,16 +7416,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_uc_provisioned_privileges_securable_type",
-          "definition": "([securable_type]=N\u0027TABLE\u0027 OR [securable_type]=N\u0027SCHEMA\u0027 OR [securable_type]=N\u0027CATALOG\u0027)"
-        },
-        {
-          "name": "ck_uc_provisioned_privileges_state",
-          "definition": "([state]=N\u0027FAILED\u0027 OR [state]=N\u0027REVOKE_PENDING\u0027 OR [state]=N\u0027APPLIED\u0027 OR [state]=N\u0027PENDING\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "UC_PROVISIONING_FENCES",
@@ -8421,16 +8187,7 @@
       ],
       "indexes": [],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_virtual_filters_evaluation_mode",
-          "definition": "([evaluation_mode]=N\u0027KEY_SET\u0027 OR [evaluation_mode]=N\u0027LIVE\u0027)"
-        },
-        {
-          "name": "ck_virtual_filters_status",
-          "definition": "([status]=N\u0027REJECTED\u0027 OR [status]=N\u0027ACTIVE\u0027)"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "WEBHOOK_OUTBOX",
@@ -8603,16 +8360,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_webhook_outbox_source",
-          "definition": "([source]=(1) OR [source]=(0))"
-        },
-        {
-          "name": "ck_webhook_outbox_state",
-          "definition": "([state]=(3) OR [state]=(2) OR [state]=(1) OR [state]=(0))"
-        }
-      ]
+      "checks": []
     }
   ]
 }

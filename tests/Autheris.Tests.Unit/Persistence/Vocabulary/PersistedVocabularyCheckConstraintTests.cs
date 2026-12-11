@@ -113,8 +113,8 @@ public sealed class PersistedVocabularyCheckConstraintTests
     public void CheckConstraints_MatchVocabularies(string engine, string tableColumn)
     {
         var (table, column, nullable, expected) = Columns.Single(c => c.Table + "." + c.Column == tableColumn);
-        var sql = GovernanceBaseStep.ReadSql(engine);
-        // New constraints follow the naming standard (lower case on both engines); a few older ones are upper case on SQL Server.
+        // The constraints are added by the forward step 0002_persisted_vocabulary; a few older ones live in the base and are upper case on SQL Server.
+        var sql = string.Join("\n", [GovernanceBaseStep.ReadSql(engine), .. SqlMigrationStep.LoadEmbedded(engine).Select(s => s.Sql)]);
         var name = $"ck_{table.ToLowerInvariant()}_{column}";
         var pattern = new Regex(
             $@"CONSTRAINT\s+{Regex.Escape(name)}\s+CHECK\s*\((?<null>{column}\s+IS\s+NULL\s+OR\s+)?{column}\s+IN\s*\((?<list>[^)]*)\)\)",

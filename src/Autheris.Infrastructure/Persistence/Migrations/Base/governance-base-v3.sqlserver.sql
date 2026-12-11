@@ -30,8 +30,7 @@ CREATE TABLE dbo.TABLES (
     object_kind NVARCHAR(16) NOT NULL CONSTRAINT DF_TABLES_object_kind DEFAULT N'table' CONSTRAINT CK_TABLES_object_kind CHECK (object_kind IN (N'table', N'view', N'metric_view', N'procedure', N'semantic_model')),
     metric_view_count_measure NVARCHAR(128) NULL,
     source_description NVARCHAR(MAX) NULL,
-    source_meta_json NVARCHAR(MAX) NULL,
-    CONSTRAINT ck_tables_data_source_type CHECK (data_source_type IN (0, 1, 2, 3, 7))
+    source_meta_json NVARCHAR(MAX) NULL
 );
 -- The catalog is platform-scoped: tenant-scoped objects (products, semantic models) carry their owner in the reserved tenant schema.
 -- The natural key is case-insensitive by design: the enforced unique key is the lower-cased triple (lookups use the same expressions).
@@ -90,8 +89,7 @@ CREATE TABLE dbo.TABLE_RELATIONS (
     relation_name NVARCHAR(256) NOT NULL,
     cardinality NVARCHAR(64) NOT NULL,
     allow_cross_data_source BIT NOT NULL DEFAULT 0,
-    source NVARCHAR(16) NOT NULL CONSTRAINT DF_TABLE_RELATIONS_source DEFAULT N'manual' CONSTRAINT CK_TABLE_RELATIONS_source CHECK (source IN (N'manual', N'dbt')),
-    CONSTRAINT ck_table_relations_cardinality CHECK (cardinality IN (N'ONE_TO_MANY', N'MANY_TO_ONE', N'ONE_TO_ONE'))
+    source NVARCHAR(16) NOT NULL CONSTRAINT DF_TABLE_RELATIONS_source DEFAULT N'manual' CONSTRAINT CK_TABLE_RELATIONS_source CHECK (source IN (N'manual', N'dbt'))
 );
 
 -- Issue #151: composite-key relations. One row per ordered key pair; column names are validated on write.
@@ -193,8 +191,7 @@ CREATE TABLE dbo.CATALOG_DISCOVERY_ARTIFACTS (
     schema_version INT NOT NULL,
     provenance NVARCHAR(16) NOT NULL CONSTRAINT DF_CATALOG_DISCOVERY_ARTIFACTS_provenance DEFAULT N'UNKNOWN',
     CONSTRAINT PK_CATALOG_DISCOVERY_ARTIFACTS PRIMARY KEY (table_id, provenance),
-    CONSTRAINT ck_catalog_discovery_artifacts_import_no_stats CHECK (provenance <> N'IMPORT' OR statistics_json IS NULL),
-    CONSTRAINT ck_catalog_discovery_artifacts_provenance CHECK (provenance IN (N'UNKNOWN', N'IMPORT', N'UPLOAD'))
+    CONSTRAINT CK_CATALOG_DISCOVERY_ARTIFACTS_IMPORT_NO_STATS CHECK (provenance <> N'IMPORT' OR statistics_json IS NULL)
 );
 
 CREATE TABLE dbo.CATALOG_OBJECT_VERSIONS (
@@ -213,8 +210,7 @@ CREATE TABLE dbo.CATALOG_CHANGES (
     object_id NVARCHAR(512) NOT NULL,
     kind NVARCHAR(16) NOT NULL,
     changed_at DATETIMEOFFSET NOT NULL,
-    CONSTRAINT PK_CATALOG_CHANGES PRIMARY KEY (tenant_id, seq),
-    CONSTRAINT ck_catalog_changes_kind CHECK (kind IN (N'UPSERT', N'REMOVED'))
+    CONSTRAINT PK_CATALOG_CHANGES PRIMARY KEY (tenant_id, seq)
 );
 -- Retention purge predicate (the purge keeps the newest change of every tenant).
 CREATE INDEX ix_catalog_changes_changed ON dbo.CATALOG_CHANGES (changed_at);
@@ -257,8 +253,7 @@ CREATE TABLE dbo.DOC_OFFICIAL_DOCUMENTS (
     updated_at      DATETIMEOFFSET     NOT NULL,
     deleted_at      DATETIMEOFFSET     NULL,
     discovery_hidden BIT NOT NULL CONSTRAINT DF_DOC_OFFICIAL_DOCUMENTS_discovery_hidden DEFAULT 0,
-    CONSTRAINT PK_DOC_OFFICIAL_DOCUMENTS PRIMARY KEY (app_id, category, doc_id),
-    CONSTRAINT ck_doc_official_documents_category CHECK (category IN (N'RUNBOOK', N'ARCHITECTURE', N'ADR', N'API_ENDPOINT', N'ERROR_CODE', N'CONFIGURATION', N'GUIDE'))
+    CONSTRAINT PK_DOC_OFFICIAL_DOCUMENTS PRIMARY KEY (app_id, category, doc_id)
 );
 CREATE INDEX idx_doc_official_updated ON dbo.DOC_OFFICIAL_DOCUMENTS (updated_at);
 
@@ -276,8 +271,7 @@ CREATE TABLE dbo.DOC_TENANT_DOCUMENTS (
     updated_at      DATETIMEOFFSET     NOT NULL,
     deleted_at      DATETIMEOFFSET     NULL,
     discovery_hidden BIT NOT NULL CONSTRAINT DF_DOC_TENANT_DOCUMENTS_discovery_hidden DEFAULT 0,
-    CONSTRAINT PK_DOC_TENANT_DOCUMENTS PRIMARY KEY (tenant_id, app_id, category, doc_id),
-    CONSTRAINT ck_doc_tenant_documents_category CHECK (category IN (N'RUNBOOK', N'ARCHITECTURE', N'ADR', N'API_ENDPOINT', N'ERROR_CODE', N'CONFIGURATION', N'GUIDE'))
+    CONSTRAINT PK_DOC_TENANT_DOCUMENTS PRIMARY KEY (tenant_id, app_id, category, doc_id)
 );
 CREATE INDEX idx_doc_tenant_updated ON dbo.DOC_TENANT_DOCUMENTS (updated_at);
 
@@ -306,10 +300,7 @@ CREATE TABLE dbo.DOC_LINKS (
     link_digest  BINARY(32)       NOT NULL,
     created_by     NVARCHAR(256)    NOT NULL,
     created_at_utc DATETIMEOFFSET   NOT NULL,
-    CONSTRAINT PK_DOC_LINKS PRIMARY KEY (link_id),
-    CONSTRAINT ck_doc_links_source_kind CHECK (source_kind IN (N'DOCUMENT', N'APPLICATION')),
-    CONSTRAINT ck_doc_links_category CHECK (category IN (N'RUNBOOK', N'ARCHITECTURE', N'ADR', N'API_ENDPOINT', N'ERROR_CODE', N'CONFIGURATION', N'GUIDE', N'')),
-    CONSTRAINT ck_doc_links_target_kind CHECK (target_kind IN (N'TABLE', N'VIEW', N'PROCEDURE', N'COLUMN'))
+    CONSTRAINT PK_DOC_LINKS PRIMARY KEY (link_id)
 );
 
 -- Key columns can reach 2800 bytes; SQL Server caps a nonclustered key at 1700 bytes, so uniqueness runs over a SHA-256 of the key.
@@ -357,12 +348,7 @@ CREATE TABLE dbo.CONSENTS (
     CONSTRAINT CK_CONSENTS_target CHECK ((table_id IS NOT NULL AND object_pattern IS NULL) OR (table_id IS NULL AND object_pattern IS NOT NULL)),
     CONSTRAINT CK_CONSENTS_pattern_source CHECK (object_pattern IS NULL OR data_source IS NOT NULL),
     CONSTRAINT CK_CONSENTS_column_set_mode CHECK (column_set_mode IN (N'EXPLICIT', N'ALL_NON_HIDDEN')),
-    CONSTRAINT ck_consents_workflow_mode CHECK (workflow_mode IN (N'INTERNAL', N'EXTERNAL')),
-    CONSTRAINT ck_consents_effect CHECK (effect IN (N'ALLOW', N'DENY')),
-    CONSTRAINT ck_consents_grantee_type CHECK (grantee_type IN (N'USER', N'GROUP', N'SERVICE_PRINCIPAL')),
-    CONSTRAINT ck_consents_grant_source CHECK (grant_source IN (N'CONSENT_REQUEST', N'ACCESS_PROFILE', N'OWNER', N'BULK', N'DECLARATIVE', N'ACCESS_PLAN', N'SELF_GRANT')),
-    CONSTRAINT ck_consents_grant_kind CHECK (grant_kind IN (N'DATA', N'UNMASK', N'CATALOG')),
-    CONSTRAINT ck_consents_approver_capacity CHECK (approver_capacity IS NULL OR approver_capacity IN (N'DATA_OWNER', N'GOVERNANCE', N'IT_ADMIN', N'SELF_GRANT'))
+    CONSTRAINT CK_CONSENTS_workflow_mode CHECK (workflow_mode IN (N'INTERNAL', N'EXTERNAL'))
 );
 CREATE INDEX IX_CONSENTS_TENANT_GRANT_SOURCE ON dbo.CONSENTS (tenant_id, grant_source);
 CREATE INDEX IX_CONSENTS_PATTERN ON dbo.CONSENTS (tenant_id, data_source) WHERE object_pattern IS NOT NULL;
@@ -392,8 +378,7 @@ CREATE TABLE dbo.CONSENT_COLUMN_RULES (
     table_column_id NVARCHAR(128) NOT NULL,
     column_name NVARCHAR(256) NOT NULL,
     access_level INT NOT NULL,
-    applicable_scopes NVARCHAR(MAX) NOT NULL DEFAULT '',
-    CONSTRAINT ck_consent_column_rules_access_level CHECK (access_level IN (0, 1, 2, 3))
+    applicable_scopes NVARCHAR(MAX) NOT NULL DEFAULT ''
 );
 CREATE INDEX ix_consent_column_rules_consent ON dbo.CONSENT_COLUMN_RULES (consent_id);
 
@@ -408,8 +393,7 @@ CREATE TABLE dbo.CONSENT_ROW_FILTERS (
     value_json NVARCHAR(MAX) NOT NULL,
     value_source NVARCHAR(64) NOT NULL,
     user_attribute NVARCHAR(256) NULL,
-    filter_type INT NOT NULL DEFAULT 0,
-    CONSTRAINT ck_consent_row_filters_filter_type CHECK (filter_type IN (0, 2))
+    filter_type INT NOT NULL DEFAULT 0
 );
 CREATE INDEX ix_consent_row_filters_consent ON dbo.CONSENT_ROW_FILTERS (consent_id);
 
@@ -435,7 +419,7 @@ CREATE TABLE dbo.CONSENT_REQUESTS (
     external_reference NVARCHAR(256) NULL,
     requested_valid_from DATETIMEOFFSET NOT NULL,
     updated_at DATETIMEOFFSET NOT NULL,
-    request_kind NVARCHAR(24) NOT NULL CONSTRAINT DF_CONSENT_REQUESTS_request_kind DEFAULT N'DATA',
+    request_kind NVARCHAR(24) NOT NULL CONSTRAINT DF_CONSENT_REQUESTS_request_kind DEFAULT N'CONSENT',
     profile_id NVARCHAR(36) NULL,
     grant_kind NVARCHAR(24) NOT NULL CONSTRAINT DF_CONSENT_REQUESTS_grant_kind DEFAULT N'DATA',
     target_columns NVARCHAR(MAX) NULL,
@@ -446,14 +430,7 @@ CREATE TABLE dbo.CONSENT_REQUESTS (
     bundle_id NVARCHAR(36) NULL,
     decided_by NVARCHAR(256) NULL,
     decided_at DATETIMEOFFSET NULL,
-    CONSTRAINT ck_consent_requests_table CHECK (table_id IS NOT NULL OR request_kind IN (N'PROFILE_ASSIGNMENT', N'CATALOG')),
-    CONSTRAINT ck_consent_requests_requested_grantee_type CHECK (requested_grantee_type IN (N'USER', N'GROUP', N'SERVICE_PRINCIPAL')),
-    CONSTRAINT ck_consent_requests_status CHECK (status IN (N'PENDING', N'PENDING_SECOND_APPROVAL', N'PENDING_EXTERNAL_APPROVAL', N'APPROVED', N'REJECTED', N'WITHDRAWN', N'EXPIRED')),
-    CONSTRAINT ck_consent_requests_workflow_mode CHECK (workflow_mode IN (N'INTERNAL', N'EXTERNAL')),
-    CONSTRAINT ck_consent_requests_request_kind CHECK (request_kind IN (N'DATA', N'PROFILE_ASSIGNMENT', N'UNMASK', N'CATALOG')),
-    CONSTRAINT ck_consent_requests_grant_kind CHECK (grant_kind IN (N'DATA', N'UNMASK', N'CATALOG')),
-    CONSTRAINT ck_consent_requests_container_kind CHECK (container_kind IS NULL OR container_kind IN (N'DOMAIN', N'DATA_PRODUCT')),
-    CONSTRAINT ck_consent_requests_approver_capacity CHECK (approver_capacity IS NULL OR approver_capacity IN (N'DATA_OWNER', N'GOVERNANCE', N'IT_ADMIN', N'SELF_GRANT'))
+    CONSTRAINT CK_CONSENT_REQUESTS_TABLE CHECK (table_id IS NOT NULL OR request_kind IN (N'PROFILE_ASSIGNMENT', N'CATALOG'))
 );
 CREATE INDEX IX_CONSENT_REQUESTS_TENANT_UPDATED ON dbo.CONSENT_REQUESTS (tenant_id, updated_at, id);
 CREATE INDEX IX_CONSENT_REQUESTS_REQUESTER_STATUS ON dbo.CONSENT_REQUESTS (tenant_id, requester_sid, status);
@@ -472,8 +449,7 @@ CREATE TABLE dbo.APPROVAL_STEPS (
     decision NVARCHAR(64) NOT NULL,
     rejection_reason NVARCHAR(MAX) NULL,
     decided_at DATETIMEOFFSET NULL,
-    approver_identifiers_json NVARCHAR(MAX) NULL,
-    CONSTRAINT ck_approval_steps_decision CHECK (decision IN (N'APPROVED', N'REJECTED'))
+    approver_identifiers_json NVARCHAR(MAX) NULL
 );
 CREATE UNIQUE INDEX ux_approval_steps_req_step ON dbo.APPROVAL_STEPS (consent_request_id, step_number);
 
@@ -486,8 +462,7 @@ CREATE TABLE dbo.CONSENT_WRITE_RULES (
     row_scope INT NOT NULL,
     row_filter_json NVARCHAR(MAX) NULL,
     max_rows_per_statement BIGINT NULL,
-    columns_json NVARCHAR(MAX) NOT NULL,
-    CONSTRAINT ck_consent_write_rules_operation CHECK (operation IN (1, 2, 3, 4))
+    columns_json NVARCHAR(MAX) NOT NULL
 );
 
 -- 0015
@@ -500,8 +475,7 @@ CREATE TABLE dbo.PROFILE_ASSIGNMENT_ITEMS (
     owner_decision NVARCHAR(24) NOT NULL,
     decided_by NVARCHAR(256) NULL,
     decided_at DATETIMEOFFSET NULL,
-    CONSTRAINT PK_PROFILE_ASSIGNMENT_ITEMS PRIMARY KEY (tenant_id, request_id, item_no, owner_sid),
-    CONSTRAINT ck_profile_assignment_items_owner_decision CHECK (owner_decision IN (N'PENDING', N'APPROVED', N'REJECTED'))
+    CONSTRAINT PK_PROFILE_ASSIGNMENT_ITEMS PRIMARY KEY (tenant_id, request_id, item_no, owner_sid)
 );
 
 CREATE TABLE dbo.CONSENT_WORKFLOW_ROUTES (
@@ -516,9 +490,7 @@ CREATE TABLE dbo.CONSENT_WORKFLOW_ROUTES (
     updated_by NVARCHAR(256) NOT NULL,
     updated_at DATETIMEOFFSET NOT NULL,
     row_version BIGINT NOT NULL CONSTRAINT DF_CONSENT_WORKFLOW_ROUTES_row_version DEFAULT 1,
-    CONSTRAINT PK_CONSENT_WORKFLOW_ROUTES PRIMARY KEY (tenant_id, scope_kind, scope_ref),
-    CONSTRAINT ck_consent_workflow_routes_scope_kind CHECK (scope_kind IN (N'TENANT', N'DOMAIN')),
-    CONSTRAINT ck_consent_workflow_routes_mode CHECK (mode IN (N'INTERNAL', N'EXTERNAL'))
+    CONSTRAINT PK_CONSENT_WORKFLOW_ROUTES PRIMARY KEY (tenant_id, scope_kind, scope_ref)
 );
 
 CREATE TABLE dbo.EXTERNAL_WORKFLOW_SYSTEMS (
@@ -533,8 +505,7 @@ CREATE TABLE dbo.EXTERNAL_WORKFLOW_SYSTEMS (
     created_at DATETIMEOFFSET NOT NULL,
     disabled_at DATETIMEOFFSET NULL,
     system_role NVARCHAR(16) NOT NULL CONSTRAINT DF_EXTERNAL_WORKFLOW_SYSTEMS_system_role DEFAULT N'WORKFLOW',
-    row_version BIGINT NOT NULL CONSTRAINT DF_EXTERNAL_WORKFLOW_SYSTEMS_row_version DEFAULT 1,
-    CONSTRAINT ck_external_workflow_systems_system_role CHECK (system_role IN (N'WORKFLOW', N'OBSERVER'))
+    row_version BIGINT NOT NULL CONSTRAINT DF_EXTERNAL_WORKFLOW_SYSTEMS_row_version DEFAULT 1
 );
 CREATE UNIQUE INDEX UX_EXTERNAL_WORKFLOW_SYSTEMS_TENANT_CLIENT ON dbo.EXTERNAL_WORKFLOW_SYSTEMS (tenant_id, client_id);
 CREATE INDEX IX_EXTERNAL_WORKFLOW_SYSTEMS_TENANT_ROLE ON dbo.EXTERNAL_WORKFLOW_SYSTEMS (tenant_id, system_role, enabled);
@@ -583,10 +554,7 @@ CREATE TABLE dbo.CATALOG_VISIBILITY_GRANTS (
     revoked_by_sid NVARCHAR(256) NULL,
     revoked_at DATETIMEOFFSET NULL,
     revoke_reason NVARCHAR(512) NULL,
-    created_at DATETIMEOFFSET NOT NULL,
-    CONSTRAINT ck_catalog_visibility_grants_container_kind CHECK (container_kind IN (N'DOMAIN', N'DATA_PRODUCT')),
-    CONSTRAINT ck_catalog_visibility_grants_grantee_type CHECK (grantee_type IN (N'USER', N'GROUP', N'SERVICE_PRINCIPAL')),
-    CONSTRAINT ck_catalog_visibility_grants_approver_capacity CHECK (approver_capacity IN (N'DATA_OWNER', N'GOVERNANCE', N'IT_ADMIN', N'SELF_GRANT'))
+    created_at DATETIMEOFFSET NOT NULL
 );
 CREATE INDEX IX_CATALOG_VISIBILITY_GRANTS_GRANTEE ON dbo.CATALOG_VISIBILITY_GRANTS (tenant_id, grantee_sid_norm, is_revoked);
 CREATE INDEX IX_CATALOG_VISIBILITY_GRANTS_CONTAINER ON dbo.CATALOG_VISIBILITY_GRANTS (tenant_id, container_kind, container_id, is_revoked);
@@ -663,9 +631,7 @@ CREATE TABLE dbo.GRANT_RECORDS (
     record_hash CHAR(64) NOT NULL,
     signature NVARCHAR(MAX) NOT NULL,
     key_id NVARCHAR(64) NOT NULL,
-    CONSTRAINT PK_GRANT_RECORDS PRIMARY KEY (tenant_id, seq),
-    CONSTRAINT ck_grant_records_record_type CHECK (record_type IN (N'ISSUED', N'RENEWED', N'REVOKED', N'EXPIRED', N'REJECTED', N'REQUEST_EXPIRED')),
-    CONSTRAINT ck_grant_records_grant_source CHECK (grant_source IN (N'CONSENT_REQUEST', N'ACCESS_PROFILE', N'OWNER', N'BULK', N'DECLARATIVE', N'ACCESS_PLAN', N'SELF_GRANT'))
+    CONSTRAINT PK_GRANT_RECORDS PRIMARY KEY (tenant_id, seq)
 );
 -- Per-consent chain reads and the "expired without EXPIRED record" anti-join of the expiry sweep.
 CREATE INDEX ix_grant_records_consent ON dbo.GRANT_RECORDS (tenant_id, consent_id, record_type);
@@ -715,15 +681,13 @@ CREATE TABLE dbo.VIRTUAL_FILTERS (
     updated_by NVARCHAR(256) NULL,
     updated_at DATETIMEOFFSET NOT NULL,
     parameters_json NVARCHAR(MAX) NULL,
-    evaluation_mode NVARCHAR(32) NOT NULL CONSTRAINT DF_VIRTUAL_FILTERS_evaluation_mode DEFAULT N'LIVE',
+    evaluation_mode NVARCHAR(32) NOT NULL CONSTRAINT DF_VIRTUAL_FILTERS_evaluation_mode DEFAULT N'Live',
     key_set_max_age_seconds INT NULL,
-    status NVARCHAR(32) NOT NULL CONSTRAINT DF_VIRTUAL_FILTERS_status DEFAULT N'ACTIVE',
+    status NVARCHAR(32) NOT NULL CONSTRAINT DF_VIRTUAL_FILTERS_status DEFAULT N'Active',
     approved_by_sid NVARCHAR(256) NULL,
     approved_at DATETIMEOFFSET NULL,
     key_set_max_keys INT NULL,
-    CONSTRAINT uq_virtual_filters_tenant_name UNIQUE (tenant_id, name),
-    CONSTRAINT ck_virtual_filters_evaluation_mode CHECK (evaluation_mode IN (N'LIVE', N'KEY_SET')),
-    CONSTRAINT ck_virtual_filters_status CHECK (status IN (N'ACTIVE', N'REJECTED'))
+    CONSTRAINT uq_virtual_filters_tenant_name UNIQUE (tenant_id, name)
 );
 
 CREATE TABLE dbo.VIRTUAL_FILTER_ACCESS_PROFILES (
@@ -755,7 +719,7 @@ CREATE TABLE dbo.ACCESS_PROFILE_ASSIGNMENTS (
     profile_id NVARCHAR(128) NOT NULL,
     tenant_id NVARCHAR(64) NOT NULL,
     subject NVARCHAR(256) NOT NULL,
-    subject_type NVARCHAR(32) NOT NULL CONSTRAINT DF_ACCESS_PROFILE_ASSIGNMENTS_type DEFAULT 'USER',
+    subject_type NVARCHAR(32) NOT NULL CONSTRAINT DF_ACCESS_PROFILE_ASSIGNMENTS_type DEFAULT 'User',
     assigned_at DATETIMEOFFSET NOT NULL CONSTRAINT DF_ACCESS_PROFILE_ASSIGNMENTS_assigned DEFAULT SYSDATETIMEOFFSET(),
     expires_at DATETIMEOFFSET NULL,
     subject_norm NVARCHAR(256) NOT NULL,
@@ -763,7 +727,7 @@ CREATE TABLE dbo.ACCESS_PROFILE_ASSIGNMENTS (
     approved_by NVARCHAR(256) NULL,
     approved_at DATETIMEOFFSET NULL,
     justification NVARCHAR(MAX) NULL,
-    kind NVARCHAR(32) NOT NULL CONSTRAINT DF_ACCESS_PROFILE_ASSIGNMENTS_kind DEFAULT 'STANDARD',
+    kind NVARCHAR(32) NOT NULL CONSTRAINT DF_ACCESS_PROFILE_ASSIGNMENTS_kind DEFAULT 'Standard',
     renewal_count INT NOT NULL CONSTRAINT DF_ACCESS_PROFILE_ASSIGNMENTS_renewals DEFAULT 0,
     deactivated_reason NVARCHAR(64) NULL,
     assignment_id UNIQUEIDENTIFIER NOT NULL,
@@ -774,9 +738,7 @@ CREATE TABLE dbo.ACCESS_PROFILE_ASSIGNMENTS (
     CONSTRAINT PK_ACCESS_PROFILE_ASSIGNMENTS PRIMARY KEY NONCLUSTERED (tenant_id, profile_id, subject_type, subject_norm),
     CONSTRAINT FK_ACCESS_PROFILE_ASSIGNMENTS_PROFILE FOREIGN KEY (tenant_id, profile_id)
         REFERENCES dbo.ACCESS_PROFILES (tenant_id, profile_id) ON DELETE CASCADE,
-    CONSTRAINT ck_access_profile_assignments_status CHECK (status IN (N'PENDING', N'APPROVED', N'REJECTED')),
-    CONSTRAINT ck_access_profile_assignments_subject_type CHECK (subject_type IN (N'USER', N'GROUP', N'ROLE')),
-    CONSTRAINT ck_access_profile_assignments_kind CHECK (kind IN (N'STANDARD'))
+    CONSTRAINT CK_ACCESS_PROFILE_ASSIGNMENTS_STATUS CHECK (status IN (N'PENDING', N'APPROVED', N'REJECTED'))
 );
 CREATE NONCLUSTERED INDEX IX_ACCESS_PROFILE_ASSIGNMENTS_SUBJECT
     ON dbo.ACCESS_PROFILE_ASSIGNMENTS(tenant_id, subject_type, subject_norm);
@@ -799,8 +761,7 @@ CREATE TABLE dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS (
     CONSTRAINT PK_ACCESS_PROFILE_ASSIGNMENT_DECISIONS PRIMARY KEY (tenant_id, decision_id),
     CONSTRAINT FK_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_PROFILE FOREIGN KEY (tenant_id, profile_id)
         REFERENCES dbo.ACCESS_PROFILES (tenant_id, profile_id) ON DELETE CASCADE,
-    CONSTRAINT ck_access_profile_assignment_decisions_decision CHECK (decision IN (N'APPROVED', N'REJECTED', N'RENEWED')),
-    CONSTRAINT ck_access_profile_assignment_decisions_subject_type CHECK (subject_type IN (N'USER', N'GROUP', N'ROLE'))
+    CONSTRAINT CK_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_DECISION CHECK (decision IN (N'APPROVED', N'REJECTED', N'RENEWED'))
 );
 CREATE NONCLUSTERED INDEX IX_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_ASSIGNMENT
     ON dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS (tenant_id, assignment_id, decided_at);
@@ -911,8 +872,7 @@ CREATE TABLE dbo.TABLE_WRITE_POLICIES (
     server_stamped_columns_json NVARCHAR(MAX) NULL,
     updated_by NVARCHAR(256) NOT NULL,
     updated_at DATETIMEOFFSET NOT NULL,
-    CONSTRAINT PK_TABLE_WRITE_POLICIES PRIMARY KEY (tenant_id, table_id),
-    CONSTRAINT ck_table_write_policies_mode CHECK (mode IN (N'READ_ONLY', N'BOUNDED_SINGLE_TABLE', N'FULL'))
+    CONSTRAINT PK_TABLE_WRITE_POLICIES PRIMARY KEY (tenant_id, table_id)
 );
 CREATE INDEX IX_TABLE_WRITE_POLICIES_TENANT_MODE ON dbo.TABLE_WRITE_POLICIES (tenant_id, mode);
 
@@ -1079,12 +1039,7 @@ CREATE TABLE dbo.DATA_PRODUCTS (
     default_class      NVARCHAR(16)     NULL,
     visibility         NVARCHAR(16)     NOT NULL CONSTRAINT DF_DATA_PRODUCTS_VISIBILITY DEFAULT N'ON_REQUEST',
     source_meta_json   NVARCHAR(MAX)    NULL,
-    CONSTRAINT PK_DATA_PRODUCTS PRIMARY KEY (tenant_id, product_schema, product_name),
-    CONSTRAINT ck_data_products_kind CHECK (kind IN (N'VIEW', N'PROCEDURE', N'SEMANTIC_MODEL')),
-    CONSTRAINT ck_data_products_authority CHECK (authority IN (N'BASE_OWNER', N'DATA_PRODUCT_ADMIN', N'GIT_SYNC')),
-    CONSTRAINT ck_data_products_status CHECK (status IN (N'ACTIVE', N'STALE', N'INVALID', N'RETIRED')),
-    CONSTRAINT ck_data_products_default_class CHECK (default_class IS NULL OR default_class IN (N'PUBLIC', N'INTERNAL', N'CONFIDENTIAL', N'SECRET')),
-    CONSTRAINT ck_data_products_visibility CHECK (visibility IN (N'OPEN', N'ON_REQUEST'))
+    CONSTRAINT PK_DATA_PRODUCTS PRIMARY KEY (tenant_id, product_schema, product_name)
 );
 CREATE UNIQUE INDEX uq_data_products_tenant_id ON dbo.DATA_PRODUCTS (tenant_id, id);
 
@@ -1097,8 +1052,7 @@ CREATE TABLE dbo.DATA_PRODUCT_VERSIONS (
     author             NVARCHAR(256)    NOT NULL,
     authority          NVARCHAR(32)     NOT NULL,
     created_at         DATETIMEOFFSET   NOT NULL,
-    CONSTRAINT PK_DATA_PRODUCT_VERSIONS PRIMARY KEY (tenant_id, product_id, version),
-    CONSTRAINT ck_data_product_versions_authority CHECK (authority IN (N'BASE_OWNER', N'DATA_PRODUCT_ADMIN', N'GIT_SYNC'))
+    CONSTRAINT PK_DATA_PRODUCT_VERSIONS PRIMARY KEY (tenant_id, product_id, version)
 );
 
 -- 0046
@@ -1115,8 +1069,7 @@ CREATE TABLE dbo.GOVERNANCE_MANIFEST_PROPOSALS (
     decided_by NVARCHAR(256) NULL,
     decided_at DATETIMEOFFSET NULL,
     reject_reason NVARCHAR(512) NULL,
-    expires_at DATETIMEOFFSET NOT NULL,
-    CONSTRAINT ck_governance_manifest_proposals_status CHECK (status IN (N'PENDING', N'CONFIRMED', N'REJECTED', N'EXPIRED', N'SUPERSEDED'))
+    expires_at DATETIMEOFFSET NOT NULL
 );
 CREATE INDEX IX_GOVERNANCE_MANIFEST_PROPOSALS_SCOPE ON dbo.GOVERNANCE_MANIFEST_PROPOSALS (tenant_id, scope_name, status);
 CREATE INDEX IX_GOVERNANCE_MANIFEST_PROPOSALS_EXPIRY ON dbo.GOVERNANCE_MANIFEST_PROPOSALS (status, expires_at);
@@ -1163,9 +1116,7 @@ CREATE TABLE dbo.PROCEDURE_DEFINITIONS (
     commit_sha NVARCHAR(64) NOT NULL,
     created_at DATETIMEOFFSET NOT NULL,
     updated_at DATETIMEOFFSET NOT NULL,
-    CONSTRAINT PK_PROCEDURE_DEFINITIONS PRIMARY KEY (tenant_id, name),
-    CONSTRAINT ck_procedure_definitions_origin CHECK (origin IN (N'GIT')),
-    CONSTRAINT ck_procedure_definitions_state CHECK (state IN (N'ACTIVE', N'RETIRED'))
+    CONSTRAINT PK_PROCEDURE_DEFINITIONS PRIMARY KEY (tenant_id, name)
 );
 CREATE INDEX IX_PROCEDURE_DEFINITIONS_STATE ON dbo.PROCEDURE_DEFINITIONS (state, updated_at);
 CREATE INDEX IX_PROCEDURE_DEFINITIONS_PRODUCT ON dbo.PROCEDURE_DEFINITIONS (tenant_id, product_schema, product_name);
@@ -1289,9 +1240,7 @@ CREATE TABLE dbo.WEBHOOK_OUTBOX (
     last_status_code INT NULL,
     last_error_code NVARCHAR(64) NULL,
     created_ms BIGINT NOT NULL,
-    updated_ms BIGINT NOT NULL,
-    CONSTRAINT ck_webhook_outbox_source CHECK (source IN (0, 1)),
-    CONSTRAINT ck_webhook_outbox_state CHECK (state IN (0, 1, 2, 3))
+    updated_ms BIGINT NOT NULL
 );
 CREATE UNIQUE INDEX ux_webhook_outbox_dedupe ON dbo.WEBHOOK_OUTBOX (source, subscription_id, event_id);
 CREATE INDEX ix_webhook_outbox_due ON dbo.WEBHOOK_OUTBOX (state, next_attempt_ms);
@@ -1329,8 +1278,7 @@ CREATE TABLE dbo.autheris_cdc_streams (
     last_polled_ms BIGINT NULL,
     created_ms BIGINT NOT NULL,
     updated_ms BIGINT NOT NULL,
-    CONSTRAINT PK_autheris_cdc_streams PRIMARY KEY (stream_id),
-    CONSTRAINT ck_autheris_cdc_streams_status CHECK (status IN (1, 2, 3, 4))
+    CONSTRAINT PK_autheris_cdc_streams PRIMARY KEY (stream_id)
 );
 CREATE UNIQUE INDEX ux_cdc_streams_table ON dbo.autheris_cdc_streams (source, domain_name, schema_name, table_name);
 
@@ -1346,9 +1294,7 @@ CREATE TABLE dbo.autheris_cdc_stream_events (
     dek_id NVARCHAR(32) NOT NULL,
     payload VARBINARY(MAX) NOT NULL,
     produced_ms BIGINT NOT NULL,
-    CONSTRAINT PK_autheris_cdc_stream_events PRIMARY KEY (stream_id, event_offset),
-    CONSTRAINT ck_autheris_cdc_stream_events_kind CHECK (kind IN (1, 2, 3, 4)),
-    CONSTRAINT ck_autheris_cdc_stream_events_operation CHECK (operation IS NULL OR operation IN (1, 2, 3, 4))
+    CONSTRAINT PK_autheris_cdc_stream_events PRIMARY KEY (stream_id, event_offset)
 );
 CREATE INDEX ix_cdc_stream_events_produced ON dbo.autheris_cdc_stream_events (stream_id, produced_ms);
 CREATE INDEX ix_cdc_stream_events_dek ON dbo.autheris_cdc_stream_events (stream_id, dek_id);
@@ -1569,9 +1515,7 @@ CREATE TABLE dbo.UC_PROVISIONED_PRIVILEGES (
     applied_at DATETIMEOFFSET NULL,
     verified_at DATETIMEOFFSET NULL,
     created_at DATETIMEOFFSET NOT NULL,
-    updated_at DATETIMEOFFSET NOT NULL,
-    CONSTRAINT ck_uc_provisioned_privileges_securable_type CHECK (securable_type IN (N'CATALOG', N'SCHEMA', N'TABLE')),
-    CONSTRAINT ck_uc_provisioned_privileges_state CHECK (state IN (N'PENDING', N'APPLIED', N'REVOKE_PENDING', N'FAILED'))
+    updated_at DATETIMEOFFSET NOT NULL
 );
 CREATE UNIQUE INDEX UX_UC_PROVISIONED_PRIVILEGES_KEY ON dbo.UC_PROVISIONED_PRIVILEGES (data_source, securable_type, full_name, principal_external_id, privilege);
 
@@ -1583,8 +1527,7 @@ CREATE TABLE dbo.UC_GRANT_PROVISIONING (
     reason_code NVARCHAR(64) NULL,
     updated_at DATETIMEOFFSET NOT NULL,
     verified_at DATETIMEOFFSET NULL,
-    CONSTRAINT PK_UC_GRANT_PROVISIONING PRIMARY KEY (tenant_id, consent_id),
-    CONSTRAINT ck_uc_grant_provisioning_state CHECK (state IN (N'PENDING', N'PROVISIONED', N'UNSUPPORTED', N'FAILED', N'REVOKED'))
+    CONSTRAINT PK_UC_GRANT_PROVISIONING PRIMARY KEY (tenant_id, consent_id)
 );
 CREATE INDEX IX_UC_GRANT_PROVISIONING_SOURCE ON dbo.UC_GRANT_PROVISIONING (tenant_id, data_source, state);
 

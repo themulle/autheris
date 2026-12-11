@@ -27,8 +27,7 @@ CREATE TABLE TABLES (
     object_kind VARCHAR(16) NOT NULL DEFAULT 'table' CONSTRAINT ck_tables_object_kind CHECK (object_kind IN ('table', 'view', 'metric_view', 'procedure', 'semantic_model')),
     metric_view_count_measure VARCHAR(128) NULL,
     source_description TEXT NULL,
-    source_meta_json TEXT NULL,
-    CONSTRAINT ck_tables_data_source_type CHECK (data_source_type IN (0, 1, 2, 3, 7))
+    source_meta_json TEXT NULL
 );
 -- The catalog is platform-scoped: tenant-scoped objects (products, semantic models) carry their owner in the reserved tenant schema.
 -- The natural key is case-insensitive by design: the enforced unique key is the lower-cased triple (lookups use the same expressions).
@@ -86,8 +85,7 @@ CREATE TABLE TABLE_RELATIONS (
     relation_name TEXT NOT NULL,
     cardinality TEXT NOT NULL,
     allow_cross_data_source BOOLEAN NOT NULL DEFAULT FALSE,
-    source VARCHAR(16) NOT NULL DEFAULT 'manual' CONSTRAINT ck_table_relations_source CHECK (source IN ('manual', 'dbt')),
-    CONSTRAINT ck_table_relations_cardinality CHECK (cardinality IN ('ONE_TO_MANY', 'MANY_TO_ONE', 'ONE_TO_ONE'))
+    source VARCHAR(16) NOT NULL DEFAULT 'manual' CONSTRAINT ck_table_relations_source CHECK (source IN ('manual', 'dbt'))
 );
 
 -- Issue #151: composite-key relations. One row per ordered key pair; column names are validated on write.
@@ -190,8 +188,7 @@ CREATE TABLE CATALOG_DISCOVERY_ARTIFACTS (
     schema_version INTEGER NOT NULL,
     provenance VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN',
     CONSTRAINT pk_catalog_discovery_artifacts PRIMARY KEY (table_id, provenance),
-    CONSTRAINT ck_catalog_discovery_artifacts_import_no_stats CHECK (provenance <> 'IMPORT' OR statistics_json IS NULL),
-    CONSTRAINT ck_catalog_discovery_artifacts_provenance CHECK (provenance IN ('UNKNOWN', 'IMPORT', 'UPLOAD'))
+    CONSTRAINT ck_catalog_discovery_artifacts_import_no_stats CHECK (provenance <> 'IMPORT' OR statistics_json IS NULL)
 );
 
 CREATE TABLE CATALOG_OBJECT_VERSIONS (
@@ -209,8 +206,7 @@ CREATE TABLE CATALOG_CHANGES (
     object_id VARCHAR(512) NOT NULL,
     kind VARCHAR(16) NOT NULL,
     changed_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (tenant_id, seq),
-    CONSTRAINT ck_catalog_changes_kind CHECK (kind IN ('UPSERT', 'REMOVED'))
+    PRIMARY KEY (tenant_id, seq)
 );
 -- Retention purge predicate (the purge keeps the newest change of every tenant).
 CREATE INDEX ix_catalog_changes_changed ON CATALOG_CHANGES (changed_at);
@@ -254,8 +250,7 @@ CREATE TABLE doc_official_documents (
     updated_at      TIMESTAMPTZ  NOT NULL,
     deleted_at      TIMESTAMPTZ  NULL,
     discovery_hidden BOOLEAN NOT NULL DEFAULT FALSE,
-    PRIMARY KEY (app_id, category, doc_id),
-    CONSTRAINT ck_doc_official_documents_category CHECK (category IN ('RUNBOOK', 'ARCHITECTURE', 'ADR', 'API_ENDPOINT', 'ERROR_CODE', 'CONFIGURATION', 'GUIDE'))
+    PRIMARY KEY (app_id, category, doc_id)
 );
 CREATE INDEX idx_doc_official_updated
     ON doc_official_documents (updated_at);
@@ -274,8 +269,7 @@ CREATE TABLE doc_tenant_documents (
     updated_at      TIMESTAMPTZ  NOT NULL,
     deleted_at      TIMESTAMPTZ  NULL,
     discovery_hidden BOOLEAN NOT NULL DEFAULT FALSE,
-    PRIMARY KEY (tenant_id, app_id, category, doc_id),
-    CONSTRAINT ck_doc_tenant_documents_category CHECK (category IN ('RUNBOOK', 'ARCHITECTURE', 'ADR', 'API_ENDPOINT', 'ERROR_CODE', 'CONFIGURATION', 'GUIDE'))
+    PRIMARY KEY (tenant_id, app_id, category, doc_id)
 );
 CREATE INDEX idx_doc_tenant_updated
     ON doc_tenant_documents (updated_at);
@@ -303,10 +297,7 @@ CREATE TABLE doc_links (
     link_digest  BYTEA        NOT NULL,
     created_by     VARCHAR(256) NOT NULL,
     created_at_utc TIMESTAMPTZ  NOT NULL,
-    PRIMARY KEY (link_id),
-    CONSTRAINT ck_doc_links_source_kind CHECK (source_kind IN ('DOCUMENT', 'APPLICATION')),
-    CONSTRAINT ck_doc_links_category CHECK (category IN ('RUNBOOK', 'ARCHITECTURE', 'ADR', 'API_ENDPOINT', 'ERROR_CODE', 'CONFIGURATION', 'GUIDE', '')),
-    CONSTRAINT ck_doc_links_target_kind CHECK (target_kind IN ('TABLE', 'VIEW', 'PROCEDURE', 'COLUMN'))
+    PRIMARY KEY (link_id)
 );
 CREATE UNIQUE INDEX ux_doc_links_source_target
     ON doc_links (tenant_id, link_digest);
@@ -355,12 +346,7 @@ CREATE TABLE CONSENTS (
     CONSTRAINT ck_consents_target CHECK ((table_id IS NOT NULL AND object_pattern IS NULL) OR (table_id IS NULL AND object_pattern IS NOT NULL)),
     CONSTRAINT ck_consents_pattern_source CHECK (object_pattern IS NULL OR data_source IS NOT NULL),
     CONSTRAINT ck_consents_column_set_mode CHECK (column_set_mode IN ('EXPLICIT', 'ALL_NON_HIDDEN')),
-    CONSTRAINT ck_consents_workflow_mode CHECK (workflow_mode IN ('INTERNAL', 'EXTERNAL')),
-    CONSTRAINT ck_consents_effect CHECK (effect IN ('ALLOW', 'DENY')),
-    CONSTRAINT ck_consents_grantee_type CHECK (grantee_type IN ('USER', 'GROUP', 'SERVICE_PRINCIPAL')),
-    CONSTRAINT ck_consents_grant_source CHECK (grant_source IN ('CONSENT_REQUEST', 'ACCESS_PROFILE', 'OWNER', 'BULK', 'DECLARATIVE', 'ACCESS_PLAN', 'SELF_GRANT')),
-    CONSTRAINT ck_consents_grant_kind CHECK (grant_kind IN ('DATA', 'UNMASK', 'CATALOG')),
-    CONSTRAINT ck_consents_approver_capacity CHECK (approver_capacity IS NULL OR approver_capacity IN ('DATA_OWNER', 'GOVERNANCE', 'IT_ADMIN', 'SELF_GRANT'))
+    CONSTRAINT ck_consents_workflow_mode CHECK (workflow_mode IN ('INTERNAL', 'EXTERNAL'))
 );
 
 -- indexes of the consent query. grantee_sid_norm is the upper-invariant grantee SID written by the repository
@@ -399,8 +385,7 @@ CREATE TABLE CONSENT_COLUMN_RULES (
     table_column_id TEXT NOT NULL,
     column_name TEXT NOT NULL,
     access_level INTEGER NOT NULL,
-    applicable_scopes TEXT NOT NULL DEFAULT '',
-    CONSTRAINT ck_consent_column_rules_access_level CHECK (access_level IN (0, 1, 2, 3))
+    applicable_scopes TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX ix_consent_column_rules_consent ON CONSENT_COLUMN_RULES (consent_id);
 
@@ -415,8 +400,7 @@ CREATE TABLE CONSENT_ROW_FILTERS (
     value_json TEXT NOT NULL,
     value_source TEXT NOT NULL,
     user_attribute TEXT,
-    filter_type INTEGER NOT NULL DEFAULT 0,
-    CONSTRAINT ck_consent_row_filters_filter_type CHECK (filter_type IN (0, 2))
+    filter_type INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX ix_consent_row_filters_consent ON CONSENT_ROW_FILTERS (consent_id);
 
@@ -442,7 +426,7 @@ CREATE TABLE CONSENT_REQUESTS (
     external_reference VARCHAR(256) NULL,
     requested_valid_from TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    request_kind VARCHAR(24) NOT NULL DEFAULT 'DATA',
+    request_kind VARCHAR(24) NOT NULL DEFAULT 'CONSENT',
     profile_id VARCHAR(36) NULL,
     grant_kind VARCHAR(24) NOT NULL DEFAULT 'DATA',
     target_columns TEXT NULL,
@@ -453,14 +437,7 @@ CREATE TABLE CONSENT_REQUESTS (
     bundle_id VARCHAR(36) NULL,
     decided_by VARCHAR(256) NULL,
     decided_at TIMESTAMPTZ NULL,
-    CONSTRAINT ck_consent_requests_table CHECK (table_id IS NOT NULL OR request_kind IN ('PROFILE_ASSIGNMENT', 'CATALOG')),
-    CONSTRAINT ck_consent_requests_requested_grantee_type CHECK (requested_grantee_type IN ('USER', 'GROUP', 'SERVICE_PRINCIPAL')),
-    CONSTRAINT ck_consent_requests_status CHECK (status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL', 'APPROVED', 'REJECTED', 'WITHDRAWN', 'EXPIRED')),
-    CONSTRAINT ck_consent_requests_workflow_mode CHECK (workflow_mode IN ('INTERNAL', 'EXTERNAL')),
-    CONSTRAINT ck_consent_requests_request_kind CHECK (request_kind IN ('DATA', 'PROFILE_ASSIGNMENT', 'UNMASK', 'CATALOG')),
-    CONSTRAINT ck_consent_requests_grant_kind CHECK (grant_kind IN ('DATA', 'UNMASK', 'CATALOG')),
-    CONSTRAINT ck_consent_requests_container_kind CHECK (container_kind IS NULL OR container_kind IN ('DOMAIN', 'DATA_PRODUCT')),
-    CONSTRAINT ck_consent_requests_approver_capacity CHECK (approver_capacity IS NULL OR approver_capacity IN ('DATA_OWNER', 'GOVERNANCE', 'IT_ADMIN', 'SELF_GRANT'))
+    CONSTRAINT ck_consent_requests_table CHECK (table_id IS NOT NULL OR request_kind IN ('PROFILE_ASSIGNMENT', 'CATALOG'))
 );
 
 -- 0015, 0041, 0019
@@ -486,8 +463,7 @@ CREATE TABLE APPROVAL_STEPS (
     decision TEXT NOT NULL,
     rejection_reason TEXT,
     decided_at TIMESTAMPTZ,
-    approver_identifiers_json TEXT NULL,
-    CONSTRAINT ck_approval_steps_decision CHECK (decision IN ('APPROVED', 'REJECTED'))
+    approver_identifiers_json TEXT NULL
 );
 CREATE UNIQUE INDEX ux_approval_steps_req_step
     ON APPROVAL_STEPS (consent_request_id, step_number);
@@ -501,8 +477,7 @@ CREATE TABLE CONSENT_WRITE_RULES (
     row_scope INTEGER NOT NULL,
     row_filter_json TEXT NULL,
     max_rows_per_statement BIGINT NULL,
-    columns_json TEXT NOT NULL,
-    CONSTRAINT ck_consent_write_rules_operation CHECK (operation IN (1, 2, 3, 4))
+    columns_json TEXT NOT NULL
 );
 
 -- 0015, 0050: external consent API and workflow foundation
@@ -515,8 +490,7 @@ CREATE TABLE PROFILE_ASSIGNMENT_ITEMS (
     owner_decision VARCHAR(24) NOT NULL,
     decided_by VARCHAR(256) NULL,
     decided_at TIMESTAMPTZ NULL,
-    PRIMARY KEY (tenant_id, request_id, item_no, owner_sid),
-    CONSTRAINT ck_profile_assignment_items_owner_decision CHECK (owner_decision IN ('PENDING', 'APPROVED', 'REJECTED'))
+    PRIMARY KEY (tenant_id, request_id, item_no, owner_sid)
 );
 
 CREATE TABLE CONSENT_WORKFLOW_ROUTES (
@@ -531,9 +505,7 @@ CREATE TABLE CONSENT_WORKFLOW_ROUTES (
     updated_by VARCHAR(256) NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     row_version BIGINT NOT NULL DEFAULT 1,
-    PRIMARY KEY (tenant_id, scope_kind, scope_ref),
-    CONSTRAINT ck_consent_workflow_routes_scope_kind CHECK (scope_kind IN ('TENANT', 'DOMAIN')),
-    CONSTRAINT ck_consent_workflow_routes_mode CHECK (mode IN ('INTERNAL', 'EXTERNAL'))
+    PRIMARY KEY (tenant_id, scope_kind, scope_ref)
 );
 
 CREATE TABLE EXTERNAL_WORKFLOW_SYSTEMS (
@@ -548,8 +520,7 @@ CREATE TABLE EXTERNAL_WORKFLOW_SYSTEMS (
     created_at TIMESTAMPTZ NOT NULL,
     disabled_at TIMESTAMPTZ NULL,
     system_role VARCHAR(16) NOT NULL DEFAULT 'WORKFLOW',
-    row_version BIGINT NOT NULL DEFAULT 1,
-    CONSTRAINT ck_external_workflow_systems_system_role CHECK (system_role IN ('WORKFLOW', 'OBSERVER'))
+    row_version BIGINT NOT NULL DEFAULT 1
 );
 CREATE UNIQUE INDEX ux_external_workflow_systems_tenant_client
     ON EXTERNAL_WORKFLOW_SYSTEMS (tenant_id, client_id);
@@ -598,10 +569,7 @@ CREATE TABLE catalog_visibility_grants (
     revoked_by_sid VARCHAR(256) NULL,
     revoked_at TIMESTAMPTZ NULL,
     revoke_reason VARCHAR(512) NULL,
-    created_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT ck_catalog_visibility_grants_container_kind CHECK (container_kind IN ('DOMAIN', 'DATA_PRODUCT')),
-    CONSTRAINT ck_catalog_visibility_grants_grantee_type CHECK (grantee_type IN ('USER', 'GROUP', 'SERVICE_PRINCIPAL')),
-    CONSTRAINT ck_catalog_visibility_grants_approver_capacity CHECK (approver_capacity IN ('DATA_OWNER', 'GOVERNANCE', 'IT_ADMIN', 'SELF_GRANT'))
+    created_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX ix_catalog_visibility_grants_grantee
     ON catalog_visibility_grants (tenant_id, grantee_sid_norm, is_revoked);
@@ -681,9 +649,7 @@ CREATE TABLE GRANT_RECORDS (
     record_hash CHAR(64) NOT NULL,
     signature TEXT NOT NULL,
     key_id VARCHAR(64) NOT NULL,
-    PRIMARY KEY (tenant_id, seq),
-    CONSTRAINT ck_grant_records_record_type CHECK (record_type IN ('ISSUED', 'RENEWED', 'REVOKED', 'EXPIRED', 'REJECTED', 'REQUEST_EXPIRED')),
-    CONSTRAINT ck_grant_records_grant_source CHECK (grant_source IN ('CONSENT_REQUEST', 'ACCESS_PROFILE', 'OWNER', 'BULK', 'DECLARATIVE', 'ACCESS_PLAN', 'SELF_GRANT'))
+    PRIMARY KEY (tenant_id, seq)
 );
 -- Per-consent chain reads and the "expired without EXPIRED record" anti-join of the expiry sweep.
 CREATE INDEX ix_grant_records_consent ON GRANT_RECORDS (tenant_id, consent_id, record_type);
@@ -734,15 +700,13 @@ CREATE TABLE VIRTUAL_FILTERS (
     updated_by TEXT,
     updated_at TIMESTAMPTZ NOT NULL,
     parameters_json TEXT NULL,
-    evaluation_mode VARCHAR(32) NOT NULL DEFAULT 'LIVE',
+    evaluation_mode VARCHAR(32) NOT NULL DEFAULT 'Live',
     key_set_max_age_seconds INTEGER NULL,
-    status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(32) NOT NULL DEFAULT 'Active',
     approved_by_sid VARCHAR(256) NULL,
     approved_at TIMESTAMPTZ NULL,
     key_set_max_keys INTEGER NULL,
-    UNIQUE (tenant_id, name),
-    CONSTRAINT ck_virtual_filters_evaluation_mode CHECK (evaluation_mode IN ('LIVE', 'KEY_SET')),
-    CONSTRAINT ck_virtual_filters_status CHECK (status IN ('ACTIVE', 'REJECTED'))
+    UNIQUE (tenant_id, name)
 );
 
 CREATE TABLE VIRTUAL_FILTER_ACCESS_PROFILES (
@@ -774,7 +738,7 @@ CREATE TABLE access_profile_assignments (
     profile_id VARCHAR(128) NOT NULL,
     tenant_id VARCHAR(64) NOT NULL,
     subject VARCHAR(256) NOT NULL,
-    subject_type VARCHAR(32) NOT NULL DEFAULT 'USER',
+    subject_type VARCHAR(32) NOT NULL DEFAULT 'User',
     assigned_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expires_at TIMESTAMPTZ NULL,
     subject_norm VARCHAR(256) NOT NULL,
@@ -782,7 +746,7 @@ CREATE TABLE access_profile_assignments (
     approved_by VARCHAR(256) NULL,
     approved_at TIMESTAMPTZ NULL,
     justification TEXT NULL,
-    kind VARCHAR(32) NOT NULL DEFAULT 'STANDARD',
+    kind VARCHAR(32) NOT NULL DEFAULT 'Standard',
     renewal_count INTEGER NOT NULL DEFAULT 0,
     deactivated_reason VARCHAR(64) NULL,
     assignment_id UUID NOT NULL,
@@ -793,9 +757,7 @@ CREATE TABLE access_profile_assignments (
     CONSTRAINT pk_access_profile_assignments PRIMARY KEY (tenant_id, profile_id, subject_type, subject_norm),
     CONSTRAINT fk_profile_assignments_profile FOREIGN KEY (tenant_id, profile_id)
         REFERENCES access_profiles (tenant_id, profile_id) ON DELETE CASCADE,
-    CONSTRAINT ck_access_profile_assignments_status CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
-    CONSTRAINT ck_access_profile_assignments_subject_type CHECK (subject_type IN ('USER', 'GROUP', 'ROLE')),
-    CONSTRAINT ck_access_profile_assignments_kind CHECK (kind IN ('STANDARD'))
+    CONSTRAINT ck_access_profile_assignments_status CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED'))
 );
 CREATE INDEX ix_access_profile_assignments_subject
     ON access_profile_assignments(tenant_id, subject_type, subject_norm);
@@ -818,8 +780,7 @@ CREATE TABLE access_profile_assignment_decisions (
     CONSTRAINT pk_access_profile_assignment_decisions PRIMARY KEY (tenant_id, decision_id),
     CONSTRAINT fk_profile_assignment_decisions_profile FOREIGN KEY (tenant_id, profile_id)
         REFERENCES access_profiles (tenant_id, profile_id) ON DELETE CASCADE,
-    CONSTRAINT ck_access_profile_assignment_decisions_decision CHECK (decision IN ('APPROVED', 'REJECTED', 'RENEWED')),
-    CONSTRAINT ck_access_profile_assignment_decisions_subject_type CHECK (subject_type IN ('USER', 'GROUP', 'ROLE'))
+    CONSTRAINT ck_access_profile_assignment_decisions_decision CHECK (decision IN ('APPROVED', 'REJECTED', 'RENEWED'))
 );
 CREATE INDEX ix_access_profile_assignment_decisions_assignment
     ON access_profile_assignment_decisions (tenant_id, assignment_id, decided_at);
@@ -933,8 +894,7 @@ CREATE TABLE table_write_policies (
     server_stamped_columns_json TEXT NULL,
     updated_by VARCHAR(256) NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (tenant_id, table_id),
-    CONSTRAINT ck_table_write_policies_mode CHECK (mode IN ('READ_ONLY', 'BOUNDED_SINGLE_TABLE', 'FULL'))
+    PRIMARY KEY (tenant_id, table_id)
 );
 CREATE INDEX ix_table_write_policies_tenant_mode
     ON table_write_policies (tenant_id, mode);
@@ -1106,12 +1066,7 @@ CREATE TABLE data_products (
     default_class      VARCHAR(16)    NULL,
     visibility         VARCHAR(16)    NOT NULL DEFAULT 'ON_REQUEST',
     source_meta_json   TEXT           NULL,
-    PRIMARY KEY (tenant_id, product_schema, product_name),
-    CONSTRAINT ck_data_products_kind CHECK (kind IN ('VIEW', 'PROCEDURE', 'SEMANTIC_MODEL')),
-    CONSTRAINT ck_data_products_authority CHECK (authority IN ('BASE_OWNER', 'DATA_PRODUCT_ADMIN', 'GIT_SYNC')),
-    CONSTRAINT ck_data_products_status CHECK (status IN ('ACTIVE', 'STALE', 'INVALID', 'RETIRED')),
-    CONSTRAINT ck_data_products_default_class CHECK (default_class IS NULL OR default_class IN ('PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'SECRET')),
-    CONSTRAINT ck_data_products_visibility CHECK (visibility IN ('OPEN', 'ON_REQUEST'))
+    PRIMARY KEY (tenant_id, product_schema, product_name)
 );
 CREATE UNIQUE INDEX uq_data_products_tenant_id
     ON data_products (tenant_id, id);
@@ -1125,8 +1080,7 @@ CREATE TABLE data_product_versions (
     author             VARCHAR(256)   NOT NULL,
     authority          VARCHAR(32)    NOT NULL,
     created_at         TIMESTAMPTZ    NOT NULL,
-    PRIMARY KEY (tenant_id, product_id, version),
-    CONSTRAINT ck_data_product_versions_authority CHECK (authority IN ('BASE_OWNER', 'DATA_PRODUCT_ADMIN', 'GIT_SYNC'))
+    PRIMARY KEY (tenant_id, product_id, version)
 );
 
 -- 0046: declarative manifest proposals
@@ -1143,8 +1097,7 @@ CREATE TABLE governance_manifest_proposals (
     decided_by VARCHAR(256) NULL,
     decided_at TIMESTAMPTZ NULL,
     reject_reason VARCHAR(512) NULL,
-    expires_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT ck_governance_manifest_proposals_status CHECK (status IN ('PENDING', 'CONFIRMED', 'REJECTED', 'EXPIRED', 'SUPERSEDED'))
+    expires_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX ix_governance_manifest_proposals_scope
     ON governance_manifest_proposals (tenant_id, scope_name, status);
@@ -1198,9 +1151,7 @@ CREATE TABLE procedure_definitions (
     commit_sha VARCHAR(64) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (tenant_id, name),
-    CONSTRAINT ck_procedure_definitions_origin CHECK (origin IN ('GIT')),
-    CONSTRAINT ck_procedure_definitions_state CHECK (state IN ('ACTIVE', 'RETIRED'))
+    PRIMARY KEY (tenant_id, name)
 );
 CREATE INDEX ix_procedure_definitions_state
     ON procedure_definitions (state, updated_at);
@@ -1336,9 +1287,7 @@ CREATE TABLE WEBHOOK_OUTBOX (
     last_status_code INTEGER NULL,
     last_error_code TEXT NULL,
     created_ms BIGINT NOT NULL,
-    updated_ms BIGINT NOT NULL,
-    CONSTRAINT ck_webhook_outbox_source CHECK (source IN (0, 1)),
-    CONSTRAINT ck_webhook_outbox_state CHECK (state IN (0, 1, 2, 3))
+    updated_ms BIGINT NOT NULL
 );
 CREATE UNIQUE INDEX ux_webhook_outbox_dedupe ON WEBHOOK_OUTBOX (source, subscription_id, event_id);
 CREATE INDEX ix_webhook_outbox_due ON WEBHOOK_OUTBOX (state, next_attempt_ms);
@@ -1376,8 +1325,7 @@ CREATE TABLE autheris_cdc_streams (
     last_polled_ms BIGINT NULL,
     created_ms BIGINT NOT NULL,
     updated_ms BIGINT NOT NULL,
-    PRIMARY KEY (stream_id),
-    CONSTRAINT ck_autheris_cdc_streams_status CHECK (status IN (1, 2, 3, 4))
+    PRIMARY KEY (stream_id)
 );
 CREATE UNIQUE INDEX ux_cdc_streams_table ON autheris_cdc_streams (source, domain_name, schema_name, table_name);
 
@@ -1393,9 +1341,7 @@ CREATE TABLE autheris_cdc_stream_events (
     dek_id VARCHAR(32) NOT NULL,
     payload BYTEA NOT NULL,
     produced_ms BIGINT NOT NULL,
-    PRIMARY KEY (stream_id, event_offset),
-    CONSTRAINT ck_autheris_cdc_stream_events_kind CHECK (kind IN (1, 2, 3, 4)),
-    CONSTRAINT ck_autheris_cdc_stream_events_operation CHECK (operation IS NULL OR operation IN (1, 2, 3, 4))
+    PRIMARY KEY (stream_id, event_offset)
 );
 CREATE INDEX ix_cdc_stream_events_produced ON autheris_cdc_stream_events (stream_id, produced_ms);
 CREATE INDEX ix_cdc_stream_events_dek ON autheris_cdc_stream_events (stream_id, dek_id);
@@ -1621,9 +1567,7 @@ CREATE TABLE uc_provisioned_privileges (
     applied_at TIMESTAMPTZ NULL,
     verified_at TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT ck_uc_provisioned_privileges_securable_type CHECK (securable_type IN ('CATALOG', 'SCHEMA', 'TABLE')),
-    CONSTRAINT ck_uc_provisioned_privileges_state CHECK (state IN ('PENDING', 'APPLIED', 'REVOKE_PENDING', 'FAILED'))
+    updated_at TIMESTAMPTZ NOT NULL
 );
 CREATE UNIQUE INDEX ux_uc_provisioned_privileges_key
     ON uc_provisioned_privileges (data_source, securable_type, full_name, principal_external_id, privilege);
@@ -1636,8 +1580,7 @@ CREATE TABLE uc_grant_provisioning (
     reason_code VARCHAR(64) NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     verified_at TIMESTAMPTZ NULL,
-    PRIMARY KEY (tenant_id, consent_id),
-    CONSTRAINT ck_uc_grant_provisioning_state CHECK (state IN ('PENDING', 'PROVISIONED', 'UNSUPPORTED', 'FAILED', 'REVOKED'))
+    PRIMARY KEY (tenant_id, consent_id)
 );
 CREATE INDEX ix_uc_grant_provisioning_source
     ON uc_grant_provisioning (tenant_id, data_source, state);

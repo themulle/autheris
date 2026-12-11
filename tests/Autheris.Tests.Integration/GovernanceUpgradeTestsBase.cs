@@ -2,6 +2,7 @@ namespace Autheris.Tests.Integration;
 
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
@@ -49,11 +50,17 @@ public abstract class GovernanceUpgradeTestsBase
     protected abstract string ForeignOldShapeTableSql { get; }
     protected abstract string HistoryTableCountSql { get; }
 
+    /// <summary>The literal of a true boolean column (<c>TRUE</c> on PostgreSQL, <c>1</c> on SQL Server).</summary>
+    protected abstract string TrueLiteral { get; }
+
     protected abstract Task<TestDb?> NewDbAsync();
     protected abstract Task ExecAsync(string connectionString, string sql);
     protected abstract Task<string> QueryAsync(string connectionString, string sql);
 
-    /// <summary>Runs the engine runner with the given options; the step set is the whole shipped catalogue plus <paramref name="extra"/>.</summary>
+    /// <summary>
+    /// Runs the engine runner with the given options; the step set is the whole shipped catalogue plus <paramref name="extra"/>.
+    /// <paramref name="stepCap"/> ignores shipped steps above that version (a database as an older build created it).
+    /// </summary>
     protected abstract Task RunAsync(
         string connectionString,
         GovernanceMigrationMode mode,
@@ -62,7 +69,8 @@ public abstract class GovernanceUpgradeTestsBase
         int lockTimeoutSeconds = 300,
         bool requireLeastPrivilege = false,
         List<string>? log = null,
-        List<string>? trace = null);
+        List<string>? trace = null,
+        int? stepCap = null);
 
     /// <summary>Creates the current-schema database through the real catalogue and seeds consents, catalog metadata and a verified audit chain.</summary>
     protected abstract Task SeedV150Async(string connectionString);
@@ -589,6 +597,83 @@ public abstract class GovernanceUpgradeTestsBase
         (await CountAsync(cs, TenantDefaultCountSql("consent_requests"))).ShouldBe(0);
         (await CountAsync(cs, TenantDefaultCountSql("audit_log_entries"))).ShouldBe(0);
         (await CountAsync(cs, RequestTenantNullableSql)).ShouldBe(0);
+    });
+
+    /// <summary>
+    /// Issue #1791: a <c>governance_base_v3</c> database created by a build without step <c>0002_persisted_vocabulary</c> stores C# member
+    /// names and the old defaults. The step rewrites them to the UPPER_SNAKE vocabulary in place, moves the defaults and adds the CHECK
+    /// constraints, which then refuse a value outside the vocabulary.
+    /// </summary>
+    [Fact]
+    public Task Step0002_UpgradesABaseV3Database_RewritesMemberNames_AndTheChecksHold() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await RunAsync(cs, GovernanceMigrationMode.Apply, stepCap: 1);
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(1, "the database holds the base only, as an earlier build created it");
+
+        const string From = "'2026-01-01T00:00:00+00:00'";
+        const string To = "'2099-01-01T00:00:00+00:00'";
+        await ExecAsync(cs, "INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active) VALUES ('t1791', 'Database', 'src', 'sch', 'tbl', 'tbl', 1)");
+        await ExecAsync(cs, "INSERT INTO CONSENTS (id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, tenant_id, object_pattern, data_source) " +
+            $"VALUES ('c1791', 'Allow', 'ServicePrincipal', 'sp-1', {From}, {To}, 0, 'tenant-a', 'sch.*', 'src')");
+        await ExecAsync(cs, "INSERT INTO CONSENT_REQUESTS (id, table_id, requester_sid, requested_grantee_type, requested_grantee_ref, business_justification, status, requested_at, requested_valid_to, tenant_id, requested_valid_from, updated_at) " +
+            $"VALUES ('r1791', 't1791', 'u-1', 'User', 'u-1', 'why', 'PENDING', {From}, {To}, 'tenant-a', {From}, {From})");
+        await ExecAsync(cs, "INSERT INTO VIRTUAL_FILTERS (id, tenant_id, name, source, definition_json, definition_hash, updated_at, evaluation_mode) " +
+            $"VALUES ('v1791', 'tenant-a', 'f', 'api', '{{}}', 'h', {From}, 'KeySet')");
+        await ExecAsync(cs, "INSERT INTO governance_manifest_proposals (id, tenant_id, scope_name, submitted_by, submitted_at, manifest_json, diff_json, state_hash, status, expires_at) " +
+            $"VALUES ('p1791', 'tenant-a', 's', 'u-1', {From}, '{{}}', '{{}}', 'h', 'Pending', {To})");
+        await ExecAsync(cs, "INSERT INTO table_write_policies (tenant_id, table_id, mode, allowed_operations_json, require_pk_predicate, require_row_filter, updated_by, updated_at) " +
+            $"VALUES ('tenant-a', 't1791', 'BoundedSingleTable', '[\"Insert\",\"Update\"]', {TrueLiteral}, {TrueLiteral}, 'u-1', {From})");
+
+        await RunAsync(cs, GovernanceMigrationMode.Apply);
+
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations WHERE version = 2 AND name = 'persisted_vocabulary'")).ShouldBe(1);
+        (await QueryAsync(cs, "SELECT effect FROM CONSENTS WHERE id = 'c1791'")).ShouldBe("ALLOW");
+        (await QueryAsync(cs, "SELECT grantee_type FROM CONSENTS WHERE id = 'c1791'")).ShouldBe("SERVICE_PRINCIPAL");
+        (await QueryAsync(cs, "SELECT requested_grantee_type FROM CONSENT_REQUESTS WHERE id = 'r1791'")).ShouldBe("USER");
+        (await QueryAsync(cs, "SELECT request_kind FROM CONSENT_REQUESTS WHERE id = 'r1791'")).ShouldBe("DATA", "the old default CONSENT is the data request kind");
+        (await QueryAsync(cs, "SELECT status FROM CONSENT_REQUESTS WHERE id = 'r1791'")).ShouldBe("PENDING");
+        (await QueryAsync(cs, "SELECT evaluation_mode FROM VIRTUAL_FILTERS WHERE id = 'v1791'")).ShouldBe("KEY_SET");
+        (await QueryAsync(cs, "SELECT status FROM VIRTUAL_FILTERS WHERE id = 'v1791'")).ShouldBe("ACTIVE", "the old default Active");
+        (await QueryAsync(cs, "SELECT status FROM governance_manifest_proposals WHERE id = 'p1791'")).ShouldBe("PENDING");
+        (await QueryAsync(cs, "SELECT mode FROM table_write_policies WHERE table_id = 't1791'")).ShouldBe("BOUNDED_SINGLE_TABLE");
+        (await QueryAsync(cs, "SELECT allowed_operations_json FROM table_write_policies WHERE table_id = 't1791'")).ShouldBe("[\"INSERT\",\"UPDATE\"]");
+
+        // The defaults use the new spelling.
+        await ExecAsync(cs, "INSERT INTO VIRTUAL_FILTERS (id, tenant_id, name, source, definition_json, definition_hash, updated_at) " +
+            $"VALUES ('v1791b', 'tenant-a', 'g', 'api', '{{}}', 'h', {From})");
+        (await QueryAsync(cs, "SELECT evaluation_mode FROM VIRTUAL_FILTERS WHERE id = 'v1791b'")).ShouldBe("LIVE");
+        (await QueryAsync(cs, "SELECT status FROM VIRTUAL_FILTERS WHERE id = 'v1791b'")).ShouldBe("ACTIVE");
+
+        // The CHECK constraints refuse a member name that is not a spelling variant of the vocabulary, and an unknown value.
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, "UPDATE CONSENTS SET grantee_type = 'ServicePrincipal' WHERE id = 'c1791'"));
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, "UPDATE CONSENTS SET effect = 'Permit' WHERE id = 'c1791'"));
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, "UPDATE VIRTUAL_FILTERS SET evaluation_mode = 'KeySet' WHERE id = 'v1791'"));
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, "UPDATE table_write_policies SET mode = '2' WHERE table_id = 't1791'"));
+
+        // A second Apply and a Verify run are no-ops.
+        await RunAsync(cs, GovernanceMigrationMode.Apply);
+        await RunAsync(cs, GovernanceMigrationMode.Verify);
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(ProbeVersion - 1);
+    });
+
+    /// <summary>Issue #1791: a stored value that is no spelling of its vocabulary makes step 0002 fail and roll back; nothing is rewritten.</summary>
+    [Fact]
+    public Task Step0002_UnknownStoredValue_FailsTheStep_AndRollsBack() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await RunAsync(cs, GovernanceMigrationMode.Apply, stepCap: 1);
+        const string From = "'2026-01-01T00:00:00+00:00'";
+        await ExecAsync(cs, "INSERT INTO CONSENTS (id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, tenant_id, object_pattern, data_source) " +
+            $"VALUES ('c1791a', 'Allow', 'User', 'u-1', {From}, {From}, 0, 'tenant-a', 'sch.*', 'src')");
+        await ExecAsync(cs, "INSERT INTO CONSENTS (id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, tenant_id, object_pattern, data_source) " +
+            $"VALUES ('c1791b', 'Permit', 'User', 'u-1', {From}, {From}, 0, 'tenant-a', 'sch.*', 'src')");
+
+        var ex = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply));
+
+        ex.Code.ShouldBe(GovernanceMigrationCodes.StepFailed);
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(1, "no history row for the failed step");
+        (await QueryAsync(cs, "SELECT effect FROM CONSENTS WHERE id = 'c1791a'")).ShouldBe("Allow", "the step is one transaction");
     });
 
     protected sealed class CaptureLogger<T>(List<string> sink) : ILogger<T>

@@ -139,10 +139,6 @@
         {
           "name": "ck_access_profile_assignment_decisions_decision",
           "definition": "CHECK (((decision)::text = ANY ((ARRAY[\u0027APPROVED\u0027::character varying, \u0027REJECTED\u0027::character varying, \u0027RENEWED\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_access_profile_assignment_decisions_subject_type",
-          "definition": "CHECK (((subject_type)::text = ANY ((ARRAY[\u0027USER\u0027::character varying, \u0027GROUP\u0027::character varying, \u0027ROLE\u0027::character varying])::text[])))"
         }
       ]
     },
@@ -313,16 +309,8 @@
       ],
       "checks": [
         {
-          "name": "ck_access_profile_assignments_kind",
-          "definition": "CHECK (((kind)::text = \u0027STANDARD\u0027::text))"
-        },
-        {
           "name": "ck_access_profile_assignments_status",
           "definition": "CHECK (((status)::text = ANY ((ARRAY[\u0027PENDING\u0027::character varying, \u0027APPROVED\u0027::character varying, \u0027REJECTED\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_access_profile_assignments_subject_type",
-          "definition": "CHECK (((subject_type)::text = ANY ((ARRAY[\u0027USER\u0027::character varying, \u0027GROUP\u0027::character varying, \u0027ROLE\u0027::character varying])::text[])))"
         }
       ]
     },
@@ -578,12 +566,7 @@
           "onDelete": "CASCADE"
         }
       ],
-      "checks": [
-        {
-          "name": "ck_approval_steps_decision",
-          "definition": "CHECK ((decision = ANY (ARRAY[\u0027APPROVED\u0027::text, \u0027REJECTED\u0027::text])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "audit_dead_letter",
@@ -982,16 +965,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_autheris_cdc_stream_events_kind",
-          "definition": "CHECK ((kind = ANY (ARRAY[1, 2, 3, 4])))"
-        },
-        {
-          "name": "ck_autheris_cdc_stream_events_operation",
-          "definition": "CHECK (((operation IS NULL) OR (operation = ANY (ARRAY[1, 2, 3, 4]))))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "autheris_cdc_stream_keys",
@@ -1159,12 +1133,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_autheris_cdc_streams_status",
-          "definition": "CHECK ((status = ANY (ARRAY[1, 2, 3, 4])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "autheris_cdc_watermarks",
@@ -1464,12 +1433,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_catalog_changes_kind",
-          "definition": "CHECK (((kind)::text = ANY ((ARRAY[\u0027UPSERT\u0027::character varying, \u0027REMOVED\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "catalog_discovery_artifacts",
@@ -1550,10 +1514,6 @@
         {
           "name": "ck_catalog_discovery_artifacts_import_no_stats",
           "definition": "CHECK ((((provenance)::text \u003C\u003E \u0027IMPORT\u0027::text) OR (statistics_json IS NULL)))"
-        },
-        {
-          "name": "ck_catalog_discovery_artifacts_provenance",
-          "definition": "CHECK (((provenance)::text = ANY ((ARRAY[\u0027UNKNOWN\u0027::character varying, \u0027IMPORT\u0027::character varying, \u0027UPLOAD\u0027::character varying])::text[])))"
         }
       ]
     },
@@ -1770,20 +1730,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_catalog_visibility_grants_approver_capacity",
-          "definition": "CHECK (((approver_capacity)::text = ANY ((ARRAY[\u0027DATA_OWNER\u0027::character varying, \u0027GOVERNANCE\u0027::character varying, \u0027IT_ADMIN\u0027::character varying, \u0027SELF_GRANT\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_catalog_visibility_grants_container_kind",
-          "definition": "CHECK (((container_kind)::text = ANY ((ARRAY[\u0027DOMAIN\u0027::character varying, \u0027DATA_PRODUCT\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_catalog_visibility_grants_grantee_type",
-          "definition": "CHECK (((grantee_type)::text = ANY ((ARRAY[\u0027USER\u0027::character varying, \u0027GROUP\u0027::character varying, \u0027SERVICE_PRINCIPAL\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "classification_mask_rules",
@@ -2293,12 +2240,7 @@
           "onDelete": "CASCADE"
         }
       ],
-      "checks": [
-        {
-          "name": "ck_consent_column_rules_access_level",
-          "definition": "CHECK ((access_level = ANY (ARRAY[0, 1, 2, 3])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "consent_event_deliveries",
@@ -2725,36 +2667,8 @@
       ],
       "checks": [
         {
-          "name": "ck_consent_requests_approver_capacity",
-          "definition": "CHECK (((approver_capacity IS NULL) OR ((approver_capacity)::text = ANY ((ARRAY[\u0027DATA_OWNER\u0027::character varying, \u0027GOVERNANCE\u0027::character varying, \u0027IT_ADMIN\u0027::character varying, \u0027SELF_GRANT\u0027::character varying])::text[]))))"
-        },
-        {
-          "name": "ck_consent_requests_container_kind",
-          "definition": "CHECK (((container_kind IS NULL) OR ((container_kind)::text = ANY ((ARRAY[\u0027DOMAIN\u0027::character varying, \u0027DATA_PRODUCT\u0027::character varying])::text[]))))"
-        },
-        {
-          "name": "ck_consent_requests_grant_kind",
-          "definition": "CHECK (((grant_kind)::text = ANY ((ARRAY[\u0027DATA\u0027::character varying, \u0027UNMASK\u0027::character varying, \u0027CATALOG\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_consent_requests_request_kind",
-          "definition": "CHECK (((request_kind)::text = ANY ((ARRAY[\u0027DATA\u0027::character varying, \u0027PROFILE_ASSIGNMENT\u0027::character varying, \u0027UNMASK\u0027::character varying, \u0027CATALOG\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_consent_requests_requested_grantee_type",
-          "definition": "CHECK ((requested_grantee_type = ANY (ARRAY[\u0027USER\u0027::text, \u0027GROUP\u0027::text, \u0027SERVICE_PRINCIPAL\u0027::text])))"
-        },
-        {
-          "name": "ck_consent_requests_status",
-          "definition": "CHECK ((status = ANY (ARRAY[\u0027PENDING\u0027::text, \u0027PENDING_SECOND_APPROVAL\u0027::text, \u0027PENDING_EXTERNAL_APPROVAL\u0027::text, \u0027APPROVED\u0027::text, \u0027REJECTED\u0027::text, \u0027WITHDRAWN\u0027::text, \u0027EXPIRED\u0027::text])))"
-        },
-        {
           "name": "ck_consent_requests_table",
           "definition": "CHECK (((table_id IS NOT NULL) OR ((request_kind)::text = ANY ((ARRAY[\u0027PROFILE_ASSIGNMENT\u0027::character varying, \u0027CATALOG\u0027::character varying])::text[]))))"
-        },
-        {
-          "name": "ck_consent_requests_workflow_mode",
-          "definition": "CHECK (((workflow_mode)::text = ANY ((ARRAY[\u0027INTERNAL\u0027::character varying, \u0027EXTERNAL\u0027::character varying])::text[])))"
         }
       ]
     },
@@ -2852,12 +2766,7 @@
           "onDelete": "CASCADE"
         }
       ],
-      "checks": [
-        {
-          "name": "ck_consent_row_filters_filter_type",
-          "definition": "CHECK ((filter_type = ANY (ARRAY[0, 2])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "consent_row_scopes",
@@ -3016,16 +2925,7 @@
       ],
       "indexes": [],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_consent_workflow_routes_mode",
-          "definition": "CHECK (((mode)::text = ANY ((ARRAY[\u0027INTERNAL\u0027::character varying, \u0027EXTERNAL\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_consent_workflow_routes_scope_kind",
-          "definition": "CHECK (((scope_kind)::text = ANY ((ARRAY[\u0027TENANT\u0027::character varying, \u0027DOMAIN\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "consent_write_rules",
@@ -3095,12 +2995,7 @@
           "onDelete": "CASCADE"
         }
       ],
-      "checks": [
-        {
-          "name": "ck_consent_write_rules_operation",
-          "definition": "CHECK ((operation = ANY (ARRAY[1, 2, 3, 4])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "consents",
@@ -3386,28 +3281,8 @@
       ],
       "checks": [
         {
-          "name": "ck_consents_approver_capacity",
-          "definition": "CHECK (((approver_capacity IS NULL) OR ((approver_capacity)::text = ANY ((ARRAY[\u0027DATA_OWNER\u0027::character varying, \u0027GOVERNANCE\u0027::character varying, \u0027IT_ADMIN\u0027::character varying, \u0027SELF_GRANT\u0027::character varying])::text[]))))"
-        },
-        {
           "name": "ck_consents_column_set_mode",
           "definition": "CHECK (((column_set_mode)::text = ANY ((ARRAY[\u0027EXPLICIT\u0027::character varying, \u0027ALL_NON_HIDDEN\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_consents_effect",
-          "definition": "CHECK ((effect = ANY (ARRAY[\u0027ALLOW\u0027::text, \u0027DENY\u0027::text])))"
-        },
-        {
-          "name": "ck_consents_grant_kind",
-          "definition": "CHECK (((grant_kind)::text = ANY ((ARRAY[\u0027DATA\u0027::character varying, \u0027UNMASK\u0027::character varying, \u0027CATALOG\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_consents_grant_source",
-          "definition": "CHECK (((grant_source)::text = ANY ((ARRAY[\u0027CONSENT_REQUEST\u0027::character varying, \u0027ACCESS_PROFILE\u0027::character varying, \u0027OWNER\u0027::character varying, \u0027BULK\u0027::character varying, \u0027DECLARATIVE\u0027::character varying, \u0027ACCESS_PLAN\u0027::character varying, \u0027SELF_GRANT\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_consents_grantee_type",
-          "definition": "CHECK ((grantee_type = ANY (ARRAY[\u0027USER\u0027::text, \u0027GROUP\u0027::text, \u0027SERVICE_PRINCIPAL\u0027::text])))"
         },
         {
           "name": "ck_consents_pattern_source",
@@ -3614,12 +3489,7 @@
       ],
       "indexes": [],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_data_product_versions_authority",
-          "definition": "CHECK (((authority)::text = ANY ((ARRAY[\u0027BASE_OWNER\u0027::character varying, \u0027DATA_PRODUCT_ADMIN\u0027::character varying, \u0027GIT_SYNC\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "data_products",
@@ -3779,28 +3649,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_data_products_authority",
-          "definition": "CHECK (((authority)::text = ANY ((ARRAY[\u0027BASE_OWNER\u0027::character varying, \u0027DATA_PRODUCT_ADMIN\u0027::character varying, \u0027GIT_SYNC\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_data_products_default_class",
-          "definition": "CHECK (((default_class IS NULL) OR ((default_class)::text = ANY ((ARRAY[\u0027PUBLIC\u0027::character varying, \u0027INTERNAL\u0027::character varying, \u0027CONFIDENTIAL\u0027::character varying, \u0027SECRET\u0027::character varying])::text[]))))"
-        },
-        {
-          "name": "ck_data_products_kind",
-          "definition": "CHECK (((kind)::text = ANY ((ARRAY[\u0027VIEW\u0027::character varying, \u0027PROCEDURE\u0027::character varying, \u0027SEMANTIC_MODEL\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_data_products_status",
-          "definition": "CHECK (((status)::text = ANY ((ARRAY[\u0027ACTIVE\u0027::character varying, \u0027STALE\u0027::character varying, \u0027INVALID\u0027::character varying, \u0027RETIRED\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_data_products_visibility",
-          "definition": "CHECK (((visibility)::text = ANY ((ARRAY[\u0027OPEN\u0027::character varying, \u0027ON_REQUEST\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "datasource_secrets",
@@ -3971,20 +3820,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_doc_links_category",
-          "definition": "CHECK (((category)::text = ANY ((ARRAY[\u0027RUNBOOK\u0027::character varying, \u0027ARCHITECTURE\u0027::character varying, \u0027ADR\u0027::character varying, \u0027API_ENDPOINT\u0027::character varying, \u0027ERROR_CODE\u0027::character varying, \u0027CONFIGURATION\u0027::character varying, \u0027GUIDE\u0027::character varying, \u0027\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_doc_links_source_kind",
-          "definition": "CHECK (((source_kind)::text = ANY ((ARRAY[\u0027DOCUMENT\u0027::character varying, \u0027APPLICATION\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_doc_links_target_kind",
-          "definition": "CHECK (((target_kind)::text = ANY ((ARRAY[\u0027TABLE\u0027::character varying, \u0027VIEW\u0027::character varying, \u0027PROCEDURE\u0027::character varying, \u0027COLUMN\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "doc_official_documents",
@@ -4077,12 +3913,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_doc_official_documents_category",
-          "definition": "CHECK (((category)::text = ANY ((ARRAY[\u0027RUNBOOK\u0027::character varying, \u0027ARCHITECTURE\u0027::character varying, \u0027ADR\u0027::character varying, \u0027API_ENDPOINT\u0027::character varying, \u0027ERROR_CODE\u0027::character varying, \u0027CONFIGURATION\u0027::character varying, \u0027GUIDE\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "doc_tenant_documents",
@@ -4182,12 +4013,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_doc_tenant_documents_category",
-          "definition": "CHECK (((category)::text = ANY ((ARRAY[\u0027RUNBOOK\u0027::character varying, \u0027ARCHITECTURE\u0027::character varying, \u0027ADR\u0027::character varying, \u0027API_ENDPOINT\u0027::character varying, \u0027ERROR_CODE\u0027::character varying, \u0027CONFIGURATION\u0027::character varying, \u0027GUIDE\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "doc_tenant_usage",
@@ -4323,12 +4149,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_external_workflow_systems_system_role",
-          "definition": "CHECK (((system_role)::text = ANY ((ARRAY[\u0027WORKFLOW\u0027::character varying, \u0027OBSERVER\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "functional_right_mappings",
@@ -4968,12 +4789,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_governance_manifest_proposals_status",
-          "definition": "CHECK (((status)::text = ANY ((ARRAY[\u0027PENDING\u0027::character varying, \u0027CONFIRMED\u0027::character varying, \u0027REJECTED\u0027::character varying, \u0027EXPIRED\u0027::character varying, \u0027SUPERSEDED\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "grant_record_heads",
@@ -5198,16 +5014,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_grant_records_grant_source",
-          "definition": "CHECK (((grant_source)::text = ANY ((ARRAY[\u0027CONSENT_REQUEST\u0027::character varying, \u0027ACCESS_PROFILE\u0027::character varying, \u0027OWNER\u0027::character varying, \u0027BULK\u0027::character varying, \u0027DECLARATIVE\u0027::character varying, \u0027ACCESS_PLAN\u0027::character varying, \u0027SELF_GRANT\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_grant_records_record_type",
-          "definition": "CHECK (((record_type)::text = ANY ((ARRAY[\u0027ISSUED\u0027::character varying, \u0027RENEWED\u0027::character varying, \u0027REVOKED\u0027::character varying, \u0027EXPIRED\u0027::character varying, \u0027REJECTED\u0027::character varying, \u0027REQUEST_EXPIRED\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "identity_group_members",
@@ -6049,16 +5856,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_procedure_definitions_origin",
-          "definition": "CHECK (((origin)::text = \u0027GIT\u0027::text))"
-        },
-        {
-          "name": "ck_procedure_definitions_state",
-          "definition": "CHECK (((state)::text = ANY ((ARRAY[\u0027ACTIVE\u0027::character varying, \u0027RETIRED\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "profile_assignment_items",
@@ -6120,12 +5918,7 @@
       ],
       "indexes": [],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_profile_assignment_items_owner_decision",
-          "definition": "CHECK (((owner_decision)::text = ANY ((ARRAY[\u0027PENDING\u0027::character varying, \u0027APPROVED\u0027::character varying, \u0027REJECTED\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "scim_realm_sync_state",
@@ -6761,10 +6554,6 @@
       ],
       "checks": [
         {
-          "name": "ck_table_relations_cardinality",
-          "definition": "CHECK ((cardinality = ANY (ARRAY[\u0027ONE_TO_MANY\u0027::text, \u0027MANY_TO_ONE\u0027::text, \u0027ONE_TO_ONE\u0027::text])))"
-        },
-        {
           "name": "ck_table_relations_source",
           "definition": "CHECK (((source)::text = ANY ((ARRAY[\u0027manual\u0027::character varying, \u0027dbt\u0027::character varying])::text[])))"
         }
@@ -6919,12 +6708,7 @@
           "onDelete": "NO_ACTION"
         }
       ],
-      "checks": [
-        {
-          "name": "ck_table_write_policies_mode",
-          "definition": "CHECK (((mode)::text = ANY ((ARRAY[\u0027READ_ONLY\u0027::character varying, \u0027BOUNDED_SINGLE_TABLE\u0027::character varying, \u0027FULL\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "tables",
@@ -7078,10 +6862,6 @@
       ],
       "foreignKeys": [],
       "checks": [
-        {
-          "name": "ck_tables_data_source_type",
-          "definition": "CHECK ((data_source_type = ANY (ARRAY[0, 1, 2, 3, 7])))"
-        },
         {
           "name": "ck_tables_object_kind",
           "definition": "CHECK (((object_kind)::text = ANY ((ARRAY[\u0027table\u0027::character varying, \u0027view\u0027::character varying, \u0027metric_view\u0027::character varying, \u0027procedure\u0027::character varying, \u0027semantic_model\u0027::character varying])::text[])))"
@@ -7452,12 +7232,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_uc_grant_provisioning_state",
-          "definition": "CHECK (((state)::text = ANY ((ARRAY[\u0027PENDING\u0027::character varying, \u0027PROVISIONED\u0027::character varying, \u0027UNSUPPORTED\u0027::character varying, \u0027FAILED\u0027::character varying, \u0027REVOKED\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "uc_provisioned_privileges",
@@ -7570,16 +7345,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_uc_provisioned_privileges_securable_type",
-          "definition": "CHECK (((securable_type)::text = ANY ((ARRAY[\u0027CATALOG\u0027::character varying, \u0027SCHEMA\u0027::character varying, \u0027TABLE\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_uc_provisioned_privileges_state",
-          "definition": "CHECK (((state)::text = ANY ((ARRAY[\u0027PENDING\u0027::character varying, \u0027APPLIED\u0027::character varying, \u0027REVOKE_PENDING\u0027::character varying, \u0027FAILED\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "uc_provisioning_fences",
@@ -8351,16 +8117,7 @@
       ],
       "indexes": [],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_virtual_filters_evaluation_mode",
-          "definition": "CHECK (((evaluation_mode)::text = ANY ((ARRAY[\u0027LIVE\u0027::character varying, \u0027KEY_SET\u0027::character varying])::text[])))"
-        },
-        {
-          "name": "ck_virtual_filters_status",
-          "definition": "CHECK (((status)::text = ANY ((ARRAY[\u0027ACTIVE\u0027::character varying, \u0027REJECTED\u0027::character varying])::text[])))"
-        }
-      ]
+      "checks": []
     },
     {
       "name": "webhook_outbox",
@@ -8533,16 +8290,7 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [
-        {
-          "name": "ck_webhook_outbox_source",
-          "definition": "CHECK ((source = ANY (ARRAY[0, 1])))"
-        },
-        {
-          "name": "ck_webhook_outbox_state",
-          "definition": "CHECK ((state = ANY (ARRAY[0, 1, 2, 3])))"
-        }
-      ]
+      "checks": []
     }
   ]
 }
