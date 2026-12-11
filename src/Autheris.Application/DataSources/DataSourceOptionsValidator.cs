@@ -62,12 +62,32 @@ public sealed class DataSourceOptionsValidator : IValidateOptions<DataSourceConf
                 }
 
                 ValidateProfile(sourceName, profile, failures);
+                ValidateEffectivePoolSizes(sourceName, profile, options.Defaults, failures);
             }
         }
 
         return failures.Count > 0
             ? ValidateOptionsResult.Fail(failures)
             : ValidateOptionsResult.Success;
+    }
+
+    /// <summary>
+    /// A source profile inherits each pool size it does not set from <c>Defaults</c>; the merged pair must still have min not above max,
+    /// or every open of the source fails. A conflict within one profile is already reported by <see cref="ValidateProfile"/>.
+    /// </summary>
+    private static void ValidateEffectivePoolSizes(string sourceName, DataSourceProfileOptions? profile, DataSourceProfileOptions? defaults, List<string> failures)
+    {
+        if (profile == null || (profile.MinPoolSize.HasValue && profile.MaxPoolSize.HasValue))
+            return;
+
+        int? min = profile.MinPoolSize ?? defaults?.MinPoolSize;
+        int? max = profile.MaxPoolSize ?? defaults?.MaxPoolSize;
+        if (min.HasValue && max.HasValue && min.Value > max.Value)
+        {
+            var minOrigin = profile.MinPoolSize.HasValue ? sourceName : "Defaults";
+            var maxOrigin = profile.MaxPoolSize.HasValue ? sourceName : "Defaults";
+            failures.Add($"{sourceName}: the effective MinPoolSize ({min.Value}, from {minOrigin}) exceeds the effective MaxPoolSize ({max.Value}, from {maxOrigin}); set both on the profile or align Defaults.");
+        }
     }
 
     private static void ValidateProfile(string prefix, DataSourceProfileOptions? profile, List<string> failures)

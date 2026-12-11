@@ -280,6 +280,14 @@ public sealed class SqlServerWindowsAuthOptions
     /// See <see cref="ManagedNtlmPolicy"/>.
     /// </summary>
     public bool? UseManagedNtlm { get; init; }
+
+    /// <summary>
+    /// Diagnosis only (default <c>false</c>): <c>true</c> makes the managed NTLM path send no TLS channel binding for this source. This weakens
+    /// Extended Protection for Authentication (EPA): a server that requires EPA rejects the login (error 18452), and a server that allows it
+    /// accepts a login that is no longer bound to the TLS session. Use it only to test whether channel binding causes a managed NTLM failure,
+    /// then turn it off again. A warning is logged when it is on. It has no effect on TLS itself or on the native GSSAPI path.
+    /// </summary>
+    public bool DisableChannelBinding { get; init; }
 }
 
 /// <summary>

@@ -19,7 +19,7 @@ public sealed partial class OptionsBudgetTests(ITestOutputHelper output)
     internal const int TargetUndocumentedProperties = 0;
 
     private const int CeilingOptionsClasses = 164; // owner default decisions: +1 DataProtectionCertificateOptions (#1780, 2026-12-09), +1 DataProtectionKeyRingOptions (#1735, 2026-12-08)
-    private const int CeilingSettableProperties = 958; // owner decisions: +5 DataProtection Certificate/DecryptionCertificates/Path/KeyPath/PasswordRef (#1780, 2026-12-09), +1 DataProtection:KeyDirectory (#1735, 2026-12-08), +1 AggregateRowCostWeight (#1572), +1 RowLimits:OData (#1556 C3); previously 950 (#1564 on #1551)
+    private const int CeilingSettableProperties = 959; // owner decisions: +1 WindowsAuth:DisableChannelBinding (#1825, 2026-12-11), +5 DataProtection Certificate/DecryptionCertificates/Path/KeyPath/PasswordRef (#1780, 2026-12-09), +1 DataProtection:KeyDirectory (#1735, 2026-12-08), +1 AggregateRowCostWeight (#1572), +1 RowLimits:OData (#1556 C3); previously 950 (#1564 on #1551)
     private const int CeilingEnabledFlags = 52;
     private const int CeilingUndocumentedProperties = 151;
 

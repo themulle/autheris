@@ -130,6 +130,11 @@ public sealed class LogRedactionProcessor : BaseProcessor<LogRecord>
             key.Equals("ErrorCode", StringComparison.OrdinalIgnoreCase) ||
             key.Equals("TraceId", StringComparison.OrdinalIgnoreCase) ||
             key.Equals("DataSource", StringComparison.OrdinalIgnoreCase) ||
+            // the driver message of a provider error, logged only after ProviderErrorDetails replaced every bound value, quoted literal
+            // and echoed data value
+            key.Equals("ProviderMessage", StringComparison.Ordinal) ||
+            // the bounded message of a managed NTLM negotiation step, scrubbed by ManagedNtlmFailure.BoundMessage (runtime/OpenSSL texts, no credentials)
+            key.Equals("NtlmExceptionMessage", StringComparison.Ordinal) ||
             key.Equals("Table", StringComparison.OrdinalIgnoreCase))
         {
             return false;

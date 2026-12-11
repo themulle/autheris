@@ -33,7 +33,8 @@ public sealed class SqlServerWindowsAuthException : InvalidOperationException, I
         int? sqlClass = null,
         string? ntlmStatus = null,
         string? ntlmStep = null,
-        string? ntlmExceptionType = null)
+        string? ntlmExceptionType = null,
+        string? ntlmExceptionMessage = null)
         : base(message, innerException)
     {
         Category = category;
@@ -43,6 +44,7 @@ public sealed class SqlServerWindowsAuthException : InvalidOperationException, I
         NtlmStatus = ntlmStatus;
         NtlmStep = ntlmStep;
         NtlmExceptionType = ntlmExceptionType;
+        NtlmExceptionMessage = ntlmExceptionMessage;
         InnerExceptionType = innerException?.GetType().Name;
 
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -52,6 +54,7 @@ public sealed class SqlServerWindowsAuthException : InvalidOperationException, I
         if (ntlmStatus is not null) fields["NtlmStatus"] = ntlmStatus;
         if (ntlmStep is not null) fields["NtlmStep"] = ntlmStep;
         if (ntlmExceptionType is not null) fields["NtlmExceptionType"] = ntlmExceptionType;
+        if (ntlmExceptionMessage is not null) fields["NtlmExceptionMessage"] = ntlmExceptionMessage;
         if (InnerExceptionType is not null) fields["InnerExceptionType"] = InnerExceptionType;
         DiagnosticFields = fields;
     }
@@ -71,6 +74,9 @@ public sealed class SqlServerWindowsAuthException : InvalidOperationException, I
     public string? NtlmStep { get; }
 
     public string? NtlmExceptionType { get; }
+
+    /// <summary>Bounded, scrubbed message of the exception a managed NTLM step threw (<see cref="ManagedNtlmFailure.ExceptionMessage"/>).</summary>
+    public string? NtlmExceptionMessage { get; }
 
     public string? InnerExceptionType { get; }
 

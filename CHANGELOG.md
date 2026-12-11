@@ -21,6 +21,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.8.2] - 2026-12-11
+
+Patch release with follow-ups to the SQL Server source recovery of 2.8.1 (#1815) and the managed NTLM outage (#1825). No schema changes; one optional diagnosis setting (`WindowsAuth:DisableChannelBinding`, default off). Upgrade from 2.8.1 if a SQL Server source sees client aborts, statement deadlines or command timeouts: 2.8.1 cleared the whole pool of the source on each of them. Also upgrade if a managed NTLM source fails with `GenClientContext` until a restart.
+
+### Fixed
+- A cancelled or timed-out SQL Server statement (client abort, statement deadline, command timeout, "Operation cancelled by user", number 0 class 11 to 19, `3980`) on a session that is still open no longer clears the pool of the source and forces every caller to log in again (#1815). The ANSI pin and verification run on every rental now act as the probe of a pooled session: a session that fails them has its pool cleared and the rental is retried once with a fresh session, so a poisoned session is still never handed out. Fatal (class 20 or higher) and transport errors still clear the pool. The pool of one data source is cleared at most once every 5 s; skipped clears are counted in `autheris.datasource.connection.evictions.suppressed{data_source,reason}`, and rental probe failures in `autheris.datasource.connection.evictions` with `reason="probe_failed"`.
+- The redacted driver message of a provider error (`ProviderMessage`, added in 2.8.1) now reaches the logs; the log redactor replaced it with `[redacted]` like every other field ending in `Message` (#1815).
+- Startup fails with a clear message when a data source profile inherits a pool size from `Gateway:DataSources:Configuration:Defaults` and the merged `MinPoolSize` exceeds `MaxPoolSize`; before, every open of that source failed at runtime (#1815).
+- CDC and custom-query pollers get the pool and timeout profile of their data source instead of `Defaults`, and their connection evictions are recorded under the source name, so the readiness check sees them (#1815).
+- `docker-compose.yml` pins the 2.8.1 image by digest instead of 2.7.0, whose base image carries HIGH vulnerabilities and lacks the 2.8.1 recovery (#1815).
+- Managed NTLM SQL Server sources keep the negotiation state per physical connection (#1825). Before, the `NegotiateAuthentication` and the TLS channel binding lived on the provider instance, which SqlClient shares among all physical connections of a pool, so a second login could dispose the state of a login that was still running. A released or invalid channel binding is never used.
+- Managed NTLM SQL Server sources are pooled again (#1825). SqlClient compares the SSPI provider of a pool key by reference, and the gateway created a new provider for every open, so every open got its own pool and a full NTLM login (every readiness probe every 15 s, every statement), and each open left an idle physical session behind until SqlClient closed it 2 to 8 minutes later. The gateway now reuses one provider per source configuration; a rotated password gives a new provider and pool. Measured without a server: 100 sequential plus 32 concurrent opens of one source create 1 pool group instead of 132.
+- A managed NTLM open that fails with an SSPI error (`GenClientContext`) clears the pool of the connection (at most once every 5 s per source) and drops the source's cached provider, so the next open starts with a new one. The clear is counted in `autheris.datasource.connection.evictions{reason="sspi_failed"}` and degrades the `DataSources` readiness component. The login is not retried (#1825).
+- The readiness probe warning and the WebSQL provider error log carry the reason for a Windows authentication failure as fields: `WindowsAuthFailureCategory`, `NtlmStep`, `NtlmStatus`, `NtlmExceptionType` and `NtlmExceptionMessage` (bounded and scrubbed). Before, the reason was only in the redacted exception message (#1825).
+
+### Added
+- `DataSources:Connections:<name>:WindowsAuth:DisableChannelBinding` (default `false`), a diagnosis-only switch: the managed NTLM path sends no TLS channel binding for that source. This weakens Extended Protection for Authentication, and a warning is logged when it is on. See the operations runbook, section 9.6 (#1825).
+
 ## [2.8.1] - 2026-12-10
 
 Patch release for the container images and SQL Server source recovery (#1810). The v2.8.0 `autheris-full` image was not published: its release vulnerability gate found HIGH vulnerabilities in the .NET 11.0.0 runtime of the base image, which became known after the core image had been scanned. The release binaries were not affected (they are built with SDK 11.0.101 and ship runtime 11.0.1).

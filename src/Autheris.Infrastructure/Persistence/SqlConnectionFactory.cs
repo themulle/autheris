@@ -65,7 +65,16 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
     /// <summary>Dirty read for SQL Server sessions of data sources with <c>ReadUncommitted</c> (reads take no shared locks).</summary>
     public const string SqlServerReadUncommittedSql = "SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED";
 
-    public async Task<DbConnection> CreateOpenConnectionAsync(DataSourceConnectionOptions options, CancellationToken ct = default)
+    /// <summary>Test seam: creates the SQL Server driver connection instead of <see cref="SqlConnection"/>.</summary>
+    internal Func<string, DbConnection>? SqlServerDriverConnectionFactory { get; init; }
+
+    /// <summary>Test seam: clears the pool of a SQL Server driver connection (default <see cref="SqlClientPoolEvictor"/>).</summary>
+    internal ISourcePoolEvictor? SqlServerPoolEvictor { get; init; }
+
+    public Task<DbConnection> CreateOpenConnectionAsync(DataSourceConnectionOptions options, CancellationToken ct = default) =>
+        CreateOpenConnectionAsync(options, retryFailedProbe: true, ct);
+
+    private async Task<DbConnection> CreateOpenConnectionAsync(DataSourceConnectionOptions options, bool retryFailedProbe, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (DataSourceProvider.Is(options.Provider, DatabaseDialect.Databricks))
@@ -130,7 +139,7 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
 
         DbConnection connection = dialect switch
         {
-            DatabaseDialect.SqlServer => CreateSqlServerConnection(connectionString, sqlServerSspiProvider),
+            DatabaseDialect.SqlServer => SqlServerDriverConnectionFactory?.Invoke(connectionString) ?? CreateSqlServerConnection(connectionString, sqlServerSspiProvider),
             DatabaseDialect.PostgreSql => new Npgsql.NpgsqlConnection(WithNoTypeLoading(connectionString)),
             // CR-ADG-07: the raw driver connection never leaves this factory; every command is created with BindByName = true.
             DatabaseDialect.Oracle => new BindByNameOracleConnection(new OracleConnection(connectionString)),
@@ -139,9 +148,10 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
 
         // SQL Server: a failure that leaves the session unusable (here or in any later command or read) clears the pool of the connection.
         var recovery = dialect == DatabaseDialect.SqlServer
-            ? new SqlServerConnectionRecovery(ResolveDataSourceName(options, matchWriteConnection: true), null, _services?.GetService<SourceConnectionFailureTracker>(), _logger)
+            ? new SqlServerConnectionRecovery(ResolveDataSourceName(options, matchWriteConnection: true), SqlServerPoolEvictor, _services?.GetService<SourceConnectionFailureTracker>(), _logger)
             : null;
 
+        var opened = false;
         try
         {
             try
@@ -154,6 +164,16 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
                 var classified = SqlServerWindowsAuthConfigurator.ClassifyOpenException(
                     openEx, options, managedNtlmUsed: managedProvider is not null, managedNtlmFailure: managedProvider?.LastFailure);
                 _loginBreaker.RecordFailure(options, classified);
+                if (managedProvider is not null && classified is SqlServerWindowsAuthException { Category: SqlServerWindowsAuthFailureCategory.NtlmNegotiation })
+                {
+                    // the client could not build the NTLM token: drop the pool (rate-limited) and, with it, the shared provider of that
+                    // pool, so the next open starts from a fresh pool and provider and no state of this login is kept
+                    if (recovery?.ObserveSspiFailure(connection, openEx) == true)
+                    {
+                        ManagedNtlmProviderCache.Shared.Invalidate(managedProvider);
+                    }
+                }
+
                 throw classified;
             }
 
@@ -161,6 +181,8 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
             {
                 _loginBreaker.RecordSuccess(options);
             }
+
+            opened = true;
 
             if (connection is Npgsql.NpgsqlConnection pgConn)
             {
@@ -198,9 +220,10 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
                 }
             }
 
-            if (connection is SqlConnection)
+            if (dialect == DatabaseDialect.SqlServer)
             {
-                // WP-X0b: ANSI options are pinned on every rental; pooled sessions are reset to the login defaults.
+                // WP-X0b: ANSI options are pinned on every rental; pooled sessions are reset to the login defaults. This is also the
+                // probe of a pooled session: one a cancelled or timed-out command left unusable fails here and is never handed out.
                 await using var ansiCmd = connection.CreateCommand();
                 ansiCmd.CommandText = SessionPinning.SqlServerAnsiPinSql;
                 await ansiCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -210,7 +233,7 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
                 SessionPinning.EnsurePinned(Convert.ToInt32(await verifyCmd.ExecuteScalarAsync(ct).ConfigureAwait(false)) == 1, "ansi_options");
             }
 
-            if (options.ReadUncommitted && connection is SqlConnection)
+            if (options.ReadUncommitted && dialect == DatabaseDialect.SqlServer)
             {
                 // Pooled connections are reset to the default isolation level, so the setting is applied on every open.
                 await using var isolationCmd = connection.CreateCommand();
@@ -223,15 +246,26 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
         }
         catch (Exception ex)
         {
-            // a pooled session that fails its pinning commands must not be handed out again
-            if (connection.State != System.Data.ConnectionState.Closed)
+            // a pooled session that fails its pinning commands must not be handed out again: its pool is cleared and the rental is retried
+            // once with a fresh session. A rental the caller cancelled is not retried and only clears the pool for a broken session.
+            var probeFailed = opened && recovery is not null && !ct.IsCancellationRequested;
+            if (probeFailed)
+            {
+                recovery!.ObserveFailedProbe(connection, ex);
+            }
+            else if (connection.State != System.Data.ConnectionState.Closed)
             {
                 recovery?.Observe(connection, ex);
             }
 
             await connection.DisposeAsync().ConfigureAwait(false);
-            throw;
+            if (!probeFailed || !retryFailedProbe)
+            {
+                throw;
+            }
         }
+
+        return await CreateOpenConnectionAsync(options, retryFailedProbe: false, ct).ConfigureAwait(false);
     }
 
     /// <summary>Npgsql loads types from <c>pg_type</c>/<c>pg_catalog</c> on first open; that is a metadata read on Autheris's behalf and stays off.</summary>
@@ -281,6 +315,13 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
             "SQL Server data source authentication path: {AuthPath} (managed NTLM setting: {UseManagedNtlm}).",
             SqlServerWindowsAuthConfigurator.DescribeAuthPath(options),
             ManagedNtlmPolicy.Resolve(options.WindowsAuth?.UseManagedNtlm));
+
+        if (options.WindowsAuth is { DisableChannelBinding: true })
+        {
+            _logger.LogWarning(
+                "SQL Server data source {DataSource} has WindowsAuth:DisableChannelBinding=true: managed NTLM sends no TLS channel binding, which weakens Extended Protection for Authentication. Use it for diagnosis only and turn it off again.",
+                ResolveDataSourceName(options, matchWriteConnection: true) ?? "unnamed");
+        }
     }
 
     private async Task<DbConnection> CreateDatabricksConnectionAsync(DataSourceConnectionOptions options, CancellationToken ct)
@@ -305,31 +346,37 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
     }
 
     /// <summary>
-    /// The configured name of <paramref name="options"/>: the entry of <c>Gateway:DataSources:Connections</c> it is (by identity) or, with
-    /// <paramref name="matchWriteConnection"/>, the entry whose write connection it was derived from.
+    /// The configured name of <paramref name="options"/> in <c>Gateway:DataSources:Connections</c>: the entry it is (by identity, in the
+    /// startup or the current configuration snapshot), else the one entry with the same provider and connection string (callers such as
+    /// CDC hand over an entry of another snapshot) or, with <paramref name="matchWriteConnection"/>, whose write connection it was derived
+    /// from. Null when no entry or more than one entry matches.
     /// </summary>
     private string? ResolveDataSourceName(DataSourceConnectionOptions options, bool matchWriteConnection)
     {
-        if (_services?.GetService<IOptions<GatewayOptions>>()?.Value.DataSources.Connections is not { } connections)
+        var startup = _services?.GetService<IOptions<GatewayOptions>>()?.Value.DataSources.Connections;
+        var current = _services?.GetService<IOptionsMonitor<GatewayOptions>>()?.CurrentValue.DataSources.Connections;
+        if ((FindByIdentity(startup, options) ?? FindByIdentity(current, options)) is { } byIdentity)
+        {
+            return byIdentity;
+        }
+
+        var connections = current ?? startup;
+        if (connections is null)
         {
             return null;
         }
 
-        foreach (var (name, candidate) in connections)
-        {
-            if (ReferenceEquals(candidate, options))
-            {
-                return name;
-            }
-        }
+        return FindUnique(connections, options, static c => c.ConnectionString)
+            ?? (matchWriteConnection ? FindUnique(connections, options, static c => c.WriteConnectionString) : null);
+    }
 
-        if (matchWriteConnection)
+    private static string? FindByIdentity(Dictionary<string, DataSourceConnectionOptions>? connections, DataSourceConnectionOptions options)
+    {
+        if (connections is not null)
         {
             foreach (var (name, candidate) in connections)
             {
-                if (!string.IsNullOrEmpty(candidate.WriteConnectionString) &&
-                    string.Equals(candidate.WriteConnectionString, options.ConnectionString, StringComparison.Ordinal) &&
-                    string.Equals(candidate.Provider, options.Provider, StringComparison.OrdinalIgnoreCase))
+                if (ReferenceEquals(candidate, options))
                 {
                     return name;
                 }
@@ -337,6 +384,29 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
         }
 
         return null;
+    }
+
+    private static string? FindUnique(
+        Dictionary<string, DataSourceConnectionOptions> connections, DataSourceConnectionOptions options, Func<DataSourceConnectionOptions, string?> connectionString)
+    {
+        string? found = null;
+        foreach (var (name, candidate) in connections)
+        {
+            var candidateConnectionString = connectionString(candidate);
+            if (!string.IsNullOrEmpty(candidateConnectionString) &&
+                string.Equals(candidateConnectionString, options.ConnectionString, StringComparison.Ordinal) &&
+                string.Equals(candidate.Provider, options.Provider, StringComparison.OrdinalIgnoreCase))
+            {
+                if (found is not null)
+                {
+                    return null;
+                }
+
+                found = name;
+            }
+        }
+
+        return found;
     }
 
     /// <summary>
