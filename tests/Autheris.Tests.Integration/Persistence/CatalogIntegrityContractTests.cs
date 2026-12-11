@@ -383,6 +383,33 @@ public sealed class PostgreSqlGovernanceDataIntegrityTests
         findings.ShouldContain(f => f.StartsWith("TABLES: case-insensitive duplicate natural keys", StringComparison.Ordinal));
         findings.ShouldAllBe(f => !f.Contains("Emp", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task Checks_ReportPolicyEpochNaturalKeyDrift()
+    {
+        await using var db = await PostgreSqlTestDatabase.CreateAsync();
+        if (!db.IsAvailable)
+        {
+            return;
+        }
+
+        await GovernanceSchemaTestSupport.RunPostgreSqlAsync(db.ConnectionString, GovernanceMigrationMode.Apply);
+        var id = Guid.NewGuid().ToString();
+        await ExecAsync(db.ConnectionString,
+            $"INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active) VALUES ('{id}', 'Test', 'hr', 'dbo', 'Emp', 'a', 1); " +
+            $"INSERT INTO POLICY_EPOCHS (table_id, domain, schema_name, table_name, epoch, updated_at) VALUES ('{id}', 'HR', 'dbo', 'emp', 1, CURRENT_TIMESTAMP);");
+
+        await using var conn = new NpgsqlConnection(db.ConnectionString);
+        await conn.OpenAsync();
+        (await GovernanceDataIntegrityChecks.FindViolationsAsync(conn, string.Empty, CancellationToken.None))
+            .ShouldNotContain(f => f.StartsWith("POLICY_EPOCHS: natural key differs", StringComparison.Ordinal), "a case-only difference is the same key");
+
+        await ExecAsync(db.ConnectionString, $"UPDATE POLICY_EPOCHS SET domain = 'finance' WHERE table_id = '{id}';");
+        var findings = await GovernanceDataIntegrityChecks.FindViolationsAsync(conn, string.Empty, CancellationToken.None);
+
+        findings.ShouldContain("POLICY_EPOCHS: natural key differs from TABLES (1)");
+        findings.ShouldAllBe(f => !f.Contains("finance", StringComparison.Ordinal));
+    }
 }
 
 file sealed class CatalogIntegrityHostEnvironment : IHostEnvironment
