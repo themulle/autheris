@@ -236,7 +236,7 @@ public sealed class GovernanceSchemaShapeConstraintTests
     [InlineData("postgresql", "lineage_nodes", "ck_lineage_nodes_node_type")]
     [InlineData("sqlserver", "OBJECT_PROTECTION", "CK_OBJECT_PROTECTION_SOURCE")]
     [InlineData("sqlserver", "COLUMN_CLASSIFICATIONS", "CK_COLUMN_CLASSIFICATIONS_SOURCE")]
-    [InlineData("sqlserver", "ACCESS_PROFILE_ASSIGNMENTS", "CK_ACCESS_PROFILE_ASSIGNMENTS_STATUS")]
+    [InlineData("sqlserver", "ACCESS_PROFILE_ASSIGNMENTS", "ck_access_profile_assignments_status")]
     [InlineData("sqlserver", "CONSENT_EVENT_HEADS", "CK_CONSENT_EVENT_HEADS_SEQ")]
     [InlineData("sqlserver", "LINEAGE_NODES", "CK_LINEAGE_NODES_NODE_TYPE")]
     public void FoldedAndNewChecks_ArePartOfTheBaseShape(string engine, string table, string check) =>
