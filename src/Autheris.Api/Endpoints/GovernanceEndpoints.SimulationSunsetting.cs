@@ -84,7 +84,7 @@ public static partial class GovernanceEndpoints
                 title: "Gone",
                 extraExtensions: new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
-                    ["phase"] = evaluation.Phase.ToString(),
+                    ["phase"] = evaluation.Phase.ToWire(),
                     ["sunsetDate"] = evaluation.SunsetDate,
                     ["replacement"] = evaluation.Rule.ReplacementField
                 });
@@ -106,7 +106,7 @@ public static partial class GovernanceEndpoints
                 title: "Upgrade Required",
                 extraExtensions: new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
-                    ["phase"] = evaluation.Phase.ToString(),
+                    ["phase"] = evaluation.Phase.ToWire(),
                     ["sunsetDate"] = evaluation.SunsetDate,
                     ["replacement"] = evaluation.Rule.ReplacementField
                 });

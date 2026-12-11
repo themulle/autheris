@@ -172,12 +172,12 @@ public static partial class VirtualFilterEndpoints
         updated_at = f.UpdatedAt
     };
 
-    private static object ProfileView(VirtualFilterAccessProfile p) => new
+    internal static object ProfileView(VirtualFilterAccessProfile p) => new
     {
         id = p.Id,
         tenant = p.TenantId.Value,
         name = p.Name,
-        grantee = new { type = p.GranteeType.ToString().ToLowerInvariant(), sid = p.GranteeSid?.Value },
+        grantee = new { type = p.GranteeType.ToWire(), sid = p.GranteeSid?.Value },
         scope = p.Scope,
         uncovered = p.Uncovered is { } uncovered ? VirtualFilterBindingValidator.FormatEnum(uncovered) : null,
         bindings = p.Bindings.Select(b => new

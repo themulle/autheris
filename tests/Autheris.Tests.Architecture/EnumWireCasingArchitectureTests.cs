@@ -52,20 +52,16 @@ public sealed class EnumWireCasingArchitectureTests
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> EnumToStringAllowlist = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["Autheris.Api.Endpoints.AdminWritePrivilegesEndpoints.BuildPrivilegesReport -> Autheris.Domain.Common.DatabaseDialect"] =
-            "pre-existing response value outside the #1817 field list; ratchet baseline, migrate with a breaking-change note",
         ["Autheris.Api.Endpoints.CatalogApiEndpoints.PutDatasetDefinitionHandler -> Autheris.Domain.Common.DatabaseDialect"] =
             "persisted source type of the stored table metadata, not a response value",
         ["Autheris.Api.Endpoints.ConsentApiEndpoints.RevokeCatalogGrantAsync -> Autheris.Application.Governance.Requests.GrantRevokeCapacity"] =
             "audit DetailsJson keeps the persisted PascalCase spelling",
         ["Autheris.Api.Endpoints.GovernanceEndpoints.CreateBulkConsentAsync -> Autheris.Domain.Model.MaskingPolicyMode"] =
-            "audit DetailsJson keeps the persisted PascalCase spelling; the response maskingMode is pre-existing response value outside the #1817 field list; ratchet baseline, migrate with a breaking-change note",
+            "audit DetailsJson keeps the persisted PascalCase spelling (the response maskingMode uses ToWire, #1822)",
         ["Autheris.Api.Endpoints.GovernanceEndpoints.DecideProfileAssignmentAsync -> Autheris.Domain.Model.AccessProfileAssignmentStatus"] =
             "single-word members upper-cased, identical to the wire spelling",
         ["Autheris.Api.Endpoints.GovernanceEndpoints.DecideProfileAssignmentAsync -> Autheris.Domain.Model.MaskingPolicyMode"] =
             "audit DetailsJson keeps the persisted PascalCase spelling",
-        ["Autheris.Api.Endpoints.GovernanceEndpoints.EvaluateSunsettingAsync -> Autheris.Domain.Model.SunsettingPhase"] =
-            "pre-existing response value outside the #1817 field list; ratchet baseline, migrate with a breaking-change note",
         ["Autheris.Api.Endpoints.HealthEndpoints.HandleReadyAsync -> Autheris.Api.Hosting.Warmup.ExecutorGateState"] =
             "operator health probe body, not a client API contract",
         ["Autheris.Api.Endpoints.HealthEndpoints.HandleReadyAsync -> Autheris.Api.Hosting.Warmup.WarmupPhase"] =
@@ -78,16 +74,10 @@ public sealed class EnumWireCasingArchitectureTests
             "operator diagnostics body, not a client API contract",
         ["Autheris.Api.Endpoints.VirtualFilterEndpoints.AuditDeniedAsync -> Autheris.Domain.Security.GatewayRole"] =
             "audit DetailsJson keeps the persisted PascalCase spelling",
-        ["Autheris.Api.Endpoints.VirtualFilterEndpoints.ExplanationView -> Autheris.Domain.Common.DatabaseDialect"] =
-            "pre-existing response value outside the #1817 field list; ratchet baseline, migrate with a breaking-change note",
         ["Autheris.Api.Endpoints.VirtualFilterEndpoints.ProfileView -> Autheris.Domain.Model.FilterObjectKinds"] =
             "flags value (comma list), no single wire member",
-        ["Autheris.Api.Endpoints.VirtualFilterEndpoints.ProfileView -> Autheris.Domain.Model.GranteeType"] =
-            "pre-existing response value outside the #1817 field list; ratchet baseline, migrate with a breaking-change note",
         ["Autheris.Application.Mcp.Services.McpDocTools.ExecuteDepositDocumentationAsync -> Autheris.Domain.Model.DocCategory"] =
-            "pre-existing response value outside the #1817 field list; ratchet baseline, migrate with a breaking-change note",
-        ["Autheris.Application.Mcp.Services.McpDocTools.ExecuteReadDocumentAsync -> Autheris.Domain.Model.DocCategory"] =
-            "pre-existing response value outside the #1817 field list; ratchet baseline, migrate with a breaking-change note"
+            "audit DetailsJson keeps the persisted PascalCase spelling",
     };
 
     [Fact]

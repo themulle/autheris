@@ -287,7 +287,7 @@ public static class AdminWritePrivilegesEndpoints
         public bool RequiresDelete { get; set; }
     }
 
-    private static object BuildPrivilegesReport(
+    internal static object BuildPrivilegesReport(
         string dataSourceName,
         DatabaseDialect dialect,
         TenantId tenantId,
@@ -369,7 +369,7 @@ public static class AdminWritePrivilegesEndpoints
         return new
         {
             dataSource = dataSourceName,
-            dialect = dialect.ToString(),
+            dialect = dialect.ToWire(),
             tenantId = tenantId.Value,
             tables = tableEntries,
             grantStatements = statements,

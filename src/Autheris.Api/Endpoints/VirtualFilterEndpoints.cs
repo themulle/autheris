@@ -129,11 +129,11 @@ public static partial class VirtualFilterEndpoints
         }
     }
 
-    private static object ExplanationView(string user, TableMetadata table, MandatoryFilterExplanation explanation) => new
+    internal static object ExplanationView(string user, TableMetadata table, MandatoryFilterExplanation explanation) => new
     {
         user,
         table = table.Identifier.ToString(),
-        dialect = table.Dialect.ToString(),
+        dialect = table.Dialect.ToWire(),
         generation = explanation.Generation,
         decision = explanation.Decision,
         reason = explanation.Outcome.DenyReason,

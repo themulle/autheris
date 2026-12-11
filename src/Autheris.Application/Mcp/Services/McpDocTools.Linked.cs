@@ -31,7 +31,7 @@ public static partial class McpDocTools
           "required": ["appId", "category", "docId"],
           "properties": {
             "appId": { "type": "string", "description": "Application identifier." },
-            "category": { "type": "string", "enum": ["Runbook", "Architecture", "Adr", "ApiEndpoint", "ErrorCode", "Configuration", "Guide"], "description": "Document category." },
+            "category": { "type": "string", "enum": ["RUNBOOK", "ARCHITECTURE", "ADR", "API_ENDPOINT", "ERROR_CODE", "CONFIGURATION", "GUIDE"], "description": "Document category." },
             "docId": { "type": "string", "description": "Document identifier." },
             "offset": { "type": "integer", "minimum": 0, "description": "Character offset to continue a truncated read (the 'nextOffset' of the previous result)." }
           }
@@ -75,7 +75,7 @@ public static partial class McpDocTools
         }
 
         if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(docId) || string.IsNullOrWhiteSpace(categoryText) ||
-            !Enum.TryParse<DocCategory>(categoryText, ignoreCase: true, out var category))
+            !TryParseCategory(categoryText, out var category))
         {
             return McpToolError.Serialize("INVALID_PARAMS", "Arguments 'appId', 'category' and 'docId' are required.");
         }
@@ -116,7 +116,7 @@ public static partial class McpDocTools
         var payload = new
         {
             appId = record.AppId,
-            category = record.Category.ToString(),
+            category = record.Category.ToWire(),
             docId = record.DocId,
             title,
             trust = DocTrustLevel.For(record.TenantId),
