@@ -26,6 +26,8 @@ public static class GovernanceDomainEndpoints
     public const string DomainTablesRoute = "/api/v1/governance/domains/{id:guid}/tables";
     public const string ImportSamplesRoute = "/api/v1/governance/objects/{datasetId}/import-samples";
 
+    private const string DecidedInService = "The service decides the governance authority; the domain and its tables belong to the request tenant.";
+
     public static IEndpointRouteBuilder MapGovernanceDomainEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet(DomainsRoute, ListDomainsAsync)
@@ -36,6 +38,7 @@ public static class GovernanceDomainEndpoints
 
         app.MapPost(DomainsRoute, CreateDomainAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+            .WithSingleTenantScope(DecidedInService)
             .WithIdempotencyKey()
             .WithAudit(AuditLevel.Full, AuditEventTypes.GovernanceDomainChanged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
@@ -49,18 +52,21 @@ public static class GovernanceDomainEndpoints
 
         app.MapPut(DomainByIdRoute, UpdateDomainAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+            .WithSingleTenantScope(DecidedInService)
             .WithAudit(AuditLevel.Full, AuditEventTypes.GovernanceDomainChanged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");
 
         app.MapDelete(DomainByIdRoute, DeleteDomainAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+            .WithSingleTenantScope(DecidedInService)
             .WithAudit(AuditLevel.Full, AuditEventTypes.GovernanceDomainChanged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");
 
         app.MapPut(DomainOwnerGroupRoute, AssignOwnerGroupAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+            .WithSingleTenantScope(DecidedInService)
             .WithIfMatch()
             .WithAudit(AuditLevel.Full, AuditEventTypes.OwnerGroupAssigned)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
@@ -68,12 +74,14 @@ public static class GovernanceDomainEndpoints
 
         app.MapPut(DomainTablesRoute, AssignTablesAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+            .WithSingleTenantScope(DecidedInService)
             .WithAudit(AuditLevel.Full, AuditEventTypes.GovernanceDomainChanged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");
 
         app.MapDelete(ImportSamplesRoute, PurgeImportSamplesAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+            .WithSingleTenantScope(DecidedInService)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ImportSamplesPurged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");

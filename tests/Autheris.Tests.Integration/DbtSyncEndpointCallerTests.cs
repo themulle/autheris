@@ -74,6 +74,9 @@ public sealed class DbtSyncEndpointCallerTests : IClassFixture<DbtSyncEndpointCa
         client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
         client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
 
+        // The sync imports into the request tenant, so a canonical ClusterAdmin names it (#1816); the header equals the claim here.
+        client.DefaultRequestHeaders.Add("X-Tenant-ID", tenant);
+
         var response = await client.PostAsync("/api/v1/integrations/dbt/sync", new StringContent("{}", Encoding.UTF8, "application/json"));
         response.IsSuccessStatusCode.ShouldBeTrue();
 

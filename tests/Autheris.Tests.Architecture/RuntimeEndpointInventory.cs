@@ -29,7 +29,7 @@ using Shouldly;
 namespace Autheris.Tests.Architecture;
 
 /// <summary>
-/// Builds the real gateway host (Development, OData/MCP/procedures on, SqlEndpoints off, dbt/lakehouse/events mapped)
+/// Builds the real gateway host (Development, OData/MCP/procedures on, SqlEndpoints off, dbt/lakehouse/events/lineage mapped)
 /// without starting it and exposes every registered <see cref="RouteEndpoint"/> plus the built service provider.
 /// Routes that exist only in Production or only with MCP OAuth discovery are not part of this inventory.
 /// </summary>
@@ -98,6 +98,7 @@ internal sealed class RuntimeEndpointInventory : IDisposable
         new LakehouseModule().MapEndpoints(new ModuleEndpointRegistrar(app, "lakehouse"));
         new Autheris.Modules.Dbt.DbtModule().MapEndpoints(new ModuleEndpointRegistrar(app, "dbt"));
         new EventsModule().MapEndpoints(new ModuleEndpointRegistrar(app, "events"));
+        new Autheris.Modules.Lineage.LineageModule().MapEndpoints(new ModuleEndpointRegistrar(app, "lineage"));
 
 
         // The host is never started, so wire the mapped data sources into the shared endpoint source the way UseEndpoints

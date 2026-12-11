@@ -168,6 +168,8 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin");
+        // The sync and the run results act on the request tenant, so a canonical ClusterAdmin names it (#1816).
+        client.DefaultRequestHeaders.Add("X-Tenant-ID", Autheris.Tests.Common.TestTenants.Default.Value);
 
         // 1. Sync manifest to generate proposal
         var content = new StringContent(SampleDbtManifest, Encoding.UTF8, "application/json");
@@ -221,6 +223,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
+        client.DefaultRequestHeaders.Add("X-Tenant-ID", Autheris.Tests.Common.TestTenants.Default.Value);
 
         var content = new StringContent(SampleDbtManifest, Encoding.UTF8, "application/json");
         var response = await client.PostAsync("/api/v1/integrations/dbt/sync?dryRun=true", content);
@@ -238,6 +241,8 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin");
+        // The sync and the run results act on the request tenant, so a canonical ClusterAdmin names it (#1816).
+        client.DefaultRequestHeaders.Add("X-Tenant-ID", Autheris.Tests.Common.TestTenants.Default.Value);
 
         var sampleRunResults = """
         {
@@ -291,6 +296,8 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin");
+        // The sync and the run results act on the request tenant, so a canonical ClusterAdmin names it (#1816).
+        client.DefaultRequestHeaders.Add("X-Tenant-ID", Autheris.Tests.Common.TestTenants.Default.Value);
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
 
         // 0. Sync manifest so that models and test target mappings are registered

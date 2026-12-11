@@ -28,18 +28,21 @@ public static partial class ClassificationAdminEndpoints
     {
         app.MapPatch(ColumnRoute + "/classification", PatchColumnClassificationAsync)
         .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.ColumnClassificationChanged)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
 
         app.MapPut(ColumnRoute + "/mask-overrides/{code}", PutColumnMaskOverrideAsync)
         .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.MaskOverrideChanged)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
 
         app.MapDelete(ColumnRoute + "/mask-overrides/{code}", DeleteColumnMaskOverrideAsync)
         .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.MaskOverrideChanged)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
@@ -62,6 +65,11 @@ public static partial class ClassificationAdminEndpoints
         if (!TryParseScope(scope, out var parsedScope))
         {
             return InvalidScope(http);
+        }
+
+        if (RequireScopeTenantSelection(http, parsedScope) is { } selection)
+        {
+            return selection;
         }
 
         if (body is null || !TryParseMaskRule(body, out var input))
@@ -105,6 +113,11 @@ public static partial class ClassificationAdminEndpoints
             return InvalidScope(http);
         }
 
+        if (RequireScopeTenantSelection(http, parsedScope) is { } selection)
+        {
+            return selection;
+        }
+
         var (denied, address) = await AuthorizeColumnWriteAsync(http, columnId, capabilities, domainRepo, tableMetadataRepo, ct).ConfigureAwait(false);
         if (denied is not null)
         {
@@ -133,6 +146,11 @@ public static partial class ClassificationAdminEndpoints
         if (!TryParseScope(scope, out var parsedScope))
         {
             return InvalidScope(http);
+        }
+
+        if (RequireScopeTenantSelection(http, parsedScope) is { } selection)
+        {
+            return selection;
         }
 
         // The global-scope rule does not depend on the column, so a known and an unknown column are answered identically.

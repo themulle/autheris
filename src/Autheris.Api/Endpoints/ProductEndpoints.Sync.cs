@@ -36,6 +36,7 @@ public static partial class ProductEndpoints
         group.MapPost("sync/apply", (HttpContext context, ProductSyncService service, [FromServices] HttpApiSyncService? httpApiSync) =>
                 SyncAsync(context, service, httpApiSync))
             .RequireAuthorization(GatewayPolicies.ProductSync)
+            .WithSingleTenantScope("Applies the product definitions to the request tenant.")
             .WithRequestBodyLimit(MaxSyncBodyBytes)
             .WithIdempotencyKey()
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductSyncApplied);

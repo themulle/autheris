@@ -102,6 +102,7 @@ public static class StreamingCdcEndpoints
                 return requestContext.BadRequest(ModuleErrorCodes.BadRequest, "Invalid CDC event format.", request.HttpContext);
             }
         }).RequireAuthorization()
+          .WithModuleClusterWideScope("A canonical ClusterAdmin names the tenant in every event; other callers are confined to their tenant by the handler.")
           .WithModuleRequestBodyLimit(10 * 1024 * 1024) // SEC M-01: explicit large-body exception to the global Kestrel limit
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.StreamSubscribe);
 
