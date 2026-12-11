@@ -21,6 +21,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-11
+
+Governance store release: the governance schema of PostgreSQL and SQL Server is re-baselined to a single base, `governance_base_v3`, with catalog identity and referential integrity, typed timestamps, an explicit persisted enum vocabulary with CHECK constraints, append-only ledgers and new indexes (#1784). Governance writes now require `If-Match`, the audit purge runs through a definer-rights routine, and new retention purges trim the catalog change feed, manifest proposals and terminal consents. **Breaking for operators:** a governance database created by 2.8.x or earlier is not upgraded; read *Migration* below before upgrading. **Breaking for API clients:** `If-Match` is required on governance writes.
+
+### Migration
+Everything an operator or API client has to change when upgrading from 2.8.x. Details are in the **Breaking** entries below.
+
+- **New governance database** (#1785): migration `0001` is `governance_base_v3`. Startup, `--migrate-governance` and `--verify-governance` refuse a governance database created by 2.8.x or earlier with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` before any statement runs; `GovernanceDb:Migrations:AllowNewerSchema` and editing `autheris_schema_migrations` do not help. The supported path (`docs/operations/migration-simplification.md`, section 4a): provision a new, empty governance database, create the schema with this build (`--migrate-governance` or the first start in `Migrations:Mode=Apply`), and re-create the governance state through the Admin API or through seeding. There is no in-place conversion.
+- **SQL Server prerequisites** (#1787): the governance database needs a `_CI_AS` collation and the runtime login the default schema `dbo`; otherwise the start fails with `GOVERNANCE_UNSUPPORTED_COLLATION` or `GOVERNANCE_UNSUPPORTED_DEFAULT_SCHEMA`.
+- **Grants for the runtime login** (#1793): the audit retention purge calls `autheris_audit_purge_batch` (PostgreSQL `SECURITY DEFINER`, SQL Server `EXECUTE AS OWNER`). Grant `EXECUTE` on it and no `DELETE` on `AUDIT_LOG_ENTRIES`; re-apply the updated `deploy/sql/governance-app-role.*.sql` scripts.
+- **Typed timestamps** (#1792): governance instants are `TIMESTAMPTZ` (PostgreSQL) and `DATETIMEOFFSET` (SQL Server) instead of ISO-8601 text. Reporting queries and break-glass SQL that compare these columns as strings must compare instants (`now()`, `TODATETIMEOFFSET(SYSUTCDATETIME(), 0)`).
+- **Persisted vocabulary** (#1791): enum columns store UPPER_SNAKE values (for example `CONSENTS.effect` `ALLOW`/`DENY`), pinned by CHECK constraints `ck_<table>_<column>` on both engines. Direct SQL that writes or filters these columns must use the new values; a stored value outside the vocabulary fails the read with `STORED_VALUE_INVALID`.
+- **`If-Match` required on governance writes** (#1771): the governance `PUT`/`POST`/`PATCH` routes listed below answer `428 PRECONDITION_REQUIRED` without `If-Match` (`If-None-Match: *` to create); the MCP tool `admin_set_dataset_catalog` requires `ifMatch`. Read the `ETag` first and send it back.
+- **Retention purges** (#1789, #1814): the catalog change feed and expired manifest proposals are purged after 90 days, terminal consents and decided consent requests after 400 days (PostgreSQL and SQL Server governance stores). A `GET /api/v1/catalog/changes` cursor (`sinceSeq`) whose following changes were purged answers `410 CURSOR_EXPIRED`; the client reads the catalog again and restarts the feed with `sinceSeq=0`.
+
 ### Added
 - **Lineage graph persistence** (#1774, #1785): with a PostgreSQL or SQL Server governance store the dbt lineage graph is persisted per tenant group (`lineage_nodes`, `lineage_graph_state`) and restored at startup, so lineage survives a restart. A write replaces one tenant group in one transaction and is rejected as a whole when a node exceeds a column bound.
 - **Lineage reload on every replica** (#1814): each replica polls the persisted lineage graph version (`lineage_graph_state`) every 30 seconds and reloads the graph when another replica ingested, so all replicas converge; a failed reload keeps the current graph and is retried.
