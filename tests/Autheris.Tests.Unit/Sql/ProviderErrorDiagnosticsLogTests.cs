@@ -9,6 +9,8 @@ using Autheris.Application.Common;
 using Autheris.Application.Sql;
 using Autheris.Infrastructure.Telemetry;
 using Autheris.Tests.Common;
+using Microsoft.Extensions.Logging;
+using OpenTelemetry.Logs;
 using Shouldly;
 using TrinoSqlEngine.Ast.Emit;
 using Xunit;
@@ -114,6 +116,46 @@ public sealed class ProviderErrorDiagnosticsLogTests
         }
     }
 
+    /// <summary>
+    /// Issue #1815: through the production log redactor the redacted driver message stays visible (it is not blanked like other
+    /// "*Message" fields) and no bound value reaches any attribute.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProviderErrorLog_ThroughTheLogRedactor_KeepsTheRedactedDriverText_AndNoBoundValue(bool clientList)
+    {
+        var records = new List<IReadOnlyList<KeyValuePair<string, object?>>>();
+        using var loggerFactory = Microsoft.Extensions.Logging.LoggerFactory.Create(builder =>
+        {
+            builder.AddOpenTelemetry(logging =>
+            {
+                logging.IncludeFormattedMessage = false;
+                logging.AddProcessor(new LogRedactionProcessor(includeTenant: false));
+                logging.AddProcessor(new AttributeCapture(records));
+            });
+        });
+        var sql = "SELECT id FROM orders";
+        var compiled = await GovernedSqlExecutorX1Tests.CompileAsync("SqlServer", sql);
+        var failure = new SqlServerLikeException($"Violation of PRIMARY KEY constraint 'PK_orders'. The duplicate key value is ({BoundValue}).", 2627, 14);
+        var h = GovernedSqlExecutorX1Tests.CreateHarness("SqlServer", () => new FakeDbCommand { OnExecuteReader = (_, _) => throw failure },
+            logger: loggerFactory.CreateLogger("Autheris.Application.Sql.Services.GovernedSqlExecutor"));
+        IReadOnlyDictionary<string, object?>? values = clientList
+            ? new Dictionary<string, object?> { ["ids"] = ClientListValue.Create([BoundValue], SqlParameterType.String) }
+            : null;
+
+        await Should.ThrowAsync<GovernedSqlException>(() => GovernedSqlExecutorX1Tests.ExecuteAsync(h, compiled, clientValues: values));
+
+        var attributes = records.Single(r => r.Any(a => a.Key == "{OriginalFormat}" && a.Value is string f && f.Contains("WebSQL provider error")));
+        var providerMessage = attributes.Single(a => a.Key == "ProviderMessage").Value.ShouldBeOfType<string>();
+        providerMessage.ShouldContain("Violation of PRIMARY KEY constraint");
+        providerMessage.ShouldNotContain("[redacted]");
+        foreach (var attribute in attributes)
+        {
+            (attribute.Value?.ToString() ?? string.Empty).ShouldNotContain(BoundValue);
+        }
+    }
+
     [Fact]
     public void Describe_RejectsNonTokenClassAndSqlState_AndReadsInnerChain()
     {
@@ -125,5 +167,10 @@ public sealed class ProviderErrorDiagnosticsLogTests
         number.ErrorSeverityClass.ShouldBe(11);
         DataAccessErrorClassifier.Describe(new OverflowException("x")).ErrorNumber.ShouldBeNull();
         DataAccessErrorClassifier.Describe(new OverflowException("x")).ErrorType.ShouldBe(nameof(OverflowException));
+    }
+
+    private sealed class AttributeCapture(List<IReadOnlyList<KeyValuePair<string, object?>>> records) : OpenTelemetry.BaseProcessor<LogRecord>
+    {
+        public override void OnEnd(LogRecord data) => records.Add(data.Attributes?.ToList() ?? []);
     }
 }

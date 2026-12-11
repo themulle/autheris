@@ -14,8 +14,10 @@ using Shouldly;
 namespace Autheris.Tests.Unit.Persistence;
 
 /// <summary>
-/// Issue #1810: a SQL Server error that leaves the session unusable (severe error, timeout, broken transport) clears the connection's
-/// pool, so a poisoned session is never handed out again; the original exception is always rethrown unchanged.
+/// Issue #1810: a SQL Server error that leaves the session unusable (fatal class, broken transport, a connection no longer open) clears the
+/// connection's pool, so a poisoned session is never handed out again; the original exception is always rethrown unchanged.
+/// Issue #1815: a cancelled or timed-out command on a session that is still open does not clear the pool (the rental probe catches a
+/// poisoned session instead), and a data source's pool is cleared at most once per interval.
 /// </summary>
 public sealed class SqlServerConnectionRecoveryTests
 {
@@ -26,12 +28,15 @@ public sealed class SqlServerConnectionRecoveryTests
         ?? throw new InvalidOperationException("SqlClient changed its internal SqlError API");
 
     [Theory]
-    [InlineData(0, 11, ConnectionState.Open, SourceConnectionEvictionReasons.SevereError)]
+    [InlineData(0, 11, ConnectionState.Open, null)]
+    [InlineData(0, 11, ConnectionState.Broken, SourceConnectionEvictionReasons.SevereError)]
     [InlineData(0, 20, ConnectionState.Open, SourceConnectionEvictionReasons.SevereError)]
-    [InlineData(-2, 11, ConnectionState.Open, SourceConnectionEvictionReasons.Timeout)]
+    [InlineData(50000, 21, ConnectionState.Open, SourceConnectionEvictionReasons.SevereError)]
+    [InlineData(-2, 11, ConnectionState.Open, null)]
+    [InlineData(-2, 11, ConnectionState.Closed, SourceConnectionEvictionReasons.Timeout)]
     [InlineData(10054, 16, ConnectionState.Open, SourceConnectionEvictionReasons.ConnectionBroken)]
     [InlineData(233, 16, ConnectionState.Open, SourceConnectionEvictionReasons.ConnectionBroken)]
-    [InlineData(3980, 16, ConnectionState.Open, SourceConnectionEvictionReasons.ConnectionBroken)]
+    [InlineData(3980, 16, ConnectionState.Open, null)]
     [InlineData(2627, 14, ConnectionState.Closed, SourceConnectionEvictionReasons.ConnectionBroken)]
     [InlineData(2627, 14, ConnectionState.Open, null)]
     [InlineData(245, 16, ConnectionState.Open, null)]
@@ -51,9 +56,9 @@ public sealed class SqlServerConnectionRecoveryTests
     }
 
     [Fact]
-    public async Task Severe_error_on_execute_clears_the_pool_once_and_rethrows_the_original()
+    public async Task Fatal_error_on_execute_clears_the_pool_once_and_rethrows_the_original()
     {
-        var failure = Sql(0, 11, "A severe error occurred on the current command.");
+        var failure = Sql(0, 20, "A severe error occurred on the current command.");
         var (connection, driver, evictor, tracker, _) = Guarded(_ => throw failure, "erp");
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT 1";
@@ -66,17 +71,78 @@ public sealed class SqlServerConnectionRecoveryTests
     }
 
     [Fact]
-    public async Task Timeout_while_reading_rows_clears_the_pool()
+    public async Task Deadline_or_timeout_while_reading_rows_keeps_the_pool()
     {
         var timeout = Sql(-2, 11, "Execution Timeout Expired.");
-        var (connection, driver, evictor, _, _) = Guarded(_ => new FailingReader(timeout), "erp");
+        var (connection, _, evictor, tracker, _) = Guarded(_ => new FailingReader(timeout), "erp");
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT 1";
 
         await using var reader = await command.ExecuteReaderAsync();
         (await Should.ThrowAsync<SqlException>(() => reader.ReadAsync())).ShouldBeSameAs(timeout);
 
+        evictor.Cleared.ShouldBeEmpty("a timeout on an open session is left to the rental probe");
+        tracker.LastEviction("erp").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Client_abort_keeps_the_pool()
+    {
+        var cancelled = Sql(0, 11, "Operation cancelled by user.");
+        var (connection, _, evictor, tracker, _) = Guarded(_ => throw cancelled, "erp");
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1";
+
+        (await Should.ThrowAsync<SqlException>(() => command.ExecuteReaderAsync())).ShouldBeSameAs(cancelled);
+        var (plain, _, plainEvictor, _, _) = Guarded(_ => throw new OperationCanceledException(), "erp");
+        await using var plainCommand = plain.CreateCommand();
+        plainCommand.CommandText = "SELECT 1";
+        await Should.ThrowAsync<OperationCanceledException>(() => plainCommand.ExecuteReaderAsync());
+
+        evictor.Cleared.ShouldBeEmpty();
+        plainEvictor.Cleared.ShouldBeEmpty();
+        tracker.LastEviction("erp").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Transport_error_while_reading_rows_clears_the_pool()
+    {
+        var reset = Sql(10054, 20, "A transport-level error has occurred.");
+        var (connection, driver, evictor, _, _) = Guarded(_ => new FailingReader(reset), "erp");
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1";
+
+        await using var reader = await command.ExecuteReaderAsync();
+        (await Should.ThrowAsync<SqlException>(() => reader.ReadAsync())).ShouldBeSameAs(reset);
+
         evictor.Cleared.ShouldBe([driver]);
+    }
+
+    [Fact]
+    public void Pool_of_a_source_is_cleared_at_most_once_per_interval_and_suppressed_clears_are_counted()
+    {
+        var source = "erp-" + Guid.NewGuid().ToString("N");
+        var suppressed = new ConcurrentBag<string>();
+        using var listener = Listen(SqlServerConnectionRecovery.SuppressedEvictionCounterName, source, suppressed);
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var tracker = new SourceConnectionFailureTracker(time);
+        var evictor = new RecordingEvictor();
+        var failure = Sql(0, 20);
+        var first = new FakeDbConnection();
+        var second = new FakeDbConnection();
+        var third = new FakeDbConnection();
+        var other = new FakeDbConnection();
+
+        new SqlServerConnectionRecovery(source, evictor, tracker, null).Observe(first, failure);
+        var within = new SqlServerConnectionRecovery(source, evictor, tracker, null);
+        within.Observe(second, failure);
+        new SqlServerConnectionRecovery(source + "-other", evictor, tracker, null).Observe(other, failure);
+        time.Advance(SqlServerConnectionRecovery.PoolClearInterval);
+        new SqlServerConnectionRecovery(source, evictor, tracker, null).Observe(third, failure);
+
+        evictor.Cleared.ShouldBe([first, other, third], "the second clear of the same source within the interval is skipped; other sources are independent");
+        within.Evicted.ShouldBeTrue();
+        suppressed.ShouldBe([$"data_source={source},reason=severe_error"]);
     }
 
     [Fact]
@@ -95,7 +161,7 @@ public sealed class SqlServerConnectionRecoveryTests
     [Fact]
     public async Task A_failing_evictor_never_masks_the_original_error()
     {
-        var failure = Sql(0, 11);
+        var failure = Sql(0, 20);
         var log = new CapturingLogger();
         var driver = new FakeDbConnection(() => new FakeDbCommand { OnExecuteReader = (_, _) => throw failure });
         var recovery = new SqlServerConnectionRecovery("erp", new RecordingEvictor { Throw = true }, null, log);
@@ -125,10 +191,34 @@ public sealed class SqlServerConnectionRecoveryTests
     {
         var source = "erp-" + Guid.NewGuid().ToString("N");
         var tags = new ConcurrentBag<string>();
-        using var listener = new MeterListener();
+        using var listener = Listen(SqlServerConnectionRecovery.EvictionCounterName, source, tags);
+
+        var failure = Sql(0, 20, $"A severe error occurred. Value '{Secret}'.");
+        var (connection, driver, _, _, log) = Guarded(_ => throw failure, source);
+        driver.ConnectionString = "Server=infor-db.corp.local;User ID=svc;Password=hunter2";
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT * FROM t WHERE k = '{Secret}'";
+
+        await Should.ThrowAsync<SqlException>(() => command.ExecuteReaderAsync());
+
+        tags.ShouldBe([$"data_source={source},reason=severe_error"]);
+        var entry = log.Entries.ShouldHaveSingleItem();
+        entry.Exception.ShouldBeNull();
+        entry.Message.ShouldContain($"data source {source}");
+        entry.Message.ShouldContain("ErrorNumber=0");
+        entry.Message.ShouldContain("ErrorSeverityClass=20");
+        foreach (var leak in new[] { Secret, "hunter2", "infor-db", "Password", "severe error occurred", "SELECT" })
+        {
+            entry.Message.ShouldNotContain(leak, Case.Insensitive);
+        }
+    }
+
+    internal static MeterListener Listen(string counterName, string source, ConcurrentBag<string> tags)
+    {
+        var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, l) =>
         {
-            if (instrument.Name == SqlServerConnectionRecovery.EvictionCounterName)
+            if (instrument.Name == counterName)
             {
                 l.EnableMeasurementEvents(instrument);
             }
@@ -142,25 +232,7 @@ public sealed class SqlServerConnectionRecoveryTests
             }
         });
         listener.Start();
-
-        var failure = Sql(0, 11, $"A severe error occurred. Value '{Secret}'.");
-        var (connection, driver, _, _, log) = Guarded(_ => throw failure, source);
-        driver.ConnectionString = "Server=infor-db.corp.local;User ID=svc;Password=hunter2";
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT * FROM t WHERE k = '{Secret}'";
-
-        await Should.ThrowAsync<SqlException>(() => command.ExecuteReaderAsync());
-
-        tags.ShouldBe([$"data_source={source},reason=severe_error"]);
-        var entry = log.Entries.ShouldHaveSingleItem();
-        entry.Exception.ShouldBeNull();
-        entry.Message.ShouldContain($"data source {source}");
-        entry.Message.ShouldContain("ErrorNumber=0");
-        entry.Message.ShouldContain("ErrorSeverityClass=11");
-        foreach (var leak in new[] { Secret, "hunter2", "infor-db", "Password", "severe error occurred", "SELECT" })
-        {
-            entry.Message.ShouldNotContain(leak, Case.Insensitive);
-        }
+        return listener;
     }
 
     private static (MetadataGuardedConnection Connection, FakeDbConnection Driver, RecordingEvictor Evictor, SourceConnectionFailureTracker Tracker, CapturingLogger Log) Guarded(
@@ -174,7 +246,7 @@ public sealed class SqlServerConnectionRecoveryTests
         return (new MetadataGuardedConnection(driver, DatabaseDialect.SqlServer, recovery: recovery), driver, evictor, tracker, log);
     }
 
-    private sealed class RecordingEvictor : ISourcePoolEvictor
+    internal sealed class RecordingEvictor : ISourcePoolEvictor
     {
         public List<DbConnection> Cleared { get; } = [];
 
