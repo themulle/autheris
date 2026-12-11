@@ -162,21 +162,11 @@ FROM CATALOG_CHANGES
 WHERE tenant_id = @tenantId AND seq > @sinceSeq
 ORDER BY seq ASC";
 
+        // One statement, no separate MIN(seq) read: the expiry decision and the page come from the same snapshot, so a retention purge that
+        // commits in between can never make a page silently skip changes. The sequence is dense (MAX + 1 under the tenant lock) and the purge
+        // keeps the newest change of every tenant, so a gap before the first row of a page can only be a purge, and a cursor at or beyond the
+        // head reads an empty page (never expired).
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        if (normalizedSince > 0)
-        {
-            // The retention purge keeps the newest change of every tenant, so a cursor beyond the head is never reported as expired
-            // (that would disclose the number of hidden changes); only a cursor whose following changes were purged is.
-            await using var minCmd = conn.CreateCommand();
-            minCmd.CommandText = "SELECT MIN(seq) FROM CATALOG_CHANGES WHERE tenant_id = @tenantId";
-            minCmd.AddBound("@tenantId", tenantId.Value);
-            var rawMin = await minCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-            if (rawMin is not null and not DBNull && normalizedSince + 1 < Convert.ToInt64(rawMin, CultureInfo.InvariantCulture))
-            {
-                return new CatalogChangesFeedResult([], normalizedSince, CursorExpired: true);
-            }
-        }
-
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = _dialect is SqlServerGovernanceDialect ? selectSqlServerSql : selectPgSql;
         cmd.AddBound("@tenantId", tenantId.Value);
@@ -199,7 +189,8 @@ ORDER BY seq ASC";
             }
         }
 
-        return new CatalogChangesFeedResult(items, nextSince);
+        var expired = normalizedSince > 0 && items.Count > 0 && items[0].Seq > normalizedSince + 1;
+        return new CatalogChangesFeedResult(items, nextSince, expired);
     }
 
     public async Task<IReadOnlyList<TenantId>> ListKnownTenantIdsAsync(CancellationToken ct = default)

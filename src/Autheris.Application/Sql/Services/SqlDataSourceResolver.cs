@@ -39,11 +39,13 @@ public sealed class SqlDataSourceResolver
 
     /// <summary>
     /// Whether <paramref name="exception"/> is the governed SQL denial of a source that is not enabled (also one removed from the allowlist at run
-    /// time), not allowed for the tenant or not mapped. Such a source's datasets are hidden from the catalog, so a channel that answers a missing
-    /// dataset with its own fixed denial (REST data, OData) answers this one the same way.
+    /// time), not allowed for the tenant or not mapped, or the transport gate's refusal of a source that is unknown or not enabled (reached when
+    /// the source is disabled between the rewrite and the gate). Such a source's datasets are hidden from the catalog, so a channel that answers
+    /// a missing dataset with its own fixed denial (REST data, MCP query_dataset, OData) answers this one the same way.
     /// </summary>
     public static bool IsSourceNotUsableDenial(Exception exception) =>
-        exception is WebSqlPolicyException { AuditDenyCode: DmlDenyCodes.DataSourceNotAllowed or DmlDenyCodes.DataSourceNotMapped };
+        exception is WebSqlPolicyException { AuditDenyCode: DmlDenyCodes.DataSourceNotAllowed or DmlDenyCodes.DataSourceNotMapped }
+            or Autheris.Domain.Exceptions.TransportNotAllowedException { SourceNotUsable: true };
 
     public string ResolveAllowedDataSource(string? requested, TenantId tenantId)
     {

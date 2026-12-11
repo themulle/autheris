@@ -389,7 +389,7 @@ public static partial class ProductEndpoints
         retired = result.Count(ProductSyncAction.Retire),
         drift = result.Count(ProductSyncAction.Drift),
         warnings = result.Warnings ?? Array.Empty<string>(),
-        items = result.Items.Select(static i => new { schema = i.Schema, name = i.Name, action = i.Action.ToString(), reason = i.Reason })
+        items = result.Items.Select(static i => new { schema = i.Schema, name = i.Name, action = i.Action.ToWire(), reason = i.Reason })
     };
 
     private static object MixedSyncView(ProductSyncResult productResult, HttpApiSyncResult apiResult, string combinedPlanHash) => new
@@ -403,7 +403,7 @@ public static partial class ProductEndpoints
         retired = productResult.Count(ProductSyncAction.Retire),
         drift = productResult.Count(ProductSyncAction.Drift),
         warnings = productResult.Warnings ?? Array.Empty<string>(),
-        items = productResult.Items.Select(static i => new { schema = i.Schema, name = i.Name, action = i.Action.ToString(), reason = i.Reason }),
+        items = productResult.Items.Select(static i => new { schema = i.Schema, name = i.Name, action = i.Action.ToWire(), reason = i.Reason }),
         httpApis = HttpApiSyncView(apiResult)
     };
 
@@ -427,7 +427,7 @@ public static partial class ProductEndpoints
         schema = item.Schema,
         name = item.Name,
         sourceName = item.SourceName,
-        action = item.Action.ToString(),
+        action = item.Action.ToWire(),
         reason = item.Reason
     };
 

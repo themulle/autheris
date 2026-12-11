@@ -392,17 +392,28 @@ ORDER BY e.seq ASC"
         }
 
         var events = new List<ConsentEventRecord>();
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        await using (var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
         {
-            events.Add(new ConsentEventRecord(
-                reader.GetString(0),
-                Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture),
-                Guid.Parse(reader.GetString(2)),
-                reader.GetString(3),
-                reader.GetString(4),
-                reader.GetString(5),
-                ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6) ?? DateTimeOffset.UnixEpoch));
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                events.Add(new ConsentEventRecord(
+                    reader.GetString(0),
+                    Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture),
+                    Guid.Parse(reader.GetString(2)),
+                    reader.GetString(3),
+                    reader.GetString(4),
+                    reader.GetString(5),
+                    ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6) ?? DateTimeOffset.UnixEpoch));
+            }
+        }
+
+        // The expiry check runs again after the page: the oldest retained sequence only grows (the purge deletes from the bottom, appends go to
+        // the top), so a purge that committed between the first check and the page read is seen here, and a page that a purge cut short is never
+        // returned as current (no silent skip). A purge after the page makes the answer expired at worst, which is safe.
+        if (sinceSeq > 0
+            && await IsConsentEventCursorExpiredAsync(conn, tenantId, sinceSeq, checkRetainedRange: retentionCutoff.HasValue, ct).ConfigureAwait(false))
+        {
+            return new ConsentEventFeedPage([], sinceSeq, CursorExpired: true);
         }
 
         var nextSince = events.Count > 0 ? events[^1].Seq : Math.Max(0L, sinceSeq);

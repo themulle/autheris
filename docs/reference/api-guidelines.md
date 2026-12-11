@@ -26,7 +26,9 @@ Synonyms that must not appear as a property or path parameter of the external co
 - OpenAPI declares enum-typed strings with a closed `enum` list and a `maxLength` of at most 64, and never an integer alternative.
 - Statuses are UPPER_SNAKE constants (`ApiStatusValues`).
 - The catalog vocabulary follows the same rule: object `kind` (`TABLE`, `VIEW`, `PROCEDURE`, `METRIC_VIEW`, `SEMANTIC_MODEL`), `defaultMaskingState` and `accessState` (`CLEAR`, `MASKED`, `PSEUDONYMISED`), column `role` (`DIMENSION`, `MEASURE`), `callerState.access` (`GRANTED`, `REQUESTED`, `EXPIRED`, `NONE`), `rowScope` (`FULL`, `ROW_RESTRICTED`), container `kind` (`DOMAIN`, `DATA_PRODUCT`), relation `kind` (`FOREIGN_KEY`, `INFERRED`) and change `kind` (`UPSERT`, `REMOVED`). The catalog query filters (`kind`, `accessStatus`, `mode`, `sort`, `direction`, `groupBy`) are case-insensitive.
+- The data product and lineage vocabulary follows it too: product `kind` (`VIEW`, `PROCEDURE`, `SEMANTIC_MODEL`), `status` (`ACTIVE`, `STALE`, `INVALID`, `RETIRED`), `authority` (`BASE_OWNER`, `DATA_PRODUCT_ADMIN`, `GIT_SYNC`), column `class` (`PII_MASKED`, `PII_CLEAR_ELIGIBLE`, `NON_PII`), discovery and explain `loadMode` and `freshness`, sync item `action`, lineage `type` (`TABLE`, `COLUMN`, `DASHBOARD`, `PIPELINE`, `EXTERNAL_SERVICE`; REST `include=lineage` and MCP `get_data_lineage`) and the caller attribute `value_type`, `cardinality` and import `outcome`.
 - MCP tool results use the same spelling: every enum is an UPPER_SNAKE string, never an integer.
+- An architecture ratchet (`EnumWireCasingArchitectureTests`) refuses `ToString()` on an enum in an anonymous wire object of `Autheris.Api.Endpoints` or `Autheris.Application.Mcp`; the few remaining exceptions (audit details, operator probes, documented lower-case values) are listed there with their reason.
 
 ## Action routes
 

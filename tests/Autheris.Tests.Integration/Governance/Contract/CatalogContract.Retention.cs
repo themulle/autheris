@@ -63,9 +63,11 @@ public abstract partial class CatalogContract
         {
         }
 
+        // The expiry is decided from the page itself (one statement, no separate MIN read that a purge could overtake): the first retained
+        // change lies more than one past the cursor. The page carries the retained rows; the reader decides what it discloses.
         var expired = await changeStore.ReadCatalogChangesAsync(tenant, 1, 100);
         expired.CursorExpired.Should().BeTrue();
-        expired.Changes.Should().BeEmpty();
+        expired.Changes.Select(c => c.Seq).Should().Equal(4L);
 
         (await changeStore.ReadCatalogChangesAsync(tenant, 3, 100)).CursorExpired.Should().BeFalse();
         (await changeStore.ReadCatalogChangesAsync(tenant, 0, 100)).Changes.Select(c => c.Seq).Should().Equal(4L);

@@ -128,7 +128,7 @@
       "get": {
         "operationId": "getCatalogChanges",
         "summary": "Read incremental tenant catalog changes since a sequence checkpoint",
-        "description": "Follow nextCursor until it is null, then checkpoint nextSinceSeq and use it as sinceSeq on the next poll. nextSinceSeq is derived from the returned changes only. Changes are retained for 90 days (the newest change is always kept); a sinceSeq whose following changes were purged returns 410 CURSOR_EXPIRED: read the catalog again and restart with sinceSeq=0.",
+        "description": "Follow nextCursor until it is null, then checkpoint nextSinceSeq and use it as sinceSeq on the next poll. nextSinceSeq is derived from the returned changes only. Changes are retained for 90 days (the newest change is always kept); a sinceSeq whose following changes were purged returns 410 CURSOR_EXPIRED as soon as a following change you may see is retained (until then the page answers like one without changes you may see): read the catalog again and restart with sinceSeq=0.",
         "parameters": [
           { "name": "sinceSeq", "in": "query", "description": "Sequence checkpoint: only changes with a greater sequence are returned. Must not be negative (400 otherwise). Resume with nextSinceSeq, which is derived from the returned changes only.", "schema": { "type": "integer", "format": "int64", "minimum": 0, "default": 0 } },
           { "name": "limit", "in": "query", "description": "Page size. A value outside 1..500 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } },

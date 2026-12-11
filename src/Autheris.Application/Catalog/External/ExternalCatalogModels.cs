@@ -27,7 +27,9 @@ public sealed record CatalogChangeRecord(
 
 /// <summary>
 /// One window of the catalog change feed. <paramref name="CursorExpired"/> is set when changes after a non-zero cursor were removed by the
-/// retention purge (the cursor lies before the retained range); the window is then empty.
+/// retention purge: the first retained change of the window is more than one past the cursor (the sequence is dense, so that gap can only be
+/// a purge). It is decided from the window's own rows (one read, no race with the purge); the window still carries those rows, and the
+/// caller decides what it may disclose.
 /// </summary>
 public sealed record CatalogChangesFeedResult(
     IReadOnlyList<CatalogChangeRecord> Changes,

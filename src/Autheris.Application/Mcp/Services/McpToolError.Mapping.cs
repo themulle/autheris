@@ -16,6 +16,14 @@ public static partial class McpToolError
     public static bool TryMapQueryDatasetFailure(Exception ex, out string envelope)
     {
         envelope = string.Empty;
+
+        // A source that is not usable (also one disabled between the rewrite and the transport gate) hides its datasets: unknown dataset.
+        if (Autheris.Application.Sql.Services.SqlDataSourceResolver.IsSourceNotUsableDenial(ex))
+        {
+            envelope = DatasetNotFoundEnvelope();
+            return true;
+        }
+
         if (ex is TimeoutException or TransportNotAllowedException or ScopeConcurrencyExceededException)
         {
             return false;

@@ -97,8 +97,8 @@ public static class CallerAttributeAdminEndpoints
                 name = a.Definition.Name,
                 status = a.Definition.Status.ToWire(),
                 hash = a.DefinitionHash,
-                value_type = a.Definition.ValueType.ToString(),
-                cardinality = a.Definition.Cardinality.ToString(),
+                value_type = a.Definition.ValueType.ToWire(),
+                cardinality = a.Definition.Cardinality.ToWire(),
                 max_values = a.Definition.MaxValues,
                 ttl_seconds = a.Definition.TtlSeconds,
                 provider = new { kind = a.Definition.Provider.Kind, config = a.Definition.Provider.Config },
@@ -232,7 +232,7 @@ public static class CallerAttributeAdminEndpoints
                 attributes = items.Select(i => new
                 {
                     attribute = i.Attribute,
-                    outcome = i.Outcome.ToString(),
+                    outcome = i.Outcome.ToWire(),
                     reason = i.ReasonCode,
                     count = i.Count,
                     value_hashes = i.ValueHashes,
