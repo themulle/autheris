@@ -544,7 +544,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         created[0].GranteeType.ShouldBe(GranteeType.Group);   // roles never grant data access: the allow rule of the role creates nothing
         created[0].GranteeSid!.Value.Value.ShouldBe("S-1-5-21-HR-TEAM");
         created[0].Effect.ShouldBe(ConsentEffect.Allow);
-        created[0].ConsentRequestId.ShouldBe(OpenMetadataSyncService.OpenMetadataSyncConsentMarker);
+        created[0].GrantSource.ShouldBe(ConsentGrantSource.OpenMetadataSync);
     }
 
     [Fact]
@@ -559,7 +559,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("HrSpecialist"),
             Effect = ConsentEffect.Allow,
-            ConsentRequestId = OpenMetadataSyncService.OpenMetadataSyncConsentMarker,
+            GrantSource = ConsentGrantSource.OpenMetadataSync,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(300)
         };
@@ -1028,7 +1028,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("other-service", "dbo", "records"),
-            ConsentRequestId = OpenMetadataSyncService.OpenMetadataSyncConsentMarker,
+            GrantSource = ConsentGrantSource.OpenMetadataSync,
             TenantId = new TenantId("tenant-unrelated"),
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("BlockedRole"),

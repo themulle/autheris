@@ -179,6 +179,26 @@ public sealed class DatasetLineageReaderTests
         view!.DownstreamNodes.ShouldBe(["s.stg.b"]);
     }
 
+    /// <summary>
+    /// Issue #1818 (GOV2-2): tenant t2 ingested the same catalog table after t1; t1 still reads its own lineage of that table and never
+    /// t2's, whatever the ingest order.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SharedTableIngestedByAnotherTenant_KeepsTheCallersLineage()
+    {
+        var store = new LineageGraphStore();
+        store.UpdateGraph([Node("s.raw.t", "t1", "s.mart.one"), Node("s.mart.one", "t1")]);
+        store.UpdateGraph([Node("s.raw.t", "t2", "s.mart.two"), Node("s.mart.two", "t2")]);
+
+        var view = await ReadAsync(store, "s.raw.t", ["s.raw.t", "s.mart.one", "s.mart.two"]);
+
+        view.ShouldNotBeNull();
+        view.DownstreamNodes.ShouldBe(["s.mart.one"]);
+        (await ReadAsync(store, "s.mart.one", ["s.raw.t", "s.mart.one", "s.mart.two"]))!.UpstreamNodes.ShouldBe(["s.raw.t"]);
+        (await ReadAsync(store, "s.mart.two", ["s.raw.t", "s.mart.one", "s.mart.two"])).ShouldBeNull();
+    }
+
     [Fact]
     public async Task NodeCap_TruncatesAndFlags()
     {

@@ -134,7 +134,7 @@ public sealed class OpenMetadataSyncTenantFilterTests
             GranteeSid = new Sid("ReaderRole"),
             Effect = ConsentEffect.Allow,
             TenantId = TenantB,
-            ConsentRequestId = OpenMetadataSyncService.OpenMetadataSyncConsentMarker,
+            GrantSource = ConsentGrantSource.OpenMetadataSync,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(1)
         };

@@ -242,6 +242,66 @@ public sealed class LineageGraphStoreTenantTests
         store.ContainsNode("b1").ShouldBeTrue();
     }
 
+    /// <summary>Issue #1818 (GOV2-2): two tenants that ingest the same catalog table each keep their node, whatever the ingest order.</summary>
+    [Fact]
+    public void SharedTableId_EachTenantKeepsItsNode_LiveIngest()
+    {
+        var store = new LineageGraphStore();
+        store.UpdateGraph([Node("src.raw.t", "tenant-a", "src.mart.a"), Node("src.mart.a", "tenant-a")]);
+        store.UpdateGraph([Node("src.raw.t", "tenant-b", "src.mart.b"), Node("src.mart.b", "tenant-b")]);
+
+        store.Count.ShouldBe(4);
+        store.GetNode("src.raw.t", "tenant-a")!.DownstreamNodeIds.ShouldBe(["src.mart.a"]);
+        store.GetNode("src.raw.t", "TENANT-B")!.DownstreamNodeIds.ShouldBe(["src.mart.b"]);
+        store.GetNode("src.raw.t", "tenant-c").ShouldBeNull("another tenant never sees a tenant's node");
+        store.GetUpstreamNodeIds("src.mart.a", "tenant-a").ShouldBe(["src.raw.t"]);
+        store.GetUpstreamNodeIds("src.mart.b", "tenant-b").ShouldBe(["src.raw.t"]);
+        store.GetUpstreamNodeIds("src.mart.b", "tenant-a").ShouldBeEmpty();
+
+        // A re-ingest of tenant A replaces only tenant A's node.
+        store.UpdateGraph([Node("src.raw.t", "tenant-a")]);
+        store.GetNode("src.raw.t", "tenant-a")!.DownstreamNodeIds.ShouldBeEmpty();
+        store.GetNode("src.raw.t", "tenant-b")!.DownstreamNodeIds.ShouldBe(["src.mart.b"]);
+    }
+
+    /// <summary>Issue #1818 (GOV2-2): a restart restores both tenants' nodes of a shared table id, like the live graph had them.</summary>
+    [Fact]
+    public async Task SharedTableId_RestoreAndReload_MatchLiveIngest()
+    {
+        var repository = new InMemoryLineageGraphRepository();
+        var live = new LineageGraphStore(repository);
+        await live.UpdateGraphAsync([Node("src.raw.t", "tenant-b", "src.mart.b"), Node("src.mart.b", "tenant-b")]);
+        await live.UpdateGraphAsync([Node("src.raw.t", "tenant-a", "src.mart.a"), Node("src.mart.a", "tenant-a")]);
+
+        var restarted = new LineageGraphStore(repository);
+        (await restarted.RestoreAsync()).ShouldBeTrue();
+        var replica = new LineageGraphStore(repository);
+        (await replica.ReloadIfChangedAsync()).ShouldBeTrue();
+
+        foreach (var store in new[] { live, restarted, replica })
+        {
+            store.Count.ShouldBe(4);
+            store.GetNode("src.raw.t", "tenant-a")!.DownstreamNodeIds.ShouldBe(["src.mart.a"]);
+            store.GetNode("src.raw.t", "tenant-b")!.DownstreamNodeIds.ShouldBe(["src.mart.b"]);
+            store.GetNode("src.raw.t")!.TenantId.ShouldBe("tenant-a", "the unscoped lookup is deterministic (lowest tenant group), not ingest order");
+        }
+    }
+
+    /// <summary>Issue #1818 (GOV2-2): a tenant-scoped lookup falls back to the untenanted node, and the untenanted node wins unscoped.</summary>
+    [Fact]
+    public void ScopedLookup_FallsBackToTheUntenantedNode()
+    {
+        var store = new LineageGraphStore();
+        store.UpdateGraph([Node("src.raw.t", null, "src.mart.x"), Node("src.mart.x", null)]);
+        store.UpdateGraph([Node("src.raw.t", "tenant-a")]);
+
+        store.GetNode("src.raw.t", "tenant-a")!.TenantId.ShouldBe("tenant-a");
+        store.GetNode("src.raw.t", "tenant-b")!.TenantId.ShouldBeNull();
+        store.GetNode("src.raw.t", null)!.TenantId.ShouldBeNull();
+        store.GetNode("src.raw.t")!.TenantId.ShouldBeNull();
+        store.GetUpstreamNodeIds("src.mart.x", "tenant-b").ShouldBe(["src.raw.t"]);
+    }
+
     /// <summary>A store that relies on the default (scanning) upstream lookup of the interface.</summary>
     private sealed class DefaultUpstreamStore(LineageGraphStore inner) : ILineageGraphStore
     {

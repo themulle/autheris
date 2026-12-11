@@ -21,6 +21,13 @@ public static class CatalogVisibilityModeExtensions
     public static CatalogVisibilityMode ParseOrOnRequest(string? value) =>
         TryParse(value, out var parsed) ? parsed : CatalogVisibilityMode.OnRequest;
 
+    /// <summary>
+    /// Exact read of a stored visibility (its canonical name, ordinal; the persisted vocabulary). Any other text fails closed to
+    /// <see cref="CatalogVisibilityMode.OnRequest"/>. Input parsing uses the lenient <see cref="TryParse"/>.
+    /// </summary>
+    public static CatalogVisibilityMode ParseStoredOrOnRequest(string? stored) =>
+        string.Equals(stored, "OPEN", StringComparison.Ordinal) ? CatalogVisibilityMode.Open : CatalogVisibilityMode.OnRequest;
+
     public static CatalogVisibilityMode NormalizeOrOnRequest(this CatalogVisibilityMode value) =>
         value is CatalogVisibilityMode.Open or CatalogVisibilityMode.OnRequest ? value : CatalogVisibilityMode.OnRequest;
 

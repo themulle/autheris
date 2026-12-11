@@ -676,6 +676,61 @@ public abstract class GovernanceUpgradeTestsBase
         (await QueryAsync(cs, "SELECT effect FROM CONSENTS WHERE id = 'c1791a'")).ShouldBe("Allow", "the step is one transaction");
     });
 
+    /// <summary>
+    /// Issues #1814 (DB-22) and #1818 (GOV2-4): a database at step 0002 holds OpenMetadata sync consents that share the marker request id.
+    /// Step 0003 moves them to the grant source OPENMETADATA_SYNC without a request id, replaces the marker-filtered unique indexes by
+    /// request-id-only ones, and makes the assignment decision history survive a profile deletion and reject UPDATE and DELETE.
+    /// </summary>
+    [Fact]
+    public Task Step0003_UpgradesAStep0002Database_MovesMarkerConsents_AndKeepsDecisionHistory() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await RunAsync(cs, GovernanceMigrationMode.Apply, stepCap: 2);
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(2, "the database is at step 0002, as the previous build left it");
+
+        const string Marker = "0e3d5c1a-7b2f-4c8e-9a61-5f0d2b7c4e19";
+        const string Request = "11111111-1111-1111-1111-111111111111";
+        const string From = "'2026-01-01T00:00:00+00:00'";
+        const string To = "'2099-01-01T00:00:00+00:00'";
+        static string Consent(string id, string? requestId) =>
+            "INSERT INTO CONSENTS (id, consent_request_id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, tenant_id, object_pattern, data_source) " +
+            $"VALUES ('{id}', {(requestId is null ? "NULL" : $"'{requestId}'")}, 'ALLOW', 'USER', 'u-{id}', {From}, {To}, 0, 'tenant-a', 'sch.*', 'src')";
+        // Two sync consents share the marker (the old indexes exclude it), one consent belongs to a real request.
+        await ExecAsync(cs, Consent("c1814a", Marker));
+        await ExecAsync(cs, Consent("c1814b", Marker));
+        await ExecAsync(cs, Consent("c1814r", Request));
+        await ExecAsync(cs, "INSERT INTO ACCESS_PROFILES (profile_id, tenant_id, name, created_by) VALUES ('p1818', 'tenant-a', 'profile', 'admin')");
+        await ExecAsync(cs, "INSERT INTO ACCESS_PROFILE_ASSIGNMENT_DECISIONS (decision_id, tenant_id, assignment_id, profile_id, subject_type, subject_norm, decision, decided_by, decided_at) " +
+            $"VALUES ('22222222-2222-2222-2222-222222222222', 'tenant-a', '33333333-3333-3333-3333-333333333333', 'p1818', 'USER', 'U-1', 'APPROVED', 'admin', {From})");
+
+        await RunAsync(cs, GovernanceMigrationMode.Apply);
+
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations WHERE version = 3 AND name = 'decision_history_and_sync_grant_source'")).ShouldBe(1);
+        (await CountAsync(cs, "SELECT COUNT(*) FROM CONSENTS WHERE id IN ('c1814a', 'c1814b') AND grant_source = 'OPENMETADATA_SYNC' AND consent_request_id IS NULL")).ShouldBe(2);
+        (await CountAsync(cs, $"SELECT COUNT(*) FROM CONSENTS WHERE consent_request_id = '{Marker}'")).ShouldBe(0, "no row keeps the marker");
+        (await QueryAsync(cs, "SELECT grant_source FROM CONSENTS WHERE id = 'c1814r'")).ShouldBe("CONSENT_REQUEST");
+        (await QueryAsync(cs, "SELECT consent_request_id FROM CONSENTS WHERE id = 'c1814r'")).ShouldBe(Request);
+
+        // The new unique index needs no marker exclusion: a second activation of the same request generation is refused, sync consents
+        // (no request id) are not constrained, and the grant source vocabulary is exact.
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, Consent("c1814dup", Request)));
+        await ExecAsync(cs, Consent("c1814c", null).Replace("'ALLOW'", "'DENY'", StringComparison.Ordinal));
+        await ExecAsync(cs, "UPDATE CONSENTS SET grant_source = 'OPENMETADATA_SYNC' WHERE id = 'c1814c'");
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, "UPDATE CONSENTS SET grant_source = 'OpenMetadataSync' WHERE id = 'c1814c'"));
+
+        // The decision history survives the deletion of its profile and is append-only.
+        await ExecAsync(cs, "DELETE FROM ACCESS_PROFILES WHERE tenant_id = 'tenant-a' AND profile_id = 'p1818'");
+        (await CountAsync(cs, "SELECT COUNT(*) FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE profile_id = 'p1818'")).ShouldBe(1);
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, "UPDATE ACCESS_PROFILE_ASSIGNMENT_DECISIONS SET decision = 'REJECTED' WHERE profile_id = 'p1818'"));
+        await Should.ThrowAsync<DbException>(() => ExecAsync(cs, "DELETE FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE profile_id = 'p1818'"));
+        (await QueryAsync(cs, "SELECT decision FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE profile_id = 'p1818'")).ShouldBe("APPROVED");
+
+        // A second Apply and a Verify run are no-ops.
+        await RunAsync(cs, GovernanceMigrationMode.Apply);
+        await RunAsync(cs, GovernanceMigrationMode.Verify);
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(ProbeVersion - 1);
+    });
+
     protected sealed class CaptureLogger<T>(List<string> sink) : ILogger<T>
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;

@@ -55,16 +55,18 @@ internal sealed class SqlServerSchemaCatalogReader(ILogger? logger = null) : IGo
                 session,
                 "SELECT c.name FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id " +
                 "JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id " +
-                "WHERE i.object_id = @o AND i.is_primary_key = 1 AND ic.is_included_column = 0 AND ic.key_ordinal > 0 ORDER BY ic.key_ordinal",
+                "WHERE i.object_id = @o AND i.is_primary_key = 1 AND i.is_disabled = 0 AND ic.is_included_column = 0 AND ic.key_ordinal > 0 ORDER BY ic.key_ordinal",
                 1,
                 ct,
                 ("@o", objectId)).ConfigureAwait(false);
 
+            // A disabled index, FK or CHECK, and an FK or CHECK re-enabled WITH NOCHECK (not trusted), is not enforced by the engine,
+            // so it is reported as missing (drift), as PostgreSQL reports an invalid index or a NOT VALID constraint.
             var indexRows = await ReadWithRetryAsync(
                 session,
                 "SELECT i.name, i.is_unique, c.name, ic.key_ordinal, i.filter_definition, i.has_filter FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id " +
                 "JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id " +
-                "WHERE i.object_id = @o AND i.is_primary_key = 0 AND i.is_unique_constraint = 0 AND i.type > 0 AND i.name IS NOT NULL " +
+                "WHERE i.object_id = @o AND i.is_primary_key = 0 AND i.is_unique_constraint = 0 AND i.type > 0 AND i.name IS NOT NULL AND i.is_disabled = 0 " +
                 "AND ic.is_included_column = 0 AND ic.key_ordinal > 0 ORDER BY i.name, ic.key_ordinal",
                 6,
                 ct,
@@ -80,7 +82,7 @@ internal sealed class SqlServerSchemaCatalogReader(ILogger? logger = null) : IGo
                 "FROM sys.foreign_keys fk JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id " +
                 "JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id " +
                 "JOIN sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id " +
-                "WHERE fk.parent_object_id = @o ORDER BY fk.name, fkc.constraint_column_id",
+                "WHERE fk.parent_object_id = @o AND fk.is_disabled = 0 AND fk.is_not_trusted = 0 ORDER BY fk.name, fkc.constraint_column_id",
                 6,
                 ct,
                 ("@o", objectId)).ConfigureAwait(false);
@@ -94,7 +96,7 @@ internal sealed class SqlServerSchemaCatalogReader(ILogger? logger = null) : IGo
             // An engine-generated name (unnamed CHECK) is random per database, so such a check is identified by its definition only.
             var checkRows = await ReadWithRetryAsync(
                 session,
-                "SELECT cc.name, cc.definition, cc.is_system_named FROM sys.check_constraints cc WHERE cc.parent_object_id = @o ORDER BY cc.is_system_named, cc.name",
+                "SELECT cc.name, cc.definition, cc.is_system_named FROM sys.check_constraints cc WHERE cc.parent_object_id = @o AND cc.is_disabled = 0 AND cc.is_not_trusted = 0 ORDER BY cc.is_system_named, cc.name",
                 3,
                 ct,
                 ("@o", objectId)).ConfigureAwait(false);

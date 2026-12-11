@@ -699,7 +699,9 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
     private static ConsentWorkflowRoute ReadWorkflowRouteRow(DbDataReader reader) =>
         new(
             StoredTenant.Parse(reader.GetString(0)).Value,
-            ConsentWorkflowSqlMapping.TryParseRouteScopeKind(reader.GetString(1), out var scopeKind) ? scopeKind : WorkflowRouteScopeKind.Tenant,
+            ConsentWorkflowSqlMapping.TryParseRouteScopeKind(reader.GetString(1), out var scopeKind)
+                ? scopeKind
+                : throw new Autheris.Domain.Exceptions.StoredValueIntegrityException("CONSENT_WORKFLOW_ROUTES.scope_kind"),
             reader.GetString(2),
             ConsentWorkflowSql.RequireWorkflowMode(reader.GetString(3), "CONSENT_WORKFLOW_ROUTES.mode"),
             ConsentWorkflowSql.ReadOptionalGuid(reader, 4),

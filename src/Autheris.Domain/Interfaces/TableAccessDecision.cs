@@ -641,7 +641,8 @@ public enum GrantSourceKind
     Owner = 2,
     Bulk = 3,
     Declarative = 4,
-    AccessPlan = 5
+    AccessPlan = 5,
+    OpenMetadataSync = 6
 }
 
 public readonly record struct DecisionReason(

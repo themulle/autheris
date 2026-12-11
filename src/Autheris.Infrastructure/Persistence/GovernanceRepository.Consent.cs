@@ -133,6 +133,10 @@ public partial class GovernanceRepository
     private string SelectSystemRevokeTargetSql =>
         BuildLockRowsQuery("t.source_name, t.schema_name, t.table_name, c.tenant_id, c.table_id, c.effect, c.grantee_type, c.grantee_sid, c.grant_source, c.profile_assignment_id, c.valid_from, c.valid_to", "CONSENTS c", "JOIN TABLES t ON c.table_id = t.id WHERE c.id = @id AND c.consent_request_id = @reqId AND c.is_revoked = 0", null);
 
+    // A sync owner owns the consents of its grant source that carry no request id (the same rule as SystemConsentOwner.Owns).
+    private string SelectSyncRevokeTargetSql =>
+        BuildLockRowsQuery("t.source_name, t.schema_name, t.table_name, c.tenant_id, c.table_id, c.effect, c.grantee_type, c.grantee_sid, c.grant_source, c.profile_assignment_id, c.valid_from, c.valid_to", "CONSENTS c", "JOIN TABLES t ON c.table_id = t.id WHERE c.id = @id AND c.grant_source = @source AND c.consent_request_id IS NULL AND c.is_revoked = 0", null);
+
     public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(
         IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
         ActiveForSubjectsCoreAsync(subjects, table, atTime, TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents)), ct);
@@ -263,13 +267,14 @@ public partial class GovernanceRepository
         return consents;
     }
 
-    public async Task<IReadOnlyList<Consent>> GetActiveConsentsByConsentRequestIdAsync(
-        Guid consentRequestId,
+    public async Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(
+        SystemConsentOwner owner,
         DateTimeOffset atTime,
         CancellationToken ct = default)
     {
+        owner.EnsureDefined();
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        var consents = await ConsentSqlCore.ReadActiveConsentsByRequestIdAsync(conn, consentRequestId, atTime, false, ct).ConfigureAwait(false);
+        var consents = await ConsentSqlCore.ReadActiveSystemConsentsAsync(conn, owner, atTime, false, ct).ConfigureAwait(false);
         await HydrateConsentsBatchAsync(conn, consents, ct).ConfigureAwait(false);
         return consents;
     }
@@ -451,8 +456,9 @@ public partial class GovernanceRepository
         return consent;
     }
 
-    public async Task<bool> RevokeSystemConsentAsync(Guid consentId, Guid consentRequestId, Sid revokedBySid, string reason, CancellationToken ct = default)
+    public async Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default)
     {
+        owner.EnsureDefined();
         var grantWriter = RequireGrantWriter();
         TableIdentifier? tableId = null;
         TenantId? revokedTenant = null;
@@ -462,7 +468,7 @@ public partial class GovernanceRepository
         try
         {
             var (foundTable, rawTenant, targetConsent) = await ConsentSqlCore.ReadSystemRevokeTargetAsync(
-                conn, tx, SelectSystemRevokeTargetSql, consentId, consentRequestId, ct).ConfigureAwait(false);
+                conn, tx, owner.SyncSource is null ? SelectSystemRevokeTargetSql : SelectSyncRevokeTargetSql, consentId, owner, ct).ConfigureAwait(false);
             if (foundTable is null || targetConsent is null)
             {
                 await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
@@ -477,7 +483,7 @@ public partial class GovernanceRepository
 
             var now = TimeProvider.System.GetUtcNow();
             var updated = await ConsentSqlCore.ExecuteSystemRevokeUpdateAsync(
-                conn, tx, ConsentSql.UpdateSystemRevokeSql, consentId, consentRequestId, revokedBySid, now, reason, bindReqId: false, ct).ConfigureAwait(false);
+                conn, tx, ConsentSql.UpdateSystemRevokeSql, consentId, owner.ConsentRequestId ?? Guid.Empty, revokedBySid, now, reason, bindReqId: false, ct).ConfigureAwait(false);
             if (updated <= 0)
             {
                 await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
@@ -506,7 +512,8 @@ public partial class GovernanceRepository
                     ConsentId = consentId,
                     RevokedBy = revokedBySid.Value,
                     Reason = reason,
-                    ConsentRequestId = consentRequestId,
+                    ConsentRequestId = owner.ConsentRequestId,
+                    GrantSource = owner.SyncSource?.ToSqlString(),
                     Scope = tableId.Value.ToString(),
                     RevokedAt = now
                 })

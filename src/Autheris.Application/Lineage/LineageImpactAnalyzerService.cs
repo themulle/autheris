@@ -91,6 +91,8 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
             canViewEmail = await _ownershipRepo.IsAuthorizedApproverForTableAsync(consent.TableIdentifier, callerContext.UserSid, ct).ConfigureAwait(false);
         }
 
+        // The lineage of the consent's tenant (or untenanted lineage): tenants that ingested the same table each keep their own node.
+        var lineageTenant = consent.TenantId.Value;
         int initialCap = _graphStore.GetAllNodes() is { Count: > 0 } all ? Math.Min(4096, all.Count) : 64;
         var queue = new Queue<(string CurrentId, LineagePathNode Path)>(capacity: initialCap);
         var visited = new HashSet<string>(initialCap, StringComparer.OrdinalIgnoreCase);
@@ -103,7 +105,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         while (queue.Count > 0)
         {
             var (currentId, path) = queue.Dequeue();
-            var node = _graphStore.GetNode(currentId);
+            var node = _graphStore.GetNode(currentId, lineageTenant);
             if (node == null || node.DownstreamNodeIds == null) continue;
 
             foreach (var downstreamId in node.DownstreamNodeIds)
@@ -116,7 +118,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
                         containsCycles = true;
                         _logger.LogWarning("Lineage cycle detected at node: {NodeId} -> {DownstreamId}", currentId, downstreamId);
 
-                        var cyclicNode = _graphStore.GetNode(downstreamId);
+                        var cyclicNode = _graphStore.GetNode(downstreamId, lineageTenant);
                         if (cyclicNode != null)
                         {
                             affectedMap[downstreamId] = new AffectedEntity(
@@ -131,7 +133,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
                     continue;
                 }
 
-                var downstreamNode = _graphStore.GetNode(downstreamId);
+                var downstreamNode = _graphStore.GetNode(downstreamId, lineageTenant);
                 if (downstreamNode != null)
                 {
                     affectedMap[downstreamId] = new AffectedEntity(

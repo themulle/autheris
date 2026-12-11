@@ -85,7 +85,7 @@ public static class DatasetLineageReader
             return null;
         }
 
-        var node = store.GetNode(dataset);
+        var node = Lookup(store, dataset, callerTenant, isClusterAdmin);
         if (node == null || !IsInScope(node, callerTenant, isClusterAdmin) || !await IsVisibleAsync(isDatasetVisible, node.Id, ct).ConfigureAwait(false))
         {
             return null;
@@ -97,6 +97,13 @@ public static class DatasetLineageReader
 
         return new DatasetLineageView(node.Id, node.Name, node.Type, upstream, downstream, node.OwnerTeam, limits.Depth, downstreamTruncated || upstreamTruncated);
     }
+
+    /// <summary>
+    /// The node of the caller's tenant group, else the untenanted one; a cluster administrator falls back to the node of another tenant.
+    /// Tenants that ingested the same catalog table each keep their own node, so the lookup never depends on ingest order.
+    /// </summary>
+    private static LineageNode? Lookup(ILineageGraphStore store, string nodeId, string? callerTenant, bool isClusterAdmin) =>
+        store.GetNode(nodeId, callerTenant) ?? (isClusterAdmin ? store.GetNode(nodeId) : null);
 
     private static bool IsInScope(LineageNode node, string? callerTenant, bool isClusterAdmin) =>
         isClusterAdmin || string.IsNullOrWhiteSpace(node.TenantId) || string.Equals(node.TenantId, callerTenant, StringComparison.OrdinalIgnoreCase);
@@ -169,7 +176,7 @@ public static class DatasetLineageReader
                         }
 
                         result.Add(neighbourId);
-                        if (level < limits.Depth && store.GetNode(neighbourId) is { } neighbour && IsInScope(neighbour, callerTenant, isClusterAdmin))
+                        if (level < limits.Depth && Lookup(store, neighbourId, callerTenant, isClusterAdmin) is { } neighbour && IsInScope(neighbour, callerTenant, isClusterAdmin))
                         {
                             next.Add(neighbourId);
                         }
@@ -182,10 +189,13 @@ public static class DatasetLineageReader
             return (result, false);
         }
 
-        private IEnumerable<string> Neighbours(string nodeId, bool upstream) =>
-            upstream
-                ? store.GetUpstreamNodeIds(nodeId) ?? []
-                : store.GetNode(nodeId)?.DownstreamNodeIds ?? [];
+        private IEnumerable<string> Neighbours(string nodeId, bool upstream)
+        {
+            var scoped = store.GetNode(nodeId, callerTenant) is not null || !isClusterAdmin;
+            return upstream
+                ? (scoped ? store.GetUpstreamNodeIds(nodeId, callerTenant) : store.GetUpstreamNodeIds(nodeId)) ?? []
+                : Lookup(store, nodeId, callerTenant, isClusterAdmin)?.DownstreamNodeIds ?? [];
+        }
 
         private async Task<bool> IsVisibleCachedAsync(string nodeId, CancellationToken ct)
         {

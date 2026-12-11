@@ -836,8 +836,9 @@ public sealed partial class ExternalCatalogReader(
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown DiscoveryObjectKind.")
     };
 
+    // The stored change kind is read exactly (persisted vocabulary); only the exact REMOVED spelling is a removal.
     private static string NormalizeChangeKind(string kind) =>
-        string.Equals(kind, ChangeKindRemoved, StringComparison.OrdinalIgnoreCase) ? ChangeKindRemoved : ChangeKindUpsert;
+        string.Equals(kind, ChangeKindRemoved, StringComparison.Ordinal) ? ChangeKindRemoved : ChangeKindUpsert;
 
     internal static bool IsAppOnlyPrincipal(ClaimsPrincipal user) => AppOnlyPrincipal.Is(user);
 

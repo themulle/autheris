@@ -60,7 +60,8 @@ public sealed class SqlServerGovernancePostConditionTests : IClassFixture<MsSqlC
         AssertVerifyFailsThenRecoversAsync(
             "ALTER TABLE dbo.AUDIT_LOG_TRUNCATE_GUARD NOCHECK CONSTRAINT fk_audit_truncate_guard",
             "ALTER TABLE dbo.AUDIT_LOG_TRUNCATE_GUARD WITH CHECK CHECK CONSTRAINT fk_audit_truncate_guard",
-            "truncate guard");
+            // Issue #1818 (GOV2-1): the shape verifier reports a disabled FK as missing, before the post-condition runs.
+            "GOVERNANCE_SCHEMA_DRIFT");
 
     [Fact]
     public Task MissingTruncateGuardForeignKey_FailsVerify() =>

@@ -342,6 +342,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         ConsentGrantSource.Bulk => GrantSourceKind.Bulk,
         ConsentGrantSource.Declarative => GrantSourceKind.Declarative,
         ConsentGrantSource.AccessPlan => GrantSourceKind.AccessPlan,
+        ConsentGrantSource.OpenMetadataSync => GrantSourceKind.OpenMetadataSync,
         _ => GrantSourceKind.ConsentRequest
     };
 

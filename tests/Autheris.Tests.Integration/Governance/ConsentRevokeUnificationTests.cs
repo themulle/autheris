@@ -119,7 +119,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
         {
             "RevokeConsentAsync" => _repo.RevokeConsentAsync(consentId, actor, "r", caller),
             "ReplaceConsentsAsync" => _repo.ReplaceConsentsAsync([consentId], [], actor, "r", caller),
-            _ => _repo.RevokeSystemConsentAsync(consentId, SyncMarker, actor, "r")
+            _ => _repo.RevokeSystemConsentAsync(consentId, SystemConsentOwner.OriginRequest(SyncMarker), actor, "r")
         };
     }
 

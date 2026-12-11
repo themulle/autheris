@@ -272,6 +272,45 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
         hidden.Deviations.ShouldContain(d => d.Table == "consent_column_rules" && d.Kind == SchemaDeviationKind.MissingColumn);
     }
 
+    /// <summary>
+    /// Issue #1818 (GOV2-1): a NOT VALID FK or CHECK and an FK whose enforcement triggers are disabled are not enforced on every row,
+    /// so the shape check reports them as missing; validating them (and enabling the triggers) clears the drift.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task NotValidOrTriggerDisabledForeignKeyAndCheck_AreReportedAsDrift()
+    {
+        await using var db = await PostgreSqlTestDatabase.CreateAsync();
+        await GovernanceSchemaTestSupport.RunPostgreSqlAsync(db.ConnectionString, GovernanceMigrationMode.Apply);
+        await ExecAsync(
+            db.ConnectionString,
+            "ALTER TABLE consents DROP CONSTRAINT consents_table_id_fkey; " +
+            "ALTER TABLE consents ADD CONSTRAINT consents_table_id_fkey FOREIGN KEY (table_id) REFERENCES tables (id) NOT VALID; " +
+            "ALTER TABLE consents DROP CONSTRAINT ck_consents_target; " +
+            "ALTER TABLE consents ADD CONSTRAINT ck_consents_target CHECK ((table_id IS NOT NULL AND object_pattern IS NULL) OR (table_id IS NULL AND object_pattern IS NOT NULL)) NOT VALID;");
+
+        var notValid = await Should.ThrowAsync<GovernanceSchemaDriftException>(
+            () => GovernanceSchemaTestSupport.RunPostgreSqlAsync(db.ConnectionString, GovernanceMigrationMode.Verify));
+
+        notValid.Deviations.Count.ShouldBe(2);
+        notValid.Deviations.ShouldContain(d => d.Kind == SchemaDeviationKind.MissingForeignKey && d.Table == "consents" && d.Name == "(table_id)");
+        notValid.Deviations.ShouldContain(d => d.Kind == SchemaDeviationKind.MissingCheck && d.Table == "consents" && d.Name == "ck_consents_target");
+
+        await ExecAsync(
+            db.ConnectionString,
+            "ALTER TABLE consents VALIDATE CONSTRAINT consents_table_id_fkey; ALTER TABLE consents VALIDATE CONSTRAINT ck_consents_target;");
+        await GovernanceSchemaTestSupport.RunPostgreSqlAsync(db.ConnectionString, GovernanceMigrationMode.Verify);
+
+        // The FK is validated but its enforcement triggers are disabled (only a superuser can disable these system triggers).
+        await ExecAsync(db.ConnectionString, "ALTER TABLE consents DISABLE TRIGGER ALL;");
+        var disabled = await Should.ThrowAsync<GovernanceSchemaDriftException>(
+            () => GovernanceSchemaTestSupport.RunPostgreSqlAsync(db.ConnectionString, GovernanceMigrationMode.Verify));
+        disabled.Deviations.ShouldContain(d => d.Kind == SchemaDeviationKind.MissingForeignKey && d.Table == "consents" && d.Name == "(table_id)");
+
+        await ExecAsync(db.ConnectionString, "ALTER TABLE consents ENABLE TRIGGER ALL;");
+        await GovernanceSchemaTestSupport.RunPostgreSqlAsync(db.ConnectionString, GovernanceMigrationMode.Verify);
+    }
+
     [Fact]
     public async Task DriftMessage_ContainsNoConnectionDetails()
     {

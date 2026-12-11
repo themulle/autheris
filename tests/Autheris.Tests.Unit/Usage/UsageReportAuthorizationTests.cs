@@ -523,8 +523,8 @@ public sealed class UsageReportAuthorizationTests
         public Task<Consent> CreateConsentAsync(Consent c, CancellationToken ct = default) => Task.FromResult(c);
         public Task RevokeConsentAsync(Guid id, Sid by, string reason, ConsentRevocationAuthority auth, CancellationToken ct = default) => Task.CompletedTask;
         public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsByConsentRequestIdAsync(Guid rid, DateTimeOffset at, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
-        public Task<bool> RevokeSystemConsentAsync(Guid id, Guid rid, Sid by, string reason, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(SystemConsentOwner owner, DateTimeOffset at, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<bool> RevokeSystemConsentAsync(Guid id, SystemConsentOwner owner, Sid by, string reason, CancellationToken ct = default) => Task.FromResult(false);
         public Task<Autheris.Application.Governance.Paging.ConsentPage> GetConsentPageAsync(Autheris.Application.Governance.Paging.ConsentPageQuery q, CancellationToken ct = default) =>
             Task.FromResult(new Autheris.Application.Governance.Paging.ConsentPage([], null));
         public Task ReplaceConsentsAsync(IReadOnlyList<Guid> rev, IReadOnlyList<Consent> cr, Sid act, string rsn, ConsentRevocationAuthority a, IReadOnlyList<AuditLogEntry>? au = null, CancellationToken ct = default) => Task.CompletedTask;

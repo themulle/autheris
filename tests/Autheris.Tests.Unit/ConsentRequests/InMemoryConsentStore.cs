@@ -261,16 +261,16 @@ internal sealed class InMemoryConsentStore(
     public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) =>
         Task.FromResult(Consents.FirstOrDefault(c => c.Id == consentId));
 
-    public Task<bool> RevokeSystemConsentAsync(Guid consentId, Guid consentRequestId, Sid revokedBySid, string reason, CancellationToken ct = default)
+    public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default)
     {
-        var idx = Consents.FindIndex(c => c.Id == consentId && c.ConsentRequestId == consentRequestId && !c.IsRevoked);
+        var idx = Consents.FindIndex(c => c.Id == consentId && owner.Owns(c) && !c.IsRevoked);
         if (idx < 0) return Task.FromResult(false);
         var revokedAt = clock.GetUtcNow();
         Consents[idx] = CloneConsentRevoked(Consents[idx], reason, revokedAt);
         AppendGrantRecord(Consents[idx], GrantRecordType.Revoked, revokedBySid.Value);
 
         // Like the governance repository, the system revocation appends its own grant.revoked, routed by the origin request.
-        var origin = Requests.FirstOrDefault(r => r.Id == consentRequestId);
+        var origin = Requests.FirstOrDefault(r => r.Id == owner.ConsentRequestId);
         var workflowMode = origin?.WorkflowMode ?? ConsentWorkflowMode.Internal;
         AppendAsync(new ConsentEventWrite(
             Consents[idx].TenantId.Value,
@@ -383,7 +383,7 @@ internal sealed class InMemoryConsentStore(
     public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
     public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => throw new NotImplementedException();
     public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
-    public Task<IReadOnlyList<Consent>> GetActiveConsentsByConsentRequestIdAsync(Guid consentRequestId, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
+    public Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(SystemConsentOwner owner, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
     public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => Task.CompletedTask;
     public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, TenantId? expectedTenant, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => Task.CompletedTask;
     public Task<IReadOnlyList<TableMetadata>> GetAllTablesAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TableMetadata>>([_ordersTable]);

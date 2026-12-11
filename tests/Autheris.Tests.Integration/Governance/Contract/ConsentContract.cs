@@ -452,10 +452,10 @@ public abstract class ConsentContract : GovernanceContractBase
         var unauthAct = () => Store.Consents.RevokeConsentAsync(c2.Id, unauthorizedSid, "Unauthorized attempt", strangerAuth);
         await unauthAct.Should().ThrowAsync<Autheris.Domain.Exceptions.ConsentRevocationForbiddenException>();
 
-        var wrongMarkerRevoked = await Store.Consents.RevokeSystemConsentAsync(c1.Id, Guid.NewGuid(), new Sid("system:sync"), "Wrong marker");
+        var wrongMarkerRevoked = await Store.Consents.RevokeSystemConsentAsync(c1.Id, SystemConsentOwner.OriginRequest(Guid.NewGuid()), new Sid("system:sync"), "Wrong marker");
         wrongMarkerRevoked.Should().BeFalse();
 
-        var rightMarkerRevoked = await Store.Consents.RevokeSystemConsentAsync(c1.Id, syncMarker, new Sid("system:sync"), "Sync removed");
+        var rightMarkerRevoked = await Store.Consents.RevokeSystemConsentAsync(c1.Id, SystemConsentOwner.OriginRequest(syncMarker), new Sid("system:sync"), "Sync removed");
         rightMarkerRevoked.Should().BeTrue();
 
         var replacement = NewConsent(table.Identifier, Store.TenantA, new Sid("S-1-5-21-900-77"));

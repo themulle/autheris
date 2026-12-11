@@ -492,12 +492,12 @@ public sealed partial class GovernanceDomainStore(
     private static ContainerDefaults ReadContainer(DbDataReader reader, int o)
     {
         var ownerSid = reader.IsDBNull(o + 1) || string.IsNullOrWhiteSpace(reader.GetString(o + 1)) ? (Sid?)null : new Sid(reader.GetString(o + 1));
-        ProtectionClass? defaultClass = reader.IsDBNull(o + 2) ? null : ProtectionClassExtensions.ParseOrConfidential(reader.GetString(o + 2));
+        ProtectionClass? defaultClass = reader.IsDBNull(o + 2) ? null : ProtectionClassExtensions.ParseStoredOrConfidential(reader.GetString(o + 2));
         return new ContainerDefaults(
             new(ContainerKind.Domain, Guid.Parse(reader.GetString(o))),
             ownerSid,
             defaultClass,
-            CatalogVisibilityModeExtensions.ParseOrOnRequest(reader.IsDBNull(o + 3) ? null : reader.GetString(o + 3)),
+            CatalogVisibilityModeExtensions.ParseStoredOrOnRequest(reader.IsDBNull(o + 3) ? null : reader.GetString(o + 3)),
             IsValid: true);
     }
 
@@ -532,7 +532,7 @@ public sealed partial class GovernanceDomainStore(
         public void Add(DbDataReader reader, int o)
         {
             var col = reader.GetString(o);
-            ProtectionClass? cls = reader.IsDBNull(o + 1) ? null : ProtectionClassExtensions.ParseOrConfidential(reader.GetString(o + 1));
+            ProtectionClass? cls = reader.IsDBNull(o + 1) ? null : ProtectionClassExtensions.ParseStoredOrConfidential(reader.GetString(o + 1));
             var mask = reader.IsDBNull(o + 2) || string.IsNullOrWhiteSpace(reader.GetString(o + 2)) || string.Equals(reader.GetString(o + 2).Trim(), "PUBLIC", StringComparison.OrdinalIgnoreCase)
                 ? null
                 : reader.GetString(o + 2).Trim();
@@ -742,8 +742,8 @@ public sealed partial class GovernanceDomainStore(
         r.IsDBNull(2) ? null : r.GetString(2),
         r.IsDBNull(3) ? null : r.GetString(3),
         r.IsDBNull(4) || string.IsNullOrWhiteSpace(r.GetString(4)) ? (Sid?)null : new Sid(r.GetString(4)),
-        r.IsDBNull(5) ? null : ProtectionClassExtensions.ParseOrConfidential(r.GetString(5)),
-        CatalogVisibilityModeExtensions.ParseOrOnRequest(r.IsDBNull(6) ? null : r.GetString(6)),
+        r.IsDBNull(5) ? null : ProtectionClassExtensions.ParseStoredOrConfidential(r.GetString(5)),
+        CatalogVisibilityModeExtensions.ParseStoredOrOnRequest(r.IsDBNull(6) ? null : r.GetString(6)),
         r.GetBoolean(7),
         r.GetInt32(8),
         r.GetFieldValue<DateTimeOffset>(9),
