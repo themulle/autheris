@@ -21,6 +21,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-12
+
+Patch release: WebSQL and MCP query fixes (#1827-#1832) and a container base image package update. No schema or configuration changes; upgrade from 2.9.0 in place.
+
+### Security
+- Container image: `gcc-16-base`, `libgcc-s1` and `libstdc++6` are upgraded to 16-20260322-1ubuntu1.1 in the image (CVE-2026-102010, the 2.9.0 image carried the unpatched base packages).
+
 ### Fixed
 - WebSQL: a CTE read under an alias (`JOIN devices AS d ON r.k > d.k`, recursive or not) is no longer refused with `403 SQL_POLICY_DENIED` when a row policy applies; an alias that is not a CTE of the statement, or that shadows another one, still never borrows a CTE's column families (#1832).
 - **WebSQL agent guide (`sql.md`) matches the compiler per dialect** (#1828): the row-policy rule no longer tells every caller to use `TRY_CAST`. It is generated from the dialect capability table: on SQL Server, PostgreSQL and Oracle the row policy is applied first, so `CAST` and `a / NULLIF(b, 0)` over columns are accepted (`TRY_CAST` on SQL Server); on PostgreSQL and Oracle `TRY_CAST` is refused and `CAST` is the alternative; on Databricks a raising expression is refused, so write `TRY_CAST` and divide only by a non-zero constant. The guide also states that Databricks refuses `LATERAL`, that Oracle and Databricks refuse `TIME` literals and `convert_timezone`. Every SQL example in `sql.md` is now compiled per dialect in a unit test.
