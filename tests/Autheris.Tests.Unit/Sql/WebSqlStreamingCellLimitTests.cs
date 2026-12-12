@@ -1,0 +1,47 @@
+namespace Autheris.Tests.Unit.Sql;
+
+using System.IO;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Api.Endpoints;
+using Autheris.Application.Sql;
+using Autheris.Domain.Options;
+using Autheris.Tests.Common.Fakes;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using Xunit;
+
+/// <summary>#1839: a single huge cell on the streaming WebSQL JSON path fails like the buffered path, without being read whole.</summary>
+public sealed class WebSqlStreamingCellLimitTests
+{
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task WebSqlEndpoint_CellOverThePerValueLimit_AnswersLimitExceeded_WithoutReadingTheValueWhole()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.ContentType = "application/json";
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"sql\":\"SELECT payload FROM sales.dbo.orders\"}"));
+        context.Response.Body = new MemoryStream();
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1839"), new Claim("tenant_id", "tenant_a")], "TestAuth"));
+
+        long overLimitChars = ResultByteBudget.DefaultBufferedResultMaxBytes / 2 + 1;
+        var reader = new ResultByteBudgetBoundedValueTests.OneCellReader(new ResultByteBudgetBoundedValueTests.VirtualText(overLimitChars));
+        var sqlService = new StubGovernedSqlExecutionService { OnStream = (_, _, _, writer, ct) => writer(reader, ct) };
+        var options = new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, DefaultMaxRows = 100, MaxAllowedRows = 1000 } };
+
+        await WebSqlEndpoints.HandleWebSqlRequest(context, sqlService, Options.Create(options), NullLoggerFactory.Instance);
+
+        reader.WholeReads.ShouldBe(0);
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status422UnprocessableEntity);
+        context.Response.Body.Seek(0, SeekOrigin.Begin);
+        string body = await new StreamReader(context.Response.Body).ReadToEndAsync();
+        using var json = JsonDocument.Parse(body);
+        body.ShouldContain(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded);
+        body.ShouldNotContain("\"rows\"");
+    }
+}

@@ -659,6 +659,105 @@ public sealed class DuckDbDialectGenerator : SqlDialectGeneratorBase
         builder.Append(value ? "TRUE" : "FALSE");
     }
 
+    // ---- division ----
+
+    /// <summary>The fixed error raised for a zero divisor, as PostgreSQL, SQL Server and Oracle do (DuckDB itself answers NULL).</summary>
+    private const string DivisionByZeroError = "error('Division by zero')";
+
+    protected override bool RequiresCustomBinaryFormat(BinaryExpression b) =>
+        b.Operator is BinaryOperator.Divide or BinaryOperator.Modulo;
+
+    /// <summary>
+    /// DuckDB's <c>/</c> is float division on integers, so an integral division is emitted as <c>//</c> (truncates toward zero, like Trino).
+    /// DuckDB answers NULL for a zero divisor; unless the divisor is a non-zero number literal it is guarded so a federated statement
+    /// fails like the single-source one: a plain divisor (column, parameter, literal) as <c>CASE WHEN (d) = 0 THEN error(...) ELSE (d) END</c>,
+    /// any other divisor through a one-element lambda, which evaluates (and emits) it once, so nested divisions never grow the text exponentially.
+    /// </summary>
+    protected override void FormatBinaryExpression(ref ValueStringBuilder builder, BinaryExpression b, SqlEmitterContext context)
+    {
+        if (b.Operator is not (BinaryOperator.Divide or BinaryOperator.Modulo))
+        {
+            base.FormatBinaryExpression(ref builder, b, context);
+            return;
+        }
+
+        string op = b.Operator == BinaryOperator.Modulo ? "%" : b.IsIntegralDivision ? "//" : "/";
+        if (IsNonZeroNumberLiteral(b.Right))
+        {
+            FormatStandardBinary(ref builder, b, context, op);
+            return;
+        }
+
+        bool parensLeft = b.Left is BinaryExpression or UnaryExpression;
+        if (parensLeft) builder.Append('(');
+        GenerateExpression(b.Left, ref builder, context);
+        if (parensLeft) builder.Append(')');
+        builder.Append(' ');
+        builder.Append(op);
+
+        if (IsPlainOperand(b.Right))
+        {
+            builder.Append(" (CASE WHEN (");
+            GenerateExpression(b.Right, ref builder, context);
+            AppendStructural(ref builder, context, ") = 0 THEN ");
+            AppendConstantFragment(ref builder, context, DivisionByZeroError);
+            builder.Append(" ELSE (");
+            GenerateExpression(b.Right, ref builder, context);
+            builder.Append(") END)");
+            return;
+        }
+
+        builder.Append(" list_transform([");
+        GenerateExpression(b.Right, ref builder, context);
+        AppendStructural(ref builder, context, "], lambda gw_divisor: CASE WHEN gw_divisor = 0 THEN ");
+        AppendConstantFragment(ref builder, context, DivisionByZeroError);
+        AppendStructural(ref builder, context, " ELSE gw_divisor END)[1]");
+    }
+
+    /// <summary>A divisor that is cheap to emit twice: a column, a parameter or a literal, possibly negated, parenthesized or cast.</summary>
+    private static bool IsPlainOperand(Expression expression)
+    {
+        while (true)
+        {
+            switch (expression)
+            {
+                case ParenthesizedExpression p:
+                    expression = p.Expression;
+                    continue;
+                case UnaryExpression { Operator: UnaryOperator.Negate } u:
+                    expression = u.Operand;
+                    continue;
+                case CastExpression cast:
+                    expression = cast.Operand;
+                    continue;
+                case ColumnReference or ParameterReference or LiteralExpression:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+    }
+
+    private static bool IsNonZeroNumberLiteral(Expression expression)
+    {
+        while (true)
+        {
+            switch (expression)
+            {
+                case ParenthesizedExpression p:
+                    expression = p.Expression;
+                    continue;
+                case UnaryExpression { Operator: UnaryOperator.Negate } u:
+                    expression = u.Operand;
+                    continue;
+                case LiteralExpression { Type: LiteralType.Integer or LiteralType.Decimal, Value: not null } literal:
+                    return Convert.ToDecimal(literal.Value, System.Globalization.CultureInfo.InvariantCulture) != 0m;
+                default:
+                    return false;
+            }
+        }
+    }
+
     protected override void GeneratePagination(PaginationClause pagination, OrderByClause? orderBy, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
         if (pagination.WithTies)

@@ -51,6 +51,16 @@ public sealed record ResultByteBudget(
         LimitKind: SqlLimitKind.ResultBytes,
         CountAllCellTypes: true);
 
+    /// <summary>
+    /// The per-value limit of the streaming WebSQL JSON path: the same 64 MiB per value and the same <see cref="SqlLimitKind.ResultBytes"/>
+    /// failure as <see cref="BufferedDefault"/>; text and binary cells are read in chunks (see <see cref="ReadBoundedValue"/>).
+    /// </summary>
+    public static ResultByteBudget StreamingValueDefault { get; } = new(
+        DefaultBufferedResultMaxBytes,
+        long.MaxValue,
+        ChunkedStringRead: true,
+        LimitKind: SqlLimitKind.ResultBytes);
+
     /// <summary>Accounts for per-row and per-column dictionary overhead when <see cref="CountAllCellTypes"/> is enabled.</summary>
     internal void ChargeRowOverhead(int fieldCount, ref long totalBytes)
     {
@@ -161,6 +171,135 @@ public sealed record ResultByteBudget(
         finally
         {
             ArrayPool<char>.Shared.Return(buffer);
+        }
+    }
+
+    /// <summary>
+    /// Reads one cell against <see cref="MaxValueBytes"/> only (no total). Text (UTF-16 bytes, two per char) and binary cells are
+    /// read in chunks through <see cref="DbDataReader.GetChars"/> / <see cref="DbDataReader.GetBytes"/> and fail as soon as the value
+    /// passes the limit, so the reader never copies more than the limit. A reader that does not stream a cell (it throws
+    /// <see cref="NotSupportedException"/> or answers no data) is read whole and then checked.
+    /// </summary>
+    public object? ReadBoundedValue(DbDataReader reader, int ordinal)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        if (reader.IsDBNull(ordinal))
+        {
+            return null;
+        }
+
+        var type = reader.GetFieldType(ordinal);
+        if (type == typeof(string) && ChunkedStringRead)
+        {
+            return TryReadChunkedChars(reader, ordinal) ?? CheckWhole(reader.GetValue(ordinal));
+        }
+
+        if (type == typeof(byte[]))
+        {
+            return TryReadChunkedBytes(reader, ordinal) ?? CheckWhole(reader.GetValue(ordinal));
+        }
+
+        return CheckWhole(reader.GetValue(ordinal));
+    }
+
+    private object? CheckWhole(object? value)
+    {
+        long bytes = value switch
+        {
+            string s => s.Length * 2L,
+            byte[] b => b.Length,
+            _ => 0
+        };
+
+        if (bytes > MaxValueBytes)
+        {
+            throw CreateExceededException(bytes);
+        }
+
+        return value;
+    }
+
+    private string? TryReadChunkedChars(DbDataReader reader, int ordinal)
+    {
+        long limitChars = MaxValueBytes / 2;
+        var buffer = ArrayPool<char>.Shared.Rent(ChunkChars * 8);
+        try
+        {
+            StringBuilder? sb = null;
+            long offset = 0;
+            while (true)
+            {
+                long read;
+                try
+                {
+                    read = reader.GetChars(ordinal, offset, buffer, 0, buffer.Length);
+                }
+                catch (Exception ex) when (offset == 0 && ex is NotSupportedException or NotImplementedException or InvalidCastException)
+                {
+                    return null;
+                }
+
+                if (read <= 0)
+                {
+                    break;
+                }
+
+                offset += read;
+                if (offset > limitChars)
+                {
+                    throw CreateExceededException(offset * 2L);
+                }
+
+                (sb ??= new StringBuilder()).Append(buffer, 0, (int)read);
+            }
+
+            // No data: an empty value, or a reader that does not stream cells (read whole by the caller).
+            return sb?.ToString();
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(buffer);
+        }
+    }
+
+    private byte[]? TryReadChunkedBytes(DbDataReader reader, int ordinal)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(ChunkChars * 16);
+        try
+        {
+            using var stream = new System.IO.MemoryStream();
+            long offset = 0;
+            while (true)
+            {
+                long read;
+                try
+                {
+                    read = reader.GetBytes(ordinal, offset, buffer, 0, buffer.Length);
+                }
+                catch (Exception ex) when (offset == 0 && ex is NotSupportedException or NotImplementedException or InvalidCastException)
+                {
+                    return null;
+                }
+
+                if (read <= 0)
+                {
+                    break;
+                }
+
+                offset += read;
+                if (offset > MaxValueBytes)
+                {
+                    throw CreateExceededException(offset);
+                }
+
+                stream.Write(buffer, 0, (int)read);
+            }
+
+            return offset == 0 ? null : stream.ToArray();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 

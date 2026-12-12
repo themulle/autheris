@@ -1663,7 +1663,7 @@
       "Group": "cast",
       "Sql": "SELECT CAST(a AS decimal) AS c FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CAST(`a` AS DECIMAL) AS `c` FROM `t`",
+      "Expected": "SELECT CAST(`a` AS DECIMAL(38,0)) AS `c` FROM `t`",
       "Parameters": []
     },
     {

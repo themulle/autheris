@@ -1,9 +1,10 @@
 {
   "operator-004": {
-    "*": "semantic-note: integer / integer is emitted unchanged, so the result type is backend semantics (plan 3.3): integer division on PostgreSQL, SQL Server and SQLite, exact NUMBER division on Oracle, DOUBLE on Databricks."
+    "*": "semantic-note: integer / integer is emitted unchanged, so the result type is backend semantics (plan 3.3): integer division on PostgreSQL, SQL Server and SQLite, exact NUMBER division on Oracle, DOUBLE on Databricks.",
+    "DuckDb": "semantic-note: a zero divisor raises (CASE ... error()) instead of DuckDB's NULL; a catalog-typed integer division is emitted as // (truncates toward zero)."
   },
   "operator-012": {
-    "SqlServer": "semantic-note: || becomes +, so NULL propagation follows CONCAT_NULL_YIELDS_NULL (ON in every supported configuration)."
+    "SqlServer": "semantic-note: || becomes +, with every operand that is not provably text converted to nvarchar(max) so numbers are never added; NULL propagation follows CONCAT_NULL_YIELDS_NULL (ON in every supported configuration)."
   },
   "order-page-001": {
     "*": "semantic-note: the default null ordering is backend semantics (plan 3.3); the emitter injects no NULLS FIRST/LAST."

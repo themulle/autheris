@@ -13,7 +13,7 @@ using TrinoSqlEngine.Ast.Nodes;
 /// Handles [identifier] bracket quoting with ]] escaping, @p0 parameters (budget 2,100),
 /// N'...' Unicode strings, synthetic ORDER BY (SELECT NULL) for OFFSET/FETCH, and boolean representations.
 /// </summary>
-public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
+public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
 {
     private readonly bool _nativeIsDistinctFrom;
 

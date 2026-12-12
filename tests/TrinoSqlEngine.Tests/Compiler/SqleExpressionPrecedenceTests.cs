@@ -46,7 +46,8 @@ public class SqleExpressionPrecedenceTests
     {
         var sql = CompilerTestHelpers.Generate(TargetSqlDialect.SqlServer, "SELECT 'a' || (b + c) FROM t").Sql;
 
-        Assert.Contains("+ (", sql);
+        // #1839: the arithmetic operand stays whole inside its text conversion, so it is never concatenated piecewise.
+        Assert.Contains("+ CAST([b] + [c] AS nvarchar(max))", sql);
     }
 
     [Theory]

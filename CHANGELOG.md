@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - SQL Server managed NTLM: logins of one source no longer share SqlClient's per-login provider state concurrently. Connection resiliency is turned off for managed NTLM sources (`ConnectRetryCount=0`), a source with `Pooling=false` gets its own provider per open, and a login whose connection state another login overwrote fails closed instead of crossing connections (#1837).
+- WebSQL dialect parity (#1839): federated (DuckDB) queries divide catalog-typed integers as integers (`//`, truncating toward zero) and fail on a zero divisor instead of answering NULL; `CAST(x AS decimal)` without precision means `decimal(38,0)` on every engine; SQL Server `||` converts non-text operands to text instead of adding numbers. WebSQL JSON and Parquet responses read each cell in chunks against the 64 MiB per-value limit and fail with 422 `SQL_LIMIT_EXCEEDED` (`ResultBytes`) above it.
 
 ## [2.9.1] - 2026-12-12
 
