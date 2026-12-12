@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Subject lock checks derive the lock key with the same resolver the identity pipeline uses for the realm's user key, so a lock applies whatever claim mapping the authentication handler performed. GraphQL WebSocket `connection_init` checks the subject lock as well (fail closed when the lock store is unavailable).
+- Deprovisioning (`POST /api/v1/lifecycle/deprovision`, SCIM deactivate and delete) revokes the subject's tokens with tenant-scoped revocation keys for the bare and the realm-qualified user key and the correlated object identifiers. Only a canonical ClusterAdmin revokes globally, the rule `POST /api/v1/admin/tokens/revoke` already applies.
+
 ## [2.9.1] - 2026-12-12
 
 Patch release: WebSQL and MCP query fixes (#1827-#1832) and a container base image package update. No schema or configuration changes; upgrade from 2.9.0 in place.
