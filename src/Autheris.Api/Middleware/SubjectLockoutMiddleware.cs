@@ -4,12 +4,14 @@ using System;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Autheris.Api.Security;
+using Autheris.Application.Identity;
 using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Autheris.Api.Middleware;
@@ -35,20 +37,22 @@ public sealed class SubjectLockoutMiddleware
 
         if (context.User?.Identity?.IsAuthenticated == true && identityStore != null)
         {
-            var userKey = context.User.FindFirst("oid")?.Value
-                ?? context.User.FindFirst("sub")?.Value
-                ?? context.User.GetUserSid()?.Value;
+            var realmId = context.User.FindFirst("autheris:realm")?.Value ?? "default";
+            var realm = context.RequestServices?.GetService<IIdentityRealmRegistry>()?.GetRealm(realmId);
+            // The lock row is keyed by the realm's canonical user key: derive it with the resolver the identity pipeline uses, so the
+            // lookup matches whatever claim mapping the authentication handler applied.
+            var candidateKeys = SubjectLockLookup.CandidateKeys(context.User, realm, realmId);
 
-            if (!string.IsNullOrWhiteSpace(userKey))
+            if (candidateKeys.Count > 0)
             {
-                var realmId = context.User.FindFirst("autheris:realm")?.Value ?? "default";
+                var userKey = candidateKeys[0];
                 var tenantId = context.GetSecurityContext()?.ResolvedTenant
                     ?? (TenantClaimReader.Read(context.User) is { Kind: ClaimTenantKind.Valid } c ? c.Tenant : TenantId.Platform);
 
                 bool isLocked;
                 try
                 {
-                    isLocked = await identityStore.IsSubjectLockedAsync(tenantId, realmId, userKey, context.RequestAborted).ConfigureAwait(false);
+                    isLocked = await SubjectLockLookup.IsLockedAsync(identityStore, tenantId, realmId, candidateKeys, context.RequestAborted).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {

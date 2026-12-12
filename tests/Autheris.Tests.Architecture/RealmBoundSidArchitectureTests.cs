@@ -26,7 +26,6 @@ public sealed class RealmBoundSidArchitectureTests
         "src/Autheris.Api/Extensions/GatewayServiceCollectionExtensions.cs",
         "src/Autheris.Api/Middleware/IncrementalDeliveryMiddleware.cs",
         "src/Autheris.Api/Middleware/ResourceGroupMiddleware.cs",
-        "src/Autheris.Api/Middleware/SubjectLockoutMiddleware.cs",
         "src/Autheris.Api/Security/ClaimsNormalizer.cs",
         "src/Autheris.Application/Catalog/External/AppOnlyPrincipal.cs",
         "src/Autheris.Application/Common/Interfaces/ITokenRevocationService.cs",

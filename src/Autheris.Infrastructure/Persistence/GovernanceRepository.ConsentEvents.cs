@@ -499,13 +499,14 @@ WHERE event_id IN (SELECT e.id FROM CONSENT_EVENTS e WHERE e.created_at < @cutof
         DateTimeOffset now,
         DateTimeOffset horizon,
         int maxStage,
+        GrantExpirySweepCursor? after = null,
+        int limit = IGrantExpiryStore.DefaultPageSize,
         CancellationToken ct = default)
     {
-        var isPg = _dialect is PostgreSqlGovernanceDialect;
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = isPg
-            ? @"SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type,
+        // Keyset page on (valid_to, id) only: rows that are not due yet never hold due rows outside a fixed window.
+        cmd.CommandText = @"SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type,
        c.grantee_sid, c.valid_from, c.valid_to,
        c.is_revoked, t.source_name, t.schema_name, t.table_name,
        c.tenant_id, c.renewal_count,
@@ -515,22 +516,14 @@ FROM CONSENTS c
 JOIN TABLES t ON c.table_id = t.id
 LEFT JOIN CONSENT_REQUESTS r ON r.id = c.consent_request_id
 WHERE c.is_revoked = 0 AND c.expiry_notice_stage < @maxStage AND c.valid_to > @now AND c.valid_to <= @horizon
-ORDER BY c.expiry_notice_stage, c.valid_to
-LIMIT 500"
-            : @"SELECT TOP (500) c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type,
-       c.grantee_sid, c.valid_from, c.valid_to,
-       c.is_revoked, t.source_name, t.schema_name, t.table_name,
-       c.tenant_id, c.renewal_count,
-       c.grant_source, c.grant_record_seq, c.profile_assignment_id, c.expiry_notice_stage, c.grant_kind, c.approver_capacity, c.self_grant, c.target_columns,
-       r.workflow_mode, r.external_system_id
-FROM dbo.CONSENTS c
-JOIN dbo.TABLES t ON c.table_id = t.id
-LEFT JOIN dbo.CONSENT_REQUESTS r ON r.id = c.consent_request_id
-WHERE c.is_revoked = 0 AND c.expiry_notice_stage < @maxStage AND c.valid_to > @now AND c.valid_to <= @horizon
-ORDER BY c.expiry_notice_stage, c.valid_to";
+  AND (c.valid_to > @afterAt OR (c.valid_to = @afterAt AND c.id > @afterId))
+ORDER BY c.valid_to, c.id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
         cmd.AddBound("@now", UtcTimestamp.ToDb(now));
         cmd.AddBound("@horizon", UtcTimestamp.ToDb(horizon));
         cmd.AddBound("@maxStage", maxStage, DbType.Int32);
+        cmd.AddBound("@limit", limit, DbType.Int32);
+        cmd.AddBound("@afterAt", UtcTimestamp.ToDb(after?.At ?? now));
+        cmd.AddBound("@afterId", after?.Id ?? string.Empty);
 
         return await ReadExpiringGrantCandidatesAsync(cmd, ct).ConfigureAwait(false);
     }
@@ -676,6 +669,23 @@ ORDER BY c.valid_to";
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
+            // Lock and re-check the consent: a revoke or renewal committed after the sweep listed it wins (no EXPIRED after REVOKED).
+            await using (var lockCmd = conn.CreateCommand())
+            {
+                lockCmd.Transaction = tx;
+                lockCmd.CommandText = _dialect is PostgreSqlGovernanceDialect
+                    ? "SELECT 1 FROM CONSENTS WHERE id = @id AND tenant_id = @tenant AND is_revoked = 0 AND valid_to <= @expiredAt FOR UPDATE"
+                    : "SELECT 1 FROM CONSENTS WITH (UPDLOCK, ROWLOCK) WHERE id = @id AND tenant_id = @tenant AND is_revoked = 0 AND valid_to <= @expiredAt";
+                lockCmd.AddBound("@id", consent.Id.ToString("D"));
+                lockCmd.AddBound("@tenant", consent.TenantId.Value);
+                lockCmd.AddBound("@expiredAt", UtcTimestamp.ToDb(expiredAt));
+                if (await lockCmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is null)
+                {
+                    await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
+                    return false;
+                }
+            }
+
             await using (var existsCmd = conn.CreateCommand())
             {
                 existsCmd.Transaction = tx;
@@ -759,32 +769,27 @@ WHERE tenant_id = @tenant AND consent_id = @consentId AND record_type = 'EXPIRED
     }
 
     public async Task<IReadOnlyList<ConsentRequest>> GetOpenPendingRequestsAsync(
-        DateTimeOffset now,
+        DateTimeOffset requestedAtOrBefore,
+        GrantExpirySweepCursor? after = null,
+        int limit = IGrantExpiryStore.DefaultPageSize,
         CancellationToken ct = default)
     {
-        var isPg = _dialect is PostgreSqlGovernanceDialect;
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = isPg
-            ? @"SELECT r.id, r.table_id, r.requester_sid, r.requested_grantee_type, r.requested_grantee_ref,
+        // Only requests old enough to be due, keyset-paged on (requested_at, id): long-timeout routes never hide due requests.
+        cmd.CommandText = @"SELECT r.id, r.table_id, r.requester_sid, r.requested_grantee_type, r.requested_grantee_ref,
        r.business_justification, r.status, r.requested_at, r.requested_valid_to,
        t.source_name, t.schema_name, t.table_name, r.tenant_id,
        r.requester_identifiers_json, r.context_json, r.requested_write_rules_json,
        r.version, r.workflow_mode, r.external_system_id, r.external_reference, r.requested_valid_from, r.updated_at, r.request_kind, r.profile_id, r.grant_kind, r.target_columns, r.container_kind, r.container_id, r.approver_capacity, r.self_grant, r.bundle_id, r.decided_by, r.decided_at
-FROM CONSENT_REQUESTS r
-LEFT JOIN TABLES t ON r.table_id = t.id
-WHERE r.status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')
-ORDER BY r.requested_at ASC
-LIMIT 500"
-            : @"SELECT TOP (500) r.id, r.table_id, r.requester_sid, r.requested_grantee_type, r.requested_grantee_ref,
-       r.business_justification, r.status, r.requested_at, r.requested_valid_to,
-       t.source_name, t.schema_name, t.table_name, r.tenant_id,
-       r.requester_identifiers_json, r.context_json, r.requested_write_rules_json,
-       r.version, r.workflow_mode, r.external_system_id, r.external_reference, r.requested_valid_from, r.updated_at, r.request_kind, r.profile_id, r.grant_kind, r.target_columns, r.container_kind, r.container_id, r.approver_capacity, r.self_grant, r.bundle_id, r.decided_by, r.decided_at
-FROM dbo.CONSENT_REQUESTS r
-LEFT JOIN dbo.TABLES t ON r.table_id = t.id
-WHERE r.status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')
-ORDER BY r.requested_at ASC";
+FROM CONSENT_REQUESTS r LEFT JOIN TABLES t ON r.table_id = t.id
+WHERE r.status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL') AND r.requested_at <= @requestedAtOrBefore
+  AND (r.requested_at > @afterAt OR (r.requested_at = @afterAt AND r.id > @afterId))
+ORDER BY r.requested_at, r.id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
+        cmd.AddBound("@requestedAtOrBefore", UtcTimestamp.ToDb(requestedAtOrBefore));
+        cmd.AddBound("@limit", limit, DbType.Int32);
+        cmd.AddBound("@afterAt", UtcTimestamp.ToDb(after?.At ?? new DateTimeOffset(1900, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+        cmd.AddBound("@afterId", after?.Id ?? string.Empty);
 
         var list = new List<ConsentRequest>();
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);

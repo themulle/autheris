@@ -167,6 +167,27 @@ public sealed partial class PermissionRequestEngine
         }
     }
 
+    /// <summary>
+    /// Refuses a decision on a request that has passed its route timeout, with the same predicate the expiry sweep uses, so a
+    /// request the sweep has not reached yet is never approved or rejected after it timed out.
+    /// </summary>
+    private async Task EnsureRequestNotTimedOutAsync(ConsentRequest req, CancellationToken ct)
+    {
+        if (_workflowRouter is null)
+        {
+            return;
+        }
+
+        var resolution = await _workflowRouter.ResolveForTableAsync(req.TenantId, req.TableIdentifier, ct).ConfigureAwait(false);
+        if (GrantExpiryHostedService.IsRequestTimedOut(_time.GetUtcNow(), req.RequestedAt, resolution.RequestTimeoutDays))
+        {
+            throw new ConsentDecisionException(
+                ConsentDecisionErrorCodes.RequestNotDecidable,
+                "The request has timed out and can no longer be decided.",
+                409);
+        }
+    }
+
     private async Task<PermissionDecisionRecord> EvaluateDecisionInTransactionAsync(
         PermissionDecisionCommand command,
         ConsentRequest req,
@@ -177,6 +198,8 @@ public sealed partial class PermissionRequestEngine
         {
             throw new ConsentDecisionException("NOT_FOUND", $"Permission request '{req.Id}' was not found.", 404);
         }
+
+        await EnsureRequestNotTimedOutAsync(req, ct).ConfigureAwait(false);
 
         if ((req.WorkflowMode == ConsentWorkflowMode.External ||
              string.Equals(req.Status, "PENDING_EXTERNAL_APPROVAL", StringComparison.OrdinalIgnoreCase)) &&
