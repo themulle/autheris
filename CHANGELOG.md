@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - SQL Server managed NTLM: logins of one source no longer share SqlClient's per-login provider state concurrently. Connection resiliency is turned off for managed NTLM sources (`ConnectRetryCount=0`), a source with `Pooling=false` gets its own provider per open, and a login whose connection state another login overwrote fails closed instead of crossing connections (#1837).
+- GraphQL table subscriptions (`onTableChanged`) deliver only the events of the table they were authorized for, compared by source, schema and name; events of same-name tables in other sources or schemas are no longer streamed to them.
 
 ## [2.9.1] - 2026-12-12
 
