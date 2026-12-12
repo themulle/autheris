@@ -53,4 +53,23 @@ public sealed class SubjectLifecycleEndpointsSecurityTests
         call.Args[1].ShouldBe("tenant-evil");
         call.Args[2].ShouldBe("user-1");
     }
+
+    [Theory]
+    [InlineData("GovernanceAdmin", false)]
+    [InlineData("ClusterAdmin", true)]
+    public async Task Deprovision_revokes_globally_only_for_a_canonical_cluster_admin(string role, bool expectedGlobal)
+    {
+        var service = TenantOverrideTestSupport.RecordingProxy.Create<Autheris.Application.Identity.Services.IIdentityDeprovisioningService>(out var proxy);
+        var sp = new ServiceCollection().AddLogging().BuildServiceProvider();
+        var ctx = TenantOverrideTestSupport.Context(sp, role, "tenant-a");
+        TenantOverrideTestSupport.Resolve(ctx);
+
+        await SubjectLifecycleEndpoints.DeprovisionAsync(new SubjectLifecycleEndpoints.DeprovisionRequest("victim", "realm-x", "r"), ctx, service, CancellationToken.None);
+
+        var call = proxy.Calls.ShouldHaveSingleItem();
+        call.Name.ShouldBe(nameof(Autheris.Application.Identity.Services.IIdentityDeprovisioningService.DeprovisionAsync));
+        call.Args.Length.ShouldBe(7);
+        call.Args[2].ShouldBe("victim");
+        call.Args[5].ShouldBe(expectedGlobal);
+    }
 }
