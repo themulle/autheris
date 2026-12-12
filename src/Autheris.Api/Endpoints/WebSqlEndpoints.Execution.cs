@@ -395,12 +395,12 @@ public static partial class WebSqlEndpoints
                 return;
             }
 
-            var maxAllowedRows = SqlRowLimit.For(webSqlOptions).MaxAllowedRows;
+            var maxPageSize = Autheris.Application.Sql.Paging.WebSqlPagingLimits.MaxPageSize(webSqlOptions);
             if (pageReq != null)
             {
-                if (pageReq.Size is null or < 1 || pageReq.Size > maxAllowedRows)
+                if (pageReq.Size is null or < 1 || pageReq.Size > maxPageSize)
                 {
-                    await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.BadRequest, $"Page size must be between 1 and {maxAllowedRows}.", ct);
+                    await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.BadRequest, $"Page size must be between 1 and {maxPageSize}.", ct);
                     return;
                 }
 
@@ -694,6 +694,10 @@ public static partial class WebSqlEndpoints
             }
 
             WebSqlResultJson.WritePaging(writer, rowCount, truncated, pageOutcome?.Page, pageOutcome?.NextToken, pageOutcome?.PagingUnavailable, totalCount);
+            if (pageOutcome?.Page is not null)
+            {
+                httpContext.Features.Set(Autheris.Application.Mcp.Services.AgentPageResume.Within(pageOutcome.ResumeAfter, rowCount));
+            }
 
             if (resultCacheOn && cacheOutcome is { } reportedCacheOutcome)
             {

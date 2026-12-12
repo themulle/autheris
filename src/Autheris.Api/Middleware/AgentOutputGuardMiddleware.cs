@@ -140,7 +140,8 @@ public sealed class AgentOutputGuardMiddleware
         AgentOutputGuardResult result;
         try
         {
-            result = _guard.Apply(context.Request.Path.Value ?? "agent-output", Encoding.UTF8.GetString(buffer.WrittenSpan));
+            // A paged WebSQL body offers its continuation: the rows are cut to the inspection budget instead of losing the tail and next.
+            result = _guard.Apply(context.Request.Path.Value ?? "agent-output", Encoding.UTF8.GetString(buffer.WrittenSpan), context.Features.Get<AgentPageResume>());
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -155,6 +156,11 @@ public sealed class AgentOutputGuardMiddleware
         if (result.Modified)
         {
             RecordTelemetry(context, result);
+        }
+
+        if (result.RowsKept is { } rowsKept)
+        {
+            _logger.LogInformation("Agent output guard cut a WebSQL page to {RowsKept} rows to stay within the inspection budget.", rowsKept);
         }
 
         var bytes = Encoding.UTF8.GetBytes(result.Body);
@@ -393,6 +399,10 @@ public sealed class AgentOutputGuardMiddleware
         {
             details["agentOutputInjectionWithheld"] = result.InjectionWithheld;
             details["agentOutputPiiScrubbed"] = result.PiiScrubbed;
+            if (result.RowsKept is { } rowsKept)
+            {
+                details["agentOutputRowsKept"] = rowsKept;
+            }
         }
 
         Activity.Current?.SetTag("autheris.agent_output_guard.modified", true);

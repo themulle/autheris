@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Sql;
+using Autheris.Application.Sql.Paging;
 using Autheris.Domain.Options;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Emit;
@@ -113,7 +114,7 @@ public static partial class McpQueryGuideBuilder
     {
         sb.AppendLine("### Paging (`page`, `next`)");
         sb.AppendLine(CultureInfo.InvariantCulture,
-            $"- Request a page with `\"page\": {{ \"size\": n }}` (1 to {webSql.MaxAllowedRows}). On `POST /api/v1/sql` with `view`, `\"page\": {{ \"size\": n, \"offset\": k }}` (0 to {webSql.Paging.MaxOffset}, requires `view.orderBy` when `k > 0`, cannot be combined with `next`) starts directly at offset `k`. The answer carries `page` (`number`, `offset`, `size`) and, while more rows exist, `next`.");
+            $"- Request a page with `\"page\": {{ \"size\": n }}` (1 to {WebSqlPagingLimits.MaxPageSize(webSql)}). On `POST /api/v1/sql` with `view`, `\"page\": {{ \"size\": n, \"offset\": k }}` (0 to {webSql.Paging.MaxOffset}, requires `view.orderBy` when `k > 0`, cannot be combined with `next`) starts directly at offset `k`. The answer carries `page` (`number`, `offset`, `size`) and, while more rows exist, `next`.");
         sb.AppendLine(CultureInfo.InvariantCulture,
             $"- For the following page send the same `sql`, `parameters` and `dataSource` with `\"next\": \"<token>\"`. `page` may be left out; if sent, its `size` must match. The token is signed and bound to the statement, the parameter values, the caller, the tenant, the data source and the transport, and it expires after {webSql.Paging.TokenLifetimeMinutes} minutes. Otherwise: 400 `SQL_PAGING_TOKEN_INVALID`.");
         sb.AppendLine("- A paged statement needs a top-level `ORDER BY` and no `LIMIT` or `OFFSET` of its own. End the `ORDER BY` with a unique column (for example the primary key); the gateway adds no ordering.");
@@ -122,6 +123,8 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
             $"- **Beyond {webSql.Paging.MaxOffset} rows:** `next` continues by key (no offset limit) when the statement reads a single table with no `JOIN`, `WITH`, `GROUP BY`, `HAVING`, `DISTINCT`, window function or own `LIMIT`/`OFFSET`, and its `ORDER BY` has plain columns (or `CASE @sort WHEN ... THEN <column> END` items) that end with the full key: the primary key, else a unique index without NULLs (at most {KeysetLimits.MaxKeyColumns} items; on Oracle not a text key). Every `ORDER BY` column is in the `SELECT`, unmasked and not renamed by an alias."));
         sb.AppendLine("- Paging is refused together with `wait_timeout` and for statements other than `SELECT` (400 `SQL_PAGING_UNSUPPORTED`).");
+        sb.AppendLine(CultureInfo.InvariantCulture,
+            $"- **Agent tokens:** the answer is inspected before it is returned, at most {SemanticPromptGuardrail.MaxInspectedChars} characters of text values per answer. A page above that is cut after the last whole row that fits: `rowCount` is the rows delivered, `truncated` is `true`, and `next` continues with the first row not delivered. Keep `page.size` unchanged.");
         sb.AppendLine();
     }
 

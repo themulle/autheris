@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- WebSQL: a large page for an agent (on-behalf-of) token no longer loses its `next` token. The output guard inspects at most 262,144 characters of text values per answer and used to replace everything after that, the trailing `next` included, so the follow-up request failed with `SQL_PAGING_TOKEN_INVALID` (seen at `page.size` 9,999 and 10,000). Such a page is now cut after the last whole row that fits, with `truncated: true` and a `next` that continues at the first row not delivered; the token stays bound to the same caller. The paging rules in `sql.md`, the HTTP validation and the OpenAPI document take the page size limit from one place (`WebSql:MaxAllowedRows`, never above the largest size a page token carries) (#1831).
+- Parity nightly: the data product host waits until the GraphQL schema holds every product a GraphQL cell reads, so P8 no longer races the schema rebuild (#1827).
+
 ## [2.9.0] - 2026-12-11
 
 Governance store release: the governance schema of PostgreSQL and SQL Server is re-baselined to a single base, `governance_base_v3`, with catalog identity and referential integrity, typed timestamps, append-only ledgers and new indexes, followed by the forward steps `0002_persisted_vocabulary` (explicit persisted enum vocabulary with CHECK constraints) and `0003_decision_history_and_sync_grant_source` (OpenMetadata sync grant source, append-only decision history) (#1784). Governance writes now require `If-Match`, the audit purge runs through a definer-rights routine, and new retention purges trim the catalog change feed, manifest proposals and terminal consents. **Breaking for operators:** a governance database created by 2.8.x or earlier is not upgraded; read *Migration* below before upgrading. **Breaking for API clients:** `If-Match` is required on governance writes, a ClusterAdmin selects the tenant with `X-Tenant-ID` on more routes, and the remaining PascalCase response values are UPPER_SNAKE.
