@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.9.2] - 2026-12-12
+
+Patch release with security fixes from the third full-project review, the follow-up to the managed NTLM outage (#1825, #1837) and a smaller runtime image. v2.9.1 was tagged but not published: its core image exceeded the footprint budget, so its changes ship here. No schema or configuration changes; upgrade from 2.9.0 in place. Behaviour changes for clients: `SQL_POLICY_DENIED` and the fixed WebSQL hints from 2.9.1 apply; a WebSocket `connection_init` with an agent token is refused; `GET /api/v1/data/.../{id}` uses the declared primary key.
+
 ### Fixed
 - Container image: the runtime stage's apt step now also removes the apt/dpkg logs, the debconf/dpkg backup files, the apt caches and the Debian changelogs it adds, which keeps the core image within its footprint limit (473.9 MB to 472.6 MB uncompressed). Installed packages, security upgrades and the Trivy result are unchanged.
 - SQL Server managed NTLM: logins of one source no longer share SqlClient's per-login provider state concurrently. Connection resiliency is turned off for managed NTLM sources (`ConnectRetryCount=0`), a source with `Pooling=false` gets its own provider per open, and a login whose connection state another login overwrote fails closed instead of crossing connections (#1837).
