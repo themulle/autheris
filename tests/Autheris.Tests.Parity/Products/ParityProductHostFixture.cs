@@ -134,10 +134,12 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     /// The GraphQL schema follows the catalog asynchronously (debounced change signal, then a rebuild that HotChocolate swaps in), so a query sent
     /// right after seeding can still hit a schema that lacks a product field and fail validation. Raise the catalog change and wait until the
     /// served schema holds the fields the GraphQL cells read. The wait is driven by executor-created events (no sleep, no per-request retry).
+    /// A rebuild raised while seeding can already hold the first products but not the later ones, so the wait names every product a GraphQL cell
+    /// reads as an existing field (#1827: P8 read a schema that held p1..p7 only).
     /// </summary>
     private async Task AwaitGraphQlSchemaAsync()
     {
-        var required = new[] { "p1", "p4", "p5", "p6", "p7" }
+        var required = GraphQlReadKeys
             .Where(k => _products.ContainsKey(k) && !_failures.ContainsKey(k))
             .Select(k => _products[k].GraphQlSchemaField)
             .ToArray();
@@ -179,6 +181,9 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
             }
         }
     }
+
+    /// <summary>The products whose GraphQL cells expect the field in the schema (allowed reads, the stale P8 and the GraphQL P13 product).</summary>
+    internal static IReadOnlyList<string> GraphQlReadKeys { get; } = ["p1", "p2", "p4", "p5", "p6", "p7", "p8", P13Key("GraphQl")];
 
     private sealed class CreatedObserver(SemaphoreSlim created) : IObserver<RequestExecutorEvent>
     {
