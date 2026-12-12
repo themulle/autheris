@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
-
+- SQL Server managed NTLM: logins of one source no longer share SqlClient's per-login provider state concurrently. Connection resiliency is turned off for managed NTLM sources (`ConnectRetryCount=0`), a source with `Pooling=false` gets its own provider per open, and a login whose connection state another login overwrote fails closed instead of crossing connections (#1837).
 - Subject lock checks derive the lock key with the same resolver the identity pipeline uses for the realm's user key, so a lock applies whatever claim mapping the authentication handler performed. GraphQL WebSocket `connection_init` checks the subject lock as well (fail closed when the lock store is unavailable).
 - Deprovisioning (`POST /api/v1/lifecycle/deprovision`, SCIM deactivate and delete) revokes the subject's tokens with tenant-scoped revocation keys for the bare and the realm-qualified user key and the correlated object identifiers. Only a canonical ClusterAdmin revokes globally, the rule `POST /api/v1/admin/tokens/revoke` already applies.
 
