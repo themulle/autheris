@@ -200,6 +200,20 @@ public sealed class CdcStreamCompatFeedTests
         CdcStreamEventSource.Matches(Table, topic, "cdc_all").ShouldBe(expected);
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task ResolveStreams_ForATable_ReadsOnlyThatTablesStream()
+    {
+        var store = new FakeStreamStore(Id, Table);
+
+        (await CdcStreamEventSource.ResolveStreamsAsync(store, "cdc_invoices", "cdc_all", Table, CancellationToken.None)).ShouldBe([Id]);
+        (await CdcStreamEventSource.ResolveStreamsAsync(store, "cdc_all", "cdc_all", null, CancellationToken.None)).ShouldBe([Id]);
+
+        // Same schema and name in another source, or a one-part name resolved to the default source: the topic matches, the table does not.
+        (await CdcStreamEventSource.ResolveStreamsAsync(store, "cdc_invoices", "cdc_all", new TableIdentifier("default", "public", "invoices"), CancellationToken.None)).ShouldBeEmpty();
+        (await CdcStreamEventSource.ResolveStreamsAsync(store, "cdc_dbo.invoices", "cdc_all", new TableIdentifier("sales", "dbo", "invoices"), CancellationToken.None)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Merge_CombinesChannelAndStreamEvents_AndSurfacesResyncRequired()
     {
         var channelEvent = new CdcEvent("evt-ch", new TableIdentifier("d", "s", "other"), CdcOperation.Insert, "acme", null, Row("c"), Produced);
