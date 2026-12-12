@@ -178,7 +178,7 @@ public sealed class Issue398GroupByTypesTests
         denied.Message.Replace("'hidden'", "'X'").ShouldBe(unknown.Message.Replace("'nope'", "'X'"));
     }
 
-    /// <summary>A reader whose column 0 is a string (or an endless string when <paramref name="value"/> is null); counts the chars handed out.</summary>
+    /// <summary>A reader whose column 0 is a string (or an endless string when <paramref name="value"/> is null); counts the chars handed out and answers the null-buffer length query.</summary>
     private static DbDataReader StringReader(string? value, Action<int> onChars)
     {
         var reader = Substitute.For<DbDataReader>();
@@ -188,6 +188,12 @@ public sealed class Issue398GroupByTypesTests
             .Returns(call =>
             {
                 var buffer = call.ArgAt<char[]>(2);
+                if (buffer is null)
+                {
+                    // ADO.NET length query (#1839: the budget measures before it reads).
+                    return value is null ? int.MaxValue : (long)value.Length;
+                }
+
                 var dataOffset = call.ArgAt<long>(1);
                 var bufferOffset = call.ArgAt<int>(3);
                 var length = call.ArgAt<int>(4);
@@ -200,6 +206,7 @@ public sealed class Issue398GroupByTypesTests
                 onChars(n);
                 return (long)n;
             });
+        reader.GetString(Arg.Any<int>()).Returns(_ => value ?? throw new InvalidOperationException("an endless value is never read whole"));
         return reader;
     }
 

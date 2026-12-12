@@ -144,6 +144,26 @@ public sealed record ResultByteBudget(
             return whole;
         }
 
+        // A provider that can measure the value is read whole after the check: ODP.NET ignores the data offset of GetChars for a value
+        // repeated from the previous row, so offset reads would return the same chunk forever.
+        long measured = MeasureChars(reader, ordinal);
+        if (measured >= 0)
+        {
+            if (measured > limitChars)
+            {
+                throw CreateExceededException(AddSaturating(totalBytes, measured * 2L));
+            }
+
+            var measuredValue = reader.GetString(ordinal);
+            if (measuredValue.Length > limitChars)
+            {
+                throw CreateExceededException(AddSaturating(totalBytes, measuredValue.Length * 2L));
+            }
+
+            totalBytes += measuredValue.Length * 2L;
+            return measuredValue;
+        }
+
         var buffer = ArrayPool<char>.Shared.Rent(ChunkChars);
         try
         {
@@ -175,10 +195,11 @@ public sealed record ResultByteBudget(
     }
 
     /// <summary>
-    /// Reads one cell against <see cref="MaxValueBytes"/> only (no total). Text (UTF-16 bytes, two per char) and binary cells are
-    /// read in chunks through <see cref="DbDataReader.GetChars"/> / <see cref="DbDataReader.GetBytes"/> and fail as soon as the value
-    /// passes the limit, so the reader never copies more than the limit. A reader that does not stream a cell (it throws
-    /// <see cref="NotSupportedException"/> or answers no data) is read whole and then checked.
+    /// Reads one cell against <see cref="MaxValueBytes"/> only (no total). Text (UTF-16 bytes, two per char) and binary values are
+    /// first measured with the ADO.NET length query (<see cref="DbDataReader.GetChars"/> / <see cref="DbDataReader.GetBytes"/> with a
+    /// null buffer), so a value over the limit fails before it is materialized. The value is then read whole and checked again, so
+    /// the limit holds even when a provider cannot measure (DuckDB throws) or measures wrongly. Offset reads are never used:
+    /// ODP.NET ignores the data offset for a value repeated from the previous row and would return the same chunk forever.
     /// </summary>
     public object? ReadBoundedValue(DbDataReader reader, int ordinal)
     {
@@ -191,16 +212,53 @@ public sealed record ResultByteBudget(
         var type = reader.GetFieldType(ordinal);
         if (type == typeof(string) && ChunkedStringRead)
         {
-            return TryReadChunkedChars(reader, ordinal) ?? CheckWhole(reader.GetValue(ordinal));
+            long chars = MeasureChars(reader, ordinal);
+            if (chars > MaxValueBytes / 2)
+            {
+                throw CreateExceededException(chars * 2L);
+            }
         }
-
-        if (type == typeof(byte[]))
+        else if (type == typeof(byte[]))
         {
-            return TryReadChunkedBytes(reader, ordinal) ?? CheckWhole(reader.GetValue(ordinal));
+            long bytes = MeasureBytes(reader, ordinal);
+            if (bytes > MaxValueBytes)
+            {
+                throw CreateExceededException(bytes);
+            }
         }
 
         return CheckWhole(reader.GetValue(ordinal));
     }
+
+    /// <summary>The provider's length of a text cell in chars (null-buffer <see cref="DbDataReader.GetChars"/>), or -1 when it cannot tell.</summary>
+    private static long MeasureChars(DbDataReader reader, int ordinal)
+    {
+        try
+        {
+            return reader.GetChars(ordinal, 0, null, 0, 0);
+        }
+        catch (Exception ex) when (IsUnsupportedLengthQuery(ex))
+        {
+            return -1;
+        }
+    }
+
+    /// <summary>The provider's length of a binary cell in bytes (null-buffer <see cref="DbDataReader.GetBytes"/>), or -1 when it cannot tell.</summary>
+    private static long MeasureBytes(DbDataReader reader, int ordinal)
+    {
+        try
+        {
+            return reader.GetBytes(ordinal, 0, null, 0, 0);
+        }
+        catch (Exception ex) when (IsUnsupportedLengthQuery(ex))
+        {
+            return -1;
+        }
+    }
+
+    private static bool IsUnsupportedLengthQuery(Exception ex) =>
+        ex is NotSupportedException or NotImplementedException or InvalidCastException or InvalidOperationException
+            or ArgumentException or IndexOutOfRangeException or NullReferenceException;
 
     private object? CheckWhole(object? value)
     {
@@ -217,90 +275,6 @@ public sealed record ResultByteBudget(
         }
 
         return value;
-    }
-
-    private string? TryReadChunkedChars(DbDataReader reader, int ordinal)
-    {
-        long limitChars = MaxValueBytes / 2;
-        var buffer = ArrayPool<char>.Shared.Rent(ChunkChars * 8);
-        try
-        {
-            StringBuilder? sb = null;
-            long offset = 0;
-            while (true)
-            {
-                long read;
-                try
-                {
-                    read = reader.GetChars(ordinal, offset, buffer, 0, buffer.Length);
-                }
-                catch (Exception ex) when (offset == 0 && ex is NotSupportedException or NotImplementedException or InvalidCastException)
-                {
-                    return null;
-                }
-
-                if (read <= 0)
-                {
-                    break;
-                }
-
-                offset += read;
-                if (offset > limitChars)
-                {
-                    throw CreateExceededException(offset * 2L);
-                }
-
-                (sb ??= new StringBuilder()).Append(buffer, 0, (int)read);
-            }
-
-            // No data: an empty value, or a reader that does not stream cells (read whole by the caller).
-            return sb?.ToString();
-        }
-        finally
-        {
-            ArrayPool<char>.Shared.Return(buffer);
-        }
-    }
-
-    private byte[]? TryReadChunkedBytes(DbDataReader reader, int ordinal)
-    {
-        var buffer = ArrayPool<byte>.Shared.Rent(ChunkChars * 16);
-        try
-        {
-            using var stream = new System.IO.MemoryStream();
-            long offset = 0;
-            while (true)
-            {
-                long read;
-                try
-                {
-                    read = reader.GetBytes(ordinal, offset, buffer, 0, buffer.Length);
-                }
-                catch (Exception ex) when (offset == 0 && ex is NotSupportedException or NotImplementedException or InvalidCastException)
-                {
-                    return null;
-                }
-
-                if (read <= 0)
-                {
-                    break;
-                }
-
-                offset += read;
-                if (offset > MaxValueBytes)
-                {
-                    throw CreateExceededException(offset);
-                }
-
-                stream.Write(buffer, 0, (int)read);
-            }
-
-            return offset == 0 ? null : stream.ToArray();
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
     }
 
     private void ChargeBytes(long bytes, ref long totalBytes, bool checkMaxValue)

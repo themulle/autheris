@@ -8,7 +8,7 @@ using TrinoSqlEngine.Ast.Capabilities;
 using Shouldly;
 using Xunit;
 
-/// <summary>#1839: the streaming WebSQL path reads every cell against the buffered path's per-value limit, in chunks.</summary>
+/// <summary>#1839: the streaming WebSQL path measures every text and binary cell against the buffered path's per-value limit before reading it.</summary>
 public sealed class ResultByteBudgetBoundedValueTests
 {
     private static readonly ResultByteBudget Small = ResultByteBudget.StreamingValueDefault with { MaxValueBytes = 100 };
@@ -21,11 +21,45 @@ public sealed class ResultByteBudgetBoundedValueTests
     }
 
     [Fact]
-    public void TextWithinLimit_IsReadInChunks()
+    public void TextWithinLimit_IsMeasuredThenReadOnce()
     {
         var reader = new OneCellReader(new string('x', 50));
         Small.ReadBoundedValue(reader, 0).ShouldBe(new string('x', 50));
+        reader.WholeReads.ShouldBe(1);
+        reader.CharsCopied.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(50)]
+    [Trait("Category", "Security")]
+    public void OracleRepeatedValue_WhoseGetCharsIgnoresTheOffset_IsReturnedExactly(int length)
+    {
+        // ODP.NET serves a VARCHAR2 value equal to the previous row's from its duplicate store and copies it from the start
+        // whatever the data offset; offset reads would never reach the end and report the value as over the limit.
+        var text = new string('t', length);
+        var reader = new OneCellReader(text, ignoresOffset: true);
+        Small.ReadBoundedValue(reader, 0).ShouldBe(text);
+        long total = 0;
+        ResultByteBudget.GroupKeys.ReadValue(reader, 0, ref total).ShouldBe(text);
+        total.ShouldBe(length * 2L);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void OracleRepeatedValue_OverTheLimit_StillFails()
+    {
+        var reader = new OneCellReader(new string('t', 51), ignoresOffset: true);
+        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(reader, 0)).Kind.ShouldBe(SqlLimitKind.ResultBytes);
         reader.WholeReads.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ProviderUnderstatingTheLength_IsStillCheckedAfterTheRead()
+    {
+        var reader = new OneCellReader(new string('x', 51), reportedLength: 3);
+        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(reader, 0));
     }
 
     [Fact]
@@ -78,7 +112,7 @@ public sealed class ResultByteBudgetBoundedValueTests
     /// One row, one column. <c>streams: false</c> models a provider whose GetChars/GetBytes are unsupported (DuckDB); a
     /// <see cref="VirtualText"/> value can only be streamed (reading it whole fails the test).
     /// </summary>
-    internal sealed class OneCellReader(object value, bool streams = true) : DbDataReader
+    internal sealed class OneCellReader(object value, bool streams = true, bool ignoresOffset = false, long? reportedLength = null) : DbDataReader
     {
         private bool _read;
 
@@ -101,6 +135,16 @@ public sealed class ResultByteBudgetBoundedValueTests
         public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length)
         {
             if (!streams) throw new NotSupportedException();
+            if (buffer is null)
+            {
+                return reportedLength ?? (value is VirtualText v ? v.Length : ((string)value).Length);
+            }
+
+            if (ignoresOffset)
+            {
+                dataOffset = 0;
+            }
+
             if (value is VirtualText virtualText)
             {
                 int n = (int)Math.Max(0, Math.Min(length, virtualText.Length - dataOffset));
@@ -121,6 +165,7 @@ public sealed class ResultByteBudgetBoundedValueTests
         {
             if (!streams) throw new NotImplementedException();
             var bytes = (byte[])value;
+            if (buffer is null) return reportedLength ?? bytes.Length;
             if (dataOffset >= bytes.Length) return 0;
             int count = (int)Math.Min(length, bytes.Length - dataOffset);
             Array.Copy(bytes, (int)dataOffset, buffer!, bufferOffset, count);
