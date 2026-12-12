@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Sql;
+using Autheris.Application.Sql.Errors;
 using Autheris.Domain.Options;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Emit;
@@ -31,6 +32,7 @@ public static partial class McpQueryGuideBuilder
         AppendSqlDialect(sb, webSql, switches?.ProceduresEnabled == true);
         AppendSqlLanguageRules(sb);
         AppendSqlParameters(sb, webSql);
+        AppendSqlRecursion(sb, webSql);
         AppendSqlPaging(sb, webSql);
         AppendSqlView(sb, Tool(switches, McpDatasetTools.QuerySql));
         AppendSqlRefusals(sb);
@@ -90,7 +92,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine("- **Relative instants:** `CURRENT_TIMESTAMP - INTERVAL '30' DAY`, `current_date - INTERVAL '1' MONTH`. An interval has one field and a non-negative integer (`INTERVAL '-30' DAY` is refused; subtract instead).");
         sb.AppendLine("- **Date parts:** `EXTRACT(field FROM x)` works on every source with the fields `YEAR`, `QUARTER`, `MONTH`, `WEEK` (ISO week), `DAY`, `DAY_OF_WEEK` (ISO: Monday = 1 ... Sunday = 7), `DAY_OF_YEAR`, `HOUR`, `MINUTE`, `SECOND` (Oracle: no `DAY_OF_WEEK`; SQL Server and Oracle: no `YEAR_OF_WEEK`). `date_trunc('month', x)`, `date_add('day', n, x)` and `year(x)` ... `second(x)` are translated for every source. Remainders: `mod(a, b)` or `a % b`.");
         sb.AppendLine("- **No `FORMAT`:** `format`, `date_format` and `to_char` are not general functions (refused with 403 `" + GovernedSqlErrorCodes.FunctionNotPermitted + "` where the source has no such function). Build labels from `EXTRACT(...)`, `date_trunc(...)` or `CAST(x AS varchar)` with `concat(...)`; on SQL Server also `datename(month, x)`.");
-        sb.AppendLine("- **Quoted names:** names with umlauts, spaces or other characters go in double quotes (`\"Menge kg\"`; a double quote inside is doubled). A dot or control character inside a quoted name is refused (400 `" + GovernedSqlErrorCodes.SyntaxError + "`), and any name starting with `" + ReservedIdentifierException.Prefix + "`, quoted or not, is reserved (400 `" + GovernedSqlErrorCodes.ReservedIdentifier + "`).");
+        sb.AppendLine("- **Quoted names:** names are case-sensitive and an unquoted name is folded to lower case, so a name with upper-case letters or a name that is a keyword goes in double quotes in every part of `<source>.<schema>.<table>` and in column names (`src.public.\"Orders\"`, `\"CustomerName\"`, `\"where\"`); copy `sqlName` exactly. A wrong case answers 403 `" + GovernedSqlErrorCodes.PolicyDenied + "` (the same answer as for a table you cannot read) and a keyword as an unquoted name 400 `" + GovernedSqlErrorCodes.SyntaxError + "`, both with the `hint`: " + SqlCompilerErrorMapper.QuotedNamesHint + " Names with umlauts, spaces or other characters also go in double quotes (`\"Menge kg\"`; a double quote inside is doubled). A dot or control character inside a quoted name is refused (400 `" + GovernedSqlErrorCodes.SyntaxError + "`), and any name starting with `" + ReservedIdentifierException.Prefix + "`, quoted or not, is reserved (400 `" + GovernedSqlErrorCodes.ReservedIdentifier + "`).");
         sb.AppendLine("- **LIKE on SQL Server:** the pattern is a string literal, a parameter, or a `||` / `concat(...)` of string literals and parameters (`col LIKE @p`, `col LIKE '%' || @p || '%'`). `%` and `_` are wildcards; `[` and `\\` match themselves (`[a-z]` is literal text, not a character class). `ESCAPE` is allowed only with a string-literal pattern. Any other pattern (a column, a function over a column) is refused (422 `" + GovernedSqlErrorCodes.ConstructNotSupported + "`, `like_pattern_expression`, with a `hint`); use `POSITION(expr IN col) > 0` instead.");
         sb.AppendLine("- **Selectable sort:** `" + SelectableSortPattern + "`: one `CASE` per sort column (columns of different types in one `CASE` do not mix), ending with a unique column. A masked column in any branch is refused (403 `" + GovernedSqlErrorCodes.FilterOnMaskedColumn + "`).");
         sb.AppendLine("- **Tables with a row policy:** whether a row policy applies depends on the caller, not on the statement. On such a table an expression that could raise an error on a hidden row (a `CAST` that can fail, a division, arithmetic that can overflow) is refused (422 `" + GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed + "`, with a `hint`) on every SQL surface (HTTP, MCP and the Trino transport). Write `TRY_CAST(x AS ...)` instead of `CAST` and `a / NULLIF(b, 0)` as divisor, so a statement works for every caller.");
@@ -105,7 +107,27 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine(CultureInfo.InvariantCulture,
             $"- **Lists:** a JSON array is a list parameter. It is allowed only as the single item of `IN (@ids)` or `NOT IN (@ids)` (`SQL_LIST_PARAM_POSITION`). All elements have one type: string, number or boolean (`SQL_LIST_PARAM_TYPE`). No element is null (`SQL_LIST_PARAM_NULL`). At most {webSql.MaxListParameterValues} distinct values (fewer on some data sources) and {webSql.MaxListParameters} lists per request (`SQL_LIST_PARAM_TOO_LARGE`).");
         sb.AppendLine("- **Reserved names:** parameter names starting with `__` or with another gateway-internal prefix are reserved and refused (403 `SQL_POLICY_VIOLATION`).");
-        sb.Append("- ").AppendLine(LimitLiteralSentence);
+        sb.Append("- ").Append(LimitLiteralSentence).Append(" A parameter there answers 400 `" + GovernedSqlErrorCodes.SyntaxError + "` with the `hint`: ")
+            .AppendLine(SqlCompilerErrorMapper.ParameterInRowCountHint);
+        sb.AppendLine();
+    }
+
+    /// <summary>Recursive CTEs: whether this instance enables them, the form the compiler accepts, and the derived-table form of a limited anchor.</summary>
+    private static void AppendSqlRecursion(StringBuilder sb, WebSqlOptions webSql)
+    {
+        sb.AppendLine("### Recursion (`WITH RECURSIVE`)");
+        if (!webSql.AllowRecursiveCte)
+        {
+            sb.AppendLine("- `WITH RECURSIVE` is disabled on this instance (an operator setting): a recursive statement answers 422 `" + GovernedSqlErrorCodes.ConstructNotSupported + "` whatever its form.");
+            sb.AppendLine();
+            return;
+        }
+
+        sb.AppendLine("- `WITH RECURSIVE` is enabled on this instance for `SELECT` statements: `WITH RECURSIVE r (col, ...) AS (<anchor> UNION ALL <recursive member that reads r>) SELECT ... FROM r`. A CTE that reads itself without the keyword `RECURSIVE` answers 422 `" + GovernedSqlErrorCodes.ConstructNotSupported + "`.");
+        sb.AppendLine(CultureInfo.InvariantCulture,
+            $"- The gateway sets the recursion depth (SQL Server: {webSql.MaxRecursionDepth} levels); `OPTION (MAXRECURSION n)` in the statement is a syntax error. A statement beyond the depth answers 422 `{GovernedSqlErrorCodes.LimitExceeded}`.");
+        sb.AppendLine("- An anchor with its own `ORDER BY ... LIMIT` is a derived table: `SELECT x.* FROM (SELECT ... ORDER BY ... LIMIT 1) AS x`. The parenthesized form `(SELECT ... LIMIT 1) UNION ALL ...` answers 422 `" + GovernedSqlErrorCodes.ConstructNotSupported + "` with that `hint`.");
+        sb.AppendLine("- SQL Server refuses in the recursive member a subquery in `SELECT` or `WHERE`, `TOP`/`LIMIT`, aggregates, `GROUP BY`, `DISTINCT` and outer joins. To take one row per step, rank in a derived table: `SELECT n.k FROM (SELECT t.k, ROW_NUMBER() OVER (ORDER BY t.k) AS rn FROM <table> AS t JOIN r AS p ON t.k > p.k) AS n WHERE n.rn = 1`.");
         sb.AppendLine();
     }
 

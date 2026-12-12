@@ -296,6 +296,8 @@ Errors are RFC 9457 problem details (`Content-Type: application/problem+json`) w
 | 429 | `RATE_LIMIT_EXCEEDED` (with `Retry-After` and `retryAfterSeconds`) |
 | 504 | `SQL_TIMEOUT` |
 
+Fixed `hint` texts (never statement text or object names): `SQL_SYNTAX_ERROR` carries one when a parameter stands in `LIMIT`, `OFFSET` or `FETCH` (use `page.size`, or rank with `ROW_NUMBER()` and filter `rank <= @n`) or when a keyword is used as an unquoted name. Every `SQL_POLICY_DENIED` carries the same hint on quoting names with upper-case letters or keywords (names are case-sensitive; unquoted names are folded to lower case), identical for a missing and a denied table or column. `SQL_CONSTRUCT_NOT_SUPPORTED` with `construct: "parenthesized query"` (for example a recursive anchor `(SELECT ... ORDER BY ... LIMIT 1)`) names the derived-table form `SELECT x.* FROM (SELECT ... ORDER BY ... LIMIT 1) AS x`.
+
 #### 4.5.9 Structured view (`view`, for data grids)
 
 A client that keeps the statement fixed (an app version, a saved report) can send the filter, sort and total count of a data grid as an optional `view` object instead of building SQL. The view is not SQL. It only narrows and sorts the result of the fixed statement and never reads more than the statement: the gateway wraps the statement as a derived table (`SELECT * FROM (<statement>) AS v WHERE ... ORDER BY ...`) and runs the wrapped text through the same governed pipeline, so row rules, tenant, consent, masks, the cost gate and the audit apply to the statement exactly as without a view. Every value is a bound parameter; the audited text holds bind names only.

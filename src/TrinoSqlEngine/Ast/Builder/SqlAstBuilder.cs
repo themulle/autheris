@@ -504,7 +504,7 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
     /// precedence of the emitted statement. It is rejected with a typed exception instead of an unhandled cast failure.
     /// </summary>
     public override SqlNode VisitSubquery(SqlBaseParser.SubqueryContext context) =>
-        throw Unsupported("parenthesized query primary");
+        throw Unsupported("parenthesized query primary", SqlConstructCatalog.ParenthesizedQuery, context.Start);
 
     public override SqlNode VisitQuerySpecification(SqlBaseParser.QuerySpecificationContext context)
     {

@@ -19,11 +19,11 @@ internal sealed class SyntaxErrorNegativeCache
 
     private readonly record struct Key(int TextHash, int RuleKind, int OptionsHash);
 
-    private sealed record Entry(string Sql, SqlTokenSecurityOptions Options, int Limits, string Message, int Line, int Column, long ExpiresAtTicks);
+    private sealed record Entry(string Sql, SqlTokenSecurityOptions Options, int Limits, string Message, int Line, int Column, SqlSyntaxHint Hint, long ExpiresAtTicks);
 
     public int Count => _entries.Count;
 
-    public bool TryGet(ReadOnlySpan<char> sql, int ruleKind, SqlTokenSecurityOptions options, int limits, out (string Message, int Line, int Column) result)
+    public bool TryGet(ReadOnlySpan<char> sql, int ruleKind, SqlTokenSecurityOptions options, int limits, out (string Message, int Line, int Column, SqlSyntaxHint Hint) result)
     {
         result = default;
         if (_entries.IsEmpty || sql.Length > MaxCachedSqlLength)
@@ -48,11 +48,11 @@ internal sealed class SyntaxErrorNegativeCache
             return false;
         }
 
-        result = (entry.Message, entry.Line, entry.Column);
+        result = (entry.Message, entry.Line, entry.Column, entry.Hint);
         return true;
     }
 
-    public void Add(ReadOnlySpan<char> sql, int ruleKind, SqlTokenSecurityOptions options, int limits, string message, int line, int column, TimeSpan ttl, int maxEntries)
+    public void Add(ReadOnlySpan<char> sql, int ruleKind, SqlTokenSecurityOptions options, int limits, string message, int line, int column, SqlSyntaxHint hint, TimeSpan ttl, int maxEntries)
     {
         if (ttl <= TimeSpan.Zero || maxEntries <= 0 || sql.Length > MaxCachedSqlLength)
         {
@@ -74,7 +74,7 @@ internal sealed class SyntaxErrorNegativeCache
         }
 
         var key = new Key(string.GetHashCode(sql, StringComparison.Ordinal), ruleKind, options.GetHashCode());
-        _entries[key] = new Entry(sql.ToString(), options, limits, message, line, column, now + (long)ttl.TotalMilliseconds);
+        _entries[key] = new Entry(sql.ToString(), options, limits, message, line, column, hint, now + (long)ttl.TotalMilliseconds);
     }
 
     public void Clear() => _entries.Clear();
