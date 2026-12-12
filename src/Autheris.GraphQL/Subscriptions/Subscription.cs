@@ -215,7 +215,7 @@ public sealed class Subscription
         var tailHub = services.GetService<ICdcStreamTailHub>();
         if (streamStore != null && tailHub != null)
         {
-            var streamIds = await CdcStreamEventSource.ResolveStreamsAsync(streamStore, topic, CdcSubscriptionGovernor.AllTopic, ct).ConfigureAwait(false);
+            var streamIds = await CdcStreamEventSource.ResolveStreamsAsync(streamStore, topic, CdcSubscriptionGovernor.AllTopic, tableId, ct).ConfigureAwait(false);
             if (streamIds.Count > 0)
             {
                 sourceStream = CdcStreamEventSource.MergeAsync(
@@ -255,6 +255,13 @@ public sealed class Subscription
             }
 
             var cdcEvent = enumerator.Current;
+            if (!IsAdmittedTable(tableId, cdcEvent))
+            {
+                // Table topics do not carry the source, and a one-part name also matches every schema: the topic can carry events of
+                // same-name tables that were never authorized or step-up checked for this subscription. Only the admitted table streams.
+                continue;
+            }
+
             if (allTablesStepUpFilter is not null &&
                 await allTablesStepUpFilter.IsBlockedAsync(cdcEvent, callerTenant.Value, ct).ConfigureAwait(false))
             {
@@ -287,6 +294,13 @@ public sealed class Subscription
             );
         }
     }
+
+    /// <summary>
+    /// True when an event belongs to the table the subscription was admitted for (domain, schema and name), or the subscription is
+    /// the all-tables stream, whose events are filtered per event instead.
+    /// </summary>
+    internal static bool IsAdmittedTable(TableIdentifier? admittedTable, CdcEvent cdcEvent) =>
+        admittedTable is not { } admitted || admitted.Equals(cdcEvent.Table);
 
     internal static async Task CheckRevocationAsync(
         CancellationTokenSource cts,

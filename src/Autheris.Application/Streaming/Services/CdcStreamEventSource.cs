@@ -18,15 +18,20 @@ using Autheris.Domain.Model;
 /// </summary>
 public static class CdcStreamEventSource
 {
-    /// <summary>Streams a topic (<c>cdc_all</c>, <c>cdc_{schema.table}</c> or <c>cdc_{table}</c>) must read from; empty when none is stream-backed.</summary>
-    public static async Task<IReadOnlyList<CdcStreamId>> ResolveStreamsAsync(ICdcStreamStore store, string topic, string allTopic, CancellationToken ct)
+    /// <summary>
+    /// Streams a topic (<c>cdc_all</c>, <c>cdc_{schema.table}</c> or <c>cdc_{table}</c>) must read from, empty when none is stream-backed; limited to the streams of <paramref name="table"/> when it is set (a table topic carries neither the
+    /// source nor, for a one-part name, the schema, so the topic alone also matches same-name tables of other sources).
+    /// </summary>
+    public static async Task<IReadOnlyList<CdcStreamId>> ResolveStreamsAsync(
+        ICdcStreamStore store, string topic, string allTopic, TableIdentifier? table, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(store);
         var streams = await store.ListStreamsAsync(ct).ConfigureAwait(false);
         return
         [
             .. streams
-                .Where(s => s.Status == CdcStreamStatus.Active && s.Source == CdcStreamCompatFeed.MssqlSource && Matches(s.Table, topic, allTopic))
+                .Where(s => s.Status == CdcStreamStatus.Active && s.Source == CdcStreamCompatFeed.MssqlSource && Matches(s.Table, topic, allTopic)
+                    && (table is not { } only || only.Equals(s.Table)))
                 .Select(s => s.Id)
         ];
     }
