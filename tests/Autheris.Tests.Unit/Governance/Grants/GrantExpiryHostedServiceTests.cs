@@ -30,7 +30,7 @@ public sealed class GrantExpiryHostedServiceTests
 
         DateTimeOffset? sentAt = null;
         var store = Substitute.For<IGrantExpiryStore>();
-        store.GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        store.GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(_ => sentAt.HasValue ? [] : [candidate]);
         store.MarkReminderStageSentAsync(candidate, Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(ci =>
@@ -40,7 +40,7 @@ public sealed class GrantExpiryHostedServiceTests
                 return true;
             });
         store.GetExpiredGrantsWithoutRecordAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns([]);
-        store.GetOpenPendingRequestsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns([]);
+        store.GetOpenPendingRequestsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
 
         var router = Substitute.For<IConsentWorkflowRouter>();
         router.ResolveForTableAsync(Tenant, Table, Arg.Any<CancellationToken>())
@@ -71,10 +71,10 @@ public sealed class GrantExpiryHostedServiceTests
         var candidate = new ExpiringGrantCandidate(consent, ConsentWorkflowMode.External, Guid.NewGuid());
 
         var store = Substitute.For<IGrantExpiryStore>();
-        store.GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        store.GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
         store.GetExpiredGrantsWithoutRecordAsync(BaseTime, Arg.Any<CancellationToken>()).Returns([candidate]);
         store.RecordGrantExpiryAsync(candidate, BaseTime, Arg.Any<CancellationToken>()).Returns(true);
-        store.GetOpenPendingRequestsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns([]);
+        store.GetOpenPendingRequestsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
 
         var router = Substitute.For<IConsentWorkflowRouter>();
         var service = new GrantExpiryHostedService(store, router, NullLogger<GrantExpiryHostedService>.Instance, timeProvider: clock);
@@ -119,9 +119,9 @@ public sealed class GrantExpiryHostedServiceTests
         };
 
         var store = Substitute.For<IGrantExpiryStore>();
-        store.GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        store.GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
         store.GetExpiredGrantsWithoutRecordAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns([]);
-        store.GetOpenPendingRequestsAsync(BaseTime, Arg.Any<CancellationToken>()).Returns([staleRequest, freshRequest]);
+        store.GetOpenPendingRequestsAsync(BaseTime.AddDays(-1), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([staleRequest, freshRequest]);
         store.ExpirePendingRequestAsync(staleRequest, BaseTime, Arg.Any<CancellationToken>()).Returns(true);
 
         var router = Substitute.For<IConsentWorkflowRouter>();
@@ -156,7 +156,7 @@ public sealed class GrantExpiryHostedServiceTests
         var result = await service.RunSweepWithLockAsync(CancellationToken.None);
 
         result.ShouldBeNull();
-        await store.DidNotReceive().GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await store.DidNotReceive().GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     private static Consent BuildConsent(DateTimeOffset validFrom, DateTimeOffset validTo) => new()

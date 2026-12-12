@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - SQL Server managed NTLM: logins of one source no longer share SqlClient's per-login provider state concurrently. Connection resiliency is turned off for managed NTLM sources (`ConnectRetryCount=0`), a source with `Pooling=false` gets its own provider per open, and a login whose connection state another login overwrote fails closed instead of crossing connections (#1837).
 - GraphQL table subscriptions (`onTableChanged`) deliver only the events of the table they were authorized for, compared by source, schema and name; events of same-name tables in other sources or schemas are no longer streamed to them.
+- Governance expiry sweep: staged grant reminders and request timeouts are no longer starved by rows that are not due yet. Both sweeps page through all candidates (keyset, at most 20 pages of 500 per run, resumed on the next run), a request past its route timeout can no longer be approved or rejected before the sweep expires it (`409 CONSENT_REQUEST_NOT_DECIDABLE`), and an expiry is not recorded for a grant revoked or renewed after the sweep listed it (#1838).
 
 ## [2.9.1] - 2026-12-12
 
