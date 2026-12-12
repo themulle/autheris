@@ -59,12 +59,14 @@ public sealed class SqlErrorResponseSubjectTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void PolicyDenied_Body_HasNoLineColumnHintColumnName()
+    public void PolicyDenied_Body_HasNoLineColumnColumnName_AndOnlyTheFixedNameHint()
     {
         var body = Body(new SqlUnknownColumnException("bad name", 1, 8, TargetSqlDialect.PostgreSql));
 
         body.Extensions["code"].ShouldBe("SQL_POLICY_DENIED");
-        foreach (var key in new[] { "line", "column", "hint", "columnName", "function", "construct" })
+        // #1830: one fixed hint for every denial, the same for a missing and a denied object; it never names the column.
+        body.Extensions["hint"].ShouldBe(SqlCompilerErrorMapper.QuotedNamesHint);
+        foreach (var key in new[] { "line", "column", "columnName", "function", "construct" })
         {
             body.Extensions.ContainsKey(key).ShouldBeFalse(key);
         }

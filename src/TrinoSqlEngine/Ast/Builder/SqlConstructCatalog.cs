@@ -33,6 +33,7 @@ public static class SqlConstructCatalog
     public const string JoinUsing = "JOIN ... USING";
     public const string IntersectMixed = "INTERSECT mixed with UNION or EXCEPT";
     public const string LikePatternExpression = "like_pattern_expression";
+    public const string ParenthesizedQuery = "parenthesized query";
 
     private static readonly string[] NoAnchor = [];
 
@@ -60,6 +61,7 @@ public static class SqlConstructCatalog
         [JoinUsing] = ["USING"],
         [IntersectMixed] = ["INTERSECT"],
         [LikePatternExpression] = ["LIKE"],
+        [ParenthesizedQuery] = NoAnchor,
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>True when <paramref name="label"/> is exactly one of the catalogued labels.</summary>

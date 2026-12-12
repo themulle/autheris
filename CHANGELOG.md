@@ -21,6 +21,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- WebSQL: a CTE read under an alias (`JOIN devices AS d ON r.k > d.k`, recursive or not) is no longer refused with `403 SQL_POLICY_DENIED` when a row policy applies; an alias that is not a CTE of the statement, or that shadows another one, still never borrows a CTE's column families (#1832).
+
+### Changed
+- WebSQL errors carry fixed `hint` texts: a parameter in `LIMIT`/`OFFSET`/`FETCH` (`400 SQL_SYNTAX_ERROR`, #1829), a keyword used as an unquoted name (`400 SQL_SYNTAX_ERROR`) and every `403 SQL_POLICY_DENIED` (case-sensitive names, quote upper-case and keyword names also in the table part; the same text for a missing and a denied object, #1830), and a parenthesized query such as a recursive anchor with `ORDER BY ... LIMIT` (`422 SQL_CONSTRUCT_NOT_SUPPORTED`, `construct: "parenthesized query"`, naming the derived-table form, #1832).
+- `sql.md` of the `autheris-query` skill: the "Quoted names" rule states case sensitivity, the Parameters rule and the "Quoted names" rule quote the error hints verbatim, and a new "Recursion (`WITH RECURSIVE`)" section states whether recursion is enabled on the instance, the depth limit and the derived-table anchor form (#1829, #1830, #1832).
+
 ## [2.9.0] - 2026-12-11
 
 Governance store release: the governance schema of PostgreSQL and SQL Server is re-baselined to a single base, `governance_base_v3`, with catalog identity and referential integrity, typed timestamps, append-only ledgers and new indexes, followed by the forward steps `0002_persisted_vocabulary` (explicit persisted enum vocabulary with CHECK constraints) and `0003_decision_history_and_sync_grant_source` (OpenMetadata sync grant source, append-only decision history) (#1784). Governance writes now require `If-Match`, the audit purge runs through a definer-rights routine, and new retention purges trim the catalog change feed, manifest proposals and terminal consents. **Breaking for operators:** a governance database created by 2.8.x or earlier is not upgraded; read *Migration* below before upgrading. **Breaking for API clients:** `If-Match` is required on governance writes, a ClusterAdmin selects the tenant with `X-Tenant-ID` on more routes, and the remaining PascalCase response values are UPPER_SNAKE.

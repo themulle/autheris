@@ -92,6 +92,30 @@ public sealed class SqlConstructNamingTests
     }
 
     [Fact]
+    public void ParenthesizedQuery_NamedAndLocated()
+    {
+        var ex = Assert.Throws<AstBuildException>(
+            () => Compile("SELECT Id FROM dbo.Orders UNION ALL (SELECT Id FROM dbo.Orders ORDER BY Id LIMIT 1)", TargetSqlDialect.PostgreSql));
+        Assert.Equal(SqlConstructCatalog.ParenthesizedQuery, ex.PublicConstruct);
+        Assert.Equal(1, ex.Line);
+        Assert.Equal(37, ex.Column);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void RowPolicyWithParenthesizedQuery_NotNamed()
+    {
+        var parser = new PolicyExpressionParser(_engine);
+
+        var ex = Assert.ThrowsAny<Exception>(
+            () => parser.Parse("Id IN ((SELECT OrderId FROM dbo.Entitlements))", Context(Orders).Build()));
+        for (Exception? current = ex; current is not null; current = current.InnerException)
+        {
+            Assert.False(current is AstBuildException { PublicConstruct: not null } or AstBuildException { Line: not null });
+        }
+    }
+
+    [Fact]
     public void ConstructInsideStringLiteral_PositionIsTheRealOne()
     {
         var ex = Assert.Throws<AstBuildException>(() => Compile("SELECT 'GROUP BY ALL' AS note, Region FROM dbo.Orders GROUP BY ALL", TargetSqlDialect.SqlServer));

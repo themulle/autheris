@@ -181,6 +181,7 @@ public sealed class WebSqlGuideExampleIntegrationTests : IClassFixture<WebSqlGui
 
         limitStatus.ShouldBe(HttpStatusCode.BadRequest, limitBody.RootElement.ToString());
         limitBody.RootElement.GetProperty("code").GetString().ShouldBe("SQL_SYNTAX_ERROR");
+        limitBody.RootElement.GetProperty("hint").GetString().ShouldBe(Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.ParameterInRowCountHint);
     }
 
     [Fact]

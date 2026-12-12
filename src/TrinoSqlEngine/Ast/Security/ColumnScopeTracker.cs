@@ -120,13 +120,16 @@ internal abstract class ColumnScopeTracker(ITableCatalog catalog) : SqlAstRewrit
         }
     }
 
+    /// <summary>True when <paramref name="named"/> reads a CTE of the enclosing statement (a one-part name the CTE shadows), not a catalog table.</summary>
+    protected bool IsCteReference(NamedTableSource named) =>
+        named.Name.IsSimple && _cteNames.Count > 0 && _cteNames.Peek().Contains(SqlIdentifierHelper.FoldIdentifierForScope(named.Name.Parts[0]));
+
     private void CollectSources(TableSource source, List<Source> sources)
     {
         switch (source)
         {
             case NamedTableSource named:
-                bool isCte = named.Name.IsSimple && _cteNames.Count > 0 && _cteNames.Peek().Contains(SqlIdentifierHelper.FoldIdentifierForScope(named.Name.Parts[0]));
-                var entry = isCte ? null : catalog.Resolve(named.Name);
+                var entry = IsCteReference(named) ? null : catalog.Resolve(named.Name);
                 sources.Add(new Source(named.Alias?.Value ?? named.Name.SimpleName, entry));
                 break;
             case JoinedTableSource joined:
