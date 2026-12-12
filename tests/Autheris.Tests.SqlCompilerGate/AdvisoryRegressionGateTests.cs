@@ -1,6 +1,7 @@
 namespace Autheris.Tests.SqlCompilerGate;
 
 using System.Security;
+using Autheris.Application.Sql;
 using Autheris.Tests.SqlCompilerGate.Harness;
 using Autheris.Tests.SqlCompilerGate.Model;
 using Shouldly;
@@ -59,8 +60,17 @@ public sealed class AdvisoryRegressionGateTests
             var refused = Should.Throw<RowPolicyExpressionRejectedException>(() => engine.Compile(Probe.AsMemory(), Request(dialect, scenario), CancellationToken.None));
             refused.Message.ShouldBe(RowPolicyErrorGuard.Message);
             refused.Code.ShouldBe(GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed);
-            refused.Hint.ShouldContain("TRY_CAST");
-            refused.Hint.ShouldContain("NULLIF");
+            refused.Hint.ShouldBe(RowPolicyExpressionRejectedException.SafeHint);
+            refused.Dialect.ShouldBe(TargetSqlDialect.Databricks);
+            refused.EvaluationFenced.ShouldBeFalse();
+
+            // the gateway answers the strict Databricks hint: the remediation, and no statement text
+            string hint = SqlDialectGuidance.RowPolicyExpressionHint(refused);
+            hint.ShouldBe(SqlDialectGuidance.RowPolicyExpressionHint(TargetSqlDialect.Databricks, evaluationFenced: false));
+            hint.ShouldContain("write TRY_CAST(x AS ...) instead of CAST");
+            hint.ShouldContain("divide only by a constant other than zero");
+            hint.ShouldNotContain("orders", Case.Insensitive);
+            hint.ShouldNotContain("id - id");
 
             Should.Throw<RowPolicyExpressionRejectedException>(() => engine.Compile("SELECT id FROM orders WHERE CAST(status AS INTEGER) = 1".AsMemory(), Request(dialect, scenario), CancellationToken.None))
                 .Message.ShouldBe(RowPolicyErrorGuard.Message);

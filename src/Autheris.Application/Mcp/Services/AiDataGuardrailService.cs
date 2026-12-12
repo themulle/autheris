@@ -748,8 +748,24 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             return new McpToolCallResult(IsSuccess: false, ContentJson: errorEnvelope, ErrorMessage: errorEnvelope, IsMasked: wasMasked || policyOutcome == true);
         }
 
+        // A query_sql page above the output inspection budget is cut after the last whole row that fits before it is inspected; otherwise the
+        // inspector replaces the tail rows and the trailing next. next then continues after the rows kept, minted for this caller (#1831).
+        int? pageFitRows = null;
+        if (string.Equals(tool.Name, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase)
+            && AgentPageFit.TryCut(scrubbedJson, SemanticPromptGuardrail.MaxInspectedChars, resumeAfter, out var pageFit, out var pageFitKept))
+        {
+            scrubbedJson = pageFit;
+            pageFitRows = pageFitKept;
+            _logger.LogInformation("Output of '{ToolName}' cut to {RowsKept} rows to stay within the inspection budget.", tool.Name, pageFitKept);
+        }
+
         scrubbedJson = await InspectOutputAsync(tool.Name, scrubbedJson, sessionContext, cancellationToken, m => wasMasked |= m).ConfigureAwait(false);
         scrubbedJson = ApplyTokenBudget(tool.Name, scrubbedJson, out var estimatedTokens, out var truncated, out var budgetFailed, out var returnedRows, argsJson, resumeAfter);
+        if (pageFitRows is { } fitRows && !budgetFailed)
+        {
+            truncated = true;
+            returnedRows ??= fitRows;
+        }
 
         await RecordAuditEventAsync(tool.Name, sessionContext, "ALLOW", "Tool executed successfully under AI guardrails.", wasMasked, truncated, estimatedTokens, cancellationToken, returnedRows: returnedRows).ConfigureAwait(false);
 

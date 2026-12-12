@@ -139,7 +139,7 @@ public static class GovernedSqlErrorCodes
         InvalidIdentifierQualification => "Database-qualified or server-qualified object names are not permitted.",
         LiteralNotPermitted => "A string literal contains a character sequence that is not permitted; pass the value as a parameter.",
         AggregationInvalidFunctionForType => "The aggregate function is not valid for the type of its argument.",
-        RowPolicyExpressionNotAllowed => "The statement uses an expression that is not permitted on a table with a row policy. Use non-raising expressions such as TRY_CAST or NULLIF instead.",
+        RowPolicyExpressionNotAllowed => "The statement uses an expression that is not permitted on a table with a row policy. Use an expression that cannot fail on a row the caller cannot see; the hint names the forms this data source accepts.",
         FunctionNotPermitted => "The statement calls a function that is not permitted for this data source.",
         CommentNotPermitted => "The statement contains a comment that is not permitted.",
         UnknownColumn => "The statement references a column that does not exist.",

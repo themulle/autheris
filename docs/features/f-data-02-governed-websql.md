@@ -248,11 +248,12 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 
 #### 4.5.4 Paging (`page`, `next`)
 
-- Request a page with `"page": { "size": n }` (1 to `MaxAllowedRows`, else 400 `BAD_REQUEST`). The answer carries `page` (`number`, `offset`, `size`) and, while more rows exist, `next`.
-- For the following page send the same `sql`, `parameters` and `dataSource` with `"next": "<token>"` (at most 512 characters). `page` may be left out; if sent, its `size` must match. The token is signed and bound to the statement, the parameter values, the caller, the tenant, the data source and the transport, and it expires after `Paging:TokenLifetimeMinutes` (15). Otherwise: 400 `SQL_PAGING_TOKEN_INVALID`.
+- Request a page with `"page": { "size": n }` (1 to `MaxAllowedRows`, never above 100000, the largest size a page token carries; else 400 `BAD_REQUEST`). The answer carries `page` (`number`, `offset`, `size`) and, while more rows exist, `next`.
+- For the following page send the same `sql`, `parameters` and `dataSource` with `"next": "<token>"` (at most 1024 characters). `page` may be left out; if sent, its `size` must match. The token is signed and bound to the statement, the parameter values, the caller, the tenant, the data source and the transport, and it expires after `Paging:TokenLifetimeMinutes` (15). Otherwise: 400 `SQL_PAGING_TOKEN_INVALID`.
 - A paged statement needs a top-level `ORDER BY` and no `LIMIT` or `OFFSET` of its own. End the `ORDER BY` with a unique column (for example the primary key); the gateway adds no ordering.
 - `pagingUnavailable` says why there is no `next`: `order_by_required`, `statement_has_limit` or `federated` (the rows come back unpaged under the normal row limit); `offset_limit` (the next offset would exceed `Paging:MaxOffset`, 10000); `caller_not_bindable` (the caller has no stable identity).
 - Paging is refused together with `wait_timeout` and for statements other than `SELECT` (400 `SQL_PAGING_UNSUPPORTED`).
+- Agent tokens: the agent output guard inspects at most 262144 characters of text values per answer. A page above that is cut after the last whole row that fits before inspection: `rowCount` is the rows delivered, `truncated` is `true`, and `next` is a token, bound like any other, that continues with the first row not delivered (no `next` when none can be issued). A single row above the budget is withheld as before.
 
 #### 4.5.5 Refusals
 
@@ -295,6 +296,8 @@ Errors are RFC 9457 problem details (`Content-Type: application/problem+json`) w
 | 422 | `SQL_CONSTRUCT_NOT_SUPPORTED`, `SQL_LIMIT_EXCEEDED`, `SQL_TIMEZONE_ARGUMENT` |
 | 429 | `RATE_LIMIT_EXCEEDED` (with `Retry-After` and `retryAfterSeconds`) |
 | 504 | `SQL_TIMEOUT` |
+
+Fixed `hint` texts (never statement text or object names): `SQL_SYNTAX_ERROR` carries one when a parameter stands in `LIMIT`, `OFFSET` or `FETCH` (use `page.size`, or rank with `ROW_NUMBER()` and filter `rank <= @n`) or when a keyword is used as an unquoted name. Every `SQL_POLICY_DENIED` carries the same hint on quoting names with upper-case letters or keywords (names are case-sensitive; unquoted names are folded to lower case), identical for a missing and a denied table or column. `SQL_CONSTRUCT_NOT_SUPPORTED` with `construct: "parenthesized query"` (for example a recursive anchor `(SELECT ... ORDER BY ... LIMIT 1)`) names the derived-table form `SELECT x.* FROM (SELECT ... ORDER BY ... LIMIT 1) AS x`.
 
 #### 4.5.9 Structured view (`view`, for data grids)
 

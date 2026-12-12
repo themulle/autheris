@@ -178,7 +178,7 @@ public static class AnalyticsEndpoints
                 ex.Code,
                 TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(ex.Code),
                 httpContext,
-                new Dictionary<string, object?> { ["hint"] = ex.Hint });
+                new Dictionary<string, object?> { ["hint"] = Autheris.Application.Sql.SqlDialectGuidance.RowPolicyExpressionHint(ex) });
         }
         catch (Exception ex) when (IsNotSupportedRefusal(ex))
         {
@@ -301,7 +301,7 @@ public static class AnalyticsEndpoints
                 ex.Code,
                 TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(ex.Code),
                 httpContext,
-                new Dictionary<string, object?> { ["hint"] = ex.Hint });
+                new Dictionary<string, object?> { ["hint"] = Autheris.Application.Sql.SqlDialectGuidance.RowPolicyExpressionHint(ex) });
         }
         catch (Exception ex) when (IsNotSupportedRefusal(ex))
         {

@@ -152,6 +152,13 @@ public static partial class McpToolError
     private static string Write(string code, string message, string? detail, string? hint, int? line, int? column, string? limit,
         int? estimatedCost, int? maxAllowedCost, int? retryAfterSeconds, JsonElement? graphQl, string? ticketId = null, string? challengeId = null, string? function = null, string? reason = null)
     {
+        // Every SQL_POLICY_DENIED carries the one fixed name hint, whichever stage denied (guardrail, rewrite, executor, transport gate),
+        // so an unknown, a disabled and a denied target answer byte-identical envelopes.
+        if (code == GovernedSqlErrorCodes.PolicyDenied)
+        {
+            hint = SqlCompilerErrorMapper.QuotedNamesHint;
+        }
+
         var buffer = new ArrayBufferWriter<byte>(256);
         using (var w = new Utf8JsonWriter(buffer, WriterOptions))
         {

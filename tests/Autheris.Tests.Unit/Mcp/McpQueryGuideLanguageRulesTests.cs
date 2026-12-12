@@ -117,7 +117,9 @@ public sealed class McpQueryGuideLanguageRulesTests
         guide.ShouldContain("`TIMESTAMP '2026-10-01 00:00:00 UTC'`) is refused (422 `SQL_CONSTRUCT_NOT_SUPPORTED`)");
         guide.ShouldContain("`INTERVAL '-30' DAY` is refused");
         guide.ShouldContain("**No `FORMAT`:**");
-        guide.ShouldContain("`TRY_CAST(x AS ...)` instead of `CAST` and `a / NULLIF(b, 0)`");
+        guide.ShouldContain("Write `a / NULLIF(b, 0)` as divisor there, and `TRY_CAST(x AS ...)` instead of `CAST` on SQL Server sources.");
+        guide.ShouldContain("On Oracle and PostgreSQL sources `TRY_CAST` is refused (422 `SQL_CONSTRUCT_NOT_SUPPORTED`, construct `TRY_CAST`); write `CAST(x AS ...)` there.");
+        guide.ShouldContain("On Databricks sources an expression that could raise an error on a hidden row");
         guide.ShouldContain("`ROW_POLICY_EXPRESSION_NOT_ALLOWED`");
         guide.ShouldContain("**Beyond ");
         guide.ShouldContain("end with the full key");

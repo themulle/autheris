@@ -241,7 +241,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         ["INDIVIDUAL_GRANT_INDETERMINATE"] = "The grant policy could not be evaluated.",
         ["SYNC_FAILED"] = "The synchronization failed.",
         ["GDPR_SUBJECT_SCOPE_UNRESOLVED"] = "The report scope cannot be resolved: name the table that holds the data subject's data.",
-        ["ROW_POLICY_EXPRESSION_NOT_ALLOWED"] = "The statement uses an expression that is not permitted on a table with a row policy. Use non-raising forms such as TRY_CAST or NULLIF instead.",
+        ["ROW_POLICY_EXPRESSION_NOT_ALLOWED"] = "The statement uses an expression that is not permitted on a table with a row policy. Use an expression that cannot fail on a row the caller cannot see; the hint names the forms this data source accepts.",
         ["SCOPE_CONCURRENCY_EXCEEDED"] = "Too many concurrent queries are active for this client scope. Retry later.",
         ["TARGET_NOT_WRITABLE"] = "The target table does not allow the requested write operation.",
         ["WRITE_POLICY_INVALID"] = "The table write policy configuration is invalid.",
@@ -395,7 +395,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
             var rpeBuilder = ErrorBuilder.FromError(error)
                 .SetMessage(FixedClientMessages[TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed])
                 .SetCode(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed)
-                .SetExtension("hint", rpe.Hint);
+                .SetExtension("hint", Autheris.Application.Sql.SqlDialectGuidance.RowPolicyExpressionHint(rpe));
             error = rpeBuilder.Build();
         }
 

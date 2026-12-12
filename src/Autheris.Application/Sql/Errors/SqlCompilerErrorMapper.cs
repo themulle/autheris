@@ -192,7 +192,7 @@ public static class SqlCompilerErrorMapper
                 Line: syn.Line,
                 Column: syn.Column,
                 Hint: syn.Rejection == SqlSyntaxRejection.NestedComment ? NestedCommentHint : StrictCommentHint),
-            SqlSyntaxErrorException syn => new SqlErrorMapping(400, GovernedSqlErrorCodes.SyntaxError, GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.SyntaxError), Line: syn.Line, Column: syn.Column),
+            SqlSyntaxErrorException syn => new SqlErrorMapping(400, GovernedSqlErrorCodes.SyntaxError, GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.SyntaxError), Line: syn.Line, Column: syn.Column, Hint: SyntaxHint(syn.Hint)),
             ParseCanceledException or RecognitionException => Of(400, GovernedSqlErrorCodes.SyntaxError),
             _ => null
         },
@@ -226,7 +226,7 @@ public static class SqlCompilerErrorMapper
         },
         e => e is UnfilteredDmlException ? Of(403, GovernedSqlErrorCodes.UnfilteredDml) : null,
         // one code for every "table not usable" cause, so a response never tells whether a table exists.
-        e => e is PolicyParseException or PolicyConflictException or WebSqlTableDeniedException ? Of(403, GovernedSqlErrorCodes.PolicyDenied) : null,
+        e => e is PolicyParseException or PolicyConflictException or WebSqlTableDeniedException ? PolicyDenied() : null,
         e => e is GatewaySecurityException { ErrorCode: GovernedSqlErrorCodes.TenantIdCollision } ? Of(403, GovernedSqlErrorCodes.TenantIdCollision) : null,
         // Gateway defects fail closed. They precede the generic SecurityException row because they derive from it.
         e => e is SecurityCoverageException or EmittedSqlInvariantViolationException or SqlCompileConfigurationException
@@ -260,7 +260,7 @@ public static class SqlCompilerErrorMapper
             ? Of(403, GovernedSqlErrorCodes.PolicyViolation) with { Hint = WebSqlTablelessStatementException.Hint }
             : null,
         e => e is RowPolicyExpressionRejectedException rpe
-            ? new SqlErrorMapping(422, GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed, GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed), Hint: rpe.Hint)
+            ? new SqlErrorMapping(422, GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed, GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed), Hint: SqlDialectGuidance.RowPolicyExpressionHint(rpe))
             : null,
         e => e is SecurityException ? Of(403, GovernedSqlErrorCodes.PolicyViolation) : null,
         e => e is SqlUnknownColumnException col ? MapUnknownColumn(col) : null,
@@ -273,6 +273,31 @@ public static class SqlCompilerErrorMapper
     /// <summary>The fixed way out of a refused SQL Server LIKE pattern (no statement text).</summary>
     internal const string LikePatternExpressionHint =
         "On this data source a LIKE pattern must be a string literal, a parameter, or a || or CONCAT of string literals and parameters, and ESCAPE is allowed only with a string literal. To search for another expression inside a column, use POSITION(expr IN col) > 0.";
+
+    /// <summary>The way out of a parenthesized query (for example a recursive anchor with its own ORDER BY ... LIMIT): a derived table.</summary>
+    internal const string ParenthesizedQueryHint =
+        "A parenthesized query is not supported. Write it as a derived table: SELECT x.* FROM (SELECT ... ORDER BY ... LIMIT 1) AS x.";
+
+    /// <summary>The way out of a parameter in LIMIT, OFFSET or FETCH; the query guide states it verbatim.</summary>
+    internal const string ParameterInRowCountHint =
+        "A parameter is not supported in LIMIT, OFFSET or FETCH, which take integer literals only. Use page.size to choose the rows per call, or rank with ROW_NUMBER() OVER (ORDER BY ...) AS rank in a derived table and filter rank <= @n.";
+
+    /// <summary>
+    /// The case rule of names, on a keyword used as an unquoted name and on every SQL_POLICY_DENIED. It is one fixed text for a denied and a
+    /// missing object alike, so it never tells whether a table or column exists. The query guide states it verbatim.
+    /// </summary>
+    internal const string QuotedNamesHint =
+        "Names are case-sensitive: an unquoted name is folded to lower case. Write a name with upper-case letters, or a name that is a keyword, in double quotes exactly as describe_dataset returns it (sqlName), also in the table part: src.public.\"Orders\".";
+
+    private static string? SyntaxHint(SqlSyntaxHint hint) => hint switch
+    {
+        SqlSyntaxHint.ParameterInRowCount => ParameterInRowCountHint,
+        SqlSyntaxHint.KeywordAsIdentifier => QuotedNamesHint,
+        _ => null
+    };
+
+    /// <summary>The one SQL_POLICY_DENIED body for every "not usable" cause: fixed message and the fixed name hint, nothing else.</summary>
+    private static SqlErrorMapping PolicyDenied() => Of(403, GovernedSqlErrorCodes.PolicyDenied) with { Hint = QuotedNamesHint };
 
     private const string NestedCommentHint = "Nested block comments are not permitted. Remove the inner /* ... */.";
     private const string StrictCommentHint = "Comments are not permitted on this surface. Remove -- and /* */ comments.";
@@ -321,9 +346,13 @@ public static class SqlCompilerErrorMapper
         {
             Line = located ? line : null,
             Column = located ? column : null,
-            Hint = publicConstruct == SqlConstructCatalog.LikePatternExpression
-                ? LikePatternExpressionHint
-                : $"{publicConstruct} is not supported for this data source. Rewrite the statement without it.",
+            Hint = publicConstruct switch
+            {
+                SqlConstructCatalog.LikePatternExpression => LikePatternExpressionHint,
+                SqlConstructCatalog.ParenthesizedQuery => ParenthesizedQueryHint,
+                SqlConstructCatalog.TryCast => SqlDialectGuidance.TryCastHint,
+                _ => $"{publicConstruct} is not supported for this data source. Rewrite the statement without it."
+            },
             Subject = new SqlErrorSubject(SqlErrorSubject.Construct, publicConstruct!)
         };
     }
@@ -333,7 +362,7 @@ public static class SqlCompilerErrorMapper
         // Fail closed to the denial body (identical for an unknown and a hidden column) when the name does not pass the sanitizer.
         if (!PublicSqlName.TryCreate(col.ColumnName, out var name))
         {
-            return Of(403, GovernedSqlErrorCodes.PolicyDenied);
+            return PolicyDenied();
         }
 
         bool located = col.Line is not null && col.Column is not null;
@@ -409,7 +438,7 @@ public static class SqlCompilerErrorMapper
         GovernedSqlErrorCodes.SourceUnavailable => Of(503, code),
         GovernedSqlErrorCodes.StatementRejected => Of(400, code),
         // #312: the executor classified an unknown identifier by provider code; it answers exactly like a denied column.
-        GovernedSqlErrorCodes.PolicyDenied => Of(403, code),
+        GovernedSqlErrorCodes.PolicyDenied => PolicyDenied(),
         // Reached only for an unknown column without a usable name; the named variant has its own row.
         GovernedSqlErrorCodes.UnknownColumn => Of(400, code),
         // #321: a provider set-operation column-count error, classified by provider code in the sanitizer.

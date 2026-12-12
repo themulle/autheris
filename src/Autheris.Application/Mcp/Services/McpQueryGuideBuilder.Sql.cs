@@ -4,6 +4,8 @@ using System.Globalization;
 using System.Text;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Sql;
+using Autheris.Application.Sql.Errors;
+using Autheris.Application.Sql.Paging;
 using Autheris.Domain.Options;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Emit;
@@ -31,6 +33,7 @@ public static partial class McpQueryGuideBuilder
         AppendSqlDialect(sb, webSql, switches?.ProceduresEnabled == true);
         AppendSqlLanguageRules(sb);
         AppendSqlParameters(sb, webSql);
+        AppendSqlRecursion(sb, webSql);
         AppendSqlPaging(sb, webSql);
         AppendSqlView(sb, Tool(switches, McpDatasetTools.QuerySql));
         AppendSqlRefusals(sb);
@@ -77,7 +80,7 @@ public static partial class McpQueryGuideBuilder
             sb.AppendLine("- **Governed stored procedures (`CALL`):** invoke declared procedures with `CALL <procedure_name>(@p1, ...)`, named arguments `CALL <procedure_name>(param => @p1, ...)`, or `CALL <procedure_name>()`. Every argument must be a bound `@name` parameter (inline literals and raw `EXEC` are refused); execution delegates to the governed procedure pipeline with full consent, masking, row-scope and audit enforcement.");
         }
         sb.AppendLine("- Use `LIMIT n`, not `TOP n`, and write `OFFSET n` before `LIMIT m` or `FETCH` (for example `OFFSET 10 LIMIT 50` or `OFFSET 10 ROWS FETCH NEXT 50 ROWS ONLY`; `LIMIT m OFFSET n` fails with 400 `SQL_SYNTAX_ERROR`). Name tables `<dataSource>.<schema>.<table>`, or `<schema>.<table>` in the request's `dataSource` (or the gateway's default data source). Physical database- or server-qualified names are refused (`INVALID_IDENTIFIER_QUALIFICATION`).");
-        sb.AppendLine("- **Latest row per key:** use `LEFT JOIN LATERAL (SELECT ... FROM <table2> WHERE <table2>.<key> = <table1>.<key> ORDER BY <ts> DESC LIMIT 1) AS latest ON true` (or `CROSS JOIN LATERAL` to drop keys with no match). On SQL Server sources this compiles to `OUTER APPLY` / `CROSS APPLY` with `TOP (n)`; `ON` on `LEFT`/`INNER JOIN LATERAL` must be `ON true`.");
+        sb.AppendLine("- **Latest row per key:** use `LEFT JOIN LATERAL (SELECT ... FROM <table2> WHERE <table2>.<key> = <table1>.<key> ORDER BY <ts> DESC LIMIT 1) AS latest ON true` (or `CROSS JOIN LATERAL` to drop keys with no match). On SQL Server sources this compiles to `OUTER APPLY` / `CROSS APPLY` with `TOP (n)`; `ON` on `LEFT`/`INNER JOIN LATERAL` must be `ON true`." + SqlDialectGuidance.LateralNote);
         sb.AppendLine();
     }
 
@@ -86,14 +89,14 @@ public static partial class McpQueryGuideBuilder
     {
         sb.AppendLine("### Language Rules");
         sb.AppendLine("- **Every statement names a table.** A statement without a table (`SELECT <expression>` without `FROM`) is refused (403 `" + GovernedSqlErrorCodes.PolicyViolation + "`, with a `hint`), so a function cannot be probed on its own and such a refusal says nothing about any data source. Probe on a table of the source (`SELECT <expression> FROM <source>.<schema>.<table> LIMIT 1`) or ask `SHOW FUNCTIONS FROM <source>`.");
-        sb.AppendLine("- **Fixed instants:** `TIMESTAMP '2026-10-01 00:00:00'` (also with `T`), `DATE '2026-10-01'` and `TIME '08:30:00'`, written in ISO form without a zone. A zone or offset inside the literal (`TIMESTAMP '2026-10-01 00:00:00 UTC'`) is refused (422 `" + GovernedSqlErrorCodes.ConstructNotSupported + "`); use `convert_timezone` instead.");
+        sb.AppendLine("- **Fixed instants:** `TIMESTAMP '2026-10-01 00:00:00'` (also with `T`), `DATE '2026-10-01'` and `TIME '08:30:00'` (not on Oracle and Databricks sources), written in ISO form without a zone. A zone or offset inside the literal (`TIMESTAMP '2026-10-01 00:00:00 UTC'`) is refused (422 `" + GovernedSqlErrorCodes.ConstructNotSupported + "`); use `convert_timezone` instead." + SqlDialectGuidance.TimeZoneNote);
         sb.AppendLine("- **Relative instants:** `CURRENT_TIMESTAMP - INTERVAL '30' DAY`, `current_date - INTERVAL '1' MONTH`. An interval has one field and a non-negative integer (`INTERVAL '-30' DAY` is refused; subtract instead).");
         sb.AppendLine("- **Date parts:** `EXTRACT(field FROM x)` works on every source with the fields `YEAR`, `QUARTER`, `MONTH`, `WEEK` (ISO week), `DAY`, `DAY_OF_WEEK` (ISO: Monday = 1 ... Sunday = 7), `DAY_OF_YEAR`, `HOUR`, `MINUTE`, `SECOND` (Oracle: no `DAY_OF_WEEK`; SQL Server and Oracle: no `YEAR_OF_WEEK`). `date_trunc('month', x)`, `date_add('day', n, x)` and `year(x)` ... `second(x)` are translated for every source. Remainders: `mod(a, b)` or `a % b`.");
         sb.AppendLine("- **No `FORMAT`:** `format`, `date_format` and `to_char` are not general functions (refused with 403 `" + GovernedSqlErrorCodes.FunctionNotPermitted + "` where the source has no such function). Build labels from `EXTRACT(...)`, `date_trunc(...)` or `CAST(x AS varchar)` with `concat(...)`; on SQL Server also `datename(month, x)`.");
-        sb.AppendLine("- **Quoted names:** names with umlauts, spaces or other characters go in double quotes (`\"Menge kg\"`; a double quote inside is doubled). A dot or control character inside a quoted name is refused (400 `" + GovernedSqlErrorCodes.SyntaxError + "`), and any name starting with `" + ReservedIdentifierException.Prefix + "`, quoted or not, is reserved (400 `" + GovernedSqlErrorCodes.ReservedIdentifier + "`).");
+        sb.AppendLine("- **Quoted names:** names are case-sensitive and an unquoted name is folded to lower case, so a name with upper-case letters or a name that is a keyword goes in double quotes in every part of `<source>.<schema>.<table>` and in column names (`src.public.\"Orders\"`, `\"CustomerName\"`, `\"where\"`); copy `sqlName` exactly. A wrong case answers 403 `" + GovernedSqlErrorCodes.PolicyDenied + "` (the same answer as for a table you cannot read) and a keyword as an unquoted name 400 `" + GovernedSqlErrorCodes.SyntaxError + "`, both with the `hint`: " + SqlCompilerErrorMapper.QuotedNamesHint + " Names with umlauts, spaces or other characters also go in double quotes (`\"Menge kg\"`; a double quote inside is doubled). A dot or control character inside a quoted name is refused (400 `" + GovernedSqlErrorCodes.SyntaxError + "`), and any name starting with `" + ReservedIdentifierException.Prefix + "`, quoted or not, is reserved (400 `" + GovernedSqlErrorCodes.ReservedIdentifier + "`).");
         sb.AppendLine("- **LIKE on SQL Server:** the pattern is a string literal, a parameter, or a `||` / `concat(...)` of string literals and parameters (`col LIKE @p`, `col LIKE '%' || @p || '%'`). `%` and `_` are wildcards; `[` and `\\` match themselves (`[a-z]` is literal text, not a character class). `ESCAPE` is allowed only with a string-literal pattern. Any other pattern (a column, a function over a column) is refused (422 `" + GovernedSqlErrorCodes.ConstructNotSupported + "`, `like_pattern_expression`, with a `hint`); use `POSITION(expr IN col) > 0` instead.");
         sb.AppendLine("- **Selectable sort:** `" + SelectableSortPattern + "`: one `CASE` per sort column (columns of different types in one `CASE` do not mix), ending with a unique column. A masked column in any branch is refused (403 `" + GovernedSqlErrorCodes.FilterOnMaskedColumn + "`).");
-        sb.AppendLine("- **Tables with a row policy:** whether a row policy applies depends on the caller, not on the statement. On such a table an expression that could raise an error on a hidden row (a `CAST` that can fail, a division, arithmetic that can overflow) is refused (422 `" + GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed + "`, with a `hint`) on every SQL surface (HTTP, MCP and the Trino transport). Write `TRY_CAST(x AS ...)` instead of `CAST` and `a / NULLIF(b, 0)` as divisor, so a statement works for every caller.");
+        sb.AppendLine("- **Tables with a row policy:** " + SqlDialectGuidance.RowPolicyRule);
         sb.AppendLine();
     }
 
@@ -105,7 +108,27 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine(CultureInfo.InvariantCulture,
             $"- **Lists:** a JSON array is a list parameter. It is allowed only as the single item of `IN (@ids)` or `NOT IN (@ids)` (`SQL_LIST_PARAM_POSITION`). All elements have one type: string, number or boolean (`SQL_LIST_PARAM_TYPE`). No element is null (`SQL_LIST_PARAM_NULL`). At most {webSql.MaxListParameterValues} distinct values (fewer on some data sources) and {webSql.MaxListParameters} lists per request (`SQL_LIST_PARAM_TOO_LARGE`).");
         sb.AppendLine("- **Reserved names:** parameter names starting with `__` or with another gateway-internal prefix are reserved and refused (403 `SQL_POLICY_VIOLATION`).");
-        sb.Append("- ").AppendLine(LimitLiteralSentence);
+        sb.Append("- ").Append(LimitLiteralSentence).Append(" A parameter there answers 400 `" + GovernedSqlErrorCodes.SyntaxError + "` with the `hint`: ")
+            .AppendLine(SqlCompilerErrorMapper.ParameterInRowCountHint);
+        sb.AppendLine();
+    }
+
+    /// <summary>Recursive CTEs: whether this instance enables them, the form the compiler accepts, and the derived-table form of a limited anchor.</summary>
+    private static void AppendSqlRecursion(StringBuilder sb, WebSqlOptions webSql)
+    {
+        sb.AppendLine("### Recursion (`WITH RECURSIVE`)");
+        if (!webSql.AllowRecursiveCte)
+        {
+            sb.AppendLine("- `WITH RECURSIVE` is disabled on this instance (an operator setting): a recursive statement answers 422 `" + GovernedSqlErrorCodes.ConstructNotSupported + "` whatever its form.");
+            sb.AppendLine();
+            return;
+        }
+
+        sb.AppendLine("- `WITH RECURSIVE` is enabled on this instance for `SELECT` statements: `WITH RECURSIVE r (col, ...) AS (<anchor> UNION ALL <recursive member that reads r>) SELECT ... FROM r`. A CTE that reads itself without the keyword `RECURSIVE` answers 422 `" + GovernedSqlErrorCodes.ConstructNotSupported + "`.");
+        sb.AppendLine(CultureInfo.InvariantCulture,
+            $"- On SQL Server sources the gateway sets the recursion depth ({webSql.MaxRecursionDepth} levels) and a statement beyond it answers 422 `{GovernedSqlErrorCodes.LimitExceeded}`; on Oracle sources a cycle answers the same. On PostgreSQL and Databricks sources the gateway sets no depth, so carry a level column and stop at a fixed level in the recursive member. `OPTION (MAXRECURSION n)` in the statement is a syntax error.");
+        sb.AppendLine("- An anchor with its own `ORDER BY ... LIMIT` is a derived table: `SELECT x.* FROM (SELECT ... ORDER BY ... LIMIT 1) AS x`. The parenthesized form `(SELECT ... LIMIT 1) UNION ALL ...` answers 422 `" + GovernedSqlErrorCodes.ConstructNotSupported + "` with that `hint`.");
+        sb.AppendLine("- SQL Server refuses in the recursive member a subquery in `SELECT` or `WHERE`, `TOP`/`LIMIT`, aggregates, `GROUP BY`, `DISTINCT` and outer joins. To take one row per step, rank in a derived table: `SELECT n.k FROM (SELECT t.k, ROW_NUMBER() OVER (ORDER BY t.k) AS rn FROM <table> AS t JOIN r AS p ON t.k > p.k) AS n WHERE n.rn = 1`.");
         sb.AppendLine();
     }
 
@@ -113,7 +136,7 @@ public static partial class McpQueryGuideBuilder
     {
         sb.AppendLine("### Paging (`page`, `next`)");
         sb.AppendLine(CultureInfo.InvariantCulture,
-            $"- Request a page with `\"page\": {{ \"size\": n }}` (1 to {webSql.MaxAllowedRows}). On `POST /api/v1/sql` with `view`, `\"page\": {{ \"size\": n, \"offset\": k }}` (0 to {webSql.Paging.MaxOffset}, requires `view.orderBy` when `k > 0`, cannot be combined with `next`) starts directly at offset `k`. The answer carries `page` (`number`, `offset`, `size`) and, while more rows exist, `next`.");
+            $"- Request a page with `\"page\": {{ \"size\": n }}` (1 to {WebSqlPagingLimits.MaxPageSize(webSql)}). On `POST /api/v1/sql` with `view`, `\"page\": {{ \"size\": n, \"offset\": k }}` (0 to {webSql.Paging.MaxOffset}, requires `view.orderBy` when `k > 0`, cannot be combined with `next`) starts directly at offset `k`. The answer carries `page` (`number`, `offset`, `size`) and, while more rows exist, `next`.");
         sb.AppendLine(CultureInfo.InvariantCulture,
             $"- For the following page send the same `sql`, `parameters` and `dataSource` with `\"next\": \"<token>\"`. `page` may be left out; if sent, its `size` must match. The token is signed and bound to the statement, the parameter values, the caller, the tenant, the data source and the transport, and it expires after {webSql.Paging.TokenLifetimeMinutes} minutes. Otherwise: 400 `SQL_PAGING_TOKEN_INVALID`.");
         sb.AppendLine("- A paged statement needs a top-level `ORDER BY` and no `LIMIT` or `OFFSET` of its own. End the `ORDER BY` with a unique column (for example the primary key); the gateway adds no ordering.");
@@ -122,6 +145,8 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
             $"- **Beyond {webSql.Paging.MaxOffset} rows:** `next` continues by key (no offset limit) when the statement reads a single table with no `JOIN`, `WITH`, `GROUP BY`, `HAVING`, `DISTINCT`, window function or own `LIMIT`/`OFFSET`, and its `ORDER BY` has plain columns (or `CASE @sort WHEN ... THEN <column> END` items) that end with the full key: the primary key, else a unique index without NULLs (at most {KeysetLimits.MaxKeyColumns} items; on Oracle not a text key). Every `ORDER BY` column is in the `SELECT`, unmasked and not renamed by an alias."));
         sb.AppendLine("- Paging is refused together with `wait_timeout` and for statements other than `SELECT` (400 `SQL_PAGING_UNSUPPORTED`).");
+        sb.AppendLine(CultureInfo.InvariantCulture,
+            $"- **Agent tokens:** the answer is inspected before it is returned, at most {SemanticPromptGuardrail.MaxInspectedChars} characters of text values per answer. A page above that is cut after the last whole row that fits: `rowCount` is the rows delivered, `truncated` is `true`, and `next` continues with the first row not delivered. Keep `page.size` unchanged.");
         sb.AppendLine();
     }
 

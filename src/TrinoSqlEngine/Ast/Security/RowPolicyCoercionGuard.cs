@@ -28,6 +28,7 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
     private Dictionary<string, Fam>? _orderByAliases;
 
     private readonly Dictionary<string, Dictionary<string, Fam>> _derived = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Dictionary<string, Fam>> _cteFamilies = new(StringComparer.Ordinal);
     private readonly Dictionary<QuerySpecification, List<(string? Name, Fam Family)>> _outputs = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<string, BindFamily> _requirements = new(StringComparer.OrdinalIgnoreCase);
@@ -370,11 +371,34 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
                 }
 
                 break;
+            case NamedTableSource named when IsCteReference(named) && _cteFamilies.TryGetValue(Fold(named.Name.Parts[0]), out var cte):
+                // A CTE is visible under its alias when it has one, else under its name. A name that already holds other families (a derived
+                // table or another CTE of the same name elsewhere in the statement) keeps only the families both agree on: never a wrong one.
+                string key = Fold(named.Alias ?? named.Name.Parts[0]);
+                _derived[key] = _derived.TryGetValue(key, out var existing) && !ReferenceEquals(existing, cte) ? Agreeing(existing, cte) : cte;
+                break;
             case JoinedTableSource joined:
                 RegisterDerivedSources(joined.Left);
                 RegisterDerivedSources(joined.Right);
                 break;
         }
+    }
+
+    /// <summary>The columns of both maps; a column whose families differ, or that only one map has, is unknown (refused when compared).</summary>
+    private static Dictionary<string, Fam> Agreeing(Dictionary<string, Fam> left, Dictionary<string, Fam> right)
+    {
+        var map = new Dictionary<string, Fam>(StringComparer.Ordinal);
+        foreach (var (name, fam) in left)
+        {
+            map[name] = right.TryGetValue(name, out var other) && other == fam ? fam : Fam.Unknown;
+        }
+
+        foreach (var name in right.Keys)
+        {
+            map.TryAdd(name, Fam.Unknown);
+        }
+
+        return map;
     }
 
     public override SqlNode VisitCommonTableExpression(CommonTableExpression node)
@@ -383,7 +407,9 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
         if (LeftMost(node.Query.Body) is { } anchor)
         {
             if (!_outputs.ContainsKey(anchor)) Visit(anchor);
-            _derived[Fold(node.Name)] = Named(anchor, node.ColumnAliases);
+            var families = Named(anchor, node.ColumnAliases);
+            _derived[Fold(node.Name)] = families;
+            _cteFamilies[Fold(node.Name)] = families;
         }
 
         return base.VisitCommonTableExpression(node);

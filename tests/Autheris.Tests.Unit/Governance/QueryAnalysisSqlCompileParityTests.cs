@@ -401,8 +401,10 @@ public sealed class QueryAnalysisSqlCompileParityTests
         // and nothing the compile reports names an unknown column on a table that hides one.
         hidden.ValidationReport.IsValid.ShouldBeFalse();
         hidden.ValidationReport.Diagnostics.ShouldContain(d => d.Code == "SQL_POLICY_DENIED" && d.BlocksExecution);
-        hidden.ValidationReport.Diagnostics.Where(d => d.BlocksExecution).ShouldAllBe(d => d.Column == null && d.Hint == null);
-        missing.ValidationReport.Diagnostics.Where(d => d.BlocksExecution).ShouldAllBe(d => d.Column == null && d.Hint == null);
+        // #1830: the only hint is the fixed name hint of SQL_POLICY_DENIED, identical for the hidden and the missing column.
+        const string NameHint = Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.QuotedNamesHint;
+        hidden.ValidationReport.Diagnostics.Where(d => d.BlocksExecution).ShouldAllBe(d => d.Column == null && (d.Hint == null || d.Hint == NameHint));
+        missing.ValidationReport.Diagnostics.Where(d => d.BlocksExecution).ShouldAllBe(d => d.Column == null && (d.Hint == null || d.Hint == NameHint));
     }
 
     [Fact]

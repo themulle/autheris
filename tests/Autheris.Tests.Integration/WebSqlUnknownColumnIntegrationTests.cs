@@ -153,13 +153,15 @@ public sealed class WebSqlUnknownColumnIntegrationTests : IClassFixture<Governed
         using (var doc = JsonDocument.Parse(unknown.Body))
         {
             doc.RootElement.GetProperty("code").GetString().ShouldBe("SQL_POLICY_DENIED");
-            foreach (var key in new[] { "line", "column", "hint", "columnName" })
+            // #1830: only the fixed name hint, the same for every denial.
+            doc.RootElement.GetProperty("hint").GetString().ShouldBe(Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.QuotedNamesHint);
+            foreach (var key in new[] { "line", "column", "columnName" })
             {
                 doc.RootElement.TryGetProperty(key, out _).ShouldBeFalse(key);
             }
         }
 
-        WithoutTrace(hidden.Body).ShouldBe(WithoutTrace(unknown.Body));   // hidden equals non-existent: same code, no name, no position, no hint
+        WithoutTrace(hidden.Body).ShouldBe(WithoutTrace(unknown.Body));   // hidden equals non-existent: same code, no name, no position, same fixed hint
         foreach (var body in new[] { unknown.Body, hidden.Body })
         {
             body.ShouldNotContain("nope");

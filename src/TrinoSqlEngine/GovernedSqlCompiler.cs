@@ -288,7 +288,7 @@ internal sealed class GovernedSqlCompiler
         if (visitor.RowPolicyApplied && !CompilerHooks.IsDisabled(SecurityControl.RowPolicyExpressionAllowlist))
         {
             // Details: private advisory. The user tree (without any injected predicate) is checked.
-            bindFamilies = Ast.Security.RowPolicyErrorGuard.Enforce(typedLiterals, policy.Catalog, evaluationFenced);
+            bindFamilies = Ast.Security.RowPolicyErrorGuard.Enforce(typedLiterals, policy.Catalog, evaluationFenced, request.TargetDialect);
         }
 
         CheckBudget(request, clock, token);

@@ -23,28 +23,37 @@ public static class RowPolicyErrorGuard
     /// When <paramref name="evaluationFenced"/> is true, every policy-protected table scan in the read statement sits behind a
     /// proven optimizer evaluation fence, so column expressions evaluate only over visible rows while cross-family implicit coercions,
     /// <c>ClientBindFamily</c> checks, and constant-folding hazards remain strictly enforced.
+    /// A refusal carries <paramref name="dialect"/> (when given) and the fence mode, so the gateway can answer a dialect-correct hint.
     /// </summary>
     public static IReadOnlyDictionary<string, BindFamily> Enforce(
         SqlNode userTree,
         ITableCatalog catalog,
-        bool evaluationFenced = false)
+        bool evaluationFenced = false,
+        TargetSqlDialect? dialect = null)
     {
         ArgumentNullException.ThrowIfNull(userTree);
         ArgumentNullException.ThrowIfNull(catalog);
 
-        AstReflection.Walk(userTree, node =>
+        try
         {
-            if (node is Expression expression && !IsAllowed(expression, evaluationFenced))
+            AstReflection.Walk(userTree, node =>
             {
-                throw new RowPolicyExpressionRejectedException();
-            }
+                if (node is Expression expression && !IsAllowed(expression, evaluationFenced))
+                {
+                    throw new RowPolicyExpressionRejectedException();
+                }
 
-            return true;
-        });
+                return true;
+            });
 
-        var coercion = new RowPolicyCoercionGuard(catalog, evaluationFenced);
-        coercion.Visit(userTree);
-        return coercion.Requirements;
+            var coercion = new RowPolicyCoercionGuard(catalog, evaluationFenced);
+            coercion.Visit(userTree);
+            return coercion.Requirements;
+        }
+        catch (RowPolicyExpressionRejectedException) when (dialect is { } target)
+        {
+            throw new RowPolicyExpressionRejectedException(target, evaluationFenced);
+        }
     }
 
     /// <summary>

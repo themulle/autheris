@@ -21,7 +21,10 @@ public sealed class ThrowingErrorListener : BaseErrorListener, IAntlrErrorListen
 
     public override void SyntaxError(TextWriter output, IRecognizer recognizer, IToken offendingSymbol, int line, int charPositionInLine, string msg, RecognitionException e)
     {
-        throw new SqlSyntaxErrorException(line, charPositionInLine + 1, $"line {line}:{charPositionInLine}: {msg}", e);
+        var hint = recognizer is Parser parser
+            ? SqlSyntaxHintClassifier.Classify(offendingSymbol, parser.TokenStream, e?.GetExpectedTokens() ?? (parser.State >= 0 ? parser.GetExpectedTokens() : null), parser.Vocabulary)
+            : SqlSyntaxHint.None;
+        throw new SqlSyntaxErrorException(line, charPositionInLine + 1, $"line {line}:{charPositionInLine}: {msg}", e) { Hint = hint };
     }
 
     public void SyntaxError(TextWriter output, IRecognizer recognizer, int offendingSymbol, int line, int charPositionInLine, string msg, RecognitionException e)
@@ -371,13 +374,13 @@ public sealed partial class FastSqlEngine : ISqlEngine, IAsyncSqlEngine, Governa
         {
             if (cached.Line > 0 && cached.Column > 0)
             {
-                throw new SqlSyntaxErrorException(cached.Line, cached.Column, cached.Message);
+                throw new SqlSyntaxErrorException(cached.Line, cached.Column, cached.Message) { Hint = cached.Hint };
             }
             throw new ParseCanceledException(cached.Message);
         }
     }
 
-    private void RememberSyntaxError(ReadOnlyMemory<char> sql, int ruleKind, SqlTokenSecurityOptions options, string message, int line = 0, int column = 0)
+    private void RememberSyntaxError(ReadOnlyMemory<char> sql, int ruleKind, SqlTokenSecurityOptions options, string message, int line = 0, int column = 0, SqlSyntaxHint hint = SqlSyntaxHint.None)
     {
         if (SyntaxErrorCacheTtl <= TimeSpan.Zero || SyntaxErrorCacheMaxEntries <= 0)
         {
@@ -385,7 +388,7 @@ public sealed partial class FastSqlEngine : ISqlEngine, IAsyncSqlEngine, Governa
         }
 
         LazyInitializer.EnsureInitialized(ref _syntaxErrors, static () => new SyntaxErrorNegativeCache())
-            .Add(sql.Span, ruleKind, options, LimitsFingerprint(), message, line, column, SyntaxErrorCacheTtl, SyntaxErrorCacheMaxEntries);
+            .Add(sql.Span, ruleKind, options, LimitsFingerprint(), message, line, column, hint, SyntaxErrorCacheTtl, SyntaxErrorCacheMaxEntries);
     }
 
     private static int RemainingMilliseconds(TimeSpan budget, long startTimestamp)
@@ -480,10 +483,11 @@ public sealed partial class FastSqlEngine : ISqlEngine, IAsyncSqlEngine, Governa
                         : $"line {offending.Line}:{offending.Column}: mismatched input '{offending.Text}'";
                     int line = offending?.Line ?? (sllFailure is SqlSyntaxErrorException syn ? syn.Line : 0);
                     int col = offending is not null ? offending.Column + 1 : (sllFailure is SqlSyntaxErrorException syn2 ? syn2.Column : 0);
-                    RememberSyntaxError(sql, ruleKind, tokenOptions, message, line, col);
+                    var hint = SqlSyntaxHintClassifier.Classify(offending, tokens, mismatch.GetExpectedTokens(), parser.Vocabulary);
+                    RememberSyntaxError(sql, ruleKind, tokenOptions, message, line, col, hint);
                     if (line > 0 && col > 0)
                     {
-                        throw new SqlSyntaxErrorException(line, col, message, mismatch);
+                        throw new SqlSyntaxErrorException(line, col, message, mismatch) { Hint = hint };
                     }
                     throw new ParseCanceledException(message, mismatch);
                 }
@@ -513,7 +517,8 @@ public sealed partial class FastSqlEngine : ISqlEngine, IAsyncSqlEngine, Governa
                 {
                     int line = llFailure is SqlSyntaxErrorException syn ? syn.Line : 0;
                     int col = llFailure is SqlSyntaxErrorException syn2 ? syn2.Column : 0;
-                    RememberSyntaxError(sql, ruleKind, tokenOptions, llFailure.Message, line, col);
+                    var hint = llFailure is SqlSyntaxErrorException syn3 ? syn3.Hint : SqlSyntaxHint.None;
+                    RememberSyntaxError(sql, ruleKind, tokenOptions, llFailure.Message, line, col, hint);
                     throw;
                 }
             }

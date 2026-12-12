@@ -136,7 +136,7 @@ public static partial class WebSqlEndpoints
                 ("size", Obj(
                     ("type", "integer"),
                     ("minimum", 1),
-                    ("maximum", webSql.MaxAllowedRows),
+                    ("maximum", Autheris.Application.Sql.Paging.WebSqlPagingLimits.MaxPageSize(webSql)),
                     ("description", "Rows per page. A paged statement needs a top-level ORDER BY ending in a unique column and no LIMIT or OFFSET of its own."))),
                 ("offset", Obj(
                     ("type", "integer"),

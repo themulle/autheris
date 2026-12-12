@@ -131,8 +131,9 @@ public sealed class DuckDbEvaluationFenceTests
 
         Assert.Equal(GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed, ex.Code);
         Assert.Equal(RowPolicyErrorGuard.Message, ex.Message);
-        Assert.Contains("TRY_CAST", ex.Hint, StringComparison.Ordinal);
-        Assert.Contains("NULLIF", ex.Hint, StringComparison.Ordinal);
+        Assert.Equal(TargetSqlDialect.DuckDb, ex.Dialect);
+        Assert.False(ex.EvaluationFenced);
+        Assert.Equal(RowPolicyExpressionRejectedException.SafeHint, ex.Hint);
     }
 
     [Fact]

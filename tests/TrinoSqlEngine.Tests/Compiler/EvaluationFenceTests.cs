@@ -116,8 +116,10 @@ public sealed class EvaluationFenceTests
 
         Assert.Equal(GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed, ex.Code);
         Assert.Equal(RowPolicyErrorGuard.Message, ex.Message);
-        Assert.Contains("TRY_CAST", ex.Hint, StringComparison.Ordinal);
-        Assert.Contains("NULLIF", ex.Hint, StringComparison.Ordinal);
+        Assert.Equal(dialect, ex.Dialect);
+        Assert.False(ex.EvaluationFenced);
+        Assert.Equal(RowPolicyExpressionRejectedException.SafeHint, ex.Hint);
+        Assert.DoesNotContain("NULLIF", ex.Hint, StringComparison.Ordinal);
         Assert.DoesNotContain("Amount", ex.Hint, StringComparison.Ordinal);
         Assert.DoesNotContain("Orders", ex.Hint, StringComparison.Ordinal);
     }
@@ -138,8 +140,10 @@ public sealed class EvaluationFenceTests
     public void FencedDialects_StillRefuseDml_Coercions_AndConstantHazards(TargetSqlDialect dialect)
     {
         var dmlRequest = Request(dialect, StatementPermissions.Delete).WithTestWritePermit("DELETE FROM Orders WHERE Amount / Id > 1");
-        Assert.Throws<RowPolicyExpressionRejectedException>(() =>
+        var dml = Assert.Throws<RowPolicyExpressionRejectedException>(() =>
             _engine.Compile("DELETE FROM Orders WHERE Amount / Id > 1".AsMemory(), dmlRequest, CancellationToken.None));
+        Assert.Equal(dialect, dml.Dialect);
+        Assert.False(dml.EvaluationFenced);
 
         string[] alwaysRefusedReads =
         [
@@ -154,6 +158,8 @@ public sealed class EvaluationFenceTests
             var ex = Assert.Throws<RowPolicyExpressionRejectedException>(() =>
                 _engine.Compile(sql.AsMemory(), Request(dialect), CancellationToken.None));
             Assert.Equal(GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed, ex.Code);
+            Assert.Equal(dialect, ex.Dialect);
+            Assert.True(ex.EvaluationFenced);
         }
     }
 
