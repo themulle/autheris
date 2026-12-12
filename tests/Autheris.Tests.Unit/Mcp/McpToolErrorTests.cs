@@ -424,4 +424,24 @@ public sealed class McpToolErrorTests
 
         McpToolError.Normalize(plain, "query_graphql").ShouldBe(McpToolError.Normalize(plain));
     }
+
+    [Fact]
+    public void PolicyDenied_EveryProducer_WritesTheSameEnvelopeWithTheFixedNameHint()
+    {
+        // the guardrail's target denial, the mapped table denial, a bare serialize and a relayed body: one byte-identical answer
+        var guardrail = McpToolError.Fail(GovernedSqlErrorCodes.PolicyDenied).ContentJson;
+        var mapped = McpToolError.FailSql(new Autheris.Application.Sql.WebSqlTableDeniedException("src_s.main.s_items is not enabled")).ContentJson;
+        var bare = McpToolError.Serialize(GovernedSqlErrorCodes.PolicyDenied, string.Empty);
+        var forged = McpToolError.Serialize(new McpToolErrorBody(GovernedSqlErrorCodes.PolicyDenied, string.Empty) { Hint = "table s_items exists" });
+        var relayed = McpToolError.Normalize("{\"error\":{\"code\":\"SQL_POLICY_DENIED\",\"message\":\"x\"}}");
+
+        foreach (var json in new[] { mapped, bare, forged, relayed })
+        {
+            json.ShouldBe(guardrail);
+        }
+
+        Members(ErrorOf(guardrail)).ShouldBe(["code", "message", "hint"]);
+        ErrorOf(guardrail).GetProperty("hint").GetString().ShouldBe(SqlCompilerErrorMapper.QuotedNamesHint);
+        guardrail.ShouldNotContain("s_items");
+    }
 }

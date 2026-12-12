@@ -67,6 +67,7 @@ RUN apt-get update \
         openssl libssl3t64 openssl-provider-legacy \
         util-linux bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 login mount \
         passwd login.defs libzstd1 tar libc-gconv-modules-extra \
+        gcc-16-base libgcc-s1 libstdc++6 \
     && apt-get install -y --no-install-recommends \
         libgssapi-krb5-2 \
         gss-ntlmssp \
