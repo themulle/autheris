@@ -111,7 +111,7 @@ public static class SqlServerWindowsAuthConfigurator
                 gssStateDirectory,
                 getEnvironmentVariable,
                 setEnvironmentVariable,
-                pooledConnectionString: builder.ConnectionString);
+                pooledConnectionString: builder.Pooling ? builder.ConnectionString : null);
         }
         else if (builder.IntegratedSecurity)
         {
@@ -124,12 +124,13 @@ public static class SqlServerWindowsAuthConfigurator
                     ManagedNtlmPolicy.Resolve(null, getEnvironmentVariable))
                 {
                     EnableManagedNtlmSwitch();
-                    // one provider per configuration, so SqlClient pools the source (its pool key compares the provider by reference)
-                    sspiContextProvider = ManagedNtlmProviderCache.Shared.GetOrCreate(builder.ConnectionString,
-                        new NetworkCredential(ambientUser, ambientPassword, ambientDomain ?? string.Empty), null, "NTLM", disableChannelBinding: false);
+                    sspiContextProvider = ManagedNtlmProviderCache.ForOpen(builder.Pooling ? builder.ConnectionString : null,
+                        new NetworkCredential(ambientUser, ambientPassword, ambientDomain ?? string.Empty), null, disableChannelBinding: false);
                 }
             }
         }
+
+        ManagedNtlmProviderCache.DisableConnectionResiliency(builder, sspiContextProvider);
 
         return builder.ConnectionString;
     }
@@ -268,9 +269,7 @@ public static class SqlServerWindowsAuthConfigurator
         {
             EnableManagedNtlmSwitch();
             var credential = new NetworkCredential(username, resolvedPassword, domain ?? string.Empty);
-            sspiContextProvider = pooledConnectionString is null
-                ? new ManagedNtlmSspiContextProvider(credential, winAuth.ServicePrincipalName, package: "NTLM", disableChannelBinding: winAuth.DisableChannelBinding)
-                : ManagedNtlmProviderCache.Shared.GetOrCreate(pooledConnectionString, credential, winAuth.ServicePrincipalName, "NTLM", winAuth.DisableChannelBinding);
+            sspiContextProvider = ManagedNtlmProviderCache.ForOpen(pooledConnectionString, credential, winAuth.ServicePrincipalName, winAuth.DisableChannelBinding);
         }
 
         // Process-wide identity guard (only for the real native environment; injected setters are test doubles).

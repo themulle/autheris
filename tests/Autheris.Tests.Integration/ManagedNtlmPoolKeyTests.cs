@@ -81,6 +81,8 @@ public sealed class ManagedNtlmPoolKeyTests(ITestOutputHelper output)
             output.WriteLine($"provider per open: {SequentialOpens} sequential opens -> {perOpenGroups} pool group(s); factory groups {groupsAfter} -> {groupsPerOpen}");
 
             sharedGroups.ShouldBe(1, "one source configuration is one SqlClient pool");
+            new SqlConnectionStringBuilder(sequential[0].ConnectionString).ConnectRetryCount
+                .ShouldBe(0, "#1837: no resiliency reconnect, which would log in outside the serialized pool growth on the shared provider");
             perOpenGroups.ShouldBe(SequentialOpens, "a provider per open gives every open its own pool and its own NTLM login");
 
             foreach (var connection in sequential.Concat(concurrent).Concat(perOpen))
