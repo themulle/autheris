@@ -184,6 +184,72 @@ public sealed class WebSocketAuthInterceptorTests
         result.Accepted.ShouldBeTrue();
     }
 
+    private static ClaimsPrincipal AlicePrincipal(string authenticationType, params Claim[] extra)
+    {
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-ALICE"), new("tenant_id", "tenant-a") };
+        claims.AddRange(extra);
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("scp", "Agent.Read")]
+    [InlineData("scope", "openid Agent.Read")]
+    public async Task OnConnectAsync_NonAgentUpgrade_AgentTokenInConnectionInit_IsRejected(string claimType, string scopes)
+    {
+        var validator = CreateValidator("token-agent", AlicePrincipal("Bearer", new Claim(claimType, scopes)));
+        var interceptor = new WebSocketAuthInterceptor(NullLogger<WebSocketAuthInterceptor>.Instance, validator, options: Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()));
+
+        var (session, payload, httpContext) = CreateSocketSession("token-agent");
+        var upgradeUser = AlicePrincipal("Cookie");
+        httpContext.User = upgradeUser;
+
+        var result = await interceptor.OnConnectAsync(session, payload);
+
+        result.Accepted.ShouldBeFalse();
+        result.Message.ShouldBe("Agent tokens cannot open subscriptions");
+        httpContext.User.ShouldBeSameAs(upgradeUser);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task OnConnectAsync_AgentTokenWithoutGatewayOptions_IsRejectedWithDefaultAgentScopes()
+    {
+        var validator = CreateValidator("token-agent", AlicePrincipal("Bearer", new Claim("scp", "Agent.Read")));
+        var interceptor = new WebSocketAuthInterceptor(NullLogger<WebSocketAuthInterceptor>.Instance, validator);
+
+        var (session, payload, _) = CreateSocketSession("token-agent");
+
+        (await interceptor.OnConnectAsync(session, payload)).Accepted.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task OnConnectAsync_ScopeMappedToAutonomousAgentsTier_IsRejected()
+    {
+        var options = new Autheris.Domain.Options.GatewayOptions();
+        options.ResourceGroups.ScopeTiers["Analysis.Run"] = Autheris.Domain.Model.ResourceGroupTier.AutonomousAgents;
+        var validator = CreateValidator("token-tier", AlicePrincipal("Bearer", new Claim("scp", "Analysis.Run")));
+        var interceptor = new WebSocketAuthInterceptor(NullLogger<WebSocketAuthInterceptor>.Instance, validator, options: Microsoft.Extensions.Options.Options.Create(options));
+
+        var (session, payload, httpContext) = CreateSocketSession("token-tier");
+        httpContext.User = AlicePrincipal("Cookie");
+
+        (await interceptor.OnConnectAsync(session, payload)).Accepted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task OnConnectAsync_NonAgentScopedToken_IsAccepted()
+    {
+        var validator = CreateValidator("token-user", AlicePrincipal("Bearer", new Claim("scp", "Data.Read")));
+        var interceptor = new WebSocketAuthInterceptor(NullLogger<WebSocketAuthInterceptor>.Instance, validator, options: Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()));
+
+        var (session, payload, httpContext) = CreateSocketSession("token-user");
+        httpContext.User = AlicePrincipal("Cookie");
+
+        (await interceptor.OnConnectAsync(session, payload)).Accepted.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task OnConnectAsync_HttpAuthenticated_DifferentTenant_RejectsWithCrossTenantMismatch()
     {

@@ -147,7 +147,8 @@ public static class ModuleDirectoryPermissionCheck
 
     private static void VerifyRootOwned(string fullPath, string moduleId, Func<string, uint?>? ownerUidProbe)
     {
-        // Ownership cannot be read portably from managed code; the probe is injected where a platform stat is available.
+        // Ownership cannot be read portably from managed code: the production loaders pass ModuleLoader.PlatformOwnerUidProbe (absent only
+        // on Windows), and an owner that cannot be read (null) is refused like a non-root owner.
         if (ownerUidProbe is null)
         {
             return;

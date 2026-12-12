@@ -8,7 +8,7 @@ Crucially, all REST requests pass through the exact same Zero-Trust Policy Decis
 - **Zero-Trust Consent Enforcement:** Access is validated against data-owner consents and ReBAC (Zanzibar) policies.
 - **Pre-Storage Dynamic Data Masking:** Column masking (HMAC pseudonymization, partial masking, nullification) is applied natively before serializing results.
 - **Row-Level Security (RLS) Pushdown:** SQL predicates are pushed directly to the underlying SQL engines or evaluated in-memory for HTTP/REST sources.
-- **Protocol Symmetry:** System virtual tables (`governance.system.consents`, `governance.system.audit`, `governance.system.costs`) are accessible identically across REST Data API, WebSQL, GraphQL, and OData.
+- **Protocol Symmetry:** a dataset answers the same governed decision on the REST Data API, WebSQL, GraphQL and OData.
 
 ## 2. API Specifications
 
@@ -22,6 +22,8 @@ Host: autheris.company.internal
 Authorization: Bearer <jwt-or-api-key>
 Accept: application/json
 ```
+
+`GET /api/v1/data/{domain}/{schema}/{table}/{id}` addresses one record by the table's declared single-column primary key, with the same key resolution as `PATCH` and `DELETE` on `{key}`: an integer column type compares `{id}` as a 64-bit integer, every other type as text. The answer is the page envelope with at most one row (`limit` 1); an `{id}` that is not an integer for an integer key reads no row. A table without a declared single-column primary key answers `400 PRIMARY_KEY_REQUIRED`, but only after the read was authorized: an unknown or denied table answers the fixed `403` instead.
 
 #### Query Parameters:
 - `limit` (int, default 50): Number of rows to return (capped at 1000).
@@ -87,9 +89,9 @@ The row routes are the REST form of the GraphQL row mutations (`insertDatasetRow
 
 ### 2.3 System Virtual Tables
 
-Virtual system tables are mapped under `domain = "governance"`, providing metadata introspection:
-- `governance.system.consents`: Active, expired, and revoked consent grants and delegations.
-- `governance.system.audit`: Cryptographically chained HMAC-SHA256 audit entries.
+The gateway registers four catalog entries under the reserved source `governance` and schema `system`: `governance.system.datasources`, `governance.system.policies`, `governance.system.virtual_filters` and `governance.system.audit_trail`. They are catalog metadata only (name, description, columns, primary key `id`). No channel serves rows for them: a read on any channel answers exactly like a dataset of a source that is not usable (`403 ACCESS_DENIED` with the fixed text on REST).
+
+The source name `governance` is reserved for these entries. The start fails when `DataSources:Connections` has an entry named `governance` or `WebSql:DataSourceMappings` maps `governance` to a connection, so the `governance.system.*` names can never reach a real database.
 
 ## 3. Architecture & Implementation
 

@@ -35,6 +35,8 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
     /// </summary>
     public static readonly TimeSpan DefaultRevalidationInterval = TimeSpan.FromSeconds(60);
 
+    private static readonly GatewayOptions DefaultGatewayOptions = new();
+
     private static readonly string[] TokenKeys = ["authorization", "Authorization", "token", "Token", "x-api-key", "X-API-Key"];
 
     private readonly ILogger<WebSocketAuthInterceptor> _logger;
@@ -147,6 +149,15 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
                 {
                     _logger.LogWarning("WebSocket connection_init rejected: Token tenant unresolved or invalid.");
                     return ConnectionStatus.Reject("Token tenant unresolved");
+                }
+
+                // The agent output guard cannot inspect a subscription stream, so an upgrade with an agent token is refused before it reaches
+                // the socket. The session's effective principal is the connection_init token: an agent token there is refused the same way,
+                // whatever credential authenticated the upgrade (without gateway options the default agent scopes apply).
+                if (AgentCallerClassifier.IsAgentCaller(validatedPrincipal, _gatewayOptions ?? DefaultGatewayOptions))
+                {
+                    _logger.LogWarning("WebSocket connection_init rejected: agent tokens cannot open subscriptions.");
+                    return ConnectionStatus.Reject("Agent tokens cannot open subscriptions");
                 }
 
                 if (httpContext != null)

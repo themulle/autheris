@@ -268,15 +268,26 @@ public static class SqlEndpointRoutes
             }).ToList()
         }).ToList();
 
-    internal static IResult HandleOpenApiSpec(ISqlEndpointRegistry registry, IOptions<GatewayOptions>? gatewayOptions = null)
+    /// <summary>
+    /// The OpenAPI document of the declared endpoints. It follows the visibility rule of the listing: the result columns (base-table
+    /// column names) are internal schema details and appear only for a canonical cluster admin; every other caller sees the parameters
+    /// only. Each path documents the methods the routes really serve: <c>post</c> for every endpoint (parameters in a JSON object body),
+    /// <c>get</c> (query parameters) only for an endpoint declared <c>GET</c> whose statement is a single read.
+    /// </summary>
+    internal static IResult HandleOpenApiSpec(ISqlEndpointRegistry registry, HttpContext context, IOptions<GatewayOptions>? gatewayOptions = null)
     {
+        ArgumentNullException.ThrowIfNull(context);
         int maxListItems = Autheris.Application.Sql.ListParameters.ListParameterLimits.From(gatewayOptions?.Value.WebSql ?? new WebSqlOptions()).ConfiguredMaxValues;
+        bool showColumns = IsListAdmin(context.User);
+        var logger = context.RequestServices?.GetService<ILoggerFactory>()?.CreateLogger("Autheris.Api.SqlEndpoints");
         var endpoints = registry.GetAll();
         var paths = new Dictionary<string, object>();
 
         foreach (var ep in endpoints)
         {
             var queryParams = new List<object>();
+            var bodyProperties = new Dictionary<string, object>();
+            var bodyRequired = new List<string>();
             foreach (var p in ep.Parameters)
             {
                 var schema = new Dictionary<string, object>
@@ -307,12 +318,13 @@ public static class SqlEndpointRoutes
                     schema["default"] = p.DefaultValue;
                 }
 
+                var description = p.Description ?? $"Parameter {p.Name}";
                 var parameter = new Dictionary<string, object?>
                 {
                     ["name"] = p.Name,
                     ["in"] = "query",
                     ["required"] = p.IsRequired,
-                    ["description"] = p.Description ?? $"Parameter {p.Name}",
+                    ["description"] = description,
                     ["schema"] = schema
                 };
                 if (p.IsList)
@@ -322,54 +334,88 @@ public static class SqlEndpointRoutes
                 }
 
                 queryParams.Add(parameter);
+                bodyProperties[p.Name] = new Dictionary<string, object>(schema) { ["description"] = description };
+                if (p.IsRequired)
+                {
+                    bodyRequired.Add(p.Name);
+                }
             }
 
-            var properties = new Dictionary<string, object>();
-            foreach (var proj in ep.Projections)
+            var items = new Dictionary<string, object> { ["type"] = "object" };
+            if (showColumns)
             {
-                properties[proj.ColumnName] = new Dictionary<string, object>
+                var properties = new Dictionary<string, object>();
+                foreach (var proj in ep.Projections)
                 {
-                    ["type"] = "string"
+                    properties[proj.ColumnName] = new Dictionary<string, object>
+                    {
+                        ["type"] = "string"
+                    };
+                }
+
+                items["properties"] = properties;
+            }
+
+            var responses = new Dictionary<string, object>
+            {
+                ["200"] = new Dictionary<string, object>
+                {
+                    ["description"] = "Successful query response",
+                    ["content"] = new Dictionary<string, object>
+                    {
+                        ["application/json"] = new Dictionary<string, object>
+                        {
+                            ["schema"] = new Dictionary<string, object>
+                            {
+                                ["type"] = "array",
+                                ["items"] = items
+                            }
+                        }
+                    }
+                },
+                ["400"] = new Dictionary<string, object> { ["description"] = "Invalid parameters" },
+                ["403"] = new Dictionary<string, object> { ["description"] = "Access forbidden by ABAC policy" },
+                ["404"] = new Dictionary<string, object> { ["description"] = "SQL query not found" }
+            };
+            var summary = ep.Summary;
+            var operationDescription = !string.IsNullOrWhiteSpace(ep.Summary) ? ep.Summary : $"Executes declarative SQL query '{ep.Name}'";
+
+            var bodySchema = new Dictionary<string, object> { ["type"] = "object", ["properties"] = bodyProperties };
+            if (bodyRequired.Count > 0)
+            {
+                bodySchema["required"] = bodyRequired;
+            }
+
+            var pathItem = new Dictionary<string, object>();
+            if (IsServedByGet(ep, logger))
+            {
+                pathItem["get"] = new Dictionary<string, object>
+                {
+                    ["summary"] = summary,
+                    ["description"] = operationDescription,
+                    ["operationId"] = ep.Name,
+                    ["parameters"] = queryParams,
+                    ["responses"] = responses
                 };
             }
 
-            var operation = new Dictionary<string, object>
+            pathItem["post"] = new Dictionary<string, object>
             {
-                ["summary"] = ep.Summary,
-                ["description"] = !string.IsNullOrWhiteSpace(ep.Summary) ? ep.Summary : $"Executes declarative SQL query '{ep.Name}'",
-                ["operationId"] = ep.Name,
-                ["parameters"] = queryParams,
-                ["responses"] = new Dictionary<string, object>
+                ["summary"] = summary,
+                ["description"] = operationDescription,
+                ["operationId"] = ep.Name + "_post",
+                ["requestBody"] = new Dictionary<string, object>
                 {
-                    ["200"] = new Dictionary<string, object>
+                    ["required"] = bodyRequired.Count > 0,
+                    ["content"] = new Dictionary<string, object>
                     {
-                        ["description"] = "Successful query response",
-                        ["content"] = new Dictionary<string, object>
-                        {
-                            ["application/json"] = new Dictionary<string, object>
-                            {
-                                ["schema"] = new Dictionary<string, object>
-                                {
-                                    ["type"] = "array",
-                                    ["items"] = new Dictionary<string, object>
-                                    {
-                                        ["type"] = "object",
-                                        ["properties"] = properties
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    ["400"] = new Dictionary<string, object> { ["description"] = "Invalid parameters" },
-                    ["403"] = new Dictionary<string, object> { ["description"] = "Access forbidden by ABAC policy" },
-                    ["404"] = new Dictionary<string, object> { ["description"] = "SQL query not found" }
-                }
+                        ["application/json"] = new Dictionary<string, object> { ["schema"] = bodySchema }
+                    }
+                },
+                ["responses"] = responses
             };
 
-            paths[$"/api/v1/queries/{ep.Name}"] = new Dictionary<string, object>
-            {
-                ["get"] = operation
-            };
+            paths[$"/api/v1/queries/{ep.Name}"] = pathItem;
         }
 
         var openApiDoc = new Dictionary<string, object>
@@ -394,6 +440,11 @@ public static class SqlEndpointRoutes
         if (clrType == typeof(bool)) return "boolean";
         return "string";
     }
+
+    /// <summary>The rule of <see cref="HandleGetEndpoint"/>: declared <c>GET</c> and a single read statement; everything else answers 405 there.</summary>
+    private static bool IsServedByGet(Autheris.Domain.Model.SqlEndpointDefinition definition, ILogger? logger) =>
+        string.Equals(definition.HttpMethod?.Trim(), "GET", StringComparison.OrdinalIgnoreCase) &&
+        SqlStatementClassifier.ClassifyEndpoint(definition, logger) == RequestStatementClass.Read;
 
     /// <summary>
     /// A definition may be served by GET only when its method is GET and the parsed statement is a single SELECT
@@ -427,9 +478,7 @@ public static class SqlEndpointRoutes
         {
             Autheris.Domain.Model.SqlEndpointDefinition? precheckDefinition = null;
             bool precheckResolved = httpContext.RequestServices?.GetService<ISqlEndpointRegistry>()?.TryGet(name, out precheckDefinition) == true;
-            if (precheckResolved && precheckDefinition != null &&
-                (!string.Equals(precheckDefinition.HttpMethod?.Trim(), "GET", StringComparison.OrdinalIgnoreCase) ||
-                 SqlStatementClassifier.ClassifyEndpoint(precheckDefinition, logger) != RequestStatementClass.Read))
+            if (precheckResolved && precheckDefinition != null && !IsServedByGet(precheckDefinition, logger))
             {
                 await WriteMethodNotAllowedAsync(httpContext, ct).ConfigureAwait(false);
                 return;
@@ -554,6 +603,8 @@ public static class SqlEndpointRoutes
         }
     }
 
+    internal const string InvalidBodyMessage = "The request body must be a JSON object of endpoint parameters.";
+
     internal static async Task HandlePostEndpoint(
         string name,
         HttpContext httpContext,
@@ -606,7 +657,17 @@ public static class SqlEndpointRoutes
                 string body = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(body))
                 {
-                    rawInputs = JsonSerializer.Deserialize<Dictionary<string, object?>>(body, JsonOptions);
+                    try
+                    {
+                        rawInputs = JsonSerializer.Deserialize<Dictionary<string, object?>>(body, JsonOptions);
+                    }
+                    catch (JsonException)
+                    {
+                        // A malformed body is a client error, never a 500: fixed text, and the parser detail (body excerpt) stays out of the log.
+                        logger.LogWarning("SQL endpoint request body is not a valid JSON object. TraceId={TraceId}", httpContext.TraceIdentifier);
+                        await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.InvalidJson, InvalidBodyMessage, ct).ConfigureAwait(false);
+                        return;
+                    }
                 }
             }
 

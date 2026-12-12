@@ -135,6 +135,7 @@ public sealed class TenantSelectionCoverageTests
         "GET /api/v1/openapi/{document?}",
         "GET /odata/v4/$openapi",
         "GET /api/v1/queries/",
+        "GET /api/v1/queries/openapi.json",
         // Cluster diagnostics, gated on configured roles.
         "GET /api/v1/governance/system/health",
         "GET /api/v1/governance/system/metrics",

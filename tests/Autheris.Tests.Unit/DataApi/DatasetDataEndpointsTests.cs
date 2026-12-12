@@ -247,30 +247,138 @@ public sealed class DatasetDataEndpointsTests
         httpContext.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
     }
 
-    [Fact]
-    public async Task HandleGetByIdAsync_PassesFilterAndLimitOne()
+    private static TableMetadata CustomersTable(IReadOnlyList<string> primaryKey, string keyType = "bigint") => new()
+    {
+        Identifier = new TableIdentifier("sales", "dbo", "customers"),
+        PrimaryKeyColumns = primaryKey,
+        Columns =
+        [
+            new TableColumn { ColumnName = "customer_id", DataType = keyType },
+            new TableColumn { ColumnName = "region", DataType = "varchar" },
+            new TableColumn { ColumnName = "id", DataType = "varchar" }
+        ]
+    };
+
+    private static async Task<(DefaultHttpContext Context, DatasetQueryRequest? Request)> GetByIdAsync(
+        TableMetadata? metadata,
+        string id,
+        Func<DatasetQueryRequest, DatasetQueryEnvelope>? respond = null)
     {
         var httpContext = CreateHttpContext();
-        var queryService = Substitute.For<IGovernedDataQueryService>();
-
-        DatasetQueryRequest? capturedRequest = null;
-        queryService.ExecuteQueryAsync(
-            Arg.Do<DatasetQueryRequest>(r => capturedRequest = r),
-            Arg.Any<RequestContext>(),
-            Arg.Any<CancellationToken>())
-            .Returns(new DatasetQueryEnvelope("sales.dbo.customers", 1, 0, 1, false, Array.Empty<DatasetColumnInfo>(), Array.Empty<IReadOnlyDictionary<string, object?>>()));
+        var queryService = new CapturingQueryService(respond ?? (r => new DatasetQueryEnvelope("sales.dbo.customers", 0, 0, r.Limit, false, Array.Empty<DatasetColumnInfo>(), Array.Empty<IReadOnlyDictionary<string, object?>>())));
+        ITableMetadataRepository repository = metadata is null
+            ? new Autheris.Tests.Unit.Sql.GovernedSqlExecutorResultByteBudgetAndStreamTests.SingleTableMetadataRepository(CustomersTable([]) with { Identifier = new TableIdentifier("other", "dbo", "unrelated") })
+            : new Autheris.Tests.Unit.Sql.GovernedSqlExecutorResultByteBudgetAndStreamTests.SingleTableMetadataRepository(metadata);
 
         await DatasetDataEndpoints.HandleGetByIdAsync(
-            "sales", "dbo", "customers", "1001",
+            "sales", "dbo", "customers", id,
             httpContext,
             queryService,
+            repository,
             NullLoggerFactory.Instance,
             CancellationToken.None);
+        return (httpContext, queryService.Captured);
+    }
 
-        httpContext.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        capturedRequest.ShouldNotBeNull();
-        capturedRequest.Limit.ShouldBe(1);
-        capturedRequest.FilterExpression.ShouldBe("id eq '1001'");
+    [Fact]
+    public async Task HandleGetByIdAsync_IntegerPrimaryKey_FiltersTypedOnDeclaredKeyWithLimitOne()
+    {
+        var (context, request) = await GetByIdAsync(CustomersTable(["customer_id"]), "1001");
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        request.ShouldNotBeNull();
+        request.Limit.ShouldBe(1);
+        request.FilterExpression.ShouldBe("customer_id eq 1001");
+    }
+
+    [Fact]
+    public async Task HandleGetByIdAsync_TextPrimaryKey_FiltersQuotedOnDeclaredKey()
+    {
+        var (_, request) = await GetByIdAsync(CustomersTable(["customer_id"], "varchar(20)"), "O'Neil");
+
+        request.ShouldNotBeNull();
+        request.Limit.ShouldBe(1);
+        request.FilterExpression.ShouldBe("customer_id eq 'O''Neil'");
+    }
+
+    [Fact]
+    public async Task HandleGetByIdAsync_NegativeIntegerKey_TranslatesToNumericComparison()
+    {
+        var metadata = CustomersTable(["customer_id"]);
+        var (_, request) = await GetByIdAsync(metadata, "-7");
+
+        request.ShouldNotBeNull();
+        request.FilterExpression.ShouldBe("customer_id eq -7");
+        Autheris.Application.DataSources.Services.DataApiFilterTranslator.TranslateFilterToTrino(request.FilterExpression!, metadata)
+            .ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task HandleGetByIdAsync_IntegerKeyThatDoesNotParse_ReadsZeroRowsWithoutFilterText()
+    {
+        var (context, request) = await GetByIdAsync(CustomersTable(["customer_id"]), "1 or 1=1");
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        request.ShouldNotBeNull();
+        request.Limit.ShouldBe(0);
+        request.FilterExpression.ShouldBeNull();
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleGetByIdAsync_NoSingleColumnKey_AuthorizesFirstThenAnswersPrimaryKeyRequired(bool composite)
+    {
+        var metadata = CustomersTable(composite ? ["customer_id", "region"] : []);
+        var (context, request) = await GetByIdAsync(metadata, "42");
+
+        request.ShouldNotBeNull();
+        request.Limit.ShouldBe(0);
+        request.FilterExpression.ShouldBeNull();
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        (await ReadBodyAsync(context)).ShouldContain("PRIMARY_KEY_REQUIRED");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task HandleGetByIdAsync_UnknownTable_AnswersTheFixedDenialNotPrimaryKeyRequired()
+    {
+        var (context, request) = await GetByIdAsync(null, "42", _ => throw new TableNotFoundException(new TableIdentifier("sales", "dbo", "customers")));
+
+        request.ShouldNotBeNull();
+        request.Limit.ShouldBe(0);
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        (await ReadBodyAsync(context)).ShouldNotContain("PRIMARY_KEY_REQUIRED");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task HandleGetByIdAsync_DeniedTableWithoutKey_AnswersTheFixedDenial()
+    {
+        var (context, _) = await GetByIdAsync(CustomersTable([]), "42", _ => throw new UnauthorizedAccessException("denied"));
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        (await ReadBodyAsync(context)).ShouldNotContain("PRIMARY_KEY_REQUIRED");
+    }
+
+    private static async Task<string> ReadBodyAsync(DefaultHttpContext context)
+    {
+        context.Response.Body.Seek(0, SeekOrigin.Begin);
+        using var reader = new StreamReader(context.Response.Body, leaveOpen: true);
+        return await reader.ReadToEndAsync();
+    }
+
+    private sealed class CapturingQueryService(Func<DatasetQueryRequest, DatasetQueryEnvelope> respond) : IGovernedDataQueryService
+    {
+        public DatasetQueryRequest? Captured { get; private set; }
+
+        public Task<DatasetQueryEnvelope> ExecuteQueryAsync(DatasetQueryRequest request, RequestContext context, CancellationToken ct = default)
+        {
+            Captured = request;
+            return Task.FromResult(respond(request));
+        }
     }
 
     private sealed class DevelopmentHostEnvironment : Microsoft.Extensions.Hosting.IHostEnvironment

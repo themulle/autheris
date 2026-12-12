@@ -23,7 +23,6 @@ public sealed partial class EnglishOnlySourceRatchetTests(Xunit.Abstractions.ITe
     private static readonly IReadOnlyDictionary<string, int> AllowlistedCodeFiles = new Dictionary<string, int>(StringComparer.Ordinal)
     {
         ["src/Autheris.Api/Extensions/DependencyInjection/StartupChecks/AuthenticationStartupChecks.cs"] = 1,
-        ["src/Autheris.Api/Extensions/DependencyInjection/StartupChecks/PolicyAndNetworkStartupChecks.cs"] = 1,
         ["src/Autheris.Api/Extensions/DependencyInjection/StartupChecks/ProductionStartupChecks.cs"] = 2,
         ["src/Autheris.Application/Catalog/Search/DiacriticNormalizer.cs"] = 7,
         ["src/Autheris.Application/Catalog/Search/SmartSchemaTokenizer.cs"] = 1,

@@ -24,6 +24,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - SQL Server managed NTLM: logins of one source no longer share SqlClient's per-login provider state concurrently. Connection resiliency is turned off for managed NTLM sources (`ConnectRetryCount=0`), a source with `Pooling=false` gets its own provider per open, and a login whose connection state another login overwrote fails closed instead of crossing connections (#1837).
 - GraphQL table subscriptions (`onTableChanged`) deliver only the events of the table they were authorized for, compared by source, schema and name; events of same-name tables in other sources or schemas are no longer streamed to them.
+- `GET /api/v1/data/{domain}/{schema}/{table}/{id}` addresses the record by the declared single-column primary key (typed like `PATCH`/`DELETE`), not by a column named `id`; a table without one answers `400 PRIMARY_KEY_REQUIRED` after the read was authorized (#1840).
+- `POST /api/v1/queries/{name}` answers a malformed JSON body with `400 INVALID_JSON` instead of `500` (#1840).
+- `/api/v1/queries/openapi.json` shows result column names only to a canonical cluster admin (like the listing) and documents `get` only for endpoints the GET route serves, `post` with a JSON body for all (#1840).
+- A WebSocket `connection_init` with an agent token is refused like an agent-token upgrade, whatever credential authenticated the upgrade (#1840).
+- A data source connection or WebSQL mapping named `governance` (reserved for the `governance.system.*` catalog entries) fails the start (#1840).
+- Production module loading checks that module directories are owned by root (the ownership check was never wired) (#1841).
+- `docker-publish.yml` manual dispatch refuses every release tag (`latest`, `getting-started`, `v*`, bare versions) and defaults to `dev`; `docker-compose.yml` pins `2.9.1` (#1841).
 
 ## [2.9.1] - 2026-12-12
 

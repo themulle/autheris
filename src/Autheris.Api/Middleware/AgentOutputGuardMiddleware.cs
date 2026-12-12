@@ -169,49 +169,8 @@ public sealed class AgentOutputGuardMiddleware
     }
 
     /// <summary>True when the token carries a configured agent scope or a scope mapped to the AutonomousAgents tier.</summary>
-    internal static bool IsAgentCaller(ClaimsPrincipal? principal, GatewayOptions options)
-    {
-        if (principal is null)
-        {
-            return false;
-        }
-
-        var agentScopes = options.Mcp.GetEffectiveAgentScopes();
-        var scopeTiers = options.ResourceGroups?.ScopeTiers;
-        foreach (var claim in principal.Claims)
-        {
-            if (!string.Equals(claim.Type, "scp", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(claim.Type, "http://schemas.microsoft.com/identity/claims/scope", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(claim.Type, "scope", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            foreach (var raw in claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                foreach (var configured in agentScopes)
-                {
-                    if (TokenAccessScope.IsSameScope(configured, raw))
-                    {
-                        return true;
-                    }
-                }
-
-                if (scopeTiers is { Count: > 0 })
-                {
-                    foreach (var (configuredScope, tier) in scopeTiers)
-                    {
-                        if (tier == ResourceGroupTier.AutonomousAgents && TokenAccessScope.IsSameScope(configuredScope, raw))
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-
-        return false;
-    }
+    internal static bool IsAgentCaller(ClaimsPrincipal? principal, GatewayOptions options) =>
+        AgentCallerClassifier.IsAgentCaller(principal, options);
 
     internal AgentRouteDisposition ClassifyRoute(HttpContext context)
     {
