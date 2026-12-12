@@ -455,6 +455,26 @@ public sealed partial class SqlCompilerErrorMapperTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void Construct_TryCast_NamedWithDialectHint()
+    {
+        var ex = new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, HostileMarker, SqlConstructCatalog.TryCast);
+        ex.LocateAt(1, 12);
+
+        SqlCompilerErrorMapper.TryMap(ex, out var mapping).ShouldBeTrue();
+
+        mapping.Status.ShouldBe(422);
+        mapping.Code.ShouldBe("SQL_CONSTRUCT_NOT_SUPPORTED");
+        mapping.Subject.ShouldBe(new SqlErrorSubject("construct", "TRY_CAST"));
+        (mapping.Line, mapping.Column).ShouldBe((1, 12));
+        mapping.Hint.ShouldBe(SqlDialectGuidance.TryCastHint);
+        mapping.Hint!.ShouldContain("TRY_CAST is not supported for this data source.");
+        mapping.Hint!.ShouldContain("On Oracle and PostgreSQL data sources write CAST(x AS ...) instead");
+        mapping.Hint!.ShouldNotContain(HostileMarker);
+        mapping.Title.ShouldNotContain(HostileMarker);
+    }
+
+    [Fact]
     public void Construct_CataloguedWithoutLocation_OmitsPosition()
     {
         var ex = new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, HostileMarker, SqlConstructCatalog.Lateral);

@@ -321,9 +321,12 @@ public static class SqlCompilerErrorMapper
         {
             Line = located ? line : null,
             Column = located ? column : null,
-            Hint = publicConstruct == SqlConstructCatalog.LikePatternExpression
-                ? LikePatternExpressionHint
-                : $"{publicConstruct} is not supported for this data source. Rewrite the statement without it.",
+            Hint = publicConstruct switch
+            {
+                SqlConstructCatalog.LikePatternExpression => LikePatternExpressionHint,
+                SqlConstructCatalog.TryCast => SqlDialectGuidance.TryCastHint,
+                _ => $"{publicConstruct} is not supported for this data source. Rewrite the statement without it."
+            },
             Subject = new SqlErrorSubject(SqlErrorSubject.Construct, publicConstruct!)
         };
     }
