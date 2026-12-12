@@ -149,6 +149,14 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
                     return ConnectionStatus.Reject("Token tenant unresolved");
                 }
 
+                // A deprovisioned subject is refused on connection_init as on every HTTP request: the upgrade may have been anonymous,
+                // so the subject lock middleware never saw this principal. Store failures fail closed.
+                if (await IsSubjectLockedAtConnectAsync(httpContext, validatedPrincipal, tokenTenant, cancellationToken).ConfigureAwait(false)
+                    is { } lockRejection)
+                {
+                    return lockRejection;
+                }
+
                 if (httpContext != null)
                 {
                     // GQL-1: Prevent mixed identities between upgrade handshake and connection_init token
@@ -411,6 +419,41 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
         {
             return ConnectRevocationState.Unavailable;
         }
+    }
+
+    private async Task<ConnectionStatus?> IsSubjectLockedAtConnectAsync(
+        HttpContext? httpContext, ClaimsPrincipal principal, TenantId? tokenTenant, CancellationToken cancellationToken)
+    {
+        var identityStore = httpContext?.RequestServices?.GetService<Autheris.Domain.Interfaces.IIdentityStoreRepository>();
+        if (identityStore is null)
+        {
+            return null;
+        }
+
+        var realmId = principal.FindFirst("autheris:realm")?.Value ?? "default";
+        var realmRegistry = _realmRegistry ?? httpContext?.RequestServices?.GetService<Autheris.Application.Identity.IIdentityRealmRegistry>();
+        var candidateKeys = Autheris.Application.Identity.SubjectLockLookup.CandidateKeys(principal, realmRegistry?.GetRealm(realmId), realmId);
+        if (candidateKeys.Count == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (await Autheris.Application.Identity.SubjectLockLookup.IsLockedAsync(
+                    identityStore, tokenTenant ?? TenantId.Platform, realmId, candidateKeys, cancellationToken).ConfigureAwait(false))
+            {
+                _logger.LogWarning("WebSocket connection_init rejected: Subject is administratively locked.");
+                return ConnectionStatus.Reject("Subject locked");
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "WebSocket connection_init rejected: Subject lock status unavailable (fail-closed).");
+            return ConnectionStatus.Reject("Subject lock status unavailable");
+        }
+
+        return null;
     }
 
     private ITokenRevocationService? ResolveRevocationService(HttpContext? httpContext)
