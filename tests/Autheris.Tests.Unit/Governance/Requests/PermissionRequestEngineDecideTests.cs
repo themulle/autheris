@@ -56,7 +56,7 @@ public sealed class PermissionRequestEngineDecideTests
         };
     }
 
-    private static ConsentRequest PendingRequest(Guid? id = null) => new()
+    private static ConsentRequest PendingRequest(Guid? id = null, DateTimeOffset? requestedAt = null) => new()
     {
         Id = id ?? Guid.NewGuid(),
         TableId = Guid.NewGuid(),
@@ -66,7 +66,7 @@ public sealed class PermissionRequestEngineDecideTests
         RequestedGranteeRef = "user:alice",
         BusinessJustification = "Quarterly financial order audit.",
         Status = "PENDING",
-        RequestedAt = Now.AddHours(-1),
+        RequestedAt = requestedAt ?? Now.AddHours(-1),
         RequestedValidFrom = Now,
         RequestedValidTo = Now.AddDays(30),
         TenantId = TenantA,
@@ -453,6 +453,61 @@ public sealed class PermissionRequestEngineDecideTests
             new PermissionDecisionCommand(req.Id, 1, ContextFor("user:alice"), Approve: true)));
         ex.ErrorCode.ShouldBe("SOD_VIOLATION");
         audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ConsentDenied && e.Decision == "DENY");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Category", "Security")]
+    public async Task Decide_refuses_a_request_past_its_route_timeout(bool approve)
+    {
+        var req = PendingRequest(requestedAt: Now.AddDays(-30));
+        var applied = false;
+        var approvals = NullFake.Create<IConsentApprovalRepository>((m, args) =>
+        {
+            if (m.Name == nameof(IConsentApprovalRepository.TryDecideAsync))
+            {
+                var decideFn = (Func<IGovernanceTransaction, ConsentRequest, Task<PermissionDecisionRecord>>)args![2]!;
+                return Task.Run(async () =>
+                {
+                    await decideFn(NullFake.Create<IGovernanceTransaction>(), req);
+                    applied = true;
+                    return new DecisionCasResult(DecisionCasOutcome.Applied, req);
+                });
+            }
+
+            return NullFake.UseDefault;
+        });
+        var engine = new PermissionRequestEngine(
+            approvals,
+            new InMemoryAuditWriter(),
+            new ApproverResolver(),
+            new ApproverEligibility(new GovernanceCapabilities()),
+            new SeparationOfDutiesService(),
+            new GrantPolicy(),
+            GrantValidityPolicy.CreateDefault(),
+            Array.Empty<IGrantEffectApplier>(),
+            timeProvider: new FakeTimeProvider(Now),
+            workflowRouter: new FixedTimeoutRouter(30));
+
+        var ex = await Should.ThrowAsync<ConsentDecisionException>(() => engine.DecideAsync(
+            new PermissionDecisionCommand(req.Id, 1, ContextFor("user:dg-approver"), Approve: approve, Reason: "Not needed any longer.")));
+
+        ex.ErrorCode.ShouldBe(ConsentDecisionErrorCodes.RequestNotDecidable);
+        ex.StatusCode.ShouldBe(409);
+        applied.ShouldBeFalse();
+    }
+
+    private sealed class FixedTimeoutRouter(int timeoutDays) : Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter
+    {
+        public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTableAsync(
+            TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+            Task.FromResult(new Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution(
+                ConsentWorkflowMode.Internal, null, 60, timeoutDays, true, WorkflowRouteScopeKind.Tenant));
+
+        public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTablesAsync(
+            TenantId tenantId, IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
+            ResolveForTableAsync(tenantId, tables[0], ct);
     }
 
     private sealed class DummyDbTransaction : DbTransaction
