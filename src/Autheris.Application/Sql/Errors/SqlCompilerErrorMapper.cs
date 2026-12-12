@@ -350,6 +350,7 @@ public static class SqlCompilerErrorMapper
             {
                 SqlConstructCatalog.LikePatternExpression => LikePatternExpressionHint,
                 SqlConstructCatalog.ParenthesizedQuery => ParenthesizedQueryHint,
+                SqlConstructCatalog.TryCast => SqlDialectGuidance.TryCastHint,
                 _ => $"{publicConstruct} is not supported for this data source. Rewrite the statement without it."
             },
             Subject = new SqlErrorSubject(SqlErrorSubject.Construct, publicConstruct!)

@@ -17,6 +17,21 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         return LikePatternEscaper.NormalizeUserLike(visited, _options.TargetDialect, _options.MaxQueryLength, _options.GatewayLikePatternParameters, nameRefusal: true);
     }
 
+    /// <summary>
+    /// A client <c>TRY_CAST</c> on a dialect without it is refused here, named, so the caller learns the construct and its alternative. The
+    /// generator keeps its unnamed refusal for policy and mask trees.
+    /// </summary>
+    public override SqlNode VisitCastExpression(CastExpression node)
+    {
+        if (node.IsTryCast && !_typed.Capabilities.SupportsTryCast)
+        {
+            throw new SqlCompileNotSupportedException(
+                SqlCompileNotSupportedReason.Construct, $"TRY_CAST on {_typed.Capabilities.Dialect}", Builder.SqlConstructCatalog.TryCast);
+        }
+
+        return base.VisitCastExpression(node);
+    }
+
     public override SqlNode VisitFunctionCallExpression(FunctionCallExpression node)
     {
         var effectiveDialect = _options.TargetDialect ?? _typed.Capabilities.Dialect;

@@ -91,6 +91,41 @@ public sealed class SqlConstructNamingTests
         Assert.Equal(42, ex.Column);
     }
 
+    [Theory]
+    [InlineData(TargetSqlDialect.PostgreSql)]
+    [InlineData(TargetSqlDialect.Oracle)]
+    [Trait("Category", "Security")]
+    public void TryCast_ClientOnDialectWithout_NamedAndLocated(TargetSqlDialect dialect)
+    {
+        var ex = Assert.Throws<SqlCompileNotSupportedException>(() => Compile("SELECT Id, TRY_CAST(Status AS integer) AS s FROM dbo.Orders", dialect));
+        Assert.Equal(SqlCompileNotSupportedReason.Construct, ex.Reason);
+        Assert.Equal(SqlConstructCatalog.TryCast, ex.PublicConstruct);
+        Assert.Equal(1, ex.Line);
+        Assert.Equal(12, ex.Column);
+    }
+
+    [Theory]
+    [InlineData(TargetSqlDialect.SqlServer)]
+    [InlineData(TargetSqlDialect.Databricks)]
+    [InlineData(TargetSqlDialect.DuckDb)]
+    public void TryCast_OnDialectWithIt_Compiles(TargetSqlDialect dialect) =>
+        Assert.Contains("TRY_CAST", Compile("SELECT Id, TRY_CAST(Status AS integer) AS s FROM dbo.Orders", dialect).Sql, StringComparison.OrdinalIgnoreCase);
+
+    [Theory]
+    [InlineData(TargetSqlDialect.PostgreSql)]
+    [InlineData(TargetSqlDialect.Oracle)]
+    [Trait("Category", "Security")]
+    public void TryCast_InPolicyOnly_StaysUnnamed(TargetSqlDialect dialect)
+    {
+        var (tree, _) = _engine.ParseExpression("TRY_CAST(Status AS integer) > 0".AsMemory(), SqlTokenSecurityOptions.None);
+        var expression = new SqlAstBuilder(new AstBuilderOptions { EnforceFunctionPolicy = false }).BuildStandaloneExpression(tree);
+        _rowFilters.Predicates[Orders] = PolicyPredicate.Create(expression, new Dictionary<string, PolicyValue>());
+
+        var ex = Assert.ThrowsAny<Exception>(() => Compile("SELECT Id FROM dbo.Orders", dialect));
+        Assert.False(ex is AstBuildException { PublicConstruct: not null } || ex is SqlCompileNotSupportedException { PublicConstruct: not null },
+            $"{dialect}: {ex.GetType().Name} named a construct that only the policy contains");
+    }
+
     [Fact]
     public void ParenthesizedQuery_NamedAndLocated()
     {
