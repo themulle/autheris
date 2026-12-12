@@ -4,6 +4,7 @@ using System;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using Autheris.Application.DataSources;
+using Autheris.Application.Sql.Services;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging;
 
@@ -13,9 +14,26 @@ internal static class DataSourceEnablementStartupChecks
     /// <summary>Runs every check of this class.</summary>
     internal static void Validate(GatewayOptions options, ILogger? logger)
     {
+        ValidateReservedDataSourceNames(options);
         ValidateMappingKeysEnabled(options);
         ValidateProcedureSourcesEnabled(options, logger);
         WarnTenantEntriesNotEnabled(options, logger);
+    }
+
+    /// <summary>
+    /// The source name of the virtual system tables (<c>governance.system.*</c>) is reserved: a connection or a WebSQL mapping of that name
+    /// would route those catalog names to a real database. Fails the start (fail closed); the message names no configured value but the reserved one.
+    /// </summary>
+    internal static void ValidateReservedDataSourceNames(GatewayOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        const string reserved = Autheris.Application.DataSources.VirtualSystemTables.Domain;
+        var connectionNamed = options.DataSources?.Connections?.Keys.Any(key => string.Equals(key?.Trim(), reserved, StringComparison.OrdinalIgnoreCase)) == true;
+        if (connectionNamed || SqlDataSourceResolver.ResolveConnectionKey(options, reserved) is not null || SqlDataSourceResolver.TryGetMapping(options.WebSql, reserved, out _))
+        {
+            throw new ValidationException(
+                $"The data source name '{reserved}' is reserved for the gateway's virtual system tables ({reserved}.system.*); rename the Gateway:DataSources:Connections or Gateway:WebSql:DataSourceMappings entry.");
+        }
     }
 
     /// <summary>A mapping only says which connection a logical source uses; an unreachable mapping fails the start.</summary>

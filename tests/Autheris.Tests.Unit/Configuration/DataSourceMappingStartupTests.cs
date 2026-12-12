@@ -290,4 +290,34 @@ public sealed class DataSourceMappingStartupTests
 
         Should.Throw<ValidationException>(() => GatewayStartupValidator.ValidateDataSourceMappings(gateway));
     }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("governance")]
+    [InlineData("GOVERNANCE")]
+    public void ConnectionNamedLikeTheSystemTableSource_FailsTheStart(string name)
+    {
+        var gateway = Gateway(new(), name);
+
+        var ex = Should.Throw<ValidationException>(() => GatewayStartupValidator.ValidateDataSourceMappings(gateway));
+        ex.Message.ShouldContain("reserved");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void MappingOfTheSystemTableSource_FailsTheStart()
+    {
+        var gateway = Gateway(new() { ["governance"] = "pgdata" }, "pgdata");
+
+        Should.Throw<ValidationException>(() => GatewayStartupValidator.ValidateDataSourceMappings(gateway)).Message.ShouldContain("reserved");
+    }
+
+    [Fact]
+    public void AllowlistEntryOfTheSystemTableSourceWithoutConnection_IsAccepted()
+    {
+        var gateway = Gateway(new(), "pgdata");
+        gateway.DataSources.Allowlist.Add("governance");
+
+        Should.NotThrow(() => GatewayStartupValidator.ValidateDataSourceMappings(gateway));
+    }
 }

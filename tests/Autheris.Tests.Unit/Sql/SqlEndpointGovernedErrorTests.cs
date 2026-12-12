@@ -159,4 +159,42 @@ public sealed class SqlEndpointGovernedErrorTests
         body.GetProperty("code").GetString().ShouldBe("INTERNAL_ERROR");
         raw.ShouldNotContain("finance.payroll");
     }
+
+    [Theory]
+    [InlineData("[1,2]")]
+    [InlineData("{\"a\":")]
+    [InlineData("not json")]
+    public async Task MalformedJsonBody_Answers400InvalidJson_LoggedBelowError(string payload)
+    {
+        var context = NewContext("POST");
+        var bytes = System.Text.Encoding.UTF8.GetBytes(payload);
+        context.Request.Body = new MemoryStream(bytes);
+        context.Request.ContentLength = bytes.Length;
+        context.Request.ContentType = "application/json";
+        var logs = new LevelCapturingLoggerFactory();
+        var execution = new ThrowingExecution(new InvalidOperationException("must not run"));
+
+        await SqlEndpointRoutes.HandlePostEndpoint("customers", context, execution, Options.Create(new GatewayOptions()), logs);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        context.Response.Body.Position = 0;
+        var raw = await new StreamReader(context.Response.Body).ReadToEndAsync();
+        var body = JsonDocument.Parse(raw).RootElement;
+        body.GetProperty("code").GetString().ShouldBe("INVALID_JSON");
+        raw.ShouldNotContain(payload);
+        logs.Levels.ShouldNotBeEmpty();
+        logs.Levels.ShouldAllBe(level => level < Microsoft.Extensions.Logging.LogLevel.Error);
+    }
+
+    private sealed class LevelCapturingLoggerFactory : Microsoft.Extensions.Logging.ILoggerFactory, Microsoft.Extensions.Logging.ILogger
+    {
+        public List<Microsoft.Extensions.Logging.LogLevel> Levels { get; } = [];
+        public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider) { }
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => this;
+        public void Dispose() { }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Levels.Add(logLevel);
+    }
 }

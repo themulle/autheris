@@ -189,9 +189,17 @@ public sealed class ModuleLoader
         IHostEnvironment environment,
         ILogger<ModuleLoader>? logger = null)
     {
-        var loader = new ModuleLoader(logger: logger);
+        var loader = new ModuleLoader(logger: logger, ownerUidProbe: PlatformOwnerUidProbe);
         return loader.LoadAndConfigureServices(services, configuration, environment);
     }
+
+    /// <summary>
+    /// The production owner probe of the module directories: the numeric owner from the platform stat (links not followed). Outside
+    /// Windows an owner that cannot be read is <see langword="null"/>, which the production check refuses like a non-root owner (fail
+    /// closed). On Windows there is no numeric owner and the probe is absent; the directory attribute check still applies.
+    /// </summary>
+    public static Func<string, uint?>? PlatformOwnerUidProbe =>
+        OperatingSystem.IsWindows() ? null : Autheris.Infrastructure.Modules.Trust.UnixFileStat.TryGetOwnerUid;
 
     /// <summary>
     /// Discovers, verifies, and calls <see cref="IAutherisModule.ConfigureServices"/> on all enabled modules.

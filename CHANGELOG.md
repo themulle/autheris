@@ -27,6 +27,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Deprovisioning (`POST /api/v1/lifecycle/deprovision`, SCIM deactivate and delete) revokes the subject's tokens with tenant-scoped revocation keys for the bare and the realm-qualified user key and the correlated object identifiers. Only a canonical ClusterAdmin revokes globally, the rule `POST /api/v1/admin/tokens/revoke` already applies.
 - GraphQL table subscriptions (`onTableChanged`) deliver only the events of the table they were authorized for, compared by source, schema and name; events of same-name tables in other sources or schemas are no longer streamed to them.
 - Governance expiry sweep: staged grant reminders and request timeouts are no longer starved by rows that are not due yet. Both sweeps page through all candidates (keyset, at most 20 pages of 500 per run, resumed on the next run), a request past its route timeout can no longer be approved or rejected before the sweep expires it (`409 CONSENT_REQUEST_NOT_DECIDABLE`), and an expiry is not recorded for a grant revoked or renewed after the sweep listed it (#1838).
+- `GET /api/v1/data/{domain}/{schema}/{table}/{id}` addresses the record by the declared single-column primary key (typed like `PATCH`/`DELETE`), not by a column named `id`; a table without one answers `400 PRIMARY_KEY_REQUIRED` after the read was authorized (#1840).
+- `POST /api/v1/queries/{name}` answers a malformed JSON body with `400 INVALID_JSON` instead of `500` (#1840).
+- `/api/v1/queries/openapi.json` shows result column names only to a canonical cluster admin (like the listing) and documents `get` only for endpoints the GET route serves, `post` with a JSON body for all (#1840).
+- A WebSocket `connection_init` with an agent token is refused like an agent-token upgrade, whatever credential authenticated the upgrade (#1840).
+- A data source connection or WebSQL mapping named `governance` (reserved for the `governance.system.*` catalog entries) fails the start (#1840).
+- Production module loading checks that module directories are owned by root (the ownership check was never wired) (#1841).
+- `docker-publish.yml` manual dispatch refuses every release tag (`latest`, `getting-started`, `v*`, bare versions) and defaults to `dev`; `docker-compose.yml` pins `2.9.1` (#1841).
 
 ## [2.9.1] - 2026-12-12
 

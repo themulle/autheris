@@ -241,7 +241,7 @@ public sealed class Phase1AndPhase2SecurityExpertTests
         var ex = Should.Throw<ValidationException>(() =>
             GatewayServiceCollectionExtensions.ValidateGatewayOptions(options, env));
 
-        ex.Message.ShouldContain("Wildcard-Netzwerk (/0)");
+        ex.Message.ShouldContain("wildcard network (/0)");
     }
 
     [Theory]

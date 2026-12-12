@@ -54,7 +54,7 @@ internal static class PolicyAndNetworkStartupChecks
 
                 if (network.PrefixLength == 0)
                 {
-                    throw new ValidationException($"Sicherheitsverletzung: ReverseProxy.KnownNetworks '{netStr}' ist ein Wildcard-Netzwerk (/0). Wildcard-Proxies sind verboten!");
+                    throw new ValidationException($"Security violation: ReverseProxy.KnownNetworks '{netStr}' is a wildcard network (/0). Wildcard proxies are not allowed.");
                 }
             }
 

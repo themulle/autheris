@@ -83,6 +83,73 @@ public class SecurityReviewG3EndpointAuthzTests
         SqlEndpointRoutes.IsListAdmin(Ctx(null, ["GovernanceAdmin"]).User).ShouldBeFalse();
     }
 
+    private static async Task<System.Text.Json.JsonElement> SqlEndpointOpenApiAsync(DefaultHttpContext context, params SqlEndpointDefinition[] definitions)
+    {
+        var registry = new Autheris.Application.Sql.Endpoints.Services.InMemorySqlEndpointRegistry();
+        foreach (var definition in definitions)
+        {
+            registry.Register(definition);
+        }
+
+        var result = SqlEndpointRoutes.HandleOpenApiSpec(registry, context, Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()));
+        var output = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+        output.Response.Body = new System.IO.MemoryStream();
+        await result.ExecuteAsync(output);
+        output.Response.Body.Position = 0;
+        using var doc = await System.Text.Json.JsonDocument.ParseAsync(output.Response.Body);
+        return doc.RootElement.Clone();
+    }
+
+    private static SqlEndpointDefinition SalaryEndpoint(string method = "GET", string sql = "SELECT ssn, salary_band FROM hr.salaries WHERE country = @country") =>
+        new("salaries", "s", sql, "ds",
+            [new SqlEndpointParameter("country", "@country", typeof(string))],
+            [new SqlEndpointProjection("ssn", null, typeof(string)), new SqlEndpointProjection("salary_band", null, typeof(string))],
+            ["hr.salaries"],
+            HttpMethod: method);
+
+    [Theory]
+    [InlineData("Reader")]
+    [InlineData("TenantAdmin")]
+    [InlineData("GovernanceAdmin")]
+    public async Task SqlEndpointOpenApi_NonAdmin_SeesParametersButNoBaseTableColumns(string role)
+    {
+        var spec = await SqlEndpointOpenApiAsync(Ctx("t", [role]), SalaryEndpoint());
+        var raw = spec.GetRawText();
+
+        raw.ShouldContain("country");
+        raw.ShouldNotContain("ssn");
+        raw.ShouldNotContain("salary_band");
+        raw.ShouldNotContain("hr.salaries");
+        raw.ShouldNotContain("SELECT");
+    }
+
+    [Fact]
+    public async Task SqlEndpointOpenApi_ClusterAdmin_SeesResultColumns()
+    {
+        var spec = await SqlEndpointOpenApiAsync(Ctx("t", ["ClusterAdmin"]), SalaryEndpoint());
+        var items = spec.GetProperty("paths").GetProperty("/api/v1/queries/salaries").GetProperty("get")
+            .GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json")
+            .GetProperty("schema").GetProperty("items");
+
+        items.GetProperty("properties").TryGetProperty("ssn", out _).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("GET", "SELECT ssn FROM hr.salaries WHERE country = @country", true)]
+    [InlineData("POST", "SELECT ssn FROM hr.salaries WHERE country = @country", false)]
+    [InlineData("GET", "DELETE FROM hr.salaries WHERE country = @country", false)]
+    public async Task SqlEndpointOpenApi_DocumentsTheMethodsTheRoutesServe(string method, string sql, bool servedByGet)
+    {
+        var spec = await SqlEndpointOpenApiAsync(Ctx("t", ["Reader"]), SalaryEndpoint(method, sql));
+        var path = spec.GetProperty("paths").GetProperty("/api/v1/queries/salaries");
+
+        path.TryGetProperty("get", out _).ShouldBe(servedByGet);
+        var post = path.GetProperty("post");
+        var bodySchema = post.GetProperty("requestBody").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        bodySchema.GetProperty("properties").TryGetProperty("country", out _).ShouldBeTrue();
+        post.GetProperty("operationId").GetString().ShouldNotBe(servedByGet ? path.GetProperty("get").GetProperty("operationId").GetString() : null);
+    }
+
     [Fact]
     public void OpenApi_TenantScopedRolesAreNotAdmins()
     {

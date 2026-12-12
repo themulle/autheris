@@ -388,6 +388,67 @@ public sealed class ModuleLoaderTests : IDisposable
 
     [Fact]
     [Trait("Category", "Security")]
+    public void ModuleDirectory_root_owned_passes_the_ownership_check()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        CreateSignedSampleModuleDirectory(key);
+        var probed = new List<string>();
+        var loader = new ModuleLoader(publicKeyOverride: key, isDirectoryWritableOverride: _ => false, ownerUidProbe: path => { probed.Add(path); return 0u; });
+
+        var result = loader.LoadAndConfigureServices(
+            new ServiceCollection(), BuildEnabledConfig("sample"), new FakeHostEnvironment { EnvironmentName = Environments.Production });
+
+        result.LoadedModuleIds.ShouldBe(["sample"]);
+        probed.Count.ShouldBe(2, "the module root and the module directory are both probed");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ModuleDirectory_owner_unknown_fails_startup()
+    {
+        Should.Throw<ModuleLoadException>(() => ModuleDirectoryPermissionCheck.VerifyDirectory(
+            _tempRoot, isProduction: true, isWritableOverride: _ => false, ownerUidProbe: _ => null))
+            .Reason.ShouldContain("not owned by root");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void PlatformOwnerUidProbe_is_wired_outside_windows_and_reads_the_real_owner()
+    {
+        var probe = ModuleLoader.PlatformOwnerUidProbe;
+        if (OperatingSystem.IsWindows())
+        {
+            probe.ShouldBeNull();
+            return;
+        }
+
+        probe.ShouldNotBeNull();
+        if (OperatingSystem.IsLinux())
+        {
+            probe(_tempRoot).ShouldBe(UnixFileStat.TryGetEffectiveUid());
+        }
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("src/Autheris.Api/Extensions/GatewayServiceCollectionExtensions.cs")]
+    [InlineData("src/Autheris.Api/Hosting/ModuleLoader.cs")]
+    public void Production_module_loaders_pass_the_platform_owner_probe(string relativePath)
+    {
+        var root = AppContext.BaseDirectory;
+        while (root is not null && !File.Exists(Path.Combine(root, "Autheris.sln")))
+        {
+            root = Path.GetDirectoryName(root);
+        }
+
+        root.ShouldNotBeNull("repository root not found");
+        var source = File.ReadAllText(Path.Combine(root!, relativePath));
+        source.ShouldContain("new ModuleLoader(logger: logger, ownerUidProbe: " + (relativePath.EndsWith("ModuleLoader.cs", StringComparison.Ordinal) ? "PlatformOwnerUidProbe)" : "ModuleLoader.PlatformOwnerUidProbe)"));
+        source.ShouldNotContain("new ModuleLoader(logger: logger);");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public void ModuleDirectory_symlink_root_fails_startup()
     {
         if (OperatingSystem.IsWindows())
