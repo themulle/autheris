@@ -225,6 +225,109 @@ public sealed class SubscriptionHitLStepUpSecurityTests
         h.Fixture.PendingChallengeCount.ShouldBe(0);
     }
 
+    private static readonly TableIdentifier DefaultOrders = new("default", "public", "orders");
+    private static readonly TableIdentifier SalesOrdersStepUp = new("sales", "dbo", "orders");
+    private static readonly TableIdentifier HrOrdersUnreadable = new("hr", "core", "orders");
+
+    /// <summary>Adds same-name tables in several sources: the default one is readable, one is a step-up table, one the caller cannot read.</summary>
+    private static Harness BuildWithSameNameTables()
+    {
+        var h = Build();
+        foreach (var id in new[] { DefaultOrders, SalesOrdersStepUp, HrOrdersUnreadable })
+        {
+            h.Fixture.MetadataRepo.Add(new TableMetadata
+            {
+                Identifier = id,
+                Table = new Table { SourceName = id.Domain, SourceType = "PostgreSQL", SchemaName = id.Schema, TableName = id.TableName, IsActive = true },
+                Columns = [new TableColumn { ColumnName = "id", DataType = "int" }],
+                PrimaryKeyColumns = ["id"]
+            });
+        }
+
+        h.Fixture.ProtectionProvider.Classes[SalesOrdersStepUp] = ProtectionClass.Secret;
+        return h;
+    }
+
+    private static IAsyncEnumerator<StreamCdcEvent> SubscribeTable(Harness h, ClaimsPrincipal user, string table, ICdcEventChannel channel, CancellationToken ct) =>
+        new Subscription()
+            .SubscribeToTableEventsAsync(table, null, channel, new AllowAllRlsEnforcer(), h.Services, user, ct)
+            .GetAsyncEnumerator(ct);
+
+    [Fact]
+    public async Task Subscription_OnePartName_SameNameStepUpTableInOtherSource_NotDeliveredWithoutChallenge()
+    {
+        var h = BuildWithSameNameTables();
+        var channel = new ScriptedChannel();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        channel.Emit("secret", SalesOrdersStepUp);
+        channel.Emit("default", DefaultOrders);
+
+        await using var stream = SubscribeTable(h, h.Fixture.AgentAlice, "orders", channel, cts.Token);
+
+        var delivered = await NextAsync(stream);
+        delivered.EventId.ShouldBe("default");
+        delivered.Table.ShouldBe(DefaultOrders.ToQualifiedName());
+        h.Fixture.PendingChallengeCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Subscription_OnePartName_SameNameUnreadableTableInOtherSource_NotDelivered()
+    {
+        var h = BuildWithSameNameTables();
+        var channel = new ScriptedChannel();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        channel.Emit("unreadable", HrOrdersUnreadable);
+        channel.Emit("default", DefaultOrders);
+
+        await using var stream = SubscribeTable(h, h.Fixture.HumanCarol, "orders", channel, cts.Token);
+
+        (await NextAsync(stream)).EventId.ShouldBe("default");
+    }
+
+    [Fact]
+    public async Task Subscription_QualifiedName_SameSchemaAndNameInOtherSource_NotDelivered()
+    {
+        // The table topic carries schema and name but not the source: the source is checked per event.
+        var h = Build();
+        var otherSource = new TableIdentifier("other", HitLHttpTestFixture.PublicTable.Schema, HitLHttpTestFixture.PublicTable.TableName);
+        var channel = new ScriptedChannel();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        channel.Emit("other", otherSource);
+        channel.Emit("own", HitLHttpTestFixture.PublicTable);
+
+        var t = HitLHttpTestFixture.PublicTable;
+        await using var stream = SubscribeTable(h, h.Fixture.HumanCarol, $"{t.Domain}.{t.Schema}.{t.TableName}", channel, cts.Token);
+
+        (await NextAsync(stream)).EventId.ShouldBe("own");
+    }
+
+    [Fact]
+    public async Task Subscription_OnePartName_AdmittedTableEvents_StreamAsBefore()
+    {
+        var h = BuildWithSameNameTables();
+        var channel = new ScriptedChannel();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        channel.Emit("d1", DefaultOrders);
+        channel.Emit("d2", DefaultOrders);
+
+        await using var stream = SubscribeTable(h, h.Fixture.AgentAlice, "orders", channel, cts.Token);
+
+        (await NextAsync(stream)).EventId.ShouldBe("d1");
+        (await NextAsync(stream)).EventId.ShouldBe("d2");
+        h.Fixture.PendingChallengeCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void IsAdmittedTable_ComparesSourceSchemaAndName()
+    {
+        CdcEvent Event(TableIdentifier t) => new("e", t, CdcOperation.Insert, "default", null, null, DateTimeOffset.UtcNow);
+
+        Subscription.IsAdmittedTable(DefaultOrders, Event(new TableIdentifier("DEFAULT", "Public", "Orders"))).ShouldBeTrue();
+        Subscription.IsAdmittedTable(DefaultOrders, Event(SalesOrdersStepUp)).ShouldBeFalse();
+        Subscription.IsAdmittedTable(DefaultOrders, Event(new TableIdentifier("default", "dbo", "orders"))).ShouldBeFalse();
+        Subscription.IsAdmittedTable(null, Event(SalesOrdersStepUp)).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task Subscription_CdcAll_TableBecomesStepUpMidStream_StopsEmitting()
     {
