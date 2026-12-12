@@ -55,6 +55,9 @@ public sealed class McpQueryGuideSqlExamplesTests
 
     private static DialectCapabilities Caps(TargetSqlDialect d) => DialectCapabilityTable.Default.Get(d);
 
+    /// <summary>A recursive CTE body without the keyword: an anchor and a recursive member that reads <c>r</c>.</summary>
+    private const string Steps = "r (k) AS (SELECT x FROM t WHERE x = 1 UNION ALL SELECT t.x FROM t JOIN r ON t.x = r.k + 1) SELECT k FROM r";
+
     /// <summary>The SQL fragments of the guide and how each is compiled. The keys are the spans exactly as the guide renders them.</summary>
     private static readonly Dictionary<string, Probe[]> Fragments = new(StringComparer.Ordinal)
     {
@@ -137,6 +140,29 @@ public sealed class McpQueryGuideSqlExamplesTests
         ["IN (@ids)"] = [new("SELECT x FROM t WHERE x IN (@ids)", All(Ok))],
         ["NOT IN (@ids)"] = [new("SELECT x FROM t WHERE x NOT IN (@ids)", All(Ok))],
 
+        // Recursion (WITH RECURSIVE); the probes compile with recursion enabled
+        ["WITH RECURSIVE r (col, ...) AS (<anchor> UNION ALL <recursive member that reads r>) SELECT ... FROM r"] =
+        [
+            new($"WITH RECURSIVE {Steps}", All(Ok)),
+            new($"WITH {Steps}", All(GovernedSqlErrorCodes.ConstructNotSupported))
+        ],
+        ["OPTION (MAXRECURSION n)"] = [new($"WITH RECURSIVE {Steps} OPTION (MAXRECURSION 5)", All(GovernedSqlErrorCodes.SyntaxError))],
+        ["SELECT x.* FROM (SELECT ... ORDER BY ... LIMIT 1) AS x"] =
+        [
+            new("WITH RECURSIVE r (k) AS (SELECT x.* FROM (SELECT x AS k FROM t ORDER BY x LIMIT 1) AS x UNION ALL SELECT t.x FROM t JOIN r ON t.x = r.k + 1) SELECT k FROM r",
+                All(Ok))
+        ],
+        ["(SELECT ... LIMIT 1) UNION ALL ..."] =
+        [
+            new("WITH RECURSIVE r (k) AS ((SELECT x FROM t ORDER BY x LIMIT 1) UNION ALL SELECT t.x FROM t JOIN r ON t.x = r.k + 1) SELECT k FROM r",
+                All(GovernedSqlErrorCodes.ConstructNotSupported))
+        ],
+        ["SELECT n.k FROM (SELECT t.k, ROW_NUMBER() OVER (ORDER BY t.k) AS rn FROM <table> AS t JOIN r AS p ON t.k > p.k) AS n WHERE n.rn = 1"] =
+        [
+            new("WITH RECURSIVE r (k) AS (SELECT x FROM t2 WHERE x = 1 UNION ALL SELECT n.k FROM (SELECT t.x AS k, ROW_NUMBER() OVER (ORDER BY t.x) AS rn FROM t2 AS t JOIN r AS p ON t.x > p.k) AS n WHERE n.rn = 1) SELECT k FROM r",
+                All(Ok))
+        ],
+
         // Time Stamps & Time Zones
         ["convert_timezone('UTC', 'Europe/Berlin', ts)"] =
             [new("SELECT convert_timezone('UTC', 'Europe/Berlin', ts) AS l FROM t", d => Caps(d).SupportsTimeZoneConversion ? Ok : GovernedSqlErrorCodes.FunctionNotPermitted)],
@@ -150,11 +176,14 @@ public sealed class McpQueryGuideSqlExamplesTests
         "SELECT <expression>", "SELECT <expression> FROM <source>.<schema>.<table> LIMIT 1", "SHOW FUNCTIONS FROM <source>",
         "EXTRACT(...)", "date_trunc(...)", "concat(...)", "||", "CASE @sort WHEN ... THEN <column> END", "SELECT *", "SELECT t.*",
         "JOIN ... ON", "LIKE '%date%'", "convert_timezone(to_zone, zoned_ts)", "convert_timezone(from_zone, to_zone, ts)",
-        "decimal(12,2)", "timestamp(3) with time zone", "COUNT(*)",
+        "decimal(12,2)", "timestamp(3) with time zone", "COUNT(*)", "ORDER BY ... LIMIT",
     };
 
-    private static string SqlPart() =>
-        McpQueryGuideBuilder.BuildParts(switches: null, new GraphQLOptions(), webSqlOptions: new WebSqlOptions { Enabled = true })
+    /// <summary>The guide with recursive CTEs enabled and disabled, so the examples of both variants of the recursion section are checked.</summary>
+    private static string SqlPart() => SqlPart(recursion: true) + "\n" + SqlPart(recursion: false);
+
+    private static string SqlPart(bool recursion) =>
+        McpQueryGuideBuilder.BuildParts(switches: null, new GraphQLOptions(), webSqlOptions: new WebSqlOptions { Enabled = true, AllowRecursiveCte = recursion })
             .Single(p => p.FileName == McpQueryGuideBuilder.SqlFileName).Content;
 
     private static IEnumerable<string> Spans(string markdown)
@@ -310,6 +339,7 @@ public sealed class McpQueryGuideSqlExamplesTests
                     TokenGuards = SqlTokenSecurityOptions.Strict,
                     TranslateTrinoDateFunctions = true,
                     TimeZoneConversionAvailable = true,
+                    AllowRecursiveCte = true,
                     AllowedFunctions = SqlFunctionAllowlists.EffectiveWebSql(dialect, null),
                     Policy = new GovernancePolicy
                     {

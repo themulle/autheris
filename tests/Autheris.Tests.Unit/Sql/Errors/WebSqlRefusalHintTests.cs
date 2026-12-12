@@ -213,7 +213,8 @@ public sealed class WebSqlRefusalHintTests
         off.ShouldNotContain("SELECT x.* FROM (SELECT ... ORDER BY ... LIMIT 1) AS x");
 
         on.ShouldContain("`WITH RECURSIVE` is enabled on this instance");
-        on.ShouldContain("SQL Server: 321 levels");
+        on.ShouldContain("On SQL Server sources the gateway sets the recursion depth (321 levels)");
+        on.ShouldContain("On PostgreSQL and Databricks sources the gateway sets no depth");
         on.ShouldContain("`OPTION (MAXRECURSION n)` in the statement is a syntax error");
         on.ShouldContain("SELECT x.* FROM (SELECT ... ORDER BY ... LIMIT 1) AS x");
         on.ShouldContain("JOIN r AS p ON t.k > p.k");
