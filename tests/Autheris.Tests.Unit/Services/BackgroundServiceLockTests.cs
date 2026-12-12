@@ -241,6 +241,6 @@ public sealed class BackgroundServiceLockTests
 
         // Assert: the service cycled (lock attempted) yet never scanned without the lock
         attempts.Count.ShouldBeGreaterThanOrEqualTo(2);
-        await expiryStore.DidNotReceive().GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await expiryStore.DidNotReceive().GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 }

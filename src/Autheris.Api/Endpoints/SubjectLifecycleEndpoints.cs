@@ -24,28 +24,7 @@ public static class SubjectLifecycleEndpoints
         var group = app.MapGroup("/api/v1/lifecycle")
             .RequireAuthorization(GatewayPolicies.GovernanceAdmin);
 
-        group.MapPost("/deprovision", async (
-            DeprovisionRequest request,
-            HttpContext httpContext,
-            IIdentityDeprovisioningService deprovisioningService,
-            CancellationToken ct) =>
-        {
-            if (string.IsNullOrWhiteSpace(request?.UserKey) || string.IsNullOrWhiteSpace(request?.RealmId))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "userKey and realmId are required.");
-            }
-
-            var initiatorSid = httpContext.User.GetUserSid() ?? new Sid("ADMIN");
-            await deprovisioningService.DeprovisionAsync(
-                EndpointSecurity.GetRequestTenant(httpContext),
-                request.RealmId,
-                request.UserKey,
-                request.Reason ?? "Administrative deprovisioning",
-                initiatorSid,
-                ct).ConfigureAwait(false);
-
-            return Results.NoContent();
-        }).WithAudit(AuditLevel.Full, AuditEventTypes.TokenRevoked);
+        group.MapPost("/deprovision", DeprovisionAsync).WithAudit(AuditLevel.Full, AuditEventTypes.TokenRevoked);
 
         group.MapGet("/locks/{realmId}/{userKey}", async (
             string realmId,
@@ -70,5 +49,33 @@ public static class SubjectLifecycleEndpoints
         }).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         return app;
+    }
+
+    /// <summary>
+    /// Deprovisions and locks a subject of the request tenant. Only a canonical ClusterAdmin revokes the subject's tokens in every
+    /// tenant; for every other administrator the revocation is bound to the request tenant.
+    /// </summary>
+    internal static async Task<IResult> DeprovisionAsync(
+        DeprovisionRequest request,
+        HttpContext httpContext,
+        IIdentityDeprovisioningService deprovisioningService,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request?.UserKey) || string.IsNullOrWhiteSpace(request?.RealmId))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "userKey and realmId are required.");
+        }
+
+        var initiatorSid = httpContext.User.GetUserSid() ?? new Sid("ADMIN");
+        await deprovisioningService.DeprovisionAsync(
+            EndpointSecurity.GetRequestTenant(httpContext),
+            request.RealmId,
+            request.UserKey,
+            request.Reason ?? "Administrative deprovisioning",
+            initiatorSid,
+            EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User),
+            ct).ConfigureAwait(false);
+
+        return Results.NoContent();
     }
 }

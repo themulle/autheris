@@ -34,6 +34,21 @@ public interface IIdentityDeprovisioningService
         Sid initiatorSid,
         CancellationToken ct = default) =>
         DeprovisionAndLockSubjectAsync(tenantId, realmId, userKey, reason, initiatorSid.Value, ct);
+
+    /// <summary>
+    /// Administrative deprovisioning. The token revocation is bound to <paramref name="tenantId"/> unless
+    /// <paramref name="initiatorIsClusterAdmin"/> is set: only a canonical ClusterAdmin revokes a subject's tokens in every tenant,
+    /// the same rule the token revocation endpoint applies.
+    /// </summary>
+    Task DeprovisionAsync(
+        TenantId tenantId,
+        string realmId,
+        string userKey,
+        string reason,
+        Sid initiatorSid,
+        bool initiatorIsClusterAdmin,
+        CancellationToken ct = default) =>
+        DeprovisionAndLockSubjectAsync(tenantId, realmId, userKey, reason, initiatorSid.Value, ct);
 }
 
 public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningService
@@ -76,13 +91,37 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         _deputyRelations = deputyRelations;
     }
 
-    public async Task DeprovisionAndLockSubjectAsync(
+    /// <summary>
+    /// Deprovisions and locks the subject. Its tokens are revoked for <paramref name="tenantId"/> only (tenant-scoped revocation
+    /// keys), so a tenant administrator or a tenant SCIM client never affects tokens of another tenant or of a canonical ClusterAdmin.
+    /// </summary>
+    public Task DeprovisionAndLockSubjectAsync(
         TenantId tenantId,
         string realmId,
         string userKey,
         string reason,
         string source,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        DeprovisionCoreAsync(tenantId, realmId, userKey, reason, source, revokeGlobally: false, ct);
+
+    public Task DeprovisionAsync(
+        TenantId tenantId,
+        string realmId,
+        string userKey,
+        string reason,
+        Sid initiatorSid,
+        bool initiatorIsClusterAdmin,
+        CancellationToken ct = default) =>
+        DeprovisionCoreAsync(tenantId, realmId, userKey, reason, initiatorSid.Value, revokeGlobally: initiatorIsClusterAdmin, ct);
+
+    private async Task DeprovisionCoreAsync(
+        TenantId tenantId,
+        string realmId,
+        string userKey,
+        string reason,
+        string source,
+        bool revokeGlobally,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(realmId);
         ArgumentException.ThrowIfNullOrWhiteSpace(userKey);
@@ -102,7 +141,10 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         // 3. Invalidate tokens
         if (_tokenRevocationService != null)
         {
-            await _tokenRevocationService.RevokeAsync(userKey, now.AddDays(7), ct).ConfigureAwait(false);
+            foreach (var key in RevocationKeys(tenantId, realmId, userKey, user, revokeGlobally))
+            {
+                await _tokenRevocationService.RevokeAsync(key, now.AddDays(7), ct).ConfigureAwait(false);
+            }
         }
 
         // 4. Broadcast over Redis pub/sub
@@ -191,6 +233,50 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         {
             throw new GrantRevocationIncompleteException(revocation);
         }
+    }
+
+    /// <summary>
+    /// Revocation keys for the bare user key, the realm-qualified form the identity pipeline stamps as the user SID, and the
+    /// correlated object identifiers of the loaded SCIM user. Unless a canonical ClusterAdmin initiated the deprovisioning, every
+    /// key is tenant-scoped, so it matches only tokens of <paramref name="tenantId"/> and never a canonical ClusterAdmin.
+    /// </summary>
+    private static List<string> RevocationKeys(TenantId tenantId, string realmId, string userKey, ScimUser? user, bool revokeGlobally)
+    {
+        var subjects = new List<string>(4);
+        void Add(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return;
+            }
+
+            var trimmed = value.Trim();
+            if (!subjects.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+            {
+                subjects.Add(trimmed);
+            }
+        }
+
+        Add(userKey);
+        Add($"{realmId}|{userKey.Trim()}");
+        if (user is not null)
+        {
+            Add(user.ObjectSid);
+            Add(user.EntraObjectId);
+        }
+
+        if (revokeGlobally)
+        {
+            return subjects;
+        }
+
+        var scoped = new List<string>(subjects.Count);
+        foreach (var subject in subjects)
+        {
+            scoped.Add(TokenRevocationKeys.TenantScoped(tenantId, subject));
+        }
+
+        return scoped;
     }
 
     /// <summary>

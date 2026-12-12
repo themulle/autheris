@@ -14,7 +14,9 @@ using Microsoft.Extensions.Logging;
 /// <summary>
 /// Periodic background sweep (default every 5 minutes, distributed lock guarded) that sends staged
 /// grant expiry reminders (tenant <c>ReminderDays</c>, each stage at most once), writes immutable EXPIRED ledger entries once grants pass <c>valid_until</c>,
-/// and expires stale undecided consent requests past <c>request_timeout_days</c>.
+/// and expires stale undecided consent requests past <c>request_timeout_days</c>. The reminder and timeout parts read keyset pages,
+/// at most <see cref="MaxPagesPerSweep"/> per sweep, and resume after the last row read, so every row is reached within a bounded
+/// number of sweeps however many rows are not due yet.
 /// </summary>
 public sealed class GrantExpiryHostedService : BackgroundService
 {
@@ -29,6 +31,8 @@ public sealed class GrantExpiryHostedService : BackgroundService
     private readonly ILogger<GrantExpiryHostedService> _logger;
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _scanInterval;
+    private GrantExpirySweepCursor? _reminderCursor;
+    private GrantExpirySweepCursor? _requestCursor;
 
     public GrantExpiryHostedService(
         IGrantExpiryStore store,
@@ -109,33 +113,9 @@ public sealed class GrantExpiryHostedService : BackgroundService
     public async Task<GrantExpirySweepSummary> RunSweepAsync(CancellationToken ct = default)
     {
         var now = _timeProvider.GetUtcNow();
-        var noticesSent = 0;
+        var noticesSent = await SendDueRemindersAsync(now, ct).ConfigureAwait(false);
+
         var grantsExpired = 0;
-        var requestsTimedOut = 0;
-
-        var reminderCache = new Dictionary<TenantId, IReadOnlyList<int>>();
-        var candidates = await _store.GetGrantsWithPendingReminderAsync(
-            now, now.AddDays(MaxReminderDays), MaxReminderStages, ct).ConfigureAwait(false);
-        foreach (var candidate in candidates)
-        {
-            if (candidate.Consent.ValidTo <= now)
-            {
-                continue;
-            }
-
-            if (!reminderCache.TryGetValue(candidate.Consent.TenantId, out var reminderDays))
-            {
-                reminderDays = await ResolveReminderDaysAsync(candidate.Consent.TenantId, ct).ConfigureAwait(false);
-                reminderCache[candidate.Consent.TenantId] = reminderDays;
-            }
-
-            var stage = NextReminderStage(now, candidate.Consent.ValidTo, candidate.Consent.ExpiryNoticeStage, reminderDays);
-            if (stage > 0 && await _store.MarkReminderStageSentAsync(candidate, stage, now, ct).ConfigureAwait(false))
-            {
-                noticesSent++;
-            }
-        }
-
         var expiredGrants = await _store.GetExpiredGrantsWithoutRecordAsync(now, ct).ConfigureAwait(false);
         foreach (var candidate in expiredGrants)
         {
@@ -145,22 +125,109 @@ public sealed class GrantExpiryHostedService : BackgroundService
             }
         }
 
-        var pendingRequests = await _store.GetOpenPendingRequestsAsync(now, ct).ConfigureAwait(false);
-        foreach (var request in pendingRequests)
+        var requestsTimedOut = await ExpireTimedOutRequestsAsync(now, ct).ConfigureAwait(false);
+        return new GrantExpirySweepSummary(noticesSent, grantsExpired, requestsTimedOut);
+    }
+
+    /// <summary>Rows per sweep page.</summary>
+    internal const int SweepPageSize = IGrantExpiryStore.DefaultPageSize;
+
+    /// <summary>Upper bound for the pages one sweep reads per part; the next sweep resumes where this one stopped.</summary>
+    internal const int MaxPagesPerSweep = 20;
+
+    /// <summary>Smallest effective request timeout in days; a route timeout below it is raised to it.</summary>
+    internal const int MinRequestTimeoutDays = 1;
+
+    /// <summary>
+    /// True when an undecided request has passed its route timeout. The sweep and the decision path share this predicate, so a
+    /// request the sweep would expire is never decidable, also before the sweep reaches it.
+    /// </summary>
+    public static bool IsRequestTimedOut(DateTimeOffset now, DateTimeOffset requestedAt, int routeTimeoutDays) =>
+        now >= requestedAt.AddDays(Math.Max(MinRequestTimeoutDays, routeTimeoutDays));
+
+    private async Task<int> SendDueRemindersAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var sent = 0;
+        var reminderCache = new Dictionary<TenantId, IReadOnlyList<int>>();
+        var cursor = _reminderCursor;
+        for (var page = 0; page < MaxPagesPerSweep; page++)
         {
-            var resolution = await _workflowRouter.ResolveForTableAsync(
-                request.TenantId,
-                request.TableIdentifier,
-                ct).ConfigureAwait(false);
-            var timeoutDays = Math.Max(1, resolution.RequestTimeoutDays);
-            if (now >= request.RequestedAt.AddDays(timeoutDays)
-                && await _store.ExpirePendingRequestAsync(request, now, ct).ConfigureAwait(false))
+            var candidates = await _store.GetGrantsWithPendingReminderAsync(
+                now, now.AddDays(MaxReminderDays), MaxReminderStages, cursor, SweepPageSize, ct).ConfigureAwait(false);
+            foreach (var candidate in candidates)
             {
-                requestsTimedOut++;
+                if (candidate.Consent.ValidTo <= now)
+                {
+                    continue;
+                }
+
+                if (!reminderCache.TryGetValue(candidate.Consent.TenantId, out var reminderDays))
+                {
+                    reminderDays = await ResolveReminderDaysAsync(candidate.Consent.TenantId, ct).ConfigureAwait(false);
+                    reminderCache[candidate.Consent.TenantId] = reminderDays;
+                }
+
+                var stage = NextReminderStage(now, candidate.Consent.ValidTo, candidate.Consent.ExpiryNoticeStage, reminderDays);
+                if (stage > 0 && await _store.MarkReminderStageSentAsync(candidate, stage, now, ct).ConfigureAwait(false))
+                {
+                    sent++;
+                }
+            }
+
+            // A short page ends the pass (the next sweep starts from the beginning); a full page continues after its last row.
+            cursor = candidates.Count < SweepPageSize
+                ? null
+                : new GrantExpirySweepCursor(candidates[^1].Consent.ValidTo, candidates[^1].Consent.Id.ToString("D"));
+            if (cursor is null)
+            {
+                break;
             }
         }
 
-        return new GrantExpirySweepSummary(noticesSent, grantsExpired, requestsTimedOut);
+        _reminderCursor = cursor;
+        return sent;
+    }
+
+    private async Task<int> ExpireTimedOutRequestsAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var expired = 0;
+        var timeoutCache = new Dictionary<(TenantId Tenant, TableIdentifier Table), int>();
+        var cursor = _requestCursor;
+        for (var page = 0; page < MaxPagesPerSweep; page++)
+        {
+            var requests = await _store.GetOpenPendingRequestsAsync(
+                now.AddDays(-MinRequestTimeoutDays), cursor, SweepPageSize, ct).ConfigureAwait(false);
+            foreach (var request in requests)
+            {
+                var key = (request.TenantId, request.TableIdentifier);
+                if (!timeoutCache.TryGetValue(key, out var timeoutDays))
+                {
+                    var resolution = await _workflowRouter.ResolveForTableAsync(
+                        request.TenantId,
+                        request.TableIdentifier,
+                        ct).ConfigureAwait(false);
+                    timeoutDays = resolution.RequestTimeoutDays;
+                    timeoutCache[key] = timeoutDays;
+                }
+
+                if (IsRequestTimedOut(now, request.RequestedAt, timeoutDays)
+                    && await _store.ExpirePendingRequestAsync(request, now, ct).ConfigureAwait(false))
+                {
+                    expired++;
+                }
+            }
+
+            cursor = requests.Count < SweepPageSize
+                ? null
+                : new GrantExpirySweepCursor(requests[^1].RequestedAt, requests[^1].Id.ToString("D"));
+            if (cursor is null)
+            {
+                break;
+            }
+        }
+
+        _requestCursor = cursor;
+        return expired;
     }
 
     /// <summary>Upper bound for a reminder lead time in days.</summary>
