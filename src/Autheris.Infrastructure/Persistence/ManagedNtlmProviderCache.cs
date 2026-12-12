@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Data.SqlClient;
 
 namespace Autheris.Infrastructure.Persistence;
 
@@ -11,8 +12,9 @@ namespace Autheris.Infrastructure.Persistence;
 /// <remarks>
 /// SqlClient keeps the provider in the pool key and compares it by reference, so a provider per open gives every open its own pool group:
 /// no pooling, a full NTLM login per open, and one idle pool per open until SqlClient prunes it. Handing out the same instance for the same
-/// configuration restores one pool per source. The negotiation state is kept per physical connection inside the provider, so sharing it
-/// is safe.
+/// configuration restores one pool per source. Sharing is only safe while the logins of one instance never overlap, because SqlClient keeps
+/// per-login state in the provider (see the concurrency contract on <see cref="ManagedNtlmSspiContextProvider"/>): pooled growth is
+/// serialized by SqlClient, connection resiliency is turned off for these sources, and non-pooled sources never use this cache.
 /// <para>
 /// A slot is the prepared connection string plus everything of the credential identity except the password (domain, user, SPN override,
 /// package, channel binding setting). The cached instance is reused only while its full identity (including the password) matches; a rotated
@@ -69,6 +71,31 @@ internal sealed class ManagedNtlmProviderCache
             {
                 return created;
             }
+        }
+    }
+
+    /// <summary>
+    /// The managed NTLM provider of one open. A pooled source shares the cached provider of its configuration, because SqlClient's pool
+    /// key compares the provider by reference. Without pooling (<paramref name="pooledConnectionString"/> is null, e.g. <c>Pooling=false</c>)
+    /// every open is a login outside the pool's serialized growth, so it gets its own provider: a shared one would run concurrent logins.
+    /// </summary>
+    internal static ManagedNtlmSspiContextProvider ForOpen(
+        string? pooledConnectionString, NetworkCredential credential, string? targetSpnOverride, bool disableChannelBinding) =>
+        pooledConnectionString is null
+            ? Create(credential, targetSpnOverride, "NTLM", disableChannelBinding)
+            : Shared.GetOrCreate(pooledConnectionString, credential, targetSpnOverride, "NTLM", disableChannelBinding);
+
+    /// <summary>
+    /// Sets <c>ConnectRetryCount=0</c> when <paramref name="provider"/> is a managed NTLM provider (overriding a configured value). A
+    /// connection resiliency reconnect replaces the connection outside SqlClient's serialized pool growth, which would be a second login
+    /// running on the shared provider at the same time. A broken session fails instead and the pool replaces it through the serialized path.
+    /// Other providers (SqlClient's own, one per connection) keep the configured resiliency.
+    /// </summary>
+    internal static void DisableConnectionResiliency(SqlConnectionStringBuilder builder, SspiContextProvider? provider)
+    {
+        if (provider is ManagedNtlmSspiContextProvider)
+        {
+            builder.ConnectRetryCount = 0;
         }
     }
 

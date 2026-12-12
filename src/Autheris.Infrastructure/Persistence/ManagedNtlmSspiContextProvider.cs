@@ -17,10 +17,23 @@ namespace Autheris.Infrastructure.Persistence;
 /// Issue #230: Under EPA, extracts the TLS session channel binding and populates <see cref="NegotiateAuthenticationClientOptions.Binding"/>.
 /// </summary>
 /// <remarks>
-/// SqlClient stores the provider in the pool key and logs every physical connection of that pool in with the same instance
-/// (<c>SspiContextProvider.Initialize</c> per login). The negotiation state (the <see cref="NegotiateAuthentication"/> and its channel
-/// binding) is therefore kept per physical connection, keyed by SqlClient's state object of the login, and every step runs under a lock:
-/// a negotiation is only ever continued by the connection that started it, and a new negotiation never disposes another one.
+/// <para><b>Concurrency contract.</b> SqlClient stores the provider in the pool key and logs every physical connection of that pool in with
+/// the same instance. For every login it calls the internal, non-virtual <c>SspiContextProvider.Initialize</c>, which overwrites per-login
+/// base-class fields (<c>_physicalStateObj</c>, <c>_parser</c>, the SPN parameters) that the later <see cref="GenerateContext"/> steps and
+/// SqlClient's own error path read. A derived provider cannot hook or lock <c>Initialize</c>, so two logins that overlap on one instance
+/// cannot be made safe here; they can only be detected. Autheris therefore guarantees that logins of one shared instance never overlap:</para>
+/// <list type="bullet">
+/// <item>pooled growth is serialized by SqlClient's per-pool creation semaphore;</item>
+/// <item>connection resiliency (<c>ConnectRetryCount</c>), whose reconnect replaces a connection without that semaphore, is turned off for
+/// managed NTLM sources (<see cref="SqlServerWindowsAuthConfigurator"/>);</item>
+/// <item>a source with <c>Pooling=false</c> gets its own provider per open instead of the shared one.</item>
+/// </list>
+/// <para>Defense in depth for anything that still overlaps: a login is identified by its thread (SqlClient runs the whole SSPI handshake of
+/// a login synchronously on one thread), and its negotiation remembers the physical connection (<c>_physicalStateObj</c>) it started on. A
+/// negotiation is only ever continued by the login that started it and never disposed by another one. When a step sees that another
+/// login's <c>Initialize</c> overwrote the connection state (the connection changed between negotiate and challenge, or two logins
+/// negotiate on the same connection), every affected login fails closed instead of continuing with another connection's challenge or
+/// channel binding. Every step runs under one lock.</para>
 /// </remarks>
 public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDisposable
 {
@@ -31,7 +44,9 @@ public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDispo
     private readonly Func<SspiContextProvider, ChannelBinding?>? _channelBindingAccessor;
     private readonly Func<NegotiateAuthenticationClientOptions, IManagedNtlmNegotiation> _negotiationFactory;
     private readonly Func<ManagedNtlmSspiContextProvider, object?> _sessionKeyAccessor;
+    private readonly Func<object> _loginKeyAccessor;
     private readonly Lock _sync = new();
+    // the live negotiation of each login, keyed by the login (its thread); each remembers the connection it started on
     private readonly ConditionalWeakTable<object, Negotiation> _negotiations = new();
     private readonly object _unkeyedSession = new();
     private ManagedNtlmFailure? _lastFailure;
@@ -51,6 +66,7 @@ public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDispo
 
     /// <param name="negotiationFactory">Creates the negotiation of one connection (test seam; defaults to <see cref="NegotiateAuthentication"/>).</param>
     /// <param name="sessionKeyAccessor">Identifies the physical connection of the current step (test seam; defaults to SqlClient's state object).</param>
+    /// <param name="loginKeyAccessor">Identifies the login of the current step (test seam; defaults to the current thread).</param>
     internal ManagedNtlmSspiContextProvider(
         NetworkCredential credential,
         string? targetSpnOverride,
@@ -58,7 +74,8 @@ public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDispo
         Func<SspiContextProvider, ChannelBinding?>? channelBindingAccessor,
         bool disableChannelBinding,
         Func<NegotiateAuthenticationClientOptions, IManagedNtlmNegotiation>? negotiationFactory,
-        Func<ManagedNtlmSspiContextProvider, object?>? sessionKeyAccessor)
+        Func<ManagedNtlmSspiContextProvider, object?>? sessionKeyAccessor,
+        Func<object>? loginKeyAccessor = null)
     {
         ArgumentNullException.ThrowIfNull(credential);
         _credential = credential;
@@ -68,6 +85,7 @@ public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDispo
         _channelBindingAccessor = channelBindingAccessor;
         _negotiationFactory = negotiationFactory ?? NegotiateAuthenticationNegotiation.Create;
         _sessionKeyAccessor = sessionKeyAccessor ?? ReadSqlClientSession;
+        _loginKeyAccessor = loginKeyAccessor ?? CurrentThread;
         // SqlClient compares the provider of a pool key by reference (ConnectionPoolKey uses ==), so this equality never merges pools:
         // pooling needs the one shared instance from ManagedNtlmProviderCache. The identity keeps GetHashCode consistent and tells the
         // cache whether a cached instance still matches the configured credential (a rotated password is a new identity).
@@ -138,9 +156,10 @@ public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDispo
         TryGenerateContext(incomingBlob, outgoingBlobWriter, authParams.Resource);
 
     /// <summary>
-    /// Performs one negotiation step of the current physical connection. An empty <paramref name="incomingBlob"/> starts a new negotiation
-    /// (negotiate message); a non-empty one is the server challenge. Failures are recorded in <see cref="LastFailure"/> instead of being swallowed.
+    /// Performs one negotiation step of the current login. An empty <paramref name="incomingBlob"/> starts a new negotiation (negotiate
+    /// message); a non-empty one is the server challenge. Failures are recorded in <see cref="LastFailure"/> instead of being swallowed.
     /// Under EPA, the TLS session channel binding is extracted and passed to <see cref="NegotiateAuthenticationClientOptions.Binding"/>.
+    /// A step that detects an overlapping login on this instance fails closed (see the class remarks).
     /// </summary>
     public bool TryGenerateContext(ReadOnlySpan<byte> incomingBlob, IBufferWriter<byte> outgoingBlobWriter, string? resource)
     {
@@ -148,33 +167,61 @@ public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDispo
         lock (_sync)
         {
             Negotiation? negotiation = null;
-            object? session = null;
+            object? login = null;
             try
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                session = _sessionKeyAccessor(this) ?? _unkeyedSession;
+                login = _loginKeyAccessor();
+                var session = CurrentSession();
                 if (incomingBlob.IsEmpty)
                 {
-                    // a restarted login of the same connection replaces only its own negotiation
-                    if (_negotiations.TryGetValue(session, out var previous))
+                    // a restarted login replaces only its own negotiation
+                    if (_negotiations.TryGetValue(login, out var previous))
                     {
-                        _negotiations.Remove(session);
+                        _negotiations.Remove(login);
                         previous.Dispose();
                     }
 
-                    negotiation = StartNegotiation(resource);
-                    _negotiations.AddOrUpdate(session, negotiation);
+                    if (OtherLoginOn(session, login) is { } other)
+                    {
+                        // another login's Initialize overwrote the connection state: neither login can trust it any more
+                        other.Poison();
+                        RecordConcurrentLogin(step);
+                        return false;
+                    }
+
+                    var started = StartNegotiation(resource, session);
+                    if (!ReferenceEquals(CurrentSession(), session))
+                    {
+                        // the connection state changed while the channel binding was read from it
+                        started.Dispose();
+                        RecordConcurrentLogin(step);
+                        return false;
+                    }
+
+                    negotiation = started;
+                    _negotiations.AddOrUpdate(login, negotiation);
                 }
-                else if (!_negotiations.TryGetValue(session, out negotiation))
+                else
                 {
-                    Record(step, null, "InvalidOperationException", "No negotiation was started on this connection before the server challenge.");
-                    return false;
+                    if (!_negotiations.TryGetValue(login, out negotiation))
+                    {
+                        Record(step, null, "InvalidOperationException", "No negotiation was started on this connection before the server challenge.");
+                        return false;
+                    }
+
+                    if (negotiation.Poisoned || !ReferenceEquals(session, negotiation.Session))
+                    {
+                        End(login, negotiation);
+                        RecordConcurrentLogin(step);
+                        return false;
+                    }
                 }
 
                 byte[]? sendBuff = negotiation.Authentication.GetOutgoingBlob(incomingBlob, out var statusCode);
                 if (statusCode is not NegotiateAuthenticationStatusCode.Completed and not NegotiateAuthenticationStatusCode.ContinueNeeded)
                 {
-                    End(session, negotiation);
+                    End(login, negotiation);
                     Record(step, statusCode.ToString(), null, null);
                     return false;
                 }
@@ -187,16 +234,16 @@ public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDispo
                 if (statusCode == NegotiateAuthenticationStatusCode.Completed)
                 {
                     // SqlClient never calls again for this login: release the authentication and its binding now
-                    End(session, negotiation);
+                    End(login, negotiation);
                 }
 
                 return true;
             }
             catch (Exception ex)
             {
-                if (negotiation is not null && session is not null)
+                if (negotiation is not null && login is not null)
                 {
-                    End(session, negotiation);
+                    End(login, negotiation);
                 }
 
                 // NegotiateAuthentication messages carry no credentials; the type and a bounded, scrubbed message are kept for diagnostics.
@@ -206,7 +253,36 @@ public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDispo
         }
     }
 
-    private Negotiation StartNegotiation(string? resource)
+    /// <summary>Message of the failure recorded when a step detects an overlapping login on this instance.</summary>
+    internal const string ConcurrentLoginMessage =
+        "Another login on this provider overwrote the connection state of this login; the login fails closed instead of crossing connections.";
+
+    private object CurrentSession() => _sessionKeyAccessor(this) ?? _unkeyedSession;
+
+    /// <summary>The live negotiation of another login on <paramref name="session"/>, if any (only detectable when the connection is known).</summary>
+    private Negotiation? OtherLoginOn(object session, object login)
+    {
+        if (ReferenceEquals(session, _unkeyedSession))
+        {
+            return null;
+        }
+
+        foreach (var (otherLogin, other) in _negotiations)
+        {
+            if (!ReferenceEquals(otherLogin, login) && !other.Poisoned && ReferenceEquals(other.Session, session))
+            {
+                return other;
+            }
+        }
+
+        return null;
+    }
+
+    private void RecordConcurrentLogin(string step) => Record(step, null, "InvalidOperationException", ConcurrentLoginMessage);
+
+    private static object CurrentThread() => Thread.CurrentThread;
+
+    private Negotiation StartNegotiation(string? resource, object session)
     {
         string? targetName = !string.IsNullOrWhiteSpace(_targetSpnOverride) ? _targetSpnOverride : resource;
         ChannelBinding? binding = null;
@@ -244,14 +320,14 @@ public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDispo
             TargetName = targetName,
             Binding = binding
         });
-        return new Negotiation(authentication, binding);
+        return new Negotiation(authentication, binding, session);
     }
 
-    private void End(object session, Negotiation negotiation)
+    private void End(object login, Negotiation negotiation)
     {
-        if (_negotiations.TryGetValue(session, out var current) && ReferenceEquals(current, negotiation))
+        if (_negotiations.TryGetValue(login, out var current) && ReferenceEquals(current, negotiation))
         {
-            _negotiations.Remove(session);
+            _negotiations.Remove(login);
         }
 
         negotiation.Dispose();
@@ -284,12 +360,33 @@ public sealed class ManagedNtlmSspiContextProvider : SspiContextProvider, IDispo
         }
     }
 
-    private sealed class Negotiation(IManagedNtlmNegotiation authentication, ChannelBinding? binding) : IDisposable
+    /// <summary>The negotiation of one login, bound to the physical connection it started on.</summary>
+    private sealed class Negotiation(IManagedNtlmNegotiation authentication, ChannelBinding? binding, object session) : IDisposable
     {
+        private bool _disposed;
+
         public IManagedNtlmNegotiation Authentication { get; } = authentication;
+
+        /// <summary>The physical connection (SqlClient's state object) at the negotiate step.</summary>
+        public object Session { get; } = session;
+
+        /// <summary>Set when another login negotiated on the same connection; the owning login then fails closed.</summary>
+        public bool Poisoned { get; private set; }
+
+        public void Poison()
+        {
+            Poisoned = true;
+            Dispose();
+        }
 
         public void Dispose()
         {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
             Authentication.Dispose();
             binding?.Dispose();
         }

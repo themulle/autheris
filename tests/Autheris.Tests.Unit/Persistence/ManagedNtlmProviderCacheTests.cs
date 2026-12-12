@@ -157,6 +157,60 @@ public sealed class ManagedNtlmProviderCacheTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void PrepareConnection_turns_off_connection_resiliency_for_managed_ntlm_sources()
+    {
+        // a resiliency reconnect replaces the connection outside SqlClient's serialized pool growth: a concurrent login on the shared provider
+        var options = ManagedNtlmOptions(_connectionString + ";ConnectRetryCount=3");
+
+        var prepared = PrepareString(options, new Dictionary<string, string?>(StringComparer.Ordinal), out var provider);
+
+        provider.ShouldBeOfType<ManagedNtlmSspiContextProvider>();
+        new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(prepared).ConnectRetryCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void PrepareConnection_keeps_connection_resiliency_without_managed_ntlm()
+    {
+        var options = ManagedNtlmOptions(_connectionString + ";ConnectRetryCount=3", useManagedNtlm: false);
+
+        var prepared = PrepareString(options, new Dictionary<string, string?>(StringComparer.Ordinal), out var provider);
+
+        provider.ShouldBeNull("SqlClient creates its own provider per connection for the native GSS path");
+        new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(prepared).ConnectRetryCount.ShouldBe(3);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void PrepareConnection_without_pooling_gives_every_open_its_own_provider()
+    {
+        // every non-pooled open is a login outside the serialized pool growth, so a shared provider would run concurrent logins
+        var options = ManagedNtlmOptions(_connectionString + ";Pooling=false");
+        var env = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var countBefore = ManagedNtlmProviderCache.Shared.Count;
+
+        var first = Prepare(options, env);
+        var second = Prepare(options, env);
+
+        second.ShouldNotBeSameAs(first);
+        ManagedNtlmProviderCache.Shared.Invalidate(first).ShouldBeFalse("a non-pooled provider is never cached");
+        ManagedNtlmProviderCache.Shared.Invalidate(second).ShouldBeFalse();
+        ManagedNtlmProviderCache.Shared.Count.ShouldBeLessThanOrEqualTo(countBefore);
+    }
+
+    private DataSourceConnectionOptions ManagedNtlmOptions(string connectionString, bool useManagedNtlm = true)
+    {
+        var ntlmFile = Path.Combine(_tempDir, "ntlm_users");
+        File.WriteAllText(ntlmFile, "DOM:svc:Pw-1837\n", Encoding.UTF8);
+        return new DataSourceConnectionOptions
+        {
+            Provider = "SqlServer",
+            ConnectionString = connectionString,
+            WindowsAuth = new SqlServerWindowsAuthOptions { Mode = SqlServerWindowsAuthMode.Ntlm, NtlmUserFilePath = ntlmFile, UseManagedNtlm = useManagedNtlm }
+        };
+    }
+
+    [Fact]
     public void Sspi_failure_reports_whether_it_cleared_the_pool()
     {
         var tracker = new SourceConnectionFailureTracker(new FakeTimeProvider());
@@ -171,14 +225,17 @@ public sealed class ManagedNtlmProviderCacheTests : IDisposable
 
     private ManagedNtlmSspiContextProvider Prepare(DataSourceConnectionOptions options, Dictionary<string, string?> env)
     {
+        PrepareString(options, env, out var provider);
+        return provider.ShouldBeOfType<ManagedNtlmSspiContextProvider>();
+    }
+
+    private string PrepareString(DataSourceConnectionOptions options, Dictionary<string, string?> env, out Microsoft.Data.SqlClient.SspiContextProvider? provider) =>
         SqlServerWindowsAuthConfigurator.PrepareConnection(
             options,
             secrets: null,
             environment: new FakeHostEnvironment("Production"),
-            out var provider,
+            out provider,
             gssStateDirectory: _tempDir,
             getEnvVar: k => env.GetValueOrDefault(k),
             setEnvVar: (k, v) => env[k] = v);
-        return provider.ShouldBeOfType<ManagedNtlmSspiContextProvider>();
-    }
 }
