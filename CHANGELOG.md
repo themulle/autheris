@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- Container image: the core image is back below its footprint budget (473.9 MB to 417.6 MB uncompressed). The runtime stage now copies the finished OS file system (base image, security upgrades, GSSAPI/gss-ntlmssp/Kerberos runtime) into a single layer, so files replaced by the package upgrades are no longer stored twice, and the apt/dpkg logs and backup files are removed. Installed packages, security upgrades and the Trivy result are unchanged.
 - SQL Server managed NTLM: logins of one source no longer share SqlClient's per-login provider state concurrently. Connection resiliency is turned off for managed NTLM sources (`ConnectRetryCount=0`), a source with `Pooling=false` gets its own provider per open, and a login whose connection state another login overwrote fails closed instead of crossing connections (#1837).
 - GraphQL table subscriptions (`onTableChanged`) deliver only the events of the table they were authorized for, compared by source, schema and name; events of same-name tables in other sources or schemas are no longer streamed to them.
 
