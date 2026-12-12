@@ -172,10 +172,13 @@ public sealed class UnknownColumnNamingTests
         unknownBody.ShouldContain("\"status\":403");
         hiddenBody.ShouldNotBeNull().ShouldBe(unknownBody);
 
-        foreach (var key in new[] { "\"line\"", "\"column\"", "\"hint\"", "\"columnName\"" })
+        foreach (var key in new[] { "\"line\"", "\"column\"", "\"columnName\"" })
         {
             unknownBody.ShouldNotContain(key);
         }
+
+        // the only hint is the fixed name rule every SQL_POLICY_DENIED carries (#1830)
+        System.Text.Json.JsonDocument.Parse(unknownBody).RootElement.GetProperty("hint").GetString().ShouldBe(Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.QuotedNamesHint);
     }
 
     [Theory]

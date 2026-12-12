@@ -42,10 +42,13 @@ public sealed class UnresolvedColumnOnRowPolicyTableTests
         body.ShouldContain("SQL_POLICY_DENIED");
         body.ShouldContain("\"status\":403");
         UnknownColumnNamingTests.Body(hidden).ShouldBe(body);
-        foreach (var key in new[] { "\"line\"", "\"column\"", "\"hint\"", "\"columnName\"", "nope" })
+        foreach (var key in new[] { "\"line\"", "\"column\"", "\"columnName\"", "nope" })
         {
             body.ShouldNotContain(key);
         }
+
+        // the only hint is the fixed name rule every SQL_POLICY_DENIED carries (#1830)
+        System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("hint").GetString().ShouldBe(Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.QuotedNamesHint);
 
         // the audit reason is the same fixed class of text: it names no column
         unknown.Message.ShouldNotContain("nope");

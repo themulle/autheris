@@ -528,7 +528,8 @@ public sealed partial class SqlCompilerErrorMapperTests
         mapping.Status.ShouldBe(403);
         mapping.Code.ShouldBe("SQL_POLICY_DENIED");
         mapping.Subject.ShouldBeNull();
-        mapping.Hint.ShouldBeNull();
+        // the same fixed name hint as every other SQL_POLICY_DENIED body (#1830), so the fallback is indistinguishable from a denial
+        mapping.Hint.ShouldBe(SqlCompilerErrorMapper.QuotedNamesHint);
         mapping.Line.ShouldBeNull();
         mapping.Column.ShouldBeNull();
     }
