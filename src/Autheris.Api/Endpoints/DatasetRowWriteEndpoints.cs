@@ -15,6 +15,7 @@ using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
+using Autheris.Domain.Model;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.DataSources;
@@ -417,31 +418,54 @@ public static class DatasetRowWriteEndpoints
     {
         var keyMap = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         var metadata = await metadataRepository.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
-        if (!CatalogTenantOwnership.IsEligibleTargetInTenant(metadata, tenant) || metadata!.PrimaryKeyColumns.Count != 1 || string.IsNullOrEmpty(rawKey))
+        if (!CatalogTenantOwnership.IsEligibleTargetInTenant(metadata, tenant) || string.IsNullOrEmpty(rawKey))
         {
             return keyMap;
         }
 
+        if (TryResolveSingleKey(metadata!, rawKey, out var keyColumn, out var keyValue) == PathKeyResolution.Resolved)
+        {
+            keyMap[keyColumn!.ColumnName] = keyValue;
+        }
+
+        return keyMap;
+    }
+
+    /// <summary>
+    /// Maps a raw path key onto the declared single primary key column of <paramref name="metadata"/>: the integer family parses as
+    /// <see cref="long"/> (<see cref="PathKeyResolution.KeyTypeMismatch"/> when it does not), every other type stays text. A missing or
+    /// composite primary key, or one that names no catalogued column, gives <see cref="PathKeyResolution.NoSingleKey"/>.
+    /// </summary>
+    internal static PathKeyResolution TryResolveSingleKey(TableMetadata metadata, string rawKey, out TableColumn? column, out object? value)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        column = null;
+        value = null;
+        if (metadata.PrimaryKeyColumns.Count != 1)
+        {
+            return PathKeyResolution.NoSingleKey;
+        }
+
         var keyColumn = metadata.PrimaryKeyColumns[0];
-        var column = metadata.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, keyColumn, StringComparison.OrdinalIgnoreCase));
+        column = metadata.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, keyColumn, StringComparison.OrdinalIgnoreCase));
         if (column is null)
         {
-            return keyMap;
+            return PathKeyResolution.NoSingleKey;
         }
 
         if (IsIntegerType(column.DataType))
         {
             if (!long.TryParse(rawKey, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var integerKey))
             {
-                return keyMap;
+                return PathKeyResolution.KeyTypeMismatch;
             }
 
-            keyMap[column.ColumnName] = integerKey;
-            return keyMap;
+            value = integerKey;
+            return PathKeyResolution.Resolved;
         }
 
-        keyMap[column.ColumnName] = rawKey;
-        return keyMap;
+        value = rawKey;
+        return PathKeyResolution.Resolved;
     }
 
     private static bool IsIntegerType(string? dataType)
@@ -460,4 +484,12 @@ public static class DatasetRowWriteEndpoints
 
         return IntegerTypes.Contains(normalized);
     }
+}
+
+/// <summary>Outcome of mapping a path key onto a table's declared single-column primary key.</summary>
+internal enum PathKeyResolution
+{
+    Resolved,
+    NoSingleKey,
+    KeyTypeMismatch
 }

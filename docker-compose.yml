@@ -4,7 +4,9 @@
 # SEC C-04: Starts the gateway in Production mode with all security checks
 # active. Startup fails closed unless required production configuration is set
 # (e.g. Gateway__DataMasking__HmacSecretKeyVaultRef, IdP/Audience, AllowedHosts).
-# Keep the pinned release image digest updated via releases / Dependabot.
+# The pinned release image (tag and digest) is bumped by hand after each release;
+# Dependabot does not update it. A unit test fails once the pin falls more than
+# one release behind the newest CHANGELOG release.
 #
 # Governance store: PostgreSQL only (SQLite is rejected in every environment).
 # This base file ships no database credentials. Provide your own PostgreSQL with
@@ -16,7 +18,7 @@
 # ==============================================================================
 services:
   gql-gateway:
-    image: ghcr.io/themulle/autheris:2.8.1@sha256:1b406c4b687452857ba2a1959e353cafaec19a3beace0b2c7af2ab4623d173bf
+    image: ghcr.io/themulle/autheris:2.9.1@sha256:a4d58ab20b40bad677f2168c616f9a9fa1cb04b4b9950d5f81f22ab76b5beed4
     container_name: gql-gateway
     user: "10001:10001"
     security_opt:

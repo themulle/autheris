@@ -325,8 +325,8 @@ public sealed class SqlEndpointListParameterTests
     {
         var registry = new InMemorySqlEndpointRegistry();
         registry.Register(new SqlEndpointDefinition("customers", "c", "SELECT id FROM t WHERE id IN (@ids)", Parameters: [ListOf(typeof(int)), new SqlEndpointParameter("note", "@note", typeof(string))]));
-        var result = SqlEndpointRoutes.HandleOpenApiSpec(registry, Options.Create(new GatewayOptions()));
         var context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+        var result = SqlEndpointRoutes.HandleOpenApiSpec(registry, context, Options.Create(new GatewayOptions()));
         context.Response.Body = new MemoryStream();
         await result.ExecuteAsync(context);
         context.Response.Body.Seek(0, SeekOrigin.Begin);

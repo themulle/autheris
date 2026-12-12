@@ -15,7 +15,7 @@ QueryCost_FailureFeeRange [Production]: ValidationException: The field FailureFe
 QueryCost_Null [Production]: ValidationException: The QueryCost field is required.
 Egress_TooBroadNetwork [Production]: ValidationException: Egress allowlist configuration error (Gateway:Egress): IPv4 networks at least /8, IPv6 at least /32, no overlap with loopback/link-local/metadata/CGNAT/multicast/IPv4-mapped ranges:\n  - Egress.TrustedInternalNetworks '10.0.0.0/4': Network too large (prefix /4); at least /8 required for IPv4.
 ReverseProxy_InvalidNetwork [Production]: ValidationException: Configuration error ReverseProxy.KnownNetworks: invalid IP network 'not-a-network'.
-ReverseProxy_WildcardNetwork [Production]: ValidationException: Sicherheitsverletzung: ReverseProxy.KnownNetworks '0.0.0.0/0' ist ein Wildcard-Netzwerk (/0). Wildcard-Proxies sind verboten!
+ReverseProxy_WildcardNetwork [Production]: ValidationException: Security violation: ReverseProxy.KnownNetworks '0.0.0.0/0' is a wildcard network (/0). Wildcard proxies are not allowed.
 ReverseProxy_InvalidProxy [Production]: ValidationException: Configuration error ReverseProxy.KnownProxies: invalid IP address 'not-an-ip'.
 DevelopmentInContainer_NoOptIn [Development]: ValidationException: Security violation: ASPNETCORE_ENVIRONMENT=Development in a container (DOTNET_RUNNING_IN_CONTAINER=true) is allowed only with an explicit opt-in (Gateway:AllowDevelopmentInContainer=true or AUTHERIS_ALLOW_DEV_IN_CONTAINER=true). Use ASPNETCORE_ENVIRONMENT=Production for production; use docker-compose.dev.yml for local testing.
 DevelopmentInContainer_OptInByOption [Development]: OK

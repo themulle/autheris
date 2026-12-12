@@ -123,7 +123,7 @@ public static partial class GatewayServiceCollectionExtensions
         services.AddSingleton<Autheris.Modules.Abstractions.IModuleRequestContext, ModuleRequestContext>();
         var hostContext = new ModuleHostContext(TimeProvider.System, ModuleLoader.ResolveHostVersion());
         var logger = bootstrapLoggerFactory?.CreateLogger<ModuleLoader>();
-        var loader = new ModuleLoader(logger: logger);
+        var loader = new ModuleLoader(logger: logger, ownerUidProbe: ModuleLoader.PlatformOwnerUidProbe);
         var moduleLoadResult = loader.LoadAndConfigureServices(services, configuration, environment, hostContext);
         Autheris.Api.Configuration.UnknownGatewayKeyGuard.ThrowIfUnknownKeys(
             configuration,

@@ -74,7 +74,9 @@ RUN apt-get update \
         krb5-user \
         libkrb5-3 \
         zlib1g \
-    && rm -rf /var/lib/apt/lists/* \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/apt/* /var/log/dpkg.log /var/log/alternatives.log \
+        /var/cache/debconf/*-old /var/lib/dpkg/*-old /usr/share/doc/*/changelog* \
     && mkdir -p /etc/gss/mech.d \
     && if [ -f /etc/gss/mech.d/mech.ntlmssp.conf ]; then \
         chmod 0644 /etc/gss/mech.d/mech.ntlmssp.conf \

@@ -22,12 +22,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- Container image: the runtime stage's apt step now also removes the apt/dpkg logs, the debconf/dpkg backup files, the apt caches and the Debian changelogs it adds, which keeps the core image within its footprint limit (473.9 MB to 472.6 MB uncompressed). Installed packages, security upgrades and the Trivy result are unchanged.
 - SQL Server managed NTLM: logins of one source no longer share SqlClient's per-login provider state concurrently. Connection resiliency is turned off for managed NTLM sources (`ConnectRetryCount=0`), a source with `Pooling=false` gets its own provider per open, and a login whose connection state another login overwrote fails closed instead of crossing connections (#1837).
 - WebSQL dialect parity (#1839): federated (DuckDB) queries divide catalog-typed integers as integers (`//`, truncating toward zero) and fail on a zero divisor instead of answering NULL; `CAST(x AS decimal)` without precision means `decimal(38,0)` on every engine; SQL Server `||` converts non-text operands to text instead of adding numbers. WebSQL JSON and Parquet responses measure each text and binary cell against the 64 MiB per-value limit before reading it and fail with 422 `SQL_LIMIT_EXCEEDED` (`ResultBytes`) above it.
 - Subject lock checks derive the lock key with the same resolver the identity pipeline uses for the realm's user key, so a lock applies whatever claim mapping the authentication handler performed. GraphQL WebSocket `connection_init` checks the subject lock as well (fail closed when the lock store is unavailable).
 - Deprovisioning (`POST /api/v1/lifecycle/deprovision`, SCIM deactivate and delete) revokes the subject's tokens with tenant-scoped revocation keys for the bare and the realm-qualified user key and the correlated object identifiers. Only a canonical ClusterAdmin revokes globally, the rule `POST /api/v1/admin/tokens/revoke` already applies.
 - GraphQL table subscriptions (`onTableChanged`) deliver only the events of the table they were authorized for, compared by source, schema and name; events of same-name tables in other sources or schemas are no longer streamed to them.
 - Governance expiry sweep: staged grant reminders and request timeouts are no longer starved by rows that are not due yet. Both sweeps page through all candidates (keyset, at most 20 pages of 500 per run, resumed on the next run), a request past its route timeout can no longer be approved or rejected before the sweep expires it (`409 CONSENT_REQUEST_NOT_DECIDABLE`), and an expiry is not recorded for a grant revoked or renewed after the sweep listed it (#1838).
+- `GET /api/v1/data/{domain}/{schema}/{table}/{id}` addresses the record by the declared single-column primary key (typed like `PATCH`/`DELETE`), not by a column named `id`; a table without one answers `400 PRIMARY_KEY_REQUIRED` after the read was authorized (#1840).
+- `POST /api/v1/queries/{name}` answers a malformed JSON body with `400 INVALID_JSON` instead of `500` (#1840).
+- `/api/v1/queries/openapi.json` shows result column names only to a canonical cluster admin (like the listing) and documents `get` only for endpoints the GET route serves, `post` with a JSON body for all (#1840).
+- A WebSocket `connection_init` with an agent token is refused like an agent-token upgrade, whatever credential authenticated the upgrade (#1840).
+- A data source connection or WebSQL mapping named `governance` (reserved for the `governance.system.*` catalog entries) fails the start (#1840).
+- Production module loading checks that module directories are owned by root (the ownership check was never wired) (#1841).
+- `docker-publish.yml` manual dispatch refuses every release tag (`latest`, `getting-started`, `v*`, bare versions) and defaults to `dev`; `docker-compose.yml` pins `2.9.1` (#1841).
 
 ## [2.9.1] - 2026-12-12
 

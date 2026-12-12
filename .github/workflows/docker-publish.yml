@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Image Tag (e.g. getting-started, v1.0.0, latest)'
+        description: 'Image tag for a manual (non-release) build, e.g. dev or test-1840. Release tags (latest, getting-started, v*, bare semver such as 2.9.1) are refused; releases come from pushed v* tags only.'
         required: true
-        default: 'getting-started'
+        default: 'dev'
 
 permissions: {}
 
@@ -176,8 +176,10 @@ jobs:
               echo "Error: Invalid docker tag '$INPUT_TAG'" >&2
               exit 1
             fi
-            # MISC-01: a manual dispatch can never overwrite release tags or :latest; releases come from pushed v* tags only.
-            if [ "$INPUT_TAG" = "latest" ] || [[ "$INPUT_TAG" =~ ^v[0-9] ]]; then
+            # MISC-01: a manual dispatch can never overwrite a tag the release path emits (:latest, :getting-started, :vX.Y.Z and the bare
+            # version X.Y.Z); releases come from pushed v* tags only. Compared case-insensitively.
+            TAG_LC="${INPUT_TAG,,}"
+            if [ "$TAG_LC" = "latest" ] || [ "$TAG_LC" = "getting-started" ] || [[ "$TAG_LC" =~ ^v[0-9] ]] || [[ "$TAG_LC" =~ ^[0-9]+\.[0-9]+ ]]; then
               echo "Error: tag '$INPUT_TAG' is reserved for tag-triggered releases" >&2
               exit 1
             fi

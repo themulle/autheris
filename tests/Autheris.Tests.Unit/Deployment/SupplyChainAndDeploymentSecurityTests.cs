@@ -319,6 +319,34 @@ public class SupplyChainAndDeploymentSecurityTests
         compose.ShouldNotContain(":latest");
     }
 
+    /// <summary>
+    /// The production compose file pins a release image by tag and digest, and nothing updates it automatically. The pin may lag the
+    /// newest CHANGELOG release by at most one release (the release commit itself is cut before its image exists), so a pin that is
+    /// older than the second-newest release (compared by major.minor) fails. Reads only repository files, no registry.
+    /// </summary>
+    [Fact]
+    public void DockerCompose_ReleasePin_IsNotOlderThanThePreviousChangelogRelease()
+    {
+        var root = FindRepoRoot();
+        root.ShouldNotBeNull("Repo root not found");
+
+        var compose = File.ReadAllText(Path.Combine(root!, "docker-compose.yml"));
+        var pin = Regex.Match(compose, @"image:\s*ghcr\.io/themulle/autheris:(?<v>\d+\.\d+\.\d+)@sha256:[0-9a-f]{64}");
+        pin.Success.ShouldBeTrue("docker-compose.yml must pin ghcr.io/themulle/autheris:<major.minor.patch>@sha256:<digest>");
+
+        var releases = Regex.Matches(File.ReadAllText(Path.Combine(root!, "CHANGELOG.md")), @"^## \[(?<v>\d+\.\d+\.\d+)\]", RegexOptions.Multiline)
+            .Select(m => Version.Parse(m.Groups["v"].Value))
+            .OrderDescending()
+            .ToList();
+        releases.Count.ShouldBeGreaterThanOrEqualTo(2, "CHANGELOG.md must list released versions");
+
+        var pinned = Version.Parse(pin.Groups["v"].Value);
+        var floor = releases[1];
+        (pinned.Major, pinned.Minor).CompareTo((floor.Major, floor.Minor)).ShouldBeGreaterThanOrEqualTo(
+            0,
+            $"docker-compose.yml pins {pinned}, older than the release {floor}; bump the image tag and digest to the newest published release.");
+    }
+
     [Fact]
     public void BenchmarkDockerfiles_AreHardened()
     {

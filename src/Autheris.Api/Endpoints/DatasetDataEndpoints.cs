@@ -3,6 +3,7 @@ namespace Autheris.Api.Endpoints;
 using Autheris.Domain.Options.DataSources;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -12,6 +13,7 @@ using Autheris.Api.Extensions;
 using Autheris.Application.Sql.Errors;
 using Autheris.Application.DataSources.Interfaces;
 using Autheris.Application.Sql.Interfaces;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
@@ -118,6 +120,12 @@ public static class DatasetDataEndpoints
             ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// One record by its declared single-column primary key, the same key resolution as <c>PATCH</c> and <c>DELETE</c> on
+    /// <c>{key}</c>: an integer-family key compares as a number, every other key as text. The governed read authorizes first in every
+    /// case: a key that cannot match its integer column reads zero rows, and a table without a single-column primary key is refused
+    /// with <c>PRIMARY_KEY_REQUIRED</c> only after the zero-row read was allowed, so an unknown or denied table keeps its fixed 403.
+    /// </summary>
     internal static async Task HandleGetByIdAsync(
         string domain,
         string schema,
@@ -125,6 +133,7 @@ public static class DatasetDataEndpoints
         string id,
         HttpContext httpContext,
         IGovernedDataQueryService queryService,
+        ITableMetadataRepository metadataRepository,
         ILoggerFactory loggerFactory,
         CancellationToken ct)
     {
@@ -135,8 +144,24 @@ public static class DatasetDataEndpoints
         }
 
         var tableId = new TableIdentifier(domain, schema, table);
-        var escapedId = id.Replace("'", "''", StringComparison.Ordinal);
-        var filter = $"id eq '{escapedId}'";
+        var metadata = await metadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
+        TableColumn? keyColumn = null;
+        object? keyValue = null;
+        var resolution = metadata is null
+            ? PathKeyResolution.NoSingleKey
+            : DatasetRowWriteEndpoints.TryResolveSingleKey(metadata, id, out keyColumn, out keyValue);
+        if (resolution == PathKeyResolution.Resolved && !FilterIdentifier.IsMatch(keyColumn!.ColumnName))
+        {
+            resolution = PathKeyResolution.NoSingleKey;
+        }
+
+        string? filter = null;
+        if (resolution == PathKeyResolution.Resolved)
+        {
+            filter = keyValue is long integerKey
+                ? string.Create(CultureInfo.InvariantCulture, $"{keyColumn!.ColumnName} eq {integerKey}")
+                : $"{keyColumn!.ColumnName} eq '{id.Replace("'", "''", StringComparison.Ordinal)}'";
+        }
 
         await ExecuteAndStreamQueryAsync(
             tableId,
@@ -147,9 +172,16 @@ public static class DatasetDataEndpoints
             queryService,
             loggerFactory.CreateLogger(typeof(DatasetDataEndpoints)),
             ct,
-            limit: 1,
-            offset: 0).ConfigureAwait(false);
+            limit: resolution == PathKeyResolution.Resolved ? 1 : 0,
+            offset: 0,
+            primaryKeyMissing: resolution == PathKeyResolution.NoSingleKey).ConfigureAwait(false);
     }
+
+    /// <summary>A key column the REST filter grammar can name unquoted.</summary>
+    private static readonly System.Text.RegularExpressions.Regex FilterIdentifier =
+        new("^[A-Za-z_][A-Za-z0-9_]*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private const string PrimaryKeyRequiredMessage = "A single-column primary key is required to address a record by key.";
 
     private static async Task ExecuteAndStreamQueryAsync(
         TableIdentifier tableId,
@@ -161,7 +193,8 @@ public static class DatasetDataEndpoints
         ILogger logger,
         CancellationToken ct,
         int? limit = null,
-        int? offset = null)
+        int? offset = null,
+        bool primaryKeyMissing = false)
     {
         var includeCount = false;
         string? after = null;
@@ -206,6 +239,12 @@ public static class DatasetDataEndpoints
         try
         {
             var envelope = await queryService.ExecuteQueryAsync(request, requestContext, ct).ConfigureAwait(false);
+            if (primaryKeyMissing)
+            {
+                await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, Autheris.Application.Governance.Writes.BoundedRowWriteErrorCodes.PrimaryKeyRequired, PrimaryKeyRequiredMessage, httpContext.RequestAborted).ConfigureAwait(false);
+                return;
+            }
+
             await StreamDatasetEnvelopeAsync(httpContext.Response, envelope, ct).ConfigureAwait(false);
         }
         catch (Autheris.Domain.Exceptions.ScopeConcurrencyExceededException ex)
