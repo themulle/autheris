@@ -30,13 +30,13 @@ public sealed class WebSqlStreamingCellLimitTests
         context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1839"), new Claim("tenant_id", "tenant_a")], "TestAuth"));
 
         long overLimitChars = ResultByteBudget.DefaultBufferedResultMaxBytes / 2 + 1;
-        var reader = new ResultByteBudgetBoundedValueTests.OneCellReader(new ResultByteBudgetBoundedValueTests.VirtualText(overLimitChars));
+        var reader = new ResultByteBudgetBoundedValueTests.SequentialCellReader(new ResultByteBudgetBoundedValueTests.VirtualText(overLimitChars));
         var sqlService = new StubGovernedSqlExecutionService { OnStream = (_, _, _, writer, ct) => writer(reader, ct) };
         var options = new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, DefaultMaxRows = 100, MaxAllowedRows = 1000 } };
 
         await WebSqlEndpoints.HandleWebSqlRequest(context, sqlService, Options.Create(options), NullLoggerFactory.Instance);
 
-        reader.WholeReads.ShouldBe(0);
+        reader.CharsHandedOut.ShouldBeLessThanOrEqualTo(overLimitChars);
         context.Response.StatusCode.ShouldBe(StatusCodes.Status422UnprocessableEntity);
         context.Response.Body.Seek(0, SeekOrigin.Begin);
         string body = await new StreamReader(context.Response.Body).ReadToEndAsync();

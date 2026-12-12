@@ -178,7 +178,7 @@ public sealed class Issue398GroupByTypesTests
         denied.Message.Replace("'hidden'", "'X'").ShouldBe(unknown.Message.Replace("'nope'", "'X'"));
     }
 
-    /// <summary>A reader whose column 0 is a string (or an endless string when <paramref name="value"/> is null); counts the chars handed out and answers the null-buffer length query.</summary>
+    /// <summary>A reader whose column 0 is a string (or an endless string when <paramref name="value"/> is null); counts the chars handed out through GetChars or its text reader.</summary>
     private static DbDataReader StringReader(string? value, Action<int> onChars)
     {
         var reader = Substitute.For<DbDataReader>();
@@ -188,12 +188,6 @@ public sealed class Issue398GroupByTypesTests
             .Returns(call =>
             {
                 var buffer = call.ArgAt<char[]>(2);
-                if (buffer is null)
-                {
-                    // ADO.NET length query (#1839: the budget measures before it reads).
-                    return value is null ? int.MaxValue : (long)value.Length;
-                }
-
                 var dataOffset = call.ArgAt<long>(1);
                 var bufferOffset = call.ArgAt<int>(3);
                 var length = call.ArgAt<int>(4);
@@ -207,6 +201,7 @@ public sealed class Issue398GroupByTypesTests
                 return (long)n;
             });
         reader.GetString(Arg.Any<int>()).Returns(_ => value ?? throw new InvalidOperationException("an endless value is never read whole"));
+        reader.GetTextReader(Arg.Any<int>()).Returns(_ => new CountingTextReader(value, onChars));
         return reader;
     }
 
@@ -280,5 +275,24 @@ public sealed class Issue398GroupByTypesTests
         var ex = Should.Throw<AggregationRowCapExceededException>(
             () => new ResultByteBudget(100, 1000).ReadValue(reader, 0, ref total));
         ex.ToString().ShouldNotContain("alice");
+    }
+
+    /// <summary>A provider text reader over <c>value</c> (endless when null) that reports the chars it hands out.</summary>
+    private sealed class CountingTextReader(string? value, Action<int> onChars) : System.IO.TextReader
+    {
+        private int _position;
+
+        public override int Read(char[] buffer, int index, int count)
+        {
+            int n = value is null ? count : Math.Min(count, value.Length - _position);
+            for (int i = 0; i < n; i++)
+            {
+                buffer[index + i] = value is null ? 'a' : value[_position + i];
+            }
+
+            _position += n;
+            onChars(n);
+            return n;
+        }
     }
 }

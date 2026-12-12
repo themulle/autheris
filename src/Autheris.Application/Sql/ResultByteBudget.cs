@@ -144,63 +144,21 @@ public sealed record ResultByteBudget(
             return whole;
         }
 
-        // A provider that can measure the value is read whole after the check: ODP.NET ignores the data offset of GetChars for a value
-        // repeated from the previous row, so offset reads would return the same chunk forever.
-        long measured = MeasureChars(reader, ordinal);
-        if (measured >= 0)
-        {
-            if (measured > limitChars)
-            {
-                throw CreateExceededException(AddSaturating(totalBytes, measured * 2L));
-            }
-
-            var measuredValue = reader.GetString(ordinal);
-            if (measuredValue.Length > limitChars)
-            {
-                throw CreateExceededException(AddSaturating(totalBytes, measuredValue.Length * 2L));
-            }
-
-            totalBytes += measuredValue.Length * 2L;
-            return measuredValue;
-        }
-
-        var buffer = ArrayPool<char>.Shared.Rent(ChunkChars);
-        try
-        {
-            var sb = new StringBuilder();
-            while (sb.Length <= limitChars)
-            {
-                int want = (int)Math.Min(ChunkChars, limitChars - sb.Length + 1);
-                long read = reader.GetChars(ordinal, sb.Length, buffer, 0, want);
-                if (read <= 0)
-                {
-                    break;
-                }
-
-                sb.Append(buffer, 0, (int)read);
-            }
-
-            if (sb.Length > limitChars)
-            {
-                throw CreateExceededException(AddSaturating(totalBytes, sb.Length * 2L));
-            }
-
-            totalBytes += sb.Length * 2L;
-            return sb.ToString();
-        }
-        finally
-        {
-            ArrayPool<char>.Shared.Return(buffer);
-        }
+        string text = ReadText(reader, ordinal, limitChars, totalBytes);
+        totalBytes += text.Length * 2L;
+        return text;
     }
 
     /// <summary>
     /// Reads one cell against <see cref="MaxValueBytes"/> only (no total). Text (UTF-16 bytes, two per char) and binary values are
-    /// first measured with the ADO.NET length query (<see cref="DbDataReader.GetChars"/> / <see cref="DbDataReader.GetBytes"/> with a
-    /// null buffer), so a value over the limit fails before it is materialized. The value is then read whole and checked again, so
-    /// the limit holds even when a provider cannot measure (DuckDB throws) or measures wrongly. Offset reads are never used:
-    /// ODP.NET ignores the data offset for a value repeated from the previous row and would return the same chunk forever.
+    /// read through <see cref="DbDataReader.GetTextReader"/> / <see cref="DbDataReader.GetStream"/> and fail as soon as they pass the
+    /// limit; a provider that streams them (Npgsql and SqlClient under <see cref="System.Data.CommandBehavior.SequentialAccess"/>) never
+    /// hands out more than the limit. A column the provider cannot stream is read whole and then checked.
     /// </summary>
+    /// <remarks>
+    /// Neither a length query followed by a second read (refused under SequentialAccess) nor offset reads through GetChars/GetBytes
+    /// (ODP.NET ignores the offset for a value repeated from the previous row) work for every provider; one stream per cell does.
+    /// </remarks>
     public object? ReadBoundedValue(DbDataReader reader, int ordinal)
     {
         ArgumentNullException.ThrowIfNull(reader);
@@ -212,53 +170,143 @@ public sealed record ResultByteBudget(
         var type = reader.GetFieldType(ordinal);
         if (type == typeof(string) && ChunkedStringRead)
         {
-            long chars = MeasureChars(reader, ordinal);
-            if (chars > MaxValueBytes / 2)
-            {
-                throw CreateExceededException(chars * 2L);
-            }
+            return ReadText(reader, ordinal, MaxValueBytes / 2, 0);
         }
-        else if (type == typeof(byte[]))
+
+        if (type == typeof(byte[]))
         {
-            long bytes = MeasureBytes(reader, ordinal);
-            if (bytes > MaxValueBytes)
-            {
-                throw CreateExceededException(bytes);
-            }
+            return ReadBinary(reader, ordinal);
         }
 
         return CheckWhole(reader.GetValue(ordinal));
     }
 
-    /// <summary>The provider's length of a text cell in chars (null-buffer <see cref="DbDataReader.GetChars"/>), or -1 when it cannot tell.</summary>
-    private static long MeasureChars(DbDataReader reader, int ordinal)
+    /// <summary>Reads a text cell of at most <paramref name="limitChars"/> chars through one text reader (whole when the provider cannot stream it).</summary>
+    private string ReadText(DbDataReader reader, int ordinal, long limitChars, long totalBytes)
     {
+        System.IO.TextReader? textReader;
         try
         {
-            return reader.GetChars(ordinal, 0, null, 0, 0);
+            textReader = reader.GetTextReader(ordinal);
         }
-        catch (Exception ex) when (IsUnsupportedLengthQuery(ex))
+        catch (Exception ex) when (IsUnsupportedStream(ex))
         {
-            return -1;
+            textReader = null;
+        }
+
+        if (textReader is null)
+        {
+            var whole = reader.GetString(ordinal);
+            if (whole.Length > limitChars)
+            {
+                throw CreateExceededException(AddSaturating(totalBytes, whole.Length * 2L));
+            }
+
+            return whole;
+        }
+
+        using (textReader)
+        {
+            var buffer = ArrayPool<char>.Shared.Rent(ChunkChars * 8);
+            try
+            {
+                // Small values (the common case) stay in the pooled buffer; only a value longer than the buffer uses a builder.
+                StringBuilder? sb = null;
+                int pending = 0;
+                long total = 0;
+                while (true)
+                {
+                    if (pending == buffer.Length)
+                    {
+                        (sb ??= new StringBuilder()).Append(buffer, 0, pending);
+                        pending = 0;
+                    }
+
+                    int want = (int)Math.Min(buffer.Length - pending, limitChars - total + 1);
+                    int read = textReader.Read(buffer, pending, want);
+                    if (read <= 0)
+                    {
+                        break;
+                    }
+
+                    total += read;
+                    pending += read;
+                    if (total > limitChars)
+                    {
+                        throw CreateExceededException(AddSaturating(totalBytes, total * 2L));
+                    }
+                }
+
+                if (sb is null)
+                {
+                    return new string(buffer, 0, pending);
+                }
+
+                return sb.Append(buffer, 0, pending).ToString();
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(buffer);
+            }
         }
     }
 
-    /// <summary>The provider's length of a binary cell in bytes (null-buffer <see cref="DbDataReader.GetBytes"/>), or -1 when it cannot tell.</summary>
-    private static long MeasureBytes(DbDataReader reader, int ordinal)
+    /// <summary>Reads a binary cell through one stream (whole when the provider cannot stream it) and fails past <see cref="MaxValueBytes"/>.</summary>
+    private byte[] ReadBinary(DbDataReader reader, int ordinal)
     {
+        System.IO.Stream? stream;
         try
         {
-            return reader.GetBytes(ordinal, 0, null, 0, 0);
+            // The base DbDataReader.GetStream copies through offset GetBytes calls, which ODP.NET answers from the start for a value
+            // repeated from the previous row: it would never end. Only a provider's own stream is used.
+            stream = HasOwnStream(reader) ? reader.GetStream(ordinal) : null;
         }
-        catch (Exception ex) when (IsUnsupportedLengthQuery(ex))
+        catch (Exception ex) when (IsUnsupportedStream(ex))
         {
-            return -1;
+            stream = null;
+        }
+
+        if (stream is null)
+        {
+            return (byte[])CheckWhole(reader.GetValue(ordinal))!;
+        }
+
+        using (stream)
+        {
+            var buffer = ArrayPool<byte>.Shared.Rent(ChunkChars * 16);
+            try
+            {
+                using var copy = new System.IO.MemoryStream();
+                int read;
+                while ((read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, MaxValueBytes - copy.Length + 1))) > 0)
+                {
+                    copy.Write(buffer, 0, read);
+                    if (copy.Length > MaxValueBytes)
+                    {
+                        throw CreateExceededException(copy.Length);
+                    }
+                }
+
+                return copy.ToArray();
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
         }
     }
 
-    private static bool IsUnsupportedLengthQuery(Exception ex) =>
-        ex is NotSupportedException or NotImplementedException or InvalidCastException or InvalidOperationException
-            or ArgumentException or IndexOutOfRangeException or NullReferenceException;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> OwnStreamByType = new();
+
+    /// <summary>True when the reader type overrides <see cref="DbDataReader.GetStream"/> (a wrapper forwards it only to a reader that does).</summary>
+    internal static bool HasOwnStream(DbDataReader reader) =>
+        OwnStreamByType.GetOrAdd(
+            reader.GetType(),
+            static type => type.GetMethod(nameof(DbDataReader.GetStream), [typeof(int)])?.DeclaringType != typeof(DbDataReader));
+
+    /// <summary>The provider cannot open a stream on this column (thrown before any data is read); the cell is then read whole.</summary>
+    private static bool IsUnsupportedStream(Exception ex) =>
+        ex is NotSupportedException or NotImplementedException or InvalidCastException;
 
     private object? CheckWhole(object? value)
     {

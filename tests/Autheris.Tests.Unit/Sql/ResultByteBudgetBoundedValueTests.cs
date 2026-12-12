@@ -3,12 +3,17 @@ namespace Autheris.Tests.Unit.Sql;
 using System;
 using System.Collections;
 using System.Data.Common;
+using System.IO;
 using Autheris.Application.Sql;
 using TrinoSqlEngine.Ast.Capabilities;
 using Shouldly;
 using Xunit;
 
-/// <summary>#1839: the streaming WebSQL path measures every text and binary cell against the buffered path's per-value limit before reading it.</summary>
+/// <summary>
+/// #1839: the streaming WebSQL path reads every text and binary cell through one provider stream against the buffered path's
+/// per-value limit. The fakes model the provider behaviours that broke simpler designs: a sequential reader that allows one access
+/// per column (Npgsql, SqlClient), ODP.NET answering offset reads from the start for a repeated value, and DuckDB without streams.
+/// </summary>
 public sealed class ResultByteBudgetBoundedValueTests
 {
     private static readonly ResultByteBudget Small = ResultByteBudget.StreamingValueDefault with { MaxValueBytes = 100 };
@@ -20,157 +25,203 @@ public sealed class ResultByteBudgetBoundedValueTests
         ResultByteBudget.StreamingValueDefault.LimitKind.ShouldBe(ResultByteBudget.BufferedDefault.LimitKind);
     }
 
-    [Fact]
-    public void TextWithinLimit_IsMeasuredThenReadOnce()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(50)]
+    [Trait("Category", "Security")]
+    public void SequentialReader_TextWithinLimit_IsReadThroughOneStream(int length)
     {
-        var reader = new OneCellReader(new string('x', 50));
-        Small.ReadBoundedValue(reader, 0).ShouldBe(new string('x', 50));
-        reader.WholeReads.ShouldBe(1);
-        reader.CharsCopied.ShouldBe(0);
+        var text = new string('x', length);
+        var reader = new SequentialCellReader(text);
+        Small.ReadBoundedValue(reader, 0).ShouldBe(text);
+        reader.Accesses.ShouldBe(1);
+
+        long total = 0;
+        var keyReader = new SequentialCellReader(text);
+        ResultByteBudget.GroupKeys.ReadValue(keyReader, 0, ref total).ShouldBe(text);
+        keyReader.Accesses.ShouldBe(1);
+        total.ShouldBe(length * 2L);
     }
+
+    [Fact]
+    public void SequentialReader_TextLongerThanTheBuffer_IsReturnedExactly()
+    {
+        var text = string.Create(20_000, 0, static (span, _) => { for (int i = 0; i < span.Length; i++) span[i] = (char)('a' + (i % 26)); });
+        ResultByteBudget.StreamingValueDefault.ReadBoundedValue(new SequentialCellReader(text), 0).ShouldBe(text);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void SequentialReader_TextOverLimit_FailsWithResultBytes_WithoutReadingTheWholeValue()
+    {
+        var reader = new SequentialCellReader(new VirtualText(1_000_000_000));
+        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(reader, 0)).Kind.ShouldBe(SqlLimitKind.ResultBytes);
+        reader.CharsHandedOut.ShouldBeLessThanOrEqualTo(51);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void SequentialReader_BinaryOverLimit_FailsWithResultBytes_WithoutReadingTheWholeValue()
+    {
+        var reader = new SequentialCellReader(new byte[1_000_000]);
+        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(reader, 0)).Kind.ShouldBe(SqlLimitKind.ResultBytes);
+        reader.Accesses.ShouldBe(1);
+    }
+
+    [Fact]
+    public void SequentialReader_BinaryWithinLimit_IsReturned() =>
+        Small.ReadBoundedValue(new SequentialCellReader(new byte[] { 1, 2, 3 }), 0).ShouldBe(new byte[] { 1, 2, 3 });
 
     [Theory]
     [InlineData(1)]
     [InlineData(50)]
     [Trait("Category", "Security")]
-    public void OracleRepeatedValue_WhoseGetCharsIgnoresTheOffset_IsReturnedExactly(int length)
+    public void OracleRepeatedValue_WhoseOffsetReadsRestart_IsReturnedExactly(int length)
     {
-        // ODP.NET serves a VARCHAR2 value equal to the previous row's from its duplicate store and copies it from the start
-        // whatever the data offset; offset reads would never reach the end and report the value as over the limit.
+        // ODP.NET serves a value equal to the previous row's from its duplicate store and copies it from the start whatever the data
+        // offset; offset reads (and the base DbDataReader.GetStream built on them) would never reach the end.
         var text = new string('t', length);
-        var reader = new OneCellReader(text, ignoresOffset: true);
-        Small.ReadBoundedValue(reader, 0).ShouldBe(text);
+        Small.ReadBoundedValue(new OracleLikeReader(text), 0).ShouldBe(text);
         long total = 0;
-        ResultByteBudget.GroupKeys.ReadValue(reader, 0, ref total).ShouldBe(text);
-        total.ShouldBe(length * 2L);
+        ResultByteBudget.GroupKeys.ReadValue(new OracleLikeReader(text), 0, ref total).ShouldBe(text);
+
+        var bytes = new byte[length];
+        Small.ReadBoundedValue(new OracleLikeReader(bytes), 0).ShouldBe(bytes);
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public void OracleRepeatedValue_OverTheLimit_StillFails()
     {
-        var reader = new OneCellReader(new string('t', 51), ignoresOffset: true);
-        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(reader, 0)).Kind.ShouldBe(SqlLimitKind.ResultBytes);
-        reader.WholeReads.ShouldBe(0);
+        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(new OracleLikeReader(new string('t', 51)), 0));
+        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(new OracleLikeReader(new byte[101]), 0));
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public void ProviderUnderstatingTheLength_IsStillCheckedAfterTheRead()
+    public void RowLimitedWrapper_ForwardsOnlyAProviderStream()
     {
-        var reader = new OneCellReader(new string('x', 51), reportedLength: 3);
-        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(reader, 0));
+        var bytes = new byte[] { 7, 8 };
+        using var overOracle = new RowLimitedDataReader(new OracleLikeReader(bytes), 10);
+        overOracle.Read();
+        Small.ReadBoundedValue(overOracle, 0).ShouldBe(bytes);
+
+        var sequential = new SequentialCellReader(new VirtualText(1_000_000_000));
+        using var overSequential = new RowLimitedDataReader(sequential, 10);
+        overSequential.Read();
+        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(overSequential, 0));
+        sequential.CharsHandedOut.ShouldBeLessThanOrEqualTo(51);
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public void TextOverLimit_FailsWithResultBytes_WithoutReadingTheWholeValue()
+    public void ReaderWithoutStreams_IsReadWholeAndStillChecked()
     {
-        var reader = new OneCellReader(new string('x', 1_000_000));
-        var ex = Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(reader, 0));
-        ex.Kind.ShouldBe(SqlLimitKind.ResultBytes);
-        reader.WholeReads.ShouldBe(0);
-        reader.CharsCopied.ShouldBeLessThan(20_000);
+        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(new SequentialCellReader(new string('x', 51), streams: false), 0));
+        Small.ReadBoundedValue(new SequentialCellReader(new string('x', 50), streams: false), 0).ShouldBe(new string('x', 50));
+        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(new SequentialCellReader(new byte[101], streams: false), 0));
     }
 
     [Fact]
-    [Trait("Category", "Security")]
-    public void BinaryOverLimit_FailsWithResultBytes_WithoutReadingTheWholeValue()
+    public void NullAndScalars_AreReturnedUnchanged()
     {
-        var reader = new OneCellReader(new byte[1_000_000]);
-        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(reader, 0)).Kind.ShouldBe(SqlLimitKind.ResultBytes);
-        reader.WholeReads.ShouldBe(0);
+        Small.ReadBoundedValue(new SequentialCellReader(DBNull.Value), 0).ShouldBeNull();
+        Small.ReadBoundedValue(new SequentialCellReader(42L), 0).ShouldBe(42L);
     }
 
-    [Fact]
-    public void BinaryWithinLimit_IsReturned()
-    {
-        var reader = new OneCellReader(new byte[] { 1, 2, 3 });
-        Small.ReadBoundedValue(reader, 0).ShouldBe(new byte[] { 1, 2, 3 });
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void ReaderWithoutChunkedAccess_IsReadWholeAndStillChecked()
-    {
-        Should.Throw<SqlLimitExceededException>(() => Small.ReadBoundedValue(new OneCellReader(new string('x', 51), streams: false), 0));
-        Small.ReadBoundedValue(new OneCellReader(new string('x', 50), streams: false), 0).ShouldBe(new string('x', 50));
-    }
-
-    [Fact]
-    public void EmptyTextAndNullAndScalars_AreReturnedUnchanged()
-    {
-        Small.ReadBoundedValue(new OneCellReader(string.Empty), 0).ShouldBe(string.Empty);
-        Small.ReadBoundedValue(new OneCellReader(DBNull.Value), 0).ShouldBeNull();
-        Small.ReadBoundedValue(new OneCellReader(42L), 0).ShouldBe(42L);
-    }
-
-    /// <summary>A text cell of <paramref name="Length"/> chars that exists only through <see cref="OneCellReader.GetChars"/>.</summary>
+    /// <summary>A text cell of <paramref name="Length"/> chars that exists only as a stream.</summary>
     internal sealed record VirtualText(long Length);
 
     /// <summary>
-    /// One row, one column. <c>streams: false</c> models a provider whose GetChars/GetBytes are unsupported (DuckDB); a
-    /// <see cref="VirtualText"/> value can only be streamed (reading it whole fails the test).
+    /// A provider under SequentialAccess (Npgsql, SqlClient): its own text reader and stream, and only one access per column (a second
+    /// access throws like Npgsql). <c>streams: false</c> models DuckDB.NET (no streams, GetChars/GetBytes unsupported).
     /// </summary>
-    internal sealed class OneCellReader(object value, bool streams = true, bool ignoresOffset = false, long? reportedLength = null) : DbDataReader
+    internal sealed class SequentialCellReader(object value, bool streams = true) : OneRowReader(value)
     {
-        private bool _read;
+        public int Accesses { get; private set; }
 
-        public int WholeReads { get; private set; }
+        public long CharsHandedOut { get; private set; }
 
-        public long CharsCopied { get; private set; }
+        private void Access()
+        {
+            if (++Accesses > 1) throw new InvalidOperationException("With CommandBehavior.SequentialAccess, a column can be read once.");
+        }
 
         public override object GetValue(int ordinal)
         {
-            WholeReads++;
-            return value is VirtualText ? throw new InvalidOperationException("read whole") : value;
+            Access();
+            return Value is VirtualText ? throw new InvalidOperationException("read whole") : Value;
         }
 
-        public override string GetString(int ordinal)
+        public override string GetString(int ordinal) => (string)GetValue(ordinal);
+
+        public override TextReader GetTextReader(int ordinal)
         {
-            WholeReads++;
-            return value is VirtualText ? throw new InvalidOperationException("read whole") : (string)value;
+            if (!streams) throw new NotSupportedException();
+            Access();
+            return Value is VirtualText v ? new EndlessReader(v.Length, n => CharsHandedOut += n) : new StringReader((string)Value);
         }
+
+        public override Stream GetStream(int ordinal)
+        {
+            if (!streams) throw new NotImplementedException();
+            Access();
+            return new MemoryStream((byte[])Value, writable: false);
+        }
+
+        public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length) =>
+            streams ? throw new InvalidOperationException("not used") : throw new NotSupportedException();
+
+        public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length) =>
+            streams ? throw new InvalidOperationException("not used") : throw new NotImplementedException();
+    }
+
+    /// <summary>ODP.NET for a value repeated from the previous row: no own streams, offset reads restart at the beginning.</summary>
+    internal sealed class OracleLikeReader(object value) : OneRowReader(value)
+    {
+        public override object GetValue(int ordinal) => Value;
+
+        public override string GetString(int ordinal) => (string)Value;
 
         public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length)
         {
-            if (!streams) throw new NotSupportedException();
-            if (buffer is null)
-            {
-                return reportedLength ?? (value is VirtualText v ? v.Length : ((string)value).Length);
-            }
-
-            if (ignoresOffset)
-            {
-                dataOffset = 0;
-            }
-
-            if (value is VirtualText virtualText)
-            {
-                int n = (int)Math.Max(0, Math.Min(length, virtualText.Length - dataOffset));
-                buffer.AsSpan(bufferOffset, n).Fill('x');
-                CharsCopied += n;
-                return n;
-            }
-
-            var text = (string)value;
-            if (dataOffset >= text.Length) return 0;
-            int count = (int)Math.Min(length, text.Length - dataOffset);
-            text.CopyTo((int)dataOffset, buffer!, bufferOffset, count);
-            CharsCopied += count;
+            var text = (string)Value;
+            if (buffer is null) return text.Length;
+            int count = Math.Min(length, text.Length);
+            text.CopyTo(0, buffer, bufferOffset, count);
             return count;
         }
 
         public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length)
         {
-            if (!streams) throw new NotImplementedException();
-            var bytes = (byte[])value;
-            if (buffer is null) return reportedLength ?? bytes.Length;
-            if (dataOffset >= bytes.Length) return 0;
-            int count = (int)Math.Min(length, bytes.Length - dataOffset);
-            Array.Copy(bytes, (int)dataOffset, buffer!, bufferOffset, count);
+            var bytes = (byte[])Value;
+            if (buffer is null) return bytes.Length;
+            int count = Math.Min(length, bytes.Length);
+            Array.Copy(bytes, 0, buffer, bufferOffset, count);
             return count;
         }
+    }
+
+    private sealed class EndlessReader(long length, Action<int> onRead) : TextReader
+    {
+        private long _left = length;
+
+        public override int Read(char[] buffer, int index, int count)
+        {
+            int n = (int)Math.Min(count, _left);
+            buffer.AsSpan(index, n).Fill('x');
+            _left -= n;
+            onRead(n);
+            return n;
+        }
+    }
+
+    /// <summary>One row, one column holding <paramref name="value"/>.</summary>
+    internal abstract class OneRowReader(object value) : DbDataReader
+    {
+        private bool _read;
+
+        protected object Value => value;
 
         public override Type GetFieldType(int ordinal) => value is DBNull or VirtualText ? typeof(string) : value.GetType();
 
