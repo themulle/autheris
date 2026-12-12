@@ -4,8 +4,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autheris.Domain.Common;
+using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
+using TrinoSqlEngine.Ast.Security;
 
 /// <summary>
 /// The dialect-dependent sentences of the WebSQL agent guide and of the <c>TRY_CAST</c> refusal hint, derived from the capability table
@@ -46,6 +48,59 @@ public static class SqlDialectGuidance
 
     /// <summary>The fixed hint of a refused <c>TRY_CAST</c> (422 <c>SQL_CONSTRUCT_NOT_SUPPORTED</c>, construct <c>TRY_CAST</c>); no statement text.</summary>
     public static string TryCastHint { get; } = BuildTryCastHint();
+
+    /// <summary>
+    /// The fixed hint of a refused row-policy expression (422 <c>ROW_POLICY_EXPRESSION_NOT_ALLOWED</c>) for the dialect and fence mode the
+    /// refusal carries; no statement text. A refusal without a dialect, or for a dialect outside the capability table, answers the
+    /// dialect-neutral <see cref="RowPolicyExpressionRejectedException.SafeHint"/>.
+    /// </summary>
+    public static string RowPolicyExpressionHint(RowPolicyExpressionRejectedException refusal)
+    {
+        ArgumentNullException.ThrowIfNull(refusal);
+        return refusal.Dialect is { } dialect ? RowPolicyExpressionHint(dialect, refusal.EvaluationFenced) : RowPolicyExpressionRejectedException.SafeHint;
+    }
+
+    /// <summary>The fixed hint of a refused row-policy expression on <paramref name="dialect"/>, in fenced or strict mode.</summary>
+    public static string RowPolicyExpressionHint(TargetSqlDialect dialect, bool evaluationFenced)
+    {
+        var index = (int)dialect;
+        var hints = evaluationFenced ? FencedHints : StrictHints;
+        return (uint)index < (uint)hints.Length && hints[index] is { } hint ? hint : RowPolicyExpressionRejectedException.SafeHint;
+    }
+
+    private static readonly string?[] FencedHints = BuildRowPolicyHints(fenced: true);
+    private static readonly string?[] StrictHints = BuildRowPolicyHints(fenced: false);
+
+    private static string?[] BuildRowPolicyHints(bool fenced)
+    {
+        var dialects = Enum.GetValues<TargetSqlDialect>();
+        var hints = new string?[dialects.Max(static d => (int)d) + 1];
+        foreach (var dialect in dialects)
+        {
+            if (DialectCapabilityTable.Default.TryGet(dialect, out var caps))
+            {
+                hints[(int)dialect] = BuildRowPolicyHint(caps, fenced);
+            }
+        }
+
+        return hints;
+    }
+
+    private static string BuildRowPolicyHint(DialectCapabilities caps, bool fenced)
+    {
+        if (fenced && caps.HasEvaluationFence)
+        {
+            return "On this data source the row policy is applied before the statement's expressions, so expressions over columns are allowed. "
+                + "Still refused are a comparison of values of different types (compare a column only with a value of its own type), a parameter used with values of different types, "
+                + "and a constant expression that can fail (a cast of a constant that does not convert, a division of constants by zero, constant arithmetic that overflows).";
+        }
+
+        var conversion = caps.SupportsTryCast
+            ? "write TRY_CAST(x AS ...) instead of CAST"
+            : "convert only to varchar or between date and time types (TRY_CAST is not available on this data source)";
+        return "On a table with a row policy, write expressions that cannot fail on a row you cannot see: compare a column only with a value of its own type, "
+            + "divide only by a constant other than zero, and " + conversion + ".";
+    }
 
     private static IReadOnlyList<DatabaseDialect> Select(Func<DialectCapabilities, bool> predicate) =>
         SqlDialectMapper.AdmittedDialects

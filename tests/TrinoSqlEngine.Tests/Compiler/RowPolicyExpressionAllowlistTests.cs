@@ -122,8 +122,8 @@ public class RowPolicyExpressionAllowlistTests
         if (ex is RowPolicyExpressionRejectedException rejected)
         {
             Assert.Equal(GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed, rejected.Code);
-            Assert.Contains("TRY_CAST", rejected.Hint, StringComparison.Ordinal);
-            Assert.Contains("NULLIF", rejected.Hint, StringComparison.Ordinal);
+            Assert.Equal(TargetSqlDialect.DuckDb, rejected.Dialect);
+            Assert.Equal(RowPolicyExpressionRejectedException.SafeHint, rejected.Hint);
         }
 
         Assert.ThrowsAny<SecurityException>(() => Compile(sql, TargetSqlDialect.Databricks));

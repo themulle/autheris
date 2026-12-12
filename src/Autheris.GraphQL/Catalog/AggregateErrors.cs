@@ -27,7 +27,7 @@ internal static class AggregateErrors
     public const string ThrottledMessage = "Too many requests.";
     public const string NotSupportedMessage = "The requested aggregation is not supported for this dataset.";
     public const string MaskedMessage = "A requested column is masked for the current caller and cannot be used in an aggregation.";
-    public const string RowPolicyExpressionMessage = "The statement uses an expression that is not permitted on a table with a row policy. Use non-raising forms such as TRY_CAST or NULLIF instead.";
+    public const string RowPolicyExpressionMessage = "The statement uses an expression that is not permitted on a table with a row policy. Use an expression that cannot fail on a row the caller cannot see; the hint names the forms this data source accepts.";
 
     public static GraphQLException Create(string code, string message) =>
         new(ErrorBuilder.New().SetMessage(message).SetCode(code).Build());
@@ -108,7 +108,7 @@ internal static class AggregateFailureMapper
         TrinoSqlEngine.SqlTimeZoneException { Code: TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.TimeZoneInvalid or TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.TimeZoneArgument } => AggregateErrors.ArgumentInvalid(),
         // #389: every other translation limit (dialect or construct) is one indistinguishable code (I389-T-04).
         TrinoSqlEngine.SqlTimeZoneException or TrinoSqlEngine.Ast.Builder.AstBuildException or TrinoSqlEngine.SqlCompileNotSupportedException => AggregateErrors.Create(AggregationErrorCodes.NotSupported, AggregateErrors.NotSupportedMessage),
-        TrinoSqlEngine.Ast.Security.RowPolicyExpressionRejectedException rpe => AggregateErrors.RowPolicyExpressionNotAllowed(rpe.Hint),
+        TrinoSqlEngine.Ast.Security.RowPolicyExpressionRejectedException rpe => AggregateErrors.RowPolicyExpressionNotAllowed(Autheris.Application.Sql.SqlDialectGuidance.RowPolicyExpressionHint(rpe)),
         _ => ForDataAccess(ex)
     };
 

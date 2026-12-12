@@ -309,7 +309,10 @@ public sealed class TypedAggregateRowPolicyTests
     [Trait("Category", "Security")]
     public async Task RowPolicyExpressionRejectedException_MapsToNamedCodeAndHint_NeverInternalServerError_AcrossAllSurfaces()
     {
-        var ex = new RowPolicyExpressionRejectedException();
+        var ex = new RowPolicyExpressionRejectedException(TrinoSqlEngine.TargetSqlDialect.Databricks, evaluationFenced: false);
+        var expectedHint = Autheris.Application.Sql.SqlDialectGuidance.RowPolicyExpressionHint(ex);
+        expectedHint.ShouldContain("TRY_CAST");
+        expectedHint.ShouldNotContain("NULLIF");
 
         // 1. GraphQL AggregateFailureMapper
         var gqlMapped = AggregateFailureMapper.ForAggregate(ex);
@@ -318,8 +321,7 @@ public sealed class TypedAggregateRowPolicyTests
         gqlMapped.Errors[0].Code.ShouldNotBe("INTERNAL_SERVER_ERROR");
         var mappedHint = gqlMapped.Errors[0].Extensions!["hint"]?.ToString();
         mappedHint.ShouldNotBeNull();
-        mappedHint!.ShouldContain("TRY_CAST");
-        mappedHint.ShouldContain("NULLIF");
+        mappedHint!.ShouldBe(expectedHint);
 
         // 2. GraphQL ErrorSanitizingFilter (both mapped and direct exception in Production & Development)
         foreach (var envName in new[] { "Production", "Development" })
@@ -329,13 +331,13 @@ public sealed class TypedAggregateRowPolicyTests
             var sanitizedMapped = filter.OnError(gqlMapped.Errors[0]);
             sanitizedMapped.Code.ShouldBe("ROW_POLICY_EXPRESSION_NOT_ALLOWED");
             sanitizedMapped.Code.ShouldNotBe("INTERNAL_SERVER_ERROR");
-            sanitizedMapped.Extensions!["hint"]!.ToString()!.ShouldContain("TRY_CAST");
+            sanitizedMapped.Extensions!["hint"]!.ToString().ShouldBe(expectedHint);
 
             var rawGqlErr = ErrorBuilder.New().SetMessage("internal").SetException(ex).Build();
             var sanitizedDirect = filter.OnError(rawGqlErr);
             sanitizedDirect.Code.ShouldBe("ROW_POLICY_EXPRESSION_NOT_ALLOWED");
             sanitizedDirect.Code.ShouldNotBe("INTERNAL_SERVER_ERROR");
-            sanitizedDirect.Extensions!["hint"]!.ToString()!.ShouldContain("NULLIF");
+            sanitizedDirect.Extensions!["hint"]!.ToString().ShouldBe(expectedHint);
         }
 
         // 3. SqlCompilerErrorMapper
@@ -343,8 +345,7 @@ public sealed class TypedAggregateRowPolicyTests
         mapping.Status.ShouldBe(422);
         mapping.Code.ShouldBe("ROW_POLICY_EXPRESSION_NOT_ALLOWED");
         mapping.Hint.ShouldNotBeNull();
-        mapping.Hint!.ShouldContain("TRY_CAST");
-        mapping.Hint.ShouldContain("NULLIF");
+        mapping.Hint.ShouldBe(expectedHint);
 
         // 4. REST Analytics Endpoint
         var aggSvc = Substitute.For<IGovernedAggregationService>();
@@ -360,7 +361,7 @@ public sealed class TypedAggregateRowPolicyTests
         aggCtx.Response.StatusCode.ShouldBe(422);
         var aggJson = JsonDocument.Parse(ReadBody(aggCtx)).RootElement;
         aggJson.GetProperty("code").GetString().ShouldBe("ROW_POLICY_EXPRESSION_NOT_ALLOWED");
-        aggJson.GetProperty("hint").GetString()!.ShouldContain("TRY_CAST");
+        aggJson.GetProperty("hint").GetString().ShouldBe(expectedHint);
 
         // 5. WebSQL Endpoint + Global Exception Handler
         var webSqlCtx = NewHttpContext();
@@ -368,7 +369,7 @@ public sealed class TypedAggregateRowPolicyTests
         webSqlCtx.Response.StatusCode.ShouldBe(422);
         var webSqlJson = JsonDocument.Parse(ReadBody(webSqlCtx)).RootElement;
         webSqlJson.GetProperty("code").GetString().ShouldBe("ROW_POLICY_EXPRESSION_NOT_ALLOWED");
-        webSqlJson.GetProperty("hint").GetString()!.ShouldContain("NULLIF");
+        webSqlJson.GetProperty("hint").GetString().ShouldBe(expectedHint);
 
         var handlerCtx = NewHttpContext();
         var handled = await new GatewayExceptionHandler(NullLogger<GatewayExceptionHandler>.Instance)
@@ -396,7 +397,7 @@ public sealed class TypedAggregateRowPolicyTests
             new McpSessionContext("s1", "spn-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Roles: ["Reader"]));
         var mcpErr = JsonDocument.Parse(mcpJson).RootElement.GetProperty("error");
         mcpErr.GetProperty("code").GetString().ShouldBe("ROW_POLICY_EXPRESSION_NOT_ALLOWED");
-        mcpErr.GetProperty("hint").GetString()!.ShouldContain("TRY_CAST");
+        mcpErr.GetProperty("hint").GetString().ShouldBe(expectedHint);
     }
 
     private static DefaultHttpContext NewHttpContext()

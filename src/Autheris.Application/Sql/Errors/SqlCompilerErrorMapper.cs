@@ -260,7 +260,7 @@ public static class SqlCompilerErrorMapper
             ? Of(403, GovernedSqlErrorCodes.PolicyViolation) with { Hint = WebSqlTablelessStatementException.Hint }
             : null,
         e => e is RowPolicyExpressionRejectedException rpe
-            ? new SqlErrorMapping(422, GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed, GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed), Hint: rpe.Hint)
+            ? new SqlErrorMapping(422, GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed, GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed), Hint: SqlDialectGuidance.RowPolicyExpressionHint(rpe))
             : null,
         e => e is SecurityException ? Of(403, GovernedSqlErrorCodes.PolicyViolation) : null,
         e => e is SqlUnknownColumnException col ? MapUnknownColumn(col) : null,
