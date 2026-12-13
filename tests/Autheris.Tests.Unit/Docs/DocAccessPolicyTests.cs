@@ -107,7 +107,7 @@ public sealed class DocAccessPolicyTests
         writer.ShouldBeNull();
         denial.ShouldNotBeNull();
         denial.Code.ShouldBe("FORBIDDEN");
-        denial.Reason.ShouldContain("global application requires ClusterAdmin");
+        denial.Reason.ShouldContain("global application requires the GatewayAdmin");
     }
 
     [Fact]

@@ -74,8 +74,10 @@ public sealed class McpSemanticToolsTests
     private static ClaimsPrincipal Analyst() =>
         new(new ClaimsIdentity(
         [
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ANALYST"),
             new Claim(ClaimTypes.Name, "analyst"),
-            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth"));
+            new Claim(ClaimTypes.Role, "Analyst")
+        ], "TestAuth"));
 
     private static readonly Autheris.Application.Catalog.Semantic.SemanticMetricDiscoverability.DiscoverableFilter AllDiscoverable =
         (candidates, _) => ValueTask.FromResult<IReadOnlySet<Autheris.Domain.Common.TableIdentifier>>(new HashSet<Autheris.Domain.Common.TableIdentifier>(candidates));
@@ -112,7 +114,7 @@ public sealed class McpSemanticToolsTests
         var admin = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Name, "admin"),
-            new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim("tenant_id", "tenant-a")
+            new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "TestAuth"));
         var adminDescribe = await McpSemanticTools.ExecuteDescribeMetricAsync(catalog, admin, tenancy, """{ "metric": "a_metric" }""");
 
@@ -202,7 +204,7 @@ public sealed class McpSemanticToolsTests
         var tenancy = SemanticCatalogScope.Instance;
         var admin = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim("tenant_id", "tenant-a")
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "TestAuth"));
 
         var json = await McpSemanticTools.ExecuteListMetricsAsync(catalog, admin, tenancy, null, Filter(HidingSecretModel()));

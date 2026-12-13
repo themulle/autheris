@@ -17,7 +17,7 @@ public sealed class HelmIngressAdminExposureTests
 
     private static readonly string[] DeniedPaths =
     [
-        "/api/v1/admin/trusted-documents", "/api/v1/admin/tokens", "/api/v1/admin/tenant-registry",
+        "/api/v1/admin/trusted-documents", "/api/v1/admin/tokens",
     ];
 
     private static void AssertAllDenyPaths(string output)

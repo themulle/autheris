@@ -162,17 +162,16 @@ public sealed class DiscoveryArtifactServingTests
     }
 
     [Fact]
-    public async Task GetSamples_Hidden_Disabled_CrossTenant_AndMissingArtifact_AllReturnUnavailableIdentically()
+    public async Task GetSamples_Hidden_Disabled_AndMissingArtifact_AllReturnUnavailableIdentically()
     {
         var tables = new FakeDiscoveryTableRepository();
         var hidden = DiscoveryTestBuilder.MakeTable("sales", "hidden_t", hidden: true);
         var disabled = DiscoveryTestBuilder.MakeTable("sales", "disabled_t", samplesDisabled: true);
-        var foreign = DiscoveryTestBuilder.MakeTable("sales", "foreign_t");
         var noArtifact = DiscoveryTestBuilder.MakeTable("sales", "empty_t");
-        tables.Tables.AddRange([hidden, disabled, foreign, noArtifact]);
+        tables.Tables.AddRange([hidden, disabled, noArtifact]);
 
         var store = new CapturingArtifactStore();
-        foreach (var t in new[] { hidden, disabled, foreign })
+        foreach (var t in new[] { hidden, disabled })
         {
             store.Items[t.Table.Id] = new DiscoveryArtifacts(
                 t.Table.Id, """[{"id":1}]""", null, "sha", "up", DateTimeOffset.UtcNow, 1);
@@ -195,7 +194,6 @@ public sealed class DiscoveryArtifactServingTests
         {
             hidden.Identifier.ToString(),
             disabled.Identifier.ToString(),
-            foreign.Identifier.ToString(),
             noArtifact.Identifier.ToString(),
             "sales.dbo.does_not_exist"
         })

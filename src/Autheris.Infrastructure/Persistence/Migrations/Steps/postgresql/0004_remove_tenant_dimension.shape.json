@@ -1,6 +1,22 @@
 {
  "ops": [
   {
+   "op": "dropCheck",
+   "table": "consent_workflow_routes",
+   "check": {
+    "name": "ck_consent_workflow_routes_scope_kind",
+    "definition": "CHECK (((scope_kind)::text = ANY ((ARRAY['TENANT'::character varying, 'DOMAIN'::character varying])::text[])))"
+   }
+  },
+  {
+   "op": "addCheck",
+   "table": "consent_workflow_routes",
+   "check": {
+    "name": "ck_consent_workflow_routes_scope_kind",
+    "definition": "CHECK (((scope_kind)::text = ANY ((ARRAY['GLOBAL'::character varying, 'DOMAIN'::character varying])::text[])))"
+   }
+  },
+  {
    "op": "addTable",
    "table": "governance_domain",
    "newTable": {

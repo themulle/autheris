@@ -19,7 +19,9 @@ DELETE FROM classification_mask_rules WHERE scope = '*' AND EXISTS (SELECT 1 FRO
 UPDATE classification_mask_rules SET scope = 'local' WHERE scope <> '*';
 UPDATE column_classifications SET scope = 'local' WHERE scope <> '*';
 UPDATE column_mask_overrides SET scope = 'local' WHERE scope <> '*';
+ALTER TABLE consent_workflow_routes DROP CONSTRAINT ck_consent_workflow_routes_scope_kind;
 UPDATE consent_workflow_routes SET scope_kind = 'GLOBAL' WHERE scope_kind = 'TENANT';
+ALTER TABLE consent_workflow_routes ADD CONSTRAINT ck_consent_workflow_routes_scope_kind CHECK (scope_kind IN ('GLOBAL', 'DOMAIN'));
 DELETE FROM access_policy_settings WHERE tenant_id LIKE '\_%' ESCAPE '\';
 DELETE FROM consent_event_heads WHERE tenant_id LIKE '\_%' ESCAPE '\';
 DELETE FROM doc_tenant_usage WHERE tenant_id LIKE '\_%' ESCAPE '\';

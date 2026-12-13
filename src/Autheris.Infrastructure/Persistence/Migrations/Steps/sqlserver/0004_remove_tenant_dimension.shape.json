@@ -1,6 +1,22 @@
 {
  "ops": [
   {
+   "op": "dropCheck",
+   "table": "CONSENT_WORKFLOW_ROUTES",
+   "check": {
+    "name": "ck_consent_workflow_routes_scope_kind",
+    "definition": "([scope_kind]=N'DOMAIN' OR [scope_kind]=N'TENANT')"
+   }
+  },
+  {
+   "op": "addCheck",
+   "table": "CONSENT_WORKFLOW_ROUTES",
+   "check": {
+    "name": "ck_consent_workflow_routes_scope_kind",
+    "definition": "([scope_kind]=N'DOMAIN' OR [scope_kind]=N'GLOBAL')"
+   }
+  },
+  {
    "op": "addTable",
    "table": "governance_domain",
    "newTable": {

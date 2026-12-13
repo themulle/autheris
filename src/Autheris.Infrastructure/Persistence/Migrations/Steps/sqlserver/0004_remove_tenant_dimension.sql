@@ -35,7 +35,13 @@ UPDATE dbo.COLUMN_CLASSIFICATIONS SET scope = 'local' WHERE scope <> '*';
 UPDATE dbo.COLUMN_MASK_OVERRIDES SET scope = 'local' WHERE scope <> '*';
 
 -- batch
+ALTER TABLE dbo.CONSENT_WORKFLOW_ROUTES DROP CONSTRAINT ck_consent_workflow_routes_scope_kind;
+
+-- batch
 UPDATE dbo.CONSENT_WORKFLOW_ROUTES SET scope_kind = 'GLOBAL' WHERE scope_kind = 'TENANT';
+
+-- batch
+ALTER TABLE dbo.CONSENT_WORKFLOW_ROUTES ADD CONSTRAINT ck_consent_workflow_routes_scope_kind CHECK (scope_kind IN (N'GLOBAL', N'DOMAIN'));
 
 -- batch
 DELETE FROM dbo.ACCESS_POLICY_SETTINGS WHERE tenant_id LIKE '\_%' ESCAPE '\';
