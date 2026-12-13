@@ -27,7 +27,7 @@ public sealed partial class AsyncQueryJobManager
 
     /// <summary>
     /// The jobs of the caller, newest first: the jobs this node holds plus, in a cluster, the jobs of the owner index. Every job is
-    /// checked against the request tenant and the caller exactly like a single-job read, so an index entry never grants access.
+    /// checked against the caller exactly like a single-job read, so an index entry never grants access.
     /// A failure of the shared state propagates (an unknown list is never reported as empty).
     /// </summary>
     public async Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default)
@@ -84,8 +84,7 @@ public sealed partial class AsyncQueryJobManager
             .ToList();
     }
 
-    private static bool IsOwnedBy(string? jobOwner, string userSid) =>
-        string.Equals(StringComparison.Ordinal) && IsSameOwnerSid(jobOwner, userSid);
+    private static bool IsOwnedBy(string? jobOwner, string userSid) => IsSameOwnerSid(jobOwner, userSid);
 
     /// <summary>The index key holds a hash of the owner, never the SID itself; owners that compare equal share one key.</summary>
     internal static string OwnerIndexKey(string ownerSid)

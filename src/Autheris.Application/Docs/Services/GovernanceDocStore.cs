@@ -107,7 +107,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
     {
         ValidateIdentifier(appId, nameof(appId), DocumentRules.MaxAppIdLength);
 
-        return Task.FromResult(_manifests.TryGetValue(appId, out var manifest) ? manifest : null);
+        return Task.FromResult<DocAppManifest?>(_manifests.TryGetValue(appId, out var manifest) ? manifest : null);
     }
 
     public async Task<DocRecord?> ReadDocumentAsync(

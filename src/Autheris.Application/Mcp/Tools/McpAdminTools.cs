@@ -50,10 +50,9 @@ public static class McpAdminTools
         string.Equals(toolName, ResolvePrincipal, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// SR-H-02 / SR-M-09: The admin tools mutate the shared catalog state, which is not tenant scoped, so only the
-    /// canonical cluster administrator (<see cref="ClusterAdminPolicy.IsClusterAdminRole"/>) may call or even see them.
-    /// Tenant-scoped admin roles (TenantAdmin, GovernanceAdmin, Admin, ...) never qualify, and read-only sessions never
-    /// qualify (not even under the MCP auth bypass).
+    /// SR-H-02 / SR-M-09: The admin tools mutate the shared catalog state, so only the gateway administrator
+    /// (<see cref="GatewayAdminPolicy.IsGatewayAdminRole"/>) may call or even see them. Other admin roles (GovernanceAdmin,
+    /// Admin, ...) never qualify, and read-only sessions never qualify (not even under the MCP auth bypass).
     /// </summary>
     public static bool CanUseAdminTools(McpSessionContext? session, bool authBypassed)
     {
@@ -62,7 +61,7 @@ public static class McpAdminTools
             return false;
         }
 
-        return authBypassed || (session.Roles ?? []).Any(ClusterAdminPolicy.IsClusterAdminRole);
+        return authBypassed || (session.Roles ?? []).Any(GatewayAdminPolicy.IsGatewayAdminRole);
     }
 
     public static IEnumerable<McpToolDefinition> Definitions()
@@ -294,7 +293,7 @@ public static class McpAdminTools
         }
         catch (SecurityException sex)
         {
-            // The control plane raises SecurityException only with its own fixed texts (plan, confirmation and tenant checks).
+            // The control plane raises SecurityException only with its own fixed texts (plan and confirmation checks).
             return new McpToolCallResult(false, "{}", sex.Message);
         }
         catch (Autheris.Application.Governance.Grants.GrantPolicyViolationException gex)
@@ -403,7 +402,7 @@ public static class McpAdminTools
 
     /// <summary>
     /// The same service as REST and the manifest, called with the principal rebuilt from the session, so the tool cannot widen anything beyond what
-    /// the session principal may do (decided by the service, not by this tool). There is no argument that selects a tenant or inactive datasets.
+    /// the session principal may do (decided by the service, not by this tool). There is no argument that selects inactive datasets.
     /// </summary>
     private static async Task<McpToolCallResult> SetDatasetCatalogAsync(
         string argumentsJson,

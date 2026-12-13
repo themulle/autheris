@@ -1,37 +1,17 @@
 namespace Autheris.Application.Governance.Services;
 
-using System.Security.Claims;
 using Autheris.Application.Catalog.Semantic;
-using Autheris.Application.Catalog.Services;
-using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Domain.Security;
 
 /// <summary>
-/// The tenant rule of a structural dataset change (state, keys, required filters). A change reaches only a table of the request tenant. A table
-/// without an owner tenant (shared catalog) is changed by a canonical ClusterAdmin or by the catalog owner tenant. This is broader than discovery
-/// artifact mutations, which allow only the catalog owner tenant: a ClusterAdmin is global, and an owned table of another tenant still needs
-/// that tenant selected. Foreign and unknown tables answer alike.
+/// The scope rule of a structural dataset change (state, keys, required filters). Every catalog table may be changed; a semantic virtual
+/// table only when it belongs to the governance domain's semantic schema. Foreign and unknown tables answer alike.
 /// </summary>
 public static class DatasetMutationScope
 {
-    public static bool MayMutate(ClaimsPrincipal? principal, TableMetadata table)
+    public static bool MayMutate(TableMetadata table)
     {
         ArgumentNullException.ThrowIfNull(table);
-        {
-            return false;
-        }
-
-        if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
-        {
-            return SemanticVirtualTables.BelongsToDomain(table);
-        }
-
-        if (GatewayAdminPolicy.IsGatewayAdmin(principal))
-        {
-            return true;
-        }
-
-        return CallerScopeResolver.IsOwner();
+        return !SemanticVirtualTables.IsInSemanticDomain(table.Identifier) || SemanticVirtualTables.BelongsToDomain(table);
     }
 }

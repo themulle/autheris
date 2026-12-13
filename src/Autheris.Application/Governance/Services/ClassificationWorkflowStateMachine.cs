@@ -153,11 +153,6 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
             proposal = stored;
         }
 
-        if (!AreTenantsCompatible())
-        {
-            return Fail(proposal, request, "PROPOSAL_TENANT_MISMATCH", "Classification proposal does not belong to the request tenant.");
-        }
-
         TableClassificationApprovalResult result;
         var isReject = string.Equals(request.Action, "REJECT", StringComparison.OrdinalIgnoreCase);
         var isApprove = string.Equals(request.Action, "APPROVE", StringComparison.OrdinalIgnoreCase);
@@ -429,17 +424,6 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
     private static bool IsStatus(TableClassificationProposal proposal, string status) =>
         string.Equals(proposal.Status, status, StringComparison.OrdinalIgnoreCase);
 
-    private static bool AreTenantsCompatible()
-    {
-        {
-            return true;
-        }
-
-        return !string.IsNullOrWhiteSpace(pt.Value) &&
-               !string.IsNullOrWhiteSpace(rt.Value) &&
-               string.Equals(pt.Value, rt.Value, StringComparison.OrdinalIgnoreCase);
-    }
-
     private TableClassificationApprovalResult Fail(
         TableClassificationProposal proposal,
         TableClassificationApprovalRequest request,
@@ -472,7 +456,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         if (_tableMetadataRepository is not null)
         {
             var meta = await _tableMetadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
-            if (meta is null || !CatalogTenantOwnership.IsEligibleTargetInTenant(meta, allowDiscoveryHidden: true))
+            if (meta is null || !CatalogTargetEligibility.IsEligibleTarget(meta, allowDiscoveryHidden: true))
             {
                 return null;
             }

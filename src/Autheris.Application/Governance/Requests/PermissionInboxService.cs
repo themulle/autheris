@@ -173,7 +173,7 @@ public sealed partial class PermissionInboxService(
         try
         {
             var set = await _approverResolver.ResolveAsync(
-request.RequestKind, TargetOf(request), request.RequesterSid, request.RequestedGranteeRef,
+                request.RequestKind, TargetOf(request), request.RequesterSid, request.RequestedGranteeRef,
                 evaluation.Resolutions, ct).ConfigureAwait(false);
             var eligible = await evaluation.Eligibility.EvaluateDetailedAsync(evaluation.Caller, set, ct).ConfigureAwait(false);
             ApproverCapacity? capacity = eligible?.Capacity;

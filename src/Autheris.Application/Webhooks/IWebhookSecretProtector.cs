@@ -28,6 +28,9 @@ public interface IWebhookSecretProtector
     /// <exception cref="WebhookSecretUnavailableException">No usable key.</exception>
     string Protect(string subscriptionId, string secret);
 
-    /// <exception cref="WebhookSecretUnavailableException">No usable key, wrong key or tenant/subscription, or malformed value.</exception>
+    /// <exception cref="WebhookSecretUnavailableException">No usable key, wrong key or subscription, or malformed value.</exception>
     string Unprotect(string subscriptionId, string protectedValue);
+
+    /// <summary>True for a value written before the single-domain conversion; a caller that holds the plaintext re-wraps it with <see cref="Protect"/>.</summary>
+    bool IsLegacy(string? protectedValue) => false;
 }

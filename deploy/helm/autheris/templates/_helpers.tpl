@@ -118,7 +118,7 @@ Gateway__Authentication__ForwardAuth__RequireTrustedProxy: "true"
 {{- range $i, $h := $allowedHosts }}
 Gateway__Hosting__AllowedHosts__{{ $i }}: {{ $h | quote }}
 {{- end }}
-{{- /* SEC2-09: authentication, trusted proxy and tenant isolation settings. */}}
+{{- /* SEC2-09: authentication and trusted proxy settings. */}}
 {{- $enforce := .Values.gateway.production.enforceRequiredSettings }}
 {{- $auth := .Values.gateway.authentication }}
 {{- $enabled := list }}
@@ -188,8 +188,13 @@ Gateway__Authentication__ForwardAuth__SharedSecretKeyVaultRef: {{ . | quote }}
 {{- end }}
 {{- range $id, $r := $realms }}
 Authentication__Realms__Realms__{{ $id }}__Kind: {{ required (printf "gateway.authentication.realms.%s.kind is required" $id) $r.kind | quote }}
-{{- if $r.fixedTenantId }}
-Authentication__Realms__Realms__{{ $id }}__FixedTenantId: {{ $r.fixedTenantId | quote }}
+{{- with $r.admission }}
+{{- if .claimName }}
+Authentication__Realms__Realms__{{ $id }}__Admission__ClaimName: {{ .claimName | quote }}
+{{- range $i, $v := .allowedValues }}
+Authentication__Realms__Realms__{{ $id }}__Admission__AllowedValues__{{ $i }}: {{ $v | quote }}
+{{- end }}
+{{- end }}
 {{- end }}
 Authentication__Realms__Realms__{{ $id }}__Provisioning: {{ $r.provisioning | default "None" | quote }}
 {{- range $key := list "userKeyClaim" "upnClaim" "groupSource" "metadataAddress" }}
@@ -206,16 +211,6 @@ Authentication__Realms__Realms__{{ $id }}__{{ $list | title }}__{{ $i }}: {{ $v 
 Authentication__Realms__Realms__{{ $id }}__AllowedGatewayRoles__{{ $i }}: {{ $role | quote }}
 {{- end }}
 {{- end }}
-{{- with .Values.gateway.tenancy }}
-{{- if .defaultTenantId }}
-Gateway__Tenancy__DefaultTenantId: {{ .defaultTenantId | quote }}
-{{- end }}
-{{- end }}
-{{- $ds := .Values.gateway.dataSources }}
-{{- if and $enforce (not $ds.requireTenantColumn) (not $ds.requireTenantColumnExemption) }}
-{{- fail "gateway.dataSources.requireTenantColumn must be true when gateway.production.enforceRequiredSettings is true (or set gateway.dataSources.requireTenantColumnExemption=true to accept shared, tenant-less tables explicitly)" }}
-{{- end }}
-Gateway__DataSources__RequireTenantColumn: {{ $ds.requireTenantColumn | ternary "\"true\"" "\"false\"" }}
 {{- end }}
 
 {{/*
@@ -658,7 +653,7 @@ An empty or whitespace-only string counts as missing. Renders nothing.
 {{- /* Explicit env beats envFrom, so every ConfigMap key is protected as well. */ -}}
 {{- $configKeys := printf "\n%s\n" (include "autheris.configDataEntries" .) | lower -}}
 {{- $reserved := list "aspnetcore_environment" "dotnet_environment" "autheris_allow_dev_in_container" "gateway__governancedb__migrations__mode" -}}
-{{- $reservedPrefixes := list "gateway__datamasking__" "gateway__hosting__" "gateway__authentication__" "authentication__" "gateway__audit__" "gateway__tenancy__" "gateway__datasources__" "gateway__governancedb__" "gateway__asyncjobs__" "gateway__dataprotection__" "gateway__highavailability__replicas" "gateway__caching__redis__" -}}
+{{- $reservedPrefixes := list "gateway__datamasking__" "gateway__hosting__" "gateway__authentication__" "authentication__" "gateway__audit__" "gateway__datasources__" "gateway__governancedb__" "gateway__asyncjobs__" "gateway__dataprotection__" "gateway__highavailability__replicas" "gateway__caching__redis__" -}}
 {{- range $i, $entry := .Values.extraEnv -}}
 {{- $name := required (printf "extraEnv[%d].name is required" $i) $entry.name | toString | trim | lower -}}
 {{- if has $name $reserved -}}

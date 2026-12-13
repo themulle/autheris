@@ -36,12 +36,12 @@ public readonly record struct SodDecision(
 public interface ISeparationOfDutiesService
 {
     Task<SodDecision> CheckConsentApprovalAsync(
-ConsentRequest request, ClaimsPrincipal? principal, Sid approverSid,
+        ConsentRequest request, ClaimsPrincipal? principal, Sid approverSid,
         IReadOnlyCollection<string>? additionalActorIdentifiers = null, bool checkPriorApprovers = true,
         IReadOnlyCollection<string>? groupLookupKeys = null, CancellationToken ct = default);
 
     Task<SodDecision> CheckGroupMembershipAsync(
-ClaimsPrincipal? principal, Sid actorSid, SecurityPrincipalContext? callerContext,
+        ClaimsPrincipal? principal, Sid actorSid, SecurityPrincipalContext? callerContext,
         IReadOnlyCollection<string>? lookupKeys, string? targetGroupRef, CancellationToken ct = default);
 
     SodDecision CheckPermissionDecision(
@@ -239,7 +239,7 @@ public sealed class SeparationOfDutiesService(
     }
 
     public async Task<SodDecision> CheckConsentApprovalAsync(
-ConsentRequest request, ClaimsPrincipal? principal, Sid approverSid,
+        ConsentRequest request, ClaimsPrincipal? principal, Sid approverSid,
         IReadOnlyCollection<string>? additionalActorIdentifiers = null, bool checkPriorApprovers = true,
         IReadOnlyCollection<string>? groupLookupKeys = null, CancellationToken ct = default)
     {
@@ -260,7 +260,7 @@ ConsentRequest request, ClaimsPrincipal? principal, Sid approverSid,
         if (request.RequestedGranteeType == GranteeType.Group)
         {
             var groupCheck = await CheckGroupMembershipAsync(
-principal, approverSid, null, groupLookupKeys, request.RequestedGranteeRef, ct).ConfigureAwait(false);
+                principal, approverSid, null, groupLookupKeys, request.RequestedGranteeRef, ct).ConfigureAwait(false);
             if (!groupCheck.Allowed) return groupCheck;
         }
 
@@ -271,7 +271,7 @@ principal, approverSid, null, groupLookupKeys, request.RequestedGranteeRef, ct).
     }
 
     public async Task<SodDecision> CheckGroupMembershipAsync(
-ClaimsPrincipal? principal, Sid actorSid, SecurityPrincipalContext? callerContext,
+        ClaimsPrincipal? principal, Sid actorSid, SecurityPrincipalContext? callerContext,
         IReadOnlyCollection<string>? lookupKeys, string? targetGroupRef, CancellationToken ct = default)
     {
         var targetForms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

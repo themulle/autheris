@@ -71,18 +71,10 @@ public sealed class UsageTariffService : IUsageTariffService
             throw new UsageTariffValidationException("DataSource is required.");
         }
 
-        if (!string.Equals("*", StringComparison.Ordinal) && false)
-        {
-            throw new UsageTariffValidationException($"TenantId '' is invalid.");
-        }
-
         string trimmedSource = dataSource.Trim();
-
         var rows = await _repository.GetTariffsAsync(DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
         return rows
-            .Where(r => string.Equals(r.DataSource, trimmedSource, StringComparison.OrdinalIgnoreCase)
-                        && (!string.Equals("*", StringComparison.Ordinal)
-                            || string.Equals("*", StringComparison.Ordinal)))
+            .Where(r => string.Equals(r.DataSource, trimmedSource, StringComparison.OrdinalIgnoreCase))
             .ToList();
     }
 
@@ -99,6 +91,7 @@ public sealed class UsageTariffService : IUsageTariffService
         {
             throw new UsageTariffValidationException(string.Join(" ", failures));
         }
+
         string dataSource = request.DataSource.Trim();
         string reason = request.Reason.Trim();
         string createdBy = request.CreatedBy.Trim();
@@ -106,12 +99,11 @@ public sealed class UsageTariffService : IUsageTariffService
 
         var existing = await _repository.GetTariffsAsync(DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
         var previous = existing
-            .Where(v => string.Equals(StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(v.DataSource, dataSource, StringComparison.OrdinalIgnoreCase))
+            .Where(v => string.Equals(v.DataSource, dataSource, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(v => v.Version)
             .FirstOrDefault();
 
-        // The precondition names the latest version of this tenant and source (the entity tag of the version list); the store appends only
+        // The precondition names the latest version of this source (the entity tag of the version list); the store appends only
         // while that version is still the latest.
         if (!EntityTagMatch.Matches(request.IfMatch, previous is null ? null : ContentEntityTag.Format(previous.Version)))
         {
@@ -228,18 +220,17 @@ public sealed class UsageTariffService : IUsageTariffService
                 throw new UsageTariffValidationException(
                     $"Invalid InitialTariffs[{i}]: {string.Join(" ", failures)}");
             }
+
             string dataSource = entry.DataSource.Trim();
 
             var existing = await _repository.GetTariffsAsync(DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
             bool alreadyExists = existing.Any(v =>
-                string.Equals(StringComparison.OrdinalIgnoreCase)
-                && string.Equals(v.DataSource, dataSource, StringComparison.OrdinalIgnoreCase));
+                string.Equals(v.DataSource, dataSource, StringComparison.OrdinalIgnoreCase));
 
             if (alreadyExists)
             {
                 _logger.LogWarning(
-                    "Gateway:UsageAccounting:InitialTariffs entry for tenant '{TenantId}' and data source '{DataSource}' was ignored because USAGE_TARIFF already contains at least one version.",
-                    tenantId,
+                    "Gateway:UsageAccounting:InitialTariffs entry for data source '{DataSource}' was ignored because USAGE_TARIFF already contains at least one version.",
                     dataSource);
                 continue;
             }

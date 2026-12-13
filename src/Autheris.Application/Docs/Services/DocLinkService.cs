@@ -49,7 +49,6 @@ public sealed class DocLinkService : IDocLinkService
     private readonly IDocLinkRepository _links;
     private readonly IDocumentRepository _documents;
     private readonly IAuditWriter _audit;
-    private readonly IOptions<GatewayOptions> _gatewayOptions;
     private readonly TimeProvider _time;
     private readonly IDocSearchService? _search;
 
@@ -69,7 +68,7 @@ public sealed class DocLinkService : IDocLinkService
         _links = links ?? throw new ArgumentNullException(nameof(links));
         _documents = documents ?? throw new ArgumentNullException(nameof(documents));
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
-        _gatewayOptions = gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions));
+        ArgumentNullException.ThrowIfNull(gatewayOptions);
         _time = time ?? TimeProvider.System;
     }
 
@@ -78,7 +77,7 @@ public sealed class DocLinkService : IDocLinkService
         var actor = ResolveActor(principal);
         if (actor is null) return Fail(DocLinkOutcome.Unauthenticated);
         if (Validate(targets) is { } invalid) return invalid;
-        var doc = await FindDocumentAsync(actor, appId, category, docId, ct).ConfigureAwait(false);
+        var doc = await FindDocumentAsync(appId, category, docId, ct).ConfigureAwait(false);
         if (doc is null) return Fail(DocLinkOutcome.NotFound);
         var isWriter = IsWriter(caller, appId);
         if (doc.DiscoveryHidden && !isWriter) return Fail(DocLinkOutcome.NotFound);
@@ -98,7 +97,7 @@ public sealed class DocLinkService : IDocLinkService
     {
         var actor = ResolveActor(principal);
         if (actor is null) return Fail(DocLinkOutcome.Unauthenticated);
-        var doc = await FindDocumentAsync(actor, appId, category, docId, ct).ConfigureAwait(false);
+        var doc = await FindDocumentAsync(appId, category, docId, ct).ConfigureAwait(false);
         if (doc is null) return Fail(DocLinkOutcome.NotFound);
         var isWriter = IsWriter(caller, appId);
         if (doc.DiscoveryHidden && !isWriter) return Fail(DocLinkOutcome.NotFound);
@@ -164,7 +163,7 @@ public sealed class DocLinkService : IDocLinkService
                 appId = source.AppId,
                 category = source.Category?.ToString(),
                 docId = source.DocId,
-                official = source.Kind == DocLinkSourceKind.Document && source.DocTenantId is null,
+                official = source.Kind == DocLinkSourceKind.Document,
                 before = beforeTargets.Select(Describe).ToList(),
                 after = final.Select(Describe).ToList()
             }), ct).ConfigureAwait(false);
@@ -196,9 +195,8 @@ public sealed class DocLinkService : IDocLinkService
         if (target.Kind == DocLinkTargetKind.Procedure) return null;
         if (!TableIdentifier.TryCreate(target.Domain, target.Schema, target.Name, out var id)) return null;
         var table = await _metadata.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
-        if (table is null || !table.Table.IsActive) return null;
-return null;
-        var isAdmin = actor.Scope is CallerScope.Global or CallerScope.CatalogOwner or CallerScope.Tenant;
+        if (table is null || !table.Table.IsActive || !DiscoveryScope.IsInScope(table)) return null;
+        var isAdmin = actor.Scope is CallerScope.Global or CallerScope.CatalogOwner;
         var isOwner = !isAdmin && await _owners.IsAuthorizedApproverForTableAsync(table.Identifier, actor.Sid, ct).ConfigureAwait(false);
         var manages = isAdmin || isOwner;
         if (table.Table.DiscoveryHidden && !manages) return null;
@@ -213,18 +211,13 @@ return null;
         return (new DocLinkTarget(target.Kind, table.Identifier.Domain, table.Identifier.Schema, table.Identifier.TableName, column), manages);
     }
 
-    private async Task<DocRecord?> FindDocumentAsync(Actor actor, string appId, DocCategory category, string docId, CancellationToken ct)
+    private async Task<DocRecord?> FindDocumentAsync(string appId, DocCategory category, string docId, CancellationToken ct)
     {
         if (!DocumentRules.IsValidAppId(appId) || !DocumentRules.IsValidDocId(docId)) return null;
-        return await _documents.GetAsync(new DocKey(appId, category, docId), ct).ConfigureAwait(false)
-            ?? await _documents.GetAsync(new DocKey(appId, category, docId), ct).ConfigureAwait(false);
+        return await _documents.GetAsync(new DocKey(appId, category, docId), ct).ConfigureAwait(false);
     }
 
-    private static bool IsWriter(DocCaller caller, string appId, string? docTenantId)
-    {
-        var writer = DocAccessPolicy.ResolveWriter(caller, appId, out _);
-        return writer is not null;
-    }
+    private static bool IsWriter(DocCaller caller, string appId) => DocAccessPolicy.ResolveWriter(caller, appId, out _) is not null;
 
     private static DocLinkResult? Validate(IReadOnlyList<DocLinkTarget> targets)
     {
@@ -245,9 +238,8 @@ return null;
         if (principal?.Identity?.IsAuthenticated != true || principal.GetUserSid() is not { } sid || string.IsNullOrWhiteSpace(sid.Value) ||
             string.Equals(sid.Value, DiscoveryCallerGate.AnonymousMcpClientSid, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(sid.Value, DiscoveryCallerGate.AnonymousSidValue, StringComparison.OrdinalIgnoreCase)) return null;
-        var resolution = CallerScopeResolver.ResolutionOf(principal);
-        var scope = CallerScopeResolver.Resolve(principal, resolution);
-        return scope == CallerScope.None || resolution.Tenant is not { } tenant ? null : new Actor(sid, scope);
+        var scope = CallerScopeResolver.Resolve(principal);
+        return scope == CallerScope.None ? null : new Actor(sid, scope);
     }
 
     private AuditLogEntry NewEntry(Actor actor, string eventType, object details) => new()

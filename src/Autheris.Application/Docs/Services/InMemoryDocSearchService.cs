@@ -60,8 +60,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             var index = _chunks;
             foreach (var existingKey in index.Keys)
             {
-                if (string.Equals(StringComparison.Ordinal) &&
-                    string.Equals(existingKey.ChunkId.AppId, key.AppId, StringComparison.OrdinalIgnoreCase) &&
+                if (string.Equals(existingKey.ChunkId.AppId, key.AppId, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.Category, categoryName, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.DocId, key.DocId, StringComparison.OrdinalIgnoreCase))
                 {
@@ -83,8 +82,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             var index = _chunks;
             foreach (var (existingKey, chunk) in index)
             {
-                if (string.Equals(StringComparison.Ordinal) &&
-                    string.Equals(existingKey.ChunkId.AppId, key.AppId, StringComparison.OrdinalIgnoreCase) &&
+                if (string.Equals(existingKey.ChunkId.AppId, key.AppId, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.Category, categoryName, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.DocId, key.DocId, StringComparison.OrdinalIgnoreCase))
                 {
@@ -96,22 +94,8 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         return Task.CompletedTask;
     }
 
-    public Task RemoveTenantAsync(CancellationToken cancellationToken = default)
-    {
-        lock (_writeGate)
-        {
-            var index = _chunks;
-            foreach (var existingKey in index.Keys)
-            {
-                if (string.Equals(normalized, StringComparison.Ordinal))
-                {
-                    index.TryRemove(existingKey, out _);
-                }
-            }
-        }
-
-        return Task.CompletedTask;
-    }
+    /// <summary>Every indexed document belongs to the one documentation domain; there is no separate document set to remove.</summary>
+    public Task RemoveTenantAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     public Task ReplaceAllAsync(IEnumerable<DocChunk> chunks, CancellationToken cancellationToken = default)
     {
@@ -238,14 +222,17 @@ public sealed class InMemoryDocSearchService : IDocSearchService
                     Summary: chunk.Summary,
                     RelevanceScore: score,
                     MatchedTerms: matchedTerms,
-                    SourceFile: DocSourcePath.ToSafe(chunk.SourceFile)                ));
+                    SourceFile: DocSourcePath.ToSafe(chunk.SourceFile))
+                {
+                    IsUserContent = chunk.IsUserContent
+                });
             }
         }
 
-        // Stable ordering: score, then official documentation before tenant documents, then the chunk identifier.
+        // Stable ordering: score, then official documentation before user documents, then the chunk identifier.
         var sorted = results
             .OrderByDescending(r => r.RelevanceScore)
-            .ThenBy(r => 0)
+            .ThenBy(r => r.IsUserContent ? 1 : 0)
             .ThenBy(r => r.Id.ToString(), StringComparer.Ordinal)
             .Take(limit > 0 ? limit : 10)
             .ToList();
@@ -261,19 +248,9 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         ArgumentNullException.ThrowIfNull(id);
         var snapshot = _chunks;
 
-        // Official documentation always takes precedence over tenant documentation for identical identifiers.
-        if (snapshot.TryGetValue(new DocIndexKey(id), out var official) && scope.CanSee(official))
-        {
-            return Task.FromResult<DocChunk?>(official with { SourceFile = DocSourcePath.ToSafe(official.SourceFile) });
-        }
-
-        if (snapshot.TryGetValue(new DocIndexKey(id), out var tenantChunk) &&
-            scope.CanSee(tenantChunk))
-        {
-            return Task.FromResult<DocChunk?>(tenantChunk with { SourceFile = DocSourcePath.ToSafe(tenantChunk.SourceFile) });
-        }
-
-        return Task.FromResult<DocChunk?>(null);
+        return Task.FromResult<DocChunk?>(snapshot.TryGetValue(new DocIndexKey(id), out var chunk) && scope.CanSee(chunk)
+            ? chunk with { SourceFile = DocSourcePath.ToSafe(chunk.SourceFile) }
+            : null);
     }
 
     public Task<ErrorCodeDefinition?> LookupErrorCodeAsync(string errorCode, CancellationToken cancellationToken = default) =>
@@ -307,7 +284,10 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             RootCause: $"Referenced in documentation section '{matchingChunk.Title}'.",
             Resolution: matchingChunk.Content,
             RunbookRef: matchingChunk.Category == DocCategory.Runbook ? matchingChunk.Id.ToString() : null,
-            SourceFile: DocSourcePath.ToSafe(matchingChunk.SourceFile)        );
+            SourceFile: DocSourcePath.ToSafe(matchingChunk.SourceFile))
+        {
+            IsUserContent = matchingChunk.IsUserContent
+        };
 
         return Task.FromResult<ErrorCodeDefinition?>(def);
     }
@@ -342,7 +322,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             .Select(c => (Chunk: c, MatchRank: ErrorCodeMatchRank(c, cleanCode)))
             .Where(x => x.MatchRank >= 0)
             .OrderBy(x => x.MatchRank)
-            .ThenBy(x => 0)
+            .ThenBy(x => x.Chunk.IsUserContent ? 1 : 0)
             .ThenBy(x => x.Chunk.Id.ToString(), StringComparer.Ordinal)
             .Select(x => x.Chunk)
             .FirstOrDefault();
@@ -368,7 +348,10 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             RootCause: rootCause,
             Resolution: chunk?.Content ?? "No documentation section describes this code yet; the message of the error states the condition.",
             RunbookRef: chunk?.Category == DocCategory.Runbook ? chunk.Id.ToString() : null,
-            SourceFile: chunk is null ? RegistrySourceFile : DocSourcePath.ToSafe(chunk.SourceFile));
+            SourceFile: chunk is null ? RegistrySourceFile : DocSourcePath.ToSafe(chunk.SourceFile))
+        {
+            IsUserContent = chunk?.IsUserContent ?? false
+        };
     }
 
     private static string DescribeChannels(ErrorChannels channels)
@@ -401,7 +384,6 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         public static readonly DocIndexKeyComparer Instance = new();
 
         public bool Equals(DocIndexKey x, DocIndexKey y) =>
-            string.Equals(StringComparison.Ordinal) &&
             string.Equals(x.ChunkId.AppId, y.ChunkId.AppId, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(x.ChunkId.Category, y.ChunkId.Category, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(x.ChunkId.DocId, y.ChunkId.DocId, StringComparison.OrdinalIgnoreCase) &&
@@ -410,7 +392,6 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         public int GetHashCode(DocIndexKey obj)
         {
             var hash = new HashCode();
-            hash.Add(StringComparer.Ordinal);
             hash.Add(obj.ChunkId.AppId, StringComparer.OrdinalIgnoreCase);
             hash.Add(obj.ChunkId.Category, StringComparer.OrdinalIgnoreCase);
             hash.Add(obj.ChunkId.DocId, StringComparer.OrdinalIgnoreCase);

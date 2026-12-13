@@ -103,7 +103,8 @@ public static class UnknownGatewayKeyGuard
         (KeyPattern(@"Gateway:GraphQL:MaxSubscriptionsPerTenant"), $"Gateway:GraphQL:MaxSubscriptionsPerTenant ({SingleDomain}; use Gateway:GraphQL:MaxSubscriptions)"),
         (KeyPattern(@"Gateway:DuckDbOlap:MaxConcurrentQueriesPerTenant"), $"Gateway:DuckDbOlap:MaxConcurrentQueriesPerTenant ({SingleDomain}; use Gateway:DuckDbOlap:MaxConcurrentQueries)"),
         (KeyPattern(@"(Gateway:)?Docs:Quota:MaxDocumentsPerTenant"), $"Docs:Quota:MaxDocumentsPerTenant ({SingleDomain}; use Docs:Quota:MaxDocuments)"),
-        (KeyPattern(@"(Gateway:)?Docs:Quota:MaxBytesPerTenant"), $"Docs:Quota:MaxBytesPerTenant ({SingleDomain}; use Docs:Quota:MaxBytes)")
+        (KeyPattern(@"(Gateway:)?Docs:Quota:MaxBytesPerTenant"), $"Docs:Quota:MaxBytesPerTenant ({SingleDomain}; use Docs:Quota:MaxBytes)"),
+        (KeyPattern(@"Gateway:Telemetry:(Metrics:)?IncludeTenant"), $"Gateway:Telemetry:IncludeTenant ({SingleDomain}; telemetry carries no tenant attribute)")
     ];
 
     private static Regex KeyPattern(string pattern) =>

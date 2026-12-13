@@ -13,7 +13,6 @@ public static partial class DocumentRules
 {
     public const int MaxAppIdLength = 64;
     public const int MaxDocIdLength = 128;
-    public const int MaxTenantIdLength = 128;
     public const int MaxErrorCodeLength = 64;
 
     [GeneratedRegex(@"^[a-z0-9][a-z0-9._-]{0,127}$")]
@@ -82,9 +81,6 @@ public static partial class DocumentRules
 
     public static bool IsValidDocId(string? docId) =>
         IsValidIdentifier(docId, MaxDocIdLength);
-
-    public static bool IsValidTenantId() =>
-        IsValidIdentifier();
 
     public static bool IsValidErrorCode(string? errorCode)
     {

@@ -207,27 +207,21 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
         cmd.Transaction = tx;
         cmd.CommandText = isLocal
             ? "SET standard_conforming_strings = on; " +
-              "SELECT set_config('autheris.tenant_id', @tenant, true), " +
-              "set_config('app.tenant_id', @tenant, true), " +
-              "set_config('autheris.user_sid', @sid, true), " +
+              "SELECT set_config('autheris.user_sid', @sid, true), " +
               "set_config('autheris.purpose', @purpose, true), " +
               "set_config('TimeZone', 'UTC', true);"
             : "SET standard_conforming_strings = on; " +
-              "SELECT set_config('autheris.tenant_id', @tenant, false), " +
-              "set_config('app.tenant_id', @tenant, false), " +
-              "set_config('autheris.user_sid', @sid, false), " +
+              "SELECT set_config('autheris.user_sid', @sid, false), " +
               "set_config('autheris.purpose', @purpose, false), " +
               "set_config('TimeZone', 'UTC', false);";
 
-        AddParameter(cmd, "@tenant");
         AddParameter(cmd, "@sid", userSid ?? string.Empty);
         AddParameter(cmd, "@purpose", purpose ?? string.Empty);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// client identifier and module for the Oracle session. The identifier is an opaque correlation id (never the tenant
-    /// id in clear); NLS semantics are pinned and verified by the connection factory on every pool rental. Only bound values.
+    /// client identifier and module for the Oracle session. The identifier is an opaque correlation id; NLS semantics are pinned and verified by the connection factory on every pool rental. Only bound values.
     /// </summary>
     private static async Task ExecuteOracleInitAsync(DbConnection connection, DbTransaction? tx, CancellationToken ct)
     {
@@ -250,11 +244,9 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
         await using var cmd = connection.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText =
-            "EXEC sys.sp_set_session_context @key = N'autheris.tenant_id', @value = @tenant, @read_only = 1; " +
             "EXEC sys.sp_set_session_context @key = N'autheris.user_sid', @value = @sid, @read_only = 1; " +
             "EXEC sys.sp_set_session_context @key = N'autheris.purpose', @value = @purpose, @read_only = 1;";
 
-        AddParameter(cmd, "@tenant");
         AddParameter(cmd, "@sid", userSid ?? string.Empty);
         AddParameter(cmd, "@purpose", purpose ?? string.Empty);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

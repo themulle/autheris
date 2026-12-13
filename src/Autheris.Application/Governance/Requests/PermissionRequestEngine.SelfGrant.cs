@@ -31,13 +31,6 @@ public sealed partial class PermissionRequestEngine
         {
             throw new ConsentDecisionException("UNAUTHENTICATED", "Authenticated actor context is required.", 401);
         }
-        try
-        {
-        }
-        catch (ConsentRequestException ex)
-        {
-            throw new ConsentDecisionException(ex.Code, ex.Message, 422);
-        }
 
         if (command.Kind is not (PermissionKind.Data or PermissionKind.Unmask) || !Enum.IsDefined(command.GranteeType))
         {
@@ -164,7 +157,7 @@ public sealed partial class PermissionRequestEngine
 
     /// <summary>
     /// Evaluates the self-grant rules from current state: IT capacity, no owner group, the grant overlapping the actor
-    /// (user or group containing the actor), maximum class over table and columns against the tenant ceiling, and the
+    /// (user or group containing the actor), maximum class over table and columns against the access policy ceiling, and the
     /// configured maximum duration. Any unknown or degraded state denies.
     /// </summary>
     private async Task<PermissionDecisionRecord> EvaluateSelfGrantWithGrantPolicyAsync(
@@ -188,7 +181,7 @@ public sealed partial class PermissionRequestEngine
 
         var target = BuildTargetFromRequest(req);
         var approverSet = await _approverResolver.ResolveAsync(
-req.RequestKind, target, req.RequesterSid, req.RequestedGranteeRef, ct).ConfigureAwait(false);
+            req.RequestKind, target, req.RequesterSid, req.RequestedGranteeRef, ct).ConfigureAwait(false);
         if (approverSet.OwnerGroupAssigned)
         {
             throw new ConsentDecisionException("SELF_GRANT_OWNER_EXISTS", "The container has an owner group; the owner decides.", 403);

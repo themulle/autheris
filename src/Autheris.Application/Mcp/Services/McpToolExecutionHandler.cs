@@ -312,7 +312,7 @@ tool.Name, TransportNotAllowedException.Code,
         bool isGovAdmin = Autheris.Application.Security.GatewayRoleEvaluator.HasTenantBoundRole(
             McpProtocolHandler.BuildPrincipalFromSession(sessionContext, _timeProvider),
             nameof(GatewayRole.GovernanceAdmin));
-        bool isClusterAdmin = roles.Any(Autheris.Domain.Security.ClusterAdminPolicy.IsClusterAdminRole);
+        bool isGatewayAdmin = roles.Any(Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdminRole);
         var groupsFresh = !string.IsNullOrWhiteSpace(sessionContext.UserSid)
             && !sessionContext.GroupsDegraded
             && (sessionContext.GroupsExpireAt is null || sessionContext.GroupsExpireAt > _timeProvider.GetUtcNow());
@@ -571,7 +571,7 @@ tool.Name, TransportNotAllowedException.Code,
                 _lineageGraphStore,
                 async (id, token) => await _catalogDiscoveryService.GetDatasetDetailAsync(id, requestContext, token).ConfigureAwait(false) != null,
                 dataset,
-                isClusterAdmin,
+                isGatewayAdmin,
                 LineageReadLimits.For(requestedDepth),
                 ct).ConfigureAwait(false);
             if (lineage == null)
@@ -886,12 +886,6 @@ tool.Name, TransportNotAllowedException.Code,
     internal static ClaimsPrincipal BuildUserPrincipal(McpSessionContext session, TimeProvider timeProvider)
     {
         // SR-M-08: same principal as the other MCP paths (user SID, groups, claims, read-only marker); app-only sessions stay marked as such.
-        var principal = McpProtocolHandler.BuildPrincipalFromSession(session, timeProvider)!;
-        if (principal.Identity is ClaimsIdentity identity)
-        {
-            identity.AddClaim(new Claim("tid"));
-        }
-
-        return principal;
+        return McpProtocolHandler.BuildPrincipalFromSession(session, timeProvider)!;
     }
 }

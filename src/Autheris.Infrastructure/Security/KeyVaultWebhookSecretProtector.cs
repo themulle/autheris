@@ -10,9 +10,11 @@ using Autheris.Application.Webhooks;
 /// <summary>
 /// AES-256-GCM protection of webhook secrets. The key is derived (SHA-256) from the operator-provisioned secret
 /// <c>cdc-webhook-kek</c> (at least 32 bytes) resolved through <see cref="IKeyVaultSecretProvider"/>. Output format:
-/// <c>enc:v1:base64(nonce[12] | tag[16] | ciphertext)</c>; AAD is <c>"{tenant}|{subscriptionId}"</c>. Nothing is ever logged.
+/// <c>enc:v2:base64(nonce[12] | tag[16] | ciphertext)</c>; AAD is <c>"{subscriptionId}"</c>. A value written before the single-domain
+/// conversion (<c>enc:v1:</c>, AAD <c>"{former tenant}|{subscriptionId}"</c>) still decrypts with the stored legacy domain id; callers re-wrap
+/// it with <see cref="IsLegacy"/> and <see cref="Protect"/>. Nothing is ever logged.
 /// </summary>
-public sealed class KeyVaultWebhookSecretProtector(IKeyVaultSecretProvider secrets) : IWebhookSecretProtector
+public sealed class KeyVaultWebhookSecretProtector(IKeyVaultSecretProvider secrets, IGovernanceDomainIdentity? domain = null) : IWebhookSecretProtector
 {
     // Derived once per process once available: the key provider is not asked per call after resolution, while a transient startup failure
     // does not permanently latch null. Rotation = provision a new KEK and restart.
@@ -20,12 +22,16 @@ public sealed class KeyVaultWebhookSecretProtector(IKeyVaultSecretProvider secre
     private byte[]? _key;
 
     public const string KekSecretRef = "cdc-webhook-kek";
-    public const string Prefix = "enc:v1:";
+    public const string Prefix = "enc:v2:";
+    public const string LegacyPrefix = "enc:v1:";
     private const int NonceSize = 12;
     private const int TagSize = 16;
     private const int MinKekBytes = 32;
 
     public bool IsAvailable => ResolveKey() is not null;
+
+    /// <summary>True for a value written before the single-domain conversion; it should be re-wrapped with <see cref="Protect"/>.</summary>
+    public bool IsLegacy(string? protectedValue) => protectedValue?.StartsWith(LegacyPrefix, StringComparison.Ordinal) == true;
 
     public string Protect(string subscriptionId, string secret)
     {
@@ -40,7 +46,7 @@ public sealed class KeyVaultWebhookSecretProtector(IKeyVaultSecretProvider secre
             var nonce = blob.AsSpan(0, NonceSize);
             RandomNumberGenerator.Fill(nonce);
             using var aes = new AesGcm(key, TagSize);
-            aes.Encrypt(nonce, plaintext, blob.AsSpan(NonceSize + TagSize), blob.AsSpan(NonceSize, TagSize), Aad(tenantId, subscriptionId));
+            aes.Encrypt(nonce, plaintext, blob.AsSpan(NonceSize + TagSize), blob.AsSpan(NonceSize, TagSize), Aad(subscriptionId));
             return Prefix + Convert.ToBase64String(blob);
         }
         catch (CryptographicException ex)
@@ -58,7 +64,8 @@ public sealed class KeyVaultWebhookSecretProtector(IKeyVaultSecretProvider secre
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
 
-        if (protectedValue is null || !protectedValue.StartsWith(Prefix, StringComparison.Ordinal))
+        var legacy = IsLegacy(protectedValue);
+        if (protectedValue is null || (!legacy && !protectedValue.StartsWith(Prefix, StringComparison.Ordinal)))
         {
             throw new WebhookSecretUnavailableException();
         }
@@ -66,7 +73,7 @@ public sealed class KeyVaultWebhookSecretProtector(IKeyVaultSecretProvider secre
         byte[] blob;
         try
         {
-            blob = Convert.FromBase64String(protectedValue[Prefix.Length..]);
+            blob = Convert.FromBase64String(protectedValue[(legacy ? LegacyPrefix.Length : Prefix.Length)..]);
         }
         catch (FormatException ex)
         {
@@ -83,7 +90,8 @@ public sealed class KeyVaultWebhookSecretProtector(IKeyVaultSecretProvider secre
         try
         {
             using var aes = new AesGcm(key, TagSize);
-            aes.Decrypt(blob.AsSpan(0, NonceSize), blob.AsSpan(NonceSize + TagSize), blob.AsSpan(NonceSize, TagSize), plaintext, Aad(tenantId, subscriptionId));
+            aes.Decrypt(blob.AsSpan(0, NonceSize), blob.AsSpan(NonceSize + TagSize), blob.AsSpan(NonceSize, TagSize), plaintext,
+                legacy ? LegacyAad((domain ?? DefaultGovernanceDomainIdentity.Instance).LegacyDomainId, subscriptionId) : Aad(subscriptionId));
             return Encoding.UTF8.GetString(plaintext);
         }
         catch (CryptographicException ex)
@@ -123,7 +131,9 @@ public sealed class KeyVaultWebhookSecretProtector(IKeyVaultSecretProvider secre
         }
     }
 
-    private static byte[] Aad(string tenantId, string subscriptionId) => Encoding.UTF8.GetBytes($"{tenantId}|{subscriptionId}");
+    private static byte[] Aad(string subscriptionId) => Encoding.UTF8.GetBytes(subscriptionId);
+
+    private static byte[] LegacyAad(string legacyDomainId, string subscriptionId) => Encoding.UTF8.GetBytes($"{legacyDomainId}|{subscriptionId}");
 
     private static byte[]? DeriveKey(IKeyVaultSecretProvider secrets)
     {

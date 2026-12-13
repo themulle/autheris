@@ -75,7 +75,7 @@ if grep -Eq '\$\{[A-Z_]+:-\$\{GATEWAY_HMAC_SECRET' "${REPO_ROOT}/deploy/podman-c
 fi
 
 # 7. Helm: production render must fail without authenticated metrics scraping (SR-D-06) and without the required
-#    authentication / trusted-proxy / tenant-column settings (SEC2-09).
+#    authentication / trusted-proxy settings (SEC2-09).
 if command -v helm >/dev/null 2>&1; then
     echo "--> Checking Helm production render guards..."
     CHART="${REPO_ROOT}/deploy/helm/autheris"
@@ -86,11 +86,11 @@ if command -v helm >/dev/null 2>&1; then
     ANCHOR_SIGNER=(--set gateway.audit.anchor.signerKey.existingSecret=anchor-secret)
     KERB_TAB=(--set gateway.authentication.kerberos.keytab.existingSecret=krb-keytab)
     BASE=("${BASE_CORE[@]}" "${BULK_KEY[@]}" "${GRANT_KEY[@]}" "${ANCHOR_SIGNER[@]}")
-    # O-1: no implicit realm exists; every enabled provider needs an explicit realm of the matching kind, bound by fixedTenantId.
-    REALM_ENTRA=(--set gateway.authentication.realms.workforce.kind=EntraWorkforce --set gateway.authentication.realms.workforce.fixedTenantId=corp)
-    REALM_ADFS=(--set gateway.authentication.realms.adfsrealm.kind=Adfs --set gateway.authentication.realms.adfsrealm.fixedTenantId=corp)
-    REALM_FWD=(--set gateway.authentication.realms.proxy.kind=ForwardAuth --set gateway.authentication.realms.proxy.fixedTenantId=corp)
-    REALM_KRB=(--set gateway.authentication.realms.domain.kind=Kerberos --set gateway.authentication.realms.domain.fixedTenantId=corp)
+    # O-1: no implicit realm exists; every enabled provider needs an explicit realm of the matching kind.
+    REALM_ENTRA=(--set gateway.authentication.realms.workforce.kind=EntraWorkforce)
+    REALM_ADFS=(--set gateway.authentication.realms.adfsrealm.kind=Adfs)
+    REALM_FWD=(--set gateway.authentication.realms.proxy.kind=ForwardAuth)
+    REALM_KRB=(--set gateway.authentication.realms.domain.kind=Kerberos)
     ENTRA=(--set gateway.authentication.entraId.enabled=true
            --set gateway.authentication.entraId.tenantId=tenant
            --set gateway.authentication.entraId.clientId=client
@@ -130,7 +130,6 @@ if command -v helm >/dev/null 2>&1; then
         FAILURES=$((FAILURES + 1))
     else
         grep -q "authorization:" <<<"${POSITIVE}" || { echo "ERROR: production Helm render has no authenticated ServiceMonitor" >&2; FAILURES=$((FAILURES + 1)); }
-        grep -q 'Gateway__DataSources__RequireTenantColumn: "true"' <<<"${POSITIVE}" || { echo "ERROR: production Helm render does not enable RequireTenantColumn" >&2; FAILURES=$((FAILURES + 1)); }
         grep -q 'Gateway__Authentication__EntraId__Audience: "api://autheris"' <<<"${POSITIVE}" || { echo "ERROR: production Helm render does not carry the EntraId audience" >&2; FAILURES=$((FAILURES + 1)); }
     fi
 
@@ -151,8 +150,6 @@ if command -v helm >/dev/null 2>&1; then
         --set 'gateway.authentication.forwardAuth.trustedNetworks=null'
     expect_failure "forwardAuth without shared secret" "sharedSecret.existingSecret" "${BASE[@]}" "${FWD[@]}" \
         --set gateway.authentication.forwardAuth.sharedSecret.existingSecret=
-    expect_failure "RequireTenantColumn disabled without exemption" "requireTenantColumn must be true" "${BASE[@]}" "${ENTRA[@]}" \
-        --set gateway.dataSources.requireTenantColumn=false
 
     # O-1: an enabled provider without a realm of its kind fails the render with the explicit message (no implicit realm).
     expect_failure "EntraId without a realm" "gateway.authentication.realms needs a realm of kind EntraWorkforce when gateway.authentication.entraId is enabled \(no implicit realm exists\)" \
@@ -164,8 +161,6 @@ if command -v helm >/dev/null 2>&1; then
     expect_failure "failClosedOnRevocationLookupError set" "gateway.redis.failClosedOnRevocationLookupError was removed" "${BASE[@]}" "${ENTRA[@]}" \
         --set gateway.redis.failClosedOnRevocationLookupError=true
 
-    expect_success "explicit RequireTenantColumn exemption" "${BASE[@]}" "${ENTRA[@]}" --set gateway.dataSources.requireTenantColumn=false \
-        --set gateway.dataSources.requireTenantColumnExemption=true
     expect_success "kerberos only" "${BASE[@]}" "${REALM_KRB[@]}" "${KERB_TAB[@]}" --set gateway.authentication.kerberos.enabled=true
     expect_success "adfs only" "${BASE[@]}" "${REALM_ADFS[@]}" --set gateway.authentication.adfs.enabled=true \
         --set gateway.authentication.adfs.authority=https://adfs.example/adfs --set gateway.authentication.adfs.audience=api://autheris
@@ -208,7 +203,7 @@ if command -v helm >/dev/null 2>&1; then
     expect_failure "extraEnv Gateway__Audit__ChainAnchorPath denied" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
         --set 'extraEnv[0].name=Gateway__Audit__ChainAnchorPath' --set 'extraEnv[0].value=/tmp/anchor'
     expect_failure "extraEnv ConfigMap key lower-cased denied" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
-        --set 'extraEnv[0].name=gateway__datasources__requiretenantcolumn' --set-string 'extraEnv[0].value=false'
+        --set 'extraEnv[0].name=gateway__datasources__allowlist__0' --set-string 'extraEnv[0].value=extra'
     # With enforcement off, no denylist applies.
     expect_success "extraEnv ASPNETCORE_ENVIRONMENT accepted without enforcement" \
         --set 'extraEnv[0].name=ASPNETCORE_ENVIRONMENT' --set 'extraEnv[0].value=Development'

@@ -70,7 +70,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         _sqlEngine = sqlEngine;
         _options = options;
         _jobOptions = jobOptions;
-        if (topology?.IsClusterWide == clusterState == null)
+        if (topology?.IsClusterWide == true && clusterState == null)
         {
             throw new InvalidOperationException("Async jobs in a cluster-wide topology require an IDistributedClusterStateProvider.");
         }
@@ -407,8 +407,8 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
     private sealed record ResolvedJob(AsyncJobDescriptor Descriptor, AsyncJobClusterRecord? Record);
 
     /// <summary>
-    /// Finds a job visible to the requester: the local entry wins, otherwise the cluster record under the requester's
-    /// tenant key. Tenant and owner are verified in both cases (Zero-IDOR: a mismatch is indistinguishable from "absent").
+    /// Finds a job visible to the requester: the local entry wins, otherwise the cluster record of the job. The owner is
+    /// verified in both cases (Zero-IDOR: a mismatch is indistinguishable from "absent").
     /// </summary>
     private async Task<ResolvedJob?> ResolveAsync(string jobId, string userSid, CancellationToken ct)
     {
@@ -416,11 +416,10 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
         if (_jobs.TryGetValue(jobId, out var job))
         {
-            // Zero-IDOR isolation: return 404 (null) if tenant or user do not match
-            if (!string.Equals(StringComparison.Ordinal) ||
-                !IsSameOwnerSid(job.SubmittedByUserId, userSid))
+            // Zero-IDOR isolation: return 404 (null) if the user does not match
+            if (!IsSameOwnerSid(job.SubmittedByUserId, userSid))
             {
-                _logger.LogWarning("Zero-IDOR access violation blocked for job {JobId}. Tenant mismatch or user mismatch.", LogSanitizer.Sanitize(job.JobId));
+                _logger.LogWarning("Zero-IDOR access violation blocked for job {JobId}. User mismatch.", LogSanitizer.Sanitize(job.JobId));
                 await RecordAccessDeniedAsync(jobId, userSid, ct).ConfigureAwait(false);
                 return null;
             }
@@ -440,10 +439,9 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             return null;
         }
 
-        if (!string.Equals(StringComparison.Ordinal) ||
-            !IsSameOwnerSid(record.OwnerSid, userSid))
+        if (!IsSameOwnerSid(record.OwnerSid, userSid))
         {
-            _logger.LogWarning("Zero-IDOR access violation blocked for job {JobId}. Tenant mismatch or user mismatch.", LogSanitizer.Sanitize(record.JobId));
+            _logger.LogWarning("Zero-IDOR access violation blocked for job {JobId}. User mismatch.", LogSanitizer.Sanitize(record.JobId));
             await RecordAccessDeniedAsync(jobId, userSid, ct).ConfigureAwait(false);
             return null;
         }
@@ -535,7 +533,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
         await RecordAuditAsync(
             job,
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id")], "JobAuth")),
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid)], "JobAuth")),
             AuditEventTypes.AsyncJobDownloaded,
             "ALLOW",
             "Job result stream downloaded.",
@@ -547,7 +545,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
     private Task DenyResultAsync(AsyncJobDescriptor job, string userSid, string message, CancellationToken ct) =>
         RecordAuditAsync(
             job,
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id")], "JobAuth")),
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid)], "JobAuth")),
             AuditEventTypes.AsyncJobDownloaded,
             "DENY",
             message,
@@ -558,7 +556,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         string userSid,
         CancellationToken ct = default)
     {
-        // Owner and tenant are verified first (local entry or cluster record), exactly like the status route.
+        // The owner is verified first (local entry or cluster record), exactly like the status route.
         var resolved = await ResolveAsync(jobId, userSid, ct).ConfigureAwait(false);
         if (resolved == null)
         {
@@ -611,7 +609,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
         await RecordAuditAsync(
             updated,
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id")], "JobAuth")),
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid)], "JobAuth")),
             AuditEventTypes.AsyncJobCancelled,
             "ALLOW",
             "Job cancelled.",
@@ -632,44 +630,36 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             return;
         }
 
-        foreach (var tenantDir in Directory.EnumerateDirectories(_scratchDirectory))
+        foreach (var file in Directory.EnumerateFiles(_scratchDirectory))
         {
             ct.ThrowIfCancellationRequested();
-            if (IsReparsePoint(tenantDir))
+            var name = Path.GetFileName(file);
+            var ext = Path.GetExtension(name);
+            var stem = Path.GetFileNameWithoutExtension(name);
+            if (!(string.Equals(ext, ".csv", StringComparison.Ordinal) || string.Equals(ext, ".json", StringComparison.Ordinal)) ||
+                !Guid.TryParseExact(stem, "D", out _) ||
+                IsReparsePoint(file))
             {
                 continue;
             }
-            foreach (var file in Directory.EnumerateFiles(tenantDir))
+
+            try
             {
-                ct.ThrowIfCancellationRequested();
-                var name = Path.GetFileName(file);
-                var ext = Path.GetExtension(name);
-                var stem = Path.GetFileNameWithoutExtension(name);
-                if (!(string.Equals(ext, ".csv", StringComparison.Ordinal) || string.Equals(ext, ".json", StringComparison.Ordinal)) ||
-                    !Guid.TryParseExact(stem, "D", out _) ||
-                    IsReparsePoint(file))
+                var age = now - File.GetLastWriteTimeUtc(file);
+                var delete = age > maxAge;
+                if (!delete && age > orphanAge)
                 {
-                    continue;
+                    delete = !await IsJobKnownAsync(stem, ct).ConfigureAwait(false);
                 }
 
-                try
+                if (delete)
                 {
-                    var age = now - File.GetLastWriteTimeUtc(file);
-                    var delete = age > maxAge;
-                    if (!delete && age > orphanAge)
-                    {
-                        delete = !await IsJobKnownAsync(stem, ct).ConfigureAwait(false);
-                    }
-
-                    if (delete)
-                    {
-                        File.Delete(file);
-                    }
+                    File.Delete(file);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogWarning(ex, "Could not sweep scratch file {FileName}.", name);
-                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Could not sweep scratch file {FileName}.", name);
             }
         }
     }
@@ -688,7 +678,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
     private async ValueTask<bool> IsJobKnownAsync(string jobId, CancellationToken ct)
     {
-        if (_jobs.TryGetValue(jobId, out var job) && string.Equals(StringComparison.Ordinal))
+        if (_jobs.ContainsKey(jobId))
         {
             return true;
         }
@@ -740,7 +730,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         };
         await RecordAuditAsync(
             ToDescriptor(cancelled),
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid), new Claim("tenant_id")], "JobAuth")),
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userSid)], "JobAuth")),
             AuditEventTypes.AsyncJobCancelled,
             "ALLOW",
             "Job cancelled.",
@@ -761,8 +751,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             return;
         }
 
-        if (!string.Equals(StringComparison.Ordinal) ||
-            !IsSameOwnerSid(job.SubmittedByUserId, signal.RequesterSid))
+        if (!IsSameOwnerSid(job.SubmittedByUserId, signal.RequesterSid))
         {
             // Not requested by the job's owner: a forged or misrouted signal changes nothing.
             _logger.LogWarning("Ignored async job cancel signal for job {JobId}: requester is not the owner.", LogSanitizer.Sanitize(signal.JobId));
@@ -880,8 +869,8 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
     }
 
     /// <summary>
-    /// Records a DENY event for a Zero-IDOR mismatch. Attributed to the requesting tenant/actor only;
-    /// the foreign owner and tenant of the job are never written. Best effort: the denial itself is already enforced.
+    /// Records a DENY event for a Zero-IDOR mismatch. Attributed to the requesting actor only;
+    /// the foreign owner of the job is never written. Best effort: the denial itself is already enforced.
     /// </summary>
     private async Task RecordAccessDeniedAsync(string jobId, string requesterSid, CancellationToken ct)
     {

@@ -187,7 +187,7 @@ public sealed partial class PermissionInboxService
 
     /// <summary>Pattern grants whose pattern matches at least one table of the domain.</summary>
     private async Task<(IReadOnlyList<Consent> Items, bool Truncated)> ListPatternGrantsAsync(
-Guid domainId, bool includeInactive, CancellationToken ct)
+        Guid domainId, bool includeInactive, CancellationToken ct)
     {
         var tables = await _domains!.ListDomainTablesAsync(domainId, MaxPatternMatchTables + 1, ct).ConfigureAwait(false) ?? [];
         var truncated = tables.Count > MaxPatternMatchTables;
@@ -221,7 +221,7 @@ Guid domainId, bool includeInactive, CancellationToken ct)
     }
 
     private async Task<(IReadOnlyList<CatalogVisibilityGrant> Items, bool Truncated)> ListCatalogGrantsAsync(
-ContainerRef container, bool includeInactive, CancellationToken ct)
+        ContainerRef container, bool includeInactive, CancellationToken ct)
     {
         if (_catalogGrants is null)
         {

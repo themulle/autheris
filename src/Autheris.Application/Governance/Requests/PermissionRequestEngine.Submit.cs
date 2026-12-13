@@ -66,7 +66,7 @@ public sealed partial class PermissionRequestEngine
         }
 
         await ConsentSubmissionGuards.CheckAccessRequestRateAsync(
-callerCtx.UserSid, _rateLimiter, _gatewayOptions, _discoveryOptions, ct).ConfigureAwait(false);
+            callerCtx.UserSid, _rateLimiter, _gatewayOptions, _discoveryOptions, ct).ConfigureAwait(false);
 
         var normalizedJustification = JustificationPolicy.Validate(submission.Justification);
 
@@ -579,7 +579,7 @@ callerCtx.UserSid, _rateLimiter, _gatewayOptions, _discoveryOptions, ct).Configu
     }
 
     private async Task<bool> HasCatalogVisibilityForTargetAsync(
-SecurityPrincipalContext caller, ContainerRef container, ContainerRef? assignedDomain, TableIdentifier table, CancellationToken ct)
+        SecurityPrincipalContext caller, ContainerRef container, ContainerRef? assignedDomain, TableIdentifier table, CancellationToken ct)
     {
         if (caller.GroupResolutionStatus != GroupResolutionStatus.Complete ||
             GroupResolutionClaims.HasAnyDegradedClaim(caller.Claims) ||

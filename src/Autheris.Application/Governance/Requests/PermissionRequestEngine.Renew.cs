@@ -68,8 +68,8 @@ public sealed partial class PermissionRequestEngine
         var consent = await _consentRepository.GetConsentByIdAsync(command.ConsentId, ct).ConfigureAwait(false);
         if (consent is null)
         {
-            // A catalog grant lives outside CONSENTS; report its non-renewability, but only inside the caller's tenant.
-            if (consent is null && _catalogVisibilityRepository is not null &&
+            // A catalog grant lives outside CONSENTS; report its non-renewability.
+            if (_catalogVisibilityRepository is not null &&
                 await _catalogVisibilityRepository.GetByIdAsync(command.ConsentId, ct).ConfigureAwait(false) is not null)
             {
                 await RecordRenewalDeniedAsync(renewer, command.ConsentId, newValidTo, justification, CatalogGrantNotRenewableCode, ct).ConfigureAwait(false);
@@ -168,7 +168,7 @@ public sealed partial class PermissionRequestEngine
                 // consent is rolled back as well, so BOTH grants end up revoked (no silent extension, access lost).
                 // The superseded consent always ends at renewal; if it cannot be ended the renewal is rolled back.
                 var ended = await _consentRepository.RevokeSystemConsentByIdAsync(
-consent.Id, renewer.UserSid, "Renewed by approver.", SystemRevocationKind.Renewal, created.Id, ct).ConfigureAwait(false);
+                    consent.Id, renewer.UserSid, "Renewed by approver.", SystemRevocationKind.Renewal, created.Id, ct).ConfigureAwait(false);
                 if (!ended)
                 {
                     throw new InvalidOperationException("The superseded grant could not be ended during renewal.");
@@ -223,7 +223,7 @@ consent.Id, renewer.UserSid, "Renewed by approver.", SystemRevocationKind.Renewa
         try
         {
             var done = await _consentRepository!.RevokeSystemConsentByIdAsync(
-created.Id, actor, "Renewal rolled back.", SystemRevocationKind.RenewalRollback, renewedConsentId: null, CancellationToken.None).ConfigureAwait(false);
+                created.Id, actor, "Renewal rolled back.", SystemRevocationKind.RenewalRollback, renewedConsentId: null, CancellationToken.None).ConfigureAwait(false);
             if (done)
             {
                 return;
@@ -259,7 +259,7 @@ created.Id, actor, "Renewal rolled back.", SystemRevocationKind.RenewalRollback,
         CancellationToken ct)
     {
         var approverSet = await _approverResolver.ResolveAsync(
-requestKind, PermissionTarget.ForTable(consent.TableIdentifier), probe.RequesterSid, probe.RequestedGranteeRef, ct).ConfigureAwait(false);
+            requestKind, PermissionTarget.ForTable(consent.TableIdentifier), probe.RequesterSid, probe.RequestedGranteeRef, ct).ConfigureAwait(false);
         var capacity = await _approverEligibility.EvaluateAsync(renewer, approverSet, ct).ConfigureAwait(false);
         if (!capacity.HasValue)
         {

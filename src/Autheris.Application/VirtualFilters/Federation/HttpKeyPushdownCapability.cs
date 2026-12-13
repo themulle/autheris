@@ -150,7 +150,7 @@ public readonly record struct HttpKeyPushdownCapability(HttpKeyPushdownKind Kind
         };
     }
 
-    /// <summary>Same rules as the executor: well-formed, and not a name the gateway sets itself (tenant, api key).</summary>
+    /// <summary>Same rules as the executor: well-formed, and not a name the gateway reserves or sets itself (api key).</summary>
     private static bool IsUsableName(string? name, HttpEndpointDescriptor descriptor)
     {
         if (string.IsNullOrEmpty(name) || name.Length > MaxNameLength)
@@ -175,9 +175,7 @@ public readonly record struct HttpKeyPushdownCapability(HttpKeyPushdownKind Kind
             }
         }
 
-        return !IsDescriptorReserved(name) &&
-               !IsDescriptorReserved(name) &&
-               !IsDescriptorReserved(descriptor.ApiKeyHeaderName, name);
+        return !IsDescriptorReserved(descriptor.ApiKeyHeaderName, name);
     }
 
     private static bool IsDescriptorReserved(string? reserved, string name) =>

@@ -107,7 +107,7 @@ public class AccessPlanningService : IAccessPlanningService
             if (hasParsedGrantee && granteeType == GranteeType.Group)
             {
                 var sod = await _separationOfDuties.CheckGroupMembershipAsync(
-caller, actorSid, null, null, granteeId, ct).ConfigureAwait(false);
+                    caller, actorSid, null, null, granteeId, ct).ConfigureAwait(false);
                 if (!sod.Allowed)
                 {
                     throw new SecurityException($"Self-grant is not allowed: {sod.Reason}");
@@ -207,13 +207,9 @@ caller, actorSid, null, null, granteeId, ct).ConfigureAwait(false);
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSid);
-        var claimTenant = caller is not null
-            ? TenantClaimReader.Read(caller)
-            : default;
-
         var tableId = ParseTableIdentifier(request.DatasetId);
         var meta = await _tableRepo.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
-        if (!Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(meta, allowDiscoveryHidden: true))
+        if (!Autheris.Application.Catalog.CatalogTargetEligibility.IsEligibleTarget(meta, allowDiscoveryHidden: true))
         {
             meta = null;
         }
@@ -257,7 +253,7 @@ caller, actorSid, null, null, granteeId, ct).ConfigureAwait(false);
 
         // every individual (user) principal needs a mandatory, class-bounded validUntil already at planning time.
         await EnsureGrantsAllowedAsync(
-caller, actorSid, request, meta, diffs, now,
+            caller, actorSid, request, meta, diffs, now,
             ActorIdentifiers.Collect(caller, actorSid, null), isApply: false, ct).ConfigureAwait(false);
 
         var planId = $"plan_{Guid.NewGuid():N}";
@@ -346,8 +342,6 @@ caller, actorSid, request, meta, diffs, now,
         ClaimsPrincipal? caller = null,
         CancellationToken ct = default)
     {
-        // GOV-04: the tuples are scoped to the caller tenant only; a missing tenant is never replaced by a domain or default.
-
         var consentRepository = _consentRepository
             ?? throw new SecurityException("Access plans are applied as grant records; no grant store is available.");
 
@@ -370,13 +364,14 @@ caller, actorSid, request, meta, diffs, now,
 
             // Re-evaluated at apply time before consuming the confirmation token so stale or invalid plans do not burn it.
             var applyMeta = await _tableRepo.GetTableMetadataAsync(tableId, innerCt).ConfigureAwait(false);
-            if (!Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(applyMeta, allowDiscoveryHidden: true))
+            if (!Autheris.Application.Catalog.CatalogTargetEligibility.IsEligibleTarget(applyMeta, allowDiscoveryHidden: true))
             {
                 applyMeta = null;
             }
+
             now = _time.GetUtcNow();
             var maxValidTo = await EnsureGrantsAllowedAsync(
-caller, actorSid, plan.Request, applyMeta, plan.Result.Diffs, now,
+                caller, actorSid, plan.Request, applyMeta, plan.Result.Diffs, now,
                 ActorIdentifiers.Collect(caller, actorSid, null), isApply: true, innerCt).ConfigureAwait(false);
             if (applyMeta is null)
             {
@@ -440,7 +435,7 @@ caller, actorSid, plan.Request, applyMeta, plan.Result.Diffs, now,
 
     /// <summary>
     /// The checks every apply shares (SR-L-06, ADR-03): the plan exists, has the expected kind, is unexpired, belongs to the confirming
-    /// administrator and tenant, the confirmation token matches the confirmed token, is valid and unexpired, and is consumed once cluster-wide.
+    /// administrator, the confirmation token matches the confirmed token, is valid and unexpired, and is consumed once cluster-wide.
     /// </summary>
     private async Task<StoredAccessPlan> ConsumeConfirmedPlanAsync(
         AdminApplyAccessRequest request,
@@ -474,13 +469,11 @@ caller, actorSid, plan.Request, applyMeta, plan.Result.Diffs, now,
             throw new SecurityException($"Plan '{request.PlanId}' has expired.");
         }
 
-        // SR-L-06: apply is bound to the confirming administrator and the planning tenant.
+        // SR-L-06: apply is bound to the confirming administrator.
         if (!string.Equals(stored.AdminSid, adminSid, StringComparison.OrdinalIgnoreCase))
         {
             throw new SecurityException("Plan confirmation must be performed by the initiating administrator.");
         }
-        throw new SecurityException("Plan belongs to a different tenant.");
-        
 
         if (string.IsNullOrWhiteSpace(stored.ConfirmedTokenHash) ||
             !CryptographicOperations.FixedTimeEquals(
@@ -604,7 +597,6 @@ caller, actorSid, plan.Request, applyMeta, plan.Result.Diffs, now,
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSid);
 
-        DatasourceSecretRefPolicy.RequireOwnDomain(request.Domain, isClusterAdmin);
         var datasourceId = $"{request.Domain.ToLowerInvariant()}.{request.Name.ToLowerInvariant()}";
         string? secretRef = null;
         IKeyVaultSecretProvider? inlineStore = null;
@@ -631,7 +623,6 @@ caller, actorSid, plan.Request, applyMeta, plan.Result.Diffs, now,
             {
                 var probeSchema = string.IsNullOrWhiteSpace(resolvedConn.DefaultSchema) ? "default" : resolvedConn.DefaultSchema;
                 if (_protectionProvider is not null &&
-                    TenantId.TryParse(out var resolvedTenant) &&
                     TableIdentifier.TryCreate(request.Domain, probeSchema, request.Name, out var candidateTable))
                 {
                     var snap = await _protectionProvider.GetAsync(candidateTable, ct).ConfigureAwait(false);

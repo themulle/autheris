@@ -532,7 +532,7 @@ public sealed partial class DeputyRelationService
     }
 
     private async Task<(ResolvedDeputyIdentity? Identity, DeputyIdentityFailure Failure)> ResolveCachedAsync(
-string? identifier, Dictionary<string, (ResolvedDeputyIdentity?, DeputyIdentityFailure)> cache, CancellationToken ct)
+        string? identifier, Dictionary<string, (ResolvedDeputyIdentity?, DeputyIdentityFailure)> cache, CancellationToken ct)
     {
         var key = identifier?.Trim() ?? string.Empty;
         if (!cache.TryGetValue(key, out var hit))

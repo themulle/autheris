@@ -63,8 +63,8 @@ public static class UsageTariffCalculator
     private const decimal MicrosPerUnit = 1_000_000m;
 
     /// <summary>
-    /// Resolves the tariff version active on <paramref name="dayUtc"/> for <paramref name="tenantId"/> and
-    /// <paramref name="dataSource"/> in precedence order: <c>(t, s)</c>, <c>(t, *)</c>, <c>(*, s)</c>, <c>(*, *)</c>.
+    /// Resolves the tariff version active on <paramref name="dayUtc"/> for <paramref name="dataSource"/> in precedence order:
+    /// the exact data source, then the wildcard <c>*</c>.
     /// </summary>
     public static UsageTariffVersion? ResolveTariff(
         DateOnly dayUtc,
@@ -78,8 +78,6 @@ public static class UsageTariffCalculator
         }
 
         return FindMatch(dataSource, dayUtc, tariffs)
-            ?? FindMatch("*", dayUtc, tariffs)
-            ?? FindMatch(dataSource, dayUtc, tariffs)
             ?? FindMatch("*", dayUtc, tariffs);
     }
 
@@ -185,8 +183,7 @@ public static class UsageTariffCalculator
         for (int i = 0; i < tariffs.Count; i++)
         {
             var candidate = tariffs[i];
-            if (!string.Equals(StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(candidate.DataSource, dataSource, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(candidate.DataSource, dataSource, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

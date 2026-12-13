@@ -101,7 +101,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
             var snapshot = await _tables.GetDatasetSettingsAsync(gate.Table, gate.IncludeInactive, ct).ConfigureAwait(false);
             if (snapshot is not null)
             {
-                // The protection row of the caller's tenant is part of the entity tag (never another tenant's).
+                // The protection row is part of the entity tag.
                 snapshot = snapshot with { Protection = await _tables.GetTableProtectionAsync(gate.Table, ct).ConfigureAwait(false) };
             }
 
@@ -156,8 +156,8 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
             return new DatasetCatalogResult(DatasetCatalogOutcome.Unavailable);
         }
 
-        // Tenant rule of structural changes: a table outside the request tenant answers like an unknown one, also for a mixed body and on a dry run.
-        if ((structural || hasProtection) && !MayMutate(caller, before))
+        // Scope rule of structural changes: a table outside the governance domain answers like an unknown one, also for a mixed body and on a dry run.
+        if ((structural || hasProtection) && !MayMutate(before))
         {
             return await NotFoundWithProbeAsync(new DatasetCatalogResult(DatasetCatalogOutcome.NotFound), actor, dryRun, ct).ConfigureAwait(false);
         }
@@ -415,9 +415,9 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
         return failure;
     }
 
-    private bool MayMutate(ClaimsPrincipal? principal, DatasetSettingsSnapshot snapshot) =>
+    private static bool MayMutate(DatasetSettingsSnapshot snapshot) =>
         snapshot.Target is { } target &&
-        DatasetMutationScope.MayMutate(principal, target);
+        DatasetMutationScope.MayMutate(target);
 
     private static bool IsValidStateReason(string reason)
     {
@@ -659,8 +659,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
     private async Task<Gate> AuthorizeAsync(ClaimsPrincipal? principal, string? datasetId, bool inactiveWanted, CancellationToken ct)
     {
         var notFound = new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
-        var resolution = CallerScopeResolver.ResolutionOf(principal);
-        var scope = CallerScopeResolver.Resolve(principal, resolution);
+        var scope = CallerScopeResolver.Resolve(principal);
         if (scope == CallerScope.None || principal is null)
         {
             return new Gate(notFound, null, default);
@@ -715,8 +714,8 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
             return new Gate(notFound, caller.IsAdmin ? null : caller, default);
         }
 
-        // DT-SC-08: virtual tables / semantic models are tenant-scoped objects; the catalog-owner widening is physical metadata only. A caller
-        // that is not the global administrator reaches only the semantic tables of its own tenant schema (identical NotFound otherwise).
+        // DT-SC-08: the catalog-owner widening is physical metadata only. A caller that is not the global administrator reaches only the
+        // semantic tables of the governance domain's semantic schema (identical NotFound otherwise).
         if (scope != CallerScope.Global &&
             SemanticVirtualTables.IsInSemanticDomain(table) &&
             !string.Equals(table.Schema, SemanticVirtualTables.DomainSchema(), StringComparison.Ordinal))
@@ -938,8 +937,8 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
         {
             return;
         }
-        var resolution = CallerScopeResolver.ResolutionOf(caller);
-        var scope = CallerScopeResolver.Resolve(caller, resolution);
+
+        var scope = CallerScopeResolver.Resolve(caller);
         if (scope == CallerScope.None || caller is null || scope is CallerScope.Global or CallerScope.CatalogOwner)
         {
             return;

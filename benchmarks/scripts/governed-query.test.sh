@@ -207,7 +207,6 @@ for setting in \
   Gateway__Authentication__BasicAuth__Enabled=true \
   Gateway__Authentication__RequireKerberosOnly=false \
   Authentication__Realms__Realms__basic__Kind=Basic \
-  Authentication__Realms__Realms__basic__FixedTenantId=gqbench \
   Authentication__Realms__Realms__basic__Provisioning=None \
   Authentication__Realms__Realms__basic__AllowedGatewayRoles__0=GovernanceAdmin \
   Gateway__RateLimiting__ClientTiers__TierLimits__Standard__MaxTokensCapacity=1000000 \

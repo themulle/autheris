@@ -33,10 +33,6 @@ public static partial class UsageTariffValidation
         string prefix = "")
     {
         ArgumentNullException.ThrowIfNull(failures);
-if (!string.Equals("*", StringComparison.Ordinal) && false)
-        {
-            failures.Add($"{prefix}TenantId '' must be '*' or a valid tenant identifier.");
-        }
 
         if (string.IsNullOrWhiteSpace(dataSource) || dataSource.Length > MaxIdentifierLength)
         {

@@ -133,8 +133,8 @@ public sealed class McpSessionStore : IMcpSessionStore
         var safeCreatedSessionId = sessionId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
         var safeCreatedSpn = servicePrincipalId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
         var safeCreatedUserSid = (userSid ?? "none").Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
-        _logger.LogInformation("Created new MCP session {SessionId} for principal {PrincipalId} (UserSid: {UserSid}) in tenant {TenantId}.",
-            safeCreatedSessionId, safeCreatedSpn, safeCreatedUserSid, validatedTenant.Value);
+        _logger.LogInformation("Created new MCP session {SessionId} for principal {PrincipalId} (UserSid: {UserSid}).",
+            safeCreatedSessionId, safeCreatedSpn, safeCreatedUserSid);
 
         return session;
     }
