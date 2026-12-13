@@ -671,7 +671,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         await f.SeedAsync();
         var inner = f.Repo;
         var repo = Substitute.For<IAccessProfileRepository>();
-        repo.GetProfileAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ci => inner.GetProfileAsync(ci.ArgAt<string>(1)));
+        repo.GetProfileAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ci => inner.GetProfileAsync(ci.ArgAt<string>(0)));
         repo.DecideAssignmentAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>())
             .Returns<Task<AccessProfileAssignment>>(async _ =>
             {

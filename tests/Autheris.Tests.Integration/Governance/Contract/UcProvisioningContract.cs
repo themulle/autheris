@@ -17,8 +17,8 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
 /// Contract suite for <c>IUcProvisioningStore</c> across PostgreSQL and SQL Server (issue #1122): the desired-state read returns
-/// only non-revoked table consents of the tenant on the data source; the ledger is keyed per data source, securable, principal
-/// external id and privilege; feedback rows are tenant scoped; every write commits atomically with its audit entries.
+/// only non-revoked table consents on the data source; the ledger is keyed per data source, securable, principal external id and
+/// privilege; feedback rows are scoped to their data source; every write commits atomically with its audit entries.
 /// </summary>
 public abstract class UcProvisioningContract : GovernanceContractBase
 {
@@ -43,7 +43,6 @@ public abstract class UcProvisioningContract : GovernanceContractBase
         };
         var saved = await Store.TableMetadata.UpsertTableMetadataAsync(table);
         await OpenDomainSeeder.AssignToOpenDomainAsync(Store.Services, id, Owner);
-        await OpenDomainSeeder.AssignToOpenDomainAsync(Store.Services, id, Owner);
         return saved;
     }
 
@@ -56,7 +55,8 @@ public abstract class UcProvisioningContract : GovernanceContractBase
             GranteeType = GranteeType.User,
             GranteeSid = Grantee,
             ValidFrom = DateTimeOffset.UtcNow.AddMinutes(-10),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(10)        });
+            ValidTo = DateTimeOffset.UtcNow.AddDays(10)
+        });
 
     private static UcLedgerEntry Entry(string source, string table = "orders", string principalId = "8b0c4b5e-6f0e-4a63-9a5e-1b2a4f9d7c11", UcLedgerState state = UcLedgerState.Pending) => new()
     {
@@ -89,17 +89,19 @@ public abstract class UcProvisioningContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: reads are scoped to the data source and return only the addressed consent rows.
         if (!Store.IsAvailable) return;
 
         var source = NewSource();
         var table = await SeedTableAsync(source, "orders");
         var consentA = await GrantAsync(table.Identifier);
-        await Repo.SaveFeedbackAsync(source, 1, [], [], [], CancellationToken.None);
+        await Repo.SaveFeedbackAsync(source, 1, [Feedback(consentA.Id, source, UcGrantState.Provisioned)], [], [], CancellationToken.None);
+        var elsewhere = NewSource();
 
         (await Repo.ListTableConsentsAsync(source, DateTimeOffset.UtcNow, CancellationToken.None)).Select(c => c.Id).ShouldBe([consentA.Id]);
-        (await Repo.ListTableConsentsAsync(source, DateTimeOffset.UtcNow, CancellationToken.None)).ShouldBeEmpty();
-        (await Repo.ListFeedbackAsync(source, CancellationToken.None)).ShouldBeEmpty();
-        (await Repo.GetFeedbackAsync([consentA.Id], CancellationToken.None)).ShouldBeEmpty();
+        (await Repo.ListTableConsentsAsync(elsewhere, DateTimeOffset.UtcNow, CancellationToken.None)).ShouldBeEmpty();
+        (await Repo.ListFeedbackAsync(elsewhere, CancellationToken.None)).ShouldBeEmpty();
+        (await Repo.GetFeedbackAsync([Guid.NewGuid()], CancellationToken.None)).ShouldBeEmpty();
         (await Repo.GetFeedbackAsync([consentA.Id], CancellationToken.None))[consentA.Id].State.ShouldBe(UcGrantState.Provisioned);
     }
 
@@ -107,34 +109,34 @@ public abstract class UcProvisioningContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: a feedback batch carrying a row of another data source is refused as a whole.
         if (!Store.IsAvailable) return;
 
         var source = NewSource();
+        var elsewhere = NewSource();
         var consentId = Guid.NewGuid();
-        await Repo.SaveFeedbackAsync(source, 1, [], [], [], CancellationToken.None);
+        await Repo.SaveFeedbackAsync(source, 1, [Feedback(consentId, source, UcGrantState.Provisioned)], [], [], CancellationToken.None);
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            Repo.SaveFeedbackAsync(source, 1, [], [], [], CancellationToken.None));
-        await Should.ThrowAsync<ArgumentException>(() =>
-            Repo.SaveFeedbackAsync(source, 1, [], [], [], CancellationToken.None));
+            Repo.SaveFeedbackAsync(source, 1, [Feedback(consentId, elsewhere, UcGrantState.Failed, "UC_FORBIDDEN")], [], [], CancellationToken.None));
 
-        // The same consent id under another tenant is another row.
-        await Repo.SaveFeedbackAsync(source, 1, [], [], [], CancellationToken.None);
-        (await Repo.GetFeedbackAsync([consentId], CancellationToken.None))[consentId].State.ShouldBe(UcGrantState.Provisioned);
-        (await Repo.GetFeedbackAsync([consentId], CancellationToken.None))[consentId].ReasonCode.ShouldBe("UC_FORBIDDEN");
+        var stored = (await Repo.GetFeedbackAsync([consentId], CancellationToken.None))[consentId];
+        stored.State.ShouldBe(UcGrantState.Provisioned);
+        stored.ReasonCode.ShouldBeNull();
+        (await Repo.ListFeedbackAsync(elsewhere, CancellationToken.None)).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a blank data source or a missing id list is refused instead.
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListTableConsentsAsync(default, "dbx", DateTimeOffset.UtcNow, CancellationToken.None));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListTableConsentsAsync("dbx", DateTimeOffset.UtcNow, CancellationToken.None));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListFeedbackAsync(default, "dbx", CancellationToken.None));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetFeedbackAsync([Guid.NewGuid()], CancellationToken.None));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.SaveFeedbackAsync(default, "dbx", 1, [], [], [], CancellationToken.None));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ListTableConsentsAsync(" ", DateTimeOffset.UtcNow, CancellationToken.None));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ListFeedbackAsync(" ", CancellationToken.None));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.GetFeedbackAsync(null!, CancellationToken.None));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.SaveFeedbackAsync(" ", 1, [], [], [], CancellationToken.None));
     }
 
     [RequiresContainerRuntimeFact]
@@ -145,7 +147,7 @@ public abstract class UcProvisioningContract : GovernanceContractBase
 
         var source = NewSource();
         var pending = Entry(source);
-        await Repo.SaveLedgerAsync(source, 1, [pending], [], CancellationToken.None);
+        await Repo.SaveLedgerAsync(source, 1, [pending], [Audit("uc:" + source)], CancellationToken.None);
         var applied = pending with { State = UcLedgerState.Applied, AppliedAt = Now, VerifiedAt = Now, UpdatedAt = Now.AddMinutes(1) };
         await Repo.SaveLedgerAsync(source, 1, [applied], [], CancellationToken.None);
         await Repo.SaveLedgerAsync(source, 1, [applied], [], CancellationToken.None);
@@ -156,8 +158,8 @@ public abstract class UcProvisioningContract : GovernanceContractBase
         stored.VerifiedAt.ShouldBe(Now);
 
         var consentId = Guid.NewGuid();
-        await Repo.SaveFeedbackAsync(source, 1, [], [], [], CancellationToken.None);
-        await Repo.SaveFeedbackAsync(source, 1, [], [], [], CancellationToken.None);
+        await Repo.SaveFeedbackAsync(source, 1, [Feedback(consentId, source)], [], [], CancellationToken.None);
+        await Repo.SaveFeedbackAsync(source, 1, [Feedback(consentId, source, UcGrantState.Provisioned)], [], [], CancellationToken.None);
         (await Repo.ListFeedbackAsync(source, CancellationToken.None)).ShouldHaveSingleItem().State.ShouldBe(UcGrantState.Provisioned);
     }
 
@@ -215,7 +217,7 @@ public abstract class UcProvisioningContract : GovernanceContractBase
         // Feedback lookups above the batch size are split into batches, never truncated.
         var source = NewSource();
         var ids = Enumerable.Range(0, UcProvisioningStore.ConsentPageSize * 2 + 3).Select(_ => Guid.NewGuid()).ToList();
-        await Repo.SaveFeedbackAsync(source, 1, [], [], [], CancellationToken.None);
+        await Repo.SaveFeedbackAsync(source, 1, [Feedback(ids[0], source), Feedback(ids[^1], source)], [], [], CancellationToken.None);
 
         var found = await Repo.GetFeedbackAsync(ids, CancellationToken.None);
         found.Keys.ShouldBe(new[] { ids[0], ids[^1] }, ignoreOrder: true);
@@ -235,14 +237,15 @@ public abstract class UcProvisioningContract : GovernanceContractBase
         var authority = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Grantee.Value)            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Grantee.Value)
+            ], "test")));
         await Store.Consents.RevokeConsentAsync(revoked.Id, Grantee, "revoked in contract test", authority);
 
         (await Repo.ListTableConsentsAsync(source, DateTimeOffset.UtcNow, CancellationToken.None)).Select(c => c.Id).ShouldBe([kept.Id]);
 
         var entry = Entry(source);
         await Repo.SaveLedgerAsync(source, 1, [entry], [], CancellationToken.None);
-        await Repo.DeleteLedgerAsync(source, 1, [entry], [], CancellationToken.None);
+        await Repo.DeleteLedgerAsync(source, 1, [entry], [Audit("uc:" + source)], CancellationToken.None);
         (await Repo.ListLedgerAsync(source, CancellationToken.None)).ShouldBeEmpty();
         (await Repo.ListLedgerDataSourcesAsync(CancellationToken.None)).ShouldNotContain(source);
     }
@@ -278,7 +281,7 @@ public abstract class UcProvisioningContract : GovernanceContractBase
         await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() =>
             Repo.DeleteLedgerAsync(source, 6, [Entry(source)], [], CancellationToken.None));
         await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() =>
-            Repo.SaveFeedbackAsync(source, 6, [], [], [], CancellationToken.None));
+            Repo.SaveFeedbackAsync(source, 6, [Feedback(Guid.NewGuid(), source)], [], [], CancellationToken.None));
 
         (await Repo.ListLedgerAsync(source, CancellationToken.None)).ShouldHaveSingleItem().State.ShouldBe(UcLedgerState.Applied);
         await Repo.SaveLedgerAsync(source, 8, [Entry(source, "other")], [], CancellationToken.None);
@@ -315,18 +318,18 @@ public abstract class UcProvisioningContract : GovernanceContractBase
 
         var source = NewSource();
         var consentId = Guid.NewGuid();
-        await Repo.SaveFeedbackAsync(source, 1, [], [], [], CancellationToken.None);
+        await Repo.SaveFeedbackAsync(source, 1, [Feedback(consentId, source, UcGrantState.Provisioned)], [], [], CancellationToken.None);
 
         var broken = Audit("uc:broken", traceId: "\0" + new string('x', 300));
         await Should.ThrowAsync<Exception>(() =>
-            Repo.SaveFeedbackAsync(source, 1, [], [broken], [], CancellationToken.None));
+            Repo.SaveFeedbackAsync(source, 1, [Feedback(consentId, source, UcGrantState.Failed, "UC_FORBIDDEN")], [broken], [], CancellationToken.None));
 
         (await Repo.GetFeedbackAsync([consentId], CancellationToken.None))[consentId].State.ShouldBe(UcGrantState.Provisioned);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task Feedback_transitions_are_announced_as_consent_events_of_the_tenant()
+    public async Task Feedback_transitions_are_announced_as_consent_events()
     {
         if (!Store.IsAvailable) return;
 
@@ -336,7 +339,7 @@ public abstract class UcProvisioningContract : GovernanceContractBase
         var before = (await Store.ConsentEventOutbox.ReadFeedAsync(0, 1000)).Events.Count;
 
         await Repo.SaveFeedbackAsync(
-            source, 1, [], [],
+            source, 1, [Feedback(consent.Id, source, UcGrantState.Provisioned)], [],
             [new UcFeedbackEvent(consent.Id, table.Identifier, true, Now)], CancellationToken.None);
 
         var feed = (await Store.ConsentEventOutbox.ReadFeedAsync(0, 1000)).Events;
@@ -345,7 +348,6 @@ public abstract class UcProvisioningContract : GovernanceContractBase
         appended.Type.ShouldBe(Autheris.Application.ConsentRequests.Events.ConsentEventTypes.GrantProvisioned);
         appended.PayloadJson.ShouldContain(consent.Id.ToString());
         appended.PayloadJson.ShouldContain("PROVISIONED");
-        (await Store.ConsentEventOutbox.ReadFeedAsync(0, 1000)).Events.ShouldNotContain(e => e.PayloadJson.Contains(consent.Id.ToString()));
     }
 
     [RequiresContainerRuntimeFact]
@@ -357,11 +359,11 @@ public abstract class UcProvisioningContract : GovernanceContractBase
         var source = NewSource();
         var table = await SeedTableAsync(source, "orders");
         var consent = await GrantAsync(table.Identifier);
-        await Repo.SaveLedgerAsync(source, 5, [], [], CancellationToken.None);
+        await Repo.SaveLedgerAsync(source, 5, [], [Audit("uc:" + source)], CancellationToken.None);
         var since = (await Store.ConsentEventOutbox.ReadFeedAsync(0, 1000)).NextSince;
 
         await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() => Repo.SaveFeedbackAsync(
-            source, 4, [], [],
+            source, 4, [Feedback(consent.Id, source, UcGrantState.Provisioned)], [],
             [new UcFeedbackEvent(consent.Id, table.Identifier, true, Now)], CancellationToken.None));
         await Should.ThrowAsync<ArgumentException>(() => Repo.SaveFeedbackAsync(
             source, 5, [], [], [new UcFeedbackEvent(consent.Id, table.Identifier, true, Now)], CancellationToken.None));
@@ -369,21 +371,6 @@ public abstract class UcProvisioningContract : GovernanceContractBase
         (await Store.ConsentEventOutbox.ReadFeedAsync(since, 1000)).Events
             .ShouldNotContain(e => e.PayloadJson.Contains(consent.Id.ToString()));
         (await Repo.GetFeedbackAsync([consent.Id], CancellationToken.None)).ShouldBeEmpty();
-    }
-
-    [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
-    public async Task Feedback_tenants_lists_only_tenants_with_unrevoked_rows_on_the_source()
-    {
-        if (!Store.IsAvailable) return;
-
-        var source = NewSource();
-        await Repo.SaveFeedbackAsync(source, 1, [], [], [], CancellationToken.None);
-        await Repo.SaveFeedbackAsync(source, 1, [], [], [], CancellationToken.None);
-        var elsewhere = NewSource();
-        await Repo.SaveFeedbackAsync(elsewhere, 1, [], [], [], CancellationToken.None);
-
-        (await Repo.ListFeedbackTenantsAsync(source, CancellationToken.None)).ShouldBe([]);
     }
 
     [RequiresContainerRuntimeFact]
@@ -397,26 +384,6 @@ public abstract class UcProvisioningContract : GovernanceContractBase
         await Should.ThrowAsync<ArgumentException>(() =>
             Repo.SaveLedgerAsync(source, 1, [Entry(source) with { LastErrorCode = new string('E', 65) }], [], CancellationToken.None));
         (await Repo.ListLedgerAsync(source, CancellationToken.None)).ShouldBeEmpty();
-    }
-
-    [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
-    public async Task Consent_tenants_lists_every_tenant_with_an_active_consent_on_the_source()
-    {
-        if (!Store.IsAvailable) return;
-
-        var source = NewSource();
-        var table = await SeedTableAsync(source, "orders");
-        await GrantAsync(table.Identifier);
-        await GrantAsync(table.Identifier);
-        var elsewhere = NewSource();
-        var other = await SeedTableAsync(elsewhere, "orders");
-        await GrantAsync(other.Identifier);
-
-        (await Repo.ListConsentTenantsAsync(source, DateTimeOffset.UtcNow, CancellationToken.None))
-            .OrderBy(t => t.Value, StringComparer.Ordinal)
-            .ShouldBe(new[] { Store.TenantA, Store.TenantB }.OrderBy(t => t.Value, StringComparer.Ordinal));
-        (await Repo.ListConsentTenantsAsync(NewSource(), DateTimeOffset.UtcNow, CancellationToken.None)).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -466,7 +433,7 @@ public abstract class UcProvisioningContract : GovernanceContractBase
             Repo.ClaimFenceAsync(source, 4, CancellationToken.None));
 
         await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() =>
-            Repo.SaveLedgerAsync(source, 4, [Entry(source)], [], CancellationToken.None));
+            Repo.SaveLedgerAsync(source, 4, [Entry(source)], [Audit(source + ":main.sales.orders")], CancellationToken.None));
 
         (await Repo.ListLedgerAsync(source, CancellationToken.None)).ShouldBeEmpty();
     }
@@ -498,7 +465,7 @@ public abstract class UcProvisioningContract : GovernanceContractBase
 
         // Stale token cannot save or complete an intent.
         await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() =>
-            Repo.CompleteRevertIntentAsync(source, 9, intent.Id, [], CancellationToken.None));
+            Repo.CompleteRevertIntentAsync(source, 9, intent.Id, [Audit(source + ":main.sales.orders")], CancellationToken.None));
         (await Repo.ListRevertIntentsAsync(source, CancellationToken.None)).Count.ShouldBe(1);
 
         // Valid token deletes the intent and writes the outcome audit in one transaction.

@@ -13,7 +13,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
 /// Contract suite for <c>ITableWritePolicyRepository</c> across PostgreSQL and SQL Server engines (issue #1154):
-/// tenant isolation, idempotent upsert, delete visibility, and schema step 0049 persistence round-trip.
+/// key isolation, idempotent upsert, delete visibility, and schema step 0049 persistence round-trip.
 /// </summary>
 public abstract class TableWritePolicyContract : GovernanceContractBase
 {
@@ -36,26 +36,29 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
     [RequiresContainerRuntimeFact]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: a read returns only the policy of its table.
         if (!Store.IsAvailable) return;
 
         var tableId = await Store.SeedCatalogTableAsync();
+        var otherTableId = await Store.SeedCatalogTableAsync();
         await Repo.UpsertAsync(NewPolicy(tableId));
 
         (await Repo.GetAsync(tableId)).ShouldNotBeNull();
-        (await Repo.GetAsync(tableId)).ShouldBeNull();
+        (await Repo.GetAsync(otherTableId)).ShouldBeNull();
         (await Repo.ListAsync()).ShouldContain(p => p.TableId == tableId);
-        (await Repo.ListAsync()).ShouldNotContain(p => p.TableId == tableId);
+        (await Repo.ListAsync()).ShouldNotContain(p => p.TableId == otherTableId);
     }
 
     [RequiresContainerRuntimeFact]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: deleting the policy of another table leaves the stored policy untouched.
         if (!Store.IsAvailable) return;
 
         var tableId = await Store.SeedCatalogTableAsync();
         await Repo.UpsertAsync(NewPolicy(tableId, maxRows: 25));
 
-        (await Repo.DeleteAsync(tableId)).ShouldBeFalse();
+        (await Repo.DeleteAsync(Guid.NewGuid())).ShouldBeFalse();
         var intact = await Repo.GetAsync(tableId);
         intact.ShouldNotBeNull();
         intact!.MaxRowsPerStatement.ShouldBe(25);
@@ -64,12 +67,11 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
     [RequiresContainerRuntimeFact]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing policy is refused instead.
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListAsync());
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync(Guid.NewGuid()));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteAsync(Guid.NewGuid()));
-        Should.Throw<ArgumentException>(() => new TenantId("invalid tenant!"));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(null!));
+        (await Repo.ListAsync()).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -96,13 +98,13 @@ public abstract class TableWritePolicyContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        // Primary key (tenant_id, table_id) is per tenant: two tenants may store independent policies for the same table id.
+        // The primary key is the table id: a second upsert for the same table updates the policy instead of raising a key violation.
         var tableId = await Store.SeedCatalogTableAsync();
         await Repo.UpsertAsync(NewPolicy(tableId, maxRows: 10));
         await Repo.UpsertAsync(NewPolicy(tableId, maxRows: 20));
 
-        (await Repo.GetAsync(tableId))!.MaxRowsPerStatement.ShouldBe(10);
         (await Repo.GetAsync(tableId))!.MaxRowsPerStatement.ShouldBe(20);
+        (await Repo.ListAsync()).Count(p => p.TableId == tableId).ShouldBe(1);
     }
 
     [RequiresContainerRuntimeFact]

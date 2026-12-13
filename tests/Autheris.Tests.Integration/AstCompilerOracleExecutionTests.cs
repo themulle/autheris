@@ -66,14 +66,14 @@ public sealed class AstCompilerOracleExecutionTests
     private static InMemoryTableCatalog Catalog() => new(new[]
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
-            new CatalogColumn("ID", "NUMBER(10)"), new CatalogColumn("TENANT_ID", "VARCHAR2(64)"), new CatalogColumn("REGION", "VARCHAR2(20)"),
+            new CatalogColumn("ID", "NUMBER(10)"), new CatalogColumn("REGION", "VARCHAR2(20)"),
             new CatalogColumn("STATUS", "VARCHAR2(20)"), new CatalogColumn("AMOUNT", "NUMBER(18,2)"), new CatalogColumn("EMAIL", "VARCHAR2(200)")), 1),
         new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-            new CatalogColumn("ID", "NUMBER(10)"), new CatalogColumn("TENANT_ID", "VARCHAR2(64)"), new CatalogColumn("ORDER_ID", "NUMBER(10)")), 1),
+            new CatalogColumn("ID", "NUMBER(10)"), new CatalogColumn("ORDER_ID", "NUMBER(10)")), 1),
         new TableCatalogEntry(Org, ImmutableArray.Create(
-            new CatalogColumn("ID", "NUMBER(10)"), new CatalogColumn("TENANT_ID", "VARCHAR2(64)"), new CatalogColumn("PARENT_ID", "NUMBER(10)")), 1),
+            new CatalogColumn("ID", "NUMBER(10)"), new CatalogColumn("PARENT_ID", "NUMBER(10)")), 1),
         new TableCatalogEntry(Cyc, ImmutableArray.Create(
-            new CatalogColumn("ID", "NUMBER(10)"), new CatalogColumn("TENANT_ID", "VARCHAR2(64)"), new CatalogColumn("PARENT_ID", "NUMBER(10)")), 1)
+            new CatalogColumn("ID", "NUMBER(10)"), new CatalogColumn("PARENT_ID", "NUMBER(10)")), 1)
     }, AstCompilerOracleFixture.AppUser);
 
     private sealed class Policies : IPolicyPredicateProvider, IColumnMaskProvider
@@ -102,7 +102,8 @@ public sealed class AstCompilerOracleExecutionTests
         {
             RowFilters = _policies,
             Masks = _policies,
-            Catalog = Catalog()        }
+            Catalog = Catalog()
+        }
     };
 
     private async Task<List<object?[]>> RunAsync(string sql, IReadOnlyDictionary<string, object?>? client = null, bool translateDates = false, int? commandTimeoutSeconds = null, ClientNullShapes? nulls = null)
@@ -139,14 +140,15 @@ public sealed class AstCompilerOracleExecutionTests
     public async Task QuotedCteVsUnquotedPhysical_CaseVariants_AlwaysSecured(string sql)
     {
         // Review reproduction: the gateway sees a CTE, Oracle bound the unquoted-upper-cased reference to the physical ORDERS table
-        // and tenant "other" received rows 1-6 of all tenants. Now the reference is printed from the CTE definition.
+        // and the caller received every row of it unsecured. Now the reference is printed from the CTE definition.
         Ids(await RunAsync(sql)).ShouldBe(new List<int> { 1 });
     }
 
     [Fact]
     public async Task CteBodyReadingThePhysicalTable_IsSecured()
     {
-        Ids(await RunAsync("WITH \"orders\" AS (SELECT id FROM AUTH_APP.orders) SELECT id FROM \"orders\"")).ShouldBe(new List<int> { 5 });
+        _policies.Predicates[Orders] = RegionPolicy("US");
+        Ids(await RunAsync("WITH \"orders\" AS (SELECT id FROM AUTH_APP.orders) SELECT id FROM \"orders\"")).ShouldBe(new List<int> { 2, 4 });
     }
 
     // ---- gateway path: session semantics (SEC-ADG-14, INV-14) ----
@@ -156,7 +158,7 @@ public sealed class AstCompilerOracleExecutionTests
     {
         // Sanity: the hostile logon trigger really makes a raw session case-insensitive.
         // Pooling=false: a pooled session may already have been pinned by an earlier test.
-        (await _fx.RawHostileSessionCountAsync("SELECT COUNT(*) FROM AUTH_APP.ORDERS WHERE TENANT_ID = 'acme'")).ShouldBe(5);
+        (await _fx.RawHostileSessionCountAsync("SELECT COUNT(*) FROM AUTH_APP.ORDERS WHERE REGION = 'eu'")).ShouldBe(4);
 
         OracleConnection.ClearAllPools();
 
@@ -180,7 +182,7 @@ public sealed class AstCompilerOracleExecutionTests
     }
 
     [Fact]
-    public async Task SessionInitializer_SetsAnOpaqueIdentifier_NotTheTenant()
+    public async Task SessionInitializer_SetsAnOpaqueIdentifier()
     {
         await using var conn = await _factory.CreateOpenConnectionAsync(Options());
         await _sessions.InitializeSessionAsync(conn, "Oracle", requireTransaction: false);
@@ -188,7 +190,6 @@ public sealed class AstCompilerOracleExecutionTests
         check.CommandText = "SELECT SYS_CONTEXT('USERENV','CLIENT_IDENTIFIER') || '|' || SYS_CONTEXT('USERENV','MODULE') FROM DUAL";
         string value = (string)(await check.ExecuteScalarAsync())!;
         value.ShouldContain("|");
-        value.ShouldNotContain("tenant-secret-id");
         value.ShouldEndWith("autheris");
     }
 
@@ -237,43 +238,36 @@ public sealed class AstCompilerOracleExecutionTests
     {
         await using var conn = await _factory.CreateOpenConnectionAsync(Options());
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT id FROM AUTH_APP.ORDERS WHERE tenant_id = :t AND id <= :n AND tenant_id = :t ORDER BY id";
+        cmd.CommandText = "SELECT id FROM AUTH_APP.ORDERS WHERE region = :r AND id <= :n AND region = :r ORDER BY id";
         // Declared in the opposite order of first use: positional binding would swap the values.
         var n = cmd.CreateParameter(); n.ParameterName = "n"; n.Value = 3; cmd.Parameters.Add(n);
-        var t = cmd.CreateParameter(); t.ParameterName = "t"; t.Value = "acme"; cmd.Parameters.Add(t);
+        var r = cmd.CreateParameter(); r.ParameterName = "r"; r.Value = "EU"; cmd.Parameters.Add(r);
         var ids = new List<int>();
         await using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync()) ids.Add(Convert.ToInt32(reader.GetValue(0)));
-        ids.ShouldBe(new List<int> { 1, 2 });
+        ids.ShouldBe(new List<int> { 1, 3 });
     }
 
     // ---- RLS row visibility ----
 
     [Fact]
-    public async Task Tenant_SeesOnlyItsOwnRows_UnderAHostileCaseInsensitiveSession()
-    {
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 3, 4 });
-    }
-
-    [Fact]
-    public async Task CountStarFilter_IsEmulatedAndExecutes_WithinTheTenant()
+    public async Task CountStarFilter_IsEmulatedAndExecutes()
     {
         // CR-ADG-27: COUNT(*) FILTER is emulated with CASE WHEN ... THEN 1 END.
         var rows = await RunAsync("SELECT count(*) FILTER (WHERE id > 0) AS hit, count(*) FILTER (WHERE id > 1000) AS miss FROM orders");
-        Convert.ToInt32(rows[0][0]).ShouldBe(1);
+        Convert.ToInt32(rows[0][0]).ShouldBe(6);
         Convert.ToInt32(rows[0][1]).ShouldBe(0);
     }
 
     [Fact]
-    public async Task RecursiveCte_ExecutesAndOnlyReadsTheTenantsRows()
+    public async Task RecursiveCte_ExecutesAndOnlyReadsThePolicyRows()
     {
         // CR-ADG-29: the CTE name resolves to itself; the anchor reads the secured table.
+        _policies.Predicates[Orders] = RegionPolicy("US");
         var rows = await RunAsync(
             "WITH RECURSIVE chain (id, n) AS (SELECT id, 1 FROM orders UNION ALL SELECT id, CASE WHEN n = 1 THEN 2 ELSE 3 END FROM chain WHERE n < 3) SELECT id, n FROM chain");
         rows.ShouldNotBeEmpty();
-        rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 1 || id == 2 || id == 6);
+        rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 2 || id == 4);
         rows.Max(r => Convert.ToInt32(r[1])).ShouldBe(3);
         (rows.Count % 3).ShouldBe(0);
         await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync(
@@ -287,14 +281,13 @@ public sealed class AstCompilerOracleExecutionTests
     {
         var secured = Ids(await RunAsync("WITH RECURSIVE w(id) AS (SELECT id FROM org WHERE parent_id IS NULL UNION ALL SELECT o.id FROM org o JOIN w ON o.parent_id = w.id) SELECT id FROM w"));
 
-        // The unsecured baseline sums the ids of the same walk with an explicit tenant filter (raw driver use stays in the fixture).
+        // The unsecured baseline sums the ids of the same walk (raw driver use stays in the fixture).
         var unsecuredSum = await _fx.RawHostileSessionCountAsync(
-            "SELECT SUM(id) FROM (WITH w(id) AS (SELECT id FROM org WHERE parent_id IS NULL AND tenant_id = 'acme' " +
-            "UNION ALL SELECT o.id FROM org o JOIN w ON o.parent_id = w.id WHERE o.tenant_id = 'acme') SELECT id FROM w)");
+            "SELECT SUM(id) FROM (WITH w(id) AS (SELECT id FROM org WHERE parent_id IS NULL " +
+            "UNION ALL SELECT o.id FROM org o JOIN w ON o.parent_id = w.id) SELECT id FROM w)");
 
-        secured.ShouldBe(new List<int> { 1, 2, 3, 4 });
+        secured.ShouldBe(new List<int> { 1, 2, 3, 4, 5, 6 });
         secured.Sum().ShouldBe(unsecuredSum);
-        Ids(await RunAsync("WITH RECURSIVE w(id) AS (SELECT id FROM org WHERE parent_id IS NULL UNION ALL SELECT o.id FROM org o JOIN w ON o.parent_id = w.id) SELECT id FROM w")).ShouldBe(new List<int> { 5, 6 });
     }
 
     [Fact]
@@ -330,7 +323,7 @@ public sealed class AstCompilerOracleExecutionTests
     public async Task ConsentFilter_DenyAll_AndPolicySubquery()
     {
         _policies.Predicates[Orders] = RegionPolicy("EU");
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 3, 5, 6 });
 
         _policies.Predicates[Orders] = PolicyPredicate.DenyAll;
         (await RunAsync("SELECT id FROM orders WHERE 1 = 1 OR status = 'open'")).ShouldBeEmpty();
@@ -342,17 +335,19 @@ public sealed class AstCompilerOracleExecutionTests
                 new BinaryExpression(Col("ORDER_ID", "e"), BinaryOperator.Equal, new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier("autheris_target"), new SqlIdentifier("ID", true) }))),
                 null, null), null, null));
         _policies.Predicates[Orders] = PolicyPredicate.Create(correlated, new Dictionary<string, PolicyValue>());
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 6 });
     }
 
     [Fact]
     public async Task CteNamedLikeTheTable_UnionJoinSubquery_AreSecured()
     {
-        Ids(await RunAsync("WITH orders AS (SELECT id FROM AUTH_APP.orders) SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
+        _policies.Predicates[Orders] = RegionPolicy("US");
+        Ids(await RunAsync("WITH orders AS (SELECT id FROM AUTH_APP.orders) SELECT id FROM orders")).ShouldBe(new List<int> { 2, 4 });
         var rows = await RunAsync(
             "WITH o AS (SELECT id, status FROM orders) SELECT o.id FROM o JOIN orders p ON p.id = o.id WHERE o.id IN (SELECT id FROM orders) " +
             "UNION ALL SELECT id FROM orders WHERE id = (SELECT max(id) FROM orders)");
-        rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 1 || id == 2 || id == 6);
+        rows.ShouldNotBeEmpty();
+        rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 2 || id == 4);
     }
 
     [Theory]
@@ -381,45 +376,46 @@ public sealed class AstCompilerOracleExecutionTests
     }
 
     [Fact]
-    public async Task OptionalFilter_WithNull_ReturnsAllTenantRows()
+    public async Task OptionalFilter_WithNull_ReturnsAllRows()
     {
-        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)",             new Dictionary<string, object?> { ["r"] = null }, nulls: ClientNullShapes.Create(["r"]));
-        Ids(rows).ShouldBe(new List<int> { 1, 2, 6 });
+        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)", new Dictionary<string, object?> { ["r"] = null }, nulls: ClientNullShapes.Create(["r"]));
+        Ids(rows).ShouldBe(new List<int> { 1, 2, 3, 4, 5, 6 });
     }
 
     [Fact]
     public async Task OptionalFilter_WithValue_Filters()
     {
-        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)",             new Dictionary<string, object?> { ["r"] = "EU" });
-        Ids(rows).ShouldBe(new List<int> { 1, 6 });
+        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)", new Dictionary<string, object?> { ["r"] = "EU" });
+        Ids(rows).ShouldBe(new List<int> { 1, 3, 5, 6 });
     }
 
     [Theory]
-    [InlineData("region", new[] { 1, 6, 2 })]
-    [InlineData("status", new[] { 6, 1, 2 })]
-    [InlineData("unknown", new[] { 1, 2, 6 })]
-    [InlineData(null, new[] { 1, 2, 6 })]
+    [InlineData("region", new[] { 1, 3, 5, 6, 2, 4 })]
+    [InlineData("status", new[] { 4, 6, 1, 2, 3, 5 })]
+    [InlineData("unknown", new[] { 1, 2, 3, 4, 5, 6 })]
+    [InlineData(null, new[] { 1, 2, 3, 4, 5, 6 })]
     public async Task SelectableSort_OrdersByChosenKey(string? sort, int[] expected)
     {
-        var rows = await RunAsync("SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id",             new Dictionary<string, object?> { ["sort"] = sort }, nulls: sort is null ? ClientNullShapes.Create(["sort"]) : null);
+        var rows = await RunAsync("SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id", new Dictionary<string, object?> { ["sort"] = sort }, nulls: sort is null ? ClientNullShapes.Create(["sort"]) : null);
         OrderedIds(rows).ShouldBe(expected.ToList());
     }
 
     [Fact]
     public async Task SelectableSort_UnderRowPolicy_OrdersOnlyPolicyRows()
     {
-        // the sort runs over the rows the tenant predicate lets through; the other tenant's row 5 never appears
+        // the sort runs over the rows the row policy lets through; rows outside the policy never appear
         const string sql = "SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id";
-        OrderedIds(await RunAsync(sql, new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 6, 1, 2 });
-        OrderedIds(await RunAsync(sql, new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 5 });
+        _policies.Predicates[Orders] = RegionPolicy("EU");
+        OrderedIds(await RunAsync(sql, new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 6, 1, 3, 5 });
+        _policies.Predicates[Orders] = RegionPolicy("US");
+        OrderedIds(await RunAsync(sql, new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 4, 2 });
     }
 
     [Fact]
     public async Task ClientNamedParameter_And_PlanCacheRebinding()
     {
-        Ids(await RunAsync("SELECT id FROM orders WHERE status = __param_st", new Dictionary<string, object?> { ["st"] = "closed" })).ShouldBe(new List<int> { 6 });
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
+        Ids(await RunAsync("SELECT id FROM orders WHERE status = __param_st", new Dictionary<string, object?> { ["st"] = "closed" })).ShouldBe(new List<int> { 4, 6 });
+        Ids(await RunAsync("SELECT id FROM orders WHERE status = __param_st", new Dictionary<string, object?> { ["st"] = "open" })).ShouldBe(new List<int> { 1, 2, 3, 5 });
         _engine.CompileCache.Stats.Hits.ShouldBeGreaterThanOrEqualTo(1);
     }
 
@@ -431,15 +427,8 @@ public sealed class AstCompilerOracleExecutionTests
     [InlineData("acme\\")]
     public async Task HostileValues_AreJustValues(string hostile)
     {
-        (await RunAsync("SELECT id FROM orders")).ShouldBeEmpty();
-        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
         (await RunAsync("SELECT id FROM orders WHERE status = __param_s", new Dictionary<string, object?> { ["s"] = hostile })).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task EmptyTenantString_IsRejected_BecauseOracleTreatsItAsNull()
-    {
-        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders"));
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 4, 5, 6 });
     }
 
     // ---- masks ----
@@ -502,7 +491,7 @@ public sealed class AstCompilerOracleExecutionTests
         ex.Kind.ShouldBe(SqlLimitKind.InListItems);
         // 1000 items are accepted by Oracle
         string ok = "SELECT id FROM orders WHERE id IN (" + string.Join(",", Enumerable.Range(1, 1000)) + ")";
-        Ids(await RunAsync(ok)).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunAsync(ok)).ShouldBe(new List<int> { 1, 2, 3, 4, 5, 6 });
     }
 
     [Fact]
@@ -538,7 +527,7 @@ public sealed class AstCompilerOracleExecutionTests
         ("email", "'alice.smith@acme.example'"), ("region", "'EU'"), ("status", "'open'"), ("amount", "10.5"), ("id", "1")
     };
 
-    /// <summary>Row values of order 1 as literals: a function mapping is checked on constants, since a tenant predicate refuses raising functions of columns.</summary>
+    /// <summary>Row values of order 1 as literals: a function mapping is checked on constants, so a raising function never depends on the rows a row policy admits.</summary>
     private static string WithRowLiterals(string expression)
     {
         foreach (var (name, literal) in RowLiterals)
@@ -593,10 +582,11 @@ public sealed class AstCompilerOracleExecutionTests
     }
 
     [Fact]
-    public async Task ScalarSubqueryInTheSelectList_IsExecutedWithTheTenantCondition()
+    public async Task ScalarSubqueryInTheSelectList_IsExecutedWithTheRowPolicy()
     {
+        _policies.Predicates[Orders] = RegionPolicy("EU");
         var rows = await RunAsync("SELECT (SELECT count(*) FROM orders) AS n FROM orders WHERE id = 1");
         rows.Count.ShouldBe(1);
-        Convert.ToInt32(rows[0][0]).ShouldBe(3);   // the subquery sees the three rows of tenant acme only
+        Convert.ToInt32(rows[0][0]).ShouldBe(4);   // the subquery sees the four EU rows only
     }
 }

@@ -248,7 +248,7 @@ public sealed partial class AdvisoryRegressionTests
         Func<string, CancellationToken, Task<EffectiveScimGroupsResult>> onEffective) =>
         Wave2Proxy<IScimGroupStore>.Create((m, args) => m.Name switch
         {
-            "GetEffectiveGroupSidsForUserAsync" => onEffective((string)args![2]!, (CancellationToken)args[4]!),
+            "GetEffectiveGroupSidsForUserAsync" => onEffective((string)args![1]!, (CancellationToken)args[3]!),
             "GetGroupMembershipsForUserAsync" => Task.FromResult<IReadOnlyList<string>>([]),
             _ => throw new NotSupportedException(m.Name)
         });

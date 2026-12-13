@@ -12,7 +12,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
-/// Contract suite for <c>ISemanticManifestStore</c> (one manifest per tenant, saved by a single-statement upsert) across PostgreSQL and SQL Server engines.
+/// Contract suite for <c>ISemanticManifestStore</c> (one manifest per deployment, saved by a single-statement upsert) across PostgreSQL and SQL Server engines.
 /// The reserved semantic schema guard of the table metadata writer is pinned here as well, because it protects the virtual tables built from the manifest.
 /// </summary>
 public abstract class SemanticManifestContract : GovernanceContractBase
@@ -68,24 +68,13 @@ public abstract class SemanticManifestContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task Save_WithMismatchingTenantInRecord_Throws()
-    {
-        if (!Store.IsAvailable) return;
-
-        await Should.ThrowAsync<ArgumentException>(() => Manifests.SaveAsync(Sample(), default));
-
-        (await Manifests.GetAsync(default)).ShouldBeNull();
-        (await Manifests.GetAsync(default)).ShouldBeNull();
-    }
-
-    [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task UserSchemaNamedLikeTenantHash_CannotBeCreated_AndTheSemanticDomainIsReserved()
+    public async Task UserSchemaNamedLikeTheSemanticSchema_CannotBeCreated_AndTheSemanticDomainIsReserved()
     {
         if (!Store.IsAvailable) return;
         var hash = SemanticVirtualTables.DomainSchema();
 
-        // A real table with a tenant-hash schema name, and a semantic-domain table without the server-set marker, are refused.
+        // A real table with the semantic schema name, and a semantic-domain table without the server-set marker, are refused.
         await Should.ThrowAsync<GatewayInvalidQueryException>(() => Store.TableMetadata.UpsertTableMetadataAsync(TableOf("sales", hash, null), default));
         await Should.ThrowAsync<GatewayInvalidQueryException>(() => Store.TableMetadata.UpsertTableMetadataAsync(TableOf("semantic", hash, null), default));
         await Should.ThrowAsync<GatewayInvalidQueryException>(() => Store.TableMetadata.UpsertTableMetadataAsync(TableOf("semantic", "my_schema", "dbt"), default));
@@ -124,35 +113,39 @@ public abstract class SemanticManifestContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: the one stored manifest is read back exactly as saved.
         if (!Store.IsAvailable) return;
-        await Manifests.SaveAsync(Sample(), default);
+        var sample = Sample();
+        await Manifests.SaveAsync(sample, default);
 
-        (await Manifests.GetAsync(default)).ShouldBeNull();
+        (await Manifests.GetAsync(default)).ShouldBe(sample);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: each save replaces the one manifest as a whole; no partial row of an earlier save survives.
         if (!Store.IsAvailable) return;
         await Manifests.SaveAsync(Sample("a1"), default);
 
-        await Manifests.SaveAsync(Sample("b1", "{\"b\":1}", "hb"), default);
         await Manifests.SaveAsync(Sample("b2", "{\"b\":2}", "hb2"), default);
 
-        (await Manifests.GetAsync(default))!.Version.ShouldBe("a1");
-        (await Manifests.GetAsync(default))!.Version.ShouldBe("b2");
+        var loaded = await Manifests.GetAsync(default);
+        loaded!.Version.ShouldBe("b2");
+        loaded.Json.ShouldBe("{\"b\":2}");
+        loaded.ContentHash.ShouldBe("hb2");
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing manifest is refused instead.
         if (!Store.IsAvailable) return;
 
-        Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
-        await Should.ThrowAsync<ArgumentException>(() => Manifests.GetAsync(default));
-        await Should.ThrowAsync<ArgumentException>(() => Manifests.SaveAsync(Sample(), default));
+        await Should.ThrowAsync<ArgumentException>(() => Manifests.SaveAsync(null!, default));
+        (await Manifests.GetAsync(default)).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
@@ -176,7 +169,7 @@ public abstract class SemanticManifestContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        // The tenant key never raises a unique violation: concurrent first saves converge on one row.
+        // The singleton key never raises a unique violation: concurrent first saves converge on one row.
         await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Manifests.SaveAsync(Sample($"v{i}"), default)));
 
         (await Manifests.GetAsync(default)).ShouldNotBeNull();
@@ -187,7 +180,7 @@ public abstract class SemanticManifestContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        // One manifest per tenant, no list: repeated reads are stable.
+        // One manifest per deployment, no list: repeated reads are stable.
         await Manifests.SaveAsync(Sample(), default);
         var first = await Manifests.GetAsync(default);
         var second = await Manifests.GetAsync(default);
@@ -213,11 +206,10 @@ public abstract class SemanticManifestContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        // No soft delete: a tenant that never imported a manifest sees none, and a replaced manifest is never readable again.
+        // No soft delete: a replaced manifest is never readable again.
         await Manifests.SaveAsync(Sample("old", "{\"old\":1}", "ho"), default);
         await Manifests.SaveAsync(Sample("new", "{\"new\":1}", "hn"), default);
 
-        (await Manifests.GetAsync(default)).ShouldBeNull();
         (await Manifests.GetAsync(default))!.Json.ShouldBe("{\"new\":1}");
     }
 }

@@ -147,7 +147,7 @@ public sealed class Issue1096SecurityRemediationTests
         var domainId = Guid.NewGuid();
         var groupStore = NullFake.Create<IScimGroupStore>((m, args) => m.Name switch
         {
-            nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync) when (string)args![1]! == "default" =>
+            nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync) when (string)args![0]! == "default" =>
                 Task.FromResult(new EffectiveScimGroupsResult(new HashSet<string> { OwnerGroupA }, false)),
             _ => Task.FromResult(new EffectiveScimGroupsResult(new HashSet<string>(), false))
         });
@@ -239,7 +239,7 @@ public sealed class Issue1096SecurityRemediationTests
         var scimUser = new ScimUser("u-1", "ext-1", "alice", "Alice", "alice@example.test", true, null, Now, Now);
         var users = NullFake.Create<IScimUserStore>((m, args) =>
         {
-            if (args is { Length: >= 3 } && (string)args[1]! == "b2c" && (string)args[2]! is "u-1" or "alice" or "ext-1")
+            if (args is { Length: >= 2 } && (string)args[0]! == "b2c" && (string)args[1]! is "u-1" or "alice" or "ext-1")
             {
                 return Task.FromResult<ScimUser?>(scimUser);
             }
@@ -248,7 +248,7 @@ public sealed class Issue1096SecurityRemediationTests
         });
         var groups = NullFake.Create<IScimGroupStore>((m, args) => m.Name switch
         {
-            nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync) when (string)args![1]! == "b2c" && (string)args[2]! == "u-1" =>
+            nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync) when (string)args![0]! == "b2c" && (string)args[1]! == "u-1" =>
                 Task.FromResult(new EffectiveScimGroupsResult(new HashSet<string> { "realm:b2c:approvers" }, false)),
             _ => Task.FromResult(new EffectiveScimGroupsResult(new HashSet<string>(), false))
         });
@@ -582,7 +582,7 @@ public sealed class Issue1096SecurityRemediationTests
 
         return NullFake.Create<IGovernanceDomainRepository>((m, args) => m.Name switch
         {
-            nameof(IGovernanceDomainRepository.GetAsync) when args![1] is Guid g && map.TryGetValue(g, out var d) => Task.FromResult<GovernanceDomain?>(d),
+            nameof(IGovernanceDomainRepository.GetAsync) when args![0] is Guid g && map.TryGetValue(g, out var d) => Task.FromResult<GovernanceDomain?>(d),
             _ => NullFake.UseDefault
         });
     }
