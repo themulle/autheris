@@ -97,7 +97,6 @@ public sealed class GatewayStartupValidatorGoldenTests : IDisposable
             Dev("FederationSigning_KeyMissingAllowedInDevelopment", [.. federation]),
 
             // 10 SecuritySwitchReport (reports, never throws on its own)
-            Dev("SecuritySwitchReport_WebSqlBypassFlag", ("Insecure:danger_bypass_websql_governance", "true")),
             Prod("SecuritySwitchReport_WarnFlagsAndVirtualFilters", ("Insecure:warn_allow_all_cors_origins", "true"), ("AllowInsecureWarnFlagsInProduction", "true")),
 
             // 11 OperationalInvariants
@@ -179,7 +178,6 @@ public sealed class GatewayStartupValidatorGoldenTests : IDisposable
     [
         Dev("Warnings_DevelopmentDefault"),
         Dev("Warnings_DevelopmentRecursiveCte", ("WebSql:AllowRecursiveCte", "true")),
-        Dev("Warnings_DevelopmentWebSqlBypassFlag", ("Insecure:danger_bypass_websql_governance", "true")),
         Dev("Warnings_DevelopmentDangerBypassBanner", ("Insecure:danger_disable_column_masking", "true")),
         Dev("Warnings_DevelopmentDefaultTenantConfigured", ("Tenancy:DefaultTenantId", "default-tenant")),
         Dev("Warnings_DevelopmentCatalogDiscoveryDeprecated", ("Catalog:AllowAuthenticatedCatalogDiscovery", "true")),

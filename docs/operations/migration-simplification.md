@@ -85,7 +85,7 @@ Additional unconsumed or legacy keys removed from options binding (`LegacySwitch
 - `Gateway:Lakehouse:danger_bypass_lakehouse_auth` (use `Gateway:Insecure:danger_bypass_lakehouse_auth`)
 - `Gateway:Dbt:danger_bypass_webhook_signature_validation` (use `Gateway:Insecure:danger_bypass_webhook_signature_validation`)
 - `Gateway:WebSql:warn_allow_dml` and `Gateway:Insecure:warn_allow_websql_dml` (use `Gateway:WebSql:AllowDml`)
-- `Gateway:WebSql:danger_bypass_sql_governance` (use `Gateway:Insecure:danger_bypass_websql_governance`)
+- `Gateway:WebSql:danger_bypass_sql_governance` and `Gateway:Insecure:danger_bypass_websql_governance` (removed without replacement; every WebSQL statement is governed)
 - `Gateway:Profile` (use `Gateway:Dev:Preset`)
 - `Gateway:Tenancy:Mode` and `Gateway:Authentication:ForwardAuth:DefaultTenantId` (use `Gateway:Tenancy:DefaultTenantId`)
 - `Gateway:Itsm:warn_fallback_default_tenant_for_webhooks`, `Gateway:Insecure:warn_fallback_default_tenant_for_webhooks`, `Gateway:Caching:Redis:FailClosedOnRevocationLookupError`
