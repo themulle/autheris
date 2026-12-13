@@ -28,7 +28,8 @@ internal readonly record struct AuditPurgePlanStatements(
 internal readonly record struct AuditChainVerificationResult(
     bool Success,
     long Position,
-    string FinalHash);
+    string FinalHash,
+    long LegacyThroughSeq = 0);
 
 /// <summary>
 /// Engine-neutral statement execution, parameter binding, row hydration, and cryptographic verification
@@ -530,13 +531,21 @@ internal static class AuditSqlCore
         string knownHash,
         byte[]? hmacKey,
         Action<string> flagViolation,
-        CancellationToken ct)
+        CancellationToken ct,
+        AuditChainRebaseState? rebase = null)
     {
         var expectedPrevHash = checkpoint != null ? checkpoint.SurvivingPrevHash : AuditGenesisHash;
         long position = checkpoint != null ? checkpoint.FirstSurvivingSequence - 1 : 0;
         string? hashAtKnownSeq = null;
         bool anchorEntryMatched = false;
         bool readAnyRows = false;
+
+        // After the single-domain conversion the entries up to the legacy audit head use the legacy layout: they were verified by the
+        // conversion and are checked here only for sequence, stored links and the verified head. The genesis entry links to a keyed digest
+        // over the verified heads instead of its predecessor.
+        long legacyThroughSeq = rebase?.LegacyAuditSeq ?? 0;
+        bool genesisSeen = false;
+        bool scannedBefore = false;
 
         if (anchor != null && anchor.Sequence == position)
         {
@@ -585,30 +594,60 @@ internal static class AuditSqlCore
                 return new AuditChainVerificationResult(false, position, expectedPrevHash);
             }
 
+            if (rebase != null && sequence.Value == rebase.GenesisSeq)
+            {
+                if (!string.Equals(eventType, AuditEventTypes.AuditChainRebased, StringComparison.Ordinal))
+                {
+                    flagViolation($"The audit chain rebase genesis at position {position} is not a {AuditEventTypes.AuditChainRebased} entry.");
+                    return new AuditChainVerificationResult(false, position, expectedPrevHash);
+                }
+
+                // The heads digest takes the entry before the genesis when entries were written between the legacy head and the genesis;
+                // when that entry was purged, the signed purge checkpoint already carries the genesis link.
+                if (scannedBefore || position - 1 <= legacyThroughSeq)
+                {
+                    expectedPrevHash = AuditChainRebase.ComputeGenesisPrevHash(
+                        hmacKey, AuditChainRebase.GenesisHeads(rebase.Heads, position - 1, expectedPrevHash));
+                }
+
+                genesisSeen = true;
+            }
+
             if (!FixedTimeEqualsString(prevHash, expectedPrevHash))
             {
                 flagViolation($"Broken prev_hash chain at position {position} (id {id}). Expected {expectedPrevHash}, got {prevHash}.");
                 return new AuditChainVerificationResult(false, position, expectedPrevHash);
             }
 
-            var computedHash = ComputeAuditEntryHash(
-                hmacKey,
-                sequence,
-                id,
-                prevHash,
-                occurredAt,
-                eventType,
-                actorSid,
-                targetTable,
-                targetColumn,
-                decision,
-                traceId,
-                detailsJson);
-
-            if (!FixedTimeEqualsString(entryHash, computedHash))
+            if (sequence.Value <= legacyThroughSeq)
             {
-                flagViolation($"Invalid entry_hash at position {position} (id {id}). Hash does not match row payload.");
-                return new AuditChainVerificationResult(false, position, expectedPrevHash);
+                if (sequence.Value == legacyThroughSeq && !FixedTimeEqualsString(entryHash, rebase!.LegacyAuditHash))
+                {
+                    flagViolation($"The legacy audit head at position {position} does not match the head verified at migration.");
+                    return new AuditChainVerificationResult(false, position, expectedPrevHash);
+                }
+            }
+            else
+            {
+                var computedHash = ComputeAuditEntryHash(
+                    hmacKey,
+                    sequence,
+                    id,
+                    prevHash,
+                    occurredAt,
+                    eventType,
+                    actorSid,
+                    targetTable,
+                    targetColumn,
+                    decision,
+                    traceId,
+                    detailsJson);
+
+                if (!FixedTimeEqualsString(entryHash, computedHash))
+                {
+                    flagViolation($"Invalid entry_hash at position {position} (id {id}). Hash does not match row payload.");
+                    return new AuditChainVerificationResult(false, position, expectedPrevHash);
+                }
             }
 
             if (anchor != null && anchor.Sequence == position)
@@ -627,6 +666,13 @@ internal static class AuditSqlCore
             }
 
             expectedPrevHash = entryHash;
+            scannedBefore = true;
+        }
+
+        if (rebase != null && !genesisSeen && (rebase.GenesisSeq is null || checkpoint == null || checkpoint.FirstSurvivingSequence <= rebase.GenesisSeq))
+        {
+            flagViolation("The audit chain rebase genesis entry is missing.");
+            return new AuditChainVerificationResult(false, position, expectedPrevHash);
         }
 
         if (checkpoint != null && (!readAnyRows || position < checkpoint.FirstSurvivingSequence))
@@ -647,7 +693,7 @@ internal static class AuditSqlCore
             return new AuditChainVerificationResult(false, position, expectedPrevHash);
         }
 
-        return new AuditChainVerificationResult(true, position, expectedPrevHash);
+        return new AuditChainVerificationResult(true, position, expectedPrevHash, Math.Min(legacyThroughSeq, position));
     }
 
     public const long AuditChainAdvisoryLockKey = 0x41555448_41554454L; // "AUTH" "AUDT"
@@ -842,6 +888,16 @@ internal static class AuditSqlCore
     public static void LogChainViolation(string reason, ILogger? logger)
     {
         logger?.LogCritical("AUDIT CHAIN INTEGRITY VIOLATION: {Reason}", reason);
+    }
+
+    public static void LogChainRebased(long genesisSeq, int heads, ILogger? logger)
+    {
+        logger?.LogWarning("Audit chain rebased after the single-domain conversion: genesis entry at seq {Sequence} anchors {HeadCount} chain heads verified at migration.", genesisSeq, heads);
+    }
+
+    public static void LogLegacyEntriesVerifiedAtMigration(long legacyThroughSeq, ILogger? logger)
+    {
+        logger?.LogInformation("Audit entries up to seq {Sequence} are legacy entries, verified at migration; the chain is verified from the rebase genesis on.", legacyThroughSeq);
     }
 
     public static void LogPipelineRecovered(ILogger? logger)

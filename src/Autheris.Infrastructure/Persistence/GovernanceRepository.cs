@@ -196,17 +196,17 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
         }
     }
 
-    public Task InitializeAsync(CancellationToken ct = default)
+    public async Task InitializeAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         if (Interlocked.Exchange(ref _initialized, 1) == 1)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         try
         {
-            InitializeAudit();
+            await InitializeAuditAsync(ct).ConfigureAwait(false);
             var shouldSeed = _options?.GovernanceDb?.SeedDemoData ?? (_environment != null && (string.Equals(_environment.EnvironmentName, "Development", StringComparison.OrdinalIgnoreCase) || string.Equals(_environment.EnvironmentName, "Test", StringComparison.OrdinalIgnoreCase)));
             if (shouldSeed)
             {
@@ -220,8 +220,6 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
             Volatile.Write(ref _initialized, 0);
             throw;
         }
-
-        return Task.CompletedTask;
     }
 
     public async Task<bool> PingAsync(CancellationToken ct = default)

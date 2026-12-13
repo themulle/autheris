@@ -33,6 +33,45 @@
    }
   },
   {
+   "op": "addTable",
+   "table": "LEGACY_CHAIN_HEADS",
+   "newTable": {
+    "name": "LEGACY_CHAIN_HEADS",
+    "columns": [
+     {
+      "name": "chain_label",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "last_seq",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "last_hash",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "genesis_seq",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": true
+     }
+    ],
+    "primaryKey": [
+     "chain_label"
+    ],
+    "indexes": [],
+    "foreignKeys": [],
+    "checks": []
+   }
+  },
+  {
    "op": "dropTable",
    "table": "TENANT_REGISTRY"
   },

@@ -159,8 +159,8 @@ public sealed class CdcSubscriptionGovernor
         if (useClusterState)
         {
             leaseMember = Guid.NewGuid().ToString("N");
-            subjectSlotKey = $"cdc:subs:{sid.Value}";
-            globalSlotKey = "cdc:subs";
+            subjectSlotKey = $"cdc:subs:v2:{sid.Value}";
+            globalSlotKey = "cdc:subs:v2";
 
             // Acquire Slot 1: Subject Slot
             bool? acquiredSubject;

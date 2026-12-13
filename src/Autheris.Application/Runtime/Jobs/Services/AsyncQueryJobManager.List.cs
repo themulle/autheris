@@ -92,7 +92,7 @@ public sealed partial class AsyncQueryJobManager
         var canonical = SidFormat.IsCanonicalIgnoreCase(ownerSid) || Guid.TryParse(ownerSid, out _)
             ? ownerSid.ToUpperInvariant()
             : ownerSid;
-        return $"asyncjobowner:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)))}";
+        return $"asyncjobowner:v2:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)))}";
     }
 
     /// <summary>

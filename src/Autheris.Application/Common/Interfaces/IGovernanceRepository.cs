@@ -587,6 +587,13 @@ public interface IAuditLogRepository
     Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// The last sequence of the entries written before the audit chain rebase of the single-domain conversion, as of the last successful
+    /// <see cref="VerifyAuditHashChainAsync"/>. Those legacy entries were verified by the conversion; the chain check verifies the entries
+    /// from the rebase genesis on. 0 when there are none.
+    /// </summary>
+    long LegacyVerifiedThroughSequence => 0;
+
+    /// <summary>
     /// Returns the newest persisted purge checkpoint anchor, or null if none exists.
     /// </summary>
     Task<AuditPurgeCheckpoint?> GetLatestPurgeCheckpointAsync(CancellationToken ct = default)

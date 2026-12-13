@@ -44,7 +44,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
     private static readonly byte[] L2MacDomain = "Autheris:ConsentCacheL2:v1"u8.ToArray();
     private static readonly TimeSpan MaxL1PromotionTtl = TimeSpan.FromMinutes(5);
     private static readonly RedisValue GlobalGenField = (RedisValue)"*";
-    private RedisKey ClusterGenKey => (RedisKey)$"{_prefix}consent:gen";
+    private RedisKey ClusterGenKey => (RedisKey)$"{_prefix}consent:v2:gen";
 
     /// <summary>R-3: the faults of the distributed tier (connection, timeout, frame crypto, serialization) that may degrade to a miss.</summary>
     private static bool IsL2Failure(Exception ex) =>
@@ -709,7 +709,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
     private static string BuildCacheKey(string keyPrefix, TableIdentifier table) =>
         string.Concat(keyPrefix, EscapeTablePart(table.Domain), ":", EscapeTablePart(table.Schema), ":", EscapeTablePart(table.TableName));
 
-    private RedisKey BuildL2Key(string cacheKey) => (RedisKey)$"{_prefix}consent:l2:{cacheKey}";
+    private RedisKey BuildL2Key(string cacheKey) => (RedisKey)$"{_prefix}consent:v2:l2:{cacheKey}";
 
     private static bool MatchesTable(CachedConsentEnvelope env, TableIdentifier table)
     {

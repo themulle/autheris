@@ -13,7 +13,7 @@ namespace Autheris.Infrastructure.Cache;
 /// </summary>
 public sealed class RedisGovernanceChangeChannel : IGovernanceChangeNotifier, IDisposable
 {
-    public const string ChannelName = "autheris:governance:changes";
+    public const string ChannelName = "autheris:v2:governance:changes";
     private static readonly RedisChannel RedisPubSubChannel = RedisChannel.Literal(ChannelName);
 
     private readonly IConnectionMultiplexer? _multiplexer;

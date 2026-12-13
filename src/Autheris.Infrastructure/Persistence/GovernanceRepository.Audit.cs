@@ -200,6 +200,17 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         _auditProcessorTask ??= Task.Run(ProcessAuditChannelAsync, CancellationToken.None);
     }
 
+    /// <summary>
+    /// <see cref="InitializeAudit"/> of a started store: after the anchor check and before the audit processor starts, the chain rebase
+    /// genesis entry of the single-domain conversion is written if it is still pending (once; see <see cref="WriteAuditChainRebaseGenesisAsync"/>).
+    /// </summary>
+    internal async Task InitializeAuditAsync(CancellationToken ct)
+    {
+        InitializeAuditChainAnchor();
+        await WriteAuditChainRebaseGenesisAsync(ct).ConfigureAwait(false);
+        _auditProcessorTask ??= Task.Run(ProcessAuditChannelAsync, CancellationToken.None);
+    }
+
     private void InitializeAuditChainAnchor()
     {
         if (_auditAnchorStore == null) return;
@@ -830,6 +841,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         }
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        var rebase = await ReadAuditChainRebaseAsync(conn, null, IsPostgreSql, ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = AuditSql.SelectVerifyScan;
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -842,11 +854,18 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             knownHash,
             _auditHmacKey,
             FlagAuditChainViolation,
-            ct).ConfigureAwait(false);
+            ct,
+            rebase).ConfigureAwait(false);
 
         if (!result.Success)
         {
             return false;
+        }
+
+        Interlocked.Exchange(ref _legacyVerifiedThroughSeq, result.LegacyThroughSeq);
+        if (result.LegacyThroughSeq > 0)
+        {
+            AuditSqlCore.LogLegacyEntriesVerifiedAtMigration(result.LegacyThroughSeq, _logger);
         }
 
         if (result.Position > 0)
@@ -890,6 +909,11 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     public AuditChainAnchor? GetVerifiedChainAnchor() => TryLoadVerifiedAnchor(out _);
 
     byte[]? IAuditPurgeKeyProvider.GetAuditHmacKey() => _auditHmacKey;
+
+    private long _legacyVerifiedThroughSeq;
+
+    /// <inheritdoc />
+    public long LegacyVerifiedThroughSequence => Interlocked.Read(ref _legacyVerifiedThroughSeq);
 
     private (string? Hash, long Sequence) ReadAuditTail(DbTransaction? tx)
     {

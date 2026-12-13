@@ -9,6 +9,8 @@
 -- 3. CONSENT_WORKFLOW_ROUTES: the TENANT scope kind becomes GLOBAL.
 -- 4. Per-tenant singleton rows of the reserved platform bucket are removed; the singleton tables get a constant id key.
 -- 5. TENANT_REGISTRY is dropped. GOVERNANCE_DOMAIN stores the former tenant id (or 'default'), used only for identities derived from it before the conversion.
+-- 6. LEGACY_CHAIN_HEADS receives the verified heads of the legacy audit and grant-record chains (written by the precondition after the
+--    statements); the first start anchors them in the chain rebase genesis entry and records its sequence in genesis_seq.
 UPDATE dbo.FUNCTIONAL_RIGHT_MAPPINGS SET functional_right = 'GatewayAdmin' WHERE functional_right IN ('ClusterAdmin', 'TenantAdmin') AND NOT EXISTS (SELECT 1 FROM dbo.FUNCTIONAL_RIGHT_MAPPINGS x WHERE x.realm_id = dbo.FUNCTIONAL_RIGHT_MAPPINGS.realm_id AND x.group_or_role = dbo.FUNCTIONAL_RIGHT_MAPPINGS.group_or_role AND x.functional_right = 'GatewayAdmin');
 
 -- batch
@@ -60,6 +62,14 @@ DELETE FROM dbo.SEMANTIC_MANIFESTS WHERE tenant_id LIKE '\_%' ESCAPE '\';
 CREATE TABLE dbo.GOVERNANCE_DOMAIN (
     id SMALLINT NOT NULL CONSTRAINT PK_GOVERNANCE_DOMAIN PRIMARY KEY CONSTRAINT CK_GOVERNANCE_DOMAIN_SINGLETON CHECK (id = 1),
     legacy_tenant_id NVARCHAR(128) NOT NULL
+);
+
+-- batch
+CREATE TABLE dbo.LEGACY_CHAIN_HEADS (
+    chain_label NVARCHAR(160) NOT NULL CONSTRAINT PK_LEGACY_CHAIN_HEADS PRIMARY KEY,
+    last_seq BIGINT NOT NULL,
+    last_hash NVARCHAR(160) NOT NULL,
+    genesis_seq BIGINT NULL
 );
 
 -- batch

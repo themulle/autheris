@@ -176,7 +176,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         return true;
     }
 
-    private static string TombstoneKey(string jobId) => $"asyncjob:{jobId}:cancel";
+    private static string TombstoneKey(string jobId) => $"asyncjob:v2:{jobId}:cancel";
 
     private static void DeleteQuietly(string? path)
     {
@@ -186,7 +186,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         }
     }
 
-    private static string RecordKey(string jobId) => $"asyncjob:{jobId}";
+    private static string RecordKey(string jobId) => $"asyncjob:v2:{jobId}";
 
     private TimeSpan RecordTtl
     {

@@ -195,7 +195,8 @@ public sealed class GrantRecordExportService(
         CancellationToken ct = default)
     {
         var chain = await _store.ReadTenantChainAsync(ct).ConfigureAwait(false);
-        var verification = GrantRecordChain.VerifyOrderedRecords(chain, _signer);
+        var legacyHead = await _store.ReadLegacyChainHeadAsync(ct).ConfigureAwait(false);
+        var verification = GrantRecordChain.VerifyOrderedRecords(chain, _signer, legacyHead);
 
         var latestPerConsent = new Dictionary<Guid, GrantRecord>();
         var matchingRecords = new List<GrantRecord>();

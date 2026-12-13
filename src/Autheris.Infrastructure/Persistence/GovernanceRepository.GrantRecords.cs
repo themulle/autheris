@@ -88,6 +88,14 @@ public partial class GovernanceRepository
         public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
             ReadRecordListAsync(SelectChainSql, static _ => { }, ct);
 
+        public async Task<Autheris.Domain.Audit.LegacyChainHead?> ReadLegacyChainHeadAsync(CancellationToken ct = default)
+        {
+            await using var conn = _dialect.CreateConnection();
+            await conn.OpenAsync(ct).ConfigureAwait(false);
+            var rebase = await ReadAuditChainRebaseAsync(conn, null, _dialect is PostgreSqlGovernanceDialect, ct).ConfigureAwait(false);
+            return rebase?.LegacyGrantHead;
+        }
+
         public Task<IReadOnlyList<GrantRecord>> ReadConsentChainAsync(Guid consentId, CancellationToken ct = default) =>
             ReadRecordListAsync(SelectConsentChainSql, cmd =>
             {

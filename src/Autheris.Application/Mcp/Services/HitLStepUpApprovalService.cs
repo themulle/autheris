@@ -109,7 +109,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         var justification = ticket.Justification ?? string.Empty;
         var payload = string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"hitl-ticket-v2:{approvalId.Length}:{approvalId}:{toolName.Length}:{toolName}:{requesterSid.Length}:{requesterSid}:{targetTable.Length}:{targetTable}:{status.Length}:{status}:{approverSid.Length}:{approverSid}:{hasJustification}:{justification.Length}:{justification}:{ticket.CreatedAt.ToUnixTimeSeconds()}:{ticket.ExpiresAt.ToUnixTimeSeconds()}");
+            $"hitl-ticket-v3:{approvalId.Length}:{approvalId}:{toolName.Length}:{toolName}:{requesterSid.Length}:{requesterSid}:{targetTable.Length}:{targetTable}:{status.Length}:{status}:{approverSid.Length}:{approverSid}:{hasJustification}:{justification.Length}:{justification}:{ticket.CreatedAt.ToUnixTimeSeconds()}:{ticket.ExpiresAt.ToUnixTimeSeconds()}");
         using var hmac = new System.Security.Cryptography.HMACSHA256(key);
         var hash = hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(payload));
         return Convert.ToHexString(hash);

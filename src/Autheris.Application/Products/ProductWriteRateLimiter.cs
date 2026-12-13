@@ -17,7 +17,7 @@ public static class ProductWriteRateLimiter
 
     public const int MaxCallsPerWindow = 60;
 
-    internal const string KeyPrefix = "products:write-rate:";
+    internal const string KeyPrefix = "products:write-rate:v2:";
 
     /// <summary>
     /// True when the call fits the window, false when the limit is reached, null when the cluster state is unavailable (the caller fails

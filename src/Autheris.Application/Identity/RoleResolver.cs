@@ -215,14 +215,13 @@ public sealed class RoleResolver : IRoleResolver
 
     private async Task<string> BuildCacheKeyAsync(ResolvedIdentity identity, IdentityRealm realm, CancellationToken ct)
     {
-
         if (realm.Provisioning != RealmProvisioningMode.Scim || _scimProvisioningStore is null)
         {
-            return $"role:t{identity.UserKey}";
+            return $"role:{identity.UserKey}";
         }
 
         var syncState = await _scimProvisioningStore.GetRealmSyncStateAsync(realm.Id, ct).ConfigureAwait(false);
         var epoch = syncState?.DeprovisionEpoch ?? 0;
-        return $"role:te{epoch}:{identity.UserKey}";
+        return $"role:e{epoch}:{identity.UserKey}";
     }
 }

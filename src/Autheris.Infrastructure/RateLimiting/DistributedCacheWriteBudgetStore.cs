@@ -74,23 +74,23 @@ public sealed class DistributedCacheWriteBudgetStore : IWriteBudgetStore
     public DistributedCacheWriteBudgetStore(
         IDistributedCache distributedCache,
         TimeProvider? timeProvider = null,
-        string keyPrefix = "autheris:wb:")
+        string keyPrefix = "autheris:v2:wb:")
     {
         _distributedCache = distributedCache ?? throw new ArgumentNullException(nameof(distributedCache));
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _keyPrefix = keyPrefix ?? "autheris:wb:";
+        _keyPrefix = keyPrefix ?? "autheris:v2:wb:";
         _stripes = CreateStripes();
     }
 
     public DistributedCacheWriteBudgetStore(
         IConnectionMultiplexer multiplexer,
         TimeProvider? timeProvider = null,
-        string keyPrefix = "autheris:wb:")
+        string keyPrefix = "autheris:v2:wb:")
     {
         ArgumentNullException.ThrowIfNull(multiplexer);
         _redisDb = multiplexer.GetDatabase();
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _keyPrefix = keyPrefix ?? "autheris:wb:";
+        _keyPrefix = keyPrefix ?? "autheris:v2:wb:";
     }
 
     public async Task<WriteBudgetAcquisition> TryAcquireStatementAsync(

@@ -25,7 +25,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
 {
     public const string InvalidationChannel = "autheris:profile:invalidate";
     /// <summary>Cluster state key of the monotonic access profile epoch.</summary>
-    public const string EpochKey = "profile_epoch";
+    public const string EpochKey = "profile_epoch:v2";
     private static readonly TimeSpan ProfileEntryTtl = TimeSpan.FromMinutes(5);
 
     private readonly IAccessProfileRepository _accessProfileRepository;

@@ -51,7 +51,7 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
     private long _flushGeneration;
 
     /// <summary>Cluster channel carrying <c>A|attribute</c> and <c>S|subjectKey</c> invalidations (best effort; the TTL ceiling bounds a lost message).</summary>
-    public const string InvalidationChannel = "autheris:callerattr:invalidate";
+    public const string InvalidationChannel = "autheris:v2:callerattr:invalidate";
 
     public CallerAttributeResolver(
         ICallerAttributeRegistry registry,

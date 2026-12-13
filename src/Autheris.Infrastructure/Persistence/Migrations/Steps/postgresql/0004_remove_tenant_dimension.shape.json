@@ -33,6 +33,45 @@
    }
   },
   {
+   "op": "addTable",
+   "table": "legacy_chain_heads",
+   "newTable": {
+    "name": "legacy_chain_heads",
+    "columns": [
+     {
+      "name": "chain_label",
+      "type": "CHARACTER VARYING(160)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "last_seq",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "last_hash",
+      "type": "CHARACTER VARYING(160)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "genesis_seq",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": true
+     }
+    ],
+    "primaryKey": [
+     "chain_label"
+    ],
+    "indexes": [],
+    "foreignKeys": [],
+    "checks": []
+   }
+  },
+  {
    "op": "dropTable",
    "table": "tenant_registry"
   },
