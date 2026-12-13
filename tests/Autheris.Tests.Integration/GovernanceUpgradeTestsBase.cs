@@ -25,7 +25,7 @@ using Xunit;
 /// The dialect subclasses supply the SQL; the assertions are identical so that both engines are held to the same contract.
 /// </summary>
 [Trait("Category", "Security")]
-public abstract class GovernanceUpgradeTestsBase
+public abstract partial class GovernanceUpgradeTestsBase
 {
     protected const string ProbeColumn = "probe_388";
     private const string StepName = "test_add_probe_column";
@@ -794,19 +794,4 @@ public abstract class GovernanceUpgradeTestsBase
         (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(3, "no history row for the refused step");
         (await QueryAsync(cs, FingerprintSql)).ShouldBe(before, "nothing was executed");
     });
-
-    protected sealed class CaptureLogger<T>(List<string> sink) : ILogger<T>
-    {
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            lock (sink)
-            {
-                sink.Add(formatter(state, exception));
-            }
-        }
-    }
 }

@@ -124,7 +124,7 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
         }
 
         // 2. Authorization stage: unified PDP (ABAC, Consent, Virtual Filters) plus the non-canonical
-        // ClusterAdmin fail-closed check. The row policy is not spliced from this decision (WP-X0n): the rewriter's own
+        // GatewayAdmin fail-closed check. The row policy is not spliced from this decision (WP-X0n): the rewriter's own
         // decision is the only one that restricts rows, so both must be computed from the same inputs.
         var decision = await GovernedQueryStages.AuthorizeTableAsync(
             _pdp,

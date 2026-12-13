@@ -13,8 +13,6 @@ public sealed class ModuleParityTests
         // Pre-move Lakehouse security tests migrated to Autheris.Modules.Lakehouse.Tests
         "Autheris.Extensions.Tests.DeltaLakeGateOrderTests.NonDemo_ThrowsNotImplemented_WithoutReadingDeltaLog",
         "Autheris.Extensions.Tests.Lakehouse.IcebergTableDirectoryExt04Tests.GetUriTableDirectory_OnlyStripsKnownMetadataFiles",
-        "Autheris.Tests.Unit.Api.IcebergRestCatalogTenantTests.RequireTenant_ResolvedTenant_IsReturnedUnchanged",
-        "Autheris.Tests.Unit.Api.IcebergRestCatalogTenantTests.RequireTenant_UnresolvedTenant_ThrowsTenantUnresolved_NeverDefault",
 
         // Core security tests covering Iceberg/Lakehouse governance
         "Autheris.Tests.Unit.Governance.Issue143ScopeBlindPathTests.IcebergTable_RestrictedToken_SensitiveMasked",
@@ -54,7 +52,6 @@ public sealed class ModuleParityTests
         "Autheris.Modules.Dbt.Tests.DbtCatalogMinGroupSizeIngestionTests.Ingest_PiiColumn_ForcesNonPersonalFalse",
         "Autheris.Modules.Dbt.Tests.DbtCatalogMinGroupSizeIngestionTests.Ingest_StoredMaskedColumn_ForcesNonPersonalFalse",
         "Autheris.Modules.Dbt.Tests.DbtCatalogMinGroupSizeIngestionTests.Ingest_StoredSensitiveColumn_ForcesNonPersonalFalse",
-        "Autheris.Modules.Dbt.Tests.DbtCompositeRelationTests.Ingest_RelationToRejectedTenantByUniqueId_Dropped_ReasonDoesNotNameForeignNode",
         "Autheris.Modules.Dbt.Tests.DbtCompositeRelationTests.Ingest_UniqueIdNotInModels_NoNameFallback",
         "Autheris.Modules.Dbt.Tests.DbtCompositeRelationTests.Lookup_NameOnlyRelation_TwoModelsSameName_ReportsAmbiguousModel",
         "Autheris.Modules.Dbt.Tests.DbtCompositeRelationTests.Lookup_UniqueIdNotInModels_NoNameFallback",
@@ -84,7 +81,7 @@ public sealed class ModuleParityTests
         "Autheris.Modules.Dbt.Tests.DbtSyntheticSamplesSecurityTests.ExtractSyntheticSamples_StringPath_IgnoredAndNoFileRead",
         "Autheris.Modules.Dbt.Tests.DbtSyntheticSamplesSecurityTests.ExtractSyntheticSamples_UnknownKeys_Dropped",
         "Autheris.Modules.Dbt.Tests.DbtSyntheticSamplesSecurityTests.ParseManifest_StringPathSample_YieldsNoSamples",
-        "Autheris.Modules.Dbt.Tests.DbtTests.DbtMetadataIngestionService_UnqualifiedImportLookup_OnlyCallersExactTableIsCandidate",
+        "Autheris.Modules.Dbt.Tests.DbtTests.DbtMetadataIngestionService_UnqualifiedImportLookup_OnlyExactTableNameIsCandidate",
         "Autheris.Modules.Dbt.Tests.FakeLineageGraphStore.Alias_CollisionBetweenTwoNodes_RejectsBoth_OrderIndependent",
         "Autheris.Modules.Dbt.Tests.FakeLineageGraphStore.Alias_EqualToExistingEntryOfOtherOrigin_IsRejected",
         "Autheris.Modules.Dbt.Tests.FakeLineageGraphStore.Alias_NullOrEmpty_FallsBackButInvalid_Rejects",
@@ -93,7 +90,6 @@ public sealed class ModuleParityTests
         "Autheris.Modules.Dbt.Tests.FakeLineageGraphStore.PhysicalName_DoesNotCollapseTwoSourcesOntoOneCatalogEntry_ReportsCollision",
         "Autheris.Modules.Dbt.Tests.FakeLineageGraphStore.Relation_ByNameFallback_Ambiguous_IsSkipped",
         "Autheris.Modules.Dbt.Tests.FakeLineageGraphStore.Warning_ContainsOnlySanitizedIdentifiers",
-        "Autheris.Modules.Dbt.Tests.GoldenQueryMetaImportTests.Entries_are_stored_under_the_table_owner_tenant",
         "Autheris.Modules.Dbt.Tests.GoldenQueryMetaImportTests.Fragments_directives_and_deep_nesting_rejected",
         "Autheris.Modules.Dbt.Tests.GoldenQueryMetaImportTests.Invalid_graphql_and_over_complex_queries_rejected",
         "Autheris.Modules.Dbt.Tests.GoldenQueryMetaImportTests.Query_over_other_dataset_rejected",
@@ -112,7 +108,6 @@ public sealed class ModuleParityTests
         "Autheris.Modules.Dbt.Tests.Harness.Sync_MetadataUnavailable_NeverCreates",
         "Autheris.Modules.Dbt.Tests.Harness.Sync_NewTable_IsInactiveNormalAndHasNoMasksOrConsents",
         "Autheris.Modules.Dbt.Tests.Harness.Sync_NonClusterAdminCaller_CannotSetKindOnNewOrExistingTables",
-        "Autheris.Modules.Dbt.Tests.Harness.Sync_OtherTenantModel_RejectedAndNotCreated",
         "Autheris.Modules.Dbt.Tests.Harness.Sync_QuotedIdentifierWithSpaceOrDot_SkipsWithInvalidIdentifier",
         "Autheris.Modules.Dbt.Tests.Harness.Sync_SkippedItemsAreCappedWithTruncatedFlag",
         "Autheris.Modules.Dbt.Tests.Harness.Sync_TableNameWithNewlineSuffix_SkipsWithInvalidIdentifier",
@@ -126,17 +121,13 @@ public sealed class ModuleParityTests
         "Autheris.Modules.Dbt.Tests.DbtWebhookReceiverTests.Malformed_payload_message_is_fixed",
         "Autheris.Modules.Dbt.Tests.DbtWebhookReceiverTests.Missing_store_rejects_with_store_unavailable",
         "Autheris.Modules.Dbt.Tests.DbtWebhookReceiverTests.Store_unavailable_rejects_in_every_mode",
-        "Autheris.Modules.Dbt.Tests.Rig.Import_UnsetTenant_IsForbidden_BeforeAnySideEffect",
         "Autheris.Modules.Dbt.Tests.Rig.ManifestImport_ModelNameWithDotOrQuote_Rejected_NothingPersisted",
-        "Autheris.Modules.Dbt.Tests.Rig.ManifestImport_MultiMode_TenantBCannotOverwriteTenantAVirtualTable",
-        "Autheris.Modules.Dbt.Tests.Rig.ManifestImport_MultiMode_VirtualTableIsNeverTheBaseTable",
+        "Autheris.Modules.Dbt.Tests.Rig.ManifestImport_VirtualTableIsNeverTheBaseTable",
         "Autheris.Modules.Dbt.Tests.Rig.ManifestImport_OneInvalidTemplate_NothingPersisted",
-        "Autheris.Modules.Dbt.Tests.Rig.ManifestImport_UnresolvedOrForeignBaseTable_GenericErrorNoNameEcho",
-        "Autheris.Modules.Dbt.Tests.Rig.SemanticStore_MultiMode_ClaimlessImport_403",
-        "Autheris.Modules.Dbt.Tests.Rig.SemanticStore_NoSid_EmptyInBothModes",
-        "Autheris.Modules.Dbt.Tests.Rig.SemanticStore_NoSid_Multi_NoAccess",
-        "Autheris.Modules.Dbt.Tests.Rig.UserSchemaNamedLikeTenantHash_NotTreatedAsVirtualView",
-        "Autheris.Modules.Dbt.Tests.Rig.VirtualTableSchema_DerivedFromTenantIdOnly",
+        "Autheris.Modules.Dbt.Tests.Rig.ManifestImport_UnresolvedBaseTable_GenericErrorNoNameEcho",
+        "Autheris.Modules.Dbt.Tests.Rig.SemanticStore_NoSid_HasNoStanding",
+        "Autheris.Modules.Dbt.Tests.Rig.UserSchemaNamedLikeTheDomainSchema_NotTreatedAsVirtualView",
+        "Autheris.Modules.Dbt.Tests.Rig.VirtualTableSchema_IsTheFrozenDomainSchema",
         "Autheris.Modules.Dbt.Tests.DbtModuleContractTests.Dbt_routes_require_authorization",
         "Autheris.Modules.Dbt.Tests.DbtModuleContractTests.Dbt_module_maps_no_anonymous_route",
         "Autheris.Modules.Dbt.Tests.DbtModuleContractTests.Dbt_endpoint_audit_levels_preserved",
@@ -204,12 +195,6 @@ public sealed class ModuleParityTests
     private static readonly string[] ExpectedLineageSecurityTests =
     [
         // Pre-move OpenLineage security tests migrated to Autheris.Modules.Lineage.Tests (names and namespaces unchanged)
-        "Autheris.Extensions.Tests.CapturingHandler.Push_OtherTenantNodes_AreExcluded",
-        "Autheris.Extensions.Tests.CapturingHandler.Push_UntenantedNodes_ExcludedForNonLegacyTenant",
-        "Autheris.Extensions.Tests.CapturingHandler.Push_UntenantedNodes_IncludedForLegacyTenant",
-        "Autheris.Extensions.Tests.CapturingHandler.Push_UntenantedNodes_BelongToTheConfiguredDefaultTenantOnly",
-        "Autheris.Extensions.Tests.CapturingHandler.Push_UntenantedNodes_ExcludedForEveryTenantWithoutDefaultTenant",
-        "Autheris.Extensions.Tests.CapturingHandler.Push_DownstreamReferenceToOtherTenant_DoesNotMakeNodeAnInput",
         "Autheris.Tests.Unit.Lineage.RecordingLogger.Bearer_key_not_sent_over_http",
         "Autheris.Tests.Unit.Lineage.RecordingLogger.Bearer_key_allowed_over_loopback_in_development",
         "Autheris.Tests.Unit.Lineage.RecordingLogger.Endpoint_with_userinfo_rejected",
@@ -218,10 +203,8 @@ public sealed class ModuleParityTests
         "Autheris.Tests.Unit.Lineage.RecordingLogger.Unset_endpoint_disables_push",
         "Autheris.Tests.Unit.Lineage.RecordingLogger.Validation_failure_disables_client_with_one_startup_error",
         "Autheris.Tests.Unit.Lineage.RecordingLogger.Https_endpoint_outside_development_sends_bearer_key",
-        "Autheris.Tests.Unit.Security.OpenLineageSyncTenantTests.Sync_UsesRealmBoundTenant_NotTenantIdClaim",
-        "Autheris.Tests.Unit.Security.OpenLineageSyncTenantTests.Sync_EntraTidCaller_PushesTidTenant",
-        "Autheris.Tests.Unit.Security.OpenLineageSyncTenantTests.Sync_DataOwnerOnly_Returns403",
-        "Autheris.Tests.Unit.Security.OpenLineageSyncTenantTests.Sync_MalformedTenantClaim_DoesNotReturn500",
+        "Autheris.Tests.Unit.Security.OpenLineageSyncAuthorizationTests.Sync_GovernanceAdmin_PushesTheLineageGraph",
+        "Autheris.Tests.Unit.Security.OpenLineageSyncAuthorizationTests.Sync_DataOwnerOnly_Returns403",
 
         // WP-SIMPL-29 lineage module contract, SSRF, secret redaction, and boundary tests
         "Autheris.Modules.Lineage.Tests.LineageModuleTests.OpenLineage_client_uses_secure_outbound_handlers",
@@ -299,10 +282,7 @@ public sealed class ModuleParityTests
 
     private static readonly string[] ExpectedOpenMetadataSecurityTests =
     [
-        "Autheris.Modules.OpenMetadata.Tests.Fixture.RestrictedSync_DoesNotRevokeOtherTenantsSyncConsents",
-        "Autheris.Modules.OpenMetadata.Tests.Fixture.RestrictedSync_OnlyUpsertsTablesOfTheCallerTenant",
-        "Autheris.Modules.OpenMetadata.Tests.Fixture.SanitizedWarnings_AreCodesWithCounts_WithoutTableNamesOrExceptionText",
-        "Autheris.Modules.OpenMetadata.Tests.Fixture.UnrestrictedSync_TouchesEveryTenant",
+        "Autheris.Modules.OpenMetadata.Tests.OpenMetadataSyncResultSecurityTests.SanitizedWarnings_AreCodesWithCounts_WithoutTableNamesOrExceptionText",
         "Autheris.Modules.OpenMetadata.Tests.OmFixture.PERS_04_Sync_ConcurrentlyRevokedConsent_IsNotRecreated",
         "Autheris.Modules.OpenMetadata.Tests.OmFixture.PERS_04_Sync_ExpiredSyncConsent_IsRecreated_NeverExtended",
         "Autheris.Modules.OpenMetadata.Tests.OmFixture.PERS_04_Sync_RevokeReturnedFalse_DoesNotCreate",
@@ -340,7 +320,7 @@ public sealed class ModuleParityTests
         "Autheris.Tests.Unit.Catalog.OpenMetadataWebhookSignatureTests.Blank_secret_returns_false",
         "Autheris.Tests.Unit.Catalog.OpenMetadataWebhookSignatureTests.Literal_bypassed_signature_is_rejected_when_bypass_off",
         "Autheris.Tests.Unit.Catalog.OpenMetadataWebhookSignatureTests.Exception_returns_false_without_secret_in_log",
-        "Autheris.Tests.Unit.GraphQL.SyncOpenMetadataSanitisationTests.Availability_checked_after_role_and_tenant_check",
+        "Autheris.Tests.Unit.GraphQL.SyncOpenMetadataSanitisationTests.Availability_checked_after_role_check",
         "Autheris.Tests.Unit.GraphQL.SyncOpenMetadataSanitisationTests.Non_admin_without_module_gets_forbidden_not_unavailable",
         "Autheris.Tests.Unit.GraphQL.SyncOpenMetadataSanitisationTests.SyncDataCatalog_without_client_does_not_fail_before_authentication",
         "Autheris.Tests.Unit.GraphQL.SyncOpenMetadataSanitisationTests.Unavailable_error_has_fixed_message",
@@ -397,6 +377,7 @@ public sealed class ModuleParityTests
             "Every lineage module security test must exist and carry [Trait(\"Category\", \"Security\")]:\n" +
             string.Join("\n", missing));
 
-        RepositoryScan.EnumerateFiles("modules/Autheris.Modules.Lineage.Tests", "*.cs").ToList().Count.ShouldBeGreaterThanOrEqualTo(4);
+        // #1851 deleted the per-tenant OpenLineage push filter tests file; three test files remain.
+        RepositoryScan.EnumerateFiles("modules/Autheris.Modules.Lineage.Tests", "*.cs").ToList().Count.ShouldBeGreaterThanOrEqualTo(3);
     }
 }

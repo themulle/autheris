@@ -84,7 +84,7 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
         }
 
         // The same stage the other governed adapters run: the compiler keeps every role claim, so a non-canonical
-        // ClusterAdmin claim must be refused here.
+        // GatewayAdmin claim must be refused here.
         GovernedQueryStages.EnsureCanonicalGatewayAdminClaim(context.Principal, metadata.Identifier);
 
         if (context.Items.TryGetValue("SubtreePlan", out var stObj) && stObj is Autheris.Application.Sql.Federation.Subtrees.SubtreeExecutionPlan subtreePlan)

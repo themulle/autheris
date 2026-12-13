@@ -51,7 +51,7 @@ public static class DocAccessPolicy
 
         if (DocumentRules.IsReservedAppId(appId))
         {
-            denial = new DocDenial("Forbidden: Depositing documentation for global application requires ClusterAdmin role.", "FORBIDDEN");
+            denial = new DocDenial("Forbidden: Depositing documentation for global application requires the GatewayAdmin role.", "FORBIDDEN");
             return null;
         }
 
@@ -61,7 +61,7 @@ public static class DocAccessPolicy
             return new DocWriter(IsOfficial: false, AuthorSid: caller.AuthorSid);
         }
 
-        denial = new DocDenial("Forbidden: Depositing documentation requires GovernanceAdmin or ClusterAdmin role.", "FORBIDDEN");
+        denial = new DocDenial("Forbidden: Depositing documentation requires the GovernanceAdmin or GatewayAdmin role.", "FORBIDDEN");
         return null;
     }
 

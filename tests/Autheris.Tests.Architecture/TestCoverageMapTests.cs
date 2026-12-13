@@ -329,7 +329,9 @@ public sealed partial class TestCoverageMapTests
     private const string BaselineRelativePath = "tests/Autheris.Tests.Architecture/Baselines/security-tests-base.txt";
     private const string CoverageMapRelativePath = "tests/Autheris.Tests.Architecture/Baselines/test-coverage-map.csv";
 
-    [GeneratedRegex(@"WP-SIMPL-\d+", RegexOptions.CultureInvariant)]
+    // A deleting work package is a WP-SIMPL-* package or a GitHub issue reference (#n), the same
+    // references removed-security-tests.txt records (e.g. #1851 removed the tenant dimension).
+    [GeneratedRegex(@"WP-SIMPL-\d+|#\d+\b", RegexOptions.CultureInvariant)]
     private static partial Regex DeletingWpRegex();
 
     [Fact]
@@ -387,6 +389,6 @@ public sealed partial class TestCoverageMapTests
         }
 
         invalidRows.ShouldBeEmpty(
-            $"WP-SIMPL-23: Every row in {CoverageMapRelativePath} must reference an existing test method or a WP-SIMPL-* deletion work package. Invalid rows: {string.Join("; ", invalidRows.Take(20))}");
+            $"WP-SIMPL-23: Every row in {CoverageMapRelativePath} must reference an existing test method or a deleting work package (WP-SIMPL-* or #<issue>). Invalid rows: {string.Join("; ", invalidRows.Take(20))}");
     }
 }

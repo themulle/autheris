@@ -18,7 +18,7 @@ public sealed class SecurityTraitCoverageTests
 
     private static readonly string[] ListedRegressionTestClasses =
     [
-        "AccessPlanningTenantBindingTests",
+        "AccessPlanBindingAndBoundsTests",
         "IdentityDeprovisioningServiceTests",
         "AsyncJobWorkerConcurrencyTests",
         "CdcSubscriptionPrincipalTests",

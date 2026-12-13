@@ -183,7 +183,7 @@ internal sealed record LegacyAuditRow(
     string PrevHash,
     string EntryHash,
     long? Seq,
-    string? TenantId);
+    string? LegacyTenantId);
 
 /// <summary>
 /// Streaming verifier of the legacy audit chain: gap-free sequence, prev-hash links and the legacy entry hash of every row. Starts at the
@@ -231,7 +231,7 @@ internal sealed class LegacyAuditChainVerifier
             return "sequence gap";
         }
 
-        if (string.IsNullOrEmpty(row.TenantId))
+        if (string.IsNullOrEmpty(row.LegacyTenantId))
         {
             return "entry without a stored tenant";
         }
@@ -248,7 +248,7 @@ internal sealed class LegacyAuditChainVerifier
 
         var computed = LegacyAuditCanonicalizerV2.ComputeEntryHash(
             _hmacKey, seq, row.Id, row.PrevHash, occurredAt, row.EventType, row.ActorSid, row.TargetTable, row.TargetColumn,
-            row.Decision, row.TraceId, row.DetailsJson, row.TenantId);
+            row.Decision, row.TraceId, row.DetailsJson, row.LegacyTenantId);
         if (!AuditSqlCore.FixedTimeEqualsString(row.EntryHash, computed))
         {
             return "entry hash mismatch";
