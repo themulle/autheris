@@ -9,7 +9,7 @@
 -- 3. CONSENT_WORKFLOW_ROUTES: the TENANT scope kind becomes GLOBAL.
 -- 4. Per-tenant singleton rows of the reserved platform bucket are removed; the singleton tables get a constant id key.
 -- 5. TENANT_REGISTRY is dropped. GOVERNANCE_DOMAIN stores the former tenant id (or 'default'), used only for identities derived from it before the conversion.
--- 6. LEGACY_CHAIN_HEADS receives the verified heads of the legacy audit and grant-record chains (written by the precondition after the
+-- 6. legacy_chain_heads receives the verified heads of the legacy audit and grant-record chains (written by the precondition after the
 --    statements); the first start anchors them in the chain rebase genesis entry and records its sequence in genesis_seq.
 UPDATE functional_right_mappings SET functional_right = 'GatewayAdmin' WHERE functional_right IN ('ClusterAdmin', 'TenantAdmin') AND NOT EXISTS (SELECT 1 FROM functional_right_mappings x WHERE x.realm_id = functional_right_mappings.realm_id AND x.group_or_role = functional_right_mappings.group_or_role AND x.functional_right = 'GatewayAdmin');
 DELETE FROM functional_right_mappings WHERE functional_right IN ('ClusterAdmin', 'TenantAdmin');

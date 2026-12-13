@@ -58,7 +58,7 @@ public sealed class WebhookDispatcherService : IWebhookDispatcherService
             return;
         }
 
-        var matching = webhooks.Subscriptions.Where(s => s.MatchesEvent(@event.EventType)).ToList();
+        var matching = webhooks.Subscriptions.Where(s => s.MatchesEvent(@event.EventType, PlatformEventTypes.IsPlatformEvent(@event.EventType))).ToList();
         if (matching.Count == 0)
         {
             return;

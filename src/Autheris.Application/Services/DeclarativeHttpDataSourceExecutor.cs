@@ -38,6 +38,12 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         "X-Rewrite-URL", "X-Real-IP", "X-Gateway-Identity"
     };
 
+    // Tenant headers (X-Tenant, X-Tenant-*, X-Forwarded-Tenant) are never forwarded downstream.
+    private static bool IsTenantHeader(string? header) =>
+        header is not null
+        && (header.StartsWith("X-Tenant", StringComparison.OrdinalIgnoreCase)
+            || header.StartsWith("X-Forwarded-Tenant", StringComparison.OrdinalIgnoreCase));
+
     public const string HttpClientName = "DeclarativeHttp";
     public DataSourceType SupportedType => DataSourceType.HttpDeclarative;
 
@@ -705,6 +711,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             foreach (var (targetHeader, sourceHeader) in descriptor.ForwardHeaders)
             {
                 if (DisallowedForwardHeaders.Contains(targetHeader) || DisallowedForwardHeaders.Contains(sourceHeader) ||
+                    IsTenantHeader(targetHeader) || IsTenantHeader(sourceHeader) ||
                     // SEC M-26: gateway-set headers (API key) can never be supplied via forwarding
                     string.Equals(targetHeader, descriptor.ApiKeyHeaderName, StringComparison.OrdinalIgnoreCase))
                 {

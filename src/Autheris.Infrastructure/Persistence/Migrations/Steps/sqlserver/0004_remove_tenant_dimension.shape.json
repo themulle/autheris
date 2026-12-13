@@ -34,9 +34,9 @@
   },
   {
    "op": "addTable",
-   "table": "LEGACY_CHAIN_HEADS",
+   "table": "legacy_chain_heads",
    "newTable": {
-    "name": "LEGACY_CHAIN_HEADS",
+    "name": "legacy_chain_heads",
     "columns": [
      {
       "name": "chain_label",

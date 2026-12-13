@@ -71,20 +71,6 @@ public sealed class IdentityRealmSchemeValidator(GatewayOptions gateway) : IVali
             }
         }
 
-        {
-            foreach (var (realmId, config) in realms.Realms)
-            {
-                var fixedBinding = false;
-                var claimBinding = false;
-                if (!fixedBinding && !claimBinding)
-                {
-                    failures.Add(
-                        $"Identity realm '{realmId}' has neither FixedTenantId nor a tenant claim mapping and no default tenant is configured; " +
-                        "set a realm tenant binding or 'Gateway:Tenancy:DefaultTenantId'.");
-                }
-            }
-        }
-
         return failures;
     }
 }

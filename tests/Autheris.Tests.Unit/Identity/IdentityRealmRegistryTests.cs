@@ -45,19 +45,6 @@ public sealed class IdentityRealmRegistryTests
     }
 
     [Fact]
-    public void IdentityRealmOptionsValidator_CustomerRealmBoundToCorporateTenant_FailsValidation()
-    {
-        var options = new IdentityRealmsOptions();
-        options.Realms["customer-realm"] = new IdentityRealmConfigOptions
-        {
-            Kind = IdentityRealmKind.EntraExternalId        };
-
-        var act = () => IdentityRealmOptionsValidator.Validate(options);
-
-        act.ShouldThrow<ValidationException>();
-    }
-
-    [Fact]
     public void IdentityRealmRegistry_GetRealm_ResolvesRegisteredRealm()
     {
         var registry = new IdentityRealmRegistry();

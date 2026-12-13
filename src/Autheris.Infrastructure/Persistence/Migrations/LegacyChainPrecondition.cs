@@ -90,7 +90,7 @@ internal static class LegacyChainPrecondition
         foreach (var head in heads)
         {
             await using var cmd = CreateCommand(
-                ctx, $"INSERT INTO {Qualify("LEGACY_CHAIN_HEADS", postgreSql)} (chain_label, last_seq, last_hash) VALUES (@label, @seq, @hash)");
+                ctx, $"INSERT INTO {Qualify("legacy_chain_heads", postgreSql)} (chain_label, last_seq, last_hash) VALUES (@label, @seq, @hash)");
             cmd.AddBound("@label", head.Label);
             cmd.AddBound("@seq", head.LastSeq, DbType.Int64);
             cmd.AddBound("@hash", head.LastHash);

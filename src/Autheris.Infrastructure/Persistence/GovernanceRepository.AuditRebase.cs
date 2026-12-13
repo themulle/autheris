@@ -7,7 +7,7 @@ using Autheris.Domain.Model;
 namespace Autheris.Infrastructure.Persistence;
 
 /// <summary>
-/// The chain heads verified by the single-domain conversion (<c>LEGACY_CHAIN_HEADS</c>) and the sequence of the
+/// The chain heads verified by the single-domain conversion (<c>legacy_chain_heads</c>) and the sequence of the
 /// <see cref="AuditEventTypes.AuditChainRebased"/> genesis entry that anchors them (null until the first start wrote it).
 /// </summary>
 internal sealed record AuditChainRebaseState(IReadOnlyList<LegacyChainHead> Heads, long? GenesisSeq)
@@ -44,10 +44,10 @@ public partial class GovernanceRepository
 {
     internal static class AuditRebaseSql
     {
-        public const string SelectHeadsPg = "SELECT chain_label, last_seq, last_hash, genesis_seq FROM LEGACY_CHAIN_HEADS";
-        public const string SelectHeadsSs = "SELECT chain_label, last_seq, last_hash, genesis_seq FROM dbo.LEGACY_CHAIN_HEADS";
-        public const string SetGenesisPg = "UPDATE LEGACY_CHAIN_HEADS SET genesis_seq = @genesis WHERE genesis_seq IS NULL";
-        public const string SetGenesisSs = "UPDATE dbo.LEGACY_CHAIN_HEADS SET genesis_seq = @genesis WHERE genesis_seq IS NULL";
+        public const string SelectHeadsPg = "SELECT chain_label, last_seq, last_hash, genesis_seq FROM legacy_chain_heads";
+        public const string SelectHeadsSs = "SELECT chain_label, last_seq, last_hash, genesis_seq FROM dbo.legacy_chain_heads";
+        public const string SetGenesisPg = "UPDATE legacy_chain_heads SET genesis_seq = @genesis WHERE genesis_seq IS NULL";
+        public const string SetGenesisSs = "UPDATE dbo.legacy_chain_heads SET genesis_seq = @genesis WHERE genesis_seq IS NULL";
     }
 
     /// <summary>Reads the conversion heads; null when the database holds none (created after the conversion, or no legacy chain).</summary>
