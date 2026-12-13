@@ -23,6 +23,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [2.9.3] - 2026-12-13
 
+### Fixed
+- Typed aggregation (GraphQL `_aggregate`, MCP, REST): `SUM` and `AVG` on PostgreSQL and Oracle sources cast each value to a decimal with explicit precision and scale (as on SQL Server, DuckDB and Databricks). The bare `decimal` cast they used is read as `decimal(38,0)` since the cross-dialect decimal alignment, which rounded every value to an integer before it was aggregated.
+
 ### Removed
 - `Gateway:Insecure:danger_bypass_websql_governance` (and its legacy alias `Gateway:WebSql:danger_bypass_sql_governance`): the switch had no effect since the AST compiler cutover. A configured key now fails the start in every environment (before: outside Development only); delete it.
 
