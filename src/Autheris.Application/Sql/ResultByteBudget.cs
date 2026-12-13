@@ -51,6 +51,16 @@ public sealed record ResultByteBudget(
         LimitKind: SqlLimitKind.ResultBytes,
         CountAllCellTypes: true);
 
+    /// <summary>
+    /// The per-value limit of the streaming WebSQL JSON path: the same 64 MiB per value and the same <see cref="SqlLimitKind.ResultBytes"/>
+    /// failure as <see cref="BufferedDefault"/>; text and binary cells are read in chunks (see <see cref="ReadBoundedValue"/>).
+    /// </summary>
+    public static ResultByteBudget StreamingValueDefault { get; } = new(
+        DefaultBufferedResultMaxBytes,
+        long.MaxValue,
+        ChunkedStringRead: true,
+        LimitKind: SqlLimitKind.ResultBytes);
+
     /// <summary>Accounts for per-row and per-column dictionary overhead when <see cref="CountAllCellTypes"/> is enabled.</summary>
     internal void ChargeRowOverhead(int fieldCount, ref long totalBytes)
     {
@@ -134,34 +144,185 @@ public sealed record ResultByteBudget(
             return whole;
         }
 
-        var buffer = ArrayPool<char>.Shared.Rent(ChunkChars);
+        string text = ReadText(reader, ordinal, limitChars, totalBytes);
+        totalBytes += text.Length * 2L;
+        return text;
+    }
+
+    /// <summary>
+    /// Reads one cell against <see cref="MaxValueBytes"/> only (no total). Text (UTF-16 bytes, two per char) and binary values are
+    /// read through <see cref="DbDataReader.GetTextReader"/> / <see cref="DbDataReader.GetStream"/> and fail as soon as they pass the
+    /// limit; a provider that streams them (Npgsql and SqlClient under <see cref="System.Data.CommandBehavior.SequentialAccess"/>) never
+    /// hands out more than the limit. A column the provider cannot stream is read whole and then checked.
+    /// </summary>
+    /// <remarks>
+    /// Neither a length query followed by a second read (refused under SequentialAccess) nor offset reads through GetChars/GetBytes
+    /// (ODP.NET ignores the offset for a value repeated from the previous row) work for every provider; one stream per cell does.
+    /// </remarks>
+    public object? ReadBoundedValue(DbDataReader reader, int ordinal)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        if (reader.IsDBNull(ordinal))
+        {
+            return null;
+        }
+
+        var type = reader.GetFieldType(ordinal);
+        if (type == typeof(string) && ChunkedStringRead)
+        {
+            return ReadText(reader, ordinal, MaxValueBytes / 2, 0);
+        }
+
+        if (type == typeof(byte[]))
+        {
+            return ReadBinary(reader, ordinal);
+        }
+
+        return CheckWhole(reader.GetValue(ordinal));
+    }
+
+    /// <summary>Reads a text cell of at most <paramref name="limitChars"/> chars through one text reader (whole when the provider cannot stream it).</summary>
+    private string ReadText(DbDataReader reader, int ordinal, long limitChars, long totalBytes)
+    {
+        System.IO.TextReader? textReader;
         try
         {
-            var sb = new StringBuilder();
-            while (sb.Length <= limitChars)
+            textReader = reader.GetTextReader(ordinal);
+        }
+        catch (Exception ex) when (IsUnsupportedStream(ex))
+        {
+            textReader = null;
+        }
+
+        if (textReader is null)
+        {
+            var whole = reader.GetString(ordinal);
+            if (whole.Length > limitChars)
             {
-                int want = (int)Math.Min(ChunkChars, limitChars - sb.Length + 1);
-                long read = reader.GetChars(ordinal, sb.Length, buffer, 0, want);
-                if (read <= 0)
+                throw CreateExceededException(AddSaturating(totalBytes, whole.Length * 2L));
+            }
+
+            return whole;
+        }
+
+        using (textReader)
+        {
+            var buffer = ArrayPool<char>.Shared.Rent(ChunkChars * 8);
+            try
+            {
+                // Small values (the common case) stay in the pooled buffer; only a value longer than the buffer uses a builder.
+                StringBuilder? sb = null;
+                int pending = 0;
+                long total = 0;
+                while (true)
                 {
-                    break;
+                    if (pending == buffer.Length)
+                    {
+                        (sb ??= new StringBuilder()).Append(buffer, 0, pending);
+                        pending = 0;
+                    }
+
+                    int want = (int)Math.Min(buffer.Length - pending, limitChars - total + 1);
+                    int read = textReader.Read(buffer, pending, want);
+                    if (read <= 0)
+                    {
+                        break;
+                    }
+
+                    total += read;
+                    pending += read;
+                    if (total > limitChars)
+                    {
+                        throw CreateExceededException(AddSaturating(totalBytes, total * 2L));
+                    }
                 }
 
-                sb.Append(buffer, 0, (int)read);
-            }
+                if (sb is null)
+                {
+                    return new string(buffer, 0, pending);
+                }
 
-            if (sb.Length > limitChars)
+                return sb.Append(buffer, 0, pending).ToString();
+            }
+            finally
             {
-                throw CreateExceededException(AddSaturating(totalBytes, sb.Length * 2L));
+                ArrayPool<char>.Shared.Return(buffer);
             }
+        }
+    }
 
-            totalBytes += sb.Length * 2L;
-            return sb.ToString();
-        }
-        finally
+    /// <summary>Reads a binary cell through one stream (whole when the provider cannot stream it) and fails past <see cref="MaxValueBytes"/>.</summary>
+    private byte[] ReadBinary(DbDataReader reader, int ordinal)
+    {
+        System.IO.Stream? stream;
+        try
         {
-            ArrayPool<char>.Shared.Return(buffer);
+            // The base DbDataReader.GetStream copies through offset GetBytes calls, which ODP.NET answers from the start for a value
+            // repeated from the previous row: it would never end. Only a provider's own stream is used.
+            stream = HasOwnStream(reader) ? reader.GetStream(ordinal) : null;
         }
+        catch (Exception ex) when (IsUnsupportedStream(ex))
+        {
+            stream = null;
+        }
+
+        if (stream is null)
+        {
+            return (byte[])CheckWhole(reader.GetValue(ordinal))!;
+        }
+
+        using (stream)
+        {
+            var buffer = ArrayPool<byte>.Shared.Rent(ChunkChars * 16);
+            try
+            {
+                using var copy = new System.IO.MemoryStream();
+                int read;
+                while ((read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, MaxValueBytes - copy.Length + 1))) > 0)
+                {
+                    copy.Write(buffer, 0, read);
+                    if (copy.Length > MaxValueBytes)
+                    {
+                        throw CreateExceededException(copy.Length);
+                    }
+                }
+
+                return copy.ToArray();
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> OwnStreamByType = new();
+
+    /// <summary>True when the reader type overrides <see cref="DbDataReader.GetStream"/> (a wrapper forwards it only to a reader that does).</summary>
+    internal static bool HasOwnStream(DbDataReader reader) =>
+        OwnStreamByType.GetOrAdd(
+            reader.GetType(),
+            static type => type.GetMethod(nameof(DbDataReader.GetStream), [typeof(int)])?.DeclaringType != typeof(DbDataReader));
+
+    /// <summary>The provider cannot open a stream on this column (thrown before any data is read); the cell is then read whole.</summary>
+    private static bool IsUnsupportedStream(Exception ex) =>
+        ex is NotSupportedException or NotImplementedException or InvalidCastException;
+
+    private object? CheckWhole(object? value)
+    {
+        long bytes = value switch
+        {
+            string s => s.Length * 2L,
+            byte[] b => b.Length,
+            _ => 0
+        };
+
+        if (bytes > MaxValueBytes)
+        {
+            throw CreateExceededException(bytes);
+        }
+
+        return value;
     }
 
     private void ChargeBytes(long bytes, ref long totalBytes, bool checkMaxValue)

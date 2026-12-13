@@ -1123,16 +1123,16 @@
       "Group": "operator",
       "Sql": "SELECT a / b AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT \"a\" / \"b\" AS \"r\" FROM \"t\"",
+      "Expected": "SELECT \"a\" / (CASE WHEN (\"b\") = 0 THEN error('Division by zero') ELSE (\"b\") END) AS \"r\" FROM \"t\"",
       "Parameters": [],
-      "SemanticNote": "semantic-note: integer / integer is emitted unchanged, so the result type is backend semantics (plan 3.3): integer division on PostgreSQL, SQL Server and SQLite, exact NUMBER division on Oracle, DOUBLE on Databricks."
+      "SemanticNote": "semantic-note: a zero divisor raises (CASE ... error()) instead of DuckDB's NULL; a catalog-typed integer division is emitted as // (truncates toward zero)."
     },
     {
       "Id": "operator-005",
       "Group": "operator",
       "Sql": "SELECT a % b AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT \"a\" % \"b\" AS \"r\" FROM \"t\"",
+      "Expected": "SELECT \"a\" % (CASE WHEN (\"b\") = 0 THEN error('Division by zero') ELSE (\"b\") END) AS \"r\" FROM \"t\"",
       "Parameters": []
     },
     {
@@ -1180,7 +1180,7 @@
       "Group": "operator",
       "Sql": "SELECT a / (b * c) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT \"a\" / (\"b\" * \"c\") AS \"r\" FROM \"t\"",
+      "Expected": "SELECT \"a\" / list_transform([\"b\" * \"c\"], lambda gw_divisor: CASE WHEN gw_divisor = 0 THEN error('Division by zero') ELSE gw_divisor END)[1] AS \"r\" FROM \"t\"",
       "Parameters": []
     },
     {
@@ -1701,7 +1701,7 @@
       "Group": "cast",
       "Sql": "SELECT CAST(a AS decimal) AS c FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CAST(\"a\" AS decimal) AS \"c\" FROM \"t\"",
+      "Expected": "SELECT CAST(\"a\" AS decimal(38,0)) AS \"c\" FROM \"t\"",
       "Parameters": []
     },
     {

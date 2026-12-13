@@ -650,7 +650,7 @@ public static partial class WebSqlEndpoints
                             w.WriteStartArray();
                             for (int i = 0; i < fieldCount; i++)
                             {
-                                WebSqlValueWriter.Write(w, reader.IsDBNull(i) ? null : reader.GetValue(i));
+                                WebSqlValueWriter.Write(w, ResultByteBudget.StreamingValueDefault.ReadBoundedValue(reader, i));
                             }
                             w.WriteEndArray();
                         }
@@ -660,7 +660,7 @@ public static partial class WebSqlEndpoints
                             for (int i = 0; i < fieldCount; i++)
                             {
                                 w.WritePropertyName(columnNames[i]);
-                                WebSqlValueWriter.Write(w, reader.IsDBNull(i) ? null : reader.GetValue(i));
+                                WebSqlValueWriter.Write(w, ResultByteBudget.StreamingValueDefault.ReadBoundedValue(reader, i));
                             }
                             w.WriteEndObject();
                         }
@@ -749,6 +749,7 @@ public static partial class WebSqlEndpoints
                 await DmlRequestGuard.AuditUnauditedRejectionAsync(httpContext, ex, tenantId, dataSource, logger);
             }
 
+            writer?.Reset(); // the unsent partial result must not follow the error body when the writer is disposed
             await WriteWebSqlErrorAsync(httpContext, ex, logger, ct);
         }
         finally
@@ -859,7 +860,7 @@ public static partial class WebSqlEndpoints
                         var row = new Dictionary<string, object?>(fieldCount, StringComparer.Ordinal);
                         for (int i = 0; i < fieldCount; i++)
                         {
-                            row[columnNames[i]] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                            row[columnNames[i]] = ResultByteBudget.StreamingValueDefault.ReadBoundedValue(reader, i);
                         }
                         rows.Add(row);
                     }

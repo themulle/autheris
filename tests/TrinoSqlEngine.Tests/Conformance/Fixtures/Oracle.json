@@ -1625,7 +1625,7 @@
       "Group": "cast",
       "Sql": "SELECT CAST(a AS decimal) AS c FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CAST(\"A\" AS NUMBER) AS \"C\" FROM \"T\"",
+      "Expected": "SELECT CAST(\"A\" AS NUMBER(38,0)) AS \"C\" FROM \"T\"",
       "Parameters": []
     },
     {

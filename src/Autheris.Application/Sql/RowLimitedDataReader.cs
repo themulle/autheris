@@ -110,6 +110,13 @@ public sealed class RowLimitedDataReader : DbDataReader, IDbColumnSchemaGenerato
     public override string GetName(int ordinal) => _inner.GetName(ordinal);
     public override int GetOrdinal(string name) => _inner.GetOrdinal(name);
     public override string GetString(int ordinal) => _inner.GetString(ordinal);
+
+    /// <summary>The inner provider's text reader (a streaming one under SequentialAccess for Npgsql and SqlClient).</summary>
+    public override System.IO.TextReader GetTextReader(int ordinal) => _inner.GetTextReader(ordinal);
+
+    /// <summary>The inner provider's own stream; refused when it has none, so the caller reads the value whole instead of the base offset copy.</summary>
+    public override System.IO.Stream GetStream(int ordinal) =>
+        ResultByteBudget.HasOwnStream(_inner) ? _inner.GetStream(ordinal) : throw new NotSupportedException("The inner reader has no stream of its own.");
     public override object GetValue(int ordinal) => _inner.GetValue(ordinal);
     public override int GetValues(object[] values) => _inner.GetValues(values);
     public override bool IsDBNull(int ordinal) => _inner.IsDBNull(ordinal);

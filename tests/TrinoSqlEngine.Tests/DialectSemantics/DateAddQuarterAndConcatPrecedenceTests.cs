@@ -46,7 +46,7 @@ public sealed class DateAddQuarterAndConcatPrecedenceTests
     [InlineData(TargetSqlDialect.PostgreSql, "\"name\" || (\"qty\" + 1)")]
     [InlineData(TargetSqlDialect.Oracle, "\"NAME\" || (\"QTY\" + 1)")]
     [InlineData(TargetSqlDialect.Databricks, "`name` || (`qty` + 1)")]
-    [InlineData(TargetSqlDialect.SqlServer, "[name] + ([qty] + 1)")]
+    [InlineData(TargetSqlDialect.SqlServer, "CAST([name] AS nvarchar(max)) + CAST([qty] + 1 AS nvarchar(max))")]
     [Trait("Category", "Security")]
     public void Concat_WithArithmeticChild_ParenthesizesChildAcrossAllDialects(TargetSqlDialect dialect, string expected)
     {
@@ -59,7 +59,7 @@ public sealed class DateAddQuarterAndConcatPrecedenceTests
     [InlineData(TargetSqlDialect.PostgreSql, "(\"qty\" * 2) || \"name\"")]
     [InlineData(TargetSqlDialect.Oracle, "(\"QTY\" * 2) || \"NAME\"")]
     [InlineData(TargetSqlDialect.Databricks, "(`qty` * 2) || `name`")]
-    [InlineData(TargetSqlDialect.SqlServer, "([qty] * 2) + [name]")]
+    [InlineData(TargetSqlDialect.SqlServer, "CAST([qty] * 2 AS nvarchar(max)) + CAST([name] AS nvarchar(max))")]
     [Trait("Category", "Security")]
     public void Concat_WithArithmeticLeftChild_ParenthesizesChild(TargetSqlDialect dialect, string expected)
     {

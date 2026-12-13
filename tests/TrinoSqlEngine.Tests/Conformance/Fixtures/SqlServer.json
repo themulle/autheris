@@ -1149,16 +1149,16 @@
       "Group": "operator",
       "Sql": "SELECT a || b AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT [a] + [b] AS [r] FROM [t]",
+      "Expected": "SELECT CAST([a] AS nvarchar(max)) + CAST([b] AS nvarchar(max)) AS [r] FROM [t]",
       "Parameters": [],
-      "SemanticNote": "semantic-note: || becomes +, so NULL propagation follows CONCAT_NULL_YIELDS_NULL (ON in every supported configuration)."
+      "SemanticNote": "semantic-note: || becomes +, with every operand that is not provably text converted to nvarchar(max) so numbers are never added; NULL propagation follows CONCAT_NULL_YIELDS_NULL (ON in every supported configuration)."
     },
     {
       "Id": "operator-013",
       "Group": "operator",
       "Sql": "SELECT a || 'x' || b AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT [a] + @p0 + [b] AS [r] FROM [t]",
+      "Expected": "SELECT CAST([a] AS nvarchar(max)) + @p0 + CAST([b] AS nvarchar(max)) AS [r] FROM [t]",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -1633,7 +1633,7 @@
       "Group": "cast",
       "Sql": "SELECT CAST(a AS decimal) AS c FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CAST([a] AS decimal) AS [c] FROM [t]",
+      "Expected": "SELECT CAST([a] AS decimal(38,0)) AS [c] FROM [t]",
       "Parameters": []
     },
     {
@@ -6759,7 +6759,7 @@
       "Group": "complex",
       "Sql": "SELECT upper(a) || '-' || CAST(b AS varchar) AS k, coalesce(c, 0) + 1 AS n FROM t WHERE lower(a) LIKE 'x%' AND b BETWEEN 1 AND 5",
       "Outcome": "ok",
-      "Expected": "SELECT UPPER([a]) + @p0 + CAST([b] AS nvarchar(max)) AS [k], COALESCE([c], @p1) + @p2 AS [n] FROM [t] WHERE LOWER([a]) LIKE @p3 ESCAPE '\\' AND ([b] BETWEEN @p2 AND @p4)",
+      "Expected": "SELECT CAST(UPPER([a]) AS nvarchar(max)) + @p0 + CAST([b] AS nvarchar(max)) AS [k], COALESCE([c], @p1) + @p2 AS [n] FROM [t] WHERE LOWER([a]) LIKE @p3 ESCAPE '\\' AND ([b] BETWEEN @p2 AND @p4)",
       "Parameters": [
         {
           "Marker": "@p0",

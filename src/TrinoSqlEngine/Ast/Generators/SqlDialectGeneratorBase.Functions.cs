@@ -28,6 +28,9 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
 
     private static readonly TrinoSqlEngine.Ast.BoundedMemo<TrinoType> TypeNameMemo = new();
 
+    /// <summary>Precision and scale of a CAST to <c>decimal</c>/<c>numeric</c> without arguments (the Trino default).</summary>
+    internal const string DefaultDecimalArguments = "(38,0)";
+
     protected static TrinoType ParseTypeName(string type) => TypeNameMemo.GetOrCompute(type, static t => ParseTypeNameCore(t));
 
     private static TrinoType ParseTypeNameCore(string type)
@@ -42,7 +45,15 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
         }
 
         string? args = match.Groups["args"].Success ? match.Groups["args"].Value.Replace(" ", string.Empty, StringComparison.Ordinal) : null;
-        return new TrinoType(match.Groups["name"].Value, args, match.Groups["tz"].Success, normalized);
+        string name = match.Groups["name"].Value;
+        if (args is null && !match.Groups["tz"].Success && name is "decimal" or "numeric")
+        {
+            // Trino reads a bare decimal as decimal(38,0); every target has its own default (numeric unconstrained, decimal(18,0),
+            // DECIMAL(10,0), NUMBER), so the precision is always spelled out.
+            return new TrinoType(name, DefaultDecimalArguments, false, name + DefaultDecimalArguments);
+        }
+
+        return new TrinoType(name, args, match.Groups["tz"].Success, normalized);
     }
 
     /// <summary>

@@ -178,7 +178,7 @@ public sealed class UserLikeEscapeEmissionTests
     [Theory]
     [InlineData("SELECT id FROM orders WHERE name LIKE __param_p", "[name] LIKE REPLACE(CAST(@p1 AS nvarchar(max)), '[', '[[]')")]
     [InlineData("SELECT id FROM orders WHERE name NOT LIKE (__param_p)", "[name] NOT LIKE REPLACE(CAST(@p1 AS nvarchar(max)), '[', '[[]')")]
-    [InlineData("SELECT id FROM orders WHERE name LIKE '%' || __param_p || '%'", "[name] LIKE REPLACE(CAST((@p1 + @p2 + @p1) AS nvarchar(max)), '[', '[[]')")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE '%' || __param_p || '%'", "[name] LIKE REPLACE(CAST((@p1 + CAST(@p2 AS nvarchar(max)) + @p1) AS nvarchar(max)), '[', '[[]')")]
     [InlineData("SELECT id FROM orders WHERE name LIKE concat('%', __param_p, '%')", "[name] LIKE REPLACE(CAST(CONCAT(@p1, @p2, @p1) AS nvarchar(max)), '[', '[[]')")]
     public void SqlServer_CallerParameterPattern_IsBoundNeverInlined_AndBracketIsReplaced(string sql, string expected)
     {
