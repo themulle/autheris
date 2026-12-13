@@ -108,9 +108,4 @@ public sealed class InsecureGettingStartedOptions
     /// [DANGER, legacy warn_ name] Allows unsigned, anonymous S3/Object-Store requests to local MinIO or test instances.
     /// </summary>
     public bool warn_allow_unsigned_s3_requests { get; init; } = false;
-
-    /// <summary>
-    /// [DANGER] Disables all RLS, masking, and consent checks in the WebSQL endpoint (/api/v1/sql).
-    /// </summary>
-    public bool danger_bypass_websql_governance { get; init; } = false;
 }

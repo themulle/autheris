@@ -348,6 +348,8 @@ public sealed class UnknownGatewayKeyGuardTests
         "Gateway:Classification:Workflow:Profiles:OwnerResolution:RuleBasedMappings",
         "Gateway:Dbt:DatabaseMappings",
         "Gateway:Federation:FieldClassifications",
+        // Field-to-column names of a governed subgraph type: a field without an entry maps to the same-named column or is redacted.
+        "Gateway:Federation:TypeMappings:Fields",
         "Gateway:OpenMetadata:RoleToGatewayRoleMap",
         "Gateway:OpenMetadata:ServiceDatabaseToDomainMap",
         "Gateway:OpenMetadata:ServiceDatabaseToTenantMap",

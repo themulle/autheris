@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 
 public sealed class RequireFunctionalRightHandler : AuthorizationHandler<RequireFunctionalRightRequirement>
 {
-    public const string FunctionalRightClaimType = "autheris:functional_right";
+    public const string FunctionalRightClaimType = Autheris.Application.Security.FunctionalRightClaims.ClaimType;
 
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, RequireFunctionalRightRequirement requirement)
     {

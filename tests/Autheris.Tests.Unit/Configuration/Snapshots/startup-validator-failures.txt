@@ -26,7 +26,6 @@ FederationSigning_KeyMissing [Production]: ValidationException: Security violati
 FederationSigning_DefaultSecret [Production]: ValidationException: Security violation: Federation context header signing is enabled (Federation:SignContextHeaders = true), but Federation:SigningKey is not configured or uses the insecure default secret. A secure key of at least 32 bytes is required outside Development.
 FederationSigning_KeyTooShort [Production]: InvalidOperationException: Security error: Gateway:Federation:SigningKey must be at least 32 bytes long outside the development environment (current length: 9).
 FederationSigning_KeyMissingAllowedInDevelopment [Development]: OK
-SecuritySwitchReport_WebSqlBypassFlag [Development]: OK
 SecuritySwitchReport_WarnFlagsAndVirtualFilters [Production]: OK
 OperationalInvariants_QuickstartInProduction [Production]: ValidationException: Security violation: The GettingStarted profile 'Quickstart' may be active ONLY in the Development environment.
 OperationalInvariants_ShutdownTimeout [Production]: ValidationException: NF-HA-01 violation: ShutdownTimeoutSeconds must be at least 10s greater than QueryTimeoutSeconds.

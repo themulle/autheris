@@ -26,6 +26,9 @@ public readonly record struct FunctionalRight(string Value)
     public static readonly FunctionalRight McpAdmin = new("Mcp.Admin");
     public static readonly FunctionalRight CatalogCurate = new("Catalog.Curate");
 
+    /// <summary>Evaluates queries and access for another subject (query analysis simulation).</summary>
+    public static readonly FunctionalRight GovernanceSimulate = new("Governance.Simulate");
+
     /// <summary>The values of every privileged right.</summary>
     public static IReadOnlyList<string> PrivilegedValues { get; } =
     [
