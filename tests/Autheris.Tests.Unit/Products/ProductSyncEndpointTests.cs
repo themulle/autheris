@@ -33,7 +33,7 @@ public sealed class ProductSyncEndpointTests
         {
             UserSid = ProductHarness.SyncIdentity,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(["DataProductSync"]),
+            Roles = new HashSet<string>(["DataProductSync"]),
             AuthenticationScheme = "Test"
         };
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));

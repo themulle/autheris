@@ -19,7 +19,6 @@ using Autheris.Application.Policy;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Policy.Services;
 using Autheris.Application.Services;
-using Autheris.Application.Tenancy;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;

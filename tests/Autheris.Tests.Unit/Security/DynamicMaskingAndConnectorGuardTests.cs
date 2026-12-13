@@ -214,7 +214,7 @@ public sealed class DynamicMaskingAndConnectorGuardTests
         {
             UserSid = new Sid("S-1-U1"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         context.Items["SecurityPrincipalContext"] = secContext;

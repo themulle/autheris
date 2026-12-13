@@ -189,7 +189,7 @@ public sealed class ProductSyncRejectionProblemTests
         {
             UserSid = ProductHarness.SyncIdentity,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(["DataProductSync"]),
+            Roles = new HashSet<string>(["DataProductSync"]),
             AuthenticationScheme = "Test"
         };
         if (dryRun)

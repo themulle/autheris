@@ -25,7 +25,6 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.Tests.Common.Fakes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -664,7 +663,7 @@ public sealed class Issue1096SecurityRemediationTests
             UserSid = new Sid(sid),
             GroupSids = new HashSet<Sid>(groups ?? []),
             GroupResolutionStatus = groupStatus,
-            TenantRoles = new HashSet<string>(roles ?? [], StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(roles ?? [], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true,
             Claims = claims,

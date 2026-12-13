@@ -81,7 +81,7 @@ public static partial class GovernanceEndpoints
         {
             AddIdentifierForms(callerIds, group.Value);
         }
-        foreach (var role in security.TenantRoles)
+        foreach (var role in security.Roles)
         {
             AddIdentifierForms(callerIds, role);
         }
@@ -431,7 +431,7 @@ public static partial class GovernanceEndpoints
         IAccessProfileRepository accessProfileRepo,
         CancellationToken ct)
     {
-        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.ClusterAdmin, GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
+        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GatewayAdmin, GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
         if (!isPrivileged)
         {
             return ApiProblems.Forbidden(httpContext: context);
@@ -449,7 +449,7 @@ public static partial class GovernanceEndpoints
         IAccessProfileRepository accessProfileRepo,
         CancellationToken ct)
     {
-        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.ClusterAdmin, GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
+        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GatewayAdmin, GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
         if (!isPrivileged)
         {
             return ApiProblems.Forbidden(httpContext: context);

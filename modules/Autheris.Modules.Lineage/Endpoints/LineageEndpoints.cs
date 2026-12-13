@@ -59,7 +59,7 @@ internal static class LineageEndpoints
         }
 
         var hasRole = RoleEvaluator is GatewayRoleEvaluator gre
-            ? gre.HasRole(context.User, GatewayRole.ClusterAdmin) || gre.HasGovernanceAdminRole(context.User)
+            ? gre.HasRole(context.User, GatewayRole.GatewayAdmin) || gre.HasGovernanceAdminRole(context.User)
             : RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin);
         if (!hasRole)
         {

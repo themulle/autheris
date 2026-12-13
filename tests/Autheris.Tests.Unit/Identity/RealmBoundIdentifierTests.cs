@@ -11,7 +11,6 @@ using Autheris.Domain.Governance;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Options;
-using Autheris.Domain.Tenancy;
 using Autheris.Tests.Unit.Security;
 using Microsoft.Extensions.Options;
 using Shouldly;

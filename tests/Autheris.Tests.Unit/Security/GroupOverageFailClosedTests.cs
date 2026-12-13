@@ -289,7 +289,7 @@ public sealed class GroupOverageFailClosedTests
             UserSid = new Sid(UserSid),
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };
@@ -361,7 +361,7 @@ public sealed class GroupOverageFailClosedTests
             UserSid = actor,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         (await sut.CheckGroupMembershipAsync(completePrincipal, actor, completeContext, null, TargetGroupSid)).Allowed.ShouldBeTrue();

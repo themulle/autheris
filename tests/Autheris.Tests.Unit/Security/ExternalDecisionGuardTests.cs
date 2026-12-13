@@ -16,7 +16,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Xunit;
@@ -230,7 +229,7 @@ bool enabled = true, string? secret = Secret, string clientId = ClientId) =>
                 UserSid = new Sid("user:alice"),
                 GroupSids = new HashSet<Sid>(),
                 GroupResolutionStatus = GroupResolutionStatus.Complete,
-                TenantRoles = new HashSet<string>(),
+                Roles = new HashSet<string>(),
                 AuthenticationScheme = "ExternalWorkflow",
                 Principal = new ClaimsPrincipal(new ClaimsIdentity(
                     [new Claim(ClaimTypes.PrimarySid, "user:alice"), new Claim("tenant_id", tenant.Value)], "ExternalWorkflow"))

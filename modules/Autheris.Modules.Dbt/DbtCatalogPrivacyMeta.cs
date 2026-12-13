@@ -9,7 +9,6 @@ using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Policy.Classification;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;

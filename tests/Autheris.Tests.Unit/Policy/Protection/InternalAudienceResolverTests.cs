@@ -53,7 +53,7 @@ public sealed class InternalAudienceResolverTests
             GroupSids = new HashSet<Sid>((groups ?? []).Select(g => new Sid(g))),
             GroupResolutionStatus = groupStatus,
             GroupsExpireAt = groupsExpireAt,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = isAuthenticated,
             RealmKind = realmKind,

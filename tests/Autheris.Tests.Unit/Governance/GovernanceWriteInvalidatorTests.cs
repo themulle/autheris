@@ -273,7 +273,7 @@ public sealed class GovernanceWriteInvalidatorTests
             TenantId = tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
             ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             Principal = principal

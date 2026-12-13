@@ -13,7 +13,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.GraphQL.Interceptors;
 using Autheris.GraphQL.Security;
 using HotChocolate;

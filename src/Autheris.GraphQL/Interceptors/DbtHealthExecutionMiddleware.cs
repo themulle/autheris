@@ -122,7 +122,7 @@ public sealed partial class DbtHealthExecutionMiddleware
                 var targetTable = candidate.Table
                     ?? await ResolveTargetTableAsync(tableRepo, tableId, modelName, context.RequestAborted).ConfigureAwait(false);
                 bool isGlobalAdmin = Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin) ||
-                                     Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+                                     Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
                 bool isTableOwner = false;
                 if (!isGlobalAdmin && ownershipRepo != null && principal.GetUserSid() is { } userSid)
                 {

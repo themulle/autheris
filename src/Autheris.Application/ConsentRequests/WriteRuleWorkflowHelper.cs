@@ -6,7 +6,6 @@ using System.Linq;
 using Autheris.Application.Policy.WriteGrants;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 
 /// <summary>
 /// Shared validation and approver-narrowing rules for governed consent write requests.

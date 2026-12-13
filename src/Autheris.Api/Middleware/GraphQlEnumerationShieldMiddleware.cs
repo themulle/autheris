@@ -7,7 +7,6 @@ using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.GraphQL.Catalog;
 using HotChocolate;
 using HotChocolate.Execution;

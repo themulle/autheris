@@ -19,7 +19,6 @@ using Autheris.Domain.Grants;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.Security;
 using Microsoft.Extensions.Time.Testing;
@@ -43,7 +42,7 @@ public sealed class ExternalDecisionEngineTests
         UserSid = new Sid(sid),
         GroupSids = new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
-        TenantRoles = new HashSet<string>(roles, StringComparer.OrdinalIgnoreCase),
+        Roles = new HashSet<string>(roles, StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "ExternalWorkflow",
         Principal = new ClaimsPrincipal(new ClaimsIdentity(
             new[] { new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", TenantA.Value) }

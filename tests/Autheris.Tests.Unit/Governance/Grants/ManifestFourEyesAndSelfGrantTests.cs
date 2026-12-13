@@ -178,7 +178,7 @@ public sealed class ManifestFourEyesAndSelfGrantTests
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "test",
             GroupResolutionStatus = GroupResolutionStatus.Degraded
         };
@@ -241,7 +241,7 @@ public sealed class ManifestFourEyesAndSelfGrantTests
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),
             GroupSids = new HashSet<Sid> { new("S-1-5-21-1-2-3-2003") },
-            TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "EnrichedRole" },
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "EnrichedRole" },
             AuthenticationScheme = "test"
         };
 

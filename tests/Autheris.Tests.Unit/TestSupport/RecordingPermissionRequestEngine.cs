@@ -10,7 +10,6 @@ using Autheris.Application.ConsentRequests;
 using Autheris.Application.Governance.Requests;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 
 /// <summary>Records what entry points hand to the engine; every submission becomes one PENDING request.</summary>
 internal sealed class RecordingPermissionRequestEngine(int maxBundleItems = 50) : IPermissionRequestEngine

@@ -12,7 +12,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using HotChocolate.Collections.Immutable;
 using HotChocolate.Execution;
 using HotChocolate.Resolvers;
@@ -115,7 +114,7 @@ public static class GraphQlCallerPrincipal
         }
 
         var isGovernanceAdmin = HasGatewayRole(principal, GatewayRole.GovernanceAdmin);
-        var isClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        var isClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
 
         return new CallerSecurityContext(
             userSid,
@@ -239,12 +238,12 @@ public static class GraphQlCallerPrincipal
             return false;
         }
 
-        if (role == GatewayRole.ClusterAdmin)
+        if (role == GatewayRole.GatewayAdmin)
         {
-            return ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+            return GatewayAdminPolicy.IsGatewayAdmin(principal);
         }
 
-        var isCanonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        var isCanonicalClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
         var trimmedTenant = string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.Trim();
         if (claim.Kind == ClaimTenantKind.Valid &&
             trimmedTenant is not null &&
@@ -273,7 +272,7 @@ public static class GraphQlCallerPrincipal
         {
             foreach (var claim in identity.Claims)
             {
-                if (IsRoleClaim(claim, identity.RoleClaimType) && ClusterAdminPolicy.IsClusterAdminRole(claim.Value))
+                if (IsRoleClaim(claim, identity.RoleClaimType) && GatewayAdminPolicy.IsGatewayAdminRole(claim.Value))
                 {
                     hasClusterAdminClaim = true;
                     break;
@@ -293,7 +292,7 @@ public static class GraphQlCallerPrincipal
 
         return new ClaimsPrincipal(principal.Identities.Select(identity =>
             new ClaimsIdentity(
-                identity.Claims.Where(c => !(IsRoleClaim(c, identity.RoleClaimType) && ClusterAdminPolicy.IsClusterAdminRole(c.Value))),
+                identity.Claims.Where(c => !(IsRoleClaim(c, identity.RoleClaimType) && GatewayAdminPolicy.IsGatewayAdminRole(c.Value))),
                 identity.AuthenticationType,
                 identity.NameClaimType,
                 identity.RoleClaimType)));

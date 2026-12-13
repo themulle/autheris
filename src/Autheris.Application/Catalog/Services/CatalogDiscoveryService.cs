@@ -3,7 +3,6 @@ namespace Autheris.Application.Catalog.Services;
 using Autheris.Application.DataSources;
 
 using Autheris.Application.Audit;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
 using System;
 using System.Collections.Generic;

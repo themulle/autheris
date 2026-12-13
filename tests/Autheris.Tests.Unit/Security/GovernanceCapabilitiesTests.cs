@@ -92,15 +92,15 @@ public sealed class GovernanceCapabilitiesTests
 
         // ForwardAuth without explicit realm-allowed permission cannot escalate to GovernanceAdmin or TenantAdmin
         var forwardUnpermitted = MakePrincipal(
-            scheme: ClusterAdminPolicy.ForwardAuthScheme,
+            scheme: GatewayAdminPolicy.ForwardAuthScheme,
             roles: ["GovernanceAdmin", "TenantAdmin", "ClusterAdmin"]);
         capabilities.IsGovernance(forwardUnpermitted).ShouldBeFalse();
         capabilities.IsItAdmin(forwardUnpermitted).ShouldBeFalse();
 
         // ForwardAuth with explicit realm-allowed GovernanceAdmin succeeds for its tenant, while ClusterAdmin still fails
         var forwardPermitted = MakePrincipal(
-            scheme: ClusterAdminPolicy.ForwardAuthScheme,
-            allowedGatewayRoles: [GatewayRole.GovernanceAdmin, GatewayRole.ClusterAdmin],
+            scheme: GatewayAdminPolicy.ForwardAuthScheme,
+            allowedGatewayRoles: [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin],
             roles: ["GovernanceAdmin", "ClusterAdmin"]);
         capabilities.IsGovernance(forwardPermitted).ShouldBeTrue();
         capabilities.IsGovernance(forwardPermitted).ShouldBeFalse();

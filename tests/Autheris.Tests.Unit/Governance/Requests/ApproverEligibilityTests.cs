@@ -45,7 +45,7 @@ public sealed class ApproverEligibilityTests
             UserSid = new Sid(sid),
             GroupSids = groups?.ToHashSet() ?? new HashSet<Sid>(),
             GroupResolutionStatus = groupStatus,
-            TenantRoles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = principal
         };

@@ -441,7 +441,7 @@ UserSid, new HashSet<Sid>(), OrdersTable(), [grant], TargetDialect: TargetSqlDia
             UserSid = UserSid,
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             Claims = principal.Claims,
             ClientIp = IPAddress.Loopback,
             Principal = principal

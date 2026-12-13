@@ -46,7 +46,7 @@ internal static class TraceFixtures
         UserSid = new Sid(sid),
         GroupSids = new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
-        TenantRoles = new HashSet<string>(tenantRoles),
+        Roles = new HashSet<string>(tenantRoles),
         AuthenticationScheme = "test"
     };
 

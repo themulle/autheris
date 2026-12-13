@@ -21,7 +21,6 @@ using Autheris.Application.Policy;
 using Autheris.Application.Policy.Classification;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Policy.RowScopes;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;

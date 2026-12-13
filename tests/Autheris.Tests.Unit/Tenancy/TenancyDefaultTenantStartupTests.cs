@@ -8,7 +8,6 @@ using System.Threading.Tasks;
 using Autheris.Api.Errors;
 using Autheris.Api.Middleware;
 using Autheris.Application.Audit;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;

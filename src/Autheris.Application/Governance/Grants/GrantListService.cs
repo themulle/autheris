@@ -145,7 +145,7 @@ public sealed class GrantListService(
         }
 
         var context = caller.Context;
-        if (caller.IsCanonicalClusterAdmin || context.HasRole(GatewayRole.GovernanceAdmin) || context.HasRole(GatewayRole.TenantAdmin))
+        if (caller.IsCanonicalClusterAdmin || context.HasRole(GatewayRole.GovernanceAdmin) || context.HasRole(GatewayRole.GatewayAdmin))
         {
             return GrantListView.Admin;
         }

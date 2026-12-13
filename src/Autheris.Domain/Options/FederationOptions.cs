@@ -14,7 +14,7 @@ public sealed class FederationOptions
     public bool Enabled { get; init; } = false;
 
     /// <summary>
-    /// Enables Zero-Trust context forwarding (User SID, Tenant ID, Roles) to downstream subgraphs.
+    /// Enables Zero-Trust context forwarding (User SID, Roles) to downstream subgraphs.
     /// </summary>
     public bool EnableZeroTrustContextForwarding { get; init; } = true;
 
@@ -49,7 +49,7 @@ public sealed class FederationOptions
     public bool DefaultMaskUnknownSensitiveScalars { get; init; } = true;
 
     /// <summary>
-    /// SR-L-12: lifetime in seconds of the per-tenant catalog classification cache used for federated masking.
+    /// SR-L-12: lifetime in seconds of the catalog classification cache used for federated masking.
     /// </summary>
     public int CatalogMaskingCacheSeconds { get; init; } = 60;
 
@@ -57,11 +57,6 @@ public sealed class FederationOptions
     /// Header name used to forward the authenticated caller SID or user identifier.
     /// </summary>
     public string SubjectHeaderName { get; init; } = "X-Gateway-Subject";
-
-    /// <summary>
-    /// Header name used to forward tenant isolation context.
-    /// </summary>
-    public string TenantHeaderName { get; init; } = "X-Tenant-ID";
 
     /// <summary>
     /// Header name used to forward caller roles.

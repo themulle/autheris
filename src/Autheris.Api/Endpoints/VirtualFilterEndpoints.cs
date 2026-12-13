@@ -173,7 +173,7 @@ public static partial class VirtualFilterEndpoints
             return await AuditDeniedAsync(context, security, role).ConfigureAwait(false);
         }
 
-        var roles = new HashSet<string>(security.TenantRoles, StringComparer.OrdinalIgnoreCase);
+        var roles = new HashSet<string>(security.Roles, StringComparer.OrdinalIgnoreCase);
         roles.UnionWith(security.ClusterRoles);
         if (security.HasRole(GatewayRole.GovernanceAdmin))
         {

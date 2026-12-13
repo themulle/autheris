@@ -455,7 +455,7 @@ public sealed class AccessProfileTests
         {
             UserSid = new Sid(callerSid),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(effectiveRoles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
+            Roles = new HashSet<string>(effectiveRoles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
             AuthenticationScheme = "Test"
         };
 

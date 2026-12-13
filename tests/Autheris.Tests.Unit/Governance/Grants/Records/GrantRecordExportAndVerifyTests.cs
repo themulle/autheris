@@ -19,7 +19,6 @@ using Autheris.Application.Governance.Grants.Records;
 using Autheris.Domain.Common;
 using Autheris.Domain.Grants;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;

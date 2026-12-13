@@ -19,7 +19,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Grants;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 
 internal sealed class InMemoryConsentStore(
     IGrantRecordSigner signer,

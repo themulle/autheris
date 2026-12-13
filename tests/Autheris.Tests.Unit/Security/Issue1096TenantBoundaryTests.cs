@@ -24,7 +24,6 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.Security;
 using Microsoft.Extensions.Time.Testing;
@@ -313,7 +312,7 @@ public sealed class Issue1096TenantBoundaryTests
             UserSid = new Sid("user:gov"),
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true,
             Claims = claims,

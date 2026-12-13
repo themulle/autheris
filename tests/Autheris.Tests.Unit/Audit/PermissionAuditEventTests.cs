@@ -127,7 +127,7 @@ public sealed class PermissionAuditEventTests
             UserSid = new Sid("sp:worker-approver"),
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = spPrincipal
         };

@@ -792,7 +792,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         var roles = principal.GetUserRoles();
         return roles.Contains("GovernanceAdmin") ||
                principal.IsInRole("GovernanceAdmin") ||
-               Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+               Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
     }
 
     /// <summary>
@@ -893,7 +893,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             var name = part.Trim();
             if (string.Equals(name, "GovernanceAdmin", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(name, "admin", StringComparison.OrdinalIgnoreCase) ||
-                Autheris.Domain.Security.ClusterAdminPolicy.IsClusterAdminRole(name))
+                Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdminRole(name))
             {
                 return true;
             }

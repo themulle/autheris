@@ -144,7 +144,7 @@ public sealed class AccessDecisionPointWritePrefetchTests
             UserSid = CallerSid,
             GroupSids = ImmutableHashSet<Sid>.Empty,
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = ImmutableHashSet<string>.Empty,
+            Roles = ImmutableHashSet<string>.Empty,
             IsAuthenticated = true,
             AuthenticationScheme = "Test",
             Principal = new ClaimsPrincipal(identity)

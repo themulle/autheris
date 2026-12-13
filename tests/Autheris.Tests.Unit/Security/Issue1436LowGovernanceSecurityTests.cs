@@ -162,7 +162,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
             UserSid = new Sid("user:alice"),
             GroupSids = new HashSet<Sid> { new("group:analysts") },
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(["Consumer"]),
+            Roles = new HashSet<string>(["Consumer"]),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true,
             Principal = alicePrincipal

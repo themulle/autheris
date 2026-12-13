@@ -37,7 +37,7 @@ public sealed class IcebergRestCatalogTenantTests
     public void Blank_principal_tenant_fails_closed()
     {
         var context = new DefaultHttpContext();
-        context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext { UserSid = new Sid("S-1-5-21-TEST"), GroupSids = new HashSet<Sid>(), TenantRoles = new HashSet<string>(), AuthenticationScheme = "Bearer" };
+        context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext { UserSid = new Sid("S-1-5-21-TEST"), GroupSids = new HashSet<Sid>(), Roles = new HashSet<string>(), AuthenticationScheme = "Bearer" };
         context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-from-items");
 
         Should.Throw<TenantUnresolvedException>(() => IcebergRestCatalogEndpoints.RequireTenant(new ModuleRequestContext(), context));

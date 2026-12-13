@@ -6,7 +6,6 @@ using System.Collections.Immutable;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using HotChocolate;
 using HotChocolate.Execution;
 using HotChocolate.Resolvers;

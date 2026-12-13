@@ -2,7 +2,6 @@ namespace Autheris.Api.Extensions.DependencyInjection;
 
 using Autheris.Application.Governance.Ownership;
 using Autheris.Application.Audit;
-using Autheris.Application.Tenancy;
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Events.Interfaces;
 using Autheris.Application.Catalog.Services;

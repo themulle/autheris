@@ -52,7 +52,7 @@ public sealed class SecurityContextFactoryTests
         ctx.IsAuthenticated.ShouldBeTrue();
         ctx.UserSid.Value.ShouldBe("S-1-5-21-USER1");
         ctx.TenantId.Value.ShouldBe("tenant-alpha");
-        ctx.TenantRoles.ShouldContain("DataViewer");
+        ctx.Roles.ShouldContain("DataViewer");
         ctx.IsClusterAdmin.ShouldBeFalse();
     }
 
@@ -72,7 +72,7 @@ public sealed class SecurityContextFactoryTests
         var ctx = SecurityContextFactory.CreateFromHttpContext(httpContext);
 
         ctx.TenantId.Value.ShouldBe("tenant-alpha");
-        ctx.TenantRoles.ShouldContain("GatewayAdmin");
+        ctx.Roles.ShouldContain("GatewayAdmin");
     }
 
     [Fact]
@@ -195,7 +195,7 @@ public sealed class SecurityContextFactoryTests
         }, "Bearer"));
 
         Should.Throw<SecurityException>(() => SecurityContextFactory.CreateFromHttpContext(httpContext));
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(httpContext.User).ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(httpContext.User).ShouldBeFalse();
     }
 
     [Fact]
@@ -205,9 +205,9 @@ public sealed class SecurityContextFactoryTests
         {
             new Claim("sub", "S-1-5-21-FORWARD-BOB"),
             new Claim(ClaimTypes.Role, "ClusterAdmin")
-        }, ClusterAdminPolicy.ForwardAuthScheme));
+        }, GatewayAdminPolicy.ForwardAuthScheme));
 
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(principal).ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(principal).ShouldBeFalse();
     }
 
     [Theory]

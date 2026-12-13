@@ -10,7 +10,6 @@ using Autheris.Application.Catalog.Services;
 using Autheris.Application.Catalog.Visibility;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Policy.Protection;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Identity;

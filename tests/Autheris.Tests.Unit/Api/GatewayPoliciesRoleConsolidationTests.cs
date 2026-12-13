@@ -383,13 +383,13 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         StatusCodeOf(await GovernanceEndpoints.ApplyConsentManifestAsync(clusterCtx, applySvc, CancellationToken.None)).ShouldBe(StatusCodes.Status403Forbidden);
 
         // ForwardAuth ClusterAdmin never implies any role in GatewayPolicies.HasRole or HasAnyRole.
-        var forwardAuth = Principal(scheme: ClusterAdminPolicy.ForwardAuthScheme, roles: "ClusterAdmin");
+        var forwardAuth = Principal(scheme: GatewayAdminPolicy.ForwardAuthScheme, roles: "ClusterAdmin");
         var forwardCtx = HandlerContext(forwardAuth);
 
         GatewayRole[] deniedRoles =
         [
-            GatewayRole.ClusterAdmin,
-            GatewayRole.TenantAdmin,
+            GatewayRole.GatewayAdmin,
+            GatewayRole.GatewayAdmin,
             GatewayRole.SecurityAuditor,
             GatewayRole.SchemaPublisher,
             GatewayRole.Consumer,
@@ -444,7 +444,7 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         var tenantAdmin = Principal(scheme: "Bearer", roles: "TenantAdmin");
         var consumer = Principal(scheme: "Bearer", roles: "Consumer");
         var auditor = Principal(scheme: "Bearer", roles: "SecurityAuditor");
-        var forwardClusterAdmin = Principal(scheme: ClusterAdminPolicy.ForwardAuthScheme, roles: "ClusterAdmin");
+        var forwardClusterAdmin = Principal(scheme: GatewayAdminPolicy.ForwardAuthScheme, roles: "ClusterAdmin");
 
         (await authz.AuthorizeAsync(clusterAdmin, HttpContextWithPrincipal(clusterAdmin), GatewayPolicies.AdminOnly)).Succeeded.ShouldBeTrue();
         (await authz.AuthorizeAsync(govAdmin, HttpContextWithPrincipal(govAdmin), GatewayPolicies.AdminOnly)).Succeeded.ShouldBeTrue();

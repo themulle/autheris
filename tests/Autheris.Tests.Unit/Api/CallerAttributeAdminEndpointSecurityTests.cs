@@ -69,7 +69,7 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
             UserSid = new Sid(realmPrimarySid),
             TenantId = Tenant,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>([nameof(GatewayRole.CallerAttributeApprover)]),
+            Roles = new HashSet<string>([nameof(GatewayRole.CallerAttributeApprover)]),
             ClusterRoles = new HashSet<string>([nameof(GatewayRole.GovernanceAdmin)]),
             AuthenticationScheme = "Bearer",
             GroupResolutionStatus = GroupResolutionStatus.Complete
@@ -211,7 +211,7 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
             UserSid = new Sid(sid),
             TenantId = Tenant,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(allowed ? [nameof(GatewayRole.CallerAttributeApprover)] : []),
+            Roles = new HashSet<string>(allowed ? [nameof(GatewayRole.CallerAttributeApprover)] : []),
             ClusterRoles = new HashSet<string>(allowed ? [nameof(GatewayRole.GovernanceAdmin)] : []),
             AuthenticationScheme = "Bearer",
             GroupResolutionStatus = GroupResolutionStatus.Complete
@@ -299,8 +299,8 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
                 UserSid = new Sid("S-1-5-21-1-1"),
                 TenantId = Tenant,
                 GroupSids = new HashSet<Sid>(),
-                TenantRoles = new HashSet<string>([nameof(GatewayRole.CallerAttributeApprover)]),
-                ClusterRoles = new HashSet<string>([nameof(GatewayRole.GovernanceAdmin), nameof(GatewayRole.ClusterAdmin)]),
+                Roles = new HashSet<string>([nameof(GatewayRole.CallerAttributeApprover)]),
+                ClusterRoles = new HashSet<string>([nameof(GatewayRole.GovernanceAdmin), nameof(GatewayRole.GatewayAdmin)]),
                 AuthenticationScheme = "Bearer",
                 GroupResolutionStatus = GroupResolutionStatus.Complete
             };

@@ -42,7 +42,7 @@ public static partial class GovernanceEndpoints
 
     internal static async Task<IResult> GetArticle10CertificateAsync(IEuAiActAuditExporter exporter, HttpContext context)
     {
-        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]);
+        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin, GatewayRole.SecurityAuditor]);
         if (!isPrivileged)
         {
             return ApiProblems.Forbidden(httpContext: context);
@@ -69,7 +69,7 @@ public static partial class GovernanceEndpoints
         {
             return selectionRequired;
         }
-        var tenantWide = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]);
+        var tenantWide = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin, GatewayRole.SecurityAuditor]);
         if (scope is not null)
         {
             // The platform bucket is a bucket selector, not a tenant selector: canonical ClusterAdmin only, evaluated before any read.
@@ -247,7 +247,7 @@ public static partial class GovernanceEndpoints
         var roles = principal.GetUserRoles().ToList();
 
         bool isGovAdmin = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin);
-        bool isClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        bool isClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
 
         var callerContext = new CallerSecurityContext(
             userSid.Value,

@@ -36,7 +36,7 @@ public sealed partial class Mutation
         }
 
         // GQL-08: the reload is a cluster-wide side effect, so a tenant-scoped GovernanceAdmin may not trigger it.
-        if (!Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal))
+        if (!Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal))
         {
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("FORBIDDEN")
@@ -105,7 +105,7 @@ public sealed partial class Mutation
         }
 
         // SR-L-23: only the canonical ClusterAdmin (claims-based, never ForwardAuth) or a GovernanceAdmin may synchronise.
-        var isClusterAdmin = Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        var isClusterAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
         if (!isClusterAdmin && Autheris.Domain.Tenancy.TenantClaimReader.Read(principal).Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
         {
             throw new GraphQLException(ErrorBuilder.New()
@@ -185,7 +185,7 @@ public sealed partial class Mutation
                 .Build());
         }
 
-        var isClusterAdmin = Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        var isClusterAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
         if (!isClusterAdmin && !Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin))
         {
             try

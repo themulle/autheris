@@ -37,11 +37,6 @@ public static class AuthPluginDiagnostics
             { "outcome", outcome }
         };
 
-        if (!string.IsNullOrEmpty(tenant))
-        {
-            tags.Add("tenant", tenant);
-        }
-
         InvocationDuration.Record(durationSeconds, tags);
         InvocationsTotal.Add(1, tags);
     }

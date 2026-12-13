@@ -3,7 +3,6 @@ namespace Autheris.Application.Identity.Validators;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.Security;

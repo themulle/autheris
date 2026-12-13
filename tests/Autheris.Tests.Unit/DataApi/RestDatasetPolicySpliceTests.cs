@@ -170,7 +170,7 @@ public sealed class RestDatasetPolicySpliceTests
         // the splice (which used to AND both decisions) the rewriter's decision alone would apply, so the request fails closed.
         var fx = new Fixture();
         // A ForwardAuth identity is never a canonical cluster admin.
-        var user = new ClaimsPrincipal(new ClaimsIdentity(Alice().Claims.Append(new Claim(ClaimTypes.Role, "ClusterAdmin")), ClusterAdminPolicy.ForwardAuthScheme));
+        var user = new ClaimsPrincipal(new ClaimsIdentity(Alice().Claims.Append(new Claim(ClaimTypes.Role, "ClusterAdmin")), GatewayAdminPolicy.ForwardAuthScheme));
 
         await Should.ThrowAsync<UnauthorizedAccessException>(() => fx.Service().ExecuteQueryAsync(
             new DatasetQueryRequest(Customers, SelectColumns: ["id"], Limit: 10),

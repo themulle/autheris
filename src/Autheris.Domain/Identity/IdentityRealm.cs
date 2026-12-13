@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Security;
 using System.Security.Claims;
-using Autheris.Domain.Tenancy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Security;
 
@@ -36,71 +35,30 @@ public enum RealmProvisioningMode
     None = 3      // Pre-seeded or external only
 }
 
-public enum TenantBindingKind
+/// <summary>
+/// Optional admission filter of a realm: when <see cref="ClaimName"/> is set, a principal is admitted only when it carries exactly one
+/// distinct value of that claim and the value is listed in <see cref="AllowedValues"/> (ordinal). A missing, conflicting or unlisted value
+/// is denied (fail closed, the value is never echoed).
+/// </summary>
+public sealed record RealmAdmission(string ClaimName, IReadOnlySet<string> AllowedValues)
 {
-    Fixed = 1,
-    ClaimMapped = 2,
-
-    /// <summary>DT-A-5: the realm names no tenant; token tenant claims are ignored and the configured default tenant applies.</summary>
-    Unbound = 3
-}
-
-public sealed record TenantBindingSpecification(
-    TenantBindingKind Kind,
-    string? ClaimName = null,
-    IReadOnlyDictionary<string, TenantId>? Mapping = null)
-{
-    public static TenantBindingSpecification Fixed() =>
-        new(TenantBindingKind.Fixed);
-
-    public static TenantBindingSpecification ClaimMapped(string claimName, IReadOnlyDictionary<string, TenantId> mapping) =>
-        new(TenantBindingKind.ClaimMapped, ClaimName: claimName, Mapping: mapping);
-
-    public static TenantBindingSpecification Unbound() => new(TenantBindingKind.Unbound);
-
-    /// <summary>
-    /// DT-A-5: the realm's tenant statement as a <see cref="ClaimTenant"/>. <c>Unbound</c> and a ClaimMapped realm whose claim is absent
-    /// say nothing (Absent: the default tenant applies); a present but unmapped claim, a reserved tenant and a malformed binding are
-    /// Invalid (fail closed, no value echo). The one tenant statement of a realm binding.
-    /// </summary>
-    public ClaimTenant ResolveClaim(ClaimsPrincipal principal)
+    public bool Admits(ClaimsPrincipal principal)
     {
         ArgumentNullException.ThrowIfNull(principal);
-
-        switch (Kind)
+        string? raw = null;
+        foreach (var claim in principal.FindAll(ClaimName))
         {
-            case TenantBindingKind.Unbound:
-                return ClaimTenant.Absent;
-            case TenantBindingKind.Fixed:
-                return FixedTenantId is { } fixedTenant && !TenantId.IsReserved(fixedTenant)
-                    ? ClaimTenant.Valid()
-                    : ClaimTenant.Invalid;
-            case TenantBindingKind.ClaimMapped when !string.IsNullOrWhiteSpace(ClaimName) && Mapping is not null:
-                // Same rule as DT-SC-02: several distinct values of the mapping claim are Invalid, never first-wins.
-                string? raw = null;
-                foreach (var claim in principal.FindAll(ClaimName))
-                {
-                    if (raw is null)
-                    {
-                        raw = claim.Value ?? string.Empty;
-                    }
-                    else if (!string.Equals(raw, claim.Value, StringComparison.Ordinal))
-                    {
-                        return ClaimTenant.Invalid;
-                    }
-                }
-
-                if (raw is null)
-                {
-                    return ClaimTenant.Absent;
-                }
-
-                return Mapping.TryGetValue(raw, out var mapped) && mapped.Value is not null && !TenantId.IsReserved(mapped)
-                    ? ClaimTenant.Valid()
-                    : ClaimTenant.Invalid;
-            default:
-                return ClaimTenant.Invalid;
+            if (raw is null)
+            {
+                raw = claim.Value ?? string.Empty;
+            }
+            else if (!string.Equals(raw, claim.Value, StringComparison.Ordinal))
+            {
+                return false;
+            }
         }
+
+        return raw is not null && AllowedValues.Contains(raw);
     }
 }
 
@@ -125,7 +83,6 @@ public sealed record IdentityRealm(
     IReadOnlyList<string>? AllowedClientIds,
     string UserKeyClaim,
     string UpnClaim,
-    TenantBindingSpecification TenantBinding,
     RealmGroupSource GroupSource,
     IReadOnlyList<string> ResolverChain,
     RealmProvisioningMode Provisioning,
@@ -135,10 +92,13 @@ public sealed record IdentityRealm(
 {
     public RealmScimSettings ScimSettings { get; init; } = new RealmScimSettings();
 
+    /// <summary>Optional admission filter; null admits every principal the realm authenticates.</summary>
+    public RealmAdmission? Admission { get; init; }
+
     /// <summary>Immutable subject-to-roles snapshot built from configuration at startup (ordinal subject keys); null or empty when the realm maps no workload subject.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<GatewayRole>>? SubjectRoles { get; init; }
 
-    /// <summary>Whether the realm allows a subject mapping to grant ClusterAdmin.</summary>
+    /// <summary>Whether the realm allows a subject mapping to grant the GatewayAdmin role.</summary>
     public bool AllowPrivilegedSubjectRoles { get; init; }
 
     public string RealmId => Id;
@@ -146,7 +106,6 @@ public sealed record IdentityRealm(
     public IdentityRealm(
         string id,
         IdentityRealmKind kind,
-        TenantBindingSpecification tenantBinding,
         RealmGroupSource groupSource = RealmGroupSource.Resolver,
         RealmProvisioningMode provisioning = RealmProvisioningMode.Scim,
         IReadOnlyList<string>? issuers = null,
@@ -167,7 +126,6 @@ public sealed record IdentityRealm(
             allowedClientIds,
             userKeyClaim,
             upnClaim,
-            tenantBinding,
             groupSource,
             resolverChain ?? ["scim-store"],
             provisioning,

@@ -47,7 +47,7 @@ public sealed class PermissionRequestEngineDecideTests
             UserSid = new Sid(sid),
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = principal
         };

@@ -7,8 +7,7 @@ using Autheris.Domain.Common;
 public readonly record struct FunctionalRight(string Value)
 {
     // Standard Roles
-    public static readonly FunctionalRight ClusterAdmin = new("ClusterAdmin");
-    public static readonly FunctionalRight TenantAdmin = new("TenantAdmin");
+    public static readonly FunctionalRight GatewayAdmin = new("GatewayAdmin");
     public static readonly FunctionalRight GovernanceAdmin = new("GovernanceAdmin");
     public static readonly FunctionalRight SchemaPublisher = new("SchemaPublisher");
     public static readonly FunctionalRight Consumer = new("Consumer");
@@ -33,7 +32,7 @@ public readonly record struct FunctionalRight(string Value)
         GovernanceAdminRight.Value,
         SecurityAdmin.Value,
         DataProductAdmin.Value,
-        ClusterAdmin.Value
+        GatewayAdmin.Value
     ];
 
     public bool IsPrivileged =>
@@ -41,7 +40,7 @@ public readonly record struct FunctionalRight(string Value)
         this == GovernanceAdminRight ||
         this == SecurityAdmin ||
         this == DataProductAdmin ||
-        this == ClusterAdmin;
+        this == GatewayAdmin;
 
     public string Name => Value;
 

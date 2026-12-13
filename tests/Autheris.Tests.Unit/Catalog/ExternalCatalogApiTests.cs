@@ -11,7 +11,6 @@ using Autheris.Application.Catalog.External;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Xunit;

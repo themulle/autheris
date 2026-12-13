@@ -11,7 +11,6 @@ using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Grants;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 
 /// <summary>
 /// Exports cryptographically signed grant record chains with correlated data-access audit log entries

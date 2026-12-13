@@ -12,14 +12,12 @@ using System.Text.Json;
 using Autheris.Application.Audit;
 using Autheris.Application.Governance.Rights;
 using Autheris.Application.Identity;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -256,10 +254,10 @@ public sealed class IdentityPipeline : IIdentityPipeline
             }
         }
 
-        var isForwardAuth = string.Equals(scheme, ClusterAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase)
+        var isForwardAuth = string.Equals(scheme, GatewayAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase)
             || normalized.Identities.Any(i =>
                 i.IsAuthenticated &&
-                string.Equals(i.AuthenticationType, ClusterAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase));
+                string.Equals(i.AuthenticationType, GatewayAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase));
 
         if (degradedReason is null && realm is { GroupSource: RealmGroupSource.Resolver } && !IsScimScheme(scheme))
         {
@@ -444,7 +442,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
         {
             if (GatewayRoleExtensions.TryParseGatewayRoleValue(role, out var parsedRole))
             {
-                if (isForwardAuth && parsedRole == GatewayRole.ClusterAdmin)
+                if (isForwardAuth && parsedRole == GatewayRole.GatewayAdmin)
                 {
                     _logger.LogWarning("ForwardAuth identity dropped resolved ClusterAdmin role from realm role resolver for realm {RealmId}.", realmId);
                     continue;
@@ -466,7 +464,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
         // Workload subject mapping: additive only, audited on every authentication (role cache hits included) before any mapped role is applied.
         foreach (var mappedRole in await ResolveMappedRolesAsync(identity, realm, realmId, ct).ConfigureAwait(false))
         {
-            if (isForwardAuth && ClusterAdminPolicy.IsClusterAdminRole(mappedRole))
+            if (isForwardAuth && GatewayAdminPolicy.IsGatewayAdminRole(mappedRole))
             {
                 _logger.LogWarning("ForwardAuth identity dropped mapped ClusterAdmin role for realm {RealmId}.", realmId);
                 continue;
@@ -650,7 +648,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
 
         if (isForwardAuth)
         {
-            effectiveAllowed.Remove(GatewayRole.ClusterAdmin);
+            effectiveAllowed.Remove(GatewayRole.GatewayAdmin);
         }
 
         identity.AddClaim(RoleResolutionClaims.CreateAllowedGatewayRolesClaim(effectiveAllowed));

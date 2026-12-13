@@ -2,7 +2,6 @@ namespace Autheris.Application.Mcp.Services;
 
 using Autheris.Application.Governance.Ownership;
 using Autheris.Application.Catalog;
-using Autheris.Application.Tenancy;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;

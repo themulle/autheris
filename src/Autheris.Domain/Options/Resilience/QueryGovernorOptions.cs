@@ -19,22 +19,10 @@ public sealed class ResourceGroupsOptions
 
     /// <summary>
     /// SEC H-07: Long-lived connections (WebSocket upgrades, SSE) do not occupy resource group slots;
-    /// instead they are capped per principal (SID) and per tenant.
+    /// instead they are capped per principal (SID) and in total.
     /// </summary>
     [Range(1, 10000)] public int MaxPersistentConnectionsPerPrincipal { get; init; } = 5;
-    [Range(1, 100000)] public int MaxPersistentConnectionsPerTenant { get; init; } = 50;
-
-    /// <summary>
-    /// SEC H-07: Share of a tier's MaxConcurrency a single tenant may hold at once (percent, min. 1 slot).
-    /// The tenant's queue share is derived proportionally from MaxQueueDepth.
-    /// </summary>
-    [Range(1, 100)] public int MaxConcurrentPerTenantPercent { get; init; } = 50;
-
-    /// <summary>
-    /// SEC H-07: Absolute per-tenant concurrency limit per tier (capped at the tier's MaxConcurrency).
-    /// 0 = use <see cref="MaxConcurrentPerTenantPercent"/>.
-    /// </summary>
-    [Range(0, 1000)] public int MaxConcurrentPerTenant { get; init; } = 0;
+    [Range(1, 100000)] public int MaxPersistentConnections { get; init; } = 50;
 
     /// <summary>Optional mapping from OAuth bare scope names (for example <c>Agent.Read</c>) to workload resource group tiers; classification selects the least privileged tier between path tier and matching token scopes.</summary>
     public Dictionary<string, ResourceGroupTier> ScopeTiers { get; init; } = new(StringComparer.OrdinalIgnoreCase);

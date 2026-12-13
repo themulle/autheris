@@ -79,7 +79,7 @@ public sealed class ProtectionClassEgressMatrixTests(GovernancePostgresFixture f
             UserSid = new Sid("S-1-5-21-CALLER-1"),
             GroupSids = hasInternalEmployeeGroup ? new HashSet<Sid> { empSid } : new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };

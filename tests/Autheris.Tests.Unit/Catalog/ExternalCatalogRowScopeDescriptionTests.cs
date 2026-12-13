@@ -13,7 +13,6 @@ using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Http;
 using Shouldly;
 using Xunit;

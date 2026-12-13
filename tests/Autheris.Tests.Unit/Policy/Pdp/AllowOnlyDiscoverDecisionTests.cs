@@ -220,7 +220,7 @@ public sealed class AllowOnlyDiscoverDecisionTests
         UserSid = User,
         GroupResolutionStatus = GroupResolutionStatus.Complete,
         GroupSids = new HashSet<Sid> { Group },
-        TenantRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(),
         Claims = [new Claim("scp", "Autheris.Catalog.Read")]
     };
 

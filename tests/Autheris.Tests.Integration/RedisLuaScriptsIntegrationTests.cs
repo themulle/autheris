@@ -119,7 +119,7 @@ public sealed class RedisLuaScriptsIntegrationTests
             {
                 UserSid = new Sid("S-1-5-21-TRACE"),
                 GroupSids = new System.Collections.Generic.HashSet<Sid>(),
-                TenantRoles = new System.Collections.Generic.HashSet<string>(),
+                Roles = new System.Collections.Generic.HashSet<string>(),
                 AuthenticationScheme = "test"
             },
             new TableMetadata

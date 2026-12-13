@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.ConsentRequests.Routing;
 using Autheris.Application.Governance.Requests;
-using Autheris.Domain.Tenancy;
 
 /// <summary>
 /// External decisions are decisions made by a mapped person through a transport. This service validates the evidence and hands the

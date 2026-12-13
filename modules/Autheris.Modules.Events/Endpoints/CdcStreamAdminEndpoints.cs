@@ -63,7 +63,7 @@ public static class CdcStreamAdminEndpoints
 
     private static bool IsAuthorizedAdmin(HttpContext context)
     {
-        return ClusterAdminPolicy.IsCanonicalClusterAdmin(context.User);
+        return GatewayAdminPolicy.IsGatewayAdmin(context.User);
     }
 
     internal static async Task<IResult> ListAsync(HttpContext context, CdcStreamAdminService service, CancellationToken ct)

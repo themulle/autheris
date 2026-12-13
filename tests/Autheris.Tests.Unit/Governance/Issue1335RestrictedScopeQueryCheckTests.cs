@@ -343,7 +343,7 @@ public sealed class Issue1335RestrictedScopeQueryCheckTests
             consents: [],
             compileCheckOverride: capturing);
 
-        var adminCaller = Caller(sid: "S-1-ADMIN", scope: RestrictedScope, nameof(GatewayRole.ClusterAdmin), "governance:simulate");
+        var adminCaller = Caller(sid: "S-1-ADMIN", scope: RestrictedScope, nameof(GatewayRole.GatewayAdmin), "governance:simulate");
 
         var missingConsentResult = await service.AnalyzeQueriesAsync(
             [QueryAnalysisItem.FromSql("SELECT id FROM demo.main.t WHERE region = @r", DataSource, "q1")],
@@ -355,7 +355,7 @@ public sealed class Issue1335RestrictedScopeQueryCheckTests
         missingConsentResult.AccessRequirements.IsFullyAuthorized.ShouldBeFalse();
         missingConsentResult.ValidationReport.IndexHints.ShouldBeNull();
         capturing.LastPrincipal.ShouldNotBeNull();
-        capturing.LastPrincipal.IsInRole(nameof(GatewayRole.ClusterAdmin)).ShouldBeFalse();
+        capturing.LastPrincipal.IsInRole(nameof(GatewayRole.GatewayAdmin)).ShouldBeFalse();
         capturing.LastPrincipal.IsInRole("governance:simulate").ShouldBeFalse();
 
         // Cross-principal request without governance:simulate role is rejected.

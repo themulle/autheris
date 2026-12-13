@@ -56,7 +56,7 @@ public sealed partial class DeclarativeConsentApplyService(
     // Declarative grants are authored by Data Governance only; IT administration never applies a manifest directly.
     private static readonly GatewayRole[] RequiredApplyRoles = [GatewayRole.GovernanceAdmin];
     // Amendment 6: IT administration submits proposals only (no effect until one Data Governance confirmation); Data Governance may propose as well.
-    private static readonly GatewayRole[] ProposalSubmitRoles = [GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin];
+    private static readonly GatewayRole[] ProposalSubmitRoles = [GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin];
 
     // the policy is stateless; without an injected instance the test-default validity maxima apply (never "no policy").
     // Kept for constructor/DI compatibility: the APPLIED audit entries are written by ReplaceConsentsAsync inside its transaction, never separately.
@@ -684,7 +684,7 @@ public sealed partial class DeclarativeConsentApplyService(
                     throw new ConsentRevocationForbiddenException();
                 }
 
-                if (!proposal && !authority.AllowsAdminForTenant())
+                if (!proposal && !authority.AllowsAdmin())
                 {
                     foreach (var table in pruneCandidates.Select(c => c.TableIdentifier).Distinct())
                     {

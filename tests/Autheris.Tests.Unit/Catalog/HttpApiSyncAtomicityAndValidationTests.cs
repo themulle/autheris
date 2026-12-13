@@ -601,7 +601,7 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
         {
             UserSid = SyncSid,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(["DataProductSync"]),
+            Roles = new HashSet<string>(["DataProductSync"]),
             AuthenticationScheme = "Test"
         };
         if (dryRun)

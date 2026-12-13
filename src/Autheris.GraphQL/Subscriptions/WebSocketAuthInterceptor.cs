@@ -144,7 +144,7 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
                 // invalid claim, or no tenant for a principal that is not a canonical ClusterAdmin, is rejected (both deployment shapes).
                 var tokenClaim = Autheris.Domain.Tenancy.TenantClaimReader.Read(validatedPrincipal);
                 if (tokenClaim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid ||
-                    (tokenTenant is null && !Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(validatedPrincipal)))
+                    (tokenTenant is null && !Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(validatedPrincipal)))
                 {
                     _logger.LogWarning("WebSocket connection_init rejected: Token tenant unresolved or invalid.");
                     return ConnectionStatus.Reject("Token tenant unresolved");

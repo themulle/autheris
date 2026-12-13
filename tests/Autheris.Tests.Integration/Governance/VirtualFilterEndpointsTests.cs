@@ -61,7 +61,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
             UserSid = new Sid("S-1-5-21-CALLER"),
             GroupSids = new HashSet<Sid>(),
             // ClusterAdmin and GovernanceAdmin are global roles; tenant-scoped roles never satisfy them.
-            TenantRoles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
+            Roles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
             AuthenticationScheme = "Test",
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete
         };
@@ -297,9 +297,9 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         GatewayRoleExtensions.TryParseRole("FilterSync", out var sync).ShouldBeTrue();
         GatewayRole.GovernanceAdmin.Implies(admin).ShouldBeFalse();
         GatewayRole.GovernanceAdmin.Implies(sync).ShouldBeFalse();
-        GatewayRole.TenantAdmin.Implies(admin).ShouldBeFalse();
-        GatewayRole.ClusterAdmin.Implies(admin).ShouldBeFalse();
-        GatewayRole.ClusterAdmin.Implies(sync).ShouldBeFalse();
+        GatewayRole.GatewayAdmin.Implies(admin).ShouldBeFalse();
+        GatewayRole.GatewayAdmin.Implies(admin).ShouldBeFalse();
+        GatewayRole.GatewayAdmin.Implies(sync).ShouldBeFalse();
         admin.Implies(sync).ShouldBeFalse();
     }
 

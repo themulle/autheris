@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using Autheris.Domain.Common;
-using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Http;

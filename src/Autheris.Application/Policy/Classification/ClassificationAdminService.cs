@@ -10,7 +10,6 @@ using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 
 /// <summary>Outcome class of a classification administration use case.</summary>
 public enum ClassificationAdminStatus

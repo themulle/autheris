@@ -140,7 +140,7 @@ public sealed partial class ProductExposureTests
             UserSid = ProductHarness.Carol,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
 

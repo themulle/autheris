@@ -1,7 +1,6 @@
 namespace Autheris.Api.Endpoints;
 
 using Autheris.Domain.Options.DataSources;
-using Autheris.Application.Tenancy;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;

@@ -39,7 +39,7 @@ public sealed class GovernedQueryStagesTests
         // A ForwardAuth identity is never a canonical cluster admin, whatever role claims it carries.
         var user = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.Role, "ClusterAdmin"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1")],
-            Autheris.Domain.Security.ClusterAdminPolicy.ForwardAuthScheme));
+            Autheris.Domain.Security.GatewayAdminPolicy.ForwardAuthScheme));
 
         var ex = await Should.ThrowAsync<UnauthorizedAccessException>(() =>
             GovernedQueryStages.AuthorizeTableAsync(pdp, Orders, Metadata(), user, null, null, CancellationToken.None));

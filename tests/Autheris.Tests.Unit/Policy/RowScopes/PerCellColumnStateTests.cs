@@ -490,7 +490,7 @@ public sealed class PerCellColumnStateTests
         UserSid = UserSid,
         GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete,
         GroupSids = new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(),
         Claims = []
     };
 
@@ -609,7 +609,7 @@ public sealed class PerCellColumnStateTests
             var query = new TableAccessQuery(
                 request.Subject.UserSid,
                 request.Subject.GroupSids,
-                request.Subject.TenantRoles,
+                request.Subject.Roles,
                 request.Object,
                 Claims: request.Subject.Claims ?? [],
                 RequestedColumns: request.Columns,

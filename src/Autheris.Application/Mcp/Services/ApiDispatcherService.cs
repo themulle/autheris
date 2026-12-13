@@ -1,6 +1,5 @@
 namespace Autheris.Application.Mcp.Services;
 
-using Autheris.Application.Tenancy;
 using System;
 using System.Collections.Generic;
 using System.Linq;

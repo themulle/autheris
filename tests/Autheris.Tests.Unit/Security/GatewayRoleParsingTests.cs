@@ -48,7 +48,7 @@ public class GatewayRoleParsingTests
         var user = PrincipalWith(":ClusterAdmin");
 
         _evaluator.GetEffectiveRoles(user).ShouldBeEmpty();
-        _evaluator.HasRole(user, GatewayRole.ClusterAdmin).ShouldBeFalse();
+        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
     }
 
     [Theory]
@@ -78,12 +78,12 @@ public class GatewayRoleParsingTests
         {
             UserSid = new Sid("S-1-U1"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string> { raw },
+            Roles = new HashSet<string> { raw },
             AuthenticationScheme = "Test"
         };
 
         context.IsClusterAdmin.ShouldBeFalse();
-        context.HasRole(GatewayRole.ClusterAdmin).ShouldBeFalse();
+        context.HasRole(GatewayRole.GatewayAdmin).ShouldBeFalse();
         context.HasRole(GatewayRole.SchemaPublisher).ShouldBeFalse();
     }
 
@@ -96,7 +96,7 @@ public class GatewayRoleParsingTests
 
         var global = _evaluator.GetEffectiveRoles(user);
         global.Count.ShouldBe(1);
-        global.ShouldContain(GatewayRole.ClusterAdmin);
+        global.ShouldContain(GatewayRole.GatewayAdmin);
         _evaluator.GetEffectiveRoles(user).ShouldContain(GatewayRole.SchemaPublisher);
         _evaluator.GetEffectiveRoles(user).ShouldContain(GatewayRole.Consumer);
         _evaluator.GetEffectiveRoles(user).ShouldNotContain(GatewayRole.SchemaPublisher);

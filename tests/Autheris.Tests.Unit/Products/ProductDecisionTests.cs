@@ -27,7 +27,7 @@ public sealed class ProductDecisionTests
         UserSid = sid,
         GroupSids = new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
-        TenantRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(),
         AuthenticationScheme = "Bearer"
     };
 

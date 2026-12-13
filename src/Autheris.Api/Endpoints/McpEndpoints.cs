@@ -149,9 +149,9 @@ public static class McpEndpoints
     // headers) is dropped here, exactly as SecurityContextFactory partitions the roles.
     private static List<string> RolesWithoutUntrustedClusterAdmin(ClaimsPrincipal principal)
     {
-        var canonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        var canonicalClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
         return principal.GetUserRoles()
-            .Where(r => canonicalClusterAdmin || !ClusterAdminPolicy.IsClusterAdminRole(r))
+            .Where(r => canonicalClusterAdmin || !GatewayAdminPolicy.IsGatewayAdminRole(r))
             .ToList();
     }
 
@@ -186,7 +186,7 @@ public static class McpEndpoints
         }
 
         var roles = isAuthenticated
-            ? (securityContext != null ? securityContext.TenantRoles.Concat(securityContext.ClusterRoles).ToList() : RolesWithoutUntrustedClusterAdmin(principal))
+            ? (securityContext != null ? securityContext.Roles.Concat(securityContext.ClusterRoles).ToList() : RolesWithoutUntrustedClusterAdmin(principal))
             : new List<string>();
         // SR-M-08: group SIDs are user-level grants; an app-only identity (no user SID) carries none on any MCP path.
         var groupSids = isAuthenticated && !string.IsNullOrWhiteSpace(userSid)

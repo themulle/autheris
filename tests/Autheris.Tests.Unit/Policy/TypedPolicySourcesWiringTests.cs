@@ -98,7 +98,7 @@ public sealed class TypedPolicySourcesWiringTests
             UserSid = UserSid,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
 
@@ -202,7 +202,7 @@ public sealed class TypedPolicySourcesWiringTests
             UserSid = UserSid,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         var meta = MetaWithSensitiveColumn();

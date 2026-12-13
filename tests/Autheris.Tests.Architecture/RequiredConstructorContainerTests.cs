@@ -15,7 +15,6 @@ using Autheris.Application.OData;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Streaming.Interfaces;
 using Autheris.Application.Streaming.Services;
-using Autheris.Application.Tenancy;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Options;

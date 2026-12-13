@@ -223,7 +223,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             return await DecideWriteAsync(request, ct).ConfigureAwait(false);
         }
 
-        var roles = MergeRoles(subject.TenantRoles, subject.ClusterRoles);
+        var roles = MergeRoles(subject.Roles, subject.ClusterRoles);
 
         if (_policy != null)
         {

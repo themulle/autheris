@@ -53,7 +53,7 @@ public sealed class ConsentRequestPagesGraphQlTests
             UserSid = new Sid(sid),
             GroupSids = groups?.ToHashSet() ?? [],
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "TestAuth",
             Principal = principal
         };

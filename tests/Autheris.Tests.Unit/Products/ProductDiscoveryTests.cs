@@ -55,7 +55,7 @@ public sealed class ProductDiscoveryTests
     {
         UserSid = sid,
         GroupSids = new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(),
         AuthenticationScheme = "Test"
     };
 

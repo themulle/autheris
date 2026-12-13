@@ -116,7 +116,7 @@ public sealed class IdempotencyKeyEndpointFilterTests
         {
             UserSid = new Sid(sid ?? string.Empty),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };
@@ -635,7 +635,7 @@ public sealed class IdempotencyKeyEndpointFilterTests
                         {
                             UserSid = new Sid("S-1-5-21-9"),
                             GroupSids = new HashSet<Sid>(),
-                            TenantRoles = new HashSet<string>(),
+                            Roles = new HashSet<string>(),
                             AuthenticationScheme = "Bearer",
                             GroupResolutionStatus = GroupResolutionStatus.Complete
                         };

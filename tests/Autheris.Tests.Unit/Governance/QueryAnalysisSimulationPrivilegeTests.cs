@@ -156,7 +156,7 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
 
         QueryAnalysisService.IsAdminPrincipal(target).ShouldBeFalse();
         QueryAnalysisService.HasSimulatePrivilege(target).ShouldBeFalse();
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(target).ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(target).ShouldBeFalse();
         target.GetUserRoles().ShouldContain("Reader");
         target.GetUserRoles().Count.ShouldBe(1);
     }
@@ -223,7 +223,7 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
 
         captured.ShouldNotBeNull();
         QueryAnalysisService.IsAdminPrincipal(captured).ShouldBeFalse();
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(captured).ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(captured).ShouldBeFalse();
         captured.IsInRole("Reader").ShouldBeTrue();
     }
 

@@ -784,7 +784,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
         return new McpSessionContext(
             "sess-parity", "svc-parity", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             UserSid: s.Principal.GetUserSid()?.Value,
-            Roles: subject.TenantRoles.ToList(),
+            Roles: subject.Roles.ToList(),
             GroupSids: subject.GroupSids.Select(g => g.Value).ToList(),
             GroupsDegraded: subject.GroupResolutionStatus == GroupResolutionStatus.Degraded);
     }

@@ -47,7 +47,7 @@ public sealed class DataContractEndpointsDryRunTests
         {
             UserSid = new Sid("S-1-5-21-CALLER"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(roles),
+            Roles = new HashSet<string>(roles),
             AuthenticationScheme = "Bearer"
         };
         ctx.Request.QueryString = new QueryString(query);

@@ -5,7 +5,6 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy.Classification;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 using NSubstitute;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Infrastructure.Persistence.Dialects;

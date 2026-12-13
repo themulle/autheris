@@ -113,7 +113,7 @@ public static class TokenRevocationKeys
         {
         }
 
-        if (tenant != null && !Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal))
+        if (tenant != null && !Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal))
         {
             foreach (var value in new[] { jti, sid }.Concat(subjects))
             {

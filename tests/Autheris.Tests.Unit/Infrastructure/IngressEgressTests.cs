@@ -153,7 +153,7 @@ public class IngressEgressTests
         {
             UserSid = new Sid("S-1-5-21-100-1"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };

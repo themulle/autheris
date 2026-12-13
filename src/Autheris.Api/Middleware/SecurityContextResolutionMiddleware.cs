@@ -342,7 +342,7 @@ public sealed class SecurityContextResolutionMiddleware(RequestDelegate next)
             {
                 UserSid = securityContext.UserSid,
                 GroupSids = securityContext.GroupSids,
-                ExistingTenantRoles = securityContext.TenantRoles,
+                ExistingTenantRoles = securityContext.Roles,
                 Claims = securityContext.Claims?.ToList() ?? (IReadOnlyList<Claim>)context.User.Claims.ToList(),
                 ClientIp = securityContext.ClientIp,
                 AuthenticationScheme = securityContext.AuthenticationScheme
@@ -357,7 +357,7 @@ public sealed class SecurityContextResolutionMiddleware(RequestDelegate next)
                 return;
             }
 
-            // Enrichment is control-plane input only. Its roles and SIDs never join the data-plane GroupSids or TenantRoles.
+            // Enrichment is control-plane input only. Its roles and SIDs never join the data-plane GroupSids or Roles.
             securityContext = securityContext with { ControlPlaneEnrichment = BuildControlPlaneEnrichment(enrichment.Result, authOptions) };
         }
 

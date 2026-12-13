@@ -8,7 +8,6 @@ using Autheris.Api.Security;
 using Autheris.Application.ConsentRequests;
 using Autheris.Application.Governance.Grants.Records;
 using Autheris.Domain.Common;
-using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 

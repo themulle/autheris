@@ -40,10 +40,10 @@ public sealed class ConsentRevocationAuthorityTests
 
         var authority = ConsentRevocationAuthority.FromPrincipal(principal);
 
-        authority.Scope.ShouldBe(ConsentRevocationScope.TenantGovernanceAdmin);
+        authority.Scope.ShouldBe(ConsentRevocationScope.GovernanceAdmin);
         authority.TenantId.ShouldBe(TenantA);
-        authority.AllowsAdminForTenant().ShouldBeTrue();
-        authority.AllowsAdminForTenant().ShouldBeFalse();
+        authority.AllowsAdmin().ShouldBeTrue();
+        authority.AllowsAdmin().ShouldBeFalse();
         authority.CanAccessTenant().ShouldBeTrue();
         authority.CanAccessTenant().ShouldBeFalse();
     }
@@ -58,10 +58,10 @@ public sealed class ConsentRevocationAuthorityTests
             new Claim("tenant_id", TenantA.Value)
         ]);
         var bound = ConsentRevocationAuthority.FromPrincipal(withTenant);
-        bound.Scope.ShouldBe(ConsentRevocationScope.TenantGovernanceAdmin);
+        bound.Scope.ShouldBe(ConsentRevocationScope.GovernanceAdmin);
         bound.TenantId.ShouldBe(TenantA);
-        bound.AllowsAdminForTenant().ShouldBeTrue();
-        bound.AllowsAdminForTenant().ShouldBeFalse();
+        bound.AllowsAdmin().ShouldBeTrue();
+        bound.AllowsAdmin().ShouldBeFalse();
 
         var withoutTenant = PrincipalWith(claims:
         [
@@ -70,8 +70,8 @@ public sealed class ConsentRevocationAuthorityTests
         ]);
         var unbound = ConsentRevocationAuthority.FromPrincipal(withoutTenant);
         unbound.Scope.ShouldBe(ConsentRevocationScope.GranteeOrApproverOnly);
-        unbound.AllowsAdminForTenant().ShouldBeFalse();
-        unbound.AllowsAdminForTenant().ShouldBeFalse();
+        unbound.AllowsAdmin().ShouldBeFalse();
+        unbound.AllowsAdmin().ShouldBeFalse();
         unbound.CanAccessTenant().ShouldBeFalse();
         unbound.CanAccessTenant().ShouldBeFalse();
     }
@@ -88,9 +88,9 @@ public sealed class ConsentRevocationAuthorityTests
         var authority = ConsentRevocationAuthority.FromPrincipal(principal);
 
         authority.Scope.ShouldBe(ConsentRevocationScope.GranteeOrApproverOnly);
-        authority.AllowsAdminForTenant().ShouldBeFalse();
-        authority.AllowsAdminForTenant().ShouldBeFalse();
-        authority.AllowsAdminForTenant().ShouldBeFalse();
+        authority.AllowsAdmin().ShouldBeFalse();
+        authority.AllowsAdmin().ShouldBeFalse();
+        authority.AllowsAdmin().ShouldBeFalse();
         authority.CanAccessTenant().ShouldBeFalse();
         authority.CanAccessTenant().ShouldBeFalse();
     }
@@ -106,10 +106,10 @@ public sealed class ConsentRevocationAuthorityTests
 
         var authority = ConsentRevocationAuthority.FromPrincipal(principal);
 
-        authority.Scope.ShouldBe(ConsentRevocationScope.ClusterAdmin);
+        authority.Scope.ShouldBe(ConsentRevocationScope.GatewayAdmin);
         authority.TenantId.ShouldBeNull();
-        authority.AllowsAdminForTenant().ShouldBeTrue();
-        authority.AllowsAdminForTenant().ShouldBeTrue();
+        authority.AllowsAdmin().ShouldBeTrue();
+        authority.AllowsAdmin().ShouldBeTrue();
         authority.CanAccessTenant().ShouldBeTrue();
         authority.CanAccessTenant().ShouldBeTrue();
     }
@@ -118,7 +118,7 @@ public sealed class ConsentRevocationAuthorityTests
     public void FromPrincipal_ForwardAuthClusterAdmin_IsDeniedGlobalScope()
     {
         var principal = PrincipalWith(
-            authType: ClusterAdminPolicy.ForwardAuthScheme,
+            authType: GatewayAdminPolicy.ForwardAuthScheme,
             claims:
             [
                 new Claim(ClaimTypes.PrimarySid, Actor.Value),
@@ -128,8 +128,8 @@ public sealed class ConsentRevocationAuthorityTests
 
         var authority = ConsentRevocationAuthority.FromPrincipal(principal);
 
-        authority.Scope.ShouldNotBe(ConsentRevocationScope.ClusterAdmin);
-        authority.AllowsAdminForTenant().ShouldBeFalse();
+        authority.Scope.ShouldNotBe(ConsentRevocationScope.GatewayAdmin);
+        authority.AllowsAdmin().ShouldBeFalse();
     }
 
     [Fact]
@@ -248,13 +248,13 @@ public sealed class ConsentRevocationAuthorityTests
         var fromNull = ConsentRevocationAuthority.FromPrincipal(null);
         fromNull.CanAccessTenant().ShouldBeFalse();
         fromNull.CanAccessTenant().ShouldBeFalse();
-        fromNull.AllowsAdminForTenant().ShouldBeFalse();
+        fromNull.AllowsAdmin().ShouldBeFalse();
         fromNull.TryCheckTenantAccess(out _).ShouldBeFalse();
 
         var unauthenticated = ConsentRevocationAuthority.FromPrincipal(new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.PrimarySid, Actor.Value), new Claim("tenant_id", TenantA.Value)])));
         unauthenticated.CanAccessTenant().ShouldBeFalse();
-        unauthenticated.AllowsAdminForTenant().ShouldBeFalse();
+        unauthenticated.AllowsAdmin().ShouldBeFalse();
 
         var tenantless = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(claims:
         [
@@ -263,7 +263,7 @@ public sealed class ConsentRevocationAuthorityTests
         ]));
         tenantless.CanAccessTenant().ShouldBeFalse();
         tenantless.CanAccessTenant().ShouldBeFalse();
-        tenantless.AllowsAdminForTenant().ShouldBeFalse();
+        tenantless.AllowsAdmin().ShouldBeFalse();
 
         using var conn = DialectKit.PostgreSql.NewConnection();
         await using var repo = CreateRepo(conn);

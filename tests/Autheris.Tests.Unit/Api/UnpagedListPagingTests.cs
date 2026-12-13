@@ -131,7 +131,7 @@ public sealed class UnpagedListPagingTests
         var security = SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(role is "ClusterAdmin" or "GovernanceAdmin" ? [] : [role]),
+            Roles = new HashSet<string>(role is "ClusterAdmin" or "GovernanceAdmin" ? [] : [role]),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
         };
         context.Items[SecurityPrincipalContext.ItemKey] = security;

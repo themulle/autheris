@@ -27,7 +27,7 @@ public sealed class SubgraphResultMasker : ISubgraphResultMasker
     private static readonly MaskingRule IbanMaskRule = new() { RuleType = "MASK_IBAN" };
     private static readonly MaskingRule PhoneMaskRule = new() { RuleType = "MASK_PHONE" };
     private static readonly MaskingRule RedactMaskRule = new() { RuleType = "REDACT", Replacement = "[REDACTED]" };
-    private static readonly Autheris.Domain.Security.GatewayRole[] AdminRoles = [Autheris.Domain.Security.GatewayRole.GovernanceAdmin, Autheris.Domain.Security.GatewayRole.ClusterAdmin];
+    private static readonly Autheris.Domain.Security.GatewayRole[] AdminRoles = [Autheris.Domain.Security.GatewayRole.GovernanceAdmin, Autheris.Domain.Security.GatewayRole.GatewayAdmin];
 
     public SubgraphResultMasker(
         IColumnMaskingProvider maskingProvider,
@@ -159,7 +159,7 @@ public sealed class SubgraphResultMasker : ISubgraphResultMasker
         if (principal == null) return false;
         if (_roleEvaluator is Autheris.Application.Security.GatewayRoleEvaluator concrete)
         {
-            return concrete.HasRole(principal, Autheris.Domain.Security.GatewayRole.ClusterAdmin) ||
+            return concrete.HasRole(principal, Autheris.Domain.Security.GatewayRole.GatewayAdmin) ||
                    concrete.HasGovernanceAdminRole(principal);
         }
 

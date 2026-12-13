@@ -138,7 +138,7 @@ public sealed class ConnectionEnforcementModePropagationTests
             UserSid = UserSid,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
 

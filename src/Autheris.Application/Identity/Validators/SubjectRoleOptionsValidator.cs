@@ -200,7 +200,7 @@ public sealed class SubjectRoleOptionsValidator(ILogger<SubjectRoleOptionsValida
                 failures.Add($"{entryPrefix}:Roles:{j} is not listed in AllowedGatewayRoles.");
             }
 
-            clusterAdmin |= role == GatewayRole.ClusterAdmin;
+            clusterAdmin |= role == GatewayRole.GatewayAdmin;
         }
 
         return clusterAdmin;

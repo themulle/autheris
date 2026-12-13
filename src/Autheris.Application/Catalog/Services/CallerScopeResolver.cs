@@ -3,8 +3,6 @@ namespace Autheris.Application.Catalog.Services;
 using System;
 using System.Security.Claims;
 using Autheris.Domain.Common;
-using Autheris.Application.Tenancy;
-using Autheris.Domain.Tenancy;
 using Autheris.Domain.Security;
 
 /// <summary>Caller class of a catalog request, decided by <see cref="CallerScopeResolver"/>.</summary>
@@ -63,7 +61,7 @@ public static class CallerScopeResolver
         }
 
         // Excludes forward-auth identities and tenant-prefixed roles.
-        if (ClusterAdminPolicy.IsCanonicalClusterAdmin(user))
+        if (GatewayAdminPolicy.IsGatewayAdmin(user))
         {
             return CallerScope.Global;
         }

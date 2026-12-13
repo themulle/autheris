@@ -55,7 +55,7 @@ public static class GovernedQueryStages
     public static void EnsureCanonicalClusterAdminClaim(ClaimsPrincipal user, TableIdentifier table)
     {
         ArgumentNullException.ThrowIfNull(user);
-        if (user.GetUserRoles().Any(ClusterAdminPolicy.IsClusterAdminRole) && !ClusterAdminPolicy.IsCanonicalClusterAdmin(user))
+        if (user.GetUserRoles().Any(ClusterAdminPolicy.IsClusterAdminRole) && !GatewayAdminPolicy.IsGatewayAdmin(user))
         {
             throw new UnauthorizedAccessException(
                 $"Access to table '{table.ToQualifiedName()}' is forbidden: the cluster administrator role claim is not canonical.");

@@ -65,7 +65,7 @@ public sealed class ProtectionEmployeeGroupBaselineTests
             UserSid = new Sid("S-1-5-21-CALLER-1"),
             GroupSids = new HashSet<Sid> { EmpGroup },
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };

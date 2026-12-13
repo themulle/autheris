@@ -14,5 +14,5 @@ public sealed record AnchorManifest
     /// Returns the canonical representation of the manifest used for signing and verification.
     /// </summary>
     public string ToCanonicalString() =>
-        $"anchor-v2|{Epoch}|{TailSeq}|{TailHash}|{TimestampUtc.ToUniversalTime():O}|{TenantId}";
+        $"anchor-v3|{Epoch}|{TailSeq}|{TailHash}|{TimestampUtc.ToUniversalTime():O}";
 }

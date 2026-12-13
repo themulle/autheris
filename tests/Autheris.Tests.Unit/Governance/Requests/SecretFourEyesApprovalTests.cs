@@ -362,7 +362,7 @@ public sealed partial class SecretFourEyesApprovalTests
             UserSid = new Sid(sid),
             GroupSids = new HashSet<Sid>(groups ?? []),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))
         };

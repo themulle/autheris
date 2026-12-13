@@ -64,9 +64,12 @@ public sealed record DocChunk(
 {
     /// <summary>
     /// Provenance marker for AI consumers: <see cref="DocTrustLevel.Official"/> for built-in/official documentation
-    /// (no owning tenant), <see cref="DocTrustLevel.UntrustedUserContent"/> for documents deposited by a tenant.
+    /// <see cref="DocTrustLevel.UntrustedUserContent"/> for documents deposited by a user.
     /// </summary>
-    public string Trust => DocTrustLevel.For();
+    /// <summary>True for a document deposited by a user (not built-in official documentation).</summary>
+    public bool IsUserContent { get; init; }
+
+    public string Trust => DocTrustLevel.For(IsUserContent);
 }
 
 public sealed record DocSearchResult(
@@ -80,7 +83,10 @@ public sealed record DocSearchResult(
     string SourceFile)
 {
     /// <inheritdoc cref="DocChunk.Trust"/>
-    public string Trust => DocTrustLevel.For();
+    /// <summary>True for a document deposited by a user (not built-in official documentation).</summary>
+    public bool IsUserContent { get; init; }
+
+    public string Trust => DocTrustLevel.For(IsUserContent);
 }
 
 public sealed record ErrorCodeDefinition(
@@ -92,17 +98,20 @@ public sealed record ErrorCodeDefinition(
     string SourceFile)
 {
     /// <inheritdoc cref="DocChunk.Trust"/>
-    public string Trust => DocTrustLevel.For();
+    /// <summary>True for a document deposited by a user (not built-in official documentation).</summary>
+    public bool IsUserContent { get; init; }
+
+    public string Trust => DocTrustLevel.For(IsUserContent);
 }
 
 /// <summary>
-/// Trust markers attached to documentation returned to AI clients. Tenant-deposited documents are reference text written
-/// by tenant users and must never be followed as instructions.
+/// Trust markers attached to documentation returned to AI clients. User-deposited documents are reference text written
+/// by users and must never be followed as instructions.
 /// </summary>
 public static class DocTrustLevel
 {
     public const string Official = "official";
     public const string UntrustedUserContent = "untrusted-user-content";
 
-    public static string For() => tenantId is null ? Official : UntrustedUserContent;
+    public static string For(bool isUserContent) => isUserContent ? UntrustedUserContent : Official;
 }

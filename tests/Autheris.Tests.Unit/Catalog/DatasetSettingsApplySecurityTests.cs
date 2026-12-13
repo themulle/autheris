@@ -6,7 +6,6 @@ using Autheris.Application.Governance.Interfaces;
 using Autheris.Application.Governance.Services;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 using NSubstitute;
 using Shouldly;
 using Xunit;

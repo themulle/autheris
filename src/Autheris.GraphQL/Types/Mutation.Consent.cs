@@ -136,7 +136,7 @@ public sealed partial class Mutation
         var actorSid = GetAuthenticatedUserSid(httpContextAccessor, resolverContext);
         var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
 
-        var isCrossTenantAdmin = Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        var isCrossTenantAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
 
         var consent = await consentRepository.GetConsentByIdAsync(consentId, ct).ConfigureAwait(false);
         if (consent == null

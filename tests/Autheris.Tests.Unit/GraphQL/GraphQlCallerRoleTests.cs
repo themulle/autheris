@@ -69,12 +69,12 @@ public sealed class GraphQlCallerRoleTests
 
         var wildcard = MakePrincipal(roles: ["*:GovernanceAdmin", "*:TenantAdmin", "*:Consumer"]);
         GraphQlCallerPrincipal.HasGatewayRole(wildcard, GatewayRole.GovernanceAdmin).ShouldBeFalse();
-        GraphQlCallerPrincipal.HasGatewayRole(wildcard, GatewayRole.TenantAdmin).ShouldBeFalse();
+        GraphQlCallerPrincipal.HasGatewayRole(wildcard, GatewayRole.GatewayAdmin).ShouldBeFalse();
         GraphQlCallerPrincipal.HasGatewayRole(wildcard, GatewayRole.Consumer).ShouldBeFalse();
 
         var prefixedCluster = MakePrincipal(roles: ["tenant-a:ClusterAdmin"]);
-        GraphQlCallerPrincipal.HasGatewayRole(prefixedCluster, GatewayRole.ClusterAdmin).ShouldBeFalse();
-        GraphQlCallerPrincipal.HasGatewayRole(prefixedCluster, GatewayRole.TenantAdmin).ShouldBeFalse();
+        GraphQlCallerPrincipal.HasGatewayRole(prefixedCluster, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        GraphQlCallerPrincipal.HasGatewayRole(prefixedCluster, GatewayRole.GatewayAdmin).ShouldBeFalse();
 
         var invalidTenant = MakePrincipal(roles: ["GovernanceAdmin", "tenant-a:GovernanceAdmin"]);
         GraphQlCallerPrincipal.HasGatewayRole(invalidTenant, GatewayRole.GovernanceAdmin).ShouldBeFalse();

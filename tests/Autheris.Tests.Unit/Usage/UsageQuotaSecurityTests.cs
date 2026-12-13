@@ -561,7 +561,7 @@ public sealed class UsageQuotaSecurityTests
         {
             UserSid = userSid,
             GroupSids = groups,
-            TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };

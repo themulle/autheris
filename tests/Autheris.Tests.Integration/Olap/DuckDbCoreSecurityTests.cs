@@ -260,7 +260,7 @@ public sealed class DuckDbCoreSecurityTests
     {
         UserSid = new Sid(userSid),
         GroupSids = new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(),
         AuthenticationScheme = "Bearer"
     };
 

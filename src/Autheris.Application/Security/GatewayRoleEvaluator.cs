@@ -110,7 +110,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
 
         if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out var targetRole))
         {
-            if (isForwardAuth && targetRole == GatewayRole.ClusterAdmin)
+            if (isForwardAuth && targetRole == GatewayRole.GatewayAdmin)
             {
                 return false;
             }
@@ -120,7 +120,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
                 return false;
             }
 
-            if (hasCrossTenantMismatch && (!isCanonicalClusterAdmin || targetRole != GatewayRole.ClusterAdmin))
+            if (hasCrossTenantMismatch && (!isCanonicalClusterAdmin || targetRole != GatewayRole.GatewayAdmin))
             {
                 return false;
             }
@@ -141,7 +141,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
                 continue;
             }
 
-            if (isForwardAuth && ClusterAdminPolicy.IsClusterAdminRole(raw))
+            if (isForwardAuth && GatewayAdminPolicy.IsGatewayAdminRole(raw))
             {
                 continue;
             }
@@ -177,7 +177,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
             }
             else
             {
-                if (hasCrossTenantMismatch && !ClusterAdminPolicy.IsClusterAdminRole(raw))
+                if (hasCrossTenantMismatch && !GatewayAdminPolicy.IsGatewayAdminRole(raw))
                 {
                     continue;
                 }
@@ -194,7 +194,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
             return false;
         }
 
-        return (!hasCrossTenantMismatch || (GatewayRoleExtensions.TryParseGlobalRole(roleName, out var g) && g == GatewayRole.ClusterAdmin))
+        return (!hasCrossTenantMismatch || (GatewayRoleExtensions.TryParseGlobalRole(roleName, out var g) && g == GatewayRole.GatewayAdmin))
             && principal.IsInRole(roleName);
     }
 
@@ -262,7 +262,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
 
                 // Security Guard: ClusterAdmin and GovernanceAdmin are excluded from GetEffectiveRoles when tenant-prefixed;
                 // callers requiring tenant-bound GovernanceAdmin must evaluate HasTenantBoundRole / HasGovernanceAdminRole.
-                if (parsedRole is GatewayRole.ClusterAdmin or GatewayRole.GovernanceAdmin)
+                if (parsedRole is GatewayRole.GatewayAdmin or GatewayRole.GovernanceAdmin)
                 {
                     continue;
                 }
@@ -274,14 +274,14 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
 
                 result.Add(parsedRole);
             }
-            else if (GatewayRoleExtensions.TryParseGlobalRole(raw, out var globalRole) && !globalRole.IsTenantScopedOnly())
+            else if (GatewayRoleExtensions.TryParseGlobalRole(raw, out var globalRole) && !globalRole.IsExplicitOnly())
             {
-                if (isForwardAuth && globalRole == GatewayRole.ClusterAdmin)
+                if (isForwardAuth && globalRole == GatewayRole.GatewayAdmin)
                 {
                     continue;
                 }
 
-                if (hasCrossTenantMismatch && (!isCanonicalClusterAdmin || globalRole != GatewayRole.ClusterAdmin))
+                if (hasCrossTenantMismatch && (!isCanonicalClusterAdmin || globalRole != GatewayRole.GatewayAdmin))
                 {
                     continue;
                 }
@@ -308,7 +308,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
         out string? trimmedTenantId,
         out bool hasCrossTenantMismatch)
     {
-        isCanonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        isCanonicalClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
         trimmedTenantId = string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.Trim();
         hasCrossTenantMismatch = false;
 
@@ -350,7 +350,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
         bool hasAllowed = TryGetAllowedGatewayRoles(principal, realmRegistry, out var allowedRoles);
         if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out var targetRole))
         {
-            if (isForwardAuth && targetRole == GatewayRole.ClusterAdmin)
+            if (isForwardAuth && targetRole == GatewayRole.GatewayAdmin)
             {
                 return false;
             }
@@ -390,7 +390,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
             }
 
             var trimmed = raw.Trim();
-            if (isForwardAuth && ClusterAdminPolicy.IsClusterAdminRole(trimmed))
+            if (isForwardAuth && GatewayAdminPolicy.IsGatewayAdminRole(trimmed))
             {
                 continue;
             }
@@ -431,7 +431,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
     internal static bool IsForwardAuthPrincipal(ClaimsPrincipal principal) =>
         principal.Identities.Any(i =>
             i.IsAuthenticated &&
-            string.Equals(i.AuthenticationType, ClusterAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase));
+            string.Equals(i.AuthenticationType, GatewayAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase));
 
     internal static bool TryGetAllowedGatewayRoles(
         ClaimsPrincipal principal,

@@ -23,7 +23,6 @@ using Autheris.Domain.Grants;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -97,7 +96,7 @@ public static partial class ConsentApiEndpoints
     internal static (TenantId TenantId, Sid? UserSid, string? ClientId, bool IsServicePrincipal, bool IsCrossTenantAdmin, bool IsPrivReader) ResolveCaller(HttpContext context)
     {
         var user = context.User;
-        var isClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(user);
+        var isClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(user);
         var claim = TenantClaimReader.Read(user);
         var isServicePrincipal = ExternalApiPermissions.IsServicePrincipal(user);
         var clientId = ExternalApiPermissions.GetClientId(user);

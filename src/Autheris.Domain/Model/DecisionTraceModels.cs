@@ -13,7 +13,7 @@ public enum DecisionTraceMechanism
     ColumnMasking = 30,
     VirtualFilter = 40,
     AuthorizationHook = 50,
-    TenantColumn = 60,
+    // 60 is retired (the former automatic tenant column filter) and never reused.
     HitLStepUp = 70,
     MinimumGroupSize = 80,
     RequiredFilterColumns = 90,

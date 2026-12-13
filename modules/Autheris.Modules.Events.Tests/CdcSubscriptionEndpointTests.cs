@@ -78,7 +78,7 @@ public sealed class CdcSubscriptionEndpointTests
         {
             UserSid = new Sid(sid ?? "none"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
         var claims = new List<Claim>

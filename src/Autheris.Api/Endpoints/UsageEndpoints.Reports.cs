@@ -607,7 +607,7 @@ public static partial class UsageEndpoints
     }
 
     private static bool IsUsageAdmin(HttpContext httpContext) =>
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(httpContext.User) ||
+        GatewayAdminPolicy.IsGatewayAdmin(httpContext.User) ||
         GatewayPolicies.HasAnyRequestRole(httpContext, GatewayPolicies.UsageAdminRoles);
 
     private static bool TryGetAuthenticatedCaller(HttpContext httpContext, out SecurityPrincipalContext secContext, out IResult? error)

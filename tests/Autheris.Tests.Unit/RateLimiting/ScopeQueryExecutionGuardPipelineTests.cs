@@ -29,7 +29,6 @@ using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Services;
 using Autheris.Application.State.Caching.Interfaces;
 using Autheris.Application.State.Caching.Services;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;

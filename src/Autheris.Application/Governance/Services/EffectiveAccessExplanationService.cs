@@ -4,7 +4,6 @@ using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Governance.Ownership;
 using Autheris.Application.Policy.Explain;
 using Autheris.Application.Policy.Pdp;
-using Autheris.Application.Tenancy;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -374,7 +373,7 @@ public sealed class EffectiveAccessExplanationService(
 
     private static bool IsGovernanceAdmin(ClaimsPrincipal principal) =>
         Autheris.Application.Security.GatewayRoleEvaluator.HasTenantBoundRole(principal, nameof(GatewayRole.GovernanceAdmin)) ||
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        GatewayAdminPolicy.IsGatewayAdmin(principal);
 
     /// <summary>Data owner or active delegate of the table (fail-closed: errors mean no).</summary>
     private async Task<bool> IsOwnerOrDelegateAsync(Sid userSid, TableIdentifier table, CancellationToken ct)

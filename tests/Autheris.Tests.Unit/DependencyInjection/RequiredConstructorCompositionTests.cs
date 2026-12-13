@@ -7,7 +7,6 @@ using Autheris.Application.OData;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Services;
 using Autheris.Application.Streaming.Services;
-using Autheris.Application.Tenancy;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Options;
 using Autheris.Tests.Common;

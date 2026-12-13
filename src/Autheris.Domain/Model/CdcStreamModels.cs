@@ -22,14 +22,6 @@ public enum CdcStreamEventKind
     Gap = 4
 }
 
-public enum CdcTenantScope
-{
-    Row = 1,
-    Owner = 2,
-    Shared = 3,
-    Unresolved = 4
-}
-
 public enum CdcKeyPurpose
 {
     Payload = 1,
@@ -58,7 +50,6 @@ public static class CdcActivationCodes
     public const string PkMismatch = "CDC_PK_MISMATCH";
     public const string TrackingDisabled = "CDC_TRACKING_DISABLED";
     public const string SnapshotIsolationOff = "CDC_SNAPSHOT_ISOLATION_OFF";
-    public const string TenantColumnMissing = "CDC_TENANT_COLUMN_MISSING";
     public const string KeyUnavailable = "CDC_KEY_UNAVAILABLE";
     public const string WatermarkExpired = "CDC_WATERMARK_EXPIRED";
     public const string UnsupportedType = "CDC_UNSUPPORTED_TYPE";
@@ -70,7 +61,7 @@ public static class CdcActivationCodes
     public static IReadOnlyList<string> All { get; } =
     [
         TableUnavailable, NoDeclaredPk, PkMismatch, TrackingDisabled, SnapshotIsolationOff,
-        TenantColumnMissing, KeyUnavailable, WatermarkExpired, UnsupportedType,
+        KeyUnavailable, WatermarkExpired, UnsupportedType,
         QueryAstInvalid, QueryParameterMissing, WatermarkStateCorrupt
     ];
 }
@@ -134,13 +125,12 @@ public sealed record CdcProtectedBlob(string DekId, byte[] Data);
 
 public sealed record CdcStreamEventRecord(
     CdcStreamId StreamId, long Offset, long ChangeVersion, CdcStreamEventKind Kind, CdcOperation? Operation,
-    CdcTenantScope TenantScope,     string? PriorTenantId /*  before-image tenant when it differs from the event tenant*/,
     CdcProtectedBlob Payload, DateTimeOffset ProducedAt);
 
 /// <summary>Image write; <see cref="Image"/> null means the image is deleted.</summary>
-public sealed record CdcRowImageWrite(byte[] KeyFingerprint, CdcTenantScope TenantScope,     CdcProtectedBlob? Image, long Offset);
+public sealed record CdcRowImageWrite(byte[] KeyFingerprint, CdcProtectedBlob? Image, long Offset);
 
-public sealed record CdcRowImageRecord(byte[] KeyFingerprint, CdcTenantScope TenantScope, CdcProtectedBlob Image, long Offset);
+public sealed record CdcRowImageRecord(byte[] KeyFingerprint, CdcProtectedBlob Image, long Offset);
 
 public sealed record CdcAppendBatch(
     CdcStreamId StreamId, string Source, TableIdentifier Table, long FencingToken, long ExpectedHeadOffset,

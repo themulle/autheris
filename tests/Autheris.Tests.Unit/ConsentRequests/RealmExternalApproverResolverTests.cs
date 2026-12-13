@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Autheris.Application.ConsentRequests;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
-using Autheris.Domain.Tenancy;
 using NSubstitute;
 using Shouldly;
 using Xunit;

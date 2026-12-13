@@ -38,7 +38,7 @@ public sealed partial class ProductAddressEndpointTests
         var security = SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string> { "DataProductAdmin" },
+            Roles = new HashSet<string> { "DataProductAdmin" },
             GroupResolutionStatus = GroupResolutionStatus.Complete,
         };
         context.Items[SecurityPrincipalContext.ItemKey] = security;

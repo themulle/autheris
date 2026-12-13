@@ -14,8 +14,8 @@ public sealed class GatewayRoleImplicationMatrixTests
 {
     private static readonly GatewayRole[] CanonicalRoles =
     [
-        GatewayRole.ClusterAdmin,
-        GatewayRole.TenantAdmin,
+        GatewayRole.GatewayAdmin,
+        GatewayRole.GatewayAdmin,
         GatewayRole.GovernanceAdmin,
         GatewayRole.SecurityAuditor,
         GatewayRole.SchemaPublisher,
@@ -38,19 +38,19 @@ public sealed class GatewayRoleImplicationMatrixTests
             return true;
         }
 
-        if (required.IsTenantScopedOnly())
+        if (required.IsExplicitOnly())
         {
             return false;
         }
 
         return granted switch
         {
-            GatewayRole.ClusterAdmin => required is GatewayRole.TenantAdmin
+            GatewayRole.GatewayAdmin => required is GatewayRole.GatewayAdmin
                 or GatewayRole.SecurityAuditor
                 or GatewayRole.SchemaPublisher
                 or GatewayRole.Consumer
                 or GatewayRole.CatalogArtifactUploader,
-            GatewayRole.TenantAdmin => required is GatewayRole.SecurityAuditor
+            GatewayRole.GatewayAdmin => required is GatewayRole.SecurityAuditor
                 or GatewayRole.SchemaPublisher
                 or GatewayRole.Consumer,
             GatewayRole.GovernanceAdmin => required is GatewayRole.SecurityAuditor
@@ -101,13 +101,13 @@ public sealed class GatewayRoleImplicationMatrixTests
 
         foreach (var role in nonImpliedByClusterAdmin)
         {
-            GatewayRole.ClusterAdmin.Implies(role).ShouldBeFalse($"ClusterAdmin must not imply {role}");
+            GatewayRole.GatewayAdmin.Implies(role).ShouldBeFalse($"ClusterAdmin must not imply {role}");
         }
 
         GatewayRole[] impliedByClusterAdmin =
         [
-            GatewayRole.ClusterAdmin,
-            GatewayRole.TenantAdmin,
+            GatewayRole.GatewayAdmin,
+            GatewayRole.GatewayAdmin,
             GatewayRole.SecurityAuditor,
             GatewayRole.SchemaPublisher,
             GatewayRole.Consumer,
@@ -116,14 +116,14 @@ public sealed class GatewayRoleImplicationMatrixTests
 
         foreach (var role in impliedByClusterAdmin)
         {
-            GatewayRole.ClusterAdmin.Implies(role).ShouldBeTrue($"ClusterAdmin must imply {role}");
+            GatewayRole.GatewayAdmin.Implies(role).ShouldBeTrue($"ClusterAdmin must imply {role}");
         }
 
         var clusterAdminContext = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-CLUSTER-ADMIN"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
         };
 

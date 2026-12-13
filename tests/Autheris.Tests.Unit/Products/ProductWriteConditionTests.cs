@@ -200,7 +200,7 @@ public sealed class ProductWriteConditionTests
         {
             UserSid = ProductHarness.Admin,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(["DataProductAdmin"]),
+            Roles = new HashSet<string>(["DataProductAdmin"]),
             AuthenticationScheme = "Test"
         };
         context.Request.QueryString = new QueryString(query);

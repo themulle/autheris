@@ -89,7 +89,7 @@ public sealed class CustomQueryPollerSecurityTests : IDisposable
         {
             UserSid = new Sid("S-1-5-21-ADMIN1"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(roles.Where(r => r == "TenantAdmin")),
+            Roles = new HashSet<string>(roles.Where(r => r == "TenantAdmin")),
             AuthenticationScheme = "Bearer"
         };
         return context;
@@ -104,7 +104,7 @@ public sealed class CustomQueryPollerSecurityTests : IDisposable
         {
             UserSid = new Sid("S-1-5-21-ADMIN1"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         return context;

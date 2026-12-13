@@ -121,7 +121,7 @@ public static class ExternalApiPermissions
         return HasAppRole(principal, CatalogReadAdmin)
             || HasDelegatedScope(principal, CatalogReadAdmin)
             || (!HasAnyExternalScope(principal) &&
-                (Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal) ||
+                (Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal) ||
                  GatewayPolicies.HasAnyRole(principal, GatewayPolicies.AdminOnlyRoles)));
     }
 
@@ -144,11 +144,11 @@ public static class ExternalApiPermissions
 
         if (HasAnyExternalScope(principal))
         {
-            return Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal)
+            return Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal)
                 || GatewayPolicies.HasAnyRole(principal, GatewayPolicies.AdminOnlyRoles);
         }
 
-        return Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal)
+        return Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal)
             || GatewayPolicies.HasAnyRole(principal, InteractiveReadConsentRoles)
             || HasAnyClaim(principal, PersonIdClaimTypes);
     }
@@ -168,7 +168,7 @@ public static class ExternalApiPermissions
         return HasAppRole(principal, GrantsVerify)
             || HasDelegatedScope(principal, GrantsVerify)
             || (!HasAnyExternalScope(principal)
-                && (Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal)
+                && (Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal)
                     || GatewayPolicies.HasAnyRole(principal, GatewayPolicies.AuditReadRoles)
                     || GatewayPolicies.HasAnyRole(principal, GatewayPolicies.AdminOnlyRoles)));
     }

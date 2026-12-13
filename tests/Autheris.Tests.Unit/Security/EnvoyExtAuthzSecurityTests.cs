@@ -562,7 +562,7 @@ public sealed class EnvoyExtAuthzSecurityTests
     {
         AccessRequest? captured = null;
         _policyService.DecideAsync(Arg.Do<AccessRequest>(r => captured = r), Arg.Any<CancellationToken>()).Returns(Allowed());
-        var subject = CompleteSubject() with { TenantRoles = new HashSet<string> { "Analyst" }};
+        var subject = CompleteSubject() with { Roles = new HashSet<string> { "Analyst" }};
 
         await CheckAsync(_service, subject);
 

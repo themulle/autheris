@@ -430,7 +430,7 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
         {
             UserSid = new Sid("S-1-U1"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("user_sid", "S-1-U1")], "Bearer"));

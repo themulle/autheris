@@ -64,7 +64,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         UserSid = new Sid(sid),
         GroupSids = new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
-        TenantRoles = new HashSet<string>(roles, StringComparer.OrdinalIgnoreCase),
+        Roles = new HashSet<string>(roles, StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "ExternalWorkflow",
         IsAuthenticated = true,
         Principal = AdminPrincipal(sid, roles)

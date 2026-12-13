@@ -96,7 +96,7 @@ public sealed class GovernanceClassificationEndpointsReviewerTests
             UserSid = OwnerSid,
             GroupSids = new HashSet<Sid> { OwnerGroupSid },
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string> { "Consumer" },
+            Roles = new HashSet<string> { "Consumer" },
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true,
             Principal = principal

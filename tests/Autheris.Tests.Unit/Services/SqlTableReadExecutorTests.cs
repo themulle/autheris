@@ -133,7 +133,7 @@ public sealed class SqlTableReadExecutorTests
         // A ForwardAuth identity is never a canonical cluster admin, whatever role claims it carries.
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.Role, "ClusterAdmin"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1"), new Claim("tenant_id", "tenant-1")],
-            Autheris.Domain.Security.ClusterAdminPolicy.ForwardAuthScheme));
+            Autheris.Domain.Security.GatewayAdminPolicy.ForwardAuthScheme));
 
         var ex = await Should.ThrowAsync<UnauthorizedAccessException>(() => executor.ExecuteAsync(Context(principal: principal)));
 

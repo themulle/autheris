@@ -6,7 +6,6 @@ using Autheris.Application.Catalog.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 
 /// <summary>
 /// The tenant rule of a structural dataset change (state, keys, required filters). A change reaches only a table of the request tenant. A table
@@ -34,7 +33,7 @@ public static class DatasetMutationScope
             return string.Equals(table.OwnerTenantId, requestTenant.Value, StringComparison.OrdinalIgnoreCase);
         }
 
-        if (ClusterAdminPolicy.IsCanonicalClusterAdmin(principal))
+        if (GatewayAdminPolicy.IsGatewayAdmin(principal))
         {
             return true;
         }

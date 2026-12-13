@@ -826,7 +826,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                 UserSid = request.ReviewerSid,
                 GroupSids = new HashSet<Sid>(),
                 GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Degraded,
-                TenantRoles = new HashSet<string>(),
+                Roles = new HashSet<string>(),
                 AuthenticationScheme = "Workflow",
                 IsAuthenticated = true
             };

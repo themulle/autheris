@@ -79,7 +79,7 @@ public sealed class TruncationSignalTests : IDisposable
         {
             UserSid = new Sid("S-1-5-21-U"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"sql\":\"SELECT 1\"}"));

@@ -265,7 +265,7 @@ public sealed class ConsentOnlyTokenTests
                 UserSid = new Sid(sid),
                 GroupSids = groups.ToHashSet(),
                 GroupResolutionStatus = GroupResolutionStatus.Complete,
-                TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+                Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
                 AuthenticationScheme = "Bearer",
                 Principal = principal
             };

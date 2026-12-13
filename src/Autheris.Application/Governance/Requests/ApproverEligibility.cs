@@ -11,7 +11,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 
 /// <summary>
 /// Evaluates the highest-precedence approver capacity held by a principal for a resolved <see cref="ApproverSet"/>.

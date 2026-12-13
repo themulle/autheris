@@ -19,10 +19,6 @@ public static class GatewayDiagnostics
     public static readonly Counter<long> ForbiddenRequestsCounter =
         Meter.CreateCounter<long>("autheris_forbidden_requests_total", description: "Total number of rejected requests (403/Forbidden)");
 
-    /// <summary>DT-A-8 / DT-SC-11: a claim-less principal was assigned the configured default tenant. No tenant tag (bounded cardinality).</summary>
-    public static readonly Counter<long> TenantDefaultAssignmentsCounter =
-        Meter.CreateCounter<long>("autheris_tenant_default_assignments_total", description: "Principals without tenant claim that were assigned the configured default tenant");
-
     /// <summary>R-3: a Redis event-bus publish failed (tag <c>message_type</c> only: channel names can carry tenant ids).</summary>
     public static readonly Counter<long> EventBusPublishFailedCounter =
         Meter.CreateCounter<long>("autheris_event_bus_publish_failed_total", description: "Redis event bus publishes that failed and were rethrown");
@@ -44,9 +40,6 @@ public static class GatewayDiagnostics
 
     public static readonly Counter<long> QueryTooComplexCounter =
         Meter.CreateCounter<long>("autheris_query_too_complex_total", description: "Number of requests rejected due to AST complexity");
-
-    public static readonly Counter<long> CrossTenantMismatchCounter =
-        Meter.CreateCounter<long>("autheris_cross_tenant_mismatch_total", description: "Cross-tenant webhook or access mismatches");
 
     public static readonly Counter<long> AuthzDependencyFailureCounter =
         Meter.CreateCounter<long>("authz_dependency_failure_total", description: "Authorization dependency failures that resulted in a fail-closed denial");
@@ -116,10 +109,10 @@ public static class GatewayDiagnostics
     // Versioned PII allow-list per span type (Frozen for zero-allocation thread-safe lookups)
     private static readonly FrozenDictionary<string, FrozenSet<string>> SpanTagAllowList = new Dictionary<string, FrozenSet<string>>
     {
-        ["Governance.EvaluateConsent"] = (FrozenSet<string>)new[] { "user.sid", "tenant.id", "decision", "table.id", "policy.epoch" }.ToFrozenSet(),
-        ["SqlExecution.Pushdown"] = (FrozenSet<string>)new[] { "db.system", "db.statement", "tenant.id", "rows.affected" }.ToFrozenSet(),
-        ["AuditLog.AppendHmacEntry"] = (FrozenSet<string>)new[] { "audit.entry_id", "tenant.id", "chain.height" }.ToFrozenSet(),
-        ["Lineage.Traverse"] = (FrozenSet<string>)new[] { "tenant.id", "root.node_id", "nodes.visited", "cycle.detected" }.ToFrozenSet()
+        ["Governance.EvaluateConsent"] = (FrozenSet<string>)new[] { "user.sid", "decision", "table.id", "policy.epoch" }.ToFrozenSet(),
+        ["SqlExecution.Pushdown"] = (FrozenSet<string>)new[] { "db.system", "db.statement", "rows.affected" }.ToFrozenSet(),
+        ["AuditLog.AppendHmacEntry"] = (FrozenSet<string>)new[] { "audit.entry_id", "chain.height" }.ToFrozenSet(),
+        ["Lineage.Traverse"] = (FrozenSet<string>)new[] { "root.node_id", "nodes.visited", "cycle.detected" }.ToFrozenSet()
     }.ToFrozenDictionary();
 
     /// <summary>

@@ -317,7 +317,7 @@ public sealed partial class TableAccessPolicy
             GroupSids = query.GroupSids,
             GroupResolutionStatus = groupStatus,
             GroupsExpireAt = groupsExpireAt,
-            TenantRoles = new HashSet<string>(query.Roles, StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(query.Roles, StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = principal?.Identity?.AuthenticationType ?? "Token",
             IsAuthenticated = principal?.Identity?.IsAuthenticated ?? true,
             RealmKind = realmKind,

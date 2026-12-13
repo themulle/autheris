@@ -56,7 +56,7 @@ public sealed class GovernanceDomainDryRunTests
     {
         UserSid = new Sid("user:gov"),
         GroupSids = new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
+        Roles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "Bearer",
         IsAuthenticated = true,
         Principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", TenantA.Value)], "Bearer"))

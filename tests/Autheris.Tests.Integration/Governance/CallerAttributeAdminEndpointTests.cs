@@ -60,7 +60,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         {
             UserSid = new Sid(sid),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
+            Roles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
             AuthenticationScheme = "Test"
         };
         context.Response.Body = new MemoryStream();

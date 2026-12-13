@@ -126,7 +126,7 @@ public static class ClaimsNormalizer
                 if (GatewayRoleExtensions.TryParseRole(roleName, out var parsedRole))
                 {
                     // Security Guard: ClusterAdmin and GovernanceAdmin are strictly global platform roles
-                    if (parsedRole is not (GatewayRole.ClusterAdmin or GatewayRole.GovernanceAdmin))
+                    if (parsedRole is not (GatewayRole.GatewayAdmin or GatewayRole.GovernanceAdmin))
                     {
                         var canonicalTenantRole = $"{roleTenant}:{parsedRole}";
                         if (!existingRoles.Contains(canonicalTenantRole))
@@ -144,7 +144,7 @@ public static class ClaimsNormalizer
                 {
                     // RV-04: ClusterAdmin is the only cross-tenant role (ClusterAdminPolicy). It must be granted literally and
                     // is never synthesized from tenant-admin aliases such as GatewayAdmin / PlatformAdmin.
-                    if (canonicalRole == GatewayRole.ClusterAdmin && !ClusterAdminPolicy.IsClusterAdminRole(role))
+                    if (canonicalRole == GatewayRole.GatewayAdmin && !GatewayAdminPolicy.IsGatewayAdminRole(role))
                     {
                         continue;
                     }

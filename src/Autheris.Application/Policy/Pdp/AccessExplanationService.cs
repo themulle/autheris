@@ -71,7 +71,7 @@ public sealed class DegradedExplainSubjectResolver : IExplainSubjectResolver
         {
             UserSid = new Sid(sid),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "explain"
         });
     }

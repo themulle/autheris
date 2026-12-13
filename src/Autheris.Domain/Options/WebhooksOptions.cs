@@ -89,11 +89,10 @@ public sealed class WebhookSubscription
     public string Secret { get; init; } = string.Empty;
 
     /// <summary>
-    /// SR-M-12: explicit opt-in for cluster-scope subscriptions (configured by a cluster administrator).
-    /// A subscription without <see cref="TenantId"/> only receives events when this flag is true; it then receives
-    /// events of every tenant as well as tenant-less (global) events. Defaults to false (fail-closed).
+    /// Explicit opt-in for platform events (events that do not stem from a governed operation, such as startup and configuration
+    /// findings). Defaults to false: a subscription receives the governance events matching its filters only.
     /// </summary>
-    public bool IsClusterWide { get; init; }
+    public bool IncludePlatformEvents { get; init; }
 
     public bool IsActive { get; init; } = true;
 
@@ -112,20 +111,12 @@ public sealed class WebhookSubscription
     /// <summary>The effective, bounded number of delivery attempts.</summary>
     public int EffectiveMaxAttempts => Math.Clamp(MaxAttempts, 1, MaxAllowedAttempts);
 
-    public bool MatchesEvent(string eventType, string? eventTenantId)
+    public bool MatchesEvent(string eventType, bool isPlatformEvent = false)
     {
         if (!IsActive) return false;
 
-        // Tenant isolation (fail-closed, SR-M-12): a tenant-scoped subscription only receives events of that tenant;
-        // a subscription without a tenant must be explicitly marked cluster-wide to receive anything.
-        if (!string.IsNullOrWhiteSpace(TenantId))
-        {
-            if (!string.Equals(TenantId, eventTenantId, StringComparison.Ordinal))
-            {
-                return false;
-            }
-        }
-        else if (!IsClusterWide)
+        // Platform events reach only subscriptions that opted in (fail-closed).
+        if (isPlatformEvent && !IncludePlatformEvents)
         {
             return false;
         }

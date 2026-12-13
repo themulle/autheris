@@ -216,7 +216,7 @@ public sealed class ResourceGroupMiddleware
             return requested;
         }
 
-        if (ClusterAdminPolicy.IsCanonicalClusterAdmin(context.User) ||
+        if (GatewayAdminPolicy.IsGatewayAdmin(context.User) ||
             Autheris.Api.Security.GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin))
         {
             return requested;

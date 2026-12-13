@@ -506,12 +506,12 @@ public sealed partial class AdvisoryRegressionTests
         var fromNull = ConsentRevocationAuthority.FromPrincipal(null);
         fromNull.CanAccessTenant().ShouldBeFalse();
         fromNull.CanAccessTenant().ShouldBeFalse();
-        fromNull.AllowsAdminForTenant().ShouldBeFalse();
+        fromNull.AllowsAdmin().ShouldBeFalse();
 
         var tenantlessAuth = ConsentRevocationAuthority.FromPrincipal(
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1000-1"), new Claim(ClaimTypes.Role, "Consumer")], "Bearer")));
         tenantlessAuth.CanAccessTenant().ShouldBeFalse();
-        tenantlessAuth.AllowsAdminForTenant().ShouldBeFalse();
+        tenantlessAuth.AllowsAdmin().ShouldBeFalse();
     }
 
     private static DataTable BuildConsentSubjectRows(params (string GranteeSid, Guid Id)[] rows)

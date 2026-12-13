@@ -8,7 +8,6 @@ using System.Threading.Tasks;
 using Autheris.Application.Governance.Requests;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 
 /// <summary>
 /// Authenticated decision transport envelope of an external workflow system. It deliberately carries no approver

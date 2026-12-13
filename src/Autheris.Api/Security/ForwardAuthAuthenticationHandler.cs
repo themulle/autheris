@@ -398,7 +398,7 @@ public sealed class ForwardAuthAuthenticationHandler : AuthenticationHandler<Aut
     internal static bool IsHeaderForbiddenRole(string role) =>
         HeaderForbiddenRoles.Contains(role) ||
         (Autheris.Domain.Security.GatewayRoleExtensions.TryParseRole(role, out var canonical) &&
-         canonical is Autheris.Domain.Security.GatewayRole.ClusterAdmin or Autheris.Domain.Security.GatewayRole.GovernanceAdmin);
+         canonical is Autheris.Domain.Security.GatewayRole.GatewayAdmin or Autheris.Domain.Security.GatewayRole.GovernanceAdmin);
 
     private AuthenticateResult RejectGroups(string reason)
     {

@@ -167,7 +167,7 @@ public static class GrantListEndpoints
             isServicePrincipal,
             ExternalApiPermissions.HasAppRole(user, ExternalApiPermissions.ConsentRead),
             user.IsConsentOnly() && !isServicePrincipal && GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.ConsentReviewer]),
-            ClusterAdminPolicy.IsCanonicalClusterAdmin(user));
+            GatewayAdminPolicy.IsGatewayAdmin(user));
     }
 
     private static bool TryParseFilter(HttpContext context, out GrantListFilter filter, out IResult? problem, out string reason)

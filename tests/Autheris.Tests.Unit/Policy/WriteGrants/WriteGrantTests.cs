@@ -29,7 +29,6 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.DataSources;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.Tests.Unit.TestDoubles;
 using Microsoft.Extensions.Options;
 using Shouldly;

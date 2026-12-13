@@ -127,7 +127,7 @@ public sealed class ProductCallerQueryTests : IDisposable
             UserSid = ProductHarness.Carol,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         return await pdp.DecideAsync(new AccessRequest(subject, table, AccessOperation.Read, AccessTransport.Rest));

@@ -17,7 +17,6 @@ using Autheris.Application.Identity;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Mesh.Services;
 using Autheris.Application.Services;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Identity;
@@ -25,7 +24,6 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -487,7 +485,7 @@ public sealed class TenantIngressTests
         Should.Throw<TenantUnresolvedException>(() => new TenantResolution(TenantResolutionOutcome.FromClaim).RequireTenant());
         var context = new SecurityPrincipalContext
         {
-            UserSid = new Sid("S-1"), GroupSids = new HashSet<Sid>(), TenantRoles = new HashSet<string>(),             AuthenticationScheme = "x"        };
+            UserSid = new Sid("S-1"), GroupSids = new HashSet<Sid>(), Roles = new HashSet<string>(),             AuthenticationScheme = "x"        };
         Should.Throw<TenantUnresolvedException>(() => context.TenantId);
     }
 }

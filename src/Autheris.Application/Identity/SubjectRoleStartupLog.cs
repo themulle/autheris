@@ -26,7 +26,7 @@ public static class SubjectRoleStartupLog
             foreach (var roles in mapping.Values)
             {
                 roleCount += roles.Count;
-                if (roles.Contains(GatewayRole.ClusterAdmin))
+                if (roles.Contains(GatewayRole.GatewayAdmin))
                 {
                     privileged++;
                 }

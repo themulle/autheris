@@ -280,7 +280,7 @@ public sealed partial class DeclarativeConsentApplyService
             throw new ConsentApplyForbiddenException();
         }
 
-        var isCanonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(caller);
+        var isCanonicalClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(caller);
         try
         {
         }

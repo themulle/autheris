@@ -82,7 +82,7 @@ public sealed class RawExceptionMessageNeverReachesClientTests
         {
             UserSid = new Sid("S-1-5-21-CALLER"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(roles ?? []),
+            Roles = new HashSet<string>(roles ?? []),
             AuthenticationScheme = "Bearer"
         };
         ctx.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));

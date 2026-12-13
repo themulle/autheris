@@ -43,7 +43,7 @@ public sealed class GrantListServiceViewResolutionTests
         // A tenant selected by header and a "ClusterAdmin" tenant-scope role string confer nothing without the canonical flag or a real role.
         var context = Context() with
         {
-            TenantRoles = new HashSet<string>(["ClusterAdmin"], StringComparer.OrdinalIgnoreCase)
+            Roles = new HashSet<string>(["ClusterAdmin"], StringComparer.OrdinalIgnoreCase)
         };
 
         (await ResolveAsync(new GrantListHarness(), Caller(context))).View.ShouldBe(GrantListView.Self);

@@ -28,7 +28,6 @@ public static class TelemetryAttributes
     public const string ErrorType = "error.type";
 
     // Autheris Custom Telemetry
-    public const string AutherisTenantId = "autheris.tenant.id";
     public const string AutherisDataSourceName = "autheris.datasource.name";
     public const string AutherisDbQueryHash = "autheris.db.query.hash";
     public const string AutherisDbRows = "autheris.db.rows";

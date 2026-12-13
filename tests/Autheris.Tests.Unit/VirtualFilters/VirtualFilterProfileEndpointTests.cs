@@ -54,7 +54,7 @@ public sealed class VirtualFilterProfileEndpointTests
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
         ctx.Response.Body = new MemoryStream();

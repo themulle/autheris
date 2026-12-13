@@ -625,7 +625,7 @@ public sealed class EffectiveAccessReportTests
             UserSid = userSid,
             GroupSids = groupSids is null ? new HashSet<Sid>() : new HashSet<Sid>(groupSids),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "test"
         };
     }

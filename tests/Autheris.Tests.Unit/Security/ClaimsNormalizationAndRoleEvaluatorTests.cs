@@ -119,9 +119,9 @@ public class ClaimsNormalizationAndRoleEvaluatorTests
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.Role, "ClusterAdmin")], "Test");
         var user = new ClaimsPrincipal(identity);
 
-        _evaluator.HasRole(user, GatewayRole.ClusterAdmin).ShouldBeTrue();
+        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeTrue();
         _evaluator.HasRole(user, GatewayRole.GovernanceAdmin).ShouldBeFalse();
-        _evaluator.HasRole(user, GatewayRole.TenantAdmin).ShouldBeTrue();
+        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeTrue();
         _evaluator.HasRole(user, GatewayRole.SchemaPublisher).ShouldBeTrue();
         _evaluator.HasRole(user, GatewayRole.SecurityAuditor).ShouldBeTrue();
         _evaluator.HasRole(user, GatewayRole.Consumer).ShouldBeTrue();
@@ -138,18 +138,18 @@ public class ClaimsNormalizationAndRoleEvaluatorTests
         var user = new ClaimsPrincipal(identity);
 
         // Within tenant-a scope
-        _evaluator.HasRole(user, GatewayRole.TenantAdmin).ShouldBeTrue();
+        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeTrue();
         _evaluator.HasRole(user, GatewayRole.SecurityAuditor).ShouldBeTrue();
         _evaluator.HasRole(user, GatewayRole.SchemaPublisher).ShouldBeTrue();
         _evaluator.HasRole(user, GatewayRole.Consumer).ShouldBeTrue();
 
         // TenantAdmin NEVER implies GovernanceAdmin or ClusterAdmin
         _evaluator.HasRole(user, GatewayRole.GovernanceAdmin).ShouldBeFalse();
-        _evaluator.HasRole(user, GatewayRole.ClusterAdmin).ShouldBeFalse();
+        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
 
         // Outside tenant-a scope (e.g. tenant-b or global)
-        _evaluator.HasRole(user, GatewayRole.TenantAdmin).ShouldBeFalse();
-        _evaluator.HasRole(user, GatewayRole.TenantAdmin).ShouldBeFalse();
+        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
     }
 
     [Fact]
@@ -162,8 +162,8 @@ public class ClaimsNormalizationAndRoleEvaluatorTests
         ], "Test");
         var user = new ClaimsPrincipal(identity);
 
-        _evaluator.HasRole(user, GatewayRole.ClusterAdmin).ShouldBeFalse();
-        _evaluator.HasRole(user, GatewayRole.ClusterAdmin).ShouldBeFalse();
+        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
         _evaluator.HasRole(user, GatewayRole.GovernanceAdmin).ShouldBeFalse();
         _evaluator.HasRole(user, GatewayRole.GovernanceAdmin).ShouldBeFalse();
     }
@@ -192,13 +192,13 @@ public class ClaimsNormalizationAndRoleEvaluatorTests
         {
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "SchemaPublisher" },
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "SchemaPublisher" },
             AuthenticationScheme = "Bearer"
         };
 
         secContext.HasRole(GatewayRole.SchemaPublisher).ShouldBeTrue();
         secContext.HasRole(GatewayRole.Consumer).ShouldBeTrue();    // Implied by SchemaPublisher
-        secContext.HasRole(GatewayRole.ClusterAdmin).ShouldBeFalse();
+        secContext.HasRole(GatewayRole.GatewayAdmin).ShouldBeFalse();
         secContext.HasRole(GatewayRole.GovernanceAdmin).ShouldBeFalse();
 
         secContext.HasAnyRole(GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher).ShouldBeTrue();
@@ -211,20 +211,20 @@ public class ClaimsNormalizationAndRoleEvaluatorTests
         {
             UserSid = new Sid("user-tenant-admin"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tenant-1:ClusterAdmin", "tenant-1:GovernanceAdmin" },
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tenant-1:ClusterAdmin", "tenant-1:GovernanceAdmin" },
             AuthenticationScheme = "Bearer"
         };
 
         // Colon-prefixed ClusterAdmin never satisfies ClusterAdmin; matching tenant-prefixed GovernanceAdmin is allowed.
         secContext.IsClusterAdmin.ShouldBeFalse();
-        secContext.HasRole(GatewayRole.ClusterAdmin).ShouldBeFalse();
+        secContext.HasRole(GatewayRole.GatewayAdmin).ShouldBeFalse();
         secContext.HasRole(GatewayRole.GovernanceAdmin).ShouldBeTrue();
-        secContext.HasAnyRole(GatewayRole.ClusterAdmin).ShouldBeFalse();
-        secContext.HasAnyRole(GatewayRole.ClusterAdmin, GatewayRole.GovernanceAdmin).ShouldBeTrue();
+        secContext.HasAnyRole(GatewayRole.GatewayAdmin).ShouldBeFalse();
+        secContext.HasAnyRole(GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin).ShouldBeTrue();
 
         var foreignOrWildcard = secContext with
         {
-            TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tenant-2:GovernanceAdmin", "*:GovernanceAdmin" }
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tenant-2:GovernanceAdmin", "*:GovernanceAdmin" }
         };
         foreignOrWildcard.HasRole(GatewayRole.GovernanceAdmin).ShouldBeFalse();
     }

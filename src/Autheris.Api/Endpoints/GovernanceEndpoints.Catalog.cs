@@ -83,7 +83,7 @@ public static partial class GovernanceEndpoints
         CancellationToken ct)
     {
         var isGovernance = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin);
-        var isIt = GatewayPolicies.HasRequestRole(context, GatewayRole.TenantAdmin);
+        var isIt = GatewayPolicies.HasRequestRole(context, GatewayRole.GatewayAdmin);
         if (!isGovernance && !isIt)
         {
             return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "You do not have permission to apply declarative consent manifests.", context);

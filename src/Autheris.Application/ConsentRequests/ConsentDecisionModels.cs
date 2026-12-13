@@ -7,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 
 /// <summary>
 /// Stable governed error codes emitted by the consent decision pipeline and external decision guard.

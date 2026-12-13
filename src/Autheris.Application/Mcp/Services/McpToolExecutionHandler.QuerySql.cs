@@ -13,7 +13,6 @@ using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Paging;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.Application.Tenancy;
 using TrinoSqlEngine.Ast.Emit;
 
 public sealed partial class McpToolExecutionHandler

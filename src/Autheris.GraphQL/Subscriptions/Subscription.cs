@@ -500,7 +500,7 @@ public sealed class Subscription
     {
         var roles = principal.GetUserRoles();
         bool isGovAdmin = roles.Contains("GovernanceAdmin", StringComparer.OrdinalIgnoreCase);
-        bool isClusterAdmin = Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        bool isClusterAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
         if (!isGovAdmin && !isClusterAdmin)
         {
             return false;

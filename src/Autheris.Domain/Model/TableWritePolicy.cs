@@ -21,8 +21,7 @@ public static class TableWriteServerStampKinds
     public const string UtcNow = "utc_now";
 
     public static bool IsSupported(string? token) =>
-        string.Equals(token, TenantId, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(token, CallerSid, StringComparison.OrdinalIgnoreCase)
+        string.Equals(token, CallerSid, StringComparison.OrdinalIgnoreCase)
         || string.Equals(token, PrimaryGroupSid, StringComparison.OrdinalIgnoreCase)
         || string.Equals(token, UtcNow, StringComparison.OrdinalIgnoreCase);
 
@@ -30,7 +29,7 @@ public static class TableWriteServerStampKinds
 }
 
 /// <summary>
-/// Explicit, tenant-scoped table write policy declaring whether and how a catalog table may accept governed DML.
+/// Explicit table write policy declaring whether and how a catalog table may accept governed DML.
 /// </summary>
 public sealed record TableWritePolicy(
     Guid TableId,
@@ -56,10 +55,6 @@ public sealed record TableWritePolicy(
 
     public void Validate()
     {
-        if (string.IsNullOrWhiteSpace(Tenant.Value) || TenantId.IsReserved(Tenant))
-        {
-            throw new InvalidOperationException("Table write policy requires a valid non-reserved tenant.");
-        }
 
         if (TableId == Guid.Empty)
         {

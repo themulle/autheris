@@ -12,7 +12,6 @@ using Autheris.Application.Policy.WriteGrants;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 using Shouldly;
 using Xunit;
 

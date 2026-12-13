@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Security.Claims;
 using Autheris.Domain.Common;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.Application.Security;
 using Microsoft.AspNetCore.Http;
 
@@ -46,7 +45,7 @@ public static class SecurityContextFactory
         var rawRoles = user.GetUserRoles();
         var clusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool clusterAdminAllowed = ClusterAdminPolicy.IsCanonicalClusterAdmin(user);
+        bool clusterAdminAllowed = GatewayAdminPolicy.IsGatewayAdmin(user);
         bool hasAllowedRoles = Autheris.Domain.Identity.RoleResolutionClaims.TryReadAllowedGatewayRoles(user, out var allowedGatewayRoles);
 
         foreach (var r in rawRoles)
@@ -58,7 +57,7 @@ public static class SecurityContextFactory
                 continue;
             }
 
-            if (ClusterAdminPolicy.IsClusterAdminRole(r))
+            if (GatewayAdminPolicy.IsGatewayAdminRole(r))
             {
                 if (clusterAdminAllowed)
                 {
@@ -159,7 +158,7 @@ public static class SecurityContextFactory
             GroupSids = groupSids,
             GroupResolutionStatus = groupStatus,
             GroupsExpireAt = groupsExpireAt,
-            TenantRoles = tenantRoles,
+            Roles = tenantRoles,
             AuthenticationScheme = user.Identity?.AuthenticationType ?? "Unknown",
             IsAuthenticated = true,
             RealmKind = SecurityPrincipalContext.ReadPipelineRealmKind(user),

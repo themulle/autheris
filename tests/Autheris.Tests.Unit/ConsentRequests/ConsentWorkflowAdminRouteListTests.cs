@@ -32,7 +32,7 @@ public sealed class ConsentWorkflowAdminRouteListTests
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-ADMIN")], "test"));

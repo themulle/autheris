@@ -127,7 +127,7 @@ callerInB, new Sid($"realm-b|{userKey}"), null, [userKey], "realm:realm-b:grp-ow
             UserSid = new Sid($"realm-b|{userKey}"),
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             Principal = callerInB
         };
@@ -300,7 +300,7 @@ principal: null, new Sid($"realm-b|{userKey}"), ctxInB, lookupKeys: null, "realm
             UserSid = new Sid(sid),
             GroupSids = groups?.ToHashSet() ?? new HashSet<Sid>(),
             GroupResolutionStatus = groupStatus,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))
         };

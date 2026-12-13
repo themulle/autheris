@@ -117,7 +117,7 @@ public sealed class VirtualFilterSingleApprovalTests
         {
             UserSid = sid,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = role is "ClusterAdmin" or "GovernanceAdmin" ? new HashSet<string>() : new HashSet<string>([role]),
+            Roles = role is "ClusterAdmin" or "GovernanceAdmin" ? new HashSet<string>() : new HashSet<string>([role]),
             AuthenticationScheme = "Test",
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete
         };
@@ -201,7 +201,7 @@ public sealed class VirtualFilterSingleApprovalTests
         var repo = new InMemoryFilterRepo();
         var service = CreateService(repo, owners);
 
-        var itAdmin = new VirtualFilterActor(new Sid("S-1-5-21-ITADMIN"), IsSync: false, Roles: new HashSet<string>([nameof(GatewayRole.ClusterAdmin), nameof(GatewayRole.FilterAdmin)]));
+        var itAdmin = new VirtualFilterActor(new Sid("S-1-5-21-ITADMIN"), IsSync: false, Roles: new HashSet<string>([nameof(GatewayRole.GatewayAdmin), nameof(GatewayRole.FilterAdmin)]));
         await Should.ThrowAsync<UnauthorizedAccessException>(() => service.SaveFilterAsync(SqlPolicy(), itAdmin));
 
         // A filter admin who owns none of the referenced tables is refused as well.

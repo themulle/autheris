@@ -40,7 +40,7 @@ internal static class EndpointSecurity
 
     /// <summary>SEC M-1 / M-4: Canonical ClusterAdmin role check (strictly global, not mapped from tenant-scoped aliases).</summary>
     public static bool IsCanonicalClusterAdmin(ClaimsPrincipal? principal)
-        => Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        => Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
 
     /// <summary>
     /// OD-9: global (tenant-independent) administration is reserved to the canonical ClusterAdmin.

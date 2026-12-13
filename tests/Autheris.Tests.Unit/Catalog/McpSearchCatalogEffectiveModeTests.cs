@@ -19,7 +19,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using Xunit;

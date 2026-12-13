@@ -424,20 +424,20 @@ public static class StreamingCdcEndpoints
     private static readonly IGatewayRoleEvaluator RoleEvaluator = new GatewayRoleEvaluator();
 
     private static bool IsAuthorizedSubscriptionAdmin(ClaimsPrincipal user)
-        => RoleEvaluator.HasAnyRole(user, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin]);
+        => RoleEvaluator.HasAnyRole(user, [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin]);
 
     /// <summary>
     /// SEC H-04: Cross-tenant CDC ingestion is decided by roles only. The former substring check ("ADMIN" in SID or
     /// user name) promoted accounts such as "CORP\badminton" to cluster admin and has been removed.
     /// </summary>
     internal static bool IsCdcClusterAdmin(ClaimsPrincipal user)
-        => ClusterAdminPolicy.IsCanonicalClusterAdmin(user);
+        => GatewayAdminPolicy.IsGatewayAdmin(user);
 
     // A-1: PlatformAdmin is a tenant-scoped administrator: authorized to ingest, but only into its own tenant.
     internal static bool IsAuthorizedCdcIngestion(ClaimsPrincipal user)
         => IsCdcClusterAdmin(user) ||
            user.IsInRole("CdcIngestionService") ||
-           RoleEvaluator.HasAnyRole(user, [GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin]);
+           RoleEvaluator.HasAnyRole(user, [GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin]);
 }
 
 /// <summary>Redacted subscription representation: no secret (not even the ciphertext) and no creator group list.</summary>

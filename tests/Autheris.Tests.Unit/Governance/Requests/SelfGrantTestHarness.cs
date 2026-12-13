@@ -277,7 +277,7 @@ revokedId, (Sid)args[2]!, (string)args[3]!, (SystemRevocationKind)args[4]!, (Gui
             UserSid = new Sid(sid),
             GroupSids = groupSids,
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))
         };

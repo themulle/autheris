@@ -55,7 +55,7 @@ public sealed class IdentityPipelineSubjectRoleTests
 
         principal.Identity!.IsAuthenticated.ShouldBeTrue();
         Roles(principal).ShouldContain("ClusterAdmin");
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(principal).ShouldBeTrue();
+        GatewayAdminPolicy.IsGatewayAdmin(principal).ShouldBeTrue();
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class IdentityPipelineSubjectRoleTests
         var principal = await Run(Pipeline(SubjectRoleMappingTests.Realm(), Resolver(), Audit()), SubjectRoleMappingTests.Token("system:serviceaccount:data:other"));
 
         Roles(principal).ShouldBeEmpty();
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(principal).ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(principal).ShouldBeFalse();
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class IdentityPipelineSubjectRoleTests
     [Fact]
     public async Task Mapped_Roles_AreUnionWithProviderAndTokenRoles()
     {
-        var realm = SubjectRoleMappingTests.Realm(roles: [GatewayRole.TenantAdmin]);
+        var realm = SubjectRoleMappingTests.Realm(roles: [GatewayRole.GatewayAdmin]);
         var token = SubjectRoleMappingTests.Token(extra: new Claim(ClaimTypes.Role, "TokenRole"));
 
         var principal = await Run(Pipeline(realm, Resolver(Resolution("ProviderRole")), Audit()), token);
@@ -142,7 +142,7 @@ public sealed class IdentityPipelineSubjectRoleTests
         var principal = await Run(Pipeline(SubjectRoleMappingTests.Realm(), Resolver(Resolution("ProviderRole")), audit), SubjectRoleMappingTests.Token());
 
         Roles(principal).ShouldBe(["ProviderRole"]);
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(principal).ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(principal).ShouldBeFalse();
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public sealed class IdentityPipelineSubjectRoleTests
 
         var principal = await Run(Pipeline(SubjectRoleMappingTests.Realm(), Resolver(), Audit()), token);
 
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(principal).ShouldBeTrue();
+        GatewayAdminPolicy.IsGatewayAdmin(principal).ShouldBeTrue();
         principal.IsReadOnly().ShouldBeTrue();
         var nextCalled = false;
         var middleware = new Autheris.Api.Middleware.ReadOnlyTokenMiddleware(_ => { nextCalled = true; return Task.CompletedTask; }, "/graphql", "/mcp");

@@ -660,7 +660,7 @@ public sealed partial class HttpApiSyncTests
         {
             UserSid = SyncSid,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = hasSyncRole ? new HashSet<string>(["DataProductSync"]) : new HashSet<string>(),
+            Roles = hasSyncRole ? new HashSet<string>(["DataProductSync"]) : new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
         if (dryRun)

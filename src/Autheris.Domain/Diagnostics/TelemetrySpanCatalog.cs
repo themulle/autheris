@@ -8,7 +8,6 @@ public static class TelemetrySpanCatalog
 {
     private static readonly FrozenSet<string> GlobalBaseAllowlist = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        TelemetryAttributes.AutherisTenantId,
         TelemetryAttributes.ErrorType,
         TelemetryAttributes.AutherisCorrelationId,
         TelemetryAttributes.ServiceName,

@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 
 public sealed record WriteGrantQuery(
     ClaimsPrincipal User,

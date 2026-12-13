@@ -19,7 +19,6 @@ using Autheris.Application.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Domain.Tenancy;
 using Autheris.Tests.Unit.Dbt;
 using Autheris.Tests.Unit.TestSupport;
 using Microsoft.AspNetCore.Http;

@@ -26,7 +26,7 @@ public sealed class AuditReadScopeTests
     {
         UserSid = new Sid(sid),
         GroupSids = new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(),
         AuthenticationScheme = "test"
     };
 

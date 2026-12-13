@@ -658,7 +658,7 @@ public sealed class DbtUniqueIdRebindTests
     [InlineData("DbtAdmin", "TestAuth", true)]
     [InlineData("GovernanceAdmin", "TestAuth", true)]
     [InlineData("warehouse:ClusterAdmin", "TestAuth", false)]
-    [InlineData("ClusterAdmin", ClusterAdminPolicy.ForwardAuthScheme, false)]
+    [InlineData("ClusterAdmin", GatewayAdminPolicy.ForwardAuthScheme, false)]
     public async Task Endpoint_RebindOrphaned_NonCanonicalClusterAdmin_Returns403AndServiceNotCalled(
         string role,
         string scheme,
@@ -697,7 +697,7 @@ public sealed class DbtUniqueIdRebindTests
         var principal = new ClaimsPrincipal(
         [
             new ClaimsIdentity(claims, "TestAuth"),
-            new ClaimsIdentity(forwardAuthClaims, ClusterAdminPolicy.ForwardAuthScheme)
+            new ClaimsIdentity(forwardAuthClaims, GatewayAdminPolicy.ForwardAuthScheme)
         ]);
         var ctx = new DefaultHttpContext { User = principal };
         ctx.RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider();

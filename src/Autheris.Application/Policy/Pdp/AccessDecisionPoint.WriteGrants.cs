@@ -74,7 +74,7 @@ public sealed partial class AccessDecisionPoint
             };
         }
 
-        var roles = new HashSet<string>(subject.TenantRoles.Concat(subject.ClusterRoles), StringComparer.OrdinalIgnoreCase);
+        var roles = new HashSet<string>(subject.Roles.Concat(subject.ClusterRoles), StringComparer.OrdinalIgnoreCase);
         var clientIp = subject.ClientIp ?? _clientIpResolver?.ResolveClientIp() ?? IPAddress.None;
         var principal = subject.Principal ?? BuildWritePrincipal(subject);
         EffectiveProtection? writeProtection = null;

@@ -37,7 +37,7 @@ public sealed class UsageAttributionSecurityTests
     {
         UserSid = new Sid("S-1-5-21-TRUSTED-USER"),
         GroupSids = groupSids ?? new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+        Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = isAuthenticated ? "Bearer" : "Anonymous",
         IsAuthenticated = isAuthenticated
     };

@@ -23,8 +23,7 @@ public sealed record EnvoyCheckResponse
         var headers = new List<EnvoyHeaderOption>
         {
             new("x-autheris-decision", "allowed"),
-            new("x-autheris-principal", principal),
-            new("x-autheris-tenant", tenantId)
+            new("x-autheris-principal", principal)
         };
 
         // SEC C-1: Do not leak raw RLS SQL filter to downstream mesh headers.

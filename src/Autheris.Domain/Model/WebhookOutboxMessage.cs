@@ -26,13 +26,11 @@ public enum WebhookSubscriptionSource
 /// resolved from the subscription at delivery time (URLs may carry query tokens, and an admin changing a URL must
 /// affect pending retries).
 /// </summary>
-/// <param name="OwnerTenantId">Subscription owner; <c>null</c> means a cluster-wide subscription.</param>
 /// <param name="PayloadJson">The already masked/sanitized CloudEvent JSON body.</param>
 public sealed record WebhookOutboxMessage(
     string Id,
     WebhookSubscriptionSource Source,
     string SubscriptionId,
-    string? EventTenantId,
     string EventId,
     string EventType,
     string EventSource,

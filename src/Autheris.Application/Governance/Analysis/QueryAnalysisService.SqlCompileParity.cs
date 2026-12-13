@@ -11,7 +11,6 @@ using Autheris.Application.Sql.Errors;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 using TrinoSqlEngine.Ast.Emit;
 
 public sealed partial class QueryAnalysisService

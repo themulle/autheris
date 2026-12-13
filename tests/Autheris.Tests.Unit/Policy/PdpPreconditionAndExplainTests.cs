@@ -67,7 +67,7 @@ public sealed class PdpPreconditionAndExplainTests
         UserSid = new Sid(userSid),
         GroupSids = groupStatus == GroupResolutionStatus.Complete ? new HashSet<Sid>([GroupSid]) : new HashSet<Sid>(),
         GroupResolutionStatus = groupStatus,
-        TenantRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(),
         AuthenticationScheme = isAuthenticated ? "Bearer" : "Anonymous",
         Principal = principal
     };

@@ -6,7 +6,6 @@ using System.Linq;
 using Autheris.Api.Security;
 using Autheris.Application.Governance.Rights;
 using Autheris.Application.Identity;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;

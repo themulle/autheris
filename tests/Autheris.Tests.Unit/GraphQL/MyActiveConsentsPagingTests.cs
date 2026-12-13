@@ -238,7 +238,7 @@ public sealed class MyActiveConsentsPagingTests
         {
             UserSid = new Sid(MyActiveConsentsHarness.UserSid),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             Principal = principal,
             IsAuthenticated = false

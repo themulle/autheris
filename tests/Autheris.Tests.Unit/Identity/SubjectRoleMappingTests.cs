@@ -33,11 +33,11 @@ public sealed class SubjectRoleMappingTests
             audiences: ["autheris"],
             userKeyClaim: userKeyClaim,
             resolverChain: ["subject-roles"],
-            allowedGatewayRoles: new HashSet<GatewayRole>(allowed ?? [GatewayRole.ClusterAdmin, GatewayRole.TenantAdmin]))
+            allowedGatewayRoles: new HashSet<GatewayRole>(allowed ?? [GatewayRole.GatewayAdmin, GatewayRole.GatewayAdmin]))
         {
             SubjectRoles = new Dictionary<string, IReadOnlyList<GatewayRole>>(System.StringComparer.Ordinal)
             {
-                [subject] = roles ?? [GatewayRole.ClusterAdmin]
+                [subject] = roles ?? [GatewayRole.GatewayAdmin]
             },
             AllowPrivilegedSubjectRoles = allowPrivileged
         };
@@ -48,7 +48,7 @@ public sealed class SubjectRoleMappingTests
     [Fact]
     public void SubjectRole_ExactSubject_AppliesRole()
     {
-        SubjectRoleMapper.Resolve(Realm(), Token()).ShouldBe([GatewayRole.ClusterAdmin]);
+        SubjectRoleMapper.Resolve(Realm(), Token()).ShouldBe([GatewayRole.GatewayAdmin]);
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class SubjectRoleMappingTests
     [Fact]
     public void SubjectRole_OidClaimPresent_DoesNotChangeMatch()
     {
-        SubjectRoleMapper.Resolve(Realm(), Token(extra: new Claim("oid", "someone-else"))).ShouldBe([GatewayRole.ClusterAdmin]);
+        SubjectRoleMapper.Resolve(Realm(), Token(extra: new Claim("oid", "someone-else"))).ShouldBe([GatewayRole.GatewayAdmin]);
         SubjectRoleMapper.Resolve(Realm(), Token("other", extra: new Claim("oid", Subject))).ShouldBeEmpty();
     }
 
@@ -116,8 +116,8 @@ public sealed class SubjectRoleMappingTests
     [Fact]
     public void SubjectRole_RoleOutsideCeilingOrWithoutOptIn_IsNeverApplied()
     {
-        SubjectRoleMapper.Resolve(Realm(roles: [GatewayRole.ClusterAdmin, GatewayRole.TenantAdmin], allowed: [GatewayRole.TenantAdmin]), Token())
-            .ShouldBe([GatewayRole.TenantAdmin]);
+        SubjectRoleMapper.Resolve(Realm(roles: [GatewayRole.GatewayAdmin, GatewayRole.GatewayAdmin], allowed: [GatewayRole.GatewayAdmin]), Token())
+            .ShouldBe([GatewayRole.GatewayAdmin]);
         SubjectRoleMapper.Resolve(Realm(allowPrivileged: false), Token()).ShouldBeEmpty();
     }
 

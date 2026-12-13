@@ -68,8 +68,7 @@ public sealed record CallerAttributeDefinition(
     /// <summary>SHA-256 (hex, lower case) over a canonical, length-prefixed form of every field except <see cref="Id"/> and <see cref="Status"/>.</summary>
     public string ComputeDefinitionHash()
     {
-        var sb = new StringBuilder("cad/v1");
-        Append(sb, Tenant.Value);
+        var sb = new StringBuilder("cad/v2");
         Append(sb, Name);
         Append(sb, ((int)ValueType).ToString(CultureInfo.InvariantCulture));
         Append(sb, ((int)Cardinality).ToString(CultureInfo.InvariantCulture));
@@ -100,7 +99,7 @@ public sealed record CallerAttributeRecord(
     public string DefinitionHash => Definition.ComputeDefinitionHash();
 }
 
-/// <summary>Static values of an application-only caller (V-129-9, Q-129-6): per tenant, application id and attribute.</summary>
+/// <summary>Static values of an application-only caller (V-129-9, Q-129-6): per application id and attribute.</summary>
 public sealed record ServiceAttributeSet(
     Guid Id,
     string ApplicationId,
@@ -110,8 +109,7 @@ public sealed record ServiceAttributeSet(
 {
     public string ComputeValuesHash()
     {
-        var sb = new StringBuilder("cas/v1");
-        CallerAttributeDefinition.Append(sb, Tenant.Value);
+        var sb = new StringBuilder("cas/v2");
         CallerAttributeDefinition.Append(sb, ApplicationId);
         CallerAttributeDefinition.Append(sb, AttributeName);
         foreach (var value in Values)

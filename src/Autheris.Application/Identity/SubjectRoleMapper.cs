@@ -85,7 +85,7 @@ public static class SubjectRoleMapper
                 continue;
             }
 
-            if (role == GatewayRole.ClusterAdmin && !realm.AllowPrivilegedSubjectRoles)
+            if (role == GatewayRole.GatewayAdmin && !realm.AllowPrivilegedSubjectRoles)
             {
                 continue;
             }

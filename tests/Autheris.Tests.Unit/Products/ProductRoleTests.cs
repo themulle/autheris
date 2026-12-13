@@ -20,7 +20,7 @@ public sealed class ProductRoleTests
     {
         UserSid = new Sid("S-1-5-21-1"),
         GroupSids = new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(tenantRoles),
+        Roles = new HashSet<string>(tenantRoles),
         AuthenticationScheme = "Test"
     };
 
@@ -37,7 +37,7 @@ public sealed class ProductRoleTests
             product.Implies(product).ShouldBeTrue();
         }
 
-        GatewayRole.ClusterAdmin.Implies(GatewayRole.TenantAdmin).ShouldBeTrue("the exception must not weaken the other implications");
+        GatewayRole.GatewayAdmin.Implies(GatewayRole.GatewayAdmin).ShouldBeTrue("the exception must not weaken the other implications");
         GatewayRole.DataProductAdmin.Implies(GatewayRole.Consumer).ShouldBeFalse();
     }
 

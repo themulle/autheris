@@ -331,7 +331,7 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         (await authz.AuthorizeAsync(noSidUser, new DefaultHttpContext { User = noSidUser }, policyName)).Succeeded.ShouldBeFalse();
 
         // RV-03: ForwardAuth ClusterAdmin must never satisfy ClusterAdmin-authorized policies.
-        var forgedClusterAdmin = Principal(scheme: ClusterAdminPolicy.ForwardAuthScheme, roles: "ClusterAdmin");
+        var forgedClusterAdmin = Principal(scheme: GatewayAdminPolicy.ForwardAuthScheme, roles: "ClusterAdmin");
         (await authz.AuthorizeAsync(forgedClusterAdmin, new DefaultHttpContext { User = forgedClusterAdmin }, policyName)).Succeeded.ShouldBeFalse();
         (await authz.AuthorizeAsync(forgedClusterAdmin, null, policyName)).Succeeded.ShouldBeFalse();
     }
@@ -347,7 +347,7 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         {
             UserSid = new Sid("S-1-5-21-ENRICHED"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(["CallerAttributeApprover"]),
+            Roles = new HashSet<string>(["CallerAttributeApprover"]),
             AuthenticationScheme = "Bearer"
         };
 
@@ -396,7 +396,7 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         var syncAndClusterAdmin = Principal(roles: ["DataProductSync", "ClusterAdmin"]);
         (await authz.AuthorizeAsync(syncAndClusterAdmin, new DefaultHttpContext { User = syncAndClusterAdmin }, GatewayPolicies.ProductAccess)).Succeeded.ShouldBeTrue();
 
-        var syncAndForgedClusterAdmin = Principal(scheme: ClusterAdminPolicy.ForwardAuthScheme, roles: ["DataProductSync", "ClusterAdmin"]);
+        var syncAndForgedClusterAdmin = Principal(scheme: GatewayAdminPolicy.ForwardAuthScheme, roles: ["DataProductSync", "ClusterAdmin"]);
         (await authz.AuthorizeAsync(syncAndForgedClusterAdmin, new DefaultHttpContext { User = syncAndForgedClusterAdmin }, GatewayPolicies.ProductAccess)).Succeeded.ShouldBeFalse();
     }
 
@@ -414,7 +414,7 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         var readOnlyAdmin = Principal(readOnly: true, roles: "ClusterAdmin");
         (await authz.AuthorizeAsync(readOnlyAdmin, null, GatewayPolicies.SqlEndpointRegister)).Succeeded.ShouldBeFalse();
 
-        var forwardAuthAdmin = Principal(scheme: ClusterAdminPolicy.ForwardAuthScheme, roles: "ClusterAdmin");
+        var forwardAuthAdmin = Principal(scheme: GatewayAdminPolicy.ForwardAuthScheme, roles: "ClusterAdmin");
         (await authz.AuthorizeAsync(forwardAuthAdmin, null, GatewayPolicies.SqlEndpointRegister)).Succeeded.ShouldBeFalse();
 
         var govAdmin = Principal(roles: "GovernanceAdmin");

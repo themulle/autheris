@@ -11,7 +11,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 
 /// <summary>
 /// Enforces authoritative capability boundaries separating governance authority,
@@ -44,13 +43,13 @@ public sealed class GovernanceCapabilities(
             return false;
         }
 
-        if (ClusterAdminPolicy.IsCanonicalClusterAdmin(principal) &&
-            IsRealmRolePermitted(principal, GatewayRole.ClusterAdmin, requireExplicitWhenForwardAuth: true))
+        if (GatewayAdminPolicy.IsGatewayAdmin(principal) &&
+            IsRealmRolePermitted(principal, GatewayRole.GatewayAdmin, requireExplicitWhenForwardAuth: true))
         {
             return true;
         }
 
-        return HasTenantBoundAdminRole(principal, GatewayRole.TenantAdmin);
+        return HasTenantBoundAdminRole(principal, GatewayRole.GatewayAdmin);
     }
 
     public ValueTask<bool> IsOwnerMemberAsync(
@@ -208,7 +207,7 @@ public sealed class GovernanceCapabilities(
     private bool IsRealmRolePermitted(ClaimsPrincipal principal, GatewayRole targetRole, bool requireExplicitWhenForwardAuth)
     {
         bool isForwardAuth = GatewayRoleEvaluator.IsForwardAuthPrincipal(principal);
-        if (isForwardAuth && targetRole == GatewayRole.ClusterAdmin)
+        if (isForwardAuth && targetRole == GatewayRole.GatewayAdmin)
         {
             return false;
         }

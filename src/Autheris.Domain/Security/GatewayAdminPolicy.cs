@@ -5,17 +5,15 @@ using System.Linq;
 using System.Security.Claims;
 
 /// <summary>
-/// RR-L2-01 / RR-L4-02 / RV-03: Single definition of "cluster administrator" used for every cross-tenant decision.
-/// Only the literal, unprefixed role <c>ClusterAdmin</c> grants cross-tenant rights. Aliases such as
-/// <c>GatewayAdmin</c>/<c>PlatformAdmin</c> are tenant-scoped administrators (they may administer their own tenant but
-/// never select another one), and identities asserted by ForwardAuth proxy headers are never cluster admins.
+/// Single definition of "gateway administrator" (<see cref="GatewayRole.GatewayAdmin"/> or one of its legacy alias names). Prefixed role
+/// values (<c>x:GatewayAdmin</c>) grant nothing, and identities asserted by ForwardAuth proxy headers are never gateway administrators.
 /// </summary>
-public static class ClusterAdminPolicy
+public static class GatewayAdminPolicy
 {
     /// <summary>Authentication type / scheme name of the ForwardAuth handler.</summary>
     public const string ForwardAuthScheme = "ForwardAuth";
 
-    public static bool IsCanonicalClusterAdmin(ClaimsPrincipal? principal)
+    public static bool IsGatewayAdmin(ClaimsPrincipal? principal)
     {
         if (principal?.Identity?.IsAuthenticated != true)
         {
@@ -29,17 +27,17 @@ public static class ClusterAdminPolicy
         }
 
         if (Autheris.Domain.Identity.RoleResolutionClaims.TryReadAllowedGatewayRoles(principal, out var allowedGatewayRoles) &&
-            !allowedGatewayRoles.Contains(GatewayRole.ClusterAdmin))
+            !allowedGatewayRoles.Contains(GatewayRole.GatewayAdmin))
         {
             return false;
         }
 
         return principal.Claims
             .Where(c => c.Type == ClaimTypes.Role || c.Type == "role" || c.Type == "roles")
-            .Any(c => IsClusterAdminRole(c.Value));
+            .Any(c => IsGatewayAdminRole(c.Value));
     }
 
-    // Tenant-prefixed roles ("tenant:ClusterAdmin") are tenant-scoped and never grant cluster-wide rights.
-    public static bool IsClusterAdminRole(string? role) =>
-        string.Equals(role?.Trim(), "ClusterAdmin", StringComparison.OrdinalIgnoreCase);
+    /// <summary>True for the unprefixed role name GatewayAdmin or one of its alias names; a prefixed value is never an admin role.</summary>
+    public static bool IsGatewayAdminRole(string? role) =>
+        GatewayRoleExtensions.TryParseGlobalRole(role, out var parsed) && parsed == GatewayRole.GatewayAdmin;
 }

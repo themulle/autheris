@@ -73,7 +73,7 @@ public sealed class AsyncSubmitIdempotencyTests
         {
             UserSid = new Sid(sid),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };

@@ -241,7 +241,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
             UserSid = userSid,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "test"
         };
 

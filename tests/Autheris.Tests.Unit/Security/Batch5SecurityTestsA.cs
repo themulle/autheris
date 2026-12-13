@@ -118,7 +118,7 @@ public sealed class Batch5SecurityTestsA
         {
             UserSid = new Sid(callerSid),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(effectiveRoles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
+            Roles = new HashSet<string>(effectiveRoles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
             AuthenticationScheme = authScheme
         };
 
@@ -387,7 +387,7 @@ public sealed class Batch5SecurityTestsA
         // ForwardAuth scheme claiming ClusterAdmin role is not canonical ClusterAdmin and must be rejected with 403
         var context = CreateEndpointContext(
             callerSid: "S-1-5-21-FWD-ADMIN",
-            authScheme: ClusterAdminPolicy.ForwardAuthScheme, // "ForwardAuth"
+            authScheme: GatewayAdminPolicy.ForwardAuthScheme, // "ForwardAuth"
             roles: ["ClusterAdmin"]);
 
         var gdprService = Substitute.For<IGdprDisclosureReportService>();
@@ -570,7 +570,7 @@ public sealed class Batch5SecurityTestsA
         {
             UserSid = new Sid("S-1-5-21-TENANTADMIN"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(["GovernanceAdmin"]),
+            Roles = new HashSet<string>(["GovernanceAdmin"]),
             AuthenticationScheme = "Bearer"
         };
 

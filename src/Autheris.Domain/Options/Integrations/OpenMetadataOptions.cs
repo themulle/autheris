@@ -62,16 +62,4 @@ public sealed class OpenMetadataOptions
     /// active. Default: false - new tables are created inactive until a gateway administrator enables them.
     /// </summary>
     public bool ActivateNewTables { get; init; } = false;
-
-    /// <summary>
-    /// EX-03: Default tenant assigned to OpenMetadata imported consents and catalog entries.
-    /// Default: none (entries without a mapping use Gateway:Tenancy:DefaultTenantId, or are skipped when none is configured).
-    /// </summary>
-    public string? DefaultTenantId { get; init; }
-
-    /// <summary>
-    /// EX-03: Explicit mapping "service.database" or "service" (OpenMetadata) -&gt; Gateway tenant.
-    /// When the map is set, tables are assigned to the tenant primarily via this mapping.
-    /// </summary>
-    public Dictionary<string, string> ServiceDatabaseToTenantMap { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 }

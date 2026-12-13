@@ -171,8 +171,8 @@ public sealed class UsageReportAuthorizationTests
         GatewayPolicies.HasAnyRole(consumer, GatewayPolicies.UsageAdminRoles).ShouldBeFalse();
         GatewayPolicies.HasAnyRole(govAdmin, GatewayPolicies.UsageAdminRoles).ShouldBeFalse();
         GatewayPolicies.HasAnyRole(tenantAdmin, GatewayPolicies.UsageAdminRoles).ShouldBeTrue();
-        GatewayPolicies.HasRole(clusterAdmin, Autheris.Domain.Security.GatewayRole.TenantAdmin).ShouldBeTrue();
-        Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(clusterAdmin).ShouldBeTrue();
+        GatewayPolicies.HasRole(clusterAdmin, Autheris.Domain.Security.GatewayRole.GatewayAdmin).ShouldBeTrue();
+        Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(clusterAdmin).ShouldBeTrue();
     }
 
     [Fact]

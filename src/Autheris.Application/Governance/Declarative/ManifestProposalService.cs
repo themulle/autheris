@@ -48,7 +48,7 @@ public sealed class ManifestProposalService(
     internal const int ListDecidableScanCap = 2000;
 
     private static readonly GatewayRole[] DecideRoles = [GatewayRole.GovernanceAdmin];
-    private static readonly GatewayRole[] ReadRoles = [GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin];
+    private static readonly GatewayRole[] ReadRoles = [GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin];
     private static readonly char[] PatternCharacters = ['*', '?', '%', '[', ']'];
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)

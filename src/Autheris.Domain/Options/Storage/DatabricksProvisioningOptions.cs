@@ -34,8 +34,7 @@ public enum DatabricksDriftMode
 }
 
 /// <summary>
-/// Provisioning of approved grants as Unity Catalog privileges for one Databricks data source. Only consents of
-/// <see cref="Tenant"/> on tables inside <see cref="AllowedSchemas"/> are provisioned; the gateway enforcement is unchanged and
+/// Provisioning of approved grants as Unity Catalog privileges for one Databricks data source. Only consents on tables inside <see cref="AllowedSchemas"/> are provisioned; the gateway enforcement is unchanged and
 /// never depends on the provisioning state.
 /// </summary>
 public sealed class DatabricksProvisioningOptions

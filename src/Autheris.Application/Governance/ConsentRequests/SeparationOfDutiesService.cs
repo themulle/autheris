@@ -443,7 +443,7 @@ ClaimsPrincipal? principal, Sid actorSid, SecurityPrincipalContext? callerContex
             }
 
             foreach (var g in callerContext.GroupSids) AddIdentifierForms(ids, g.Value, includeLocalAccountForms: true);
-            foreach (var r in callerContext.TenantRoles.Concat(callerContext.ClusterRoles)) AddIdentifierForms(ids, r, includeLocalAccountForms: true);
+            foreach (var r in callerContext.Roles.Concat(callerContext.ClusterRoles)) AddIdentifierForms(ids, r, includeLocalAccountForms: true);
         }
 
         return ids;

@@ -471,7 +471,7 @@ public sealed partial class AdvisoryRegressionTests
             groupSource: Autheris.Domain.Identity.RealmGroupSource.Resolver,
             allowedGatewayRoles: new HashSet<Autheris.Domain.Security.GatewayRole>
             {
-                Autheris.Domain.Security.GatewayRole.ClusterAdmin,
+                Autheris.Domain.Security.GatewayRole.GatewayAdmin,
                 Autheris.Domain.Security.GatewayRole.GovernanceAdmin
             });
         var resolver = Substitute.For<Autheris.Application.Identity.IRoleResolver>();
@@ -490,7 +490,7 @@ public sealed partial class AdvisoryRegressionTests
         var processed = await pipeline.ProcessAsync(rawFwd, "ForwardAuth", null, CancellationToken.None);
         processed.FindAll(ClaimTypes.Role).Select(c => c.Value).ShouldNotContain("ClusterAdmin");
         processed.FindAll(ClaimTypes.Role).Select(c => c.Value).ShouldContain("GovernanceAdmin");
-        Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(processed).ShouldBeFalse();
+        Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(processed).ShouldBeFalse();
 
         // 2. EndpointSecurity.IsClusterAdmin, GatewayPolicies.HasRole(ClusterAdmin), and cross-tenant GrantRecords reject ForwardAuth ClusterAdmin.
         var forgedFwd = new ClaimsPrincipal(new ClaimsIdentity(
@@ -500,7 +500,7 @@ public sealed partial class AdvisoryRegressionTests
             new Claim(ClaimTypes.Role, "ClusterAdmin")
         ], "ForwardAuth"));
         EndpointSecurity.IsClusterAdmin(forgedFwd).ShouldBeFalse();
-        Autheris.Api.Security.GatewayPolicies.HasRole(forgedFwd, Autheris.Domain.Security.GatewayRole.ClusterAdmin).ShouldBeFalse();
+        Autheris.Api.Security.GatewayPolicies.HasRole(forgedFwd, Autheris.Domain.Security.GatewayRole.GatewayAdmin).ShouldBeFalse();
 
         var ctx = new DefaultHttpContext { User = forgedFwd };
         var result = await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(

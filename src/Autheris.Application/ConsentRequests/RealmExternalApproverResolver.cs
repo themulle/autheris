@@ -11,7 +11,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 
 /// <summary>
 /// Maps an external approver through the default identity realm's SCIM directory (object SID, user key, external id, user name,

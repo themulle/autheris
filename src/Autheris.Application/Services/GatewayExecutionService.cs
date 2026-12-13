@@ -1,8 +1,6 @@
 using System.Security.Claims;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy;
-using Autheris.Application.Tenancy;
-using Autheris.Domain.Tenancy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
@@ -568,7 +566,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             {
                 throw new TenantClaimInvalidException();
             }
-            else if (Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal) && TryReadTenantHeader(requestHeaders))
+            else if (Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal) && TryReadTenantHeader(requestHeaders))
             {
             }
             else
@@ -580,7 +578,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         if (TryReadTenantHeader(requestHeaders) &&
             !string.Equals(parsedFromHeader.Value, tenantId.Value, StringComparison.OrdinalIgnoreCase))
         {
-            if (Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal))
+            if (Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal))
             {
             }
             else

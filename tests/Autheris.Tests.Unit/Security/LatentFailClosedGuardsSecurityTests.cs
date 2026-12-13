@@ -208,7 +208,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
             UserSid = ProductHarness.Carol,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
 

@@ -16,7 +16,6 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Services;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Security;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;

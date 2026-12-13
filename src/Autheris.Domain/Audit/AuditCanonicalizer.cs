@@ -46,7 +46,7 @@ public static class AuditCanonicalizer
     }
 
     /// <summary>
-    /// Builds the canonical v1 (unsequenced) or v2 (sequenced) audit payload string.
+    /// Builds the canonical v3 audit payload string (sequenced <c>v3|seq|...</c> or unsequenced <c>v3u|...</c>). The v3 layout has no tenant field; entries written before the tenant removal are anchored by the chain rebase genesis entry.
     /// </summary>
     public static string BuildCanonicalPayload(
         long? sequence,
@@ -61,18 +61,15 @@ public static class AuditCanonicalizer
         string? traceId,
         string? detailsJson)
     {
-        var payload = $"{id}|{prevHash}|{occurredAt:O}|{CanonicalizeField(eventType)}|{CanonicalizeField(actorSid)}|{CanonicalizeField(targetTable)}|{CanonicalizeField(targetColumn)}|{CanonicalizeField(decision)}|{CanonicalizeField(traceId)}|{CanonicalizeField(detailsJson)}|{CanonicalizeField(tenantId)}";
-        if (sequence.HasValue)
-        {
-            payload = $"v2|{sequence.Value}|{payload}";
-        }
+        var payload = $"{id}|{prevHash}|{occurredAt:O}|{CanonicalizeField(eventType)}|{CanonicalizeField(actorSid)}|{CanonicalizeField(targetTable)}|{CanonicalizeField(targetColumn)}|{CanonicalizeField(decision)}|{CanonicalizeField(traceId)}|{CanonicalizeField(detailsJson)}";
+        payload = sequence.HasValue ? $"v3|{sequence.Value}|{payload}" : $"v3u|{payload}";
 
         return payload;
     }
 
     /// <summary>
     /// Computes the HMAC-SHA256 entry hash over individual canonicalized fields.
-    /// Supports v1 (unsequenced) and v2 (sequenced) payload layouts.
+    /// Uses the v3 payload layout (see <see cref="BuildCanonicalPayload"/>).
     /// </summary>
     public static string ComputeEntryHash(
         byte[] hmacKey,
@@ -114,15 +111,19 @@ public static class AuditCanonicalizer
     {
         int estimate = 96 + id.Length + prevHash.Length
             + 2 * ((eventType?.Length ?? 0) + (actorSid?.Length ?? 0) + (targetTable?.Length ?? 0) + (targetColumn?.Length ?? 0)
-                + (decision?.Length ?? 0) + (traceId?.Length ?? 0) + (detailsJson?.Length ?? 0) + (tenantId?.Length ?? 0));
+                + (decision?.Length ?? 0) + (traceId?.Length ?? 0) + (detailsJson?.Length ?? 0));
         var writer = new CanonicalPayloadWriter(estimate);
         try
         {
             if (sequence.HasValue)
             {
-                writer.Append("v2|");
+                writer.Append("v3|");
                 writer.AppendLong(sequence.Value);
                 writer.Append('|');
+            }
+            else
+            {
+                writer.Append("v3u|");
             }
 
             writer.Append(id);
@@ -144,8 +145,6 @@ public static class AuditCanonicalizer
             writer.AppendCanonical(traceId);
             writer.Append('|');
             writer.AppendCanonical(detailsJson);
-            writer.Append('|');
-            writer.AppendCanonical(tenantId);
             return writer.HashToHex(hmacKey);
         }
         finally

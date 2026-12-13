@@ -213,7 +213,7 @@ public static class ApprovalEffectPreviewHelper
         {
             UserSid = sid,
             GroupSids = groupSids,
-            TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "InternalPreview",
             IsAuthenticated = true
         };

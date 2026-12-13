@@ -3,7 +3,6 @@ namespace Autheris.Domain.Model;
 using System;
 using System.Collections.Generic;
 using Autheris.Domain.Common;
-using Autheris.Domain.Tenancy;
 
 /// <summary>Target of a permission request across data, unmask, catalog, or profile grants.</summary>
 public sealed record PermissionTarget(

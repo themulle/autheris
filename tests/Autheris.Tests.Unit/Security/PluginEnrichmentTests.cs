@@ -68,7 +68,7 @@ public sealed class PluginEnrichmentTests
     {
         var context = await RunAsync(new PluginRoleEnrichmentResult(["DataOwner"], [new Sid(EnrichedGroup)]));
 
-        context.TenantRoles.ShouldNotContain("DataOwner");
+        context.Roles.ShouldNotContain("DataOwner");
         context.HasRole("DataOwner").ShouldBeFalse();
         context.GroupSids.ShouldNotContain(new Sid(EnrichedGroup));
         context.ControlPlaneEnrichment!.Roles.ShouldContain("DataOwner");
@@ -120,7 +120,7 @@ public sealed class PluginEnrichmentTests
         // The MCP caller is built from the data-plane members of the security context.
         var session = new McpSessionContext(
             "s", "principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, context.UserSid.Value,
-            context.TenantRoles.Concat(context.ClusterRoles).ToList(), context.GroupSids.Select(g => g.Value).ToList());
+            context.Roles.Concat(context.ClusterRoles).ToList(), context.GroupSids.Select(g => g.Value).ToList());
         var principal = McpProtocolHandler.BuildPrincipalFromSession(session)!;
 
         principal.GetGroupSids().ShouldNotContain(new Sid(EnrichedGroup));

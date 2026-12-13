@@ -4,14 +4,6 @@ namespace Autheris.Domain.Options;
 
 public sealed class SqlDataSourceOptions
 {
-    /// <summary>
-    /// Review E-5: when true, a table without a tenant column is refused (fail-closed) unless it is listed in
-    /// <see cref="TenantColumnExemptTables"/>. Default false keeps tables that are shared across tenants readable.
-    /// </summary>
-    public bool RequireTenantColumn { get; init; }
-
-    /// <summary>Tables (<c>schema.table</c> or <c>table</c>, case-insensitive) that are deliberately shared across tenants.</summary>
-    public List<string> TenantColumnExemptTables { get; init; } = new();
 
     /// <summary>
     /// O10: Maximum number of concurrent table reads (OData, GraphQL, MCP, kernel) per tenant, user and table. Further
@@ -318,20 +310,6 @@ public enum DatabricksAuthMode
     OAuthObo = 2
 }
 
-/// <summary>
-/// Per-tenant Databricks principal configuration.
-/// </summary>
-public sealed class DatabricksTenantPrincipalOptions
-{
-    /// <summary>OAuth M2M: tenant-specific service principal application id.</summary>
-    public string? ClientId { get; init; }
-
-    /// <summary>OAuth M2M: secret reference for tenant-specific service principal secret.</summary>
-    public string? ClientSecretRef { get; init; }
-
-    /// <summary>PAT mode: secret reference for tenant-specific personal access token.</summary>
-    public string? PatRef { get; init; }
-}
 
 /// <summary>
 /// Issue #238: Configuration for Azure Databricks OAuth 2.0 On-Behalf-Of (OBO) token exchange.
@@ -376,13 +354,6 @@ public sealed class DatabricksAuthOptions
 
     /// <summary>Optional custom OAuth token endpoint for OAuthM2M mode.</summary>
     public string? TokenEndpoint { get; init; }
-
-    /// <summary>Optional per-tenant Databricks principal configurations.</summary>
-    public IReadOnlyDictionary<string, DatabricksTenantPrincipalOptions> Tenants { get; init; } =
-        new Dictionary<string, DatabricksTenantPrincipalOptions>(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>When true, tenants without an entry in <see cref="Tenants"/> fall back to global principal credentials.</summary>
-    public bool FallbackToGlobalPrincipal { get; init; } = false;
 }
 
 /// <summary>

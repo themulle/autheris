@@ -1,8 +1,6 @@
 namespace Autheris.Application.Governance.Services;
 
 using Autheris.Application.Governance.Ownership;
-using Autheris.Application.Tenancy;
-using Autheris.Domain.Tenancy;
 using System.Collections.Concurrent;
 using System.Security;
 using System.Security.Claims;

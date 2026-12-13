@@ -188,7 +188,7 @@ public sealed class CrossTransportAuthorizationParityTests
             UserSid = CrossTransportParityHarness.BobSid,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Degraded,
-            TenantRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true,
             Principal = null

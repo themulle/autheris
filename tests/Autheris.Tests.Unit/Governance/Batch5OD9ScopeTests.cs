@@ -6,7 +6,6 @@ using Autheris.Api.Endpoints;
 using Autheris.Api.Security;
 using Autheris.Application.Governance.Interfaces;
 using Autheris.Application.Identity;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;

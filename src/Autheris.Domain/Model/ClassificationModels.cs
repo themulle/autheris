@@ -28,10 +28,13 @@ public enum CatalogTextVisibility
     Hidden
 }
 
-/// <summary>Scope and built-in code constants for tenant-scoped classifications.</summary>
+/// <summary>Scope and built-in code constants for classifications (global vocabulary and local overrides).</summary>
 public static class ClassificationScopes
 {
     public const string Global = "*";
+
+    /// <summary>The deployment-local scope: definitions that override or extend the global vocabulary.</summary>
+    public const string Local = "local";
     public const string CredentialsCode = "CREDENTIALS";
     public const string PiiCode = "PII";
     public const string PiiSpecialCode = "PII_SPECIAL";
@@ -43,23 +46,9 @@ public static class ClassificationScopes
     public static bool IsGlobal(string? scope) =>
         string.Equals(scope, Global, StringComparison.Ordinal);
 
-    public static bool IsValidTenantScope(string? scope)
-    {
-        if (string.IsNullOrWhiteSpace(scope) || IsGlobal(scope))
-        {
-            return false;
-        }
-
-        try
-        {
-            _ = new TenantId(scope);
-            return true;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-    }
+    /// <summary>True for the deployment-local scope (an override of the global vocabulary).</summary>
+    public static bool IsLocal(string? scope) =>
+        string.Equals(scope, Local, StringComparison.Ordinal);
 
     public static string ValidateScope(string scope, bool allowGlobal = true)
     {
@@ -69,13 +58,18 @@ public static class ClassificationScopes
         {
             if (!allowGlobal)
             {
-                throw new ArgumentException("Global scope '*' is not a valid tenant scope.", nameof(scope));
+                throw new ArgumentException("Global scope '*' is not valid here; use the local scope.", nameof(scope));
             }
 
             return Global;
         }
 
-        return new TenantId(scope).Value;
+        if (!IsLocal(scope))
+        {
+            throw new ArgumentException($"Scope must be '{Global}' or '{Local}'.", nameof(scope));
+        }
+
+        return Local;
     }
 }
 
@@ -253,19 +247,9 @@ public static class ClassificationHierarchyValidator
         IsValidClassificationCode(code);
 
     public static IReadOnlyDictionary<string, DataClassification> ResolveEffective(
-        IEnumerable<DataClassification> rows,
-        string tenantScope) =>
-        ResolveEffective(rows);
-
-    public static IReadOnlyDictionary<string, DataClassification> ResolveEffective(
         IEnumerable<DataClassification> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
-
-        if (TenantId.IsReserved(tenantId))
-        {
-            throw new ArgumentException("Reserved platform tenant cannot resolve classification vocabulary.", nameof(tenantId));
-        }
 
         var effective = new Dictionary<string, DataClassification>(StringComparer.Ordinal);
         var tenantOverrides = new List<DataClassification>();
@@ -276,7 +260,7 @@ public static class ClassificationHierarchyValidator
             {
                 effective[row.Code] = row;
             }
-            else if (string.Equals(row.Scope, tenantId.Value, StringComparison.Ordinal))
+            else
             {
                 tenantOverrides.Add(row);
             }
@@ -467,8 +451,7 @@ public static class ClassificationMetadata
         if (list.Count == 0) return [];
         var seen = new Dictionary<string, ColumnClassification>(StringComparer.Ordinal);
         foreach (var item in list) if (ClassificationScopes.IsGlobal(item.Scope)) seen[item.Code] = item;
-        if (!string.IsNullOrWhiteSpace(tenantId))
-            foreach (var item in list) if (string.Equals(item.Scope, tenantId, StringComparison.Ordinal)) seen[item.Code] = item;
+        foreach (var item in list) if (!ClassificationScopes.IsGlobal(item.Scope)) seen[item.Code] = item;
         return seen.Values.OrderBy(static c => c.Code, StringComparer.Ordinal).ToList();
     }
 

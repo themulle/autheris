@@ -269,7 +269,7 @@ public sealed class DocStoreCutoverTests
             new Claim(ClaimTypes.PrimarySid, "S-SPOOF"),
             new Claim("tenant_id", "tenant-b"),
             new Claim(ClaimTypes.Role, "ClusterAdmin")
-        ], ClusterAdminPolicy.ForwardAuthScheme));
+        ], GatewayAdminPolicy.ForwardAuthScheme));
 
         var deniedPurge = await InvokeEndpointAsync(sp, routes, "DELETE", "/api/v1/docs/tenants/{tenantId}",
             new() { ["tenantId"] = "tenant-a" }, spoofedAdmin);

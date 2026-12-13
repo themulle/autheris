@@ -49,7 +49,7 @@ public sealed class McpHttpTenantTests
         {
             UserSid = new Sid("S-1-5-21-ALICE"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(["Reader"]),
+            Roles = new HashSet<string>(["Reader"]),
             AuthenticationScheme = "Bearer"
         };
         var context = CreateAuthenticatedContext(securityContext);
@@ -74,7 +74,7 @@ public sealed class McpHttpTenantTests
         {
             UserSid = new Sid("S-1-5-21-ALICE"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(["Developer"]),
+            Roles = new HashSet<string>(["Developer"]),
             AuthenticationScheme = "Bearer"
         };
         var context = CreateAuthenticatedContext(securityContext);

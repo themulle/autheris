@@ -66,7 +66,7 @@ public sealed class EffectiveFiltersEndpointTests
         {
             UserSid = new Sid("S-1-5-21-AUDITOR"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
+            Roles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
             AuthenticationScheme = "Test",
             IsAuthenticated = true
         };

@@ -7,7 +7,6 @@ using Autheris.Application.Governance.ConsentRequests;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 
 public enum ExternalSystemOperation
@@ -100,7 +99,7 @@ public sealed class ExternalSystemRequirementHandler(
         System.Security.Claims.ClaimsPrincipal user)
     {
         if (ExternalApiPermissions.HasDelegatedScope(user, ExternalApiPermissions.GrantsRevoke)
-            && !Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(user)
+            && !Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(user)
             && !GatewayPolicies.HasAnyRole(user, GatewayPolicies.AdminOnlyRoles))
         {
             return;
@@ -119,7 +118,7 @@ public sealed class ExternalSystemRequirementHandler(
 
         // Interactive human caller: grantee self-revocation, table data-owner, or admin is verified against the target grant in the handler.
         if (!ExternalApiPermissions.HasAnyExternalScope(user)
-            || Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(user)
+            || Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(user)
             || GatewayPolicies.HasAnyRole(user, GatewayPolicies.AdminOnlyRoles))
         {
             context.Succeed(requirement);

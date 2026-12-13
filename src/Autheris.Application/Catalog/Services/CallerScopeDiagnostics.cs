@@ -4,7 +4,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using Autheris.Domain.Common;
-using Autheris.Domain.Tenancy;
 using Microsoft.Extensions.Logging;
 
 /// <summary>

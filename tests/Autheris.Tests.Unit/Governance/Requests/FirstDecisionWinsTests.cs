@@ -38,7 +38,7 @@ public sealed class FirstDecisionWinsTests
         UserSid = new Sid(sid),
         GroupSids = new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
-        TenantRoles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
+        Roles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "Bearer",
         Principal = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.PrimarySid, sid), new("tenant_id", TenantA.Value), new(ClaimTypes.Role, "GovernanceAdmin")], "Bearer"))
     };

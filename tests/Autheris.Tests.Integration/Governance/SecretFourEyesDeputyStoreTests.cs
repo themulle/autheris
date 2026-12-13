@@ -81,7 +81,7 @@ public abstract class SecretFourEyesDeputyStoreTestsBase : IAsyncLifetime
         UserSid = new Sid(sid),
         GroupSids = owner ? new HashSet<Sid> { OwnerGroup } : new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
-        TenantRoles = new HashSet<string>(["Reader"], StringComparer.OrdinalIgnoreCase),
+        Roles = new HashSet<string>(["Reader"], StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "Bearer",
         Principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new(ClaimTypes.PrimarySid, sid), new("tenant_id", Store.TenantA.Value), new("autheris:realm", Realm), new(ClaimTypes.Role, "Reader")], "Bearer"))

@@ -52,7 +52,7 @@ public sealed class LineageCallerContextTests
         var groupSids = principal.GetGroupSids().ToList();
         var roles = principal.GetUserRoles().ToList();
         bool isGovAdmin = roles.Contains("GovernanceAdmin", StringComparer.OrdinalIgnoreCase);
-        bool isClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        bool isClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
 
         return new CallerSecurityContext(
             userSid,
