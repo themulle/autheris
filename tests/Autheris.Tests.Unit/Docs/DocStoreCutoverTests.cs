@@ -331,7 +331,7 @@ public sealed class DocStoreCutoverTests
         var chunkId = new DocChunkIdentifier("app", "Runbook", "huge", "large-runbook");
         await search.IndexChunkAsync(new DocChunk(
             chunkId, "app", DocCategory.Runbook, "Large Runbook", bigBuilder.ToString(), "Large summary",
-            ["runbook"], [], "app/runbook/huge.md", "large-runbook", DateTimeOffset.UtcNow));
+            ["runbook"], [], "app/runbook/huge.md", "large-runbook", DateTimeOffset.UtcNow) { IsUserContent = true });
 
         var procJson = await McpDocTools.ExecuteDocToolAsync(
             McpDocTools.GetProcedure,

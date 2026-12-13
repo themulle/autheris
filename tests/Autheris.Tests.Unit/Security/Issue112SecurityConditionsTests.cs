@@ -240,19 +240,9 @@ public sealed class Issue112SecurityConditionsTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void T_SEC_DATA112_11_TenantIsolationForSemanticManifest()
-    {
-
-        var schemaA = SemanticVirtualTables.DomainSchema();
-        var schemaB = SemanticVirtualTables.DomainSchema();
-        schemaA.ShouldNotBe(schemaB);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public void T_SEC_DATA112_12_VirtualTableNamespaceConflictAcrossTenants()
     {
-        // SEC-112-05b / T-S-12: Virtual tables in semantic namespace require tenant matching
+        // SEC-112-05b / T-S-12: Virtual tables in the semantic namespace must come from the dbt manifest of the domain
         var table = new TableMetadata
         {
             Identifier = new TableIdentifier("semantic", "semantic", "model1"),
@@ -270,7 +260,6 @@ public sealed class Issue112SecurityConditionsTests
             Table = new Table { DocumentationSource = "dbt", SchemaName = SemanticVirtualTables.DomainSchema() }
         };
         SemanticVirtualTables.BelongsToDomain(validTable).ShouldBeTrue();
-        SemanticVirtualTables.BelongsToDomain(validTable).ShouldBeFalse();
     }
 
     [Fact]

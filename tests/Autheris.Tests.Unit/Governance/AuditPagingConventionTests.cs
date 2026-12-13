@@ -111,7 +111,7 @@ public sealed class AuditPagingConventionTests
         var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "2")));
         status.ShouldBe(StatusCodes.Status200OK);
         var cursor = NextCursor(body)!;
-        cursor.ShouldStartWith("l1.");
+        cursor.ShouldStartWith("l2.");
 
         // the same scope continues
         (await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "2"), ("cursor", cursor)))).Status.ShouldBe(StatusCodes.Status200OK);

@@ -113,7 +113,7 @@ public sealed class UsageAttributionTests
 
         var config = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
         {
-            ["tenant-alpha"] =
+            [UsageAttribution.BillingGroupsKey] =
             [
                 "S-1-5-21-999999999-888888888-777777777-2001",
                 "S-1-5-21-999999999-888888888-777777777-2002"
@@ -134,7 +134,7 @@ public sealed class UsageAttributionTests
 
         var config = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
         {
-            ["tenant-alpha"] =
+            [UsageAttribution.BillingGroupsKey] =
             [
                 "S-1-5-21-999999999-888888888-777777777-2001"
             ]

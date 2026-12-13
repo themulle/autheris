@@ -115,7 +115,7 @@ public sealed partial class McpQuerySqlPagingTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task QuerySql_ResumeToken_OtherUserOrTenant_IsInvalidParams()
+    public async Task QuerySql_ResumeToken_OtherUser_IsInvalidParams()
     {
         var (handler, _, _) = CreatePipeline(maxResultRows: 4);
         var owner = CreateSession("S-1-5-21-1055-OWNER");
@@ -123,7 +123,6 @@ public sealed partial class McpQuerySqlPagingTests
         var token = resume!(2)!;
 
         AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql = OrderedSql, next = token }), CreateSession("S-1-5-21-1055-OTHER")));
-        AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql = OrderedSql, next = token }), CreateSession("S-1-5-21-1055-OWNER")));
     }
 
     /// <summary>Changes a character in the middle of the signature part, which always changes the decoded bytes.</summary>

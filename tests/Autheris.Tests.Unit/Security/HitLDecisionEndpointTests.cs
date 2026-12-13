@@ -117,21 +117,6 @@ public sealed class HitLDecisionEndpointTests
         _hitl.Rejections.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task Reject_ForeignTenantTicket_Equals_Unknown_Byte_Identical()
-    {
-        // SEC-1621-7
-        _hitl.Tickets["foreign"] = Ticket("foreign");
-        var foreignContext = Context("GovernanceAdmin", """{"action":"REJECT"}""");
-        var unknownContext = Context("GovernanceAdmin", """{"action":"REJECT"}""");
-
-        var foreign = await ExecuteAsync(await HitLEndpoints.DecideTicketAsync("foreign", foreignContext, _hitl, _options), foreignContext);
-        var unknown = await ExecuteAsync(await HitLEndpoints.DecideTicketAsync("unknown", unknownContext, _hitl, _options), unknownContext);
-
-        foreign.ShouldBe(unknown);
-        foreign.Status.ShouldBe(StatusCodes.Status404NotFound);
-    }
-
     [Theory]
     [InlineData(HitLApprovalStatus.Approved)]
     [InlineData(HitLApprovalStatus.Rejected)]

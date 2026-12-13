@@ -76,24 +76,6 @@ public sealed class ExternalCatalogCursorSecurityTests
     }
 
     [Fact]
-    public async Task Cursor_OtherTenant_Is400()
-    {
-        await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: PersistentSigningKey);
-        harness.AddTable("pg", "t1");
-        harness.AddTable("pg", "t2");
-
-        var userA = User();
-        var userB = User();
-
-        var p1 = (await harness.ListObjectsAsync(userA, pageSize: 1)).ReadJson();
-        var cursor = p1.GetProperty("nextCursor").GetString()!;
-
-        var replay = await harness.ListObjectsAsync(userB, pageSize: 1, cursor: cursor);
-        replay.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-        replay.Body.ShouldContain("INVALID_CURSOR");
-    }
-
-    [Fact]
     public async Task Cursor_OtherCaller_Is400()
     {
         await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: PersistentSigningKey);

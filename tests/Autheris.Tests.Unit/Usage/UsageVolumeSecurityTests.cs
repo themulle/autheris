@@ -67,7 +67,7 @@ public sealed class UsageVolumeSecurityTests
         using var doc = JsonDocument.Parse(body);
         doc.RootElement.GetProperty("items").GetArrayLength().ShouldBe(2);
         doc.RootElement.TryGetProperty("truncated", out _).ShouldBeFalse();
-        doc.RootElement.GetProperty("nextCursor").GetString().ShouldStartWith("l1.");
+        doc.RootElement.GetProperty("nextCursor").GetString().ShouldStartWith("l2.");
     }
 
     [Fact]

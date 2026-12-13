@@ -8,7 +8,7 @@ using static TrinoSqlEngine.Tests.Compiler.PolicyFixtures;
 
 namespace TrinoSqlEngine.Tests.Compiler;
 
-/// <summary>Allowlist of non-raising user expressions while a tenant predicate applies (issue 847).</summary>
+/// <summary>Allowlist of non-raising user expressions while a row policy applies (issue 847).</summary>
 [Trait("Category", "SqlGate")]
 [Trait("Category", "Security")]
 public class RowPolicyExpressionAllowlistTests
@@ -18,7 +18,11 @@ public class RowPolicyExpressionAllowlistTests
     private static CompileRequest Request(TargetSqlDialect dialect)
     {
         var rowFilters = new DictPolicyProvider();
-        rowFilters.NoPolicy.Add(Orders);
+        rowFilters.Predicates[Orders] = PolicyPredicate.Create(
+            new BinaryExpression(
+                new ColumnReference(new SqlQualifiedName([new SqlIdentifier("Region", true)])),
+                BinaryOperator.Equal, new PolicyParameterExpression("__pol_region", SqlParameterType.String)),
+            new Dictionary<string, PolicyValue> { ["__pol_region"] = new("EU", SqlParameterType.String) });
         rowFilters.NoPolicy.Add(Lookup);
         return new CompileRequest
         {
@@ -29,7 +33,8 @@ public class RowPolicyExpressionAllowlistTests
             {
                 RowFilters = rowFilters,
                 Masks = new DictMaskProvider(),
-                Catalog = Catalog()            }
+                Catalog = Catalog()
+            }
         };
     }
 
@@ -111,7 +116,7 @@ public class RowPolicyExpressionAllowlistTests
 
     [Theory]
     [MemberData(nameof(Refused))]
-    public void Refused_expression_under_tenant_predicate_is_rejected(string item, string sql)
+    public void Refused_expression_under_row_policy_is_rejected(string item, string sql)
     {
         Assert.NotNull(item);
         // Unfenced dialects (Databricks, DuckDb) continue to refuse raising expressions in SELECT
@@ -141,7 +146,7 @@ public class RowPolicyExpressionAllowlistTests
 
     [Theory]
     [MemberData(nameof(Allowed))]
-    public void Allowed_expression_under_tenant_predicate_compiles(string item, string sql)
+    public void Allowed_expression_under_row_policy_compiles(string item, string sql)
     {
         Assert.NotNull(item);
         Assert.False(string.IsNullOrEmpty(Compile(sql).Sql));
@@ -150,7 +155,7 @@ public class RowPolicyExpressionAllowlistTests
     [Theory]
     [InlineData("case_01", "SELECT Code FROM Lookup WHERE sqrt(Code) > 3")]
     [InlineData("case_02", "SELECT Code FROM Lookup WHERE CAST(Code AS INTEGER) + 1 > 3")]
-    public void Refused_expression_without_policy_or_tenant_predicate_compiles(string item, string sql)
+    public void Refused_expression_without_row_policy_compiles(string item, string sql)
     {
         Assert.NotNull(item);
         Assert.False(string.IsNullOrEmpty(Compile(sql).Sql));

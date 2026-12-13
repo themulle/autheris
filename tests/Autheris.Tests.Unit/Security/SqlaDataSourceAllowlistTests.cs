@@ -36,12 +36,13 @@ public sealed class SqlaDataSourceAllowlistTests
         Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
     };
 
-    private static GatewayOptions Web(params string[] tenantAllowed) => new()
+    private static GatewayOptions Web(params string[] allowed) => new()
     {
-        DataSources = new SqlDataSourceOptions { Allowlist = ["ds1", "ds2", "default"] },
+        DataSources = new SqlDataSourceOptions { Allowlist = [.. allowed] },
         WebSql = new WebSqlOptions
         {
-            DefaultDataSourceName = "default"        }
+            DefaultDataSourceName = "default"
+        }
     };
 
     private static CrossSourceQueryRouter Router(GatewayOptions web, params TableMetadata[] metas)

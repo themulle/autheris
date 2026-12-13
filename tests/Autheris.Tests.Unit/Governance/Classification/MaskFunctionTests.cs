@@ -286,31 +286,6 @@ public sealed class MaskFunctionTests
         resolved.Spec.ShouldBeNull();
     }
 
-    [Fact]
-    public void Hash_key_derived_per_tenant_differs_across_tenants()
-    {
-        var sqlProvider = CreateSqlProvider(DefaultSecrets());
-        var resA = sqlProvider.ResolveClassificationMask("HASH", $$"""{"key_ref":"{{PrimaryKeyRef}}"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql);
-        var resB = sqlProvider.ResolveClassificationMask("HASH", $$"""{"key_ref":"{{PrimaryKeyRef}}"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql);
-        var tokA = sqlProvider.ResolveClassificationMask("TOKENIZE", $$"""{"key_ref":"{{PrimaryKeyRef}}","domain":"SSN"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql);
-        var tokB = sqlProvider.ResolveClassificationMask("TOKENIZE", $$"""{"key_ref":"{{PrimaryKeyRef}}","domain":"SSN"}""", "ssn", "varchar(50)", TargetSqlDialect.PostgreSql);
-
-        var colMask = new ColumnMaskingProvider();
-        var hashA1 = colMask.EvaluateClassificationMask(resA.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
-        var hashA2 = colMask.EvaluateClassificationMask(resA.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
-        var hashB = colMask.EvaluateClassificationMask(resB.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
-
-        hashA1.ShouldNotBeNullOrWhiteSpace();
-        hashA1.ShouldBe(hashA2);
-        hashA1.ShouldNotBe(hashB);
-
-        var tokenA = colMask.EvaluateClassificationMask(tokA.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
-        var tokenB = colMask.EvaluateClassificationMask(tokB.Spec!, "123-45-6789", PrimaryKeyRef, MasterSecretA) as string;
-        tokenA.ShouldStartWith("TOK_SSN_");
-        tokenB.ShouldStartWith("TOK_SSN_");
-        tokenA.ShouldNotBe(tokenB);
-    }
-
     [Theory]
     [InlineData(MaskFunction.Hash, $$"""{"key_ref":"{{MissingKeyRef}}"}""", TargetSqlDialect.PostgreSql)]
     [InlineData(MaskFunction.Tokenize, $$"""{"key_ref":"{{MissingKeyRef}}","domain":"SSN"}""", TargetSqlDialect.PostgreSql)]

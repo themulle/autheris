@@ -126,7 +126,7 @@ public sealed class CacheInvalidationCompositionTests
         // The hosted service of the composition, driven by the composed invalidators.
         using var hosted = new GovernanceCacheInvalidationHostedService(notifier, provider.GetServices<IGovernanceCacheInvalidator>());
         await hosted.StartAsync(CancellationToken.None);
-        var key = $"role:te3:alice";
+        var key = "role:e3:alice";
         var now = DateTimeOffset.UtcNow;
 
         await roleCache.SetAsync("realm", key, Resolution());

@@ -186,14 +186,15 @@ public class ClientListBinderTests
         context.BindClient(new ParameterReference("l", null, true, 2, 3));
     }
 
-    // Oracle ordering and PostgreSQL positional ordering with tenant + policy + list (M-18)
+    // Oracle ordering and PostgreSQL positional ordering with row policy + list (M-18)
     [Theory]
     [InlineData(TargetSqlDialect.Oracle)]
     [InlineData(TargetSqlDialect.PostgreSql)]
     [InlineData(TargetSqlDialect.SqlServer)]
-    public void Ordinals_AreStable_WithTenantPolicyAndMultipleLists(TargetSqlDialect dialect)
+    public void Ordinals_AreStable_WithARowPolicyAndMultipleLists(TargetSqlDialect dialect)
     {
-        var compiled = _h.Compile(dialect,
+        var h = new ClientListHarness(ordersRowPolicy: true);
+        var compiled = h.Compile(dialect,
             "SELECT id FROM orders WHERE id IN (__param_a) AND status IN (__param_b) AND amount IN (__param_a)", Shapes(("a", 3), ("b", 2)));
         Assert.Equal(compiled.Parameters.Length, compiled.Parameters.Select(p => p.Ordinal).Distinct().Count());
         Assert.Equal(Enumerable.Range(0, compiled.Parameters.Length), compiled.Parameters.Select(p => p.Ordinal));
@@ -217,8 +218,8 @@ public class ClientListBinderTests
             Assert.Equal(new[] { "x", "y" }[slot.ListIndex!.Value], command.P(slot.Ordinal).Value);
         }
 
-        var tenant = compiled.Parameters.Single(p => true);
-        Assert.Equal("acme", command.P(tenant.Ordinal).Value);
+        var policy = compiled.Parameters.Single(p => p.Origin == ParameterOrigin.Policy);
+        Assert.Equal("EU", command.P(policy.Ordinal).Value);
     }
 
     // Test 11: the total budget of tenant, literal and list binds is enforced at emission (SEC-128 plan test 11)

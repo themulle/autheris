@@ -78,20 +78,6 @@ public sealed class AccessPlanBindingAndBoundsTests
     }
 
     [Fact]
-    public async Task ApplyAccess_TenantMismatch_Throws()
-    {
-        var service = CreateService();
-        var plan = await service.PlanAccessAsync(Request(), AdminA);
-        var token = await ConfirmAsync(service, plan.PlanId, AdminA);
-
-        await Should.ThrowAsync<SecurityException>(() =>
-            service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminA));
-
-        await _consentRepo.DidNotReceiveWithAnyArgs().CreateConsentAsync(default!, default);
-        await _consentRepo.DidNotReceiveWithAnyArgs().ReplaceConsentsAsync(default!, default!, default, default!, default!, default, default);
-    }
-
-    [Fact]
     public async Task ApplyAccess_SidContainingColons_RoundTrips()
     {
         const string colonSid = "corp:S-1-5-21:500";

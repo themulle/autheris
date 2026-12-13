@@ -90,14 +90,13 @@ public sealed class RealmRoleOriginTests
         RoleResolutionClaims.TryReadAllowedGatewayRoles(restrictedPrincipal, out var stampedAllowed).ShouldBeTrue();
         stampedAllowed.ShouldBe([GatewayRole.Consumer]);
 
-        // 2. ForwardAuth realm explicitly allowing TenantAdmin & GovernanceAdmin (and even misconfigured ClusterAdmin):
-        //    TenantAdmin & GovernanceAdmin are allowed via resolver, while ClusterAdmin is NEVER honoured on ForwardAuth.
+        // 2. ForwardAuth realm explicitly allowing GovernanceAdmin (and even a misconfigured GatewayAdmin):
+        //    GovernanceAdmin is allowed via resolver, while GatewayAdmin (ClusterAdmin / TenantAdmin aliases) is NEVER honoured on ForwardAuth.
         var permittedRealm = CreateRealm(
             "forward-permitted",
             IdentityRealmKind.ForwardAuth,
             RealmGroupSource.Resolver,
             GatewayRole.Consumer,
-            GatewayRole.GatewayAdmin,
             GatewayRole.GovernanceAdmin,
             GatewayRole.GatewayAdmin);
         var permittedRegistry = new FakeIdentityRealmRegistry(permittedRealm);
@@ -110,8 +109,8 @@ public sealed class RealmRoleOriginTests
             CancellationToken.None);
 
         var permittedEvaluator = new GatewayRoleEvaluator(permittedRegistry);
-        permittedEvaluator.HasRole(permittedPrincipal, GatewayRole.GatewayAdmin).ShouldBeTrue();
         GatewayPolicies.HasRole(permittedPrincipal, GatewayRole.GovernanceAdmin).ShouldBeTrue();
+        permittedEvaluator.HasRole(permittedPrincipal, GatewayRole.GovernanceAdmin).ShouldBeTrue();
         permittedEvaluator.HasRole(permittedPrincipal, GatewayRole.GatewayAdmin).ShouldBeFalse();
         GatewayAdminPolicy.IsGatewayAdmin(permittedPrincipal).ShouldBeFalse();
 
@@ -190,7 +189,7 @@ public sealed class RealmRoleOriginTests
         provider.AddMapping(
             "user-1",
             groups: ["S-1-5-21-1-2-3-5001"],
-            roles: ["Consumer", "tenant-a:SecurityAuditor", "GovernanceAdmin", "TenantAdmin", "ClusterAdmin"]);
+            roles: ["Consumer", "SecurityAuditor", "GovernanceAdmin", "TenantAdmin", "ClusterAdmin"]);
 
         var customProvider = Substitute.For<IRoleProvider>();
         customProvider.ProviderId.Returns("custom-ext");
@@ -217,7 +216,7 @@ public sealed class RealmRoleOriginTests
         resolution.IsDegraded.ShouldBeFalse();
         resolution.Groups.ShouldBe(["S-1-5-21-1-2-3-5001"]);
         resolution.Roles.ShouldContain("Consumer");
-        resolution.Roles.ShouldContain("tenant-a:SecurityAuditor");
+        resolution.Roles.ShouldContain("SecurityAuditor");
         resolution.Roles.ShouldNotContain("GovernanceAdmin");
         resolution.Roles.ShouldNotContain("TenantAdmin");
         resolution.Roles.ShouldNotContain("ClusterAdmin");

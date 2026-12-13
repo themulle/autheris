@@ -350,7 +350,6 @@ public sealed class UnknownGatewayKeyGuardTests
         "Gateway:Federation:FieldClassifications",
         "Gateway:OpenMetadata:RoleToGatewayRoleMap",
         "Gateway:OpenMetadata:ServiceDatabaseToDomainMap",
-        "Gateway:OpenMetadata:ServiceDatabaseToTenantMap",
         "Gateway:OpenMetadata:TagToMaskingRuleMap",
         "Gateway:OpenMetadata:TeamToGroupSidMap",
         "Gateway:OpenMetadata:UserToUserSidMap",

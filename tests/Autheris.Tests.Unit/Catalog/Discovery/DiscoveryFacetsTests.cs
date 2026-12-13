@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog.Discovery;
+﻿namespace Autheris.Tests.Unit.Catalog.Discovery;
 
 using System;
 using System.Collections.Generic;
@@ -21,7 +21,7 @@ public sealed class DiscoveryFacetsTests
         DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid));
 
     [Fact]
-    public async Task Facets_ExcludesHiddenAndForeignTenantObjects_AndSortsOrdinalIgnoreCase()
+    public async Task Facets_ExcludesHiddenObjects_AndSortsOrdinalIgnoreCase()
     {
         var repo = new FakeDiscoveryTableRepository();
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("zeta", "t1", schema: "s2"));
@@ -29,7 +29,6 @@ public sealed class DiscoveryFacetsTests
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("alpha", "t3", schema: "a_schema"));
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("alpha", "t4", schema: "a_schema", objectKind: DiscoveryObjectKind.View));
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("alpha", "hidden_t", schema: "a_schema", hidden: true));
-        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("foreign", "other_t", schema: "dbo"));
 
         var pdp = FakeAccessDecisionPoint.AllowAll();
         var service = DiscoveryTestBuilder.CreateService(tables: repo, pdp: pdp);

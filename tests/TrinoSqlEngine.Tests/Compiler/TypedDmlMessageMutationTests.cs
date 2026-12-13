@@ -101,35 +101,25 @@ public class TypedDmlMessageMutationTests
         // writable only when named explicitly.
         Assert.Equal(TestWritePermits.NotCoveredMessage, Reason("INSERT INTO orders (id, tenantid, email) VALUES (1, 'acme', 'x')"));
         Assert.Equal(SqlStatementClass.Insert, Compile("INSERT INTO orders (id, tenantid, email) VALUES (1, 'acme', 'x')", alsoWritable: new[] { "email" }).StatementClass);
-        Assert.Equal("The tenant column must be explicitly specified in an INSERT statement.", Reason("INSERT INTO orders (id, status) VALUES (1, 'x')"));
     }
 
     [Fact]
-    public void InsertValues_MustMatchTheColumnListAndCarryTheCallersTenant()
+    public void InsertValues_MustMatchTheColumnList()
     {
         Assert.Equal("The number of inserted values does not match the column list.", Reason("INSERT INTO orders (id, tenantid) VALUES (1)"));
         Assert.Equal("The number of inserted values does not match the column list.", Reason("INSERT INTO orders (id, tenantid) VALUES (1, 'acme', 3)"));
         Assert.Equal("The number of inserted values does not match the column list.", Reason("INSERT INTO orders (id, tenantid) VALUES (1, 'acme'), (2)"));
-        Assert.Equal("The tenant column in INSERT must be a literal equal to the caller's tenant.", Reason("INSERT INTO orders (id, tenantid) VALUES (1, id)"));
-        Assert.Equal("The tenant column value in INSERT does not match the caller's tenant.", Reason("INSERT INTO orders (id, tenantid) VALUES (1, 'other')"));
-        Assert.Equal("The tenant column value in INSERT does not match the caller's tenant.", Reason("INSERT INTO orders (id, tenantid) VALUES (1, 'acme'), (2, 'other')"));
     }
 
     [Fact]
-    public void InsertSelect_MustProjectExactlyTheListedColumns_AndCarryTheCallersTenant()
+    public void InsertSelect_MustProjectExactlyTheListedColumns()
     {
         Assert.Equal("An INSERT SELECT must project exactly its listed columns (no wildcard).", Reason("INSERT INTO orders (id, tenantid) SELECT * FROM entitlements"));
         Assert.Equal("An INSERT SELECT must project exactly its listed columns (no wildcard).", Reason("INSERT INTO orders (id, tenantid) SELECT id FROM entitlements"));
         Assert.Equal("An INSERT SELECT must project exactly its listed columns (no wildcard).", Reason("INSERT INTO orders (id, tenantid) SELECT id, 'acme', orderid FROM entitlements"));
         Assert.Equal("An INSERT SELECT must project exactly its listed columns (no wildcard).", Reason("INSERT INTO orders (id, tenantid) SELECT id, e.* FROM entitlements e"));
-        Assert.Equal("The tenant column in INSERT SELECT must be a literal equal to the caller's tenant.", Reason("INSERT INTO orders (id, tenantid) SELECT id, orderid FROM entitlements"));
-        Assert.Equal("The tenant column value in INSERT SELECT does not match the caller's tenant.", Reason("INSERT INTO orders (id, tenantid) SELECT id, 'other' FROM entitlements"));
-        Assert.Equal("The tenant column value in INSERT SELECT does not match the caller's tenant.",
-            Reason("INSERT INTO orders (id, tenantid) SELECT id, 'acme' FROM entitlements UNION ALL SELECT id, 'other' FROM entitlements"));
-        Assert.Equal("The tenant column value in INSERT SELECT does not match the caller's tenant.",
-            Reason("INSERT INTO orders (id, tenantid) SELECT id, 'other' FROM entitlements UNION ALL SELECT id, 'acme' FROM entitlements"));
-        var union = Compile("INSERT INTO orders (id, tenantid) SELECT id, 'acme' FROM entitlements UNION ALL SELECT id, 'acme' FROM entitlements");
-        Assert.Contains(union.Parameters, p => p.SourceName == "__autheris_tenant");
+        var union = Compile("INSERT INTO orders (id, tenantid) SELECT id, 'acme' FROM entitlements UNION ALL SELECT id, 'other' FROM entitlements");
+        Assert.Equal(SqlStatementClass.Insert, union.StatementClass);
     }
 
     // ---- row policy tables ----
@@ -196,7 +186,6 @@ public class TypedDmlMessageMutationTests
         Assert.Equal("A column is assigned more than once.", Reason("UPDATE orders SET status = 'a', STATUS = 'b' WHERE id = 1"));
         Assert.Equal(TestWritePermits.NotCoveredMessage, Reason("UPDATE orders SET email = 'x' WHERE id = 1"));
         Assert.Equal(SqlStatementClass.Update, Compile("UPDATE orders SET email = 'x' WHERE id = 1", alsoWritable: new[] { "email" }).StatementClass);
-        Assert.Equal("The tenant column must not be modified by an UPDATE statement.", Reason("UPDATE orders SET tenantid = 'acme' WHERE id = 1"));
         RegionPolicy();
         Assert.Equal("A column referenced by the row policy must not be assigned.", Reason("UPDATE orders SET region = 'EU' WHERE id = 1"));
         Assert.Equal("A column referenced by the row policy must not be assigned.", Reason("UPDATE orders SET REGION = 'EU' WHERE id = 1"));

@@ -149,30 +149,6 @@ public sealed class ProcedureCallNameTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task CallName_ForeignTenantRegistryEntry_IsAbsent()
-    {
-        var registry = new InMemoryProcedureRegistry();
-        registry.Register(MakeDefinition());
-        var product = MakeProduct(DataProductKind.Procedure, RegisteredName);
-        var meta = ProcedureMeta(product, MakeDefinition(), Label);
-        var tables = new FakeDiscoveryTableRepository();
-        tables.Tables.Add(meta);
-        var reader = BuildReader(tables, registry);
-
-        foreach (var caller in new[] { DelegatedUser(), AppReader() })
-        {
-            var list = await reader.ListObjectsAsync(caller, new ExternalCatalogListQuery());
-            list.IsSuccess.ShouldBeTrue();
-            list.Value!.Items.ShouldAllBe(static i => i.CallName == null);
-
-            var single = await reader.GetObjectAsync(caller, meta.Identifier.ToString());
-            single.IsSuccess.ShouldBeTrue();
-            single.Value!.CallName.ShouldBeNull();
-        }
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task CallName_ProductSchemaMismatch_IsAbsent()
     {
         var registry = new InMemoryProcedureRegistry();

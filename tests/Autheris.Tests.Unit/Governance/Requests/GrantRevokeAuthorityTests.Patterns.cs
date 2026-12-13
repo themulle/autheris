@@ -88,7 +88,5 @@ public sealed partial class GrantRevokeAuthorityTests
             ContextFor("user:owner", groups: [OwnerGroupSid], groupStatus: GroupResolutionStatus.Degraded), CatalogGrantTo("user:alice"))).ShouldBeNull();
         (await authority.EvaluateCatalogAsync(
             ContextFor("user:dg", "GovernanceAdmin", groupStatus: GroupResolutionStatus.Degraded), CatalogGrantTo("user:alice"))).ShouldBeNull();
-        (await authority.EvaluateCatalogAsync(
-            ContextFor("user:dg", "GovernanceAdmin"), CatalogGrantTo("user:alice"))).ShouldBeNull();
     }
 }

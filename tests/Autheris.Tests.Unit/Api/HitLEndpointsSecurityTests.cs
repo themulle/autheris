@@ -56,22 +56,6 @@ public sealed class HitLEndpointsSecurityTests
     }
 
     [Fact]
-    public async Task UnknownAndForeignTicket_AreByteIdentical()
-    {
-        var hitl = new FakeHitl();
-        hitl.Tickets["foreign"] = Ticket();
-        var approver = new HitLApproverContext("S-1-5-21-ME", new List<string>());
-
-        var unknown = await HitLEndpoints.EnsureTableApproverAsync(Ctx("DataSteward"), hitl, "missing", approver);
-        var foreign = await HitLEndpoints.EnsureTableApproverAsync(Ctx("DataSteward"), hitl, "foreign", approver);
-
-        StatusOf(unknown!).ShouldBe(StatusCodes.Status404NotFound);
-        StatusOf(foreign!).ShouldBe(StatusOf(unknown!));
-        (await BodyAsync(foreign!)).ShouldBe(await BodyAsync(unknown!));
-        (await BodyAsync(unknown!)).ShouldNotContain("foreign");
-    }
-
-    [Fact]
     public async Task FailedApproval_ReturnsProblemWithoutDto()
     {
         var hitl = new FakeHitl();

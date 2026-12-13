@@ -99,15 +99,6 @@ public sealed class RequiredFilterColumnRuleTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void TenantColumn_SatisfiesOnlyWhenCounted()
-    {
-        var meta = Meta(["tenant_id"], tenantColumn: "tenant_id");
-        Satisfied(meta, null, tenantCounts: true).ShouldBeTrue();
-        Satisfied(meta, null, tenantCounts: false).ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public void GroupSatisfied_WhenAllMembersSatisfied()
     {
         var meta = Meta([], [["region", "id"]]);

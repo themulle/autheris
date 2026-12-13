@@ -44,7 +44,7 @@ public sealed class AccessProfileStoreSnapshotReadTests
         commands.Select(c => c.Tx).Distinct().Count().ShouldBe(1);
     }
 
-    private static readonly string[] ProfileColumns = ["profile_id", "tenant_id", "name", "row_scope_json", "justification", "created_by", "created_at", "valid_to"];
+    private static readonly string[] ProfileColumns = ["profile_id", "name", "row_scope_json", "justification", "created_by", "created_at", "valid_to"];
 
     private static (AccessProfileStore Store, List<IsolationLevel> Begun, List<(string Sql, DbTransaction? Tx)> Commands) Harness(bool joined)
     {
@@ -67,14 +67,14 @@ public sealed class AccessProfileStoreSnapshotReadTests
                 string[] columns = [.. ProfileColumns, "subject", "subject_type", "assigned_at", "expires_at", "created_by", "approved_by", "approved_at", "justification", "kind", "renewal_count", "assignment_id", "status", "rejected_by", "rejected_at", "reject_reason"];
                 return new StubDbDataReader(columns,
                 [
-                    ["p1", "tenant-a", "n", null, null, null, "2026-01-01T00:00:00+00:00", null,
+                    ["p1", "n", null, null, null, "2026-01-01T00:00:00+00:00", null,
                      "grp", "GROUP", "2026-01-01T00:00:00+00:00", null, null, null, null, null, "STANDARD", 0, Guid.NewGuid(), "APPROVED", null, null, null]
                 ]);
             }
 
             return sql.Contains("FROM ACCESS_PROFILE_ASSIGNMENTS", StringComparison.Ordinal)
                 ? new StubDbDataReader(["profile_id"], [])
-                : new StubDbDataReader(ProfileColumns, [["p1", "tenant-a", "n", null, null, null, "2026-01-01T00:00:00+00:00", null]]);
+                : new StubDbDataReader(ProfileColumns, [["p1", "n", null, null, null, "2026-01-01T00:00:00+00:00", null]]);
         })
         {
             OnBeginTransaction = begun.Add,

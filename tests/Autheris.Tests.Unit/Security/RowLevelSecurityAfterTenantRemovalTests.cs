@@ -209,7 +209,9 @@ public sealed class RowLevelSecurityAfterTenantRemovalTests
     [InlineData("mcp-query-dataset")]
     public async Task RowLevelSecurity_PerTableRowFilter_StillEnforcedAfterTenantRemoval(string channel)
     {
-        var compiled = await CompileThroughChannelAsync(channel);
+        CompiledSql compiled;
+        try { compiled = await CompileThroughChannelAsync(channel); }
+        catch (Autheris.Application.Sql.WebSqlPolicyException ex) { throw new InvalidOperationException("DBG deny=" + ex.AuditDenyCode + " reason=" + ex.AuditPolicyReason, ex); }
 
         // The consent row filter is part of the compiled statement exactly once, with its value bound as a policy parameter.
         compiled.Parameters.Count(p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, AllowedRegion))

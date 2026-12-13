@@ -142,7 +142,7 @@ public sealed class DevSwitchTests
         var options = Bind(config);
 
         options.Authentication.BasicAuth.Users.Count.ShouldBe(6);
-        options.Authentication.BasicAuth.Users.ShouldContain(u => u.Username == "dev-admin" && u.Roles.Contains("ClusterAdmin"));
+        options.Authentication.BasicAuth.Users.ShouldContain(u => u.Username == "dev-admin" && u.Roles.Contains("GatewayAdmin"));
         options.Authentication.BasicAuth.Users.ShouldContain(u => u.Username == "analyst-b");
     }
 

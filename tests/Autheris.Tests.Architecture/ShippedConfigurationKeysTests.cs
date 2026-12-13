@@ -196,7 +196,9 @@ public sealed partial class ShippedConfigurationKeysTests
     public void SourceConfigurationKeyLiterals_AreKnownToTheSchema()
     {
         var problems = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var file in RepositoryScan.ProductionFiles.Where(f => !f.RelativePath.EndsWith("/GatewaySections.cs", StringComparison.Ordinal)))
+        // UnknownGatewayKeyGuard names the removed keys on purpose: they are the keys it refuses.
+        foreach (var file in RepositoryScan.ProductionFiles.Where(f => !f.RelativePath.EndsWith("/GatewaySections.cs", StringComparison.Ordinal)
+                     && !f.RelativePath.EndsWith("/UnknownGatewayKeyGuard.cs", StringComparison.Ordinal)))
         {
             foreach (Match match in ConfigurationKeyLiteral().Matches(file.Text))
             {

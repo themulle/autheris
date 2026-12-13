@@ -30,9 +30,7 @@ src/Autheris.Domain/Security/  @themulle
 # Subsystem 6: Identity & Tenancy
 # subsystem: identity-tenancy | primary: @themulle | backup: vacant
 src/Autheris.Application/Identity/  @themulle
-src/Autheris.Application/Tenancy/  @themulle
 src/Autheris.Domain/Identity/  @themulle
-src/Autheris.Domain/Tenancy/  @themulle
 
 # Subsystem 7: SQL compiler / gate
 # subsystem: sql-engine | primary: @themulle | backup: vacant

@@ -84,8 +84,7 @@ public sealed class IdempotencyKeyEndpointFilterTests
         string query = "",
         string body = "{\"a\":1}",
         string? sid = "S-1-5-21-1",
-        string? clientId = null,
-        bool withTenant = true)
+        string? clientId = null)
     {
         var services = new ServiceCollection().AddLogging();
         if (store is not null)
@@ -120,7 +119,7 @@ public sealed class IdempotencyKeyEndpointFilterTests
             AuthenticationScheme = "Bearer",
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };
-        ctx.Items[SecurityPrincipalContext.ItemKey] = withTenant ? security with { } : security;
+        ctx.Items[SecurityPrincipalContext.ItemKey] = security;
         return ctx;
     }
 
@@ -241,19 +240,6 @@ public sealed class IdempotencyKeyEndpointFilterTests
     }
 
     [Trait("Category", "Security")]
-    [Fact]
-    public async Task Replay_from_other_tenant_executes_independently()
-    {
-        var store = NewStore();
-        var handler = new Handler();
-
-        await RunAsync(Ctx(store), handler);
-        await RunAsync(Ctx(store), handler);
-
-        handler.Calls.ShouldBe(2);
-    }
-
-    [Trait("Category", "Security")]
     [Theory]
     [InlineData("PUT", "/api/v1/things")]
     [InlineData("POST", "/api/v1/other")]
@@ -283,15 +269,13 @@ public sealed class IdempotencyKeyEndpointFilterTests
 
     [Trait("Category", "Security")]
     [Fact]
-    public async Task Missing_tenant_or_principal_fails_closed()
+    public async Task Missing_principal_fails_closed()
     {
         var spy = new SpyStore(NewStore());
         var handler = new Handler();
 
-        var noTenant = await RunAsync(Ctx(spy, withTenant: false), handler);
         var noPrincipal = await RunAsync(Ctx(spy, sid: null), handler);
 
-        StatusOf(noTenant).ShouldBe(403);
         StatusOf(noPrincipal).ShouldBe(403);
         handler.Calls.ShouldBe(0);
         spy.Sets.ShouldBeEmpty();

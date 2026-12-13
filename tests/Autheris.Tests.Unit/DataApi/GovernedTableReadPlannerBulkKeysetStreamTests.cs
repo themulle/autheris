@@ -69,7 +69,7 @@ public sealed class GovernedTableReadPlannerBulkKeysetStreamTests
     }
 
     [Fact]
-    public void PlanKeysetStream_CursorReplayedAcrossTenantCallerTableOrRequest_FailsClosed()
+    public void PlanKeysetStream_CursorReplayedAcrossCallerTableOrRequest_FailsClosed()
     {
         var encoder = new KeysetCursorEncoder("bulk-stream-signing-key-for-tests-0123456789");
         var planner = new GovernedTableReadPlanner(encoder);
@@ -84,13 +84,10 @@ public sealed class GovernedTableReadPlannerBulkKeysetStreamTests
         var cursor = IssueCursor(new Dictionary<string, object?> { ["id"] = 7 }, metadata, request, encoder);
         var continuation = request with { Cursor = cursor };
 
-        // Other tenant
-        Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation, metadata, decision, Caller));
-
         // Other caller
         Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation, metadata, decision, "S-1-5-21-other"));
 
-        // Missing tenant / caller binding
+        // Missing caller binding
         Should.Throw<InvalidCursorException>(() => planner.PlanKeysetStream(continuation, metadata, decision));
 
         // Other table with the same key shape

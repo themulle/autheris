@@ -124,21 +124,4 @@ public sealed class ProfileAssignmentRevocationEventTests
 
         fx.AppendedRevokedEvents.ShouldHaveSingleItem();
     }
-
-    [Fact]
-    public async Task Revocation_skips_a_consent_of_another_tenant()
-    {
-        var fx = new ProfileAssignmentTests.Fixture { };
-        var assignment = fx.SeedApprovedAssignment();
-        var own = SeedConsent(fx, assignment.Id, "orders");
-        var foreign = SeedConsent(fx, assignment.Id, "items");
-        fx.Records.Clear();
-
-        var count = await fx.Maintenance.RevokeAssignmentAsync(assignment.Id, Actor, "x");
-
-        count.ShouldBe(1);
-        fx.AppendedRevokedEvents.ShouldHaveSingleItem().Select(g => g.ConsentId).ShouldBe([own.Id]);
-        fx.Consents.Single(c => c.Id == foreign.Id).IsRevoked.ShouldBeFalse();
-        fx.Records.ShouldHaveSingleItem().ConsentId.ShouldBe(own.Id);
-    }
 }

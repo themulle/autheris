@@ -318,7 +318,7 @@ public sealed class PermissionRequestPersistenceRoundTripTests
                 {
                     p["@id"], p["@tid"], p["@sid"], p["@gType"], p["@gRef"],
                     p["@just"], p["@status"], p["@reqAt"], p["@reqTo"],
-                    null, null, null, p["@tenantId"],
+                    null, null, null,
                     Db(p, "@reqIds"), Db(p, "@ctx"), Db(p, "@reqWriteRules"),
                     p["@version"], p["@workflowMode"], Db(p, "@externalSystemId"), Db(p, "@externalReference"),
                     p["@reqValidFrom"], p["@updatedAt"], p["@requestKind"], Db(p, "@profileId"),
@@ -339,7 +339,7 @@ public sealed class PermissionRequestPersistenceRoundTripTests
                     p["@id"], p["@tid"], Db(p, "@reqId"), p["@effect"], p["@granteeType"],
                     Db(p, "@granteeSid"), p["@validFrom"], p["@validTo"],
                     0, null, null, null,
-                    OrdersId.Domain, OrdersId.Schema, OrdersId.TableName, p["@tenantId"], 0,
+                    OrdersId.Domain, OrdersId.Schema, OrdersId.TableName, 0,
                     p["@grantSource"], p["@grantRecordSeq"], Db(p, "@profileAssignmentId"), Db(p, "@expiryNoticeSentAt"),
                     p["@grantKind"], Db(p, "@approverCapacity"), p["@selfGrant"], Db(p, "@targetColumns")
                 };

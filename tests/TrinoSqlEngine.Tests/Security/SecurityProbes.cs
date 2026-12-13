@@ -103,6 +103,7 @@ internal static class SecurityProbes
         PerDialect("RowPolicy_RefusesARaisingExpression", "row-policy-expression", d =>
         {
             var env = new ProbeEnv(d);
+            env.RegionPolicy();
             // Cross-family coercion and DML raising expressions are refused on every dialect (fenced and unfenced).
             Assert.Throws<RowPolicyExpressionRejectedException>(() => env.Compile("SELECT id FROM orders WHERE id = '5'"));
             Assert.Throws<RowPolicyExpressionRejectedException>(() => env.Compile("UPDATE orders SET status = 'x' WHERE id + 1 > 3"));
@@ -284,12 +285,14 @@ internal static class SecurityProbes
         Add("Cache_KeyContainsTheTargetDialect", "cache-key", () =>
         {
             // PostgreSQL and DuckDB share one catalog shape, so only the key (not the table fingerprint) can tell them apart.
+            // PostgreSQL computes the HMAC mask in the database; DuckDB degrades it to a redaction, so a shared template would leak the HMAC text.
             var env = new ProbeEnv(TargetSqlDialect.PostgreSql);
-            env.Engine.Compile("SELECT id FROM orders".AsMemory(), env.Request(), CancellationToken.None);
-            var other = env.Engine.Compile("SELECT id FROM orders".AsMemory(), env.Request(dialect: TargetSqlDialect.DuckDb), CancellationToken.None);
+            env.MaskEmailHmac();
+            var first = env.Engine.Compile("SELECT email FROM orders".AsMemory(), env.Request(), CancellationToken.None);
+            Assert.Contains("HMAC(", first.Sql);
+            var other = env.Engine.Compile("SELECT email FROM orders".AsMemory(), env.Request(dialect: TargetSqlDialect.DuckDb), CancellationToken.None);
             Assert.Equal(TargetSqlDialect.DuckDb, other.Dialect);
-            Assert.Contains("ENCODE(", other.Sql);
-            Assert.DoesNotContain("TEXTSEND", other.Sql);
+            Assert.DoesNotContain("HMAC(", other.Sql);
         });
 
         Add("Cache_KeyContainsTheRowLimit", "cache-key", () =>

@@ -145,15 +145,6 @@ public sealed partial class WebSqlPagingTokenTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void KeysetToken_OtherTenant_Rejected()
-    {
-        var (codec, _, _) = CreateCodec();
-        string token = KeysetToken(codec);
-        Should.Throw<SqlPagingTokenInvalidException>(() => DecodeKeyset(codec, token));
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public void KeysetToken_OtherDataSource_Rejected()
     {
         var (codec, _, _) = CreateCodec();

@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog.Discovery;
+﻿namespace Autheris.Tests.Unit.Catalog.Discovery;
 
 using System;
 using System.Collections.Generic;
@@ -318,7 +318,7 @@ public sealed class DiscoveryContainerVisibilityTests
     }
 
     [Fact]
-    public async Task CatalogChangeIndexer_indexes_non_unassigned_domain_tables_and_ignores_unassigned()
+    public async Task CatalogChangeIndexer_indexes_every_active_table_whatever_its_domain()
     {
         var tables = new FakeDiscoveryTableRepository();
         var inOpen = DiscoveryTestBuilder.MakeTable("dom", "in_open");
@@ -348,9 +348,10 @@ public sealed class DiscoveryContainerVisibilityTests
             protectionProvider: protections,
             domainRepository: domains);
 
+        // Every active table is in scope in the single governance domain; the container rule only matters for visibility.
         var written = await indexer.IndexCatalogAsync();
-        written.ShouldBe(1);
-        changeStore.Versions.Keys.ShouldBe([inOpen.Identifier.ToString()]);
+        written.ShouldBe(2);
+        changeStore.Versions.Keys.ShouldBe([inOpen.Identifier.ToString(), inUnassigned.Identifier.ToString()], ignoreOrder: true);
     }
 
     private static async Task AssertVisibleSetAcrossSurfacesAsync(

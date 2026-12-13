@@ -137,18 +137,20 @@ public class ClientListMutationTests
     [Fact]
     public void OutputAllowance_OnlyForExpandedLists_UnusedListsGiveNoSlack()
     {
-        var request = _h.Request(TargetSqlDialect.PostgreSql, Shapes(("unused", 1000))) with { MaxExpansionFactor = 1 };
+        var h = new ClientListHarness(ordersRowPolicy: true);
+        var request = h.Request(TargetSqlDialect.PostgreSql, Shapes(("unused", 1000))) with { MaxExpansionFactor = 1 };
         var ex = Assert.Throws<SqlLimitExceededException>(() =>
-            _h.Engine.Compile("SELECT id FROM orders".AsMemory(), request, CancellationToken.None));
+            h.Engine.Compile("SELECT id FROM orders".AsMemory(), request, CancellationToken.None));
         Assert.Equal(SqlLimitKind.PolicyExpansionFactor, ex.Kind);
     }
 
     [Fact]
     public void ExpansionFactor_PolicyExpansionStillBounded_WithAList()
     {
-        var request = _h.Request(TargetSqlDialect.PostgreSql, Shapes(("l", 3))) with { MaxExpansionFactor = 1 };
+        var h = new ClientListHarness(ordersRowPolicy: true);
+        var request = h.Request(TargetSqlDialect.PostgreSql, Shapes(("l", 3))) with { MaxExpansionFactor = 1 };
         var ex = Assert.Throws<SqlLimitExceededException>(() =>
-            _h.Engine.Compile("SELECT id FROM orders WHERE id IN (__param_l)".AsMemory(), request, CancellationToken.None));
+            h.Engine.Compile("SELECT id FROM orders WHERE id IN (__param_l)".AsMemory(), request, CancellationToken.None));
         Assert.Equal(SqlLimitKind.PolicyExpansionFactor, ex.Kind);
     }
 

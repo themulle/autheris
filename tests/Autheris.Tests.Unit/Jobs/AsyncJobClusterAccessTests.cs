@@ -101,16 +101,6 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
     }
 
     [Fact]
-    public async Task NodeB_ForeignTenant_Returns404()
-    {
-        var a = Node(_auditA, "a");
-        var b = Node(_auditB, "b");
-        var job = await SubmitAsync(a);
-
-        (await b.GetJobAsync(job.JobId, "alice")).ShouldBeNull();
-    }
-
-    [Fact]
     public async Task NodeB_DescriptorAbsent_ReturnsNull()
     {
         var b = Node(_auditB, "b");
@@ -167,12 +157,12 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
     {
         var a = Node(_auditA, "a");
         var job = await SubmitAsync(a, "SELECT secret_column FROM x");
-        var file = Path.Combine(a.ScratchDirectory, "t", $"{job.JobId}.json");
+        var file = Path.Combine(a.ScratchDirectory, $"{job.JobId}.json");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "[]");
         await a.TryTransitionAsync(job with { State = AsyncJobState.Completed, CompletedAt = _time.GetUtcNow(), ResultFilePath = file }, CancellationToken.None);
 
-        var record = await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}");
+        var record = await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:v2:{job.JobId}");
 
         record.ShouldNotBeNull();
         record.State.ShouldBe(AsyncJobState.Completed);
@@ -189,7 +179,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var a = Node(_auditA, "a", shared: shared, scratch: shared ? sharedDir : null);
         var b = Node(_auditB, "b", shared: shared, scratch: shared ? sharedDir : null);
         var job = await SubmitAsync(a);
-        var file = Path.Combine(a.ScratchDirectory, "t", $"{job.JobId}.json");
+        var file = Path.Combine(a.ScratchDirectory, $"{job.JobId}.json");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "[{\"id\":1}]");
         await a.TryTransitionAsync(job with { State = AsyncJobState.Completed, CompletedAt = _time.GetUtcNow(), ResultFilePath = file }, CancellationToken.None);
@@ -219,13 +209,13 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
     public async Task TamperedRecordFileName_IsRejected()
     {
         var (_, b, job) = await CompletedOnAAsync(shared: true);
-        var record = (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}"))!;
+        var record = (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:v2:{job.JobId}"))!;
         var outside = Path.Combine(_root, "outside-secret.json");
         File.WriteAllText(outside, "secret");
 
         foreach (var tampered in new[] { "../../outside-secret.json", "..\\outside-secret.json", "other-id.json", $"{job.JobId}.exe", Path.Combine(_root, "outside-secret.json") })
         {
-            await _state.SetAsync($"asyncjob:t:{job.JobId}", record with { ResultFileName = tampered }, TimeSpan.FromHours(1));
+            await _state.SetAsync($"asyncjob:v2:{job.JobId}", record with { ResultFileName = tampered }, TimeSpan.FromHours(1));
             await Should.ThrowAsync<GatewaySecurityException>(() => b.GetJobResultStreamAsync(job.JobId, "alice"));
         }
 
@@ -278,7 +268,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
 
     private static string PlaceFile(AsyncQueryJobManager node, TimeSpan age, string? id = null)
     {
-        var dir = Path.Combine(node.ScratchDirectory, "t");
+        var dir = node.ScratchDirectory;
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, $"{id ?? Guid.NewGuid().ToString("D")}.json");
         File.WriteAllText(path, "[]");
@@ -325,13 +315,13 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var (worker, token) = await StartWorkerAsync(a);
         var job = await SubmitAsync(a);
         var ct = await token.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var ownerNode = (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}"))!.OwnerNodeId;
+        var ownerNode = (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:v2:{job.JobId}"))!.OwnerNodeId;
 
         (await b.CancelJobAsync(job.JobId, "alice")).ShouldBeTrue();
 
         ct.IsCancellationRequested.ShouldBeTrue("the owner node must stop the running query");
         (await a.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Cancelled);
-        var record = (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}"))!;
+        var record = (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:v2:{job.JobId}"))!;
         record.State.ShouldBe(AsyncJobState.Cancelled);
         record.OwnerNodeId.ShouldBe(ownerNode);
         _auditB.Entries.Count(e => e.EventType == AuditEventTypes.AsyncJobCancelled && e.Decision == "ALLOW").ShouldBe(1);
@@ -347,7 +337,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
 
         (await b.CancelJobAsync(job.JobId, "mallory")).ShouldBeFalse();
 
-        (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}"))!.State.ShouldBe(AsyncJobState.Queued);
+        (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:v2:{job.JobId}"))!.State.ShouldBe(AsyncJobState.Queued);
         _auditB.Entries.Count(e => e.EventType == AuditEventTypes.AsyncJobAccessDenied && e.Decision == "DENY").ShouldBe(1);
     }
 
@@ -359,19 +349,18 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var job = await SubmitAsync(a);
         var ct = await token.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        await _state.PublishEventAsync("asyncjob:cancel", new AsyncJobCancelSignal(job.JobId, "mallory"));
-        await _state.PublishEventAsync("asyncjob:cancel", new AsyncJobCancelSignal(job.JobId, "alice"));
+        await _state.PublishEventAsync(AsyncJobCancelSignal.Channel, new AsyncJobCancelSignal(job.JobId, "mallory"));
 
         ct.IsCancellationRequested.ShouldBeFalse();
         (await a.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Running);
 
         // A signal without a cancel tombstone in the shared state is only a hint and changes nothing.
-        await _state.PublishEventAsync("asyncjob:cancel", new AsyncJobCancelSignal(job.JobId, "alice"));
+        await _state.PublishEventAsync(AsyncJobCancelSignal.Channel, new AsyncJobCancelSignal(job.JobId, "alice"));
         ct.IsCancellationRequested.ShouldBeFalse();
 
         // With the tombstone in place the owner's signal does cancel.
-        await _state.SetAsync($"asyncjob:t:{job.JobId}:cancel", new AsyncJobCancelTombstone(job.JobId, "alice", _time.GetUtcNow()), TimeSpan.FromHours(1));
-        await _state.PublishEventAsync("asyncjob:cancel", new AsyncJobCancelSignal(job.JobId, "alice"));
+        await _state.SetAsync($"asyncjob:v2:{job.JobId}:cancel", new AsyncJobCancelTombstone(job.JobId, "alice", _time.GetUtcNow()), TimeSpan.FromHours(1));
+        await _state.PublishEventAsync(AsyncJobCancelSignal.Channel, new AsyncJobCancelSignal(job.JobId, "alice"));
         ct.IsCancellationRequested.ShouldBeTrue();
         await worker.StopAsync(CancellationToken.None);
     }
@@ -383,7 +372,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var b = Node(_auditB, "b");
         var job = await SubmitAsync(a);
         (await b.CancelJobAsync(job.JobId, "alice")).ShouldBeTrue();
-        var file = Path.Combine(a.ScratchDirectory, "t", $"{job.JobId}.json");
+        var file = Path.Combine(a.ScratchDirectory, $"{job.JobId}.json");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "[]");
 
@@ -392,7 +381,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         accepted.ShouldBeFalse();
         File.Exists(file).ShouldBeFalse();
         (await a.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Cancelled);
-        (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}"))!.State.ShouldBe(AsyncJobState.Cancelled);
+        (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:v2:{job.JobId}"))!.State.ShouldBe(AsyncJobState.Cancelled);
     }
 
     // ---- review findings (M1) ----
@@ -458,9 +447,9 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
     {
         var a = Node(_auditA, "a");
         var job = await SubmitAsync(a);
-        var queuedRecord = (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}"))!;
+        var queuedRecord = (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:v2:{job.JobId}"))!;
         var b = Node(_auditB, "b", new StaleOnceState(_state, queuedRecord));
-        var file = Path.Combine(a.ScratchDirectory, "t", $"{job.JobId}.json");
+        var file = Path.Combine(a.ScratchDirectory, $"{job.JobId}.json");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "[]");
         await a.TryTransitionAsync(job with { State = AsyncJobState.Completed, CompletedAt = _time.GetUtcNow(), ResultFilePath = file }, CancellationToken.None);
@@ -468,7 +457,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         // B decided on a stale Queued read; the job completed in between.
         (await b.CancelJobAsync(job.JobId, "alice")).ShouldBeFalse();
 
-        (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:t:{job.JobId}"))!.State.ShouldBe(AsyncJobState.Completed);
+        (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:v2:{job.JobId}"))!.State.ShouldBe(AsyncJobState.Completed);
         (await b.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Completed);
     }
 
@@ -501,7 +490,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var a = Node(_auditA, "a");
         var job = await SubmitAsync(a);
         await a.TryTransitionAsync(job with { State = AsyncJobState.Running, StartedAt = _time.GetUtcNow() }, CancellationToken.None);
-        await _state.SetAsync($"asyncjob:t:{job.JobId}:cancel", new AsyncJobCancelTombstone(job.JobId, "bob", _time.GetUtcNow()), TimeSpan.FromHours(1));
+        await _state.SetAsync($"asyncjob:v2:{job.JobId}:cancel", new AsyncJobCancelTombstone(job.JobId, "bob", _time.GetUtcNow()), TimeSpan.FromHours(1));
 
         await a.ApplyCancelSignalAsync(new AsyncJobCancelSignal(job.JobId, "alice"), CancellationToken.None);
 

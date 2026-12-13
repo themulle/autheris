@@ -1,10 +1,14 @@
 using TrinoSqlEngine.Ast.Emit;
+using TrinoSqlEngine.Ast.Nodes;
 using TrinoSqlEngine.Governance;
 using static TrinoSqlEngine.Tests.Compiler.PolicyFixtures;
 
 namespace TrinoSqlEngine.Tests.Compiler;
 
-/// <summary>Compile helper for the client list tests (REQ-SQL-128): an engine, a permissive row filter and a tenant-scoped Orders table.</summary>
+/// <summary>
+/// Compile helper for the client list tests (REQ-SQL-128): an engine and a permissive row filter; with <c>ordersRowPolicy</c> the Orders
+/// table carries a region row policy, so the row-policy guards run on the statement.
+/// </summary>
 internal sealed class ClientListHarness
 {
     public static readonly TargetSqlDialect[] Dialects =
@@ -20,12 +24,27 @@ internal sealed class ClientListHarness
 
     public DictMaskProvider Masks { get; } = new();
 
-    public ClientListHarness()
+    public ClientListHarness(bool ordersRowPolicy = false)
     {
-        RowFilters.NoPolicy.Add(Orders);
+        if (ordersRowPolicy)
+        {
+            RowFilters.Predicates[Orders] = OrdersRegionPolicy();
+        }
+        else
+        {
+            RowFilters.NoPolicy.Add(Orders);
+        }
+
         RowFilters.NoPolicy.Add(Entitlements);
         RowFilters.NoPolicy.Add(Lookup);
     }
+
+    /// <summary>The Orders row policy of a harness built with <c>ordersRowPolicy</c>: <c>Region = 'EU'</c>.</summary>
+    public static PolicyPredicate OrdersRegionPolicy() => PolicyPredicate.Create(
+        new BinaryExpression(
+            new ColumnReference(new SqlQualifiedName([new SqlIdentifier("Region", true)])),
+            BinaryOperator.Equal, new PolicyParameterExpression("__pol_harness_region", SqlParameterType.String)),
+        new Dictionary<string, PolicyValue> { ["__pol_harness_region"] = new("EU", SqlParameterType.String) });
 
     public static ClientListShapes Shapes(params (string Name, int Count)[] lists) =>
         ClientListShapes.Create(lists.ToDictionary(l => l.Name, l => l.Count));
@@ -47,7 +66,8 @@ internal sealed class ClientListHarness
         {
             RowFilters = RowFilters,
             Masks = Masks,
-            Catalog = catalog ?? DmlCompileTests.CatalogFor(dialect)        }
+            Catalog = catalog ?? DmlCompileTests.CatalogFor(dialect)
+        }
     };
 
     public CompiledSql Compile(TargetSqlDialect dialect, string sql, ClientListShapes? shapes = null, StatementPermissions statements = StatementPermissions.ReadOnly,

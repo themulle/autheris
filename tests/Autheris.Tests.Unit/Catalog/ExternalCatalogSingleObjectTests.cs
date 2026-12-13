@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog;
+﻿namespace Autheris.Tests.Unit.Catalog;
 
 using Autheris.Domain.Model;
 using Microsoft.AspNetCore.Http;
@@ -22,7 +22,6 @@ public sealed class ExternalCatalogSingleObjectTests
         "visible-by-table-id",
         "hidden-not-owner",
         "hidden-owner",
-        "foreign-tenant",
         "inactive",
         "unknown",
         "malformed"
@@ -54,7 +53,7 @@ public sealed class ExternalCatalogSingleObjectTests
             (await harness.GetObjectByIdAsync(principal, id)).StatusCode.ShouldBe(StatusCodes.Status200OK, ok);
         }
 
-        foreach (var notFound in new[] { "hidden-not-owner", "foreign-tenant", "inactive", "unknown" })
+        foreach (var notFound in new[] { "hidden-not-owner", "inactive", "unknown" })
         {
             var (principal, id) = Request(harness, notFound);
             (await harness.GetObjectByIdAsync(principal, id)).StatusCode.ShouldBe(StatusCodes.Status404NotFound, notFound);
@@ -78,7 +77,6 @@ public sealed class ExternalCatalogSingleObjectTests
         harness.AddTable("pg", "customers");
         var hidden = harness.AddTable("pg", "secret_audit", hidden: true);
         harness.Owners.AssignOwner(hidden.Identifier, Owner, "Owner");
-        harness.AddTable("pg", "other_tenant");
         var inactive = harness.AddTable("pg", "retired");
         harness.Tables.Tables[harness.Tables.Tables.IndexOf(inactive)] = inactive with { Table = inactive.Table with { IsActive = false } };
         return harness;
@@ -93,7 +91,6 @@ public sealed class ExternalCatalogSingleObjectTests
             "visible-by-table-id" => (Person, Table("customers").Table.Id.ToString()),
             "hidden-not-owner" => (Person, Table("secret_audit").Identifier.ToString()),
             "hidden-owner" => (Owner, Table("secret_audit").Identifier.ToString()),
-            "foreign-tenant" => (Person, Table("other_tenant").Identifier.ToString()),
             "inactive" => (Person, Table("retired").Identifier.ToString()),
             "unknown" => (Person, "pg.dbo.does_not_exist"),
             _ => (Person, "not-an-id")

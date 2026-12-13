@@ -131,7 +131,7 @@ public sealed class ReadOnlyReadSessionTests
         rental.Commands.Count.ShouldBe(3);
         rental.Commands[0].Sql.ShouldBe("SET TRANSACTION READ ONLY");
         rental.Commands[0].HasTransaction.ShouldBeTrue();
-        rental.Commands[1].Sql.ShouldContain("set_config('autheris.tenant_id', @tenant, true)");
+        rental.Commands[1].Sql.ShouldContain("set_config('autheris.user_sid', @sid, true)");
         rental.Commands[1].HasTransaction.ShouldBeTrue();
         rental.Commands[2].Sql.ShouldBe("SELECT \"id\" FROM \"orders\"");
         rental.Commands[2].HasTransaction.ShouldBeTrue();

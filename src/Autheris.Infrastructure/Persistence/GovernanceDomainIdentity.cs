@@ -1,7 +1,6 @@
 namespace Autheris.Infrastructure.Persistence;
 
 using System;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
@@ -21,12 +20,8 @@ public sealed class GovernanceDomainIdentity : IGovernanceDomainIdentity
     public async Task LoadAsync(GovernanceRepository repository, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        await using var conn = await repository.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT legacy_tenant_id FROM governance_domain WHERE id = 1";
-        var value = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-        var id = value is null or DBNull ? null : Convert.ToString(value, CultureInfo.InvariantCulture);
-        if (!string.IsNullOrWhiteSpace(id))
+        var id = await repository.ReadLegacyDomainIdAsync(ct).ConfigureAwait(false);
+        if (id is not null)
         {
             _legacyDomainId = id;
         }

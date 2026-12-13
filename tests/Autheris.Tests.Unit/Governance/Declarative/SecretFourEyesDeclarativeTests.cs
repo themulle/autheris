@@ -36,7 +36,6 @@ public sealed class SecretFourEyesDeclarativeTests
     private readonly FakeTimeProvider _time = new(DateTimeOffset.UtcNow);
     private readonly HashSet<string> _secretTables = new(StringComparer.OrdinalIgnoreCase) { "payroll" };
     private readonly HashSet<string> _secretColumnTables = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _foreignTables = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _inactiveTables = new(StringComparer.OrdinalIgnoreCase);
 
     private static ClaimsPrincipal Caller(string sid, string role) => new(new ClaimsIdentity(
@@ -74,7 +73,7 @@ public sealed class SecretFourEyesDeclarativeTests
 
     private IProtectionSnapshotProvider Protection() => NullFake.Create<IProtectionSnapshotProvider>((_, args) =>
     {
-        var table = (TableIdentifier)args![1]!;
+        var table = (TableIdentifier)args![0]!;
         var tableClass = _secretTables.Contains(table.TableName) ? ProtectionClass.Secret : ProtectionClass.Internal;
         var columns = new Dictionary<string, ColumnProtection>(StringComparer.OrdinalIgnoreCase);
         if (_secretColumnTables.Contains(table.TableName))
@@ -230,23 +229,21 @@ public sealed class SecretFourEyesDeclarativeTests
     }
 
     [Fact]
-    public async Task Foreign_tenant_or_inactive_secret_table_is_never_reported()
+    public async Task Inactive_secret_table_is_never_reported()
     {
-        _secretTables.Add("foreign_payroll");
         _secretTables.Add("retired_payroll");
-        _foreignTables.Add("foreign_payroll");
         _inactiveTables.Add("retired_payroll");
 
         var ex = await Should.ThrowAsync<GrantPolicyViolationException>(() => Planner().ApplyManifestAsync(
             Dg(),
-            Manifest(Policy("foreign_payroll"), Policy("retired_payroll"), Policy("payroll")),
+            Manifest(Policy("retired_payroll"), Policy("payroll")),
             dryRun: true));
 
-        ShouldNameOnlyViolation(ex, 2, "default.sales.payroll");
+        ShouldNameOnlyViolation(ex, 1, "default.sales.payroll");
 
-        // Without an own secret table the same manifest is a plain dry run: the foreign and inactive tables are skipped, not named.
+        // Without an active secret table the same manifest is a plain dry run: the inactive table is skipped, not named.
         _secretTables.Remove("payroll");
-        var result = await Planner().ApplyManifestAsync(Dg(), Manifest(Policy("foreign_payroll"), Policy("retired_payroll"), Policy("payroll")), dryRun: true);
+        var result = await Planner().ApplyManifestAsync(Dg(), Manifest(Policy("retired_payroll"), Policy("payroll")), dryRun: true);
         result.Applied.ShouldBe(1);
     }
 

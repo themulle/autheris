@@ -56,8 +56,7 @@ public sealed class DeputyRelationServiceTests
     public async Task Full_state_sync_creates_updates_and_ends_only_relations_of_its_source_and_tenant()
     {
         var other = Relation(Carol, Bob, Now.AddDays(-1), Now.AddDays(5), source: "k2", externalId: "x");
-        var foreign = Relation(Alice, Bob, Now.AddDays(-1), Now.AddDays(5), externalId: "1");
-        _relations.Rows.AddRange([other, foreign]);
+        _relations.Rows.Add(other);
         var service = Service();
 
         var first = await service.ReconcileAsync(SyncIdentity(), holdsSyncRight: true, "hr",
@@ -70,7 +69,6 @@ public sealed class DeputyRelationServiceTests
         second.Ended.ShouldHaveSingleItem().ExternalId.ShouldBe("2");
 
         _relations.Rows.ShouldContain(other);
-        _relations.Rows.ShouldContain(foreign);
         _relations.Rows.Count(r => r.Source == "hr").ShouldBe(1);
 
         var again = await service.ReconcileAsync(SyncIdentity(), true, "hr", [Entry("1", Alice, Bob, toDays: 20)], dryRun: false);
@@ -118,8 +116,6 @@ public sealed class DeputyRelationServiceTests
         (await service.ReconcileAsync(ContextFor("user:cluster", "ClusterAdmin"), false, "hr", entries, false)).Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
         (await service.ReconcileAsync(ContextFor(Bob, groups: [OwnerGroupSid]), false, "hr", entries, false)).Outcome
             .ShouldBe(DeputyRelationOutcome.Forbidden, "owners do not maintain deputies");
-        (await service.ReconcileAsync(SyncIdentity(), true, "hr", entries, false)).Outcome
-            .ShouldBe(DeputyRelationOutcome.Forbidden, "the sync right is bound to the caller's tenant");
         (await service.ReconcileAsync(ContextFor("user:dg", "GovernanceAdmin", groupStatus: GroupResolutionStatus.Degraded), false, "hr", entries, false))
             .Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
         (await service.DeleteAsync(ContextFor("user:it", "TenantAdmin"), false, "hr", "1")).Outcome.ShouldBe(DeputyRelationOutcome.Forbidden);
@@ -291,7 +287,6 @@ public sealed class DeputyRelationServiceTests
     {
         _relations.Rows.Add(Relation(Alice, Bob, Now.AddDays(-1), Now.AddDays(5)));
         _relations.Rows.Add(Relation(Carol, Dave, Now.AddDays(-1), Now.AddDays(5)));
-        _relations.Rows.Add(Relation(Dave, Carol, Now.AddDays(-1), Now.AddDays(5)));
         var service = Service();
 
         (await service.EndAllForSubjectAsync(new Sid(Alice.Reference), "deprovisioned")).ShouldBe(1);

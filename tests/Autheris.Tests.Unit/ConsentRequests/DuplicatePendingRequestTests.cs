@@ -101,18 +101,6 @@ public sealed class DuplicatePendingRequestTests
     }
 
     [Fact]
-    public async Task CreateRequest_DuplicatePending_OtherTenantIdenticalRequest_IsNotDuplicateAndDoesNotExposeId()
-    {
-        await using var harness = ConsentApiTestHarness.Create();
-        var other = Seed(harness);
-
-        var response = await harness.CreateRequestAsync(Caller(), Body());
-
-        response.StatusCode.ShouldBe(StatusCodes.Status201Created);
-        response.Body.ShouldNotContain(other.Id.ToString("D"));
-    }
-
-    [Fact]
     public async Task CreateRequest_DuplicatePending_ResponseContainsOnlyFixedDetailAndRequestIdExtension()
     {
         await using var harness = ConsentApiTestHarness.Create();

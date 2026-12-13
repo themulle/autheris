@@ -432,14 +432,14 @@ public sealed class AsyncQueryJobScratchQuotaTests : IDisposable
     }
 
     [Fact]
-    public async Task Quota_is_counted_per_tenant_not_globally()
+    public async Task Scratch_quota_refuses_every_submitter_once_exhausted()
     {
         var audit = NullFake.Create<IAuditLogRepository>();
         var env = new FakeHostEnvironment(Environments.Production) { ContentRootPath = _dir };
         var jobOptions = Options.Create(new AsyncJobOptions { MaxScratchBytes = 100 });
         var manager = new AsyncQueryJobManager(audit, environment: env, jobOptions: jobOptions);
 
-        // Seed a completed job in tenant-a that already consumes the full 100-byte tenant scratch quota.
+        // Seed a completed job that already consumes the full 100-byte scratch quota of the node.
         manager.UpdateJob(new AsyncJobDescriptor(
             "exhausted-job-a",
             "alice",
@@ -449,14 +449,14 @@ public sealed class AsyncQueryJobScratchQuotaTests : IDisposable
             DateTimeOffset.UtcNow,
             BytesProduced: 100));
 
-        // Tenant A has reached its 100-byte scratch quota and cannot submit new jobs.
-        var userA = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "alice"), new Claim("tenant_id", "tenant-a")], "TestAuth"));
+        // The quota is shared by the single governance domain: neither the owner of the exhausting job nor anybody else may submit.
+        var userA = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "alice")], "TestAuth"));
         await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() =>
             manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), userA));
 
-        // Positive control: Tenant B has its own isolated quota and can still submit jobs.
-        var userB = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "bob"), new Claim("tenant_id", "tenant-b")], "TestAuth"));
-        var jobB = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), userB);
+        var userB = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "bob")], "TestAuth"));
+        await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() =>
+            manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), userB));
     }
 }
 

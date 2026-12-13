@@ -23,7 +23,7 @@ public sealed class UsageTariffCalculatorTests
         result.TariffMissing.ShouldBeFalse();
         result.CostUnits.ShouldBe(1.000000m);
         result.UnitLabel.ShouldBe("credits");
-        result.AppliedVersionId.ShouldBe("t1/pg-main/v1");
+        result.AppliedVersionId.ShouldBe("pg-main/v1");
     }
 
     [Fact]
@@ -163,19 +163,16 @@ Day1, "pg-main", HasGrant: true,
     }
 
     [Fact]
-    public void Tariff_lookup_order_tenant_source_then_wildcards()
+    public void Tariff_lookup_order_source_then_wildcard()
     {
-        var globalFallback = Tariff("*", 1, Day1, null, basePerQuery: 1m);
-        var globalSource = Tariff("pg-main", 1, Day1, null, basePerQuery: 2m);
-        var tenantWildcard = Tariff("*", 1, Day1, null, basePerQuery: 3m);
-        var tenantSource = Tariff("pg-main", 1, Day1, null, basePerQuery: 4m);
+        var wildcard = Tariff("*", 1, Day1, null, basePerQuery: 1m);
+        var source = Tariff("pg-main", 1, Day1, null, basePerQuery: 2m);
 
         var row = Row(Day1, "pg-main", hasGrant: true, queries: 1);
 
-        UsageTariffCalculator.CalculateRow(row, [globalFallback, globalSource, tenantWildcard, tenantSource]).CostUnits.ShouldBe(4m);
-        UsageTariffCalculator.CalculateRow(row, [globalFallback, globalSource, tenantWildcard]).CostUnits.ShouldBe(3m);
-        UsageTariffCalculator.CalculateRow(row, [globalFallback, globalSource]).CostUnits.ShouldBe(2m);
-        UsageTariffCalculator.CalculateRow(row, [globalFallback]).CostUnits.ShouldBe(1m);
+        UsageTariffCalculator.CalculateRow(row, [wildcard, source]).CostUnits.ShouldBe(2m);
+        UsageTariffCalculator.CalculateRow(row, [source, wildcard]).CostUnits.ShouldBe(2m);
+        UsageTariffCalculator.CalculateRow(row, [wildcard]).CostUnits.ShouldBe(1m);
     }
 
     [Fact]

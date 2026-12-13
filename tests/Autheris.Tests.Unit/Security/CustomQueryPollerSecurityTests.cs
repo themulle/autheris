@@ -341,7 +341,6 @@ public sealed class CustomQueryPollerSecurityTests : IDisposable
     }
 
     [Theory]
-    [InlineData("TenantAdmin")]
     [InlineData("DataSteward")]
     [InlineData("Anonymous")]
     public async Task ResetWatermarkEndpoint_UnprivilegedCaller_Forbidden(string role)

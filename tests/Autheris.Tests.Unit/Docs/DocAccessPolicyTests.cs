@@ -86,33 +86,6 @@ public sealed class DocAccessPolicyTests
         denial.ShouldBeNull();
     }
 
-    [Fact]
-    [Trait("Category", "Security")]
-    public void Governance_admin_without_tenant_is_denied()
-    {
-        var callerNullTenant = new DocCaller(
-            IsCanonicalClusterAdmin: false,
-            IsGovernanceAdmin: true,
-            AuthorSid: "gov-admin",
-            HasSession: true,
-            IsReadOnlySession: false);
-
-        var writerNull = DocAccessPolicy.ResolveWriter(callerNullTenant, "app", out var denialNull);
-        writerNull.ShouldBeNull();
-        denialNull.ShouldNotBeNull();
-
-        var callerEmptyTenant = new DocCaller(
-            IsCanonicalClusterAdmin: false,
-            IsGovernanceAdmin: true,
-            AuthorSid: "gov-admin",
-            HasSession: true,
-            IsReadOnlySession: false);
-
-        var writerEmpty = DocAccessPolicy.ResolveWriter(callerEmptyTenant, "app", out var denialEmpty);
-        writerEmpty.ShouldBeNull();
-        denialEmpty.ShouldNotBeNull();
-    }
-
     [Theory]
     [InlineData("autheris")]
     [InlineData("AUTHERIS")]

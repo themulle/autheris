@@ -118,7 +118,7 @@ src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/groups
 src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/me/usage
 src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/sources
 src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/tables/{datasetId}
-src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/tenant
+src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/summary
 src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/users
 src/Autheris.Api/Endpoints/UsageEndpoints.Tariffs.cs|/api/v1/usage/tariffs
 src/Autheris.Api/Endpoints/UsageEndpoints.Tariffs.cs|/api/v1/usage/tariffs/{dataSource}/versions

@@ -29,7 +29,7 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task FirstTableBumpFails_RemainingTablesBumped_AndTenantBroadcastReached()
+    public async Task FirstTableBumpFails_RemainingTablesBumped_AndBroadcastReached()
     {
         var epochs = new ScriptedEpochService(failOn: Tables[0]);
         var notifier = new RecordingNotifier();
@@ -43,7 +43,8 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
         ex.Message.ShouldContain("orders");
         epochs.Bumped.ShouldBe([Tables[1], Tables[2]]);
         bus.Channels.ShouldContain(ICatalogVersionProvider.CatalogChangedEventChannel);
-        target.Tenants.ShouldBe([]);
+        notifier.Events.ShouldHaveSingleItem();
+        target.Invalidations.ShouldBe(["*"]);
     }
 
     [Fact]
@@ -73,7 +74,9 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
         var invalidator = new GovernanceWriteInvalidator(epochs, notifier, () => [target]);
 
         await Should.ThrowAsync<OperationCanceledException>(() => invalidator.InvalidateTablesAsync(Tables, ct: cts.Token));
-        target.Tenants.ShouldBe([]);
+
+        notifier.Events.ShouldHaveSingleItem();
+        target.Invalidations.ShouldBe(["*"]);
     }
 
     [Fact]
@@ -89,7 +92,9 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
 
         await Should.ThrowAsync<OperationCanceledException>(
             () => invalidator.InvalidateWideAsync(invalidateAccessProfiles: true, ct: cts.Token));
-        target.Tenants.ShouldBe([]);
+
+        notifier.Events.ShouldHaveSingleItem();
+        target.Invalidations.ShouldBe(["*"]);
     }
 
     [Fact]
@@ -101,7 +106,7 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
 
         await Should.ThrowAsync<InvalidOperationException>(() => invalidator.InvalidateWideAsync());
 
-        target.Tenants.ShouldBe([]);
+        target.Invalidations.ShouldBe(["*"]);
     }
 
     [Fact]
@@ -162,9 +167,9 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
 
     private sealed class RecordingTarget : IGovernanceCacheInvalidator
     {
-        public List<string> Tenants { get; } = [];
+        public List<string> Invalidations { get; } = [];
 
-        public void InvalidateAll() => Tenants.Add("*");
+        public void InvalidateAll() => Invalidations.Add("*");
     }
 
     private sealed class RecordingEventBus : IEventBus

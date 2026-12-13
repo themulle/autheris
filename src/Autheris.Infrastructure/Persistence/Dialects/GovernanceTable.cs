@@ -160,7 +160,7 @@ public static class GovernanceTableExtensions
         GovernanceTable.FunctionalRightMappings => "FUNCTIONAL_RIGHT_MAPPINGS",
         GovernanceTable.GoldenQueries => "GOLDEN_QUERIES",
         GovernanceTable.GovernanceDeputyRelations => "GOVERNANCE_DEPUTY_RELATIONS",
-        GovernanceTable.GovernanceDomain => "GOVERNANCE_DOMAIN",
+        GovernanceTable.GovernanceDomain => "governance_domain",
         GovernanceTable.GovernanceDomains => "GOVERNANCE_DOMAINS",
         GovernanceTable.GovernanceDomainTables => "GOVERNANCE_DOMAIN_TABLES",
         GovernanceTable.GovernanceEpochs => "GOVERNANCE_EPOCHS",

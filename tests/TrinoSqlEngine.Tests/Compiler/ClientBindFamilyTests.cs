@@ -7,7 +7,7 @@ using Xunit;
 namespace TrinoSqlEngine.Tests.Compiler;
 
 /// <summary>
-/// A client value that meets a typed column under a tenant predicate is checked against the column family at bind time, before any
+/// A client value that meets a typed column under a row policy is checked against the column family at bind time, before any
 /// command exists (issue 847): a value that does not convert would raise on whichever row is evaluated.
 /// </summary>
 [Trait("Category", "Security")]
@@ -24,7 +24,7 @@ public class ClientBindFamilyTests
     [MemberData(nameof(Dialects))]
     public void Text_value_for_a_numeric_slot_is_refused_at_bind(TargetSqlDialect dialect)
     {
-        var compiled = new ClientListHarness().Compile(dialect, BranchShape);
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, BranchShape);
 
         var ex = Assert.Throws<GovernedSqlException>(() => Bind(dialect, compiled, new() { ["p"] = "abc" }));
         Assert.Equal("SQL_DATA_ERROR", ex.Code);
@@ -34,7 +34,7 @@ public class ClientBindFamilyTests
     [MemberData(nameof(Dialects))]
     public void Numeric_values_for_a_numeric_slot_are_bound(TargetSqlDialect dialect)
     {
-        var compiled = new ClientListHarness().Compile(dialect, BranchShape);
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, BranchShape);
 
         Bind(dialect, compiled, new() { ["p"] = 42L });
         Bind(dialect, compiled, new() { ["p"] = "42" });
@@ -45,7 +45,7 @@ public class ClientBindFamilyTests
     [MemberData(nameof(Dialects))]
     public void Numeric_list_with_a_text_element_is_refused_at_bind(TargetSqlDialect dialect)
     {
-        var h = new ClientListHarness();
+        var h = new ClientListHarness(ordersRowPolicy: true);
         var compiled = h.Compile(dialect, "SELECT id FROM orders WHERE id IN (__param_ids)", ClientListHarness.Shapes(("ids", 2)));
         var bad = ClientListValue.Create(new object[] { "1", "abc" }, SqlParameterType.String);
         var good = ClientListValue.Create(new object[] { 1L, 2L }, SqlParameterType.Int64);
@@ -59,7 +59,7 @@ public class ClientBindFamilyTests
     [MemberData(nameof(Dialects))]
     public void Temporal_slot_checks_iso_text(TargetSqlDialect dialect)
     {
-        var compiled = new ClientListHarness().Compile(dialect, "SELECT id FROM orders WHERE extract(year FROM __param_d) = 2020 OR id = 1");
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, "SELECT id FROM orders WHERE extract(year FROM __param_d) = 2020 OR id = 1");
 
         Assert.Throws<GovernedSqlException>(() => Bind(dialect, compiled, new() { ["d"] = "12:30" }));
         Assert.Throws<GovernedSqlException>(() => Bind(dialect, compiled, new() { ["d"] = "2020-13-45" }));
@@ -84,7 +84,7 @@ public class ClientBindFamilyTests
     [MemberData(nameof(Dialects))]
     public void Temporal_slot_accepts_utc_z_and_offset_forms(TargetSqlDialect dialect)
     {
-        var compiled = new ClientListHarness().Compile(dialect, TemporalShape);
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, TemporalShape);
 
         foreach (string text in new[] { "2026-01-01T00:00:00Z", "2026-01-01 00:00:00Z", "2026-01-01T00:00:00.123Z", "2026-01-01T00:00:00+02:00", "2026-01-01T00:00:00-14:00", "2026-01-01 00:00:00.5+00:00" })
         {
@@ -96,7 +96,7 @@ public class ClientBindFamilyTests
     public void Temporal_offset_value_is_bound_as_utc_timestamp_for_a_column_without_zone()
     {
         var dialect = TargetSqlDialect.PostgreSql;
-        var compiled = WithColumnType(new ClientListHarness().Compile(dialect, TemporalShape), "timestamp");
+        var compiled = WithColumnType(new ClientListHarness(ordersRowPolicy: true).Compile(dialect, TemporalShape), "timestamp");
 
         Assert.Equal(ColumnTemporalKind.WithoutZone, ColumnBindAdapter.TemporalKind(dialect, Assert.Single(compiled.Parameters, p => p.RequiredFamily is not null).ColumnType));
         var bound = Assert.IsType<DateTime>(BoundTemporal(dialect, compiled, "2026-01-01T00:00:00+02:00"));
@@ -110,7 +110,7 @@ public class ClientBindFamilyTests
     public void Temporal_offset_value_is_bound_as_utc_datetimeoffset_for_a_zoned_or_unknown_column(string? columnType)
     {
         var dialect = TargetSqlDialect.PostgreSql;
-        var compiled = new ClientListHarness().Compile(dialect, TemporalShape);
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, TemporalShape);
         if (columnType is not null) compiled = WithColumnType(compiled, columnType);
 
         var bound = Assert.IsType<DateTimeOffset>(BoundTemporal(dialect, compiled, "2026-01-01T00:00:00+02:00"));
@@ -123,7 +123,7 @@ public class ClientBindFamilyTests
     public void Temporal_date_only_is_bound_as_date()
     {
         var dialect = TargetSqlDialect.PostgreSql;
-        var compiled = new ClientListHarness().Compile(dialect, TemporalShape);
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, TemporalShape);
 
         var command = new NamedBindCommand();
         CompiledSqlBinders.For(dialect).Bind(command, compiled, new Dictionary<string, object?> { ["d"] = "2026-01-02" });
@@ -136,7 +136,7 @@ public class ClientBindFamilyTests
     public void Temporal_wrong_form_is_sql_data_error_not_row_policy_code()
     {
         var dialect = TargetSqlDialect.PostgreSql;
-        var compiled = new ClientListHarness().Compile(dialect, TemporalShape);
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, TemporalShape);
 
         var ex = Assert.Throws<GovernedSqlException>(() => Bind(dialect, compiled, new() { ["d"] = "01/02/2026" }));
         Assert.Equal("SQL_DATA_ERROR", ex.Code);
@@ -148,7 +148,7 @@ public class ClientBindFamilyTests
     public void Temporal_wrong_form_is_sql_data_error_without_value_echo()
     {
         var dialect = TargetSqlDialect.PostgreSql;
-        var compiled = new ClientListHarness().Compile(dialect, TemporalShape);
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, TemporalShape);
         const string input = "secret-value-01/02/2026";
 
         var ex = Assert.Throws<GovernedSqlException>(() => Bind(dialect, compiled, new() { ["d"] = input }));
@@ -233,7 +233,7 @@ public class ClientBindFamilyTests
     public void Temporal_list_elements_are_bound_typed()
     {
         var dialect = TargetSqlDialect.PostgreSql;
-        var plain = new ClientListHarness().Compile(dialect, "SELECT id FROM orders WHERE id IN (__param_ids)", ClientListHarness.Shapes(("ids", 2)));
+        var plain = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, "SELECT id FROM orders WHERE id IN (__param_ids)", ClientListHarness.Shapes(("ids", 2)));
         var compiled = plain with { Parameters = [.. plain.Parameters.Select(p => p.ListIndex is null ? p : p with { RequiredFamily = BindFamily.Temporal })] };
         var good = ClientListValue.Create(new object[] { "2026-01-01T00:00:00+02:00", "2026-01-02" }, SqlParameterType.String);
         var command = new NamedBindCommand();
@@ -257,7 +257,7 @@ public class ClientBindFamilyTests
         // A temporal text never carries a NUL (the parse refuses it); a text slot value does and is refused by the NUL check after conformance.
         Assert.False(ClientBindFamilyCheck.TryConform(BindFamily.Temporal, "2026-01-01\0", ColumnTemporalKind.Unknown, out _));
         var dialect = TargetSqlDialect.PostgreSql;
-        var compiled = new ClientListHarness().Compile(dialect, "SELECT id FROM orders WHERE CASE WHEN id = 42 THEN status = __param_p ELSE 1 = 0 END");
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, "SELECT id FROM orders WHERE CASE WHEN id = 42 THEN status = __param_p ELSE 1 = 0 END");
         Assert.Throws<SecurityException>(() => Bind(dialect, compiled, new() { ["p"] = "a\0b" }));
     }
 
@@ -266,7 +266,7 @@ public class ClientBindFamilyTests
     public void Row_policy_allowlist_disabled_mutation_removes_bind_refusal()
     {
         var dialect = TargetSqlDialect.PostgreSql;
-        var compiled = new ClientListHarness().Compile(dialect, BranchShape);
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, BranchShape);
         Assert.Throws<GovernedSqlException>(() => Bind(dialect, compiled, new() { ["p"] = "abc" }));
 
         using var seam = CompilerHooks.Use(new MutantHooks { DisabledControls = new HashSet<SecurityControl> { SecurityControl.RowPolicyExpressionAllowlist } });
@@ -277,14 +277,14 @@ public class ClientBindFamilyTests
     [MemberData(nameof(Dialects))]
     public void A_bind_that_needs_two_families_is_refused_at_compile(TargetSqlDialect dialect)
     {
-        Assert.Throws<RowPolicyExpressionRejectedException>(() => new ClientListHarness().Compile(dialect, "SELECT id FROM orders WHERE id = __param_p AND status = __param_p AND extract(year FROM __param_p) = 1"));
+        Assert.Throws<RowPolicyExpressionRejectedException>(() => new ClientListHarness(ordersRowPolicy: true).Compile(dialect, "SELECT id FROM orders WHERE id = __param_p AND status = __param_p AND extract(year FROM __param_p) = 1"));
     }
 
     [Theory]
     [MemberData(nameof(Dialects))]
     public void Text_slot_requires_a_string_value(TargetSqlDialect dialect)
     {
-        var compiled = new ClientListHarness().Compile(dialect, "SELECT id FROM orders WHERE CASE WHEN id = 42 THEN status = __param_p ELSE 1 = 0 END");
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, "SELECT id FROM orders WHERE CASE WHEN id = 42 THEN status = __param_p ELSE 1 = 0 END");
 
         Bind(dialect, compiled, new() { ["p"] = "abc" });
         var ex = Assert.Throws<GovernedSqlException>(() => Bind(dialect, compiled, new() { ["p"] = 5L }));
@@ -295,7 +295,7 @@ public class ClientBindFamilyTests
     [MemberData(nameof(Dialects))]
     public void Text_literal_against_a_bind_makes_the_slot_text(TargetSqlDialect dialect)
     {
-        var compiled = new ClientListHarness().Compile(dialect, "SELECT id FROM orders WHERE __param_p = 'x'");
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, "SELECT id FROM orders WHERE __param_p = 'x'");
 
         Assert.Throws<GovernedSqlException>(() => Bind(dialect, compiled, new() { ["p"] = 1L }));
         Bind(dialect, compiled, new() { ["p"] = "x" });
@@ -305,8 +305,8 @@ public class ClientBindFamilyTests
     [MemberData(nameof(Dialects))]
     public void Comparison_of_binds_only_is_refused_at_compile(TargetSqlDialect dialect)
     {
-        Assert.Throws<RowPolicyExpressionRejectedException>(() => new ClientListHarness().Compile(dialect, "SELECT id FROM orders WHERE __param_a = __param_b"));
-        Assert.Throws<RowPolicyExpressionRejectedException>(() => new ClientListHarness().Compile(dialect, "SELECT id FROM orders WHERE __param_a = NULL"));
+        Assert.Throws<RowPolicyExpressionRejectedException>(() => new ClientListHarness(ordersRowPolicy: true).Compile(dialect, "SELECT id FROM orders WHERE __param_a = __param_b"));
+        Assert.Throws<RowPolicyExpressionRejectedException>(() => new ClientListHarness(ordersRowPolicy: true).Compile(dialect, "SELECT id FROM orders WHERE __param_a = NULL"));
     }
 
     [Theory]
@@ -320,7 +320,7 @@ public class ClientBindFamilyTests
             "SELECT id FROM orders WHERE NOT __param_p"
         })
         {
-            var compiled = new ClientListHarness().Compile(dialect, shape);
+            var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, shape);
             Assert.Throws<GovernedSqlException>(() => Bind(dialect, compiled, new() { ["p"] = "abc" }));
             Bind(dialect, compiled, new() { ["p"] = true });
         }
@@ -330,7 +330,7 @@ public class ClientBindFamilyTests
     public void Databricks_binder_applies_the_same_checks()
     {
         const TargetSqlDialect dialect = TargetSqlDialect.Databricks;
-        var compiled = new ClientListHarness().Compile(dialect, BranchShape);
+        var compiled = new ClientListHarness(ordersRowPolicy: true).Compile(dialect, BranchShape);
 
         Assert.Throws<GovernedSqlException>(() => Bind(dialect, compiled, new() { ["p"] = "abc" }));
         Bind(dialect, compiled, new() { ["p"] = "42" });

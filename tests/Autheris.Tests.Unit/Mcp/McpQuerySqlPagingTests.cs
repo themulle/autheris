@@ -442,10 +442,6 @@ public sealed partial class McpQuerySqlPagingTests
         var otherUser = CreateSession("S-1-5-21-1055-OTHER");
         AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql, next = cursor }), otherUser));
 
-        // Wrong tenant
-        var otherTenant = CreateSession("S-1-5-21-1055-OWNER");
-        AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql, next = cursor }), otherTenant));
-
         // Modified SQL text
         const string alteredSql = "SELECT id, name FROM sales.public.orders ORDER BY id DESC";
         AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql = alteredSql, next = cursor }), ownerSession));

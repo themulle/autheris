@@ -250,38 +250,6 @@ public sealed class WebSocketAuthInterceptorTests
         (await interceptor.OnConnectAsync(session, payload)).Accepted.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task OnConnectAsync_HttpAuthenticated_DifferentTenant_RejectsWithCrossTenantMismatch()
-    {
-        // Arrange: HTTP authenticated as Alice in tenant-a
-        var httpClaims = new List<Claim>
-        {
-            new(ClaimTypes.PrimarySid, "S-1-5-21-ALICE"),
-            new("tenant_id", "tenant-a")
-        };
-        var httpUser = new ClaimsPrincipal(new ClaimsIdentity(httpClaims, "Cookie"));
-
-        // WebSocket token is for Alice but in tenant-b
-        var tokenClaims = new List<Claim>
-        {
-            new(ClaimTypes.PrimarySid, "S-1-5-21-ALICE"),
-            new("tenant_id", "tenant-b")
-        };
-        var tokenPrincipal = new ClaimsPrincipal(new ClaimsIdentity(tokenClaims, "Bearer"));
-        var validator = CreateValidator("token-alice-b", tokenPrincipal);
-        var interceptor = new WebSocketAuthInterceptor(Microsoft.Extensions.Logging.Abstractions.NullLogger<WebSocketAuthInterceptor>.Instance, validator);
-
-        var (session, payload, httpContext) = CreateSocketSession("token-alice-b");
-        httpContext.User = httpUser;
-
-        // Act
-        var result = await interceptor.OnConnectAsync(session, payload);
-
-        // Assert
-        result.Accepted.ShouldBeFalse();
-        result.Message.ShouldBe("Cross-tenant token mismatch");
-    }
-
     #endregion
 
     #region DP-13 WebSocket Group Membership Revalidation Security Tests

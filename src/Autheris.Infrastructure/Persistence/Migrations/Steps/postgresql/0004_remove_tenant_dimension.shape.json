@@ -1468,7 +1468,7 @@
   {
    "op": "addIndex",
    "table": "data_products",
-   "name": "uq_data_products_id",
+   "name": "ux_data_products_id",
    "unique": true,
    "columns": [
     "id"
@@ -1478,7 +1478,7 @@
   {
    "op": "addIndex",
    "table": "doc_links",
-   "name": "idx_doc_links_source_v4",
+   "name": "ix_doc_links_source_v4",
    "unique": false,
    "columns": [
     "source_kind",
@@ -1491,7 +1491,7 @@
   {
    "op": "addIndex",
    "table": "doc_links",
-   "name": "idx_doc_links_target_v4",
+   "name": "ix_doc_links_target_v4",
    "unique": false,
    "columns": [
     "target_domain",
@@ -1652,7 +1652,7 @@
   {
    "op": "addIndex",
    "table": "identity_groups",
-   "name": "ix_identity_groups_realm_object_sid",
+   "name": "ux_identity_groups_realm_object_sid",
    "unique": true,
    "columns": [
     "realm_id",
@@ -1674,7 +1674,7 @@
   {
    "op": "addIndex",
    "table": "identity_users",
-   "name": "ix_identity_users_realm_entra_oid",
+   "name": "ux_identity_users_realm_entra_oid",
    "unique": true,
    "columns": [
     "realm_id",
@@ -1685,7 +1685,7 @@
   {
    "op": "addIndex",
    "table": "identity_users",
-   "name": "ix_identity_users_realm_immutable_id",
+   "name": "ux_identity_users_realm_immutable_id",
    "unique": true,
    "columns": [
     "realm_id",
@@ -1696,7 +1696,7 @@
   {
    "op": "addIndex",
    "table": "identity_users",
-   "name": "ix_identity_users_realm_object_sid",
+   "name": "ux_identity_users_realm_object_sid",
    "unique": true,
    "columns": [
     "realm_id",
@@ -1707,7 +1707,7 @@
   {
    "op": "addIndex",
    "table": "identity_users",
-   "name": "ix_identity_users_realm_upn",
+   "name": "ux_identity_users_realm_upn",
    "unique": true,
    "columns": [
     "realm_id",

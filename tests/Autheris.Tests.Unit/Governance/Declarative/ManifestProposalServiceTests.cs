@@ -391,19 +391,6 @@ public sealed class ManifestProposalServiceTests
     }
 
     [Fact]
-    public async Task Foreign_tenant_cannot_read_or_decide()
-    {
-        var sut = Sut();
-        var proposal = await sut.SubmitAsync(It(), Manifest(Policy()));
-        var foreign = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("tenant_id", "other-tenant"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-DG-FOREIGN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
-
-        await Should.ThrowAsync<ManifestProposalNotFoundException>(() => sut.GetAsync(foreign, proposal.Id));
-        await Should.ThrowAsync<ManifestProposalNotFoundException>(() => sut.ConfirmAsync(foreign, proposal.Id));
-        _consents.ReplaceCalls.ShouldBe(0);
-    }
-
-    [Fact]
     public async Task ListDecidable_ExcludesOwnSubmissions_RequiresGovernanceAdmin()
     {
         // SEC-1621-10
@@ -418,18 +405,6 @@ public sealed class ManifestProposalServiceTests
         (await sut.ListDecidableAsync(It(), 50)).Items.ShouldBeEmpty();
         (await sut.ListDecidableAsync(Caller("S-1-5-21-ROOT", "ClusterAdmin"), 50)).Items.ShouldBeEmpty();
         (await sut.ListDecidableAsync(new ClaimsPrincipal(new ClaimsIdentity()), 50)).Items.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task ListDecidable_ForeignTenantNeverReturned()
-    {
-        // SEC-1621-10: the tenant is the caller's own; a decider of another tenant sees nothing.
-        var sut = Sut();
-        await sut.SubmitAsync(It(), Manifest(Policy()));
-        var foreignDg = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("tenant_id", "other-tenant"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FOREIGN-DG"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
-
-        (await sut.ListDecidableAsync(foreignDg, 50)).Items.ShouldBeEmpty();
     }
 
     private Task SeedPendingAsync(string submitter, int count, string prefix, int firstAgeMinutes)

@@ -45,7 +45,7 @@ public sealed class AsyncJobOwnerIndexTests : IDisposable
         timeProvider: _time);
 
     private static ClaimsPrincipal User(string sid) => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.NameIdentifier, sid), new Claim("sub", sid), new Claim("tenant_id", "t")], "Test"));
+        [new Claim(ClaimTypes.NameIdentifier, sid), new Claim("sub", sid)], "Test"));
 
     [Fact]
     public async Task JobSubmittedOnNodeA_IsListedOnNodeB()
@@ -59,7 +59,6 @@ public sealed class AsyncJobOwnerIndexTests : IDisposable
         listed.Select(j => j.JobId).ShouldBe([job.JobId]);
         listed[0].Query.ShouldBeEmpty();
         (await b.ListOwnJobsAsync("bob")).ShouldBeEmpty();
-        (await b.ListOwnJobsAsync("alice")).ShouldBeEmpty();
     }
 
     [Fact]
@@ -77,14 +76,14 @@ public sealed class AsyncJobOwnerIndexTests : IDisposable
 
     [Fact]
     [Trait("Category", "Security")]
-    public void IndexKey_HoldsNoRawOwnerAndIsTenantScoped()
+    public void IndexKey_HoldsNoRawOwnerAndIsOwnerScoped()
     {
         var key = AsyncQueryJobManager.OwnerIndexKey("S-1-5-21-1000-1000-1000-1001");
 
         key.ShouldNotContain("S-1-5-21");
-        key.ShouldStartWith("asyncjobowner:t:");
+        key.ShouldStartWith("asyncjobowner:v2:");
         AsyncQueryJobManager.OwnerIndexKey("s-1-5-21-1000-1000-1000-1001").ShouldBe(key);
-        AsyncQueryJobManager.OwnerIndexKey("S-1-5-21-1000-1000-1000-1001").ShouldNotBe(key);
+        AsyncQueryJobManager.OwnerIndexKey("S-1-5-21-1000-1000-1000-1002").ShouldNotBe(key);
     }
 
     [Fact]

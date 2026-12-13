@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Threading;
@@ -429,8 +428,6 @@ public sealed class AccessAuditMiddlewareTests
         await _auditRepo.DidNotReceive().RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>());
     }
 
-    private const string MalformedTenant = "evil<script>tenant";
-
     private async Task<AuditLogEntry> RunWithClaimsAsync(int status, Action<DefaultHttpContext>? configure, params Claim[] claims)
     {
         AuditLogEntry? recorded = null;
@@ -450,17 +447,6 @@ public sealed class AccessAuditMiddlewareTests
     }
 
     [Fact]
-    public async Task InvokeAsync_ValidTenantIdWithConflictingMalformedTid_IsFlaggedInvalid_NeverAttributedToEither()
-    {
-        var entry = await RunWithClaimsAsync(200, null,
-            new Claim("sid", "S-1-5-21-USER1"),
-            new Claim("tenant_id", "tenant-a"),
-            new Claim("tid", MalformedTenant));
-        entry.DetailsJson.ShouldContain("INVALID");
-        entry.DetailsJson.ShouldNotContain("evil");
-    }
-
-    [Fact]
     public async Task InvokeAsync_UsesTenantFromResolvedSecurityPrincipalContext()
     {
         var entry = await RunWithClaimsAsync(200,
@@ -473,20 +459,6 @@ public sealed class AccessAuditMiddlewareTests
             },
             new Claim("sid", "S-1-5-21-USER1"),
             new Claim("tid", "tenant-claim"));
-    }
-
-    [Fact]
-    public async Task InvokeAsync_MalformedTenantClaim_And403_RecordsDenyWithoutRawValue()
-    {
-        var entry = await RunWithClaimsAsync(403, null,
-            new Claim("sid", "S-1-5-21-USER1"),
-            new Claim("tid", MalformedTenant));
-
-        entry.Decision.ShouldBe("DENY");
-        entry.EventType.ShouldBe(AuditEventTypes.AuthzEndpointDenied);
-        entry.DetailsJson.ShouldContain("\"tenantClaim\":\"INVALID\"");
-        entry.DetailsJson.ShouldNotContain("evil");
-        entry.DetailsJson.ShouldNotContain("script");
     }
 
     [Theory]
@@ -589,18 +561,6 @@ public sealed class AccessAuditMiddlewareTests
             AuthenticationScheme = "Bearer"
         };
         return (context, auditContext);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void TenantOverride_AddsOverrideDetailsWithoutSecrets()
-    {
-        // SEC-1625-09
-        var (context, auditContext) = ContextWithPrincipal(overridden: true);
-        AccessAuditMiddleware.ResolveSecurityContext(context, auditContext);
-        auditContext.AdditionalDetails["tenantOverride"].ShouldBe(true);
-        auditContext.AdditionalDetails["homeTenant"].ShouldBe("tenant-a");
-        auditContext.AdditionalDetails.Keys.Where(k => k.Contains("header", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty();
     }
 
     [Fact]

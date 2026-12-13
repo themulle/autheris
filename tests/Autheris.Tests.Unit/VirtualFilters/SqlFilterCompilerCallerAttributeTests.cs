@@ -112,13 +112,6 @@ public sealed class SqlFilterCompilerCallerAttributeTests
             .Message.ShouldContain("not registered");
 
     [Fact]
-    public void AttributeOfAnotherTenant_IsRefused()
-    {
-        var other = new CallerAttributeSnapshot(1, [CallerAttributeTestSupport.Definition("dept", "claims", CallerAttributeType.Text, CallerAttributeCardinality.Scalar, 1, 60) with { }], []);
-        Should.Throw<ArgumentException>(() => Validate(Scalar, other));
-    }
-
-    [Fact]
     public void FeatureOff_NoSnapshot_RefusesAPlaceholder() =>
         Should.Throw<ArgumentException>(() => SqlFilterCompiler.Validate(SqlFilter(Scalar), Catalog)).Message.ShouldContain("not available");
 

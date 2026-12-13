@@ -87,7 +87,7 @@ internal sealed class KeySourceStubFixture
 
     private static readonly VirtualFilter DavidInstance = VirtualFilterModelTests.DavidFilter() with { };
 
-    internal GatewayOptions Options(int maxKeys = 50_000, bool requireTenantColumn = false, IEnumerable<string>? exempt = null, string? connectionString = null) => new()
+    internal GatewayOptions Options(int maxKeys = 50_000, string? connectionString = null) => new()
     {
         DataSources = new SqlDataSourceOptions
         {

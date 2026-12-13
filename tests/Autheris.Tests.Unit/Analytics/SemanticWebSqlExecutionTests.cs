@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Analytics;
+﻿namespace Autheris.Tests.Unit.Analytics;
 
 using System;
 using System.Collections.Generic;
@@ -423,35 +423,23 @@ public sealed class SemanticWebSqlExecutionTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Issue1762_FullForm_OwnTenantSchemaAccepted_ForeignHashAnswersLikeUnknownModel()
+    public async Task Issue1762_FullForm_DomainSchemaAccepted_LikeShortForm()
     {
         var (_, _, webSql) = await CreateHarnessAsync();
-        var own = SemanticVirtualTables.DomainSchema();
-        var foreign = SemanticVirtualTables.DomainSchema();
+        var schema = SemanticVirtualTables.DomainSchema();
 
-        var ownResult = await webSql.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest($"SELECT region, MEASURE(total_revenue) AS rev FROM semantic.{own}.orders GROUP BY region"),
+        var fullResult = await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest($"SELECT region, MEASURE(total_revenue) AS rev FROM semantic.{schema}.orders GROUP BY region"),
             MakeUser());
         var shortResult = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("SELECT region, MEASURE(total_revenue) AS rev FROM semantic.orders GROUP BY region"),
             MakeUser());
-        ownResult.RowCount.ShouldBe(shortResult.RowCount);
+        fullResult.RowCount.ShouldBe(shortResult.RowCount);
 
-        var foreignEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
-            webSql.ExecuteQueryBufferedAsync(
-                new GovernedSqlQueryRequest($"SELECT region, MEASURE(total_revenue) AS rev FROM semantic.{foreign}.orders GROUP BY region"),
-                MakeUser()));
-        var foreignMetricsEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
-            webSql.ExecuteQueryBufferedAsync(
-                new GovernedSqlQueryRequest($"SELECT region, MEASURE(total_revenue) AS rev FROM semantic.{foreign}.metrics GROUP BY region"),
-                MakeUser()));
-        var unknownEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
+        await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             webSql.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT region, MEASURE(total_revenue) AS rev FROM semantic.nonexistent_model GROUP BY region"),
                 MakeUser()));
-
-        foreignEx.Message.ShouldBe(unknownEx.Message);
-        foreignMetricsEx.Message.ShouldBe(unknownEx.Message);
     }
 
     [Fact]

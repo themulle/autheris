@@ -7,7 +7,7 @@ using TrinoSqlEngine.Tests.Security;
 using Xunit;
 
 /// <summary>
-/// A user condition in a DML WHERE clause is grouped, so that it cannot absorb the injected tenant predicate by operator
+/// A user condition in a DML WHERE clause is grouped, so that it cannot absorb the injected row-policy predicate by operator
 /// precedence (OR below AND), and composite operands keep their parentheses. Asserted on the compiled text of the AST path.
 /// </summary>
 [Trait("Category", "SqlGate")]
@@ -15,10 +15,16 @@ using Xunit;
 [RowPolicyGuardOff]
 public sealed class AstSecurityDmlPrecedenceTests
 {
-    private static CompiledSql Compile(TargetSqlDialect dialect, string sql) => new ProbeEnv(dialect).Compile(sql);
+    /// <summary>Orders carries the row policy "Region = EU", the injected predicate a user condition must never absorb.</summary>
+    private static CompiledSql Compile(TargetSqlDialect dialect, string sql)
+    {
+        var env = new ProbeEnv(dialect);
+        env.RegionPolicy();
+        return env.Compile(sql);
+    }
 
-    private static void TenantIsBound(CompiledSql compiled) =>
-        Assert.Contains(compiled.Parameters, p => true);
+    private static void PolicyIsBound(CompiledSql compiled) =>
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "EU"));
 
     private static string Flatten(string sql) => Regex.Replace(sql, @"\s+", " ");
 
@@ -35,7 +41,7 @@ public sealed class AstSecurityDmlPrecedenceTests
         var compiled = Compile(dialect, "UPDATE orders SET status = 'cancelled' WHERE (id = 1 OR amount = 2) IN (TRUE)");
 
         Assert.Matches(@"(?i)" + @"\(" + Id + @"\s*=\s*\S+\s+OR\s+" + Amount + @"\s*=\s*\S+\)\s+IN", Flatten(compiled.Sql));
-        TenantIsBound(compiled);
+        PolicyIsBound(compiled);
     }
 
     [Theory]
@@ -45,9 +51,9 @@ public sealed class AstSecurityDmlPrecedenceTests
     {
         var compiled = Compile(dialect, "DELETE FROM orders WHERE amount > 10 OR status = 'pending'");
 
-        // The user condition is grouped: (amount > ? OR status = ?) AND (tenant predicate)
+        // The user condition is grouped: (amount > ? OR status = ?) AND (policy predicate)
         Assert.Matches(@"(?i)" + @"\(" + Amount + @"\s*>\s*\S+\s+OR\s+" + Status + @"\s*=\s*\S+\)\s+AND", Flatten(compiled.Sql));
-        TenantIsBound(compiled);
+        PolicyIsBound(compiled);
     }
 
     [Theory]
@@ -58,7 +64,7 @@ public sealed class AstSecurityDmlPrecedenceTests
         var compiled = Compile(dialect, "DELETE FROM orders WHERE (id + amount) IN (SELECT code FROM lookup)");
 
         Assert.Matches(@"(?i)" + @"\(" + Id + @"\s*\+\s*" + Amount + @"\)\s+IN", Flatten(compiled.Sql));
-        TenantIsBound(compiled);
+        PolicyIsBound(compiled);
     }
 
     [Theory]
@@ -69,6 +75,6 @@ public sealed class AstSecurityDmlPrecedenceTests
         var compiled = Compile(dialect, "UPDATE orders SET status = 'active' WHERE (id + amount) BETWEEN 1 AND 10");
 
         Assert.Matches(@"(?i)" + @"\(" + Id + @"\s*\+\s*" + Amount + @"\)\s+BETWEEN", Flatten(compiled.Sql));
-        TenantIsBound(compiled);
+        PolicyIsBound(compiled);
     }
 }

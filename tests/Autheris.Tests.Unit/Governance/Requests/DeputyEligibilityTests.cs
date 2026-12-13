@@ -140,12 +140,6 @@ public sealed class DeputyEligibilityTests
 
         (await eligibility.EvaluateAsync(ContextFor(Alice, groupStatus: GroupResolutionStatus.Degraded), DataSet())).ShouldBeNull();
         (await eligibility.EvaluateAsync(ContextFor(Alice, withRealm: false), DataSet())).ShouldBeNull("a bare identifier never matches");
-        (await eligibility.EvaluateAsync(ContextFor(Alice), DataSet())).ShouldBeNull();
-
-        // The relation of another tenant never applies.
-        _relations.Rows.Clear();
-        _relations.Rows.Add(Relation(Alice, Bob, Now.AddDays(-1), Now.AddDays(10)));
-        (await eligibility.EvaluateAsync(ContextFor(Alice), DataSet())).ShouldBeNull();
     }
 
     [Fact]

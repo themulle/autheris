@@ -183,6 +183,7 @@ internal static partial class GovernanceDdlScan
     [GeneratedRegex(@"\bCREATE\s+(?<unique>UNIQUE\s+)?(?:(?:NON)?CLUSTERED\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?<name>\w+)", RegexOptions.IgnoreCase)]
     private static partial Regex CreateIndex();
 
-    [GeneratedRegex(@"\bCONSTRAINT\s+(?<name>\[?\w+\]?)", RegexOptions.IgnoreCase)]
+    // A DROP CONSTRAINT names an existing object (possibly an engine-generated name such as <c>t_pkey</c>), not a new one.
+    [GeneratedRegex(@"(?<!\bDROP\s+)\bCONSTRAINT\s+(?<name>\[?\w+\]?)", RegexOptions.IgnoreCase)]
     private static partial Regex NamedConstraint();
 }

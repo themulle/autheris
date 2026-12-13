@@ -55,7 +55,7 @@ public sealed class ColumnClassificationServiceTests
 
         f.Store.Writes.Select(w => w.Source).ShouldBe(["OWNER", "ADMIN"]);
         ClassificationSource.Rank("OWNER").ShouldBe(ClassificationSource.Rank("ADMIN"));
-        f.Store.Writes.ShouldAllBe(w => w.Scope == "tenant-a" && !w.OwnSourceRemovalsOnly);
+        f.Store.Writes.ShouldAllBe(w => w.Scope == ClassificationScopes.Local && !w.OwnSourceRemovalsOnly);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed class ColumnClassificationServiceTests
     }
 
     [Fact]
-    public async Task Global_RequiresClusterAdmin()
+    public async Task Global_RequiresGatewayAdmin()
     {
         var f = Create();
 
@@ -103,7 +103,7 @@ public sealed class ColumnClassificationServiceTests
         denied.ErrorCode.ShouldBe(ColumnClassificationService.ScopeForbiddenCode);
         f.Store.Writes.ShouldBeEmpty();
 
-        (await Apply(f, ClusterAdmin(), Add("PII"), scope: ClassificationAdminScope.Global)).Status.ShouldBe(DomainServiceStatus.Ok);
+        (await Apply(f, GatewayAdmin(), Add("PII"), scope: ClassificationAdminScope.Global)).Status.ShouldBe(DomainServiceStatus.Ok);
         f.Store.Writes.ShouldHaveSingleItem().Scope.ShouldBe("*");
     }
 
@@ -224,30 +224,16 @@ public sealed class ColumnClassificationServiceTests
     }
 
     [Fact]
-    public async Task TenantMismatch_404()
+    public async Task UnknownColumn_And_ColumnWithoutMetadata_Return_IdenticalProblem()
     {
-        var f = Create(tableOwnerTenant: "tenant-b");
-
-        var result = await Apply(f, GovernanceAdmin(), Add("PII"));
-
-        result.Status.ShouldBe(DomainServiceStatus.NotFound);
-        result.ErrorCode.ShouldBe(ColumnClassificationService.ColumnNotFoundCode);
-        f.Store.Writes.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task UnknownColumn_And_ForeignColumn_Return_IdenticalProblem()
-    {
-        var foreign = Create(tableOwnerTenant: "tenant-b");
         var f = Create();
 
         var unknownId = await Apply(f, GovernanceAdmin(), Add("PII"), columnId: Guid.NewGuid());
         var noMetadata = await Apply(f, GovernanceAdmin(), Add("PII"), columnId: UnknownColumnId);
-        var foreignColumn = await Apply(foreign, GovernanceAdmin(), Add("PII"));
         var notAGuid = await f.Service.ApplyAsync(
             ColumnClassificationCaller.Manual(GovernanceAdmin(), ClassificationAdminScope.Local), ColumnRef.ById("col-x"), Add("PII"), dryRun: false);
 
-        foreach (var other in new[] { noMetadata, foreignColumn, notAGuid })
+        foreach (var other in new[] { noMetadata, notAGuid })
         {
             other.Status.ShouldBe(unknownId.Status);
             other.ErrorCode.ShouldBe(unknownId.ErrorCode);
@@ -258,15 +244,9 @@ public sealed class ColumnClassificationServiceTests
     }
 
     [Fact]
-    public async Task ForeignColumnWithInvalidBody_Is404Not422()
+    public async Task InvalidBody_IsForbiddenWithoutAuthority_AndInvalidForAnAuthorizedCaller()
     {
-        var foreign = Create(tableOwnerTenant: "tenant-b");
         var malformed = ColumnClassificationEdit.Malformed("probe");
-
-        (await Apply(foreign, GovernanceAdmin(), malformed)).Status.ShouldBe(DomainServiceStatus.NotFound);
-        (await Apply(foreign, GovernanceAdmin(), Add("NOT_A_CODE"))).Status.ShouldBe(DomainServiceStatus.NotFound);
-        (await Apply(foreign, Stranger(), malformed)).Status.ShouldBe(DomainServiceStatus.NotFound);
-
         var own = Create();
         (await Apply(own, Stranger(), malformed)).Status.ShouldBe(DomainServiceStatus.Forbidden);
         (await Apply(own, GovernanceAdmin(), malformed)).Status.ShouldBe(DomainServiceStatus.Invalid);

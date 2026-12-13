@@ -81,18 +81,6 @@ public sealed class ClassificationDecisionEndpointTests
         _stateMachine.Requests.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task ForeignTenantProposal_Equals_Unknown()
-    {
-        // SEC-1621-7
-        var proposal = await SeedAsync();
-        var foreign = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-B", "GovernanceAdmin", """{"action":"REJECT"}"""));
-        var unknown = await DecideAsync(Guid.NewGuid(), Context("S-1-5-21-ADMIN-B", "GovernanceAdmin", """{"action":"REJECT"}"""));
-
-        foreign.ShouldBe(unknown);
-        foreign.Status.ShouldBe(StatusCodes.Status404NotFound);
-    }
-
     [Theory]
     [InlineData("""{"action":"APPROVE","proposal":{"status":"CLASSIFIED"}}""")]
     [InlineData("""{"action":"APPROVE","reviewerSid":"S-1-5-21-SOMEONE-ELSE"}""")]

@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog.Discovery;
+﻿namespace Autheris.Tests.Unit.Catalog.Discovery;
 
 using System;
 using System.Collections.Generic;
@@ -86,8 +86,7 @@ public sealed class ProcedureDiscoveryTests
         var tables = new FakeDiscoveryTableRepository();
         var orders = DiscoveryTestBuilder.MakeTable("sales", "orders");
         var hidden = DiscoveryTestBuilder.MakeTable("sales", "hidden_orders", hidden: true);
-        var foreign = DiscoveryTestBuilder.MakeTable("sales", "foreign_orders");
-        tables.Tables.AddRange([orders, hidden, foreign]);
+        tables.Tables.AddRange([orders, hidden]);
 
         var catalog = new FakeProcedureCatalog([
             MakeProc("get_orders", "sales", ProcedureMode.Read, ProcedureState.Active, "dbo.orders", "dbo.orders"),
@@ -95,8 +94,7 @@ public sealed class ProcedureDiscoveryTests
             MakeProc("disabled_proc", "sales", ProcedureMode.Read, ProcedureState.Disabled, "dbo.orders", "dbo.orders"),
             MakeProc("write_proc", "sales", ProcedureMode.Write, ProcedureState.Active, "dbo.orders", "dbo.orders"),
             MakeProc("empty_governed", "sales", ProcedureMode.Read, ProcedureState.Active, null),
-            MakeProc("uses_hidden", "sales", ProcedureMode.Read, ProcedureState.Active, "dbo.hidden_orders", "dbo.hidden_orders"),
-            MakeProc("uses_foreign", "sales", ProcedureMode.Read, ProcedureState.Active, "dbo.foreign_orders", "dbo.foreign_orders")
+            MakeProc("uses_hidden", "sales", ProcedureMode.Read, ProcedureState.Active, "dbo.hidden_orders", "dbo.hidden_orders")
         ]);
 
         var pdp = new FakeAccessDecisionPoint(req =>

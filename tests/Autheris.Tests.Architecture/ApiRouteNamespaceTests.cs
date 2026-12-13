@@ -36,7 +36,6 @@ public sealed partial class ApiRouteNamespaceTests
     [
         ("/api/v1/admin/trusted-documents", true, "ingress-denied: cluster-internal trusted document administration"),
         ("/api/v1/admin/tokens", true, "ingress-denied: cluster-internal token revocation"),
-        ("/api/v1/admin/tenant-registry", true, "ingress-denied: cluster-internal tenant registry administration"),
         ("/api/v1/admin/authz", false, "ingress-allowed: existing exposure, protected by the authorization policy"),
         ("/api/v1/admin/consent", false, "ingress-allowed: existing exposure, protected by the authorization policy"),
         ("/api/v1/admin/datasources", false, "ingress-allowed: existing exposure, protected by the authorization policy"),

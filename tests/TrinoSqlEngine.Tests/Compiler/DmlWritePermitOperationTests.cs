@@ -73,7 +73,7 @@ public class DmlWritePermitOperationTests
     {
         var compiled = Compile(sql, Permit(operation));
         Assert.StartsWith(sql[..6], compiled.Sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("TenantId", compiled.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(operation.ToString(), compiled.StatementClass.ToString());
     }
 
     [Theory]

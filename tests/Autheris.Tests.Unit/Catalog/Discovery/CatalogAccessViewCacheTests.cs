@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog.Discovery;
+﻿namespace Autheris.Tests.Unit.Catalog.Discovery;
 
 using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
@@ -142,7 +142,7 @@ public sealed class CatalogAccessViewCacheTests
     }
 
     [Fact]
-    public async Task AnotherUser_AnotherGroupSet_AnotherTenant_AndAnotherClaimSet_NeverShareAView()
+    public async Task AnotherUser_AnotherGroupSet_AndAnotherClaimSet_NeverShareAView()
     {
         var f = new Fixture(count: 20, granted: [3]);
         f.Consents.Active.Add(Fixture.Allow(Other, f.Tables[5].Identifier));
@@ -153,7 +153,6 @@ public sealed class CatalogAccessViewCacheTests
         (await f.FacetsAsync(Other)).TotalCount.ShouldBe(1);
         (await f.GrantedNamesAsync(Other)).ShouldBe(["t005"]);
         (await f.GrantedNamesAsync(Caller, groups: [GroupA])).ShouldBe(["t003", "t009"]);
-        (await f.GrantedNamesAsync(Caller)).ShouldBeEmpty();
 
         // Same user and groups, another scope claim: a separate view (the claim set is part of the key).
         var before = f.DiscoverDecisions;

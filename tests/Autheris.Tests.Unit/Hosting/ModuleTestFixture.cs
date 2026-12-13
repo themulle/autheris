@@ -549,7 +549,7 @@ internal static class ModulePackageBuilder
         IReadOnlyList<ModuleManifestFile>? files = null,
         string version = "1.2.0",
         string? hostVersion = null,
-        string abstractionsVersion = "1.0.0",
+        string abstractionsVersion = ModuleLoader.DefaultAbstractionsVersion,
         string? keyIdOverride = null,
         string? signatureOverride = null)
     {

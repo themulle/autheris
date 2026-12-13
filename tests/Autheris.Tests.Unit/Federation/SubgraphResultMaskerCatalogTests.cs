@@ -163,16 +163,6 @@ public sealed class SubgraphResultMaskerCatalogTests
     }
 
     [Fact]
-    public async Task TenantIsolation_OtherTenantClassificationNotApplied()
-    {
-        var masker = CreateMasker(CatalogWith("loyaltycode"));
-
-        var result = await masker.MaskResultDataAsync(Row(("loyaltyCode", "LC-1")), ReaderFor(), null) as IReadOnlyDictionary<string, object?>;
-
-        result!["loyaltyCode"].ShouldBe("LC-1");
-    }
-
-    [Fact]
     public async Task Admin_Unmasked()
     {
         var masker = CreateMasker(CatalogWith("loyaltycode"));
@@ -185,7 +175,7 @@ public sealed class SubgraphResultMaskerCatalogTests
     }
 
     [Fact]
-    public async Task CatalogFederatedMaskingCatalog_MapsSensitiveColumns_AndCachesPerTenant()
+    public async Task CatalogFederatedMaskingCatalog_MapsSensitiveColumns_AndCaches()
     {
         var repo = Substitute.For<ITableMetadataRepository>();
         var table = new TableMetadata
@@ -214,7 +204,7 @@ public sealed class SubgraphResultMaskerCatalogTests
             Arg.Any<CancellationToken>());
 
         await catalog.GetClassificationsAsync();
-        await repo.Received(2).QueryTablesAsync(
+        await repo.Received(1).QueryTablesAsync(
             Arg.Any<Autheris.Application.Catalog.CatalogTableQuery>(),
             Arg.Any<CancellationToken>());
     }

@@ -437,11 +437,13 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         var descriptor = new HttpEndpointDescriptor
         {
             BaseUrl = "https://api.example.com",
-            PathTemplate = "/tenants/{tenantId}/customers"
+            PathTemplate = "/keys/{apikey}/customers",
+            ApiKeyHeaderName = "apikey"
         };
 
+        // A name the gateway sets itself (the API key header) can never be supplied through a path placeholder.
         Should.Throw<SecurityException>(() =>
-            executor.BuildUrl(descriptor, new Dictionary<string, object?> { ["tenantId"] = "victim-tenant" }));
+            executor.BuildUrl(descriptor, new Dictionary<string, object?> { ["apikey"] = "attacker-key" }));
     }
 
     // =========================================================================

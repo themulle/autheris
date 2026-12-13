@@ -320,21 +320,6 @@ public sealed class ConsentApiEndpointSecurityTests
     }
 
     [Fact]
-    public async Task Foreign_tenant_request_same_as_missing()
-    {
-        await using var harness = ConsentApiTestHarness.Create();
-        var foreign = harness.SeedExternalRequest(harness.RegisteredSystemId, "ext-foreign-1");
-        var decider = ConsentApiTestHarness.BuildUserPrincipal("S-1-5-21-GOV-1", "GovernanceAdmin");
-
-        var foreignResp = await harness.DecideAsync(decider, foreign.Id, "APPROVE", "idem-foreign-1", ifMatch: null, expectedVersion: 1);
-        var missingResp = await harness.DecideAsync(decider, Guid.NewGuid(), "APPROVE", "idem-foreign-1", ifMatch: null, expectedVersion: 1);
-
-        missingResp.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
-        foreignResp.StatusCode.ShouldBe(missingResp.StatusCode);
-        Normalize(foreignResp.Body.Replace(foreign.Id.ToString("D"), "<id>")).ShouldBe(Normalize(missingResp.Body));
-    }
-
-    [Fact]
     public async Task Reason_codes_leak_no_third_party_data()
     {
         await using var harness = ConsentApiTestHarness.Create();

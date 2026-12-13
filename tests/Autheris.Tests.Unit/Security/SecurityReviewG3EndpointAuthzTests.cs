@@ -49,7 +49,8 @@ public class SecurityReviewG3EndpointAuthzTests
 
         GatewayPolicies.HasAnyRole(Ctx(["GatewayAdmin"]).User, GatewayPolicies.SchemaPublisherRoles).ShouldBeTrue();
         GatewayPolicies.HasAnyRole(Ctx(["GatewayAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeTrue();
-        GatewayPolicies.HasAnyRole(Ctx(["ClusterAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
+        // ClusterAdmin and TenantAdmin are accepted aliases of GatewayAdmin.
+        GatewayPolicies.HasAnyRole(Ctx(["ClusterAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeTrue();
         GatewayPolicies.HasAnyRole(Ctx(["SchemaPublisher"]).User, GatewayPolicies.SchemaPublisherRoles).ShouldBeTrue();
     }
 

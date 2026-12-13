@@ -467,27 +467,6 @@ public sealed class McpHybridToolsTests
     }
 
     [Fact]
-    [Trait("Category", "Security")]
-    public async Task ToolExecution_GetDataLineage_OtherTenantNeverSeesTheLineage()
-    {
-        var graph = new Autheris.Infrastructure.Lineage.LineageGraphStore();
-        graph.UpdateGraph([
-            new LineageNode("sales.raw.orders", "raw", LineageNodeType.Table, ["sales.mart.revenue"]),
-            new LineageNode("sales.mart.revenue", "RevenueOfA", LineageNodeType.Table, [])]);
-        StubVisibleDataset(new TableIdentifier("sales", "raw", "orders"));
-        StubVisibleDataset(new TableIdentifier("sales", "mart", "revenue"));
-        var handler = new McpToolExecutionHandler(
-            _sqlExecutionService, _dataQueryService, _catalogDiscoveryService, _apiDispatcherService, graph, _metadataRepo);
-        var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
-
-        var resultJson = await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "sales.mart.revenue", depth = 3 }), CreateSessionContext("user:frank"));
-
-        resultJson.ShouldContain("\"hasLineage\":false");
-        resultJson.ShouldNotContain("RevenueOfA");
-        resultJson.ShouldNotContain("sales.raw.orders");
-    }
-
-    [Fact]
     public async Task ToolExecution_DescribeApiAndInvokeApi_InspectsAndDispatches()
     {
         var handler = new McpToolExecutionHandler(

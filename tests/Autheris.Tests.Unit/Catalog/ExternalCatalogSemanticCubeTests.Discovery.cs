@@ -144,23 +144,6 @@ public sealed partial class ExternalCatalogSemanticCubeTests
     }
 
     [Fact]
-    [Trait("Category", "Security")]
-    public async Task Issue1762_Foreign_tenant_short_name_answers_like_unknown_model()
-    {
-        using var rig = BuildRig(AllowOnly(id => id == OrdersBase), webSql: true);
-        await IngestAsync(rig);
-        var tenantB = DiscoveryTestBuilder.User(CallerSid.Value, ["Analyst"]);
-
-        var foreignShort = await Should.ThrowAsync<TableNotFoundException>(() => rig.McpCatalog.DescribeDatasetAsync(tenantB, "orders"));
-        var foreignFull = await Should.ThrowAsync<TableNotFoundException>(() =>
-            rig.McpCatalog.DescribeDatasetAsync(tenantB, SemanticVirtualTables.IdentifierFor("orders").ToString()));
-        var unknown = await Should.ThrowAsync<TableNotFoundException>(() => rig.McpCatalog.DescribeDatasetAsync(tenantB, "no_such_model"));
-
-        foreignShort.GetType().ShouldBe(unknown.GetType());
-        foreignFull.GetType().ShouldBe(unknown.GetType());
-    }
-
-    [Fact]
     public async Task Describe_names_the_semantic_query_path_instead_of_row_access()
     {
         using var rig = BuildRig(AllowOnly(id => id == OrdersBase), webSql: true);

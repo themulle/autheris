@@ -35,6 +35,8 @@ public sealed class DocsOptionsValidatorTests
             TombstoneRetentionHours = nonPositive,
             Quota = new DocsQuotaOptions
             {
+                MaxDocuments = nonPositive,
+                MaxBytes = nonPositive
             }
         };
 
@@ -49,25 +51,26 @@ public sealed class DocsOptionsValidatorTests
         result.Failures.ShouldContain(f => f.Contains("MaxBundleEntries"));
         result.Failures.ShouldContain(f => f.Contains("MaxBundleUncompressedBytes"));
         result.Failures.ShouldContain(f => f.Contains("TombstoneRetentionHours"));
-        result.Failures.ShouldContain(f => f.Contains("Quota:MaxDocumentsPerTenant"));
-        result.Failures.ShouldContain(f => f.Contains("Quota:MaxBytesPerTenant"));
+        result.Failures.ShouldContain(f => f.Contains("Quota:MaxDocuments"));
+        result.Failures.ShouldContain(f => f.Contains("Quota:MaxBytes"));
     }
 
     [Fact]
-    public void Rejects_document_limit_above_tenant_byte_quota()
+    public void Rejects_document_limit_above_byte_quota()
     {
         var options = new DocsOptions
         {
             MaxDocumentBytes = 10_000_000,
             Quota = new DocsQuotaOptions
             {
+                MaxBytes = 5_000_000
             }
         };
 
         var result = _validator.Validate(null, options);
 
         result.Failed.ShouldBeTrue();
-        result.Failures.ShouldContain(f => f.Contains("Docs:MaxDocumentBytes must not exceed Docs:Quota:MaxBytesPerTenant"));
+        result.Failures.ShouldContain(f => f.Contains("Docs:MaxDocumentBytes must not exceed Docs:Quota:MaxBytes"));
     }
 
     [Theory]

@@ -31,7 +31,6 @@ internal sealed class GrantListHarness
     public static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
     public static readonly TableIdentifier Payroll = new("hr", "dbo", "payroll");
     public static readonly TableIdentifier Missing = new("none", "dbo", "missing");
-    public static readonly TableIdentifier ForeignTenantTable = new("other", "dbo", "tenantb");
     public static readonly TableIdentifier HiddenTable = new("hidden", "dbo", "secret");
 
     private readonly HashSet<TableIdentifier> _approverFor = [];
@@ -146,5 +145,6 @@ internal sealed class GrantListHarness
     private static TableMetadata Meta(TableIdentifier id) => new()
     {
         Table = new Table { SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, IsActive = true },
-        Identifier = id    };
+        Identifier = id
+    };
 }

@@ -140,38 +140,6 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
         await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewayNotImplementedException>(() => executor.ExecuteAsync(context));
     }
 
-    [Fact]
-    public async Task E3_DeltaExecutor_DropsFilesWithoutTenantEvidenceAndNeverStampsSessionTenant()
-    {
-        var (executor, context) = NewDelta("tenantId",
-        [
-            DFile("no-evidence.parquet"),
-            DFile("overlap.parquet", min: new Dictionary<string, string> { ["tenantId"] = "a" }, max: new Dictionary<string, string> { ["tenantId"] = "z" }),
-            DFile("owned.parquet", min: new Dictionary<string, string> { ["tenantId"] = "tenant-1" }, max: new Dictionary<string, string> { ["tenantId"] = "tenant-1" })
-        ]);
-
-        var rows = await executor.ExecuteAsync(context);
-
-        rows.Count.ShouldBe(1);
-        rows[0]["tenantId"].ShouldBe("tenant-1"); // taken from the stored statistics, not stamped
-    }
-
-    [Fact]
-    public async Task E3_DeltaExecutor_HonoursTheTablesTenantColumnName()
-    {
-        var (executor, context) = NewDelta("tenant_id",
-        [
-            DFile("a.parquet", new Dictionary<string, string> { ["tenant_id"] = "tenant-1" }),
-            DFile("b.parquet", new Dictionary<string, string> { ["tenant_id"] = "tenant-2" }),
-            DFile("c.parquet") // legacy-named column absent: no evidence
-        ]);
-
-        var rows = await executor.ExecuteAsync(context);
-
-        rows.Count.ShouldBe(1);
-        rows[0]["tenant_id"].ShouldBe("tenant-1");
-    }
-
     // ------------------------------------------------------------------ D-1 (semantic cache hit)
 
     // ------------------------------------------------------------------ D-2 (result column sources)
@@ -185,7 +153,6 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
             type: int
             description: Customer number
         context:
-          tenant_id: TenantId
           user_sid: ActorSid
         result_table: sales.orders
         cleared_columns: [order_id]
@@ -337,45 +304,6 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
         new HttpContextClientIpResolver(accessor).ResolveClientIp().ShouldBe(IPAddress.None);
     }
 
-    // ------------------------------------------------------------------ D-3 (tenant-scoped HMAC)
-
-    [Fact]
-    public async Task D3_ProcedureHmacPseudonymsAreTenantScoped()
-    {
-        var sources = new Dictionary<string, ResultColumnSource>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["salary"] = new("sales", "orders", "salary")
-        };
-        var f = NewProc(sources, ["salary"]);
-        f.Tables.Add(new TableMetadata
-        {
-            Identifier = new("default", "sales", "orders"),
-            Columns = [new TableColumn { ColumnName = "order_id" }, new TableColumn { ColumnName = "salary" }, new TableColumn { ColumnName = "name" }, new TableColumn { ColumnName = "title" }],
-            ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["salary"] = new MaskingRule { RuleType = "HMAC_SHA256", HmacKeyId = "k1" }
-            }
-        });
-
-        await f.Create().ExecuteAsync("get_orders", Inputs, ProcUser());
-
-        f.MaskRules.ShouldNotBeEmpty();
-        f.MaskRules[0].HmacKeyId.ShouldBe("k1|tenant:tenant-1");
-    }
-
-    [Fact]
-    public void D3_TenantScoping_IsIdempotentAndLeavesNonHmacRulesAlone()
-    {
-        var hmac = new MaskingRule { RuleType = "HMAC", HmacKeyId = "k" };
-        var once = GatewayExecutionService.ScopeRuleForTenant(hmac, null);
-        once.HmacKeyId.ShouldBe("k|tenant:t1");
-        GatewayExecutionService.ScopeRuleForTenant(once, null).HmacKeyId.ShouldBe("k|tenant:t1");
-
-        var redact = new MaskingRule { RuleType = "REDACT" };
-        GatewayExecutionService.ScopeRuleForTenant(redact, null).ShouldBeSameAs(redact);
-        GatewayExecutionService.ScopeRuleForTenant(hmac, null).ShouldBeSameAs(hmac);
-    }
-
     private static TableMetadata HmacMeta(TableIdentifier id) => new()
     { ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor("email"),
         Identifier = id,
@@ -385,20 +313,6 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
             ["email"] = new MaskingRule { RuleType = "HMAC_SHA256" }
         }
     };
-
-    [Fact]
-    public void D3_GovernedRowProjection_ScopesHmacRulesToTheTenant()
-    {
-        var id = new TableIdentifier("d", "s", "t");
-        var meta = HmacMeta(id);
-        var decision = TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel> { ["email"] = ColumnAccessLevel.Mask });
-        MaskingRule? seen = null;
-        var provider = new StubColumnMaskingProvider((_, _, r) => { seen = r; return "pseudo"; });
-
-        GovernedConnectorReader.ProjectRow(new Dictionary<string, object?> { ["email"] = "a@b.c" }, meta, decision, new GovernedRowPolicy(provider, HmacKeyId: null), alreadyMasked: false);
-
-        seen!.HmacKeyId.ShouldBe("default|tenant:tenant-1");
-    }
 
     [Fact]
     public void SQL204_GovernedRowProjection_WhenAlreadyMasked_DoesNotDoubleMask()

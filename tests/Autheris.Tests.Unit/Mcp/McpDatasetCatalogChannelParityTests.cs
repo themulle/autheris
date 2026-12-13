@@ -62,17 +62,6 @@ public sealed class McpDatasetCatalogChannelParityTests
     }
 
     [Fact]
-    public async Task SetCatalog_StateOnForeignTenantTable_NotFound()
-    {
-
-        var result = await Run(Confirmed("""{"dataset":"sales.dbo.orders","state":"quarantined"}"""), _h.Service());
-
-        result.IsSuccess.ShouldBeFalse();
-        result.ErrorMessage.ShouldBe("NOT_FOUND");
-        _h.Store.Writes.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task SetCatalog_StateByNonGovernance_Forbidden_RequiredPolicy()
     {
         var result = await Run(Confirmed("""{"dataset":"sales.dbo.orders","state":"quarantined"}"""), _h.Service(), Session("S-nogov"));

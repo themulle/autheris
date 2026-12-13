@@ -76,7 +76,7 @@ Autheris.Application.Catalog.CatalogVersion? catalogVersion = null, long governa
     }
 }
 
-/// <summary>A tenant-a table with one column, an owner group, and a real service over fakes.</summary>
+/// <summary>A table with one column, an owner group, and a real service over fakes.</summary>
 internal sealed class ColumnClassificationFixture
 {
     public static readonly Guid ColumnId = Guid.Parse("3f6c4b0e-5a37-4d6b-9d1e-0a1b2c3d4e5f");
@@ -90,7 +90,7 @@ internal sealed class ColumnClassificationFixture
 
     private int _commits;
 
-    private ColumnClassificationFixture(string? tableOwnerTenant, IAuditWriter audit, ProtectionClass tableClass, ProtectionClass? columnOverride)
+    private ColumnClassificationFixture(IAuditWriter audit, ProtectionClass tableClass, ProtectionClass? columnOverride)
     {
         var domainId = Guid.NewGuid();
         var tableId = Guid.NewGuid();
@@ -162,11 +162,10 @@ internal sealed class ColumnClassificationFixture
     public InMemoryAuditWriter Audits => (InMemoryAuditWriter)Audit;
 
     public static ColumnClassificationFixture Create(
-        string? tableOwnerTenant = "tenant-a",
         IAuditWriter? audit = null,
         ProtectionClass tableClass = ProtectionClass.Confidential,
         ProtectionClass? columnOverride = null) =>
-        new(tableOwnerTenant, audit ?? new InMemoryAuditWriter(), tableClass, columnOverride);
+        new(audit ?? new InMemoryAuditWriter(), tableClass, columnOverride);
 
     public static SecurityPrincipalContext Principal(string sid, string role, bool inOwnerGroup = false, bool degraded = false)
     {
@@ -188,15 +187,13 @@ internal sealed class ColumnClassificationFixture
 
     public static SecurityPrincipalContext Stranger() => Principal("S-1-STRANGER", "Consumer");
 
-    public static SecurityPrincipalContext ClusterAdmin() =>
-        GovernanceAdmin() with { };
+    public static SecurityPrincipalContext GatewayAdmin() =>
+        GovernanceAdmin() with { Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GovernanceAdmin", "GatewayAdmin" } };
 
     public static HttpContext Http(SecurityPrincipalContext principal, string? query = null, string? body = null)
     {
         var context = new DefaultHttpContext { User = principal.Principal! };
         context.Items[SecurityPrincipalContext.ItemKey] = principal;
-        {
-        }
 
         if (query is not null)
         {

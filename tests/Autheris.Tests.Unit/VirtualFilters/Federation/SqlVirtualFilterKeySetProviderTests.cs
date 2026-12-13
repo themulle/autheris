@@ -31,16 +31,6 @@ public sealed class SqlVirtualFilterKeySetProviderTests
 
     private static long[] Values(VirtualFilterKeySet set) => set.Keys.Select(k => (long)k[0]).OrderBy(v => v).ToArray();
 
-    [Fact]
-    public async Task Get_RequireTenantColumn_TableWithoutTenantColumn_ThrowsKeySourceUnsupported()
-    {
-        // ST-16
-        var ex = await Should.ThrowAsync<GatewaySecurityException>(() =>
-            _db.Provider(_db.Options(requireTenantColumn: true)).GetAsync(David(), IntegerKey).AsTask());
-
-        ex.ErrorCode.ShouldBe("VF_KEY_SOURCE_UNSUPPORTED");
-    }
-
     [Theory]
     [InlineData(4, true)]
     [InlineData(5, false)]
@@ -118,13 +108,6 @@ public sealed class SqlVirtualFilterKeySetProviderTests
         (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(David(), IntegerKey).AsTask()))
             .ErrorCode.ShouldBe("VF_KEY_SOURCE_UNSUPPORTED");
         (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(unknownJoin, IntegerKey).AsTask()))
-            .ErrorCode.ShouldBe("VF_KEY_SOURCE_UNSUPPORTED");
-    }
-
-    [Fact]
-    public async Task Get_FilterOfAnotherTenant_ThrowsKeySourceUnsupported()
-    {
-        (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(David(), IntegerKey).AsTask()))
             .ErrorCode.ShouldBe("VF_KEY_SOURCE_UNSUPPORTED");
     }
 

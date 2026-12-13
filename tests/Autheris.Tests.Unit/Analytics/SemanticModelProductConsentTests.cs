@@ -372,24 +372,6 @@ public sealed class SemanticModelProductConsentTests
                 new MetricQueryRequest(["net_revenue"], GroupBy: ["customer_email"])));
     }
 
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task SemanticModelProductGrant_FromForeignTenant_NeverCuresLocalTenantConsentMissing()
-    {
-        var foreignGrant = MakeConsent(
-            ProductSource.ObjectOf(SemanticVirtualTables.Domain, "sales_mart"),
-            NoGrantSid,
-            ConsentEffect.Allow,
-            clearCols: ["region", "revenue"]);
-
-        var harness = await BuildHarnessAsync(MakeMartTable(), [foreignGrant], SampleRows());
-
-        await Should.ThrowAsync<GatewayForbiddenException>(() =>
-            harness.MetricService.QueryMetricsAsync(
-                MakePrincipal(NoGrantSid),
-                new MetricQueryRequest(["net_revenue"], GroupBy: ["region"])));
-    }
-
     private sealed class Harness
     {
         public required SemanticMetricQueryService MetricService { get; init; }

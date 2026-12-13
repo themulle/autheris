@@ -306,8 +306,9 @@ public class OptionalFilterReductionTests
     public void Dropped_branch_with_unknown_column_is_still_refused(bool isNull)
     {
         var sql = "SELECT id FROM orders WHERE (__param_p IS NULL OR no_such_column = __param_p)";
+        var h = new ClientListHarness(ordersRowPolicy: true);
 
-        Assert.ThrowsAny<Exception>(() => _h.Compile(TargetSqlDialect.PostgreSql, sql, nulls: isNull ? Null("p") : null));
+        Assert.ThrowsAny<Exception>(() => h.Compile(TargetSqlDialect.PostgreSql, sql, nulls: isNull ? Null("p") : null));
     }
 
     [Theory]
@@ -316,10 +317,11 @@ public class OptionalFilterReductionTests
     [Trait("Category", "Security")]
     public void Dropped_branch_with_row_policy_coercion_violation_is_still_refused(bool isNull)
     {
-        // a raising expression under the tenant row policy is refused whatever the null-ness of the optional parameter
+        // a raising expression under the row policy is refused whatever the null-ness of the optional parameter
         var sql = "SELECT id FROM orders WHERE (__param_p IS NULL OR id + 1 > 3)";
+        var h = new ClientListHarness(ordersRowPolicy: true);
 
-        CompiledSql? Compile(ClientNullShapes? nulls) => _h.Engine.Compile(sql.AsMemory(), _h.Request(TargetSqlDialect.DuckDb, nulls: nulls) with
+        CompiledSql? Compile(ClientNullShapes? nulls) => h.Engine.Compile(sql.AsMemory(), h.Request(TargetSqlDialect.DuckDb, nulls: nulls) with
         {
             AllowedFunctions = SqlFunctionAllowlists.Build(TargetSqlDialect.DuckDb, null)
         }, CancellationToken.None);
@@ -366,9 +368,10 @@ public class OptionalFilterReductionTests
     [MemberData(nameof(ClientListHarness.DialectData), MemberType = typeof(ClientListHarness))]
     public void Coverage_proof_passes_on_the_reduced_tree(TargetSqlDialect dialect)
     {
-        var compiled = _h.Compile(dialect, Optional, nulls: Null("region"));
+        var h = new ClientListHarness(ordersRowPolicy: true);
+        var compiled = h.Compile(dialect, Optional, nulls: Null("region"));
 
-        Assert.Contains(compiled.Parameters, p => true);
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
         Assert.Contains("1 = 1", compiled.Sql);
     }
 
@@ -376,8 +379,9 @@ public class OptionalFilterReductionTests
     [Trait("Category", "Security")]
     public void Coverage_applied_predicates_complete_after_reduction()
     {
-        var reduced = _h.Compile(TargetSqlDialect.PostgreSql, Optional, nulls: Null("region"));
-        var plain = _h.Compile(TargetSqlDialect.PostgreSql, "SELECT id FROM orders WHERE region = __param_region");
+        var h = new ClientListHarness(ordersRowPolicy: true);
+        var reduced = h.Compile(TargetSqlDialect.PostgreSql, Optional, nulls: Null("region"));
+        var plain = h.Compile(TargetSqlDialect.PostgreSql, "SELECT id FROM orders WHERE region = __param_region");
 
         Assert.True(plain.AppliedPredicates.SequenceEqual(reduced.AppliedPredicates));
         Assert.NotEmpty(reduced.AppliedPredicates);

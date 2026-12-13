@@ -42,7 +42,7 @@ public sealed class CallerAttributeSimulationServiceTests : IDisposable
     {
         var def = Definition("cost_center", "attribute-table", CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60);
         var registry = Substitute.For<ICallerAttributeRegistry>();
-        registry.GetAsync(Arg.Any<CancellationToken>()).Returns(new CallerAttributeSnapshot(1, [def, def with { Id = Guid.NewGuid() }], []));
+        registry.GetAsync(Arg.Any<CancellationToken>()).Returns(new CallerAttributeSnapshot(1, [def], []));
         var options = Microsoft.Extensions.Options.Options.Create(new GatewayOptions { CallerAttributes = new CallerAttributeOptions { Enabled = true, SimulationRequestsPerMinute = perMinute, SimulationHashPepper = "pepper" } });
         var resolver = new CallerAttributeResolver(registry, [new ValueProvider("attribute-table")], options, _time);
         _disposables.Add(resolver);

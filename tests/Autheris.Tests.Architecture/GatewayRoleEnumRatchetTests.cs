@@ -11,8 +11,7 @@ public sealed class GatewayRoleEnumRatchetTests
 {
     private static readonly HashSet<string> AllowedCanonicalRoleNames = new(StringComparer.Ordinal)
     {
-        "ClusterAdmin",
-        "TenantAdmin",
+        "GatewayAdmin", // replaces ClusterAdmin and TenantAdmin (single governance domain, #1851)
         "GovernanceAdmin",
         "SecurityAuditor",
         "SchemaPublisher",
@@ -35,6 +34,8 @@ public sealed class GatewayRoleEnumRatchetTests
 
         actualNames.ShouldNotContain("DataOwner");
         actualNames.ShouldNotContain("DataSteward");
+        actualNames.ShouldNotContain("ClusterAdmin");
+        actualNames.ShouldNotContain("TenantAdmin");
 
         foreach (var name in actualNames)
         {

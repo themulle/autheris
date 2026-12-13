@@ -155,12 +155,9 @@ public sealed class ProjectionPruningTests
     {
         var compiled = Compile(dialect, "SELECT o_id FROM dbo.orders");
 
-        // The tenant and row-policy predicates read the physical table inside the derived table; their columns need no projection.
+        // The row-policy predicate reads the physical table inside the derived table; its column needs no projection.
         Assert.False(Projects(dialect, compiled.Sql, "o_region"), compiled.Sql);
-        Assert.False(Projects(dialect, compiled.Sql, "o_tenant"), compiled.Sql);
         Assert.Contains(Quote(dialect, "o_region") + " = ", compiled.Sql, StringComparison.Ordinal);
-        Assert.Contains(Quote(dialect, "o_tenant"), compiled.Sql, StringComparison.Ordinal);
-        Assert.Contains(new SecurityPredicateId(Orders.ToString(), 0), compiled.AppliedPredicates);
         Assert.Contains(new SecurityPredicateId(Orders.ToString(), 1), compiled.AppliedPredicates);
     }
 

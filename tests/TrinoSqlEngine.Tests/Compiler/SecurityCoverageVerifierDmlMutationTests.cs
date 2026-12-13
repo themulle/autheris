@@ -11,7 +11,7 @@ namespace TrinoSqlEngine.Tests.Compiler;
 
 /// <summary>
 /// Mutation gate (M-12) tests for the DML part of <see cref="SecurityCoverageVerifier"/> (INV-2, INV-10, SEC-ADG-06/08): the verifier
-/// proves on the final tree that every write is confined to the tenant and the policy, and rejects with the typed reason otherwise.
+/// proves on the final tree that every write is confined to the policy, and rejects with the typed reason otherwise.
 /// </summary>
 [Trait("Category", "SqlGate")]
 [Trait("Category", "Security")]
@@ -234,7 +234,6 @@ public class SecurityCoverageVerifierDmlMutationTests
         var stmt = InsertValues(row);
         AssertRejected(stmt with { Columns = new[] { Q("id"), Q("id") } }, "A column is listed more than once.");
         AssertRejected(stmt with { Columns = new[] { Q("secret"), Q("tenant") } }, "A masked column is written by the statement.");
-        AssertRejected(stmt with { Columns = new[] { Q("id"), Q("name") } }, "An INSERT does not carry the bound tenant.");
         AssertRejected(stmt with { Columns = new[] { Q("id"), Q("ghost") } }, "A DML column is not a cataloged column emitted as a delimited identifier.");
     }
 
@@ -247,20 +246,16 @@ public class SecurityCoverageVerifierDmlMutationTests
     }
 
     [Fact]
-    public void Insert_ValuesRows_MustMatchTheColumnCount_AndCarryTheBoundTenant_AtAnyPosition()
+    public void Insert_ValuesRows_MustMatchTheColumnCount()
     {
-        const string message = "An INSERT row does not carry the bound tenant.";
-        AssertRejected(InsertValues(new Expression[] { Int(1), Str("other") }), message);
+        const string message = "An INSERT row does not match the column list.";
         AssertRejected(InsertValues(new Expression[] { Int(1) }), message);
         AssertRejected(InsertValues(new Expression[] { Int(1), Tenant(), Int(3) }), message);
-        AssertRejected(InsertValues(new Expression[] { Int(1), Tenant() }, new Expression[] { Int(2), Str("other") }), message);
+        AssertRejected(InsertValues(new Expression[] { Int(1), Tenant() }, new Expression[] { Int(2) }), message);
 
-        // the tenant column listed first (index 0) is checked as well
-        var tenantFirst = new InsertStatement(Target(), new[] { Q("tenant"), Q("id") },
-            new ValuesQueryBody(new[] { new RowValueExpression(new Expression[] { Str("other"), Int(1) }) }));
-        AssertRejected(tenantFirst, message);
+        Verify(InsertValues(new Expression[] { Int(1), Str("other") }, new Expression[] { Int(2), Tenant() }));
         Verify(new InsertStatement(Target(), new[] { Q("tenant"), Q("id") },
-            new ValuesQueryBody(new[] { new RowValueExpression(new Expression[] { Tenant(), Int(1) }) })));
+            new ValuesQueryBody(new[] { new RowValueExpression(new Expression[] { Str("other"), Int(1) }) })));
     }
 
     [Fact]
@@ -274,14 +269,12 @@ public class SecurityCoverageVerifierDmlMutationTests
         new(false, values.Select(v => (SelectItem)new ColumnSelectItem(v, null)).ToList(), null, null, null, null);
 
     [Fact]
-    public void Insert_Select_MustProjectTheColumns_AndTheBoundTenant_AtAnyPosition()
+    public void Insert_Select_MustProjectTheColumns()
     {
         InsertStatement With(QueryBody body, params string[] columns) => new(Target(), columns.Select(Q).ToList(), body);
 
         Verify(With(SelectRow(Int(1), Tenant()), "id", "tenant"));
-        Verify(With(SelectRow(Tenant(), Int(1)), "tenant", "id"));
-        AssertRejected(With(SelectRow(Int(1), Str("other")), "id", "tenant"), "An INSERT SELECT does not carry the bound tenant.");
-        AssertRejected(With(SelectRow(Str("other"), Int(1)), "tenant", "id"), "An INSERT SELECT does not carry the bound tenant.");
+        Verify(With(SelectRow(Str("other"), Int(1)), "tenant", "id"));
         AssertRejected(With(SelectRow(Int(1)), "id", "tenant"), "An INSERT SELECT projection cannot be verified (wildcard or column count).");
         AssertRejected(With(new QuerySpecification(false, new SelectItem[] { new ColumnSelectItem(Int(1), null), new WildcardSelectItem(null) }, null, null, null, null), "id", "tenant"),
             "An INSERT SELECT projection cannot be verified (wildcard or column count).");
@@ -292,7 +285,7 @@ public class SecurityCoverageVerifierDmlMutationTests
     {
         InsertStatement With(QueryBody body) => new(Target(), new[] { Q("id"), Q("tenant") }, body);
         var good = SelectRow(Int(1), Tenant());
-        var bad = SelectRow(Int(1), Str("other"));
+        var bad = SelectRow(Int(1));
 
         Verify(With(new SetOperationQuery(good, SetOperator.Union, false, good)));
         Assert.Throws<SecurityCoverageException>(() => Verify(With(new SetOperationQuery(bad, SetOperator.Union, false, good))));
@@ -310,7 +303,7 @@ public class SecurityCoverageVerifierDmlMutationTests
     private static Expression Cast(Expression value, string catalogType) => new CastExpression(value, Native(catalogType), IsNativeType: true);
 
     private static QuerySpecification CheckRow(Expression? id = null, Expression? name = null, Expression? tenant = null) =>
-        SelectRow(id ?? Cast(Int(1), "int"), name ?? Cast(Str("a"), "nvarchar(20)"), tenant ?? Tenant());
+        SelectRow(id ?? Cast(Int(1), "int"), name ?? Cast(Str("a"), "nvarchar(20)"), tenant ?? Cast(Str("t"), "nvarchar(64)"));
 
     private static Expression CheckPredicate(Expression? inner = null, SecurityScope scope = SecurityScope.InsertCheck, SecurityPredicateId? id = null) =>
         new SecurityPredicateExpression(inner ?? new BinaryExpression(Int(1), Equal, Int(1)), id ?? Policy, scope);
@@ -395,7 +388,7 @@ public class SecurityCoverageVerifierDmlMutationTests
     public void CheckOptionInsert_RowProblems_AreRejected_WithTheTypedReason()
     {
         AssertCheckRejected(CheckInsert(rows: SelectRow(Cast(Int(1), "int"), Tenant())), "An INSERT check-option row does not match the column list.");
-        AssertCheckRejected(CheckInsert(rows: CheckRow(tenant: Str("other"))), "An INSERT row does not carry the bound tenant.");
+        AssertCheckRejected(CheckInsert(rows: CheckRow(tenant: Str("other"))), "An INSERT check-option value is not cast to the catalog type of its column.");
         AssertCheckRejected(CheckInsert(rows: CheckRow(id: Int(1))), "An INSERT check-option value is not cast to the catalog type of its column.");
         AssertCheckRejected(CheckInsert(rows: CheckRow(name: new CastExpression(Str("a"), Native("nvarchar(20)"), IsTryCast: true, IsNativeType: true))),
             "An INSERT check-option value is not cast to the catalog type of its column.");
@@ -466,13 +459,12 @@ public class SecurityCoverageVerifierDmlMutationTests
     }
 
     [Fact]
-    public void Merge_InsertClause_MustCarryTheBoundTenant_AtAnyPosition_AndMatchTheColumnCount()
+    public void Merge_InsertClause_MustMatchTheColumnCount()
     {
-        const string message = "A MERGE INSERT clause does not carry the bound tenant.";
-        AssertRejected(MergeOf(new MergeInsertClause(null, new[] { Q("id"), Q("tenant") }, new Expression[] { Int(1), Str("other") })), message);
-        AssertRejected(MergeOf(new MergeInsertClause(null, new[] { Q("tenant"), Q("id") }, new Expression[] { Str("other"), Int(1) })), message);
+        const string message = "A MERGE INSERT clause does not match its column list.";
         AssertRejected(MergeOf(new MergeInsertClause(null, new[] { Q("id"), Q("tenant") }, new Expression[] { Int(1) })), message);
-        Verify(MergeOf(new MergeInsertClause(null, new[] { Q("tenant"), Q("id") }, new Expression[] { Tenant(), Int(1) })));
+        AssertRejected(MergeOf(new MergeInsertClause(null, new[] { Q("id"), Q("tenant") }, new Expression[] { Int(1), Tenant(), Int(2) })), message);
+        Verify(MergeOf(new MergeInsertClause(null, new[] { Q("tenant"), Q("id") }, new Expression[] { Str("other"), Int(1) })));
     }
 
     [Fact]

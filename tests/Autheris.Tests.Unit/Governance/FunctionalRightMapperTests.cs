@@ -391,7 +391,7 @@ realmId, "role-4", FunctionalRight.McpUse,
 realmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var inputGrps = callInfo.ArgAt<IReadOnlyCollection<string>>(2);
+                var inputGrps = callInfo.ArgAt<IReadOnlyCollection<string>>(1);
                 inputGrps.ShouldNotContain("grp-1");
                 inputGrps.ShouldNotContain("grp-2");
                 inputGrps.ShouldContain("role-3");

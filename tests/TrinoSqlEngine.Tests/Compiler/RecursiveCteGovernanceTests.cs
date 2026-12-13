@@ -4,6 +4,7 @@ using System.Security;
 using System.Text.RegularExpressions;
 using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
+using TrinoSqlEngine.Ast.Nodes;
 using TrinoSqlEngine.Governance;
 using Xunit;
 using static TrinoSqlEngine.Tests.Compiler.PolicyFixtures;
@@ -93,13 +94,23 @@ public class RecursiveCteGovernanceTests
     ];
 
     /// <summary>
-    /// SEC-277-01: every physical table the compiler secures (an applied tenant predicate) is in the analyzer's <c>ReferencedTables</c>,
+    /// SEC-277-01: every physical table the compiler secures (an applied row policy predicate) is in the analyzer's <c>ReferencedTables</c>,
     /// which authorization is derived from. A statement where the two disagree must be denied; the compiler stays the authority.
     /// </summary>
     [Trait("Category", "Security")]
     [Fact]
     public void Analyzer_Compiler_ScopeParity_RecursiveCorpus_NoCompilerTableMissingFromAnalyzer()
     {
+        static PolicyPredicate ColumnEquals(string column, string parameter, PolicyValue value) => PolicyPredicate.Create(
+            new BinaryExpression(new ColumnReference(new SqlQualifiedName([new SqlIdentifier(column, true)])), BinaryOperator.Equal,
+                new PolicyParameterExpression(parameter, value.Type)),
+            new Dictionary<string, PolicyValue> { [parameter] = value });
+
+        _rowFilters.NoPolicy.Remove(Orders);
+        _rowFilters.NoPolicy.Remove(Entitlements);
+        _rowFilters.Predicates[Orders] = ColumnEquals("Region", "__pol_region", new("EU", SqlParameterType.String));
+        _rowFilters.Predicates[Entitlements] = ColumnEquals("OrderId", "__pol_order", new(7L, SqlParameterType.Int64));
+
         int compiled = 0, secured = 0;
         foreach (string sql in ScopeCorpus)
         {

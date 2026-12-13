@@ -228,7 +228,7 @@ public sealed class GrantListEndpointTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Cursor_from_other_caller_tenant_filter_or_view_returns_400()
+    public async Task Cursor_from_other_caller_filter_or_view_returns_400()
     {
         var h = Harness(morePages: true);
         var alice = GrantListHarness.Context();
@@ -236,7 +236,6 @@ public sealed class GrantListEndpointTests
 
         (await CallAsync(h, alice, ("limit", "1"), ("cursor", cursor))).Status.ShouldBe(200);
         (await CallAsync(h, GrantListHarness.Context("user:bob"), ("limit", "1"), ("cursor", cursor))).Status.ShouldBe(400);
-        (await CallAsync(h, alice with { }, ("limit", "1"), ("cursor", cursor))).Status.ShouldBe(400);
         (await CallAsync(h, alice, ("limit", "1"), ("state", "ALL"), ("cursor", cursor))).Status.ShouldBe(400);
         (await CallAsync(h, alice, ("limit", "1"), ("mine", "true"), ("cursor", cursor))).Status.ShouldBe(400);
         (await CallAsync(h, GrantListHarness.Context(role: "GovernanceAdmin"), ("limit", "1"), ("cursor", cursor))).Status.ShouldBe(400);
@@ -278,20 +277,7 @@ public sealed class GrantListEndpointTests
 
         var (_, body, _) = await CallAsync(h, GrantListHarness.Context(), ("limit", "3"));
 
-        NextCursor(body).ShouldNotBeNull().ShouldStartWith("l1.");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task Unresolved_tenant_returns_403()
-    {
-        var h = Harness();
-        var security = GrantListHarness.Context() with { };
-
-        var (status, _, _) = await CallAsync(h, security);
-
-        status.ShouldBe(403);
-        h.Consents.ReceivedCalls().ShouldBeEmpty();
+        NextCursor(body).ShouldNotBeNull().ShouldStartWith("l2.");
     }
 
     [Fact]
@@ -411,10 +397,10 @@ public sealed class GrantListEndpointTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Missing_foreign_tenant_and_hidden_object_answer_with_one_body()
+    public async Task Missing_and_hidden_object_answer_with_one_body()
     {
         var bodies = new List<string>();
-        foreach (var table in new[] { GrantListHarness.Missing, GrantListHarness.ForeignTenantTable, GrantListHarness.HiddenTable })
+        foreach (var table in new[] { GrantListHarness.Missing, GrantListHarness.HiddenTable })
         {
             var (status, body, _) = await CallAsync(Harness(), GrantListHarness.Context(), ("objectId", table.ToString()));
             status.ShouldBe(404);

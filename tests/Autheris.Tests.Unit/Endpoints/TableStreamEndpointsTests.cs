@@ -262,7 +262,7 @@ public sealed class TableStreamEndpointsTests
 
         var cursorJson = JsonSerializer.Serialize(nextCursor);
 
-        // Page 2: same tenant, caller, table, filter and projection -> the planner decodes the endpoint's cursor.
+        // Page 2: same caller, table, filter and projection -> the planner decodes the endpoint's cursor.
         var second = await ContinueAsync(CreatePrincipal("alice"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
         second.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         captured.Count.ShouldBe(2);
@@ -271,10 +271,6 @@ public sealed class TableStreamEndpointsTests
         // Other caller
         var otherCaller = await ContinueAsync(CreatePrincipal("mallory"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
         otherCaller.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-
-        // Other tenant
-        var otherTenant = await ContinueAsync(CreatePrincipal("alice"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
-        otherTenant.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
         // Other filter
         var otherFilter = await ContinueAsync(CreatePrincipal("alice"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"filter\":{{\"field\":\"item\",\"op\":\"eq\",\"value\":\"x\"}},\"cursor\":{cursorJson}}}");

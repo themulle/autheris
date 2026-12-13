@@ -161,6 +161,21 @@ internal sealed class ProbeEnv
             new Dictionary<string, PolicyValue> { ["__pol_region"] = new(value, SqlParameterType.String) });
     }
 
+    /// <summary>
+    /// The row policy "<paramref name="column"/> = value" on a catalog table (an owner-style row filter) with a bound policy value.
+    /// Tests that need every table secured give each table such a policy.
+    /// </summary>
+    public void ColumnPolicy(TableIdentity table, string column, string value)
+    {
+        string name = "__pol_" + column.ToLowerInvariant();
+        RowFilters.NoPolicy.Remove(table);
+        RowFilters.Predicates[table] = PolicyPredicate.Create(
+            new BinaryExpression(
+                new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier(column, true) })),
+                BinaryOperator.Equal, new PolicyParameterExpression(name, SqlParameterType.String)),
+            new Dictionary<string, PolicyValue> { [name] = new(value, SqlParameterType.String) });
+    }
+
     /// <summary>A policy whose predicate is a correlated EXISTS over another catalog table (SEC-ADG-11 policy subquery).</summary>
     public void PolicySubqueryPolicy()
     {
@@ -230,6 +245,17 @@ internal static class ProbeAsserts
         Xunit.Assert.Single(tenant);
         return Regex.Count(compiled.Sql, Regex.Escape(tenant[0]) + @"(?![\w$])");
     }
+
+    /// <summary>
+    /// The number of times a bound row-policy value appears in the emitted text. A <see cref="ProbeEnv.ColumnPolicy"/> predicate
+    /// mentions its marker once, so this is the number of injected column policies (a dropped predicate is visible in the text).
+    /// </summary>
+    public static int PolicyMarkerMentions(CompiledSql compiled) =>
+        compiled.Parameters.Where(p => p.Origin == ParameterOrigin.Policy).Select(p => p.Marker).Distinct()
+            .Sum(marker => Regex.Count(compiled.Sql, Regex.Escape(marker) + @"(?![\w$])"));
+
+    public static void PolicyPredicates(CompiledSql compiled, int expectedPredicates) =>
+        Xunit.Assert.Equal(expectedPredicates, PolicyMarkerMentions(compiled));
 
     public static void TenantPredicates(CompiledSql compiled, int expectedPredicates) =>
         Xunit.Assert.Equal(expectedPredicates * MentionsPerTenantPredicate(compiled.Dialect), TenantMarkerMentions(compiled));

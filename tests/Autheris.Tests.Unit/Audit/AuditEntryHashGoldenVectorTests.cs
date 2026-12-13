@@ -23,7 +23,7 @@ public sealed class AuditEntryHashGoldenVectorTests
     {
         string hash = AuditChainEngine.ComputeEntryHash(
             Key, 7, Id, "GENESIS_00", At, "AUTH", "S-1-5-21-1", "dbo.orders", "region", "ALLOW", "trace-1", "{\"a\":\"x|y\\n\"}");
-        hash.ShouldBe("2A5CA71D7B9AD5F14CB6E9E4A8D5399F75C6B0AEFE8127F6D1B09A63F857CFC4");
+        hash.ShouldBe("102F508AFB4DC8F2577FA2B40354A39C77563FECF8F8601F05BC8DA0C7992CC5");
     }
 
     [Fact]
@@ -31,7 +31,7 @@ public sealed class AuditEntryHashGoldenVectorTests
     {
         string hash = AuditChainEngine.ComputeEntryHash(
             null, 7, Id, "GENESIS_00", At, "AUTH", "S-1-5-21-1", "dbo.orders", "region", "ALLOW", "trace-1", "{\"a\":\"x|y\\n\"}");
-        hash.ShouldBe("0E659110352BD3B211FA331441CDC31635BD6D8688B2D0F1044D6254E33B1FEB");
+        hash.ShouldBe("9E16DC5300A27307947DA839F2810924C58EB8D90D36C12B0560A62DA6C6E4AA");
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class AuditEntryHashGoldenVectorTests
     {
         string hash = AuditCanonicalizer.ComputeEntryHash(
             Key, null, Id, "GENESIS_00", At, "é|\t\r\n\\", "ü😀", null, "", null, null, null);
-        hash.ShouldBe("975787AC0D975F3FBBF3036018929E609E09B5B85F34B530AD1F40D8C958DC1F");
+        hash.ShouldBe("FD0A5F1EB360481E1A3FEE24D74ECB65D4466D7F629836475BF23F078F48AFA2");
     }
 
     [Theory]

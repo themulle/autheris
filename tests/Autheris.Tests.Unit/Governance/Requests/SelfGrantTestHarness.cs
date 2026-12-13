@@ -167,27 +167,27 @@ internal sealed class SelfGrantHarness
                     CreatedConsents.Add((Consent)args![0]!);
                     return Task.FromResult((Consent)args[0]!);
                 case nameof(IConsentRepository.RevokeSystemConsentByIdAsync):
-                    if (FailRevokeConsent is not null && FailRevokeConsent((Guid)args![1]!))
+                    if (FailRevokeConsent is not null && FailRevokeConsent((Guid)args![0]!))
                     {
                         throw new InvalidOperationException("revoke failed");
                     }
 
-                    if (RevokeReturnsFalse is not null && RevokeReturnsFalse((Guid)args![1]!))
+                    if (RevokeReturnsFalse is not null && RevokeReturnsFalse((Guid)args![0]!))
                     {
                         return Task.FromResult(false);
                     }
 
-                    RevokedConsents.Add((Guid)args![1]!);
-                    RevocationKinds.Add((SystemRevocationKind)args[4]!);
-                    RenewedConsentIds.Add((Guid?)args[5]);
+                    RevokedConsents.Add((Guid)args![0]!);
+                    RevocationKinds.Add((SystemRevocationKind)args[3]!);
+                    RenewedConsentIds.Add((Guid?)args[4]);
                     if (RevokeThrough is null)
                     {
                         return Task.FromResult(true);
                     }
 
-                    var revokedId = (Guid)args[1]!;
+                    var revokedId = (Guid)args[0]!;
                     var through = RevokeThrough.RevokeSystemConsentByIdAsync(
-revokedId, (Sid)args[2]!, (string)args[3]!, (SystemRevocationKind)args[4]!, (Guid?)args[5], (CancellationToken)args[6]!);
+                        revokedId, (Sid)args[1]!, (string)args[2]!, (SystemRevocationKind)args[3]!, (Guid?)args[4], (CancellationToken)args[5]!);
                     if (ThrowAfterRevokeThrough is null || !ThrowAfterRevokeThrough(revokedId))
                     {
                         return through;

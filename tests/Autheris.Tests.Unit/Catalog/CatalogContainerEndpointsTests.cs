@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog;
+﻿namespace Autheris.Tests.Unit.Catalog;
 
 using System.Security.Claims;
 using System.Text.Json;
@@ -64,11 +64,10 @@ public sealed class CatalogContainerEndpointsTests
     }
 
     [Fact]
-    public async Task System_unassigned_domain_and_foreign_tenant_containers_are_not_listed()
+    public async Task System_unassigned_domain_is_not_listed()
     {
         using var f = new Fixture();
         f.Domains.Add("Unassigned", CatalogVisibilityMode.OnRequest, unassigned: true);
-        f.Domains.Add("foreign", CatalogVisibilityMode.Open);
         f.Domains.Add("own", CatalogVisibilityMode.Open);
 
         var tiles = await f.Service().ListAsync(User(), null, null);

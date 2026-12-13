@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog.Discovery;
+﻿namespace Autheris.Tests.Unit.Catalog.Discovery;
 
 using System;
 using System.Collections.Generic;
@@ -27,12 +27,11 @@ public sealed class DiscoveryCountSecurityTests
         ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(UserSid, scopes: ExternalApiPermissions.CatalogRead);
 
     [Fact]
-    public async Task TotalCount_ExcludesHiddenAndForeignTenantObjects()
+    public async Task TotalCount_ExcludesHiddenObjects()
     {
         await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: SigningKey);
         harness.AddTable("pg", "visible_1", hidden: false);
         harness.AddTable("pg", "hidden_1", hidden: true);
-        harness.AddTable("pg", "foreign_1", hidden: false);
 
         var resp = await harness.ListObjectsAsync(Person());
         resp.StatusCode.ShouldBe(StatusCodes.Status200OK);

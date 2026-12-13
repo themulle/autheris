@@ -63,7 +63,7 @@ public sealed partial class OlapStagingService(
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate = transportGate ?? Autheris.Application.DataSources.TransportGateFallback.Current;
 
     // Throttle for capacity-refusal audit records: one per minute (a refusal flood must not flood the audit store); 0 = none yet.
-    private static long _lastCapacityAudit;
+    private static readonly System.Runtime.CompilerServices.StrongBox<long> LastCapacityAudit = new();
 
     // Same token guards as the SQL federation path; comments, escape strings and non-ASCII identifiers are not accepted.
     private static readonly SqlTokenSecurityOptions AnalysisTokenOptions = new()
@@ -282,9 +282,9 @@ public sealed partial class OlapStagingService(
         {
             logger.LogWarning("OLAP request refused: concurrency limit reached.");
             long now = Environment.TickCount64;
-            long last = Interlocked.Read(ref _lastCapacityAudit);
+            long last = Interlocked.Read(ref LastCapacityAudit.Value);
             bool audit = (last == 0 || now - last >= 60_000) &&
-                         Interlocked.CompareExchange(ref _lastCapacityAudit, now, last) == last;
+                         Interlocked.CompareExchange(ref LastCapacityAudit.Value, now, last) == last;
             if (audit)
             {
                 return await DenyAsync(

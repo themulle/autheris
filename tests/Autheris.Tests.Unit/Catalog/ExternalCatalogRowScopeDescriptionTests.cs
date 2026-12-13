@@ -109,7 +109,6 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
         await using var harness = Create(out var table);
         harness.Consents.Consents.Add(Grant(table, "Foreign user text.", sid: OtherSid));
         harness.Consents.Consents.Add(Grant(table, "Foreign group text.", GranteeType.Group, "S-1-5-21-111-222-333-2999"));
-        harness.Consents.Consents.Add(Grant(table, "Foreign tenant text."));
 
         var state = await GetCallerStateAsync(harness, table, User(inGroup: true));
 

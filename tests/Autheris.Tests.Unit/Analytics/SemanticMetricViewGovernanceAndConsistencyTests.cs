@@ -471,7 +471,7 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
             semanticCatalog: catalog);
 
         using var ms = new MemoryStream(Encoding.UTF8.GetBytes(dbtManifestJson));
-        var caller = new DbtGovernanceImportCaller(new VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null));
+        var caller = new DbtGovernanceImportCaller(new VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null), IsGatewayAdmin: true);
         var syncResult = await syncService.IngestManifestStreamAsync(ms, caller, dryRun: false);
 
         syncResult.Success.ShouldBeTrue();

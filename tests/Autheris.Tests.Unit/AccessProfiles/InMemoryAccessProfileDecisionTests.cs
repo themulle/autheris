@@ -72,15 +72,6 @@ public sealed class InMemoryAccessProfileDecisionTests
     }
 
     [Fact]
-    public async Task Decide_ForeignTenantId_ThrowsKeyNotFound()
-    {
-        var (repo, pending) = await SeedAsync();
-
-        await Should.ThrowAsync<KeyNotFoundException>(() => repo.DecideAssignmentAsync(Profile, pending.Id, true, "adm2", null, ProfileDecisionAudit.Entry()));
-        (await repo.GetProfileAsync(Profile))!.Assignments.Single().Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
-    }
-
-    [Fact]
     public async Task Decide_NonUnmasked_ThrowsNotPending()
     {
         var (repo, assigned) = await SeedAsync(MaskingPolicyMode.Default);
@@ -180,7 +171,6 @@ public sealed class InMemoryAccessProfileDecisionTests
 
         page.Items.Select(i => i.Assignment.Id).ShouldBe([pending.Id]);
         page.HasMore.ShouldBeFalse();
-        (await repo.ListPendingAssignmentsAsync(10)).Items.ShouldBeEmpty();
     }
 
     [Fact]
@@ -307,19 +297,5 @@ public sealed class InMemoryAccessProfileDecisionTests
         all.Count.ShouldBe(5);
         next.Items.Select(i => i.Assignment.Id).ShouldBe(all.Skip(2));
         next.HasMore.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task ListPending_AfterKey_DoesNotCrossTenants()
-    {
-        var (repo, pending) = await SeedAsync();
-        await repo.UpsertProfileAsync(new AccessProfile { ProfileId = "other", Name = "o", MaskingMode = MaskingPolicyMode.Unmasked, TargetTables = ["a.b"], CreatedBy = "adm1" });
-        await repo.AssignProfileAsync("other", new AccessProfileAssignment { Subject = "grp", SubjectType = AccessProfileSubjectType.Group, CreatedBy = "adm1" });
-        var key = new PendingAssignmentKey(DateTimeOffset.UtcNow.AddDays(1), Guid.Empty);
-
-        var page = await repo.ListPendingAssignmentsAsync(10, key);
-
-        page.Items.ShouldAllBe(i => true);
-        (await repo.ListPendingAssignmentsAsync(10, new PendingAssignmentKey(pending.AssignedAt.AddDays(1), Guid.Empty))).Items.ShouldAllBe(i => true);
     }
 }

@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog;
+﻿namespace Autheris.Tests.Unit.Catalog;
 
 using System;
 using System.Collections.Generic;
@@ -107,19 +107,6 @@ public sealed class ExternalCatalogApiTests
         plainIds.Should().BeEquivalentTo(Ids(await harness.ListObjectsAsync(scoped)));
         plainIds.Should().ContainSingle().Which.Should().Be("pg.dbo.customers");
         plainIds.Should().NotContain(id => id!.Contains("secret_audit", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task CatalogObjects_TenantlessPersonToken_Is403TenantUnresolved()
-    {
-        await using var harness = ExternalCatalogTestHarness.Create();
-        harness.AddTable("pg", "customers", hidden: false);
-
-        var tenantless = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
-
-        var response = await harness.ListObjectsAsync(tenantless);
-        response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
-        response.Body.Should().Contain("TENANT_UNRESOLVED");
     }
 
     [Fact]
@@ -463,7 +450,6 @@ public sealed class ExternalCatalogApiTests
             harness.AddTable("pg", $"hidden_{i}", hidden: true);
         }
 
-        harness.AddTable("pg", "other_tenant", hidden: false);
         var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
 
         var page1 = (await harness.ListObjectsAsync(person, pageSize: 2)).ReadJson();
@@ -551,7 +537,7 @@ public sealed class ExternalCatalogApiTests
         firstJson.GetProperty("items").GetArrayLength().Should().Be(0);
         firstJson.GetProperty("nextSinceSeq").GetInt64().Should().Be(0);
         var cursor = firstJson.GetProperty("nextCursor").GetString()!;
-        cursor.StartsWith("s1.", StringComparison.Ordinal).Should().BeTrue();
+        cursor.StartsWith("s2.", StringComparison.Ordinal).Should().BeTrue();
 
         // Neither the body nor the decoded cursor discloses a hidden object or the scan position.
         HiddenCatalogNames.In(firstJson, hidden: 25).Should().BeEmpty();
@@ -573,24 +559,19 @@ public sealed class ExternalCatalogApiTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Changes_Cursor_OtherTenantOrCaller_Returns400()
+    public async Task Changes_Cursor_OtherCaller_Returns400()
     {
         // SEC-1620-11
         var (harness, app) = await HiddenWindowsAsync(hidden: 25);
         await using var _ = harness;
         harness.RegisterExternalSystem("other-sync", enabled: true);
-        harness.RegisterExternalSystem("catalog-sync", enabled: true);
         var cursor = (await harness.GetChangesAsync(app, since: 0, limit: 2)).ReadJson().GetProperty("nextCursor").GetString()!;
 
         var otherCaller = ExternalCatalogTestHarness.BuildAppPrincipal("other-sync", ExternalApiPermissions.CatalogRead);
-        var otherTenant = ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync", ExternalApiPermissions.CatalogRead);
-        foreach (var caller in new[] { otherCaller, otherTenant })
-        {
-            var resp = await harness.GetChangesAsync(caller, since: 0, limit: 2, cursor: cursor);
-            resp.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
-            resp.Body.Should().Contain("INVALID_CURSOR");
-            resp.Body.Contains(cursor, StringComparison.Ordinal).Should().BeFalse();
-        }
+        var resp = await harness.GetChangesAsync(otherCaller, since: 0, limit: 2, cursor: cursor);
+        resp.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        resp.Body.Should().Contain("INVALID_CURSOR");
+        resp.Body.Contains(cursor, StringComparison.Ordinal).Should().BeFalse();
 
         // A different sinceSeq while following the cursor is refused too.
         (await harness.GetChangesAsync(app, since: 5, limit: 2, cursor: cursor)).StatusCode.Should().Be(StatusCodes.Status400BadRequest);
@@ -668,38 +649,6 @@ public sealed class ExternalCatalogApiTests
         large.Length.Should().Be(small.Length);
         CatalogChangesCursor.TryUnseal(key, "scope", large, now, out var since, out var position, out var best).Should().BeTrue();
         (since, position, best).Should().Be((123456789L, 987654321012345L, 55L));
-    }
-
-    [Fact]
-    public async Task CrossTenant_ObjectId_Returns404()
-    {
-        await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("sync-a", enabled: true);
-
-        var tenantATable = harness.AddTable("pg", "alpha_orders", hidden: false);
-        var tenantBTable = harness.AddTable("pg", "beta_secrets", hidden: false);
-
-        var tenantACaller = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "sync-a",
-            ExternalApiPermissions.CatalogReadAdmin);
-
-        var byIdB = await harness.GetObjectByIdAsync(tenantACaller, tenantBTable.Identifier.ToString());
-        byIdB.StatusCode.Should().Be(StatusCodes.Status404NotFound);
-
-        var listA = await harness.ListObjectsAsync(tenantACaller);
-        listA.StatusCode.Should().Be(StatusCodes.Status200OK);
-        var ids = listA.ReadJson().GetProperty("items").EnumerateArray()
-            .Select(x => x.GetProperty("objectId").GetString())
-            .ToList();
-        ids.Should().Contain(tenantATable.Identifier.ToString());
-        ids.Should().NotContain(tenantBTable.Identifier.ToString());
-
-        // Caller missing tenant_id must fail closed with 403
-        var missingTenantCaller = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "sync-a",
-            ExternalApiPermissions.CatalogRead);
-        var missingTenantResp = await harness.ListObjectsAsync(missingTenantCaller);
-        missingTenantResp.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
     }
 
     [Fact]

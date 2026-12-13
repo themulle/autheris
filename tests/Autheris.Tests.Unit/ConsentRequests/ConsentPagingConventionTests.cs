@@ -57,7 +57,7 @@ public sealed class ConsentPagingConventionTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Cursor_Replayed_On_Other_Route_Tenant_Filter_Returns_400()
+    public async Task Cursor_Replayed_On_Other_Route_Caller_Filter_Returns_400()
     {
         await using var harness = ConsentApiTestHarness.Create();
         SeedGrants(harness, 3, AliceSid);
@@ -75,7 +75,6 @@ public sealed class ConsentPagingConventionTests
         var replays = new Dictionary<string, ExecutedEndpointResponse>
         {
             ["other filter"] = await harness.ListGrantsAsync(alice, ("limit", "1"), ("cursor", cursor), ("grantKind", "DATA")),
-            ["other tenant"] = await harness.ListGrantsAsync(Person(AliceSid), query: [("limit", "1"), ("cursor", cursor)]),
             ["other caller"] = await harness.ListGrantsAsync(Person(BobSid), query: [("limit", "1"), ("cursor", cursor)]),
             ["other route"] = await harness.ListRequestsAsync(alice, ("limit", "1"), ("cursor", cursor)),
             ["tampered"] = await harness.ListGrantsAsync(alice, query: [("limit", "1"), ("cursor", cursor[..^2] + (cursor[^2] == 'A' ? "B" : "A") + cursor[^1])]),

@@ -104,34 +104,6 @@ public sealed partial class WebSqlPagingTokenTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void OtherTenant_Rejected()
-    {
-        var (codec, _, _) = CreateCodec();
-        var user = CreateUser("user-1");
-
-        string token = codec.EncodeToken(
-            "SELECT id FROM crm.customers ORDER BY id",
-            null,
-            user,
-            "crm",
-            "WebSql",
-            100,
-            100,
-            2,
-            TimeSpan.FromMinutes(15));
-
-        Should.Throw<SqlPagingTokenInvalidException>(() => codec.DecodeToken(
-            token,
-            "SELECT id FROM crm.customers ORDER BY id",
-            null,
-            user,
-            "crm",
-            "WebSql",
-            10_000));
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public void OtherStatement_Rejected()
     {
         var (codec, _, _) = CreateCodec();

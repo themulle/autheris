@@ -101,7 +101,7 @@ public sealed class SrH03DatasourceSecretRefTests
         var result = await service.RegisterDatasourceAsync(request, Ctx());
 
         result.Success.ShouldBeTrue();
-        secrets.ContainsSecret("datasource:telemetry:tenant-a:crane:secret").ShouldBeTrue();
+        secrets.ContainsSecret("datasource:telemetry:crane:secret").ShouldBeTrue();
     }
 
     [Theory]

@@ -105,7 +105,7 @@ public sealed partial class ProtectionSnapshotProviderTests
     }
 
     [Fact]
-    public async Task Batch_prefetch_answers_only_its_tenant_its_tables_and_within_max_age()
+    public async Task Batch_prefetch_answers_only_its_tables_and_within_max_age()
     {
         var (sut, _, _, meta, disposables) = await CreateBatchSutAsync();
         using var scope = disposables;
@@ -114,7 +114,6 @@ public sealed partial class ProtectionSnapshotProviderTests
 
         prefetch.TryGet(meta.Identifier, readAt, out var hit).ShouldBeTrue();
         hit.TableClass.ShouldBe(ProtectionClass.Secret);
-        prefetch.TryGet(meta.Identifier, readAt, out _).ShouldBeFalse();
         prefetch.TryGet(new TableIdentifier("hr", "public", "other"), readAt, out _).ShouldBeFalse();
         prefetch.TryGet(meta.Identifier, readAt + ConsentBatchPrefetch.MaxAge + TimeSpan.FromSeconds(1), out _).ShouldBeFalse();
         prefetch.TryGet(meta.Identifier, readAt - TimeSpan.FromSeconds(1), out _).ShouldBeFalse();

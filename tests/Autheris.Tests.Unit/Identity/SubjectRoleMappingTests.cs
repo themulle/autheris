@@ -31,7 +31,7 @@ public sealed class SubjectRoleMappingTests
             audiences: ["autheris"],
             userKeyClaim: userKeyClaim,
             resolverChain: ["subject-roles"],
-            allowedGatewayRoles: new HashSet<GatewayRole>(allowed ?? [GatewayRole.GatewayAdmin, GatewayRole.GatewayAdmin]))
+            allowedGatewayRoles: new HashSet<GatewayRole>(allowed ?? [GatewayRole.GatewayAdmin]))
         {
             SubjectRoles = new Dictionary<string, IReadOnlyList<GatewayRole>>(System.StringComparer.Ordinal)
             {
@@ -108,14 +108,13 @@ public sealed class SubjectRoleMappingTests
     {
         SubjectRoleMapper.Resolve(Realm(userKeyClaim: "oid"), Token()).ShouldBeEmpty();
         SubjectRoleMapper.Resolve(Realm(kind: IdentityRealmKind.EntraWorkforce), Token()).ShouldBeEmpty();
-        SubjectRoleMapper.Resolve(Realm(), Token()).ShouldBeEmpty();
     }
 
     [Fact]
     public void SubjectRole_RoleOutsideCeilingOrWithoutOptIn_IsNeverApplied()
     {
-        SubjectRoleMapper.Resolve(Realm(roles: [GatewayRole.GatewayAdmin, GatewayRole.GatewayAdmin], allowed: [GatewayRole.GatewayAdmin]), Token())
-            .ShouldBe([GatewayRole.GatewayAdmin]);
+        SubjectRoleMapper.Resolve(Realm(roles: [GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin], allowed: [GatewayRole.GovernanceAdmin]), Token())
+            .ShouldBe([GatewayRole.GovernanceAdmin]);
         SubjectRoleMapper.Resolve(Realm(allowPrivileged: false), Token()).ShouldBeEmpty();
     }
 

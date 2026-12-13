@@ -194,7 +194,7 @@ public sealed class GovernedDataQueryServiceCountKeysetTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task After_CursorOfOtherTableTenantProjectionOrSurface_FailsClosed()
+    public async Task After_CursorOfOtherTableProjectionOrSurface_FailsClosed()
     {
         var metadata = Metadata();
         var service = Service(metadata, Decision());
@@ -204,7 +204,6 @@ public sealed class GovernedDataQueryServiceCountKeysetTests
         var foreign = new[]
         {
             _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForDataApi(orders, ["id"], "user-1", null, null)),
-            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForDataApi(metadata, ["id"], "user-1", null, null)),
             _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForDataApi(metadata, ["id"], "user-1", null, ["id", "region"])),
             _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForBulkStream(metadata, ["id"], "user-1", new BulkTableStreamRequest())),
             _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForGraphQl(metadata, ["id"], "user-1", null, null))

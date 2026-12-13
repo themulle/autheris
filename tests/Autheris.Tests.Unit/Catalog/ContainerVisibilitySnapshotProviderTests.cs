@@ -178,17 +178,6 @@ public sealed class ContainerVisibilitySnapshotProviderTests
         (await h.Sut.GetAsync(User())).IsContainerVisible(reference).ShouldBeFalse();
     }
 
-    [Fact]
-    public async Task Foreign_tenant_containers_never_appear()
-    {
-        using var h = new Harness();
-        h.Domains.Add("foreign", CatalogVisibilityMode.Open);
-
-        var snapshot = await h.Sut.GetAsync(User());
-
-        snapshot.Containers.ShouldBeEmpty();
-    }
-
     private sealed class Notifier : IGovernanceChangeNotifier
     {
         private readonly ConcurrentDictionary<Guid, Action<GovernanceChangeEvent>> _handlers = new();

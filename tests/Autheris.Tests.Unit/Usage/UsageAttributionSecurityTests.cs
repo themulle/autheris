@@ -120,13 +120,8 @@ public sealed class UsageAttributionSecurityTests
         anonCtx.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.Anonymous();
         await middleware.InvokeAsync(anonCtx, aggregator);
 
-        var unresolvedTenantCtx = new DefaultHttpContext();
-        unresolvedTenantCtx.Request.Path = "/api/v1/query";
-        unresolvedTenantCtx.Items[SecurityPrincipalContext.ItemKey] = CreateContext(isAuthenticated: true);
-        await middleware.InvokeAsync(unresolvedTenantCtx, aggregator);
-
         aggregator.Swap().Series.ShouldBeEmpty();
-        Interlocked.Read(ref unattributedIncremented).ShouldBeGreaterThanOrEqualTo(3);
+        Interlocked.Read(ref unattributedIncremented).ShouldBeGreaterThanOrEqualTo(2);
     }
 
     [Fact]

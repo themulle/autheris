@@ -19,7 +19,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Xunit;
 
-/// <summary>GET of one virtual filter access profile by name (tenant scoped like the list).</summary>
+/// <summary>GET of one virtual filter access profile by name.</summary>
 public sealed class VirtualFilterProfileEndpointTests
 {
 
@@ -47,14 +47,14 @@ public sealed class VirtualFilterProfileEndpointTests
         public Task ApplyAsync(VirtualFilterChangeSet changes, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
-    private static DefaultHttpContext Http(params string[] clusterRoles)
+    private static DefaultHttpContext Http(params string[] roles)
     {
         var ctx = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),
             GroupSids = new HashSet<Sid>(),
-            Roles = new HashSet<string>(),
+            Roles = new HashSet<string>(roles),
             AuthenticationScheme = "Test"
         };
         ctx.Response.Body = new MemoryStream();
@@ -78,7 +78,7 @@ public sealed class VirtualFilterProfileEndpointTests
         status.ShouldBe(200);
         using var json = JsonDocument.Parse(body);
         json.RootElement.GetProperty("name").GetString().ShouldBe("sales");
-        json.RootElement.GetProperty("tenant").GetString().ShouldBe("tenant-a");
+        json.RootElement.TryGetProperty("tenant", out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -99,24 +99,5 @@ public sealed class VirtualFilterProfileEndpointTests
         var (status, _) = await RunAsync(await VirtualFilterEndpoints.GetProfileAsync("sales", ctx, Service(Profile("sales"))), ctx);
 
         status.ShouldBe(403);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task Get_OtherTenant_Returns404SameAsMissing()
-    {
-        // SEC-1626-4
-        var service = Service(Profile("secret_profile"));
-        var otherTenant = Http("GovernanceAdmin");
-        var missing = Http("GovernanceAdmin");
-
-        var foreign = await RunAsync(await VirtualFilterEndpoints.GetProfileAsync("secret_profile", otherTenant, service), otherTenant);
-        var unknown = await RunAsync(await VirtualFilterEndpoints.GetProfileAsync("does_not_exist", missing, service), missing);
-
-        foreign.Status.ShouldBe(404);
-        unknown.Status.ShouldBe(404);
-        foreign.Body.ShouldNotContain("tenant-b");
-        foreign.Body.ShouldNotContain("secret_profile");
-        foreign.Body.ShouldBe(unknown.Body.Replace("does_not_exist", "secret_profile"));
     }
 }

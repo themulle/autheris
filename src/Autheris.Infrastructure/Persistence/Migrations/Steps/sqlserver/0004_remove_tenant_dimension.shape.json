@@ -2,9 +2,9 @@
  "ops": [
   {
    "op": "addTable",
-   "table": "GOVERNANCE_DOMAIN",
+   "table": "governance_domain",
    "newTable": {
-    "name": "GOVERNANCE_DOMAIN",
+    "name": "governance_domain",
     "columns": [
      {
       "name": "id",
@@ -26,7 +26,7 @@
     "foreignKeys": [],
     "checks": [
      {
-      "name": "CK_GOVERNANCE_DOMAIN_SINGLETON",
+      "name": "ck_governance_domain_singleton",
       "definition": "([id]=(1))"
      }
     ]
@@ -158,7 +158,7 @@
    "op": "addCheck",
    "table": "ACCESS_POLICY_SETTINGS",
    "check": {
-    "name": "CK_ACCESS_POLICY_SETTINGS_SINGLETON",
+    "name": "ck_access_policy_settings_singleton",
     "definition": "([id]=(1))"
    }
   },
@@ -399,7 +399,7 @@
    "op": "addCheck",
    "table": "CONSENT_EVENT_HEADS",
    "check": {
-    "name": "CK_CONSENT_EVENT_HEADS_SINGLETON",
+    "name": "ck_consent_event_heads_singleton",
     "definition": "([id]=(1))"
    }
   },
@@ -632,7 +632,7 @@
    "op": "addCheck",
    "table": "DOC_TENANT_USAGE",
    "check": {
-    "name": "CK_DOC_TENANT_USAGE_SINGLETON",
+    "name": "ck_doc_tenant_usage_singleton",
     "definition": "([id]=(1))"
    }
   },
@@ -760,7 +760,7 @@
    "op": "addCheck",
    "table": "GOVERNANCE_EPOCHS",
    "check": {
-    "name": "CK_GOVERNANCE_EPOCHS_SINGLETON",
+    "name": "ck_governance_epochs_singleton",
     "definition": "([id]=(1))"
    }
   },
@@ -800,7 +800,7 @@
    "op": "addCheck",
    "table": "GRANT_RECORD_HEADS",
    "check": {
-    "name": "CK_GRANT_RECORD_HEADS_SINGLETON",
+    "name": "ck_grant_record_heads_singleton",
     "definition": "([id]=(1))"
    }
   },
@@ -971,7 +971,7 @@
    "op": "addCheck",
    "table": "LINEAGE_GRAPH_STATE",
    "check": {
-    "name": "CK_LINEAGE_GRAPH_STATE_SINGLETON",
+    "name": "ck_lineage_graph_state_singleton",
     "definition": "([id]=(1))"
    }
   },
@@ -1074,7 +1074,7 @@
    "op": "addCheck",
    "table": "SEMANTIC_MANIFESTS",
    "check": {
-    "name": "CK_SEMANTIC_MANIFESTS_SINGLETON",
+    "name": "ck_semantic_manifests_singleton",
     "definition": "([id]=(1))"
    }
   },
@@ -1245,7 +1245,7 @@
   {
    "op": "addIndex",
    "table": "ACCESS_PROFILE_ASSIGNMENT_DECISIONS",
-   "name": "IX_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_ASSIGNMENT_v4",
+   "name": "ix_access_profile_assignment_decisions_assignment_v4",
    "unique": false,
    "columns": [
     "assignment_id",
@@ -1256,7 +1256,7 @@
   {
    "op": "addIndex",
    "table": "ACCESS_PROFILE_ASSIGNMENTS",
-   "name": "IX_ACCESS_PROFILE_ASSIGNMENTS_STATUS_v4",
+   "name": "ix_access_profile_assignments_status_v4",
    "unique": false,
    "columns": [
     "status"
@@ -1266,7 +1266,7 @@
   {
    "op": "addIndex",
    "table": "ACCESS_PROFILE_ASSIGNMENTS",
-   "name": "IX_ACCESS_PROFILE_ASSIGNMENTS_SUBJECT_v4",
+   "name": "ix_access_profile_assignments_subject_v4",
    "unique": false,
    "columns": [
     "subject_type",
@@ -1277,7 +1277,7 @@
   {
    "op": "addIndex",
    "table": "ACCESS_PROFILE_ASSIGNMENTS",
-   "name": "UX_ACCESS_PROFILE_ASSIGNMENTS_ID_v4",
+   "name": "ux_access_profile_assignments_id_v4",
    "unique": true,
    "columns": [
     "assignment_id"
@@ -1287,7 +1287,7 @@
   {
    "op": "addIndex",
    "table": "ACCESS_PROFILE_ITEMS",
-   "name": "UX_ACCESS_PROFILE_ITEMS_REF_v4",
+   "name": "ux_access_profile_items_ref_v4",
    "unique": true,
    "columns": [
     "profile_id",
@@ -1309,7 +1309,7 @@
   {
    "op": "addIndex",
    "table": "CATALOG_VISIBILITY_GRANTS",
-   "name": "IX_CATALOG_VISIBILITY_GRANTS_CONTAINER_v4",
+   "name": "ix_catalog_visibility_grants_container_v4",
    "unique": false,
    "columns": [
     "container_kind",
@@ -1321,7 +1321,7 @@
   {
    "op": "addIndex",
    "table": "CATALOG_VISIBILITY_GRANTS",
-   "name": "IX_CATALOG_VISIBILITY_GRANTS_GRANTEE_v4",
+   "name": "ix_catalog_visibility_grants_grantee_v4",
    "unique": false,
    "columns": [
     "grantee_sid_norm",
@@ -1342,7 +1342,7 @@
   {
    "op": "addIndex",
    "table": "CONSENT_REQUESTS",
-   "name": "IX_CONSENT_REQUESTS_BUNDLE_v4",
+   "name": "ix_consent_requests_bundle_v4",
    "unique": false,
    "columns": [
     "bundle_id"
@@ -1352,7 +1352,7 @@
   {
    "op": "addIndex",
    "table": "CONSENT_REQUESTS",
-   "name": "IX_CONSENT_REQUESTS_REQUESTER_STATUS_v4",
+   "name": "ix_consent_requests_requester_status_v4",
    "unique": false,
    "columns": [
     "requester_sid",
@@ -1373,7 +1373,7 @@
   {
    "op": "addIndex",
    "table": "CONSENT_REQUESTS",
-   "name": "IX_CONSENT_REQUESTS_UPDATED",
+   "name": "ix_consent_requests_updated",
    "unique": false,
    "columns": [
     "updated_at",
@@ -1395,7 +1395,7 @@
   {
    "op": "addIndex",
    "table": "CONSENT_ROW_SCOPES",
-   "name": "IX_CONSENT_ROW_SCOPES_POLICY",
+   "name": "ix_consent_row_scopes_policy",
    "unique": false,
    "columns": [
     "policy_name"
@@ -1405,7 +1405,7 @@
   {
    "op": "addIndex",
    "table": "CONSENTS",
-   "name": "IX_CONSENTS_GRANT_KIND_v4",
+   "name": "ix_consents_grant_kind_v4",
    "unique": false,
    "columns": [
     "grant_kind",
@@ -1416,7 +1416,7 @@
   {
    "op": "addIndex",
    "table": "CONSENTS",
-   "name": "IX_CONSENTS_PATTERN_v4",
+   "name": "ix_consents_pattern_v4",
    "unique": false,
    "columns": [
     "data_source"
@@ -1436,7 +1436,7 @@
   {
    "op": "addIndex",
    "table": "CONSENTS",
-   "name": "IX_CONSENTS_GRANT_SOURCE",
+   "name": "ix_consents_grant_source",
    "unique": false,
    "columns": [
     "grant_source"
@@ -1468,7 +1468,7 @@
   {
    "op": "addIndex",
    "table": "DATA_PRODUCTS",
-   "name": "uq_data_products_id",
+   "name": "ux_data_products_id",
    "unique": true,
    "columns": [
     "id"
@@ -1478,7 +1478,7 @@
   {
    "op": "addIndex",
    "table": "DOC_LINKS",
-   "name": "idx_doc_links_source_v4",
+   "name": "ix_doc_links_source_v4",
    "unique": false,
    "columns": [
     "source_kind",
@@ -1491,7 +1491,7 @@
   {
    "op": "addIndex",
    "table": "DOC_LINKS",
-   "name": "idx_doc_links_target_v4",
+   "name": "ix_doc_links_target_v4",
    "unique": false,
    "columns": [
     "target_domain",
@@ -1512,7 +1512,7 @@
   {
    "op": "addIndex",
    "table": "EXTERNAL_WORKFLOW_SYSTEMS",
-   "name": "IX_EXTERNAL_WORKFLOW_SYSTEMS_ROLE",
+   "name": "ix_external_workflow_systems_role",
    "unique": false,
    "columns": [
     "system_role",
@@ -1523,7 +1523,7 @@
   {
    "op": "addIndex",
    "table": "EXTERNAL_WORKFLOW_SYSTEMS",
-   "name": "UX_EXTERNAL_WORKFLOW_SYSTEMS_CLIENT",
+   "name": "ux_external_workflow_systems_client",
    "unique": true,
    "columns": [
     "client_id"
@@ -1533,7 +1533,7 @@
   {
    "op": "addIndex",
    "table": "GOLDEN_QUERIES",
-   "name": "UX_GOLDEN_QUERIES_KEY_v4",
+   "name": "ux_golden_queries_key_v4",
    "unique": true,
    "columns": [
     "table_id",
@@ -1545,7 +1545,7 @@
   {
    "op": "addIndex",
    "table": "GOVERNANCE_DEPUTY_RELATIONS",
-   "name": "IX_GOVERNANCE_DEPUTY_RELATIONS_DEPUTY_v4",
+   "name": "ix_governance_deputy_relations_deputy_v4",
    "unique": false,
    "columns": [
     "deputy_lookup",
@@ -1556,7 +1556,7 @@
   {
    "op": "addIndex",
    "table": "GOVERNANCE_DEPUTY_RELATIONS",
-   "name": "IX_GOVERNANCE_DEPUTY_RELATIONS_DEPUTY_ALT_v4",
+   "name": "ix_governance_deputy_relations_deputy_alt_v4",
    "unique": false,
    "columns": [
     "deputy_alt_lookup",
@@ -1567,7 +1567,7 @@
   {
    "op": "addIndex",
    "table": "GOVERNANCE_DEPUTY_RELATIONS",
-   "name": "IX_GOVERNANCE_DEPUTY_RELATIONS_PRINCIPAL_v4",
+   "name": "ix_governance_deputy_relations_principal_v4",
    "unique": false,
    "columns": [
     "principal_lookup"
@@ -1577,7 +1577,7 @@
   {
    "op": "addIndex",
    "table": "GOVERNANCE_DEPUTY_RELATIONS",
-   "name": "UX_GOVERNANCE_DEPUTY_RELATIONS_EXTERNAL_v4",
+   "name": "ux_governance_deputy_relations_external_v4",
    "unique": true,
    "columns": [
     "source",
@@ -1588,7 +1588,7 @@
   {
    "op": "addIndex",
    "table": "GOVERNANCE_DOMAIN_TABLES",
-   "name": "IX_GOVERNANCE_DOMAIN_TABLES_DOMAIN_v4",
+   "name": "ix_governance_domain_tables_domain_v4",
    "unique": false,
    "columns": [
     "domain_id"
@@ -1598,7 +1598,7 @@
   {
    "op": "addIndex",
    "table": "GOVERNANCE_DOMAINS",
-   "name": "UX_GOVERNANCE_DOMAINS_NAME_v4",
+   "name": "ux_governance_domains_name_v4",
    "unique": true,
    "columns": [
     "name"
@@ -1608,7 +1608,7 @@
   {
    "op": "addIndex",
    "table": "GOVERNANCE_MANIFEST_PROPOSALS",
-   "name": "IX_GOVERNANCE_MANIFEST_PROPOSALS_SCOPE_v4",
+   "name": "ix_governance_manifest_proposals_scope_v4",
    "unique": false,
    "columns": [
     "scope_name",
@@ -1630,7 +1630,7 @@
   {
    "op": "addIndex",
    "table": "IDENTITY_GROUP_MEMBERS",
-   "name": "IX_IDENTITY_GROUP_MEMBERS_USER_v4",
+   "name": "ix_identity_group_members_user_v4",
    "unique": false,
    "columns": [
     "realm_id",
@@ -1652,7 +1652,7 @@
   {
    "op": "addIndex",
    "table": "IDENTITY_GROUPS",
-   "name": "ix_identity_groups_realm_object_sid",
+   "name": "ux_identity_groups_realm_object_sid",
    "unique": true,
    "columns": [
     "realm_id",
@@ -1663,7 +1663,7 @@
   {
    "op": "addIndex",
    "table": "IDENTITY_GROUPS",
-   "name": "UX_IDENTITY_GROUPS_EXT_v4",
+   "name": "ux_identity_groups_ext_v4",
    "unique": true,
    "columns": [
     "realm_id",
@@ -1674,7 +1674,7 @@
   {
    "op": "addIndex",
    "table": "IDENTITY_USERS",
-   "name": "ix_identity_users_realm_entra_oid",
+   "name": "ux_identity_users_realm_entra_oid",
    "unique": true,
    "columns": [
     "realm_id",
@@ -1685,7 +1685,7 @@
   {
    "op": "addIndex",
    "table": "IDENTITY_USERS",
-   "name": "ix_identity_users_realm_immutable_id",
+   "name": "ux_identity_users_realm_immutable_id",
    "unique": true,
    "columns": [
     "realm_id",
@@ -1696,7 +1696,7 @@
   {
    "op": "addIndex",
    "table": "IDENTITY_USERS",
-   "name": "ix_identity_users_realm_object_sid",
+   "name": "ux_identity_users_realm_object_sid",
    "unique": true,
    "columns": [
     "realm_id",
@@ -1707,7 +1707,7 @@
   {
    "op": "addIndex",
    "table": "IDENTITY_USERS",
-   "name": "ix_identity_users_realm_upn",
+   "name": "ux_identity_users_realm_upn",
    "unique": true,
    "columns": [
     "realm_id",
@@ -1718,7 +1718,7 @@
   {
    "op": "addIndex",
    "table": "IDENTITY_USERS",
-   "name": "UX_IDENTITY_USERS_EXT_v4",
+   "name": "ux_identity_users_ext_v4",
    "unique": true,
    "columns": [
     "realm_id",
@@ -1729,7 +1729,7 @@
   {
    "op": "addIndex",
    "table": "PROCEDURE_DEFINITIONS",
-   "name": "IX_PROCEDURE_DEFINITIONS_PRODUCT_v4",
+   "name": "ix_procedure_definitions_product_v4",
    "unique": false,
    "columns": [
     "product_schema",
@@ -1740,7 +1740,7 @@
   {
    "op": "addIndex",
    "table": "TABLE_WRITE_POLICIES",
-   "name": "IX_TABLE_WRITE_POLICIES_MODE",
+   "name": "ix_table_write_policies_mode",
    "unique": false,
    "columns": [
     "mode"
@@ -1750,7 +1750,7 @@
   {
    "op": "addIndex",
    "table": "UC_GRANT_PROVISIONING",
-   "name": "IX_UC_GRANT_PROVISIONING_SOURCE_v4",
+   "name": "ix_uc_grant_provisioning_source_v4",
    "unique": false,
    "columns": [
     "data_source",
@@ -1761,7 +1761,7 @@
   {
    "op": "addIndex",
    "table": "USAGE_DAILY",
-   "name": "IX_USAGE_DAILY_DAY",
+   "name": "ix_usage_daily_day",
    "unique": false,
    "columns": [
     "day"
@@ -1771,7 +1771,7 @@
   {
    "op": "addIndex",
    "table": "USAGE_DAILY",
-   "name": "IX_USAGE_DAILY_GROUP_SET_DAY",
+   "name": "ix_usage_daily_group_set_day",
    "unique": false,
    "columns": [
     "group_set_id",
@@ -1782,7 +1782,7 @@
   {
    "op": "addIndex",
    "table": "USAGE_DAILY",
-   "name": "IX_USAGE_DAILY_SOURCE_DAY",
+   "name": "ix_usage_daily_source_day",
    "unique": false,
    "columns": [
     "data_source",
@@ -1793,7 +1793,7 @@
   {
    "op": "addIndex",
    "table": "USAGE_DAILY",
-   "name": "IX_USAGE_DAILY_TABLE_DAY",
+   "name": "ix_usage_daily_table_day",
    "unique": false,
    "columns": [
     "table_id",
@@ -1804,7 +1804,7 @@
   {
    "op": "addIndex",
    "table": "USAGE_DAILY",
-   "name": "IX_USAGE_DAILY_USER_DAY",
+   "name": "ix_usage_daily_user_day",
    "unique": false,
    "columns": [
     "user_key",
@@ -1815,7 +1815,7 @@
   {
    "op": "addIndex",
    "table": "USAGE_GRANT_DAILY",
-   "name": "IX_USAGE_GRANT_DAILY_GRANT_DAY",
+   "name": "ix_usage_grant_daily_grant_day",
    "unique": false,
    "columns": [
     "grant_id",
@@ -1826,7 +1826,7 @@
   {
    "op": "addIndex",
    "table": "USAGE_GROUP_SET",
-   "name": "IX_USAGE_GROUP_SET_SID",
+   "name": "ix_usage_group_set_sid",
    "unique": false,
    "columns": [
     "group_sid"

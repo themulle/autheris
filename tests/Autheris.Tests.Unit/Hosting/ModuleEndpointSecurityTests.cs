@@ -473,7 +473,6 @@ public sealed class ModuleEndpointSecurityTests
 
     private static (DefaultEndpointFilterInvocationContext Context, FakeAuditWriter Writer) NewFilterContext(
         bool authenticated = true,
-        bool withTenant = true,
         Autheris.Application.Common.Interfaces.IRateLimiterService? rateLimiter = null)
     {
         var writer = new FakeAuditWriter();
@@ -485,11 +484,6 @@ public sealed class ModuleEndpointSecurityTests
 
         var services = collection.BuildServiceProvider();
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "S-1-5-21-1") };
-        if (withTenant)
-        {
-            claims.Add(new Claim("tenant_id", "tenant-a"));
-        }
-
         var identity = authenticated
             ? new ClaimsIdentity(claims, authenticationType: "TestAuth")
             : new ClaimsIdentity();
@@ -596,21 +590,6 @@ public sealed class ModuleEndpointSecurityTests
 
         result.ShouldBeAssignableTo<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>()!
             .StatusCode.ShouldBe(StatusCodes.Status429TooManyRequests);
-        writer.Entries.ShouldHaveSingleItem().Decision.ShouldBe(Autheris.Domain.Audit.AuditDecisions.Deny);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    [Trait("SecurityCondition", "SEC-50-09")]
-    public async Task Unresolved_tenant_is_audited_once_as_deny()
-    {
-        var (context, writer) = NewFilterContext(withTenant: false);
-
-        var result = await ModuleEndpointRegistrar.ExecuteModuleSecurityFilterAsync(
-            "sample", context, Returning(Results.Ok()));
-
-        result.ShouldBeAssignableTo<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>()!
-            .StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         writer.Entries.ShouldHaveSingleItem().Decision.ShouldBe(Autheris.Domain.Audit.AuditDecisions.Deny);
     }
 }

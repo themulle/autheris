@@ -389,12 +389,12 @@ public sealed class CatalogCallerMigrationBatch2Tests
     {
         var orders = MakeTable("alpha", "dbo", "orders");
         var extra = Enumerable.Range(0, 105).Select(i => MakeTable($"zsrc{i:D3}", "dbo", $"t_{i:D3}")).ToList();
-        var foreignTenant = MakeTable("foreign", "dbo", "secrets");
-        var repo = new RecordingCatalogRepository([orders, foreignTenant, .. extra]);
+        var secrets = MakeTable("other", "dbo", "secrets");
+        var repo = new RecordingCatalogRepository([orders, secrets, .. extra]);
 
         var endpoint = new HttpEndpointDescriptor { Name = "alpha-ep", BaseUrl = "https://example.invalid", PathTemplate = "/ping", AuthMode = HttpAuthMode.None };
         var httpOrders = MakeTable("alpha", "dbo", "orders", endpoint: endpoint);
-        var dsRepo = new RecordingCatalogRepository([httpOrders, foreignTenant, .. extra]);
+        var dsRepo = new RecordingCatalogRepository([httpOrders, secrets, .. extra]);
         var dsTesting = new DatasourceTestingService(
             dsRepo,
             new StubHttpClientFactory(),
@@ -405,9 +405,6 @@ public sealed class CatalogCallerMigrationBatch2Tests
         ok.ShouldNotBeNull();
         dsRepo.GetAllCalls.ShouldBe(0);
         dsRepo.QueryCalls.Count.ShouldBe(1);
-
-        await Should.ThrowAsync<KeyNotFoundException>(() =>
-            dsTesting.TestDatasourceAsync("foreign", new DatasourceTestRequest(), UserWithSid()));
 
         var consent = new Consent
         {

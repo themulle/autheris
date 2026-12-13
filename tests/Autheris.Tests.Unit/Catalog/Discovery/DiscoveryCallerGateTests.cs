@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog.Discovery;
+﻿namespace Autheris.Tests.Unit.Catalog.Discovery;
 
 using System;
 using System.Collections.Generic;
@@ -40,18 +40,14 @@ public sealed class DiscoveryCallerGateTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task EnsureAllowed_EnforcesRequiredRolesAndScopes_WithTenantOverrides()
+    public async Task EnsureAllowed_EnforcesRequiredRolesAndScopes()
     {
         var dOpts = new CatalogDiscoveryOptions
         {
             Discovery = new CatalogDiscoverySettings
             {
                 RequiredRoles = ["DataReader"],
-                RequiredScopes = ["Catalog.Read"],
-                TenantOverrides = new Dictionary<string, TenantDiscoverySettings>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["tenant-b"] = new() { RequiredRoles = ["TenantBAnalyst"], RequiredScopes = ["Custom.Scope"] }
-                }
+                RequiredScopes = ["Catalog.Read"]
             }
         };
         var gOpts = new GatewayOptions { };
@@ -62,17 +58,13 @@ public sealed class DiscoveryCallerGateTests
         ex.Kind.ShouldBe(DiscoveryFailureKind.Forbidden);
         ex.Code.ShouldBe("DISCOVERY_NOT_PERMITTED");
 
-        var validTenantA = DiscoveryTestBuilder.User("S-1", roles: ["DataReader"], scopes: "Catalog.Read");
-        (await DiscoveryCallerGate.EnsureAllowedAsync(DiscoveryTestBuilder.Caller(validTenantA), dOpts, gOpts, rateLimiter: null)).Value.ShouldBe("S-1");
+        var valid = DiscoveryTestBuilder.User("S-1", roles: ["DataReader"], scopes: "Catalog.Read");
+        (await DiscoveryCallerGate.EnsureAllowedAsync(DiscoveryTestBuilder.Caller(valid), dOpts, gOpts, rateLimiter: null)).Value.ShouldBe("S-1");
 
-        var overrideDenied = DiscoveryTestBuilder.User("S-2", roles: ["DataReader"], scopes: "Catalog.Read");
+        var missingScope = DiscoveryTestBuilder.User("S-2", roles: ["DataReader"], scopes: "Custom.Scope");
         await Should.ThrowAsync<DiscoveryStatusException>(async () =>
             await DiscoveryCallerGate.EnsureAllowedAsync(
-                DiscoveryTestBuilder.Caller(overrideDenied), dOpts, gOpts, rateLimiter: null));
-
-        var overrideAllowed = DiscoveryTestBuilder.User("S-2", roles: ["TenantBAnalyst"], scopes: "Custom.Scope");
-        (await DiscoveryCallerGate.EnsureAllowedAsync(
-            DiscoveryTestBuilder.Caller(overrideAllowed), dOpts, gOpts, rateLimiter: null)).Value.ShouldBe("S-2");
+                DiscoveryTestBuilder.Caller(missingScope), dOpts, gOpts, rateLimiter: null));
     }
 
     [Fact]

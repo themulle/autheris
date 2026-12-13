@@ -266,7 +266,7 @@ public sealed class ClassificationWorkflowStateMachineTests
         var write = f.Store.Writes.ShouldHaveSingleItem();
         write.Source.ShouldBe(ClassificationSource.Proposal);
         write.Protection.ShouldBe(new ProtectionEdit(ProtectionClass.Confidential, ClassificationScopes.PiiCode));
-        write.Scope.ShouldBe("tenant-a");
+        write.Scope.ShouldBe(ClassificationScopes.Local);
     }
 
     [Fact]

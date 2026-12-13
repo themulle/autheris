@@ -87,7 +87,7 @@ public sealed class KeysetCursorEncoderV2Tests
         var metadata = CreateTableMetadata();
 
         var validV2 = encoder.EncodeCursor(new Dictionary<string, object?> { ["id"] = 7 }, Context);
-        validV2.ShouldStartWith("v2|");
+        validV2.ShouldStartWith("v3|");
 
         var parts = validV2.Split('|');
         parts.Length.ShouldBe(4);
@@ -121,7 +121,7 @@ public sealed class KeysetCursorEncoderV2Tests
         var payload = parts[3][..dotIndex];
         var sig = parts[3][(dotIndex + 1)..];
         var foreignKid = "deadbeef";
-        var forgedKidCursor = $"v2|{foreignKid}|{parts[2]}|{payload}.{sig}";
+        var forgedKidCursor = $"v3|{foreignKid}|{parts[2]}|{payload}.{sig}";
 
         var ex = Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(forgedKidCursor, metadata, Context));
         ex.Code.ShouldBe("cursor.invalid");
@@ -225,8 +225,8 @@ public sealed class KeysetCursorEncoderV2Tests
         var valid = encoder.EncodeCursor(new Dictionary<string, object?> { ["id"] = 1 }, Context);
         var validParts = valid.Split('|');
         var dot = validParts[3].LastIndexOf('.');
-        var tamperedSig = $"v2|{validParts[1]}|{validParts[2]}|{validParts[3][..dot]}.AAAA";
-        var wrongKid = $"v2|00000000|{validParts[2]}|{validParts[3]}";
+        var tamperedSig = $"v3|{validParts[1]}|{validParts[2]}|{validParts[3][..dot]}.AAAA";
+        var wrongKid = $"v3|00000000|{validParts[2]}|{validParts[3]}";
         var wrongVersion = $"v1|{validParts[1]}|{validParts[2]}|{validParts[3]}";
         var rotated = otherEncoder.EncodeCursor(new Dictionary<string, object?> { ["id"] = 1 }, Context);
         var extraKeyCursor = encoder.EncodeCursor(new Dictionary<string, object?> { ["id"] = 1, ["extra"] = 2 }, Context);

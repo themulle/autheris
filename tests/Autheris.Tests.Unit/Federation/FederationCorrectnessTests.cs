@@ -41,8 +41,7 @@ public sealed class FederationCorrectnessTests
         string table,
         DatabaseDialect dialect,
         IReadOnlyList<(string Name, string Type)> columns,
-        string? physicalDb = null,
-        string? tenantColumn = null) => new()
+        string? physicalDb = null) => new()
         {
             Identifier = new TableIdentifier(domain, schema, table),
             Table = new Table
@@ -89,8 +88,8 @@ public sealed class FederationCorrectnessTests
                   "FROM pg.public.orders o JOIN pg.public.order_items oi ON o.id = oi.order_id " +
                   "WHERE o.status = 'OPEN' AND oi.tier = 'GOLD'";
 
-        var orders = CreateTable("pg", "public", "orders", DatabaseDialect.PostgreSql, [("id", "int"), ("status", "varchar")], tenantColumn: "tenant_id");
-        var items = CreateTable("pg", "public", "order_items", DatabaseDialect.PostgreSql, [("id", "int"), ("order_id", "int"), ("tier", "varchar")], tenantColumn: "tenant_id");
+        var orders = CreateTable("pg", "public", "orders", DatabaseDialect.PostgreSql, [("id", "int"), ("status", "varchar")]);
+        var items = CreateTable("pg", "public", "order_items", DatabaseDialect.PostgreSql, [("id", "int"), ("order_id", "int"), ("tier", "varchar")]);
         var meta = Engine.Analyze(sql.AsMemory());
         var tables = new List<ResolvedSourceTable>
         {
@@ -141,7 +140,6 @@ public sealed class FederationCorrectnessTests
             boundParams.Values.ShouldContain("@x");
             boundParams.Values.ShouldContain("OPEN");
             boundParams.Values.ShouldContain("GOLD");
-            boundParams.Values.ShouldContain("tenant-pg");
         }
     }
 
@@ -369,12 +367,13 @@ public sealed class FederationCorrectnessTests
         var deduped = new CompiledSql(
             "SELECT * FROM t WHERE a = $1 AND b = $1 AND c = $2",
             [
+                new BoundParameter("$1", "1", 0, "EU", SqlParameterType.String, ParameterOrigin.Policy, "region"),
                 new BoundParameter("$2", "2", 1, "active", SqlParameterType.String, ParameterOrigin.QueryLiteral, null)
             ],
             TargetSqlDialect.PostgreSql, SqlStatementClass.Select, ImmutableArray<SecurityPredicateId>.Empty, "test");
         var (isoSql, isoParams) = InvokeIsolate(method, deduped);
         isoSql.ShouldBe("SELECT * FROM t WHERE a = @p_st0_0 AND b = @p_st0_0 AND c = @p_st0_1");
-        isoParams["@p_st0_0"].ShouldBe("tenant-a");
+        isoParams["@p_st0_0"].ShouldBe("EU");
         isoParams["@p_st0_1"].ShouldBe("active");
 
         // Missing marker in SQL (Compiled.Parameters count > markers found) fails closed

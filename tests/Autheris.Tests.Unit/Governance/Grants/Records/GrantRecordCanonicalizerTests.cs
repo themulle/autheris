@@ -75,6 +75,7 @@ public sealed class GrantRecordCanonicalizerTests
         var sortedKeys = keys.OrderBy(k => k, StringComparer.Ordinal).ToArray();
         keys.ShouldBe(sortedKeys);
         keys.ShouldBe([
+            "canonical",
             "consent_id",
             "decided_at",
             "decision_json",
@@ -91,7 +92,6 @@ public sealed class GrantRecordCanonicalizerTests
             "requested_by",
             "scope_json",
             "seq",
-            "tenant_id",
             "valid_from",
             "valid_until"
         ]);

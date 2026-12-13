@@ -85,7 +85,7 @@ public sealed class SecretFourEyesManifestProblemTests
             });
         var protection = NullFake.Create<IProtectionSnapshotProvider>((_, args) =>
         {
-            var cls = _secretTables.Contains(((TableIdentifier)args![1]!).TableName) ? ProtectionClass.Secret : ProtectionClass.Internal;
+            var cls = _secretTables.Contains(((TableIdentifier)args![0]!).TableName) ? ProtectionClass.Secret : ProtectionClass.Internal;
             return new ValueTask<EffectiveProtection>(new EffectiveProtection(
                 new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), null, cls, cls, null, new Dictionary<string, ColumnProtection>(), default));
         });

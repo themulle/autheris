@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog.Discovery;
+﻿namespace Autheris.Tests.Unit.Catalog.Discovery;
 
 using System;
 using System.Collections.Generic;
@@ -183,26 +183,20 @@ public sealed class DiscoveryArtifactUploadTests
     }
 
     [Fact]
-    public async Task UpsertAndDelete_CrossTenantAndHiddenNonAdmin_MatchUnknownNotFound()
+    public async Task UpsertAndDelete_HiddenNonAdmin_MatchUnknownNotFound()
     {
         var (service, tables, store, _, _) = CreateHarness();
         var tableId = tables.Tables[0].Identifier.ToString();
         var body = Utf8("""{"schemaVersion":1,"samples":[{"id":1}]}""");
 
-        // Cross-tenant uploader gets indistinguishable NotFound
-        var foreignUploader = DiscoveryTestBuilder.User("S-OTHER", ["CatalogArtifactUploader"]);
-        var crossTenant = await service.UpsertAsync(foreignUploader, tableId, body, "api");
-        var unknown = await service.UpsertAsync(foreignUploader, "sales.dbo.non_existent", body, "api");
-        crossTenant.Outcome.ShouldBe(DiscoveryArtifactOutcome.NotFound);
-        unknown.Outcome.ShouldBe(DiscoveryArtifactOutcome.NotFound);
-        crossTenant.Message.ShouldBe(unknown.Message);
-
-        // Hidden table for non-admin/non-owner uploader gets same NotFound
+        // Hidden table for non-admin/non-owner uploader gets the same NotFound as an unknown dataset
         tables.Tables[0] = tables.Tables[0] with { Table = tables.Tables[0].Table with { DiscoveryHidden = true } };
-        var sameTenantUploader = DiscoveryTestBuilder.User("S-UP", ["CatalogArtifactUploader"]);
-        var hiddenPut = await service.UpsertAsync(sameTenantUploader, tableId, body, "api");
-        var hiddenDel = await service.DeleteAsync(sameTenantUploader, tableId, "api");
-        var unknownDel = await service.DeleteAsync(sameTenantUploader, "sales.dbo.non_existent", "api");
+        var uploader = DiscoveryTestBuilder.User("S-UP", ["CatalogArtifactUploader"]);
+        var hiddenPut = await service.UpsertAsync(uploader, tableId, body, "api");
+        var unknown = await service.UpsertAsync(uploader, "sales.dbo.non_existent", body, "api");
+        var hiddenDel = await service.DeleteAsync(uploader, tableId, "api");
+        var unknownDel = await service.DeleteAsync(uploader, "sales.dbo.non_existent", "api");
+        unknown.Outcome.ShouldBe(DiscoveryArtifactOutcome.NotFound);
         hiddenPut.Outcome.ShouldBe(DiscoveryArtifactOutcome.NotFound);
         hiddenPut.Message.ShouldBe(unknown.Message);
         hiddenDel.Outcome.ShouldBe(DiscoveryArtifactOutcome.NotFound);

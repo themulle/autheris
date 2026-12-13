@@ -17,7 +17,6 @@ public sealed partial class TagsCarryNoPermissionArchitectureTests
     [
         "src/Autheris.Domain/Plugins/Auth/PluginAuthorizationContext.cs",
         "src/Autheris.Application/Governance/Contracts/SchemaContractDefinition.cs",
-        "src/Autheris.Domain/Options/Tenancy/MultiTenancyOptions.cs",
         "src/Autheris.Application/Policy/TableAccessPolicy.cs",
         "src/Autheris.Application/Policy/Pdp/AccessDecisionPoint.cs",
         "src/Autheris.Application/Services/CatalogVisibility.cs",

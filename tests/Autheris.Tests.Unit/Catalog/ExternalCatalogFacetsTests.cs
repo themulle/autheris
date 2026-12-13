@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog;
+﻿namespace Autheris.Tests.Unit.Catalog;
 
 using System;
 using System.Collections.Generic;
@@ -34,7 +34,6 @@ public sealed class ExternalCatalogFacetsTests
         harness.AddTable("alpha", "a1", schema: "b_schema");
         harness.AddTable("alpha", "a2", schema: "a_schema", kind: DiscoveryObjectKind.View);
         harness.AddTable("alpha", "a3", schema: "a_schema", hidden: true);
-        harness.AddTable("foreign", "f1", schema: "dbo");
 
         var personResp = await harness.GetFacetsAsync(Person());
         personResp.StatusCode.ShouldBe(StatusCodes.Status200OK);
@@ -52,7 +51,7 @@ public sealed class ExternalCatalogFacetsTests
         appResp.StatusCode.ShouldBe(StatusCodes.Status200OK);
         appResp.ReadJson().GetProperty("totalCount").GetInt32().ShouldBe(3);
 
-        // CatalogReadAdmin sees hidden objects in its own tenant (a3), never foreign tenant (f1).
+        // CatalogReadAdmin sees hidden objects (a3).
         var adminApp = ExternalCatalogTestHarness.BuildAppPrincipal("sync-app", ExternalApiPermissions.CatalogReadAdmin);
         var adminResp = await harness.GetFacetsAsync(adminApp);
         adminResp.StatusCode.ShouldBe(StatusCodes.Status200OK);

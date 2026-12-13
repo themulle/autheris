@@ -298,19 +298,6 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
     }
 
     [Fact]
-    public async Task Enforcer_UnparsableTenant_TreatedAsRestricted()
-    {
-        var fx = new HitLHttpTestFixture();
-        var enforcer = fx.CreateEnforcer(new HitLStepUpTicketContext());
-
-        (await enforcer.IsTableStepUpRestrictedAsync(HitLHttpTestFixture.PublicTable, null, null)).ShouldBeTrue();
-        (await enforcer.IsTableStepUpRestrictedAsync(HitLHttpTestFixture.PublicTable, null, null)).ShouldBeFalse();
-
-        var outcome = await enforcer.EnforceAsync(Req(fx.AgentAlice, null, false, HitLHttpTestFixture.PublicTable));
-        outcome.Allowed.ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task Enforcer_NullPrincipal_StillEnforcesRestrictedTable()
     {
         var fx = new HitLHttpTestFixture();
@@ -384,21 +371,6 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
 
         status.ShouldBeGreaterThanOrEqualTo(400);
         (body ?? string.Empty).ShouldNotContain("\"data\":[{");
-    }
-
-    [Fact]
-    public async Task Ticket_FromOtherTenant_Rejected()
-    {
-        var fx = new HitLHttpTestFixture();
-        var enforcer = fx.CreateEnforcer(new HitLStepUpTicketContext());
-        var challenge = await enforcer.EnforceAsync(Req(fx.AgentAlice, null, false, TableA));
-        await fx.ApproveAsync(challenge.TicketId!, Approver);
-
-        var other = await fx.CreateEnforcer(new HitLStepUpTicketContext())
-            .EnforceAsync(Req(fx.AgentAlice, challenge.TicketId, false, TableA));
-
-        other.Allowed.ShouldBeFalse();
-        other.IsChallenge.ShouldBeFalse();
     }
 
     [Fact]

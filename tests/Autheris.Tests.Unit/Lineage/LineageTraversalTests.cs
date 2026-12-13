@@ -249,10 +249,10 @@ public class LineageTraversalTests
     }
 
     [Fact]
-    public async Task CalculateConsentRevocationImpactAsync_WhenCrossTenantConsentRequested_ThrowsKeyNotFoundException()
+    public async Task CalculateConsentRevocationImpactAsync_WhenCallerIsNotOwnerOrAdmin_ThrowsForbidden()
     {
         var consentId = Guid.NewGuid();
-        var foreignConsent = new Consent
+        var victimConsent = new Consent
         {
             Id = consentId,
             TableId = Guid.NewGuid(),
@@ -263,7 +263,7 @@ public class LineageTraversalTests
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(1)
         };
-        _consentRepo.GetConsentByIdAsync(consentId, Arg.Any<CancellationToken>()).Returns(foreignConsent);
+        _consentRepo.GetConsentByIdAsync(consentId, Arg.Any<CancellationToken>()).Returns(victimConsent);
 
         var attackerContext = new CallerSecurityContext(
             new Sid("S-1-5-21-ATTACKER"),
@@ -271,8 +271,8 @@ public class LineageTraversalTests
             ["Analyst"],
             IsGovernanceAdmin: false);
 
-        // SEC BOLA: Must throw KeyNotFoundException when attempting to analyze a consent belonging to another tenant
-        await Should.ThrowAsync<KeyNotFoundException>(() =>
+        // SEC BOLA: a caller without the owner or governance role cannot analyze another subject's consent
+        await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewayForbiddenException>(() =>
             _sut.CalculateConsentRevocationImpactAsync(
                 consentId,
                 attackerContext));

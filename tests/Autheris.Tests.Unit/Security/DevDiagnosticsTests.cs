@@ -24,14 +24,6 @@ public sealed class DevDiagnosticsTests
         return context;
     }
 
-    private static async Task<JsonDocument> ReadJsonBodyAsync(HttpContext context)
-    {
-        context.Response.Body.Position = 0;
-        using var reader = new StreamReader(context.Response.Body);
-        var json = await reader.ReadToEndAsync();
-        return JsonDocument.Parse(json);
-    }
-
     [Fact]
     public async Task WriteForbiddenAsync_InvalidTenantClaim_OmitsTenantValue()
     {
@@ -47,7 +39,7 @@ public sealed class DevDiagnosticsTests
         var raw = await new StreamReader(context.Response.Body).ReadToEndAsync();
         raw.ShouldNotContain("evil");
         using var doc = JsonDocument.Parse(raw);
-        doc.RootElement.GetProperty("tenant").ValueKind.ShouldBe(JsonValueKind.Null);
+        doc.RootElement.TryGetProperty("tenant", out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -67,22 +59,7 @@ public sealed class DevDiagnosticsTests
         raw.ShouldNotContain("tenant-alpha");
         raw.ShouldNotContain("tenant-beta");
         using var doc = JsonDocument.Parse(raw);
-        doc.RootElement.GetProperty("tenant").ValueKind.ShouldBe(JsonValueKind.Null);
-    }
-
-    [Fact]
-    public async Task WriteForbiddenAsync_ValidTenantClaim_EmitsTenantValue()
-    {
-        var context = CreateContext(
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-TENANT-VALID"),
-            new Claim(ClaimTypes.Role, "Consumer"),
-            new Claim("tenant_id", "tenant-alpha"));
-
-        await DevDiagnostics.WriteForbiddenAsync(context, "Access denied.");
-
-        context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        using var doc = await ReadJsonBodyAsync(context);
-        doc.RootElement.GetProperty("tenant").GetString().ShouldBe("tenant-alpha");
+        doc.RootElement.TryGetProperty("tenant", out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -109,6 +86,6 @@ public sealed class DevDiagnosticsTests
         var raw = await new StreamReader(context.Response.Body).ReadToEndAsync();
         raw.ShouldNotContain("evil");
         using var doc = JsonDocument.Parse(raw);
-        doc.RootElement.GetProperty("tenant").ValueKind.ShouldBe(JsonValueKind.Null);
+        doc.RootElement.TryGetProperty("tenant", out _).ShouldBeFalse();
     }
 }

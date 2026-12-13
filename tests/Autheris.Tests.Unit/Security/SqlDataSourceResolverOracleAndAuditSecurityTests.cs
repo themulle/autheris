@@ -17,7 +17,6 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Tests.Common;
 using Autheris.Tests.Unit.TestDoubles;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -30,7 +29,7 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
     private static GatewayOptions Gw(WebSqlOptions webSql) => new()
     {
         WebSql = webSql,
-        DataSources = new SqlDataSourceOptions { Allowlist = ["sales", "restricted_ds"] }
+        DataSources = new SqlDataSourceOptions { Allowlist = ["sales"] }
     };
 
     private static WebSqlOptions CreateWebSqlOptions() => new()
@@ -84,7 +83,7 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
         var quota = new FeeTrackingQuota();
         var options = new GatewayOptions
         {
-            DataSources = new SqlDataSourceOptions { Allowlist = ["sales", "restricted_secret_source"] },
+            DataSources = new SqlDataSourceOptions { Allowlist = ["sales"] },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
@@ -117,64 +116,6 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
         quota.FailureFeeCalls.ShouldBe(1);
     }
 
-    [Fact]
-    public void SqlDataSourceResolver_NonEmptyTenantAllowlist_UnlistedOrEmptyTenant_AllowsWithWarning()
-    {
-        var logger = new CapturingLogger();
-        var baseOpts = CreateWebSqlOptions();
-        var optIn = new WebSqlOptions
-        {
-            Enabled = baseOpts.Enabled,
-            DefaultDataSourceName = baseOpts.DefaultDataSourceName        };
-        var resolver = new SqlDataSourceResolver(
-            Options.Create(Gw(optIn)),
-            logger);
-
-        resolver.ResolveAllowedDataSource("sales").ShouldBe("sales");
-        logger.Entries.ShouldBeEmpty();
-
-        resolver.ResolveAllowedDataSource("sales").ShouldBe("sales");
-        resolver.ResolveAllowedDataSource("sales").ShouldBe("sales");
-
-        logger.Entries.Count.ShouldBe(2);
-        logger.Entries.ShouldAllBe(e => e.Level == LogLevel.Warning && e.Message.Contains("TenantDataSourceAllowlist", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void SqlDataSourceResolver_NonEmptyTenantAllowlist_DefaultDenyUnlisted_DeniesUnlistedAndEmptyTenant()
-    {
-        var resolver = new SqlDataSourceResolver(
-            Options.Create(Gw(CreateWebSqlOptions())));
-
-        resolver.ResolveAllowedDataSource("sales").ShouldBe("sales");
-
-        Should.Throw<WebSqlPolicyException>(() => resolver.ResolveAllowedDataSource("sales"))
-            .Message.ShouldBe(SqlDataSourceResolver.DataSourceNotEnabledMessage);
-        Should.Throw<WebSqlPolicyException>(() => resolver.ResolveAllowedDataSource("sales"))
-            .Message.ShouldBe(SqlDataSourceResolver.DataSourceNotEnabledMessage);
-    }
-
-    [Fact]
-    public void SqlDataSourceResolver_NonEmptyTenantAllowlist_WildcardKey_AllowsOnlyWildcardSourcesForUnlistedTenant()
-    {
-        var webSql = new WebSqlOptions
-        {
-            Enabled = true,
-            DefaultDataSourceName = "sales"        };
-        var resolver = new SqlDataSourceResolver(Options.Create(Gw(webSql)));
-
-        // Unlisted tenant matches wildcard "*" -> only restricted_ds allowed, not sales
-        resolver.ResolveAllowedDataSource("restricted_ds").ShouldBe("restricted_ds");
-        Should.Throw<WebSqlPolicyException>(() => resolver.ResolveAllowedDataSource("sales"));
-
-        // Explicit tenant entry overrides wildcard "*" -> tenant-a keeps sales, remains denied restricted_ds
-        resolver.ResolveAllowedDataSource("sales").ShouldBe("sales");
-        Should.Throw<WebSqlPolicyException>(() => resolver.ResolveAllowedDataSource("restricted_ds"));
-
-        // Empty tenant still denied under DenyUnlisted
-        Should.Throw<WebSqlPolicyException>(() => resolver.ResolveAllowedDataSource("restricted_ds"));
-    }
-
     // Helper types placed after all [Fact]/[Theory] methods so SecurityTestInventoryTests records outer class FQN cleanly.
     private sealed class FeeTrackingQuota : IQueryCostQuota
     {
@@ -195,15 +136,5 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
             FailureFeeCalls++;
             return Task.CompletedTask;
         }
-    }
-
-    private sealed class CapturingLogger : ILogger
-    {
-        public List<(LogLevel Level, string Message)> Entries { get; } = [];
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entries.Add((logLevel, formatter(state, exception)));
     }
 }

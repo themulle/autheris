@@ -71,17 +71,18 @@ public sealed class AstSecurityVisitorDmlTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public void Dml_LegitimateColumnFilter_Compiles_AndCarriesTheTenant(TargetSqlDialect dialect)
+    public void Dml_LegitimateColumnFilter_Compiles_AndCarriesThePolicy(TargetSqlDialect dialect)
     {
         var env = Env(dialect);
+        env.RegionPolicy();
 
         var delete = env.Compile("DELETE FROM orders WHERE id = 1");
         Assert.Equal(SqlStatementClass.Delete, delete.StatementClass);
-        Assert.Single(delete.Parameters, p => true);
+        Assert.Single(delete.Parameters, p => p.Origin == ParameterOrigin.Policy);
 
         var update = env.Compile("UPDATE orders SET status = 'x' WHERE amount > 100");
         Assert.Equal(SqlStatementClass.Update, update.StatementClass);
-        Assert.Single(update.Parameters, p => true);
+        Assert.Single(update.Parameters, p => p.Origin == ParameterOrigin.Policy);
     }
 
     [Theory]
@@ -140,9 +141,8 @@ public sealed class AstSecurityVisitorDmlTests
 
         foreach (var compiled in new[] { delete, update })
         {
-            // the user OR can never absorb the injected tenant and policy predicates
+            // the user OR can never absorb the injected policy predicate
             Assert.Contains(") AND (", compiled.Sql, StringComparison.OrdinalIgnoreCase);
-            Assert.Single(compiled.Parameters, p => true);
             Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
         }
     }

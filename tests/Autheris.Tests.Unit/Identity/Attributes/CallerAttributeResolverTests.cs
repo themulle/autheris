@@ -130,12 +130,10 @@ public sealed class CallerAttributeResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task UnknownAttribute_AndAnAttributeOfAnotherTenant_AreUnknown()
+    public async Task UnknownAttribute_IsUnknown()
     {
         var provider = new FakeProvider();
-        var otherTenant = Def() with { };
-        var resolver = Create(null, Registry(otherTenant), provider);
-        (await Resolve(resolver, User())).Outcome.ShouldBe(CallerAttributeOutcome.UnknownAttribute);
+        var resolver = Create(null, Registry(Def()), provider);
         (await Resolve(resolver, User(), "does_not_exist")).Outcome.ShouldBe(CallerAttributeOutcome.UnknownAttribute);
         provider.Calls.ShouldBe(0);
     }
@@ -300,20 +298,6 @@ public sealed class CallerAttributeResolverTests : IDisposable
         (await Resolve(resolver, person)).Value![0].ShouldBe("person");
         (await Resolve(resolver, app)).Value![0].ShouldBe("application");
         (await Resolve(resolver, person)).Value![0].ShouldBe("person");
-    }
-
-    [Fact]
-    public async Task ST_129_07_SameKeyInTwoTenants_AreSeparateEntries()
-    {
-        var provider = new FakeProvider { Behavior = (s, _, _) => Task.FromResult(Raw()) };
-        var defA = Def();
-        var defB = defA with { };
-        var resolver = Create(null, Registry(defA, defB), provider);
-        var a = CallerSubjectFactory.Create(Principal(Bearer, [("oid", UserOid)]), Options());
-        var b = CallerSubjectFactory.Create(Principal(Bearer, [("oid", UserOid)]), Options());
-
-        (await Resolve(resolver, a)).Value![0].ShouldBe("tenant_a");
-        (await Resolve(resolver, b)).Value![0].ShouldBe("tenant_b");
     }
 
     [Fact]

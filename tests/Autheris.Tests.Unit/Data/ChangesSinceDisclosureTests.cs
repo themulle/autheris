@@ -29,6 +29,9 @@ public sealed class ChangesSinceDisclosureTests
     internal static ClaimsPrincipal User() =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1"), new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-1")], "test"));
 
+    private const string EuRowFilter = "region = 'EU'";
+
+    /// <summary>A customers table; <paramref name="tenanted"/> adds the <c>region</c> column that the row-filter cases scope on.</summary>
     internal static TableMetadata Customers(bool tenanted = true, DeletedKeyPolicy policy = DeletedKeyPolicy.KnownKeysOnly) => new()
     {
         Identifier = Table,
@@ -36,13 +39,14 @@ public sealed class ChangesSinceDisclosureTests
         DeletedKeyPolicy = policy,
         Table = new Table { SourceName = "crm", SourceType = "PostgreSQL", DataSourceType = DataSourceType.Sql, SchemaName = "public", TableName = "customers", IsActive = true },
         Columns = tenanted
-            ? [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "name", DataType = "varchar" }, new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }]
+            ? [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "name", DataType = "varchar" }, new TableColumn { ColumnName = "region", DataType = "varchar" }]
             : [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "name", DataType = "varchar" }]
     };
 
     /// <summary>Shared with <see cref="ChangesSinceScopeLimitTests"/>.</summary>
     internal static (GovernedChangeDetectionService Service, IChangeVersionProvider Provider, string Cursor) Setup(
-        IChangeVersionProvider provider, TableMetadata metadata, int maxChanges = 1000, Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
+        IChangeVersionProvider provider, TableMetadata metadata, int maxChanges = 1000, Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
+        string? rowFilter = null)
     {
         var repo = Substitute.For<ITableMetadataRepository>();
         repo.GetTableMetadataAsync(Table, Arg.Any<CancellationToken>()).Returns(metadata);
@@ -51,6 +55,7 @@ public sealed class ChangesSinceDisclosureTests
             .Returns(TableAccessDecision.Allowed(
                 Table,
                 new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["id"] = ColumnAccessLevel.Clear, ["name"] = ColumnAccessLevel.Clear },
+                rowFilter,
                 hasUnconstrainedColumnAllow: true));
         var service = new GovernedChangeDetectionService(
             repo, pdp, provider, Substitute.For<IColumnMaskingProvider>(), Substitute.For<IAuditLogRepository>(),
@@ -61,15 +66,15 @@ public sealed class ChangesSinceDisclosureTests
 
     private static Dictionary<string, object?> Key(int id) => new() { ["id"] = id };
 
-    private static SourceChangeRecord Delete(int id, long version, bool preImage = true) =>
-        new(Key(id), CdcOperation.Delete, version, preImage ? new Dictionary<string, object?> { ["id"] = id} : null);
+    private static SourceChangeRecord Delete(int id, long version, string? region = "EU", bool preImage = true) =>
+        new(Key(id), CdcOperation.Delete, version, preImage ? new Dictionary<string, object?> { ["id"] = id, ["region"] = region } : null);
 
     [Fact]
-    public async Task ChangesSince_KnownKeyOfOtherTenant_NotInRemoved()
+    public async Task ChangesSince_KnownKeyOfRowOutsideRowFilter_NotInRemoved()
     {
         var store = new InMemoryChangeVersionStore();
-        store.RecordChange(Table, Delete(7, 2));
-        var (service, _, cursor) = Setup(store, Customers());
+        store.RecordChange(Table, Delete(7, 2, region: "US"));
+        var (service, _, cursor) = Setup(store, Customers(), rowFilter: EuRowFilter);
 
         var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), KnownKeys: [Key(7)]));
 
@@ -81,7 +86,7 @@ public sealed class ChangesSinceDisclosureTests
     {
         var store = new InMemoryChangeVersionStore();
         store.RecordChange(Table, Delete(7, 2));
-        var (service, _, cursor) = Setup(store, Customers());
+        var (service, _, cursor) = Setup(store, Customers(), rowFilter: EuRowFilter);
 
         var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User()));
 
@@ -89,13 +94,13 @@ public sealed class ChangesSinceDisclosureTests
     }
 
     [Fact]
-    public async Task ChangesSince_AllDeletedKeysOnTenantedTable_OnlyOwnTenant()
+    public async Task ChangesSince_AllDeletedKeysOnRowFilteredTable_OnlyVisibleRows()
     {
         var store = new InMemoryChangeVersionStore();
-        store.RecordChange(Table, Delete(1, 2));
-        store.RecordChange(Table, Delete(2, 3));
+        store.RecordChange(Table, Delete(1, 2, region: "EU"));
+        store.RecordChange(Table, Delete(2, 3, region: "US"));
         store.RecordChange(Table, Delete(3, 4, preImage: false));
-        var (service, _, cursor) = Setup(store, Customers(policy: DeletedKeyPolicy.AllDeletedKeys));
+        var (service, _, cursor) = Setup(store, Customers(policy: DeletedKeyPolicy.AllDeletedKeys), rowFilter: EuRowFilter);
 
         var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User()));
 
@@ -103,12 +108,12 @@ public sealed class ChangesSinceDisclosureTests
     }
 
     [Fact]
-    public async Task ChangesSince_NullTenantRow_NotUpserted()
+    public async Task ChangesSince_NullRegionRow_NotUpserted()
     {
         var store = new InMemoryChangeVersionStore();
         store.RecordChange(Table, new SourceChangeRecord(Key(5), CdcOperation.Insert, 2));
-        store.SetCurrentRows(Table, [new Dictionary<string, object?> { ["id"] = 5, ["name"] = "shared", ["tenant_id"] = null }]);
-        var (service, _, cursor) = Setup(store, Customers());
+        store.SetCurrentRows(Table, [new Dictionary<string, object?> { ["id"] = 5, ["name"] = "shared", ["region"] = null }]);
+        var (service, _, cursor) = Setup(store, Customers(), rowFilter: EuRowFilter);
 
         var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User()));
 
@@ -118,7 +123,7 @@ public sealed class ChangesSinceDisclosureTests
     [Fact]
     public async Task ChangesSince_ScopedTableWithoutPreImages_NotSupported()
     {
-        var (service, _, cursor) = Setup(new NoChangeLogVersionProvider(), Customers());
+        var (service, _, cursor) = Setup(new NoChangeLogVersionProvider(), Customers(), rowFilter: EuRowFilter);
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(() => service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User())));
 

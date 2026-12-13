@@ -196,12 +196,10 @@ public sealed class CacheSecurityTests
             Roles: "Analyst",
             Scopes: "read:data");
 
-        var keyDifferentTenant = keyBase with { };
         var keyDifferentGroups = keyBase with { Groups = "g1,g3" };
         var keyDifferentRoles = keyBase with { Roles = "Admin" };
         var keyDifferentScopes = keyBase with { Scopes = "write:data" };
 
-        keyBase.ShouldNotBe(keyDifferentTenant);
         keyBase.ShouldNotBe(keyDifferentGroups);
         keyBase.ShouldNotBe(keyDifferentRoles);
         keyBase.ShouldNotBe(keyDifferentScopes);
@@ -215,8 +213,9 @@ public sealed class CacheSecurityTests
         cache.TryGet(keyBase, out var retrieved).ShouldBeTrue();
         retrieved.ShouldNotBeNull();
 
-        cache.TryGet(keyDifferentTenant, out _).ShouldBeFalse();
+        cache.TryGet(keyDifferentGroups, out _).ShouldBeFalse();
         cache.TryGet(keyDifferentRoles, out _).ShouldBeFalse();
+        cache.TryGet(keyDifferentScopes, out _).ShouldBeFalse();
     }
 
     [Fact]

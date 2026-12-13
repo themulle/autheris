@@ -163,7 +163,7 @@ public sealed class ConsentEventPayloadTests
         var previous = Guid.NewGuid();
         using var doc = JsonDocument.Parse(ConsentEventPayloads.Serialize(GrantPayload("ACTIVE", previous)));
         doc.RootElement.GetProperty("previousGrantId").GetGuid().ShouldBe(previous);
-        doc.RootElement.EnumerateObject().Count().ShouldBe(10);
+        doc.RootElement.EnumerateObject().Count().ShouldBe(9);
     }
 
     [Fact]

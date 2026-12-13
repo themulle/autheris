@@ -18,7 +18,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Issue1436QueryAnalysisSecurityTests
 {
-
     private static ClaimsPrincipal Caller() =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "Bearer"));
 
@@ -40,41 +39,6 @@ public sealed class Issue1436QueryAnalysisSecurityTests
             new TableColumn { ColumnName = "total", DataType = "decimal" }
         ]
     };
-
-    [Fact]
-    public async Task ForeignTenantTable_ProducesIdenticalUnknownTableDiagnosticAsMissing_AndNoMissingConsents()
-    {
-        var foreign = Table("sales", "dbo", "secret_orders");
-        var missingRepo = new CountingTableMetadataRepository([]);
-        var foreignRepo = new CountingTableMetadataRepository([foreign]);
-
-        var missingSvc = new QueryAnalysisService(missingRepo, new InMemoryConsentRepository());
-        var foreignSvc = new QueryAnalysisService(foreignRepo, new InMemoryConsentRepository());
-
-        var sql = "SELECT id, total FROM sales.dbo.secret_orders";
-        var missingRes = await missingSvc.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "q")], Caller());
-        var foreignRes = await foreignSvc.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "q")], Caller());
-
-        foreignRes.ValidationReport.Diagnostics.Select(d => (d.Code, d.Dataset, d.Column, d.Message))
-            .ShouldBe(missingRes.ValidationReport.Diagnostics.Select(d => (d.Code, d.Dataset, d.Column, d.Message)));
-        foreignRes.ValidationReport.Diagnostics.ShouldContain(d => d.Code == QueryDiagnosticCodes.UnknownTable);
-        foreignRes.AccessRequirements.MissingConsents.ShouldBeEmpty();
-        foreignRes.ValidationReport.OutputColumns.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task UnqualifiedForeignTenantTable_ProducesUnknownTableDiagnostic()
-    {
-        var foreign = Table("sales", "dbo", "payroll");
-        var repo = new CountingTableMetadataRepository([foreign]);
-        var svc = new QueryAnalysisService(repo, new InMemoryConsentRepository());
-
-        var res = await svc.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM payroll", name: "q")], Caller());
-
-        res.ValidationReport.Diagnostics.ShouldContain(d => d.Code == QueryDiagnosticCodes.UnknownTable);
-        res.AccessRequirements.MissingConsents.ShouldBeEmpty();
-        repo.GetAllCalls.ShouldBe(0);
-    }
 
     [Fact]
     public async Task UnqualifiedAmbiguousNameInSameTenant_StaysUnknownTable_WhileQualifiedResolves()

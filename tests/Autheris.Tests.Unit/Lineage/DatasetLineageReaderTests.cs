@@ -30,8 +30,8 @@ public sealed class DatasetLineageReaderTests
             CancellationToken.None);
     }
 
-    /// <summary>raw.a -> stg.b -> mart.c -> rpt.d, all in tenant t1.</summary>
-    private static LineageGraphStore Chain(string? hiddenTenant = "t1")
+    /// <summary>raw.a -> stg.b -> mart.c -> rpt.d.</summary>
+    private static LineageGraphStore Chain()
     {
         var store = new LineageGraphStore();
         store.UpdateGraph([
@@ -70,11 +70,10 @@ public sealed class DatasetLineageReaderTests
     [Trait("Category", "Security")]
     public async Task HiddenNode_LooksUnknown()
     {
-        var store = new InMemoryLineageStore(Node("hr.dbo.salaries", "hr.dbo.bonus"), Node("sales.dbo.foreign"));
-        string[] visible = ["hr.dbo.bonus", "sales.dbo.foreign"];
+        var store = new InMemoryLineageStore(Node("hr.dbo.salaries", "hr.dbo.bonus"));
+        string[] visible = ["hr.dbo.bonus"];
 
         (await ReadAsync(store, "hr.dbo.salaries", visible)).ShouldBeNull();
-        (await ReadAsync(store, "sales.dbo.foreign", visible)).ShouldBeNull();
         (await ReadAsync(store, "sales.dbo.unknown", visible)).ShouldBeNull();
     }
 
@@ -149,53 +148,6 @@ public sealed class DatasetLineageReaderTests
 
         fromMart!.UpstreamNodes.ShouldNotContain("s.raw.a");
         fromRaw!.DownstreamNodes.ShouldBeEmpty();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task ForeignTenantUpstream_IsNeverReturned()
-    {
-        var store = new LineageGraphStore();
-        store.UpdateGraph([Node("s.mart.c")]);
-        store.UpdateGraph([Node("s.feed.x", "s.mart.c")]);
-
-        // Even when the foreign dataset is visible (shared), tenant t2's manifest adds no upstream to tenant t1's dataset.
-        var view = await ReadAsync(store, "s.mart.c", ["s.mart.c", "s.feed.x"], limits: new LineageReadLimits(3, 100));
-
-        view!.UpstreamNodes.ShouldBeEmpty();
-        (await ReadAsync(store, "s.feed.x", ["s.mart.c", "s.feed.x"])).ShouldBeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task ForeignTenantNode_IsNotTraversed()
-    {
-        // stg.b belongs to t2: listed when visible (catalog visibility decides), but never expanded for a t1 caller.
-        var store = Chain(hiddenTenant: "t2");
-
-        var view = await ReadAsync(store, "s.raw.a", ["s.raw.a", "s.stg.b", "s.mart.c", "s.rpt.d"], limits: new LineageReadLimits(5, 100));
-
-        view!.DownstreamNodes.ShouldBe(["s.stg.b"]);
-    }
-
-    /// <summary>
-    /// Issue #1818 (GOV2-2): tenant t2 ingested the same catalog table after t1; t1 still reads its own lineage of that table and never
-    /// t2's, whatever the ingest order.
-    /// </summary>
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task SharedTableIngestedByAnotherTenant_KeepsTheCallersLineage()
-    {
-        var store = new LineageGraphStore();
-        store.UpdateGraph([Node("s.raw.t", "s.mart.one"), Node("s.mart.one")]);
-        store.UpdateGraph([Node("s.raw.t", "s.mart.two"), Node("s.mart.two")]);
-
-        var view = await ReadAsync(store, "s.raw.t", ["s.raw.t", "s.mart.one", "s.mart.two"]);
-
-        view.ShouldNotBeNull();
-        view.DownstreamNodes.ShouldBe(["s.mart.one"]);
-        (await ReadAsync(store, "s.mart.one", ["s.raw.t", "s.mart.one", "s.mart.two"]))!.UpstreamNodes.ShouldBe(["s.raw.t"]);
-        (await ReadAsync(store, "s.mart.two", ["s.raw.t", "s.mart.one", "s.mart.two"])).ShouldBeNull();
     }
 
     [Fact]

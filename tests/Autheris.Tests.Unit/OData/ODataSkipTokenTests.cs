@@ -103,18 +103,6 @@ public sealed class ODataSkipTokenTests
         execution.PageCallCount.ShouldBe(0);
     }
 
-    [Fact]
-    public async Task Token_presented_under_another_tenant_fails_closed()
-    {
-        var token = await IssueTokenAsync();
-        var execution = PagedCustomers();
-
-        var result = await FollowAsync(execution, token);
-
-        result.StatusCode.ShouldBe(400);
-        execution.PageCallCount.ShouldBe(0);
-    }
-
     [Theory]
     [InlineData("region eq 'EU'", null)]
     [InlineData(null, "id,name")]

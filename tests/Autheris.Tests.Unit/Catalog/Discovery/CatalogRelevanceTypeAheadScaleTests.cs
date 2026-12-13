@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog.Discovery;
+﻿namespace Autheris.Tests.Unit.Catalog.Discovery;
 
 using System;
 using System.Collections.Generic;
@@ -46,7 +46,6 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
     private const int FirstNumberedTable = 7;
 
     private static readonly TableIdentifier HiddenId = new("sql_erp", "dbo", "auftrag_hidden");
-    private static readonly TableIdentifier ForeignId = new("sql_erp", "dbo", "auftrag_foreign");
 
     [Fact]
     public async Task Relevance_search_for_a_word_in_2000_descriptions_projects_only_about_one_page_on_the_first_call()
@@ -132,7 +131,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         firstTotal.ShouldBe(ExpectedVisibleMatchCount());
         all.Count.ShouldBe(firstTotal.Value);
         all.Select(static i => i.ObjectId).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(all.Count);
-        all.ShouldNotContain(i => i.ObjectId == HiddenId.ToString() || i.ObjectId == ForeignId.ToString());
+        all.ShouldNotContain(i => i.ObjectId == HiddenId.ToString());
 
         // Ranking: name prefixes, then every granted (unrestricted) match before every ungranted (restricted) one.
         var rest = all.Skip(NamePrefixCount).ToList();
@@ -148,7 +147,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         var harness = await Harness.CreateAsync();
         var clean = await Harness.CreateAsync(includeInvisible: false);
 
-        foreach (var invisible in new[] { HiddenId, ForeignId })
+        foreach (var invisible in new[] { HiddenId })
         {
             var query = new ExternalCatalogListQuery(Q: invisible.TableName, Sort: "relevance", PageSize: 20);
             var result = await harness.Reader.ListObjectsAsync(Caller(), query);
@@ -302,7 +301,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
 
         all.Count.ShouldBe(ExpectedVisibleMatchCount());
         all.Select(static i => i.ObjectId).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(all.Count);
-        all.ShouldNotContain(i => i.ObjectId == HiddenId.ToString() || i.ObjectId == ForeignId.ToString());
+        all.ShouldNotContain(i => i.ObjectId == HiddenId.ToString());
 
         // Name prefixes first, then every granted match before every ungranted one; the ungranted ones share one visible score, so
         // they follow in key order.
@@ -329,7 +328,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
             var viaFallback = await ReadAllPagesAsync(fallback, q, pageSize: 50, expectedTotal: expected);
             var viaIndex = await ReadAllPagesAsync(indexed, q, pageSize: 50, expectedTotal: expected);
 
-            viaFallback.ShouldNotContain(i => i.ObjectId == HiddenId.ToString() || i.ObjectId == ForeignId.ToString());
+            viaFallback.ShouldNotContain(i => i.ObjectId == HiddenId.ToString());
             viaFallback.Select(static i => i.ObjectId).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(expected);
             viaFallback.Select(static i => i.ObjectId).Order(StringComparer.Ordinal)
                 .ShouldBe(viaIndex.Select(static i => i.ObjectId).Order(StringComparer.Ordinal), $"same visible set for q={q}");
@@ -474,9 +473,8 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
                 }
                 else if (i == NamePrefixCount + 1)
                 {
-                    if (!includeInvisible) continue;
-                    name = ForeignId.TableName;
-                    description = "Auftrag foreign";
+                    // Unused slot: the numbered tables start at FirstNumberedTable.
+                    continue;
                 }
                 else
                 {

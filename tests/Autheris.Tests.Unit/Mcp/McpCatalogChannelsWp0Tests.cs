@@ -135,19 +135,6 @@ public sealed class McpCatalogChannelsWp0Tests
         (await h.Dispatcher.InvokeApiAsync("/api/v1/catalog/datasets", "GET", context: spoof)).ShouldNotContain("invoices_b");
     }
 
-    [Fact]
-    public async Task InvokeApi_ListDatasources_AdminWithoutResolvableTenant_NamesTheDefaultTenantOption()
-    {
-        var h = Create(Wp0.Options(), AllowA("S-A-USER"));
-        var noTenantAdmin = Wp0.Context(Wp0.User("S-ADM", ["GovernanceAdmin"]));
-
-        var result = await h.Dispatcher.InvokeApiAsync("/api/v1/catalog/datasources", "GET", context: noTenantAdmin);
-
-        result.ShouldContain("Forbidden");
-        result.ShouldContain("Gateway:Tenancy:DefaultTenantId");
-        result.ShouldNotContain("a.internal");
-    }
-
     // T-W0-5
     [Fact]
     public async Task ListDatasources_AllChannels_AreAdminOnly()
@@ -160,10 +147,10 @@ public sealed class McpCatalogChannelsWp0Tests
         var forbidden = await ToolAsync(h, user, McpDatasetTools.ListDatasources);
         forbidden.ShouldContain("Forbidden");
         forbidden.ShouldNotContain("a.internal");
-        // DT-A-7: "default-tenant" is an ordinary tenant id; its GovernanceAdmin is a tenant administrator confined to its own tables.
-        var legacyTenantAdmin = await ToolAsync(h, claimlessAdmin, McpDatasetTools.ListDatasources);
-        legacyTenantAdmin.ShouldNotContain("Forbidden");
-        legacyTenantAdmin.ShouldNotContain("a.internal");
+        // A GovernanceAdmin administers the whole governance domain.
+        var governanceAdmin = await ToolAsync(h, claimlessAdmin, McpDatasetTools.ListDatasources);
+        governanceAdmin.ShouldNotContain("Forbidden");
+        governanceAdmin.ShouldContain("a.internal");
         (await ToolAsync(h, cluster, McpDatasetTools.ListDatasources)).ShouldContain("a.internal");
 
         DatasourceRows(await ReadAsync(h, user, "autheris://catalog/datasources")).ShouldBe(0);
@@ -197,40 +184,13 @@ public sealed class McpCatalogChannelsWp0Tests
         (await ToolAsync(h, other, McpDatasetTools.SearchCatalog, """{"query":"orders"}""")).ShouldNotContain("orders_a");
     }
 
-    // T-W0-6 (MCP part)
     [Fact]
-    public async Task TenantScopedGovernanceAdmin_Multi_HasNoCrossTenantMcpView()
-    {
-        var h = Create(Wp0.Options(),
-            Wp0.Allow(InvoicesB.Identifier, "S-B-OWNER"), Wp0.Allow(OrdersA.Identifier, "S-A-OWNER"));
-        var adminB = Wp0.User("S-B-ADMIN", ["GovernanceAdmin"]);
-
-        (await h.Datasets.ListDatasetsAsync(adminB)).Datasets.Select(d => d.Id).ShouldBe(["sales.dbo.invoices_b"]);
-        await Should.ThrowAsync<TableNotFoundException>(() => h.Datasets.DescribeDatasetAsync(adminB, "sales.dbo.orders_a"));
-        await Should.ThrowAsync<TableNotFoundException>(() => h.Datasets.SampleRowsAsync(adminB, "sales.dbo.orders_a", 3));
-
-        var resource = await ReadAsync(h, Session("S-B-ADMIN", "GovernanceAdmin"), "autheris://catalog/summary");
-        resource.ShouldContain("invoices_b");
-        resource.ShouldNotContain("orders_a");
-    }
-
-    [Fact]
-    public async Task DefaultTenant_GovernanceAdminWithoutTenantClaim_AndClusterAdmin_SeeEverything()
+    public async Task GovernanceAdmin_AndGatewayAdmin_SeeEverything()
     {
         var h = Create(Wp0.Options());
 
         (await h.Datasets.ListDatasetsAsync(Wp0.User("gov", ["GovernanceAdmin"]))).Datasets.Count.ShouldBe(2);
         (await h.Datasets.ListDatasetsAsync(Wp0.User("root", ["ClusterAdmin"]))).Datasets.Count.ShouldBe(2);
-        // A multi-tenant installation mistakenly set to Single still confines a GovernanceAdmin that carries a real tenant claim.
-        (await h.Datasets.ListDatasetsAsync(Wp0.User("gov", ["GovernanceAdmin"]))).Datasets.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task ClaimlessGovernanceAdmin_Multi_IsNotAnAdministratorInTheDatasetTools()
-    {
-        var h = Create(Wp0.Options());
-
-        (await h.Datasets.ListDatasetsAsync(Wp0.User("gov", ["GovernanceAdmin"]))).Datasets.ShouldBeEmpty();
     }
 
     // M-5 baseline: MCP Matches searches only the already filtered table, so a hidden column name finds nothing.

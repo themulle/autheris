@@ -380,7 +380,7 @@ public sealed class WebSqlCostQuotaTests
             new QueryCostRequest(user, null, null, EstimatedCost: 50, TransportMaxCost: 2000, CapByTierMaxCostPerQuery: false),
             CancellationToken.None);
 
-        admission.SubjectId.Should().Be("user:tenant-1:user-1");
+        admission.SubjectId.Should().Be("user:user-1");
         admission.Policy.Tier.Should().Be(ClientTier.Standard);
     }
 

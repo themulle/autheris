@@ -128,10 +128,9 @@ public sealed class CatalogCallerMigrationBatch4Tests
     {
         var visible = DiscoveryTestBuilder.MakeTable("sales", "visible");
         var hidden = DiscoveryTestBuilder.MakeTable("sales", "hidden_one", hidden: true);
-        var foreignVirtual = DiscoveryTestBuilder.MakeTable("sales", "foreign_virtual", virtualTable: true);
         var inactive = DiscoveryTestBuilder.MakeTable("sales", "inactive");
         inactive = inactive with { Table = inactive.Table with { IsActive = false } };
-        var all = new List<TableMetadata> { visible, hidden, foreignVirtual, inactive };
+        var all = new List<TableMetadata> { visible, hidden, inactive };
 
         // pageSize 500 = one page (equivalent to the former single full read); pageSize 1 = one table per page.
         var onePage = new CountingCatalogRepository(all, pageSize: 500);
@@ -144,7 +143,6 @@ public sealed class CatalogCallerMigrationBatch4Tests
         fromRows.Items.Select(Id).OrderBy(t => t.ToString(), StringComparer.Ordinal).ShouldBe(expected);
         fromRows.TotalCount.ShouldBe(fromOnePage.TotalCount);
         fromRows.Items.ShouldNotContain(i => Id(i) == hidden.Identifier);
-        fromRows.Items.ShouldNotContain(i => Id(i) == foreignVirtual.Identifier);
         fromRows.Items.ShouldNotContain(i => Id(i) == inactive.Identifier);
         fromRows.Items.ShouldContain(i => Id(i) == visible.Identifier);
         perRow.QueryCalls.Count.ShouldBeGreaterThan(onePage.QueryCalls.Count);

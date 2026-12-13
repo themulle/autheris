@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog;
+﻿namespace Autheris.Tests.Unit.Catalog;
 
 using System;
 using System.Collections.Generic;
@@ -37,16 +37,18 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
     private static readonly TableIdentifier Customers = new("crm", "dbo", "customers");
     private static readonly TableIdentifier Vault = new("crm", "dbo", HiddenTarget);
 
-    private static TableMetadata Table(TableIdentifier id, string owner, string description, params string[] columns) => new()
+    private static TableMetadata Table(TableIdentifier id, bool hidden, string description, params string[] columns) => new()
     {
         Identifier = id,
-        Table = new Table { Id = Guid.NewGuid(), SourceName = "crm", SchemaName = "dbo", TableName = id.TableName, DisplayName = id.TableName, Description = description, IsActive = true },
+        Table = new Table { Id = Guid.NewGuid(), SourceName = "crm", SchemaName = "dbo", TableName = id.TableName, DisplayName = id.TableName, Description = description, IsActive = true, DiscoveryHidden = hidden },
         Columns = columns.Select(c => new TableColumn { Id = Guid.NewGuid(), ColumnName = c, DataType = "int", DisplayName = c }).ToList()
     };
 
     private static TableMetadata[] Catalog() =>
     [
-        Table(Vault, "tenant-b", "Other tenant vault", "id")
+        Table(Orders, hidden: false, "Sales order headers", "id", "customer_id", "vault_id"),
+        Table(Customers, hidden: false, "Customer accounts", "id"),
+        Table(Vault, hidden: true, "Hidden vault", "id")
     ];
 
     private static Consent Grant(TableMetadata table) => new()
@@ -83,7 +85,7 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
             new AdjustableClassificationTimeProvider(FixedNow));
         await engine.RebuildIndexAsync(tables);
         var options = new GatewayOptions { };
-        var consents = new TestInMemoryConsentRepository(tables.Where(t => true).Select(Grant).ToList());
+        var consents = new TestInMemoryConsentRepository(tables.Where(t => !t.Table.DiscoveryHidden).Select(Grant).ToList());
 
         DiscoveryService? discovery = null;
         if (discoveryPath)

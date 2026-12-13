@@ -388,7 +388,6 @@ public sealed partial class McpQuerySqlPagingTests
         {
             await RunAsync(handler, Call(Ordered, next: token[..^2] + (token[^2] == 'A' ? "B" : "A") + token[^1])),
             await RunAsync(handler, Call(Ordered, next: token), user: "S-1-5-21-1055-OTHER"),
-            await RunAsync(handler, Call(Ordered, next: token)),
             await RunAsync(handler, Call(Ordered + " DESC", next: token)),
             await RunAsync(handler, Call(Ordered, next: "")),
             await RunAsync(handler, Call(Ordered, next: new string('x', 513))),

@@ -27,20 +27,20 @@ public sealed class GraphQlTreeBuilderNullTests
             SchemaName = "main",
             TableName = "audit_logs",
             SourceType = "PostgreSql",
-            RequiredFilterColumns = ["tenant_id"]
+            RequiredFilterColumns = ["region"]
         },
         PrimaryKeyColumns = ["id"],
         Columns =
         [
             new TableColumn { ColumnName = "id", DataType = "integer" },
-            new TableColumn { ColumnName = "tenant_id", DataType = "text" },
+            new TableColumn { ColumnName = "region", DataType = "text" },
             new TableColumn { ColumnName = "action", DataType = "text" }
         ]
     };
 
     private static ColumnRef? Resolve(string name) => name switch
     {
-        "tenant_id" or "action" => new ColumnRef(name, ColumnValueKind.String),
+        "region" or "action" => new ColumnRef(name, ColumnValueKind.String),
         _ => null
     };
 
@@ -118,22 +118,25 @@ public sealed class GraphQlTreeBuilderNullTests
     [Trait("Category", "Security")]
     public void EqNull_RequiredFilterColumn_ReturnsNoRowsAndKeepsPolicy()
     {
-        // SEC-PG-06: `tenant_id: {eq: null}` satisfies the required-filter gate but never replaces the tenant predicate.
-        var decision = TableAccessDecision.Allowed(Logs, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
+        // SEC-PG-06: `region: {eq: null}` binds a NULL operand and never replaces the row policy on the required column.
+        var decision = TypedTreeRowPolicy.Allowed(
+            Logs,
+            new Dictionary<string, ColumnAccessLevel>(),
+            TypedTreeRowPolicy.Text("region", TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal, "EU"));
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Logs] = new(Meta(), decision, "tenant_id", null)
+            [Logs] = new(Meta(), decision)
         };
         var root = new TreeQueryNode(Logs, ["id", "action"])
         {
-            Where = NullCmp("tenant_id", TreeFilterOperator.Eq),
+            Where = NullCmp("region", TreeFilterOperator.Eq),
             Limit = 10
         };
 
         var compiled = TreeSqlCompiler.Compile(root, access, DatabaseDialect.PostgreSql);
 
-        compiled.Sql.ShouldContain("\"tenant_id\" = ");
-        compiled.Parameters.Values.ShouldContain("tenant-1");
+        compiled.Sql.ShouldContain("\"region\" = ");
+        compiled.Parameters.Values.ShouldContain("EU");
         compiled.Parameters.Values.Count(v => v is null or System.DBNull).ShouldBe(1);
         compiled.Sql.ShouldNotContain("IS NULL");
     }

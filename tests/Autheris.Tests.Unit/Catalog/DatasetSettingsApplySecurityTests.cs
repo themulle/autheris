@@ -107,49 +107,12 @@ public sealed class DatasetSettingsApplySecurityTests
     }
 
     [Fact]
-    public async Task Apply_ForeignTenant_MixedBody_NotFound_NoPartial()
-    {
-        var foreign = SemanticVirtualTables.IdentifierFor("m");
-        var h = new DatasetSettingsHarness(foreign) { };
-        h.Store.DocumentationSource = SemanticVirtualTables.SourceMarker;
-
-        var mixed = await h.Service().ApplyAsync(Root(), foreign.ToString(), Edit("deprecated", replaceTags: ["pii"]), "admin", default);
-        var unknown = await h.Service().ApplyAsync(Root(), "sales.dbo.ghost", Edit("deprecated", replaceTags: ["pii"]), "admin", default);
-
-        mixed.ShouldBe(unknown);
-        mixed.Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
-        h.Store.Writes.ShouldBeEmpty();
-        h.Store.Catalog.Tags.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Apply_SharedTable_TenantAdminState_NotFound()
-    {
-        _h.OwnedBy("S-tgov");
-
-        var result = await _h.Service().ApplyAsync(TenantGovernance(), Id, Edit("deprecated"), "admin", default);
-
-        result.Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
-        _h.Store.Writes.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task Apply_SharedTable_ClusterAdminOrDefaultTenant_Allowed()
     {
         var svc = _h.Service();
 
         (await svc.ApplyAsync(Root(), Id, Edit("deprecated"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
         (await svc.ApplyAsync(DefaultGovernance(), Id, Edit("active"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
-    }
-
-    [Fact]
-    public async Task Apply_ClusterAdmin_OtherTenantOwnedTable_State_NotFound()
-    {
-
-        var result = await _h.Service().ApplyAsync(Root(), Id, Edit("deprecated"), "admin", default);
-
-        result.Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
-        _h.Store.Writes.ShouldBeEmpty();
     }
 
     [Fact]

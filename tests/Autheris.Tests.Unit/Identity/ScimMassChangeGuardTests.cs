@@ -129,18 +129,6 @@ Realm, Arg.Is<IReadOnlyList<string>>(s => s.SequenceEqual(ScimMassChangeGuard.Sc
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task WAVE3_SCIM_T07_OtherTenantSameRealm_NotCounted_QueryScopedToTenant()
-    {
-        Count(0);
-        await Create().EnsureAllowedAsync(Realm, User);
-        await _repo.Received(1).CountLocksSinceAsync(
-Realm, Arg.Any<IReadOnlyList<string>>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
-        await _repo.DidNotReceive().CountLocksSinceAsync(
-Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task WAVE3_SCIM_T06_RepeatDeleteSameUser_AlreadyLocked_NotBlockedNotCounted()
     {
         _repo.IsSubjectLockedAsync(Realm, User, Arg.Any<CancellationToken>()).Returns(true);
@@ -186,7 +174,7 @@ Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<DateTimeOffset>(), 
         entry.EventType.ShouldBe("SCIM_MASS_CHANGE_BLOCKED");
         entry.DetailsJson.ShouldNotContain(User);
         using var doc = JsonDocument.Parse(entry.DetailsJson);
-        doc.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n).ShouldBe(["count", "limit", "realm_id", "tenant_id", "window_minutes"]);
+        doc.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n).ShouldBe(["count", "limit", "realm_id", "window_minutes"]);
         _logger.ReceivedCalls().Count(c => c.GetMethodInfo().Name == "Log").ShouldBe(1);
 
         _time.Advance(TimeSpan.FromMinutes(61));

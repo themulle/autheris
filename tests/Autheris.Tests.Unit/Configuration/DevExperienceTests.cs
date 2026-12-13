@@ -238,7 +238,7 @@ public sealed class DevExperienceTests
         context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         context.Response.ContentType.ShouldStartWith("application/problem+json");
         var body = await BodyAsync(context);
-        body.ShouldContain("ClusterAdmin");
+        body.ShouldContain("GatewayAdmin");
         body.ShouldContain("Analyst");
         body.ShouldContain("alice");
     }

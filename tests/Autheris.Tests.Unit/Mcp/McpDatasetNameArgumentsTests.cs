@@ -86,15 +86,6 @@ public sealed class McpDatasetNameArgumentsTests
     }
 
     [Fact]
-    public void Unresolved_session_tenant_resolves_no_short_name()
-    {
-        var args = """{"dataset":"orders_kpis"}""";
-
-        McpDatasetNameArguments.Expand(args).ShouldBeSameAs(args);
-        McpDatasetNameArguments.Expand(args).ShouldBeSameAs(args);
-    }
-
-    [Fact]
     public void Emitted_dataset_ids_and_sql_names_are_short()
     {
         var product = ProductSource.ObjectOf("sales", "orders");

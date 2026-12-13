@@ -75,7 +75,7 @@ public sealed class EventsModuleConfigGuardTests
         var withModule = Config(
             ("Gateway:Modules:Enabled:0", "events"),
             ("Gateway:Events:CdcWebhooks:Enabled", "true"),
-            ("Gateway:Events:CdcWebhooks:MaxSubscriptionsPerTenant", "5"));
+            ("Gateway:Events:CdcWebhooks:MaxSubscriptions", "5"));
         Should.NotThrow(() => UnknownGatewayKeyGuard.ThrowIfUnknownKeys(withModule));
 
         var withoutModule = Config(("Gateway:Events:CdcWebhooks:Enabled", "true"));

@@ -31,7 +31,7 @@ using TrinoSqlEngine.Analysis;
 using Xunit;
 
 /// <summary>
-/// SR-H-06 / SEC-HIGH-13: <c>WebSql.TenantDataSourceAllowlist</c> and <c>DataSources.Allowlist</c> apply to the
+/// SR-H-06 / SEC-HIGH-13: <c>DataSources.Allowlist</c> applies to the
 /// cross-source router, HTTP-declarative tables and OLAP staging, not only to the single-catalog path.
 /// </summary>
 [Trait("Category", "Security")]
@@ -74,18 +74,19 @@ public sealed class DataSourceAllowlistSrH06Tests
         return new CrossSourceQueryRouter(repo, new CrossSourceOptions { Enabled = true }, web);
     }
 
-    private static GatewayOptions TenantAllowlist(params string[] allowed) => new()
+    private static GatewayOptions Allowlist(params string[] allowed) => new()
     {
-        DataSources = new SqlDataSourceOptions { Allowlist = ["ds1", "ds2"] },
+        DataSources = new SqlDataSourceOptions { Allowlist = [.. allowed] },
         WebSql = new WebSqlOptions
         {
-            DefaultDataSourceName = "default"        }
+            DefaultDataSourceName = "default"
+        }
     };
 
     [Fact]
     public async Task SR_H_06_CrossSource_TouchingNonAllowedDataSource_IsDenied()
     {
-        var router = Router(TenantAllowlist("ds1"), Table("ds1", "a"), Table("ds2", "b"));
+        var router = Router(Allowlist("ds1"), Table("ds1", "a"), Table("ds2", "b"));
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
             await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false));
@@ -94,7 +95,7 @@ public sealed class DataSourceAllowlistSrH06Tests
     [Fact]
     public async Task SR_H_06_CrossSource_AllAllowed_StillRoutes()
     {
-        var router = Router(TenantAllowlist("ds1", "ds2"), Table("ds1", "a"), Table("ds2", "b"));
+        var router = Router(Allowlist("ds1", "ds2"), Table("ds1", "a"), Table("ds2", "b"));
 
         var decision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false);
 
@@ -116,43 +117,6 @@ public sealed class DataSourceAllowlistSrH06Tests
         var decision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false);
 
         decision.SourceClass.ShouldBe(QuerySourceClass.CrossSource);
-    }
-
-    [Fact]
-    public async Task SR_H_06_CrossSource_UnlistedAndEmptyTenant_DeniedByDefault()
-    {
-        var router = Router(TenantAllowlist("ds1"), Table("ds1", "a"), Table("ds2", "b"));
-
-        await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false));
-
-        await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false));
-    }
-
-    [Fact]
-    public async Task SR_H_06_CrossSource_WildcardKey_AllowsListedSourcesForUnlistedTenant_WithoutWideningExplicitTenant()
-    {
-        var web = new GatewayOptions
-        {
-            DataSources = new SqlDataSourceOptions { Allowlist = ["ds1", "ds2"] },
-            WebSql = new WebSqlOptions
-            {
-                DefaultDataSourceName = "default"            }
-        };
-        var router = Router(web, Table("ds1", "a"), Table("ds2", "b"));
-
-        // Unlisted tenant uses wildcard fallback
-        var unlistedDecision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false);
-        unlistedDecision.SourceClass.ShouldBe(QuerySourceClass.CrossSource);
-
-        // Explicit tenant remains restricted to its own list (wildcard does not widen explicit entry)
-        await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false));
-
-        // Empty tenant remains denied under DenyUnlisted even when wildcard is configured
-        await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, isDml: false));
     }
 
     [Fact]
@@ -182,7 +146,7 @@ public sealed class DataSourceAllowlistSrH06Tests
     [Fact]
     public async Task SR_H_06_HttpDeclarativeTable_OnNonAllowedSource_IsDenied()
     {
-        var router = Router(TenantAllowlist("ds1"), Table("ds1", "a"), Table("ds2", "api", DataSourceType.HttpDeclarative));
+        var router = Router(Allowlist("ds1"), Table("ds1", "a"), Table("ds2", "api", DataSourceType.HttpDeclarative));
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
             await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "api")), null, isDml: false));
@@ -191,7 +155,7 @@ public sealed class DataSourceAllowlistSrH06Tests
     [Fact]
     public async Task SR_H_06_HttpDeclarativeTable_OnAllowedSource_StillRoutes()
     {
-        var router = Router(TenantAllowlist("ds1", "ds2"), Table("ds1", "a"), Table("ds2", "api", DataSourceType.HttpDeclarative));
+        var router = Router(Allowlist("ds1", "ds2"), Table("ds1", "a"), Table("ds2", "api", DataSourceType.HttpDeclarative));
 
         var decision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "api")), null, isDml: false);
 
@@ -227,7 +191,7 @@ public sealed class DataSourceAllowlistSrH06Tests
     [InlineData(DataSourceType.HttpDeclarative)]
     public async Task SR_H_06_FederatedStaging_NonAllowedSource_IsDenied_BeforeAnyRead(DataSourceType type)
     {
-        var (service, registry) = Staging(TenantAllowlist("ds1"));
+        var (service, registry) = Staging(Allowlist("ds1"));
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
             await service.StageAsync([StagingRequest(Table("ds2", "b", type))], User(), Budget));
@@ -238,7 +202,7 @@ public sealed class DataSourceAllowlistSrH06Tests
     [Fact]
     public async Task SR_H_06_FederatedStaging_AllowedSource_PassesAllowlist()
     {
-        var (service, _) = Staging(TenantAllowlist("ds1"));
+        var (service, _) = Staging(Allowlist("ds1"));
 
         // Passes the allowlist and stops at the read phase (no connector registered in the stub registry).
         var ex = await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewaySecurityException>(async () =>
@@ -286,7 +250,7 @@ public sealed class DataSourceAllowlistSrH06Tests
     [Fact]
     public async Task SR_H_06_OlapStaging_NonAllowedSource_Returns403_WithoutConnectorLookup()
     {
-        var (status, registry) = await RunOlapAsync(TenantAllowlist("ds1"), "ds2");
+        var (status, registry) = await RunOlapAsync(Allowlist("ds1"), "ds2");
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
         registry.ReceivedCalls().ShouldBeEmpty();
@@ -305,7 +269,7 @@ public sealed class DataSourceAllowlistSrH06Tests
     [Fact]
     public async Task SR_H_06_OlapStaging_AllowedSource_PassesAllowlist()
     {
-        var (status, registry) = await RunOlapAsync(TenantAllowlist("ds1"), "ds1");
+        var (status, registry) = await RunOlapAsync(Allowlist("ds1"), "ds1");
 
         // Passes the allowlist; the stub registry has no connector, so the later connector gate answers 403 after a lookup.
         registry.ReceivedCalls().ShouldNotBeEmpty();

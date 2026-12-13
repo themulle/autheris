@@ -91,23 +91,6 @@ public sealed class ForwardAuthHardeningTests
 
     [Fact]
     [Trait("SecurityCondition", "SEC-AUTH-05d")]
-    public async Task Prefixed_role_for_other_tenant_is_discarded()
-    {
-        var forward = new ForwardAuthOptions { Enabled = true, TrustedProxies = ["10.0.0.1"], AllowedRoles = ["Analyst"] };
-
-        var (result, _) = await RunAsync(forward, h =>
-        {
-            h["X-Forwarded-User"] = "alice";
-            h["X-Forwarded-Tenant"] = "t1";
-            h["X-Forwarded-Roles"] = "t2:Analyst,T1:Analyst";
-        });
-
-        result.Succeeded.ShouldBeTrue();
-        result.Principal!.FindAll(ClaimTypes.Role).Select(c => c.Value).ShouldBe(["T1:Analyst"]);
-    }
-
-    [Fact]
-    [Trait("SecurityCondition", "SEC-AUTH-05d")]
     public async Task Prefixed_role_without_trusted_tenant_is_discarded()
     {
         var forward = new ForwardAuthOptions { Enabled = true, TrustedProxies = ["10.0.0.1"], AllowedRoles = ["Analyst"] };

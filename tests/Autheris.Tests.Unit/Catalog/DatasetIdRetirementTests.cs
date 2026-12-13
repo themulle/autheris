@@ -361,39 +361,6 @@ public sealed class DatasetIdRetirementTests
     }
 
     [Fact]
-    public async Task AssignTables_ForeignTenantDataset_SameResponseAsUnknown()
-    {
-        var (service, domains, tables) = GovernanceDomainEndpointsAuthorizationTests.BuildService();
-        var domainId = Guid.NewGuid();
-        domains.GetAsync(domainId, Arg.Any<CancellationToken>())
-            .Returns(new GovernanceDomain(domainId, "Sales", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
-        tables.Add(new TableMetadata
-        {
-            Identifier = new TableIdentifier("crm", "public", "theirs"),
-            Table = new Table { Id = Guid.NewGuid(), SourceName = "crm", SchemaName = "public", TableName = "theirs", IsActive = true },
-            Columns = [new TableColumn { ColumnName = "email" }]
-        });
-
-        async Task<(int? Status, string Body)> AssignAsync(string dataset)
-        {
-            var http = (DefaultHttpContext)GovernanceDomainEndpointsAuthorizationTests.HttpFor(GovernanceDomainEndpointsAuthorizationTests.GovSid.Value, "GovernanceAdmin");
-            http.RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider();
-            http.Response.Body = new MemoryStream();
-            var result = await GovernanceDomainEndpoints.AssignTablesAsync(
-                http, domainId, new GovernanceDomainEndpoints.AssignTablesRequest([dataset]), service, CancellationToken.None);
-            return await RenderAsync(result, http);
-        }
-
-        var foreign = await AssignAsync("crm.public.theirs");
-        var unknown = await AssignAsync("crm.public.nothing");
-
-        foreign.Status.ShouldBe(StatusCodes.Status404NotFound);
-        foreign.Status.ShouldBe(unknown.Status);
-        System.Text.RegularExpressions.Regex.Replace(foreign.Body, "\"(correlationId|traceId)\":\"[^\"]*\"", string.Empty)
-            .ShouldBe(System.Text.RegularExpressions.Regex.Replace(unknown.Body, "\"(correlationId|traceId)\":\"[^\"]*\"", string.Empty));
-    }
-
-    [Fact]
     public void ProtectionResponse_HasNoTableId()
     {
         var outcome = new ProtectionWriteOutcome(

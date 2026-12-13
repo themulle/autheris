@@ -74,8 +74,8 @@ public class CteShadowingTests
     public void CteShadowingPhysicalName_StillSecuresTheQualifiedPhysicalTableInsideTheBody(TargetSqlDialect dialect)
     {
         var c = Compile("WITH orders AS (SELECT id FROM dbo.orders) SELECT id FROM orders", dialect);
-        Assert.Contains(c.Parameters, p => true);
-        Assert.Contains(new SecurityPredicateId("dbo.Orders", 0), c.AppliedPredicates);
+        // the row policy of orders (deny-all: the provider has no predicate for it) is injected on the physical table
+        Assert.Contains(new SecurityPredicateId("dbo.Orders", 1), c.AppliedPredicates);
     }
 
     [Theory]
@@ -95,8 +95,8 @@ public class CteShadowingTests
     public void RecursiveCte_SelfReferenceResolvesToTheCte_AndBaseTablesAreSecured(TargetSqlDialect dialect)
     {
         var c = Compile(RecursiveChain, dialect);
-        Assert.Contains(c.Parameters, p => true);
-        Assert.Contains(new SecurityPredicateId("dbo.Orders", 0), c.AppliedPredicates);
+        // the row policy of orders (deny-all: the provider has no predicate for it) is injected on the physical table
+        Assert.Contains(new SecurityPredicateId("dbo.Orders", 1), c.AppliedPredicates);
         // Both the definition and the self-reference use the same delimited identifier.
         Assert.True(Regex.Count(c.Sql, @"[""`\[]chain[""`\]]") >= 3, c.Sql);   // definition, self-reference, outer reference
         Assert.Equal(1, Regex.Count(c.Sql, @"(?i)dbo\W+orders\W"));

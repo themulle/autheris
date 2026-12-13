@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog;
+﻿namespace Autheris.Tests.Unit.Catalog;
 
 using System.Security.Claims;
 using Autheris.Application.Catalog.Interfaces;
@@ -18,8 +18,7 @@ using Xunit;
 
 /// <summary>
 /// Issue #1066 gap 1: the container visibility rule of <see cref="CatalogVisibilityService"/> only admits tables explicitly assigned to a
-/// container of the caller's own tenant. The system <c>Unassigned</c> domain never widens visibility, even when a tenant sets it to
-/// <c>Open</c>; a table owned by another tenant or resolved to a container outside the caller's tenant is never added; an unavailable
+/// container. The system <c>Unassigned</c> domain never widens visibility, even when it is set to <c>Open</c>; an unavailable
 /// snapshot or any failure admits nothing.
 /// </summary>
 [Trait("Category", "Security")]
@@ -146,7 +145,7 @@ public sealed class CatalogContainerVisibilityScopeTests
     [InlineData("open")]
     [InlineData("granted")]
     [InlineData("owned")]
-    public async Task Own_open_granted_or_owned_container_still_admits_its_tenant_scoped_tables(string path)
+    public async Task Own_open_granted_or_owned_container_admits_its_assigned_tables(string path)
     {
         using var f = new Fixture();
         var domain = f.Domains.Add(
@@ -162,10 +161,10 @@ public sealed class CatalogContainerVisibilityScopeTests
         var service = f.Service();
 
         var visible = await service.GetVisibleAsync(Caller());
-        visible.Tables.Select(t => t.Identifier).ShouldBe([Global, Own], ignoreOrder: true);
+        visible.Tables.Select(t => t.Identifier).ShouldBe([Global, Foreign, Own], ignoreOrder: true);
         visible.Tables.ShouldAllBe(t => t.CatalogView == CatalogView.ContainerVisible);
         (await service.FindVisibleAsync(Caller(), Global)).ShouldNotBeNull();
-        (await service.FindVisibleAsync(Caller(), Foreign)).ShouldBeNull();
+        (await service.FindVisibleAsync(Caller(), Foreign)).ShouldNotBeNull();
     }
 
     [Fact]
@@ -174,33 +173,6 @@ public sealed class CatalogContainerVisibilityScopeTests
         using var f = new Fixture();
         var domain = f.Domains.Add("closed", CatalogVisibilityMode.OnRequest);
         f.AssignAll(domain);
-
-        (await f.Service().GetVisibleAsync(Caller())).Tables.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Another_tenants_table_is_never_added_even_in_an_open_own_container()
-    {
-        using var f = new Fixture();
-        var open = f.Domains.Add("open", CatalogVisibilityMode.Open);
-        f.AssignAll(open);
-
-        var visible = await f.Service().GetVisibleAsync(Caller());
-
-        visible.Tables.Select(t => t.Identifier).ShouldBe([Global, Own], ignoreOrder: true);
-        visible.Tables.ShouldAllBe(t => t.CatalogView == CatalogView.ContainerVisible);
-    }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task Table_assigned_to_a_container_outside_the_callers_tenant_is_never_added(bool governance, bool itAdmin)
-    {
-        using var f = new Fixture(governance, itAdmin);
-        f.Domains.Add("own-open", CatalogVisibilityMode.Open);
-        var foreignOpen = f.Domains.Add("foreign-open", CatalogVisibilityMode.Open);
-        f.AssignAll(foreignOpen);
 
         (await f.Service().GetVisibleAsync(Caller())).Tables.ShouldBeEmpty();
     }

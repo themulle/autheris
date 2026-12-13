@@ -14,7 +14,7 @@ using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
 
-/// <summary>GraphQL <c>containers</c> / <c>container</c> queries: same service and tenant derivation as REST and MCP; invisible equals missing.</summary>
+/// <summary>GraphQL <c>containers</c> / <c>container</c> queries: same service as REST and MCP; a missing container answers null.</summary>
 [Trait("Category", "Security")]
 public sealed class ContainerQueryTests : IDisposable
 {
@@ -57,25 +57,13 @@ public sealed class ContainerQueryTests : IDisposable
     }
 
     [Fact]
-    public async Task Containers_of_another_tenant_are_not_listed()
+    public async Task Missing_container_and_unknown_kind_return_null()
     {
-        _domains.Add("foreign", CatalogVisibilityMode.Open);
+        var existing = _domains.Add("existing", CatalogVisibilityMode.Open);
 
-        var tiles = await new Query().GetContainersAsync(containerCatalog: _service, httpContextAccessor: Accessor());
-
-        tiles.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Invisible_container_equals_missing_container()
-    {
-        var foreign = _domains.Add("foreign", CatalogVisibilityMode.Open);
-
-        var hidden = await new Query().GetContainerAsync("domain", foreign.Id, _service, Accessor());
         var missing = await new Query().GetContainerAsync("domain", Guid.NewGuid(), _service, Accessor());
-        var badKind = await new Query().GetContainerAsync("nonsense", foreign.Id, _service, Accessor());
+        var badKind = await new Query().GetContainerAsync("nonsense", existing.Id, _service, Accessor());
 
-        hidden.ShouldBeNull();
         missing.ShouldBeNull();
         badKind.ShouldBeNull();
     }

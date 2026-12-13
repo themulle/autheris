@@ -1,29 +1,17 @@
-#pragma warning disable CA2012 // NSubstitute .Returns(...) configures a ValueTask member; the instance is not consumed here.
 namespace Autheris.Tests.Unit.Security;
 
-using Autheris.Modules.Lakehouse.Models;
 using System;
-using System.Collections.Generic;
 using System.Linq;
-using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Domain.Common;
-using Autheris.Domain.Interfaces;
-using Autheris.Domain.Model;
-using Autheris.Domain.Options;
-using Autheris.Extensions.Lakehouse.Interfaces;
-using Autheris.Extensions.Lakehouse.Services;
 using Autheris.Application.State;
 using Autheris.Infrastructure.Health;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>Review E-14 (cluster state atomic increment), E-15 (row-level lakehouse isolation), R3-4 (cached anonymous health probe).</summary>
+/// <summary>Review E-14 (cluster state atomic increment), R3-4 (cached anonymous health probe).</summary>
 [Trait("Category", "Security")]
 public sealed class MediumsGroupBTests
 {
@@ -35,97 +23,6 @@ public sealed class MediumsGroupBTests
         var shared = new InMemoryClusterStateProvider();
         await Task.WhenAll(Enumerable.Range(0, 200).Select(_ => shared.IncrementAsync("k", 1, TimeSpan.FromMinutes(1)).AsTask()));
         (await shared.GetAsync<long>("k")).ShouldBe(200);
-    }
-
-    // ---------------------------------------------------------------- E-15
-
-    private static (DeltaLakeDataSourceExecutor Executor, DataSourceExecutionContext Context) NewDelta(
-        IReadOnlyDictionary<string, object?> arguments,
-        IReadOnlyList<DeltaDataFile> files)
-    {
-        var reader = Substitute.For<IDeltaMetadataReader>();
-        var snapshot = new DeltaSnapshot(
-            "t", 1, 0,
-            new DeltaTableMetadata("id", "t", null, "parquet",
-                new DeltaSchema("struct", [new DeltaField("id", "string"), new DeltaField("tenantId", "string")]),
-                ["tenantId"], 0, new Dictionary<string, string>()),
-            files,
-            new DeltaProtocol(1, 2));
-        reader.LoadSnapshotAsync(Arg.Any<string>(), Arg.Any<long?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<DeltaSnapshot>(snapshot));
-
-        // Pruner that does not prune: the row-level check must hold on its own.
-        var pruner = Substitute.For<IDeltaPartitionPruner>();
-        pruner.PruneDataFiles(Arg.Any<IReadOnlyList<DeltaDataFile>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<IReadOnlyCollection<string>>())
-            .Returns(call => call.Arg<IReadOnlyList<DeltaDataFile>>());
-
-        var executor = new DeltaLakeDataSourceExecutor(
-            reader, pruner, Substitute.For<IColumnMaskingProvider>(),
-            Options.Create(new GatewayOptions()), NullLogger<DeltaLakeDataSourceExecutor>.Instance, new DemoDataSwitch(true));
-
-        var tableId = new TableIdentifier("lake", "default", "delta_table");
-        var metadata = new TableMetadata
-        {
-            Identifier = tableId,
-            Table = new Table { SourceName = "lake", SchemaName = "default", TableName = "delta_table", DataSourceType = DataSourceType.LakehouseDelta },
-            Columns =
-            [
-                new TableColumn { ColumnName = "id", DataType = "string" },
-                new TableColumn { ColumnName = "tenantId", DataType = "string" }
-            ]
-        };
-        var context = new DataSourceExecutionContext(
-            "lake", metadata, new ClaimsPrincipal(new ClaimsIdentity()),
-            TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>
-            {
-                ["id"] = ColumnAccessLevel.Clear,
-                ["tenantId"] = ColumnAccessLevel.Clear
-            }),
-            arguments, new List<string> { "id", "tenantId" }, null, 1000, 0);
-        return (executor, context);
-    }
-
-    private static DeltaDataFile File(string path) =>
-        new(path, new Dictionary<string, string> { }, 1, 0, true);
-
-    [Fact]
-    public async Task E15_Delta_ForeignTenantFilesYieldNoRowsEvenIfPruningLetsThemThrough()
-    {
-        var (executor, context) = NewDelta(
-            new Dictionary<string, object?>(),
-            [File("a.parquet"), File("b.parquet")]);
-
-        var rows = await executor.ExecuteAsync(context);
-
-        rows.Count.ShouldBe(1);
-        rows[0]["tenantId"].ShouldBe("tenant-1");
-    }
-
-    [Fact]
-    public async Task E15_Delta_CallerSuppliedForeignTenantPredicateIsRejected()
-    {
-        var (executor, context) = NewDelta(
-            new Dictionary<string, object?> { ["tenantId"] = "tenant-2" },
-            [File("b.parquet")]);
-
-        await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewaySecurityException>(() => executor.ExecuteAsync(context));
-    }
-
-    [Fact]
-    public void E15_RowBelongsToTenant_IsStrictAndCaseSensitive()
-    {
-        var row = new Dictionary<string, object?> { ["TenantId"] = "Tenant-1" };
-        LakehouseLocationGuard_RowBelongs(row).ShouldBeTrue();
-        LakehouseLocationGuard_RowBelongs(row).ShouldBeFalse();
-        LakehouseLocationGuard_RowBelongs(new Dictionary<string, object?> { ["tenantId"] = null }).ShouldBeFalse();
-    }
-
-    private static bool LakehouseLocationGuard_RowBelongs(IReadOnlyDictionary<string, object?> row)
-    {
-        // LakehouseLocationGuard is internal to the extensions assembly; reach it through reflection.
-        var type = typeof(LakehouseDataSourceExecutor).Assembly.GetType("Autheris.Extensions.Lakehouse.Services.LakehouseLocationGuard")!;
-        var method = type.GetMethod("RowBelongsToTenant", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-        return (bool)method.Invoke(null, [row, "tenantId"])!;
     }
 
     // ---------------------------------------------------------------- R3-4

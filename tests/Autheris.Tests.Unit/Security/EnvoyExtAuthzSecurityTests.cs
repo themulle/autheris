@@ -65,8 +65,7 @@ public sealed class EnvoyExtAuthzSecurityTests
         var caller = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
             new[]
             {
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "alice"),
-                new System.Security.Claims.Claim("tenant_id", "corp")
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "alice")
             },
             "MeshTls"));
 
@@ -80,7 +79,7 @@ public sealed class EnvoyExtAuthzSecurityTests
         var responseHeaders = response.HttpResponse.OkResponse.Headers;
         Assert.Contains(responseHeaders, h => h.Header.Key == "x-autheris-decision" && h.Header.Value == "allowed");
         Assert.Contains(responseHeaders, h => h.Header.Key == "x-autheris-principal" && h.Header.Value == "alice");
-        Assert.Contains(responseHeaders, h => h.Header.Key == "x-autheris-tenant" && h.Header.Value == "corp");
+        Assert.DoesNotContain(responseHeaders, h => h.Header.Key == "x-autheris-tenant");
         // SEC C-1: Never return RLS SQL filter to caller/proxy
         Assert.DoesNotContain(responseHeaders, h => h.Header.Key == "x-autheris-rls-filter");
     }
@@ -579,16 +578,6 @@ public sealed class EnvoyExtAuthzSecurityTests
         Assert.Equal(403, response.HttpResponse.DeniedResponse!.Status.Code);
         Assert.Contains("identity.groups_unresolved", response.HttpResponse.DeniedResponse.Body);
         await _tableRepository.DidNotReceive().GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>());
-        await _policyService.DidNotReceive().DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>());
-    }
-
-    [Trait("Category", "Security")]
-    [Fact]
-    public async Task Header_selected_tenant_is_denied()
-    {
-        var response = await CheckAsync(_service, CompleteSubject() with { });
-
-        Assert.Equal(403, response.HttpResponse.DeniedResponse!.Status.Code);
         await _policyService.DidNotReceive().DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>());
     }
 

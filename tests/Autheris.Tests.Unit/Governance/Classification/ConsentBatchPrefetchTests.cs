@@ -80,17 +80,15 @@ public sealed class ConsentBatchPrefetchTests
     }
 
     [Fact]
-    public async Task OtherSubject_OtherTenant_OtherTable_OrEarlierTime_IsNotAnswered()
+    public async Task OtherSubject_OtherTable_OrEarlierTime_IsNotAnswered()
     {
         var prefetch = await ConsentBatchPrefetch.LoadAsync(
             new TestInMemoryConsentRepository([Grant(Orders, User, ReadAt.AddDays(-1), ReadAt.AddDays(1))]),
             [User], [Orders], ReadAt, IndividualGrantLimits.Unbounded, default);
 
         prefetch.TryGetActiveConsents([User, Stranger], Orders, ReadAt, out _).ShouldBeFalse();
-        prefetch.TryGetActiveConsents([User], Orders, ReadAt, out _).ShouldBeFalse();
         prefetch.TryGetActiveConsents([User], Invoices, ReadAt, out _).ShouldBeFalse();
         prefetch.TryGetActiveConsents([User], Orders, ReadAt.AddSeconds(-1), out _).ShouldBeFalse();
-        prefetch.TryGetActivePatternConsents(ReadAt, out _).ShouldBeFalse();
         prefetch.TryGetActivePatternConsents(ReadAt.AddSeconds(-1), out _).ShouldBeFalse();
     }
 

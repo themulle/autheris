@@ -89,14 +89,13 @@ public sealed class MandatoryRowFilterResolverTests
     [Theory]
     [InlineData(FilterApprovalStatus.Active, true)]
     [InlineData(FilterApprovalStatus.Rejected, false)]
-    public async Task HasActiveProfiles_CountsOnlyActiveProfilesOfTheTenant(FilterApprovalStatus status, bool expected)
+    public async Task HasActiveProfiles_CountsOnlyActiveProfiles(FilterApprovalStatus status, bool expected)
     {
         // CR-14: a draft, pending or rejected profile is never applied by the resolver, so it does not count as "a profile exists".
         var profile = Profile(UncoveredPolicy.Deny, new FilterBinding { FilterName = "filter_a" }) with { Status = status };
         var resolver = Resolver(Snapshot([ByClient], profile));
 
         (await resolver.HasActiveProfilesAsync()).ShouldBe(expected);
-        (await resolver.HasActiveProfilesAsync()).ShouldBeFalse();
     }
 
     [Theory]
@@ -115,14 +114,6 @@ public sealed class MandatoryRowFilterResolverTests
             groups: new HashSet<Sid> { new("S-1-5-21-GROUP-CRANES") }, roles: new HashSet<string> { "CraneAnalyst" }));
 
         (outcome.PredicateSql != null).ShouldBe(expected);
-    }
-
-    [Fact]
-    public async Task ProfileOfAnotherTenant_DoesNotApply()
-    {
-        var resolver = Resolver(Snapshot([ByClient], Profile(UncoveredPolicy.Deny, new FilterBinding { FilterName = "filter_a" })));
-
-        (await resolver.ResolveAsync(Query(Table("fms", "air1", "client_id")))).ShouldBe(MandatoryFilterOutcome.None);
     }
 
     [Fact]

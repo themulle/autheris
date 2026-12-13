@@ -42,7 +42,7 @@ public sealed class PullOnlyObserverTests
             var protector = NullFake.Create<IWebhookSecretProtector>((method, args) => method.Name switch
             {
                 "get_" + nameof(IWebhookSecretProtector.IsAvailable) => true,
-                nameof(IWebhookSecretProtector.Protect) => "protected:" + args![2],
+                nameof(IWebhookSecretProtector.Protect) => "protected:" + args![1],
                 _ => NullFake.UseDefault
             });
             services.AddSingleton(protector);

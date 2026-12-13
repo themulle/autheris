@@ -81,14 +81,6 @@ public sealed class ServiceAttributeProviderTests
     }
 
     [Fact]
-    public async Task OtherTenant_IsNotServed()
-    {
-        var otherTenantSet = new ServiceAttributeSet(Guid.NewGuid(), AppX, "cost_center", ["1"], FilterApprovalStatus.Active);
-        var result = await Provider(otherTenantSet).ResolveAsync(AppSubject(("appid", AppX)), Definition(providerKind: "service-set"), default);
-        result.Outcome.ShouldBe(CallerAttributeOutcome.Missing);
-    }
-
-    [Fact]
     public async Task EmptySet_IsMissing()
     {
         var result = await Provider(Set(AppX)).ResolveAsync(AppSubject(("appid", AppX)), Definition(providerKind: "service-set"), default);

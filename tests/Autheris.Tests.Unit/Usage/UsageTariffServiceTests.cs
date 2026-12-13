@@ -82,7 +82,6 @@ public sealed class UsageTariffServiceTests
     }
 
     [Theory]
-    [InlineData("pg-main", -1, 0, 0, 0, 0, 0, null, "credits", 0, "reason", "TenantId")]
     [InlineData("unknown-src", 1, 0, 0, 0, 0, 0, null, "credits", 0, "reason", "configured data source")]
     [InlineData("pg-main", 1000000001, 0, 0, 0, 0, 0, null, "credits", 0, "reason", "BasePerQuery")]
     [InlineData("pg-main", 0, 0, 0, 0, 0, 0, null, "credits", 0, "reason", "greater than 0")]

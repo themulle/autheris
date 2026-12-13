@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Catalog.Discovery;
+﻿namespace Autheris.Tests.Unit.Catalog.Discovery;
 
 using System;
 using System.Collections.Concurrent;
@@ -208,15 +208,13 @@ public sealed class DiscoveryServiceProcedureOptimizationTests
         var salesOrders = DiscoveryTestBuilder.MakeTable("sales", "orders");
         var hrEmployees = DiscoveryTestBuilder.MakeTable("hr", "employees");
         var hiddenOrders = DiscoveryTestBuilder.MakeTable("sales", "hidden_orders", hidden: true);
-        var foreignOrders = DiscoveryTestBuilder.MakeTable("sales", "foreign_orders");
-        repo.Tables.AddRange([salesOrders, hrEmployees, hiddenOrders, foreignOrders]);
+        repo.Tables.AddRange([salesOrders, hrEmployees, hiddenOrders]);
 
         var registry = new InMemoryProcedureRegistry();
         RegisterActive(registry, MakeDefinition("sales_one", "sales", "dbo.orders"), "dbo.orders");
         RegisterActive(registry, MakeDefinition("sales_two", "sales", "dbo.orders"), "dbo.orders");
         RegisterActive(registry, MakeDefinition("sales_uses_hidden", "sales", "dbo.hidden_orders"), "dbo.hidden_orders");
         RegisterActive(registry, MakeDefinition("hr_one", "hr", "dbo.employees"), "dbo.employees");
-        RegisterActive(registry, MakeDefinition("tenant_b_proc", "sales", "dbo.orders"), "dbo.orders");
 
         var pdp = new ThreadSafeAllowAllPdp();
         var gatewayOptions = Options.Create(new GatewayOptions { });
@@ -252,12 +250,12 @@ public sealed class DiscoveryServiceProcedureOptimizationTests
         repo.GetTableMetadataCalls.ShouldBe(0);
         pdp.Requests.Count(r => r.Transport == AccessTransport.Procedure).ShouldBe(1);
 
-        // Domain-filtered ListAsync must evaluate only the eligible in-domain, in-tenant procedures with 0 GetTableMetadataAsync calls.
+        // Domain-filtered ListAsync must evaluate only the eligible in-domain procedures with 0 GetTableMetadataAsync calls.
         var page = await service.ListAsync(new DiscoveryQuery(Domain: "sales", IncludeProcedures: true), caller);
         page.Items.Where(i => i.Kind == DiscoveryObjectKind.Procedure).Select(i => i.Name)
             .ShouldBe(["sales_one", "sales_two"], ignoreOrder: true);
         repo.GetTableMetadataCalls.ShouldBe(0);
-        // 1 from GetAsync + 2 from ListAsync (sales_one, sales_two); hr_one, tenant_b_proc, and sales_uses_hidden are skipped before PDP.
+        // 1 from GetAsync + 2 from ListAsync (sales_one, sales_two); hr_one and sales_uses_hidden are skipped before PDP.
         pdp.Requests.Count(r => r.Transport == AccessTransport.Procedure).ShouldBe(3);
 
         // Tag or non-procedure schema filter skips procedure visibility evaluation completely.

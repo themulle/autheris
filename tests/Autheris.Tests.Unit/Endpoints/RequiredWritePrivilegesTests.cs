@@ -121,9 +121,9 @@ public sealed class RequiredWritePrivilegesTests
         doc.RootElement.GetProperty("tables").EnumerateArray()
             .ShouldAllBe(t => t.GetProperty("table").GetString() != "notes");
         var grants = doc.RootElement.GetProperty("grantStatements").EnumerateArray().Select(e => e.GetString()!).ToList();
-        grants.ShouldContain(g => g.Contains("GRANT INSERT (\"amount\", \"status\", \"tenant_id\") ON \"sales\".\"orders\"", StringComparison.Ordinal));
+        grants.ShouldContain(g => g.Contains("GRANT INSERT (\"amount\", \"status\") ON \"sales\".\"orders\"", StringComparison.Ordinal));
         grants.ShouldContain(g => g.Contains("GRANT UPDATE (\"status\") ON \"sales\".\"orders\"", StringComparison.Ordinal));
-        grants.ShouldContain(g => g.Contains("GRANT SELECT (\"id\", \"tenant_id\") ON \"sales\".\"orders\"", StringComparison.Ordinal));
+        grants.ShouldContain(g => g.Contains("GRANT SELECT (\"id\") ON \"sales\".\"orders\"", StringComparison.Ordinal));
         grants.ShouldNotContain(g => g.Contains("DELETE", StringComparison.Ordinal));
     }
 
@@ -168,7 +168,7 @@ public sealed class RequiredWritePrivilegesTests
         status.ShouldBe(StatusCodes.Status200OK);
         body.ShouldContain("GRANT INSERT ON [dbo].[orders]");
         body.ShouldContain("GRANT DELETE ON [dbo].[orders]");
-        body.ShouldContain("GRANT SELECT ([id], [tenant_id]) ON [dbo].[orders]");
+        body.ShouldContain("GRANT SELECT ([id]) ON [dbo].[orders]");
     }
 
     private static IOptions<GatewayOptions> BuildOptions(string provider) =>
@@ -197,7 +197,6 @@ public sealed class RequiredWritePrivilegesTests
         Columns =
         [
             new TableColumn { ColumnName = "id", DataType = "integer" },
-            new TableColumn { ColumnName = "tenant_id", DataType = "varchar" },
             new TableColumn { ColumnName = "amount", DataType = "integer" },
             new TableColumn { ColumnName = "status", DataType = "varchar" }
         ]

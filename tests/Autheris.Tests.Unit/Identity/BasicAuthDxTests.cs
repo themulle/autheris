@@ -54,7 +54,7 @@ public sealed class BasicAuthDxTests
         var json = await ExecuteAsync(AuthEndpoints.GetSession(context), context);
 
         json.GetProperty("user").GetString().ShouldBe("alice");
-        json.GetProperty("tenant").GetString().ShouldBe("tenant-a");
+        json.TryGetProperty("tenant", out _).ShouldBeFalse();
         json.GetProperty("authMethod").GetString().ShouldBe(BasicAuthSession.AuthMethodSession);
         json.GetProperty("roles").EnumerateArray().Select(r => r.GetString()).ShouldContain("Analyst");
         json.GetProperty("session").GetProperty("id").GetString().ShouldBe("abc123");

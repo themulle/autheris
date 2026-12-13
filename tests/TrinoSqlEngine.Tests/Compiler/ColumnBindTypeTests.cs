@@ -7,7 +7,7 @@ using Xunit;
 
 namespace TrinoSqlEngine.Tests.Compiler;
 
-/// <summary>CR-ADG-09 / SEC-ADG-16 item 2: tenant and policy binds take their type from the catalog type of the compared column.</summary>
+/// <summary>CR-ADG-09 / SEC-ADG-16 item 2: policy binds take their type from the catalog type of the compared column.</summary>
 [Trait("Category", "SqlGate")]
 public class ColumnBindTypeTests
 {
@@ -57,27 +57,29 @@ public class ColumnBindTypeTests
     [Fact]
     public void BindType_FollowsCatalogColumnType_ForComparisons()
     {
+        _rowFilters.Predicates[Orders] = Compare("TenantId", "acme");
         var varchar = Compile("SELECT id FROM orders", Catalog("varchar(64)"));
-        var tenant = Assert.Single(varchar.Parameters, p => true);
-        Assert.Equal("varchar(64)", tenant.ColumnType);
-        var ansi = Bind(varchar, tenant.Ordinal);
+        var owner = Assert.Single(varchar.Parameters, p => p.Origin == ParameterOrigin.Policy);
+        Assert.Equal("varchar(64)", owner.ColumnType);
+        var ansi = Bind(varchar, owner.Ordinal);
         Assert.Equal(DbType.AnsiString, ansi.DbType);   // varchar column, varchar bind: the seek survives
         Assert.Equal(64, ansi.Size);
 
         var nvarchar = Compile("SELECT id FROM orders", Catalog("nvarchar(64)"));
-        var unicode = Bind(nvarchar, Assert.Single(nvarchar.Parameters, p => true).Ordinal);
+        var unicode = Bind(nvarchar, Assert.Single(nvarchar.Parameters, p => p.Origin == ParameterOrigin.Policy).Ordinal);
         Assert.Equal(DbType.String, unicode.DbType);
     }
 
     [Fact]
-    public void AnsiBind_NeverTruncatesALongTenantValue()
+    public void AnsiBind_NeverTruncatesALongPolicyValue()
     {
-        string longTenant = new('a', 70);
+        string longValue = new('a', 70);
+        _rowFilters.Predicates[Orders] = Compare("TenantId", longValue);
         var compiled = Compile("SELECT id FROM orders", Catalog("varchar(64)"));
-        var bound = Bind(compiled, Assert.Single(compiled.Parameters, p => true).Ordinal);
+        var bound = Bind(compiled, Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy).Ordinal);
         Assert.Equal(DbType.AnsiString, bound.DbType);
         Assert.True(bound.Size >= 70 || bound.Size == -1, "the parameter must not be smaller than the value (a provider truncates)");
-        Assert.Equal(longTenant, bound.Value);
+        Assert.Equal(longValue, bound.Value);
     }
 
     [Fact]
@@ -117,26 +119,16 @@ public class ColumnBindTypeTests
     }
 
     [Fact]
-    public void TenantValue_IsBoundOncePerDistinctColumnType()
-    {
-        var compiled = Compile("SELECT o.id FROM orders o JOIN entitlements e ON e.orderid = o.id", Catalog("varchar(64)", "nvarchar(64)"));
-        var tenants = compiled.Parameters.Where(p => true).ToList();
-        Assert.Equal(2, tenants.Count);
-        Assert.Equal(new[] { "nvarchar(64)", "varchar(64)" }, tenants.Select(t => t.ColumnType).OrderBy(x => x, StringComparer.Ordinal));
-
-        var same = Compile("SELECT o.id FROM orders o JOIN entitlements e ON e.orderid = o.id", Catalog("nvarchar(64)", "nvarchar(64)"));
-        Assert.Single(same.Parameters, p => true);
-    }
-
-    [Fact]
     public void CacheHit_KeepsTheColumnTypeAndRebindsTheValue()
     {
+        _rowFilters.Predicates[Orders] = Compare("TenantId", "acme");
         var first = Compile("SELECT id FROM orders", Catalog("varchar(64)"));
+        _rowFilters.Predicates[Orders] = Compare("TenantId", "other");
         var hit = Compile("SELECT id FROM orders", Catalog("varchar(64)"));
         Assert.True(_engine.CompileCache.Stats.Hits >= 1);
-        var tenant = Assert.Single(hit.Parameters, p => true);
-        Assert.Equal("varchar(64)", tenant.ColumnType);
-        Assert.Equal("other", tenant.Value);
+        var owner = Assert.Single(hit.Parameters, p => p.Origin == ParameterOrigin.Policy);
+        Assert.Equal("varchar(64)", owner.ColumnType);
+        Assert.Equal("other", owner.Value);
         _ = first;
     }
 
@@ -216,10 +208,12 @@ public class ColumnBindTypeTests
         Assert.False(ColumnBindAdapter.Adapt(ColumnBindStyle.PostgreSql, SqlParameterType.Int32, 2, "integer").ServerInferredType);
 
     [Fact]
-    public void PostgreSql_TenantBindAgainstACitextColumn_IsNeverServerInferred()
+    public void PostgreSql_PolicyBindAgainstACitextColumn_IsNeverServerInferred()
     {
-        // The tenant comparison on a citext column must stay a text comparison: an inferred citext bind would be case-insensitive.
+        // A policy comparison on a citext column must stay a text comparison: an inferred citext bind would be case-insensitive.
+        _rowFilters.Predicates[Orders] = Compare("TenantId", "acme");
         var compiled = Compile("SELECT id FROM orders", Catalog("citext"), TargetSqlDialect.PostgreSql);
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
         using var command = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
         new PostgreSqlCompiledSqlBinder().Bind(command, compiled, new Dictionary<string, object?>());
         Assert.All(command.Parameters.Cast<System.Data.Common.DbParameter>(), p => Assert.Equal(DbType.String, p.DbType));

@@ -81,20 +81,16 @@ public sealed class CloudEventWebhookSecurityTests
         await store.RegisterSubscriptionAsync(subTenantA);
         await store.RegisterSubscriptionAsync(subTenantB);
 
-        // Act 1: Query for Tenant-A Insert on orders
-        var matchedA = await store.GetSubscriptionsAsync("orders", CdcOperation.Insert);
-        matchedA.Count.ShouldBe(1);
-        matchedA.ShouldContain(s => s.Id == "sub-1");
+        // Act 1: an Insert on orders matches both subscriptions
+        var matchedInsert = await store.GetSubscriptionsAsync("orders", CdcOperation.Insert);
+        matchedInsert.Select(s => s.Id).OrderBy(id => id, StringComparer.Ordinal).ShouldBe(["sub-1", "sub-2"]);
 
-        // Act 2: Query for Tenant-A Update on orders (not subscribed)
-        var matchedAUpdate = await store.GetSubscriptionsAsync("orders", CdcOperation.Update);
-        matchedAUpdate.ShouldBeEmpty();
+        // Act 2: an Update on orders matches only the subscription that filters on Update
+        var matchedUpdate = await store.GetSubscriptionsAsync("orders", CdcOperation.Update);
+        matchedUpdate.ShouldHaveSingleItem().Id.ShouldBe("sub-2");
 
-        // Act 3: Query for Tenant-B (must never return Tenant-A subscriptions)
-        var matchedB = await store.GetSubscriptionsAsync("orders", CdcOperation.Insert);
-        matchedB.Count.ShouldBe(1);
-        matchedB.ShouldContain(s => s.Id == "sub-2");
-        matchedB.ShouldNotContain(s => true);
+        // Act 3: another table matches no subscription
+        (await store.GetSubscriptionsAsync("customers", CdcOperation.Insert)).ShouldBeEmpty();
     }
 
     private static CloudEventEnvelope Envelope(string id = "evt-update-99") => new(
@@ -194,16 +190,5 @@ public sealed class CloudEventWebhookSecurityTests
         all.ShouldNotContain("SECRETTOKEN");
         all.ShouldNotContain("HEADERVALUE");
         row.PayloadJson.ShouldContain("\"specversion\"");
-    }
-
-    [Fact]
-    public async Task SubscriptionStore_GetSubscription_IsTenantScoped()
-    {
-        var store = new InMemoryCloudEventSubscriptionStore();
-        await store.RegisterSubscriptionAsync(Subscription("https://example.com/a"));
-
-        (await store.GetSubscriptionAsync("sub-valid")).ShouldNotBeNull();
-        (await store.GetSubscriptionAsync("sub-valid")).ShouldBeNull();
-        (await store.GetSubscriptionAsync("unknown")).ShouldBeNull();
     }
 }

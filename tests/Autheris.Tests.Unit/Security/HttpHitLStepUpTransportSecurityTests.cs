@@ -210,6 +210,5 @@ public sealed class HttpHitLStepUpTransportSecurityTests
         ctx.IsSatisfiedInScope("agent-alice", HitLHttpTestFixture.SecretTable).ShouldBeTrue();
         ctx.IsSatisfiedInScope("Agent-Alice", HitLHttpTestFixture.SecretTable).ShouldBeFalse();
         ctx.IsSatisfiedInScope("agent-alice", HitLHttpTestFixture.SecondSecretTable).ShouldBeFalse();
-        ctx.IsSatisfiedInScope("agent-alice", HitLHttpTestFixture.SecretTable).ShouldBeFalse();
     }
 }

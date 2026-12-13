@@ -228,8 +228,8 @@ public sealed class AccessPlanStoreTests
 
         var result = await service.RegisterDatasourceAsync(request, Admin, isClusterAdmin: true);
 
-        result.SecretRef.ShouldBe("datasource:telemetry:_platform:crane:auth_secret");
-        provider.Received(1).SetSecret("datasource:telemetry:_platform:crane:auth_secret", Arg.Any<byte[]>());
+        result.SecretRef.ShouldBe("datasource:telemetry:crane:auth_secret");
+        provider.Received(1).SetSecret("datasource:telemetry:crane:auth_secret", Arg.Any<byte[]>());
     }
 
     private sealed class MutableTimeProvider : TimeProvider

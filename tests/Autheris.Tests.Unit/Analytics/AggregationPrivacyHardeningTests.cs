@@ -526,54 +526,6 @@ public sealed class AggregationPrivacyHardeningTests
         System.Text.Json.JsonSerializer.Serialize(projected).ShouldContain("secret_filter");
     }
 
-    [Fact]
-    public async Task InMemorySemanticCatalog_MultiTenancy_TenantSeesOnlyItsOwnPartition()
-    {
-        var catalog = new Autheris.Application.Catalog.Semantic.InMemorySemanticCatalog();
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([], [MetricWithFilter("a_metric")], "1.0"));
-
-        (await catalog.ListMetricsAsync(null)).ShouldBeEmpty();
-        (await catalog.GetMetricAsync("a_metric")).ShouldBeNull();
-        (await catalog.ListSemanticModelsAsync()).ShouldBeEmpty();
-        // SEC-112-13: the legacy tenant id is not reachable in Multi (unset mode is Multi).
-        (await catalog.ListMetricsAsync(null)).ShouldBeEmpty();
-        (await catalog.ListMetricsAsync(null)).Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task InMemorySemanticCatalog_SingleTenancy_TenantsAreIsolated_DefaultTenantIncluded()
-    {
-        var options = Options.Create(new GatewayOptions { });
-        var catalog = new Autheris.Application.Catalog.Semantic.InMemorySemanticCatalog(options);
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([], [MetricWithFilter("legacy_metric")], "1.0"));
-
-        (await catalog.GetMetricAsync("legacy_metric")).ShouldNotBeNull();
-        (await catalog.GetMetricAsync("legacy_metric")).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task QueryMetricsAsync_ResolvesMetricsInThePrincipalsTenantOnly()
-    {
-        var catalog = new Autheris.Application.Catalog.Semantic.InMemorySemanticCatalog();
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([], [MetricWithFilter("only_a")], "1.0"));
-        var service = new SemanticMetricQueryService(
-            catalog,
-            Substitute.For<IGovernedAggregationService>(),
-            Substitute.For<ITableMetadataRepository>(),
-            auditLogRepository: new CapturingAuditLogRepository(),
-            pdp: Autheris.Tests.Unit.TestSupport.AccessDecisionPointStubs.Denying());
-
-        await Should.ThrowAsync<KeyNotFoundException>(() => service.QueryMetricsAsync(
-            PrincipalWithRole("Analyst"),
-            new MetricQueryRequest(["only_a"])));
-
-        // The owning tenant resolves the metric (it then fails later because the manifest has no semantic model, not with "metric not found").
-        var ownerFailure = await Should.ThrowAsync<Exception>(() => service.QueryMetricsAsync(
-            PrincipalWithRole("Analyst"),
-            new MetricQueryRequest(["only_a"])));
-        ownerFailure.ShouldNotBeOfType<KeyNotFoundException>();
-    }
-
     // ---------------------------------------------------------------- review fixes (W0-4 message, W0-6 noise, W0-2 union, W0-3 gateway branch)
 
     private static ClaimsPrincipal AnalystPrincipal => CreatePrincipal();

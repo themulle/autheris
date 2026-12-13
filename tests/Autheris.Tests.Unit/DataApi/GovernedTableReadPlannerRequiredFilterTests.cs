@@ -26,7 +26,7 @@ public sealed class GovernedTableReadPlannerRequiredFilterTests
 
     private readonly GovernedTableReadPlanner _planner = new();
 
-    private static TableMetadata Metadata(string[]? requiredFilterColumns = null, bool includeTenant = false) => new()
+    private static TableMetadata Metadata(string[]? requiredFilterColumns = null) => new()
     {
         Identifier = Customers,
         Table = new Table
@@ -39,20 +39,13 @@ public sealed class GovernedTableReadPlannerRequiredFilterTests
             IsActive = true,
             RequiredFilterColumns = [.. (requiredFilterColumns ?? ["region"])]
         },
-        Columns = includeTenant
-            ? [
-                new TableColumn { ColumnName = "id", DataType = "int" },
-                new TableColumn { ColumnName = "region", DataType = "varchar" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" },
-                new TableColumn { ColumnName = "name", DataType = "varchar" },
-                new TableColumn { ColumnName = "status", DataType = "varchar" }
-              ]
-            : [
-                new TableColumn { ColumnName = "id", DataType = "int" },
-                new TableColumn { ColumnName = "region", DataType = "varchar" },
-                new TableColumn { ColumnName = "name", DataType = "varchar" },
-                new TableColumn { ColumnName = "status", DataType = "varchar" }
-              ],
+        Columns =
+        [
+            new TableColumn { ColumnName = "id", DataType = "int" },
+            new TableColumn { ColumnName = "region", DataType = "varchar" },
+            new TableColumn { ColumnName = "name", DataType = "varchar" },
+            new TableColumn { ColumnName = "status", DataType = "varchar" }
+        ],
         PrimaryKeyColumns = ["id"]
     };
 
@@ -144,18 +137,6 @@ public sealed class GovernedTableReadPlannerRequiredFilterTests
             new Dictionary<string, PolicyValue>());
         var rls = new PolicyPredicateRowPolicy(pred, TargetSqlDialect.PostgreSql, new PolicyPredicateRenderer());
         var decision = Decision(rowPolicy: rls);
-        var intent = new TableReadIntent(Customers, ["id"], null, null, 10, 0, "Rest");
-
-        var planned = _planner.Plan(intent, meta, decision);
-        planned.ShouldNotBeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void Plan_WithTenantColumn_Passes()
-    {
-        var meta = Metadata(["tenant_id"], includeTenant: true);
-        var decision = Decision();
         var intent = new TableReadIntent(Customers, ["id"], null, null, 10, 0, "Rest");
 
         var planned = _planner.Plan(intent, meta, decision);

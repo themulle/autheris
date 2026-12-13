@@ -245,6 +245,8 @@ public sealed class PerCellClassificationTests
             {
                 ["ssn"] =
                 [
+                    new ColumnClassification { TableColumnId = "c1", Scope = ClassificationScopes.Local, Code = "TAG_LIGHT", Source = "manual", AssignedBy = "a", AssignedAt = FixedNow },
+                    new ColumnClassification { TableColumnId = "c1", Scope = ClassificationScopes.Local, Code = "TAG_STRICT", Source = "manual", AssignedBy = "a", AssignedAt = FixedNow }
                 ]
             }
         };

@@ -624,7 +624,7 @@ public sealed class GovernedDataQueryServiceTests
     }
 
     [Fact]
-    public async Task ExecuteQueryAsync_FallbackInMemoryMasking_ScopesHmacRuleToTenant()
+    public async Task ExecuteQueryAsync_FallbackInMemoryMasking_ScopesHmacRuleToConfiguredKeyId()
     {
         var baseMetadata = CreateCustomerTableMetadata();
         var metadata = new TableMetadata
@@ -673,7 +673,7 @@ public sealed class GovernedDataQueryServiceTests
         result.Data[0]["email"].ShouldBe("hmac-masked");
         capturedRule.ShouldNotBeNull();
         capturedRule.RuleType.ShouldBe("HMAC_SHA256");
-        capturedRule.HmacKeyId.ShouldBe("key-2026-q1|tenant:default");
+        capturedRule.HmacKeyId.ShouldBe("key-2026-q1");
     }
 
     private TableMetadata UnorderableUnkeyed(DataSourceType type = DataSourceType.Sql) =>

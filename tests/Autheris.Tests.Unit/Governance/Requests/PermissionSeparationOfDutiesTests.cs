@@ -48,8 +48,8 @@ public sealed class PermissionSeparationOfDutiesTests
         {
             if (method.Name == nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync))
             {
-                var rId = (string)args![1]!;
-                var uKey = (string)args[2]!;
+                var rId = (string)args![0]!;
+                var uKey = (string)args[1]!;
                 queriedRealms.Add(rId);
                 queriedUserKeys.Add(uKey);
                 var sids = rId == "realm-a" && string.Equals(uKey, userKey, StringComparison.Ordinal)
@@ -62,8 +62,8 @@ public sealed class PermissionSeparationOfDutiesTests
 
             if (method.Name == nameof(IScimGroupStore.GetGroupMembershipsForUserAsync))
             {
-                var rId = (string)args![1]!;
-                var uKey = (string)args[2]!;
+                var rId = (string)args![0]!;
+                var uKey = (string)args[1]!;
                 return Task.FromResult<IReadOnlyList<string>>(
                     string.Equals(uKey, userKey, StringComparison.Ordinal)
                         ? [rId == "realm-a" ? "realm:realm-a:grp-owners" : "realm:realm-b:grp-owners"]

@@ -1,5 +1,5 @@
 -- phase3: I1851-STEP0004
--- guard: SELECT COUNT(*) FROM sys.tables WHERE name = N'GOVERNANCE_DOMAIN'
+-- guard: SELECT COUNT(*) FROM sys.tables WHERE name = N'governance_domain'
 -- Governance schema step 0004 (sqlserver), issue #1851: Autheris has a single governance domain.
 -- The tenant dimension is dropped from every governance table (tenant_id, owner_tenant_id, tenant_key and the related columns), with
 -- its keys, indexes and foreign keys rebuilt without it. The runtime precondition refuses the step (nothing executed) when the database
@@ -8,7 +8,7 @@
 -- 2. Classifications: a tenant definition overrides the global one of the same key; tenant scopes become 'local'.
 -- 3. CONSENT_WORKFLOW_ROUTES: the TENANT scope kind becomes GLOBAL.
 -- 4. Per-tenant singleton rows of the reserved platform bucket are removed; the singleton tables get a constant id key.
--- 5. TENANT_REGISTRY is dropped. GOVERNANCE_DOMAIN stores the former tenant id (or 'default'), used only for identities derived from it before the conversion.
+-- 5. TENANT_REGISTRY is dropped. governance_domain stores the former tenant id (or 'default'), used only for identities derived from it before the conversion.
 -- 6. legacy_chain_heads receives the verified heads of the legacy audit and grant-record chains (written by the precondition after the
 --    statements); the first start anchors them in the chain rebase genesis entry and records its sequence in genesis_seq.
 UPDATE dbo.FUNCTIONAL_RIGHT_MAPPINGS SET functional_right = 'GatewayAdmin' WHERE functional_right IN ('ClusterAdmin', 'TenantAdmin') AND NOT EXISTS (SELECT 1 FROM dbo.FUNCTIONAL_RIGHT_MAPPINGS x WHERE x.realm_id = dbo.FUNCTIONAL_RIGHT_MAPPINGS.realm_id AND x.group_or_role = dbo.FUNCTIONAL_RIGHT_MAPPINGS.group_or_role AND x.functional_right = 'GatewayAdmin');
@@ -59,8 +59,8 @@ DELETE FROM dbo.LINEAGE_GRAPH_STATE WHERE tenant_key LIKE '\_%' ESCAPE '\';
 DELETE FROM dbo.SEMANTIC_MANIFESTS WHERE tenant_id LIKE '\_%' ESCAPE '\';
 
 -- batch
-CREATE TABLE dbo.GOVERNANCE_DOMAIN (
-    id SMALLINT NOT NULL CONSTRAINT PK_GOVERNANCE_DOMAIN PRIMARY KEY CONSTRAINT CK_GOVERNANCE_DOMAIN_SINGLETON CHECK (id = 1),
+CREATE TABLE dbo.governance_domain (
+    id SMALLINT NOT NULL CONSTRAINT pk_governance_domain PRIMARY KEY CONSTRAINT ck_governance_domain_singleton CHECK (id = 1),
     legacy_tenant_id NVARCHAR(128) NOT NULL
 );
 
@@ -73,7 +73,7 @@ CREATE TABLE dbo.legacy_chain_heads (
 );
 
 -- batch
-INSERT INTO dbo.GOVERNANCE_DOMAIN (id, legacy_tenant_id) SELECT 1, COALESCE((SELECT MIN(u.v) FROM (SELECT tenant_id AS v FROM dbo.ACCESS_POLICY_SETTINGS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILE_ASSIGNMENTS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILE_CLASSIFICATION_ACCESS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILE_ITEMS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILES UNION SELECT tenant_id AS v FROM dbo.AUDIT_DEAD_LETTER UNION SELECT tenant_id AS v FROM dbo.AUDIT_LOG_ENTRIES UNION SELECT tenant_id AS v FROM dbo.autheris_cdc_row_images UNION SELECT tenant_id AS v FROM dbo.autheris_cdc_stream_events UNION SELECT tenant_id AS v FROM dbo.CALLER_ATTRIBUTE_SERVICE_SETS UNION SELECT tenant_id AS v FROM dbo.CALLER_ATTRIBUTES UNION SELECT tenant_id AS v FROM dbo.CATALOG_CHANGES UNION SELECT tenant_id AS v FROM dbo.CATALOG_DISCOVERY_ARTIFACTS UNION SELECT tenant_id AS v FROM dbo.CATALOG_OBJECT_VERSIONS UNION SELECT tenant_id AS v FROM dbo.CATALOG_VISIBILITY_GRANTS UNION SELECT tenant_id AS v FROM dbo.CLOUDEVENT_SUBSCRIPTIONS UNION SELECT tenant_id AS v FROM dbo.CONSENT_APPROVING_OWNERS UNION SELECT tenant_id AS v FROM dbo.CONSENT_EVENT_HEADS UNION SELECT tenant_id AS v FROM dbo.CONSENT_EVENTS UNION SELECT tenant_id AS v FROM dbo.CONSENT_REQUESTS UNION SELECT tenant_id AS v FROM dbo.CONSENT_ROW_SCOPES UNION SELECT tenant_id AS v FROM dbo.CONSENT_WORKFLOW_ROUTES UNION SELECT tenant_id AS v FROM dbo.CONSENT_WRITE_RULES UNION SELECT tenant_id AS v FROM dbo.CONSENTS UNION SELECT tenant_id AS v FROM dbo.CONSUMER_APP_QUERYNAME_DAILY UNION SELECT tenant_id AS v FROM dbo.DATA_PRODUCT_VERSIONS UNION SELECT tenant_id AS v FROM dbo.DATA_PRODUCTS UNION SELECT tenant_id AS v FROM dbo.DOC_LINKS UNION SELECT tenant_id AS v FROM dbo.DOC_TENANT_DOCUMENTS UNION SELECT tenant_id AS v FROM dbo.DOC_TENANT_USAGE UNION SELECT tenant_id AS v FROM dbo.EXTERNAL_WORKFLOW_SYSTEMS UNION SELECT tenant_id AS v FROM dbo.FUNCTIONAL_RIGHT_MAPPINGS UNION SELECT tenant_id AS v FROM dbo.GOLDEN_QUERIES UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_DEPUTY_RELATIONS UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_DOMAIN_TABLES UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_DOMAINS UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_EPOCHS UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_MANIFEST_PROPOSALS UNION SELECT tenant_id AS v FROM dbo.GRANT_RECORD_HEADS UNION SELECT tenant_id AS v FROM dbo.GRANT_RECORD_HEADS_ARCHIVE UNION SELECT tenant_id AS v FROM dbo.GRANT_RECORDS UNION SELECT tenant_id AS v FROM dbo.IDENTITY_GROUP_MEMBERS UNION SELECT tenant_id AS v FROM dbo.IDENTITY_GROUP_NESTING UNION SELECT tenant_id AS v FROM dbo.IDENTITY_GROUPS UNION SELECT tenant_id AS v FROM dbo.IDENTITY_LOCKS UNION SELECT tenant_id AS v FROM dbo.IDENTITY_USERS UNION SELECT tenant_id AS v FROM dbo.LINEAGE_NODES UNION SELECT tenant_id AS v FROM dbo.OBJECT_PROTECTION UNION SELECT tenant_id AS v FROM dbo.PROCEDURE_DEFINITIONS UNION SELECT tenant_id AS v FROM dbo.PROFILE_ASSIGNMENT_ITEMS UNION SELECT tenant_id AS v FROM dbo.SCIM_REALM_SYNC_STATE UNION SELECT tenant_id AS v FROM dbo.SEMANTIC_MANIFESTS UNION SELECT tenant_id AS v FROM dbo.TABLE_WRITE_POLICIES UNION SELECT tenant_id AS v FROM dbo.UC_DRIFT_REVERT_INTENTS UNION SELECT tenant_id AS v FROM dbo.UC_GRANT_PROVISIONING UNION SELECT tenant_id AS v FROM dbo.USAGE_DAILY UNION SELECT tenant_id AS v FROM dbo.USAGE_GRANT_DAILY UNION SELECT tenant_id AS v FROM dbo.USAGE_GRANT_REF UNION SELECT tenant_id AS v FROM dbo.USAGE_GROUP_SET UNION SELECT tenant_id AS v FROM dbo.USAGE_TARIFF UNION SELECT tenant_id AS v FROM dbo.VIRTUAL_FILTER_ACCESS_PROFILES UNION SELECT tenant_id AS v FROM dbo.VIRTUAL_FILTERS UNION SELECT owner_tenant_id AS v FROM dbo.WEBHOOK_OUTBOX) u WHERE u.v IS NOT NULL AND u.v <> '' AND u.v <> '*' AND u.v NOT LIKE '\_%' ESCAPE '\'), 'default');
+INSERT INTO dbo.governance_domain (id, legacy_tenant_id) SELECT 1, COALESCE((SELECT MIN(u.v) FROM (SELECT tenant_id AS v FROM dbo.ACCESS_POLICY_SETTINGS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILE_ASSIGNMENTS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILE_CLASSIFICATION_ACCESS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILE_ITEMS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILES UNION SELECT tenant_id AS v FROM dbo.AUDIT_DEAD_LETTER UNION SELECT tenant_id AS v FROM dbo.AUDIT_LOG_ENTRIES UNION SELECT tenant_id AS v FROM dbo.autheris_cdc_row_images UNION SELECT tenant_id AS v FROM dbo.autheris_cdc_stream_events UNION SELECT tenant_id AS v FROM dbo.CALLER_ATTRIBUTE_SERVICE_SETS UNION SELECT tenant_id AS v FROM dbo.CALLER_ATTRIBUTES UNION SELECT tenant_id AS v FROM dbo.CATALOG_CHANGES UNION SELECT tenant_id AS v FROM dbo.CATALOG_DISCOVERY_ARTIFACTS UNION SELECT tenant_id AS v FROM dbo.CATALOG_OBJECT_VERSIONS UNION SELECT tenant_id AS v FROM dbo.CATALOG_VISIBILITY_GRANTS UNION SELECT tenant_id AS v FROM dbo.CLOUDEVENT_SUBSCRIPTIONS UNION SELECT tenant_id AS v FROM dbo.CONSENT_APPROVING_OWNERS UNION SELECT tenant_id AS v FROM dbo.CONSENT_EVENT_HEADS UNION SELECT tenant_id AS v FROM dbo.CONSENT_EVENTS UNION SELECT tenant_id AS v FROM dbo.CONSENT_REQUESTS UNION SELECT tenant_id AS v FROM dbo.CONSENT_ROW_SCOPES UNION SELECT tenant_id AS v FROM dbo.CONSENT_WORKFLOW_ROUTES UNION SELECT tenant_id AS v FROM dbo.CONSENT_WRITE_RULES UNION SELECT tenant_id AS v FROM dbo.CONSENTS UNION SELECT tenant_id AS v FROM dbo.CONSUMER_APP_QUERYNAME_DAILY UNION SELECT tenant_id AS v FROM dbo.DATA_PRODUCT_VERSIONS UNION SELECT tenant_id AS v FROM dbo.DATA_PRODUCTS UNION SELECT tenant_id AS v FROM dbo.DOC_LINKS UNION SELECT tenant_id AS v FROM dbo.DOC_TENANT_DOCUMENTS UNION SELECT tenant_id AS v FROM dbo.DOC_TENANT_USAGE UNION SELECT tenant_id AS v FROM dbo.EXTERNAL_WORKFLOW_SYSTEMS UNION SELECT tenant_id AS v FROM dbo.FUNCTIONAL_RIGHT_MAPPINGS UNION SELECT tenant_id AS v FROM dbo.GOLDEN_QUERIES UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_DEPUTY_RELATIONS UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_DOMAIN_TABLES UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_DOMAINS UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_EPOCHS UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_MANIFEST_PROPOSALS UNION SELECT tenant_id AS v FROM dbo.GRANT_RECORD_HEADS UNION SELECT tenant_id AS v FROM dbo.GRANT_RECORD_HEADS_ARCHIVE UNION SELECT tenant_id AS v FROM dbo.GRANT_RECORDS UNION SELECT tenant_id AS v FROM dbo.IDENTITY_GROUP_MEMBERS UNION SELECT tenant_id AS v FROM dbo.IDENTITY_GROUP_NESTING UNION SELECT tenant_id AS v FROM dbo.IDENTITY_GROUPS UNION SELECT tenant_id AS v FROM dbo.IDENTITY_LOCKS UNION SELECT tenant_id AS v FROM dbo.IDENTITY_USERS UNION SELECT tenant_id AS v FROM dbo.LINEAGE_NODES UNION SELECT tenant_id AS v FROM dbo.OBJECT_PROTECTION UNION SELECT tenant_id AS v FROM dbo.PROCEDURE_DEFINITIONS UNION SELECT tenant_id AS v FROM dbo.PROFILE_ASSIGNMENT_ITEMS UNION SELECT tenant_id AS v FROM dbo.SCIM_REALM_SYNC_STATE UNION SELECT tenant_id AS v FROM dbo.SEMANTIC_MANIFESTS UNION SELECT tenant_id AS v FROM dbo.TABLE_WRITE_POLICIES UNION SELECT tenant_id AS v FROM dbo.UC_DRIFT_REVERT_INTENTS UNION SELECT tenant_id AS v FROM dbo.UC_GRANT_PROVISIONING UNION SELECT tenant_id AS v FROM dbo.USAGE_DAILY UNION SELECT tenant_id AS v FROM dbo.USAGE_GRANT_DAILY UNION SELECT tenant_id AS v FROM dbo.USAGE_GRANT_REF UNION SELECT tenant_id AS v FROM dbo.USAGE_GROUP_SET UNION SELECT tenant_id AS v FROM dbo.USAGE_TARIFF UNION SELECT tenant_id AS v FROM dbo.VIRTUAL_FILTER_ACCESS_PROFILES UNION SELECT tenant_id AS v FROM dbo.VIRTUAL_FILTERS UNION SELECT owner_tenant_id AS v FROM dbo.WEBHOOK_OUTBOX) u WHERE u.v IS NOT NULL AND u.v <> '' AND u.v <> '*' AND u.v NOT LIKE '\_%' ESCAPE '\'), 'default');
 
 -- batch
 DROP TABLE dbo.TENANT_REGISTRY;
@@ -114,7 +114,7 @@ DECLARE @v4 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_POLICY_SETTINGS DROP CONSTR
 ALTER TABLE dbo.ACCESS_POLICY_SETTINGS DROP COLUMN tenant_id;
 
 -- batch
-ALTER TABLE dbo.ACCESS_POLICY_SETTINGS ADD id SMALLINT NOT NULL CONSTRAINT DF_ACCESS_POLICY_SETTINGS_ID DEFAULT 1 CONSTRAINT CK_ACCESS_POLICY_SETTINGS_SINGLETON CHECK (id = 1);
+ALTER TABLE dbo.ACCESS_POLICY_SETTINGS ADD id SMALLINT NOT NULL CONSTRAINT df_access_policy_settings_id DEFAULT 1 CONSTRAINT ck_access_policy_settings_singleton CHECK (id = 1);
 
 -- batch
 ALTER TABLE dbo.ACCESS_POLICY_SETTINGS ADD CONSTRAINT PK_ACCESS_POLICY_SETTINGS PRIMARY KEY (id);
@@ -357,7 +357,7 @@ DECLARE @v64 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_EVENT_HEADS DROP CONSTRAI
 ALTER TABLE dbo.CONSENT_EVENT_HEADS DROP COLUMN tenant_id;
 
 -- batch
-ALTER TABLE dbo.CONSENT_EVENT_HEADS ADD id SMALLINT NOT NULL CONSTRAINT DF_CONSENT_EVENT_HEADS_ID DEFAULT 1 CONSTRAINT CK_CONSENT_EVENT_HEADS_SINGLETON CHECK (id = 1);
+ALTER TABLE dbo.CONSENT_EVENT_HEADS ADD id SMALLINT NOT NULL CONSTRAINT df_consent_event_heads_id DEFAULT 1 CONSTRAINT ck_consent_event_heads_singleton CHECK (id = 1);
 
 -- batch
 ALTER TABLE dbo.CONSENT_EVENT_HEADS ADD CONSTRAINT PK_CONSENT_EVENT_HEADS PRIMARY KEY (id);
@@ -558,7 +558,7 @@ DECLARE @v106 NVARCHAR(MAX) = N'ALTER TABLE dbo.DOC_TENANT_USAGE DROP CONSTRAINT
 ALTER TABLE dbo.DOC_TENANT_USAGE DROP COLUMN tenant_id;
 
 -- batch
-ALTER TABLE dbo.DOC_TENANT_USAGE ADD id SMALLINT NOT NULL CONSTRAINT DF_DOC_TENANT_USAGE_ID DEFAULT 1 CONSTRAINT CK_DOC_TENANT_USAGE_SINGLETON CHECK (id = 1);
+ALTER TABLE dbo.DOC_TENANT_USAGE ADD id SMALLINT NOT NULL CONSTRAINT df_doc_tenant_usage_id DEFAULT 1 CONSTRAINT ck_doc_tenant_usage_singleton CHECK (id = 1);
 
 -- batch
 ALTER TABLE dbo.DOC_TENANT_USAGE ADD CONSTRAINT PK_DOC_TENANT_USAGE PRIMARY KEY (id);
@@ -665,7 +665,7 @@ DECLARE @v128 NVARCHAR(MAX) = N'ALTER TABLE dbo.GOVERNANCE_EPOCHS DROP CONSTRAIN
 ALTER TABLE dbo.GOVERNANCE_EPOCHS DROP COLUMN tenant_id;
 
 -- batch
-ALTER TABLE dbo.GOVERNANCE_EPOCHS ADD id SMALLINT NOT NULL CONSTRAINT DF_GOVERNANCE_EPOCHS_ID DEFAULT 1 CONSTRAINT CK_GOVERNANCE_EPOCHS_SINGLETON CHECK (id = 1);
+ALTER TABLE dbo.GOVERNANCE_EPOCHS ADD id SMALLINT NOT NULL CONSTRAINT df_governance_epochs_id DEFAULT 1 CONSTRAINT ck_governance_epochs_singleton CHECK (id = 1);
 
 -- batch
 ALTER TABLE dbo.GOVERNANCE_EPOCHS ADD CONSTRAINT PK_GOVERNANCE_EPOCHS PRIMARY KEY (id);
@@ -692,10 +692,10 @@ DECLARE @v134 NVARCHAR(MAX) = N'ALTER TABLE dbo.GRANT_RECORD_HEADS DROP CONSTRAI
 ALTER TABLE dbo.GRANT_RECORD_HEADS DROP COLUMN tenant_id;
 
 -- batch
-ALTER TABLE dbo.GRANT_RECORD_HEADS ADD id SMALLINT NOT NULL CONSTRAINT DF_GRANT_RECORD_HEADS_ID DEFAULT 1 CONSTRAINT CK_GRANT_RECORD_HEADS_SINGLETON CHECK (id = 1);
+ALTER TABLE dbo.GRANT_RECORD_HEADS ADD id SMALLINT NOT NULL CONSTRAINT df_grant_record_heads_id DEFAULT 1 CONSTRAINT ck_grant_record_heads_singleton CHECK (id = 1);
 
 -- batch
-ALTER TABLE dbo.GRANT_RECORD_HEADS ADD CONSTRAINT PK_GRANT_RECORD_HEADS PRIMARY KEY (id);
+ALTER TABLE dbo.GRANT_RECORD_HEADS ADD CONSTRAINT pk_grant_record_heads PRIMARY KEY (id);
 
 -- batch
 DECLARE @v135 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GRANT_RECORD_HEADS_ARCHIVE') AND type = 'PK');
@@ -760,7 +760,7 @@ DECLARE @v150 NVARCHAR(MAX) = N'ALTER TABLE dbo.IDENTITY_GROUP_NESTING DROP CONS
 ALTER TABLE dbo.IDENTITY_GROUP_NESTING DROP COLUMN tenant_id;
 
 -- batch
-ALTER TABLE dbo.IDENTITY_GROUP_NESTING ADD CONSTRAINT PK_IDENTITY_GROUP_NESTING PRIMARY KEY NONCLUSTERED (realm_id, parent_group_id, child_group_id);
+ALTER TABLE dbo.IDENTITY_GROUP_NESTING ADD CONSTRAINT pk_identity_group_nesting PRIMARY KEY NONCLUSTERED (realm_id, parent_group_id, child_group_id);
 
 -- batch
 DROP INDEX ix_identity_groups_tenant_realm_object_sid ON dbo.IDENTITY_GROUPS;
@@ -837,7 +837,7 @@ DECLARE @v166 NVARCHAR(MAX) = N'ALTER TABLE dbo.LINEAGE_GRAPH_STATE DROP CONSTRA
 ALTER TABLE dbo.LINEAGE_GRAPH_STATE DROP COLUMN tenant_key;
 
 -- batch
-ALTER TABLE dbo.LINEAGE_GRAPH_STATE ADD id SMALLINT NOT NULL CONSTRAINT DF_LINEAGE_GRAPH_STATE_ID DEFAULT 1 CONSTRAINT CK_LINEAGE_GRAPH_STATE_SINGLETON CHECK (id = 1);
+ALTER TABLE dbo.LINEAGE_GRAPH_STATE ADD id SMALLINT NOT NULL CONSTRAINT df_lineage_graph_state_id DEFAULT 1 CONSTRAINT ck_lineage_graph_state_singleton CHECK (id = 1);
 
 -- batch
 ALTER TABLE dbo.LINEAGE_GRAPH_STATE ADD CONSTRAINT PK_LINEAGE_GRAPH_STATE PRIMARY KEY (id);
@@ -920,7 +920,7 @@ DECLARE @v188 NVARCHAR(MAX) = N'ALTER TABLE dbo.SCIM_REALM_SYNC_STATE DROP CONST
 ALTER TABLE dbo.SCIM_REALM_SYNC_STATE DROP COLUMN tenant_id;
 
 -- batch
-ALTER TABLE dbo.SCIM_REALM_SYNC_STATE ADD CONSTRAINT PK_SCIM_REALM_SYNC_STATE PRIMARY KEY (realm_id);
+ALTER TABLE dbo.SCIM_REALM_SYNC_STATE ADD CONSTRAINT pk_scim_realm_sync_state PRIMARY KEY (realm_id);
 
 -- batch
 DECLARE @v189 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.SEMANTIC_MANIFESTS') AND type = 'PK');
@@ -934,10 +934,10 @@ DECLARE @v192 NVARCHAR(MAX) = N'ALTER TABLE dbo.SEMANTIC_MANIFESTS DROP CONSTRAI
 ALTER TABLE dbo.SEMANTIC_MANIFESTS DROP COLUMN tenant_id;
 
 -- batch
-ALTER TABLE dbo.SEMANTIC_MANIFESTS ADD id SMALLINT NOT NULL CONSTRAINT DF_SEMANTIC_MANIFESTS_ID DEFAULT 1 CONSTRAINT CK_SEMANTIC_MANIFESTS_SINGLETON CHECK (id = 1);
+ALTER TABLE dbo.SEMANTIC_MANIFESTS ADD id SMALLINT NOT NULL CONSTRAINT df_semantic_manifests_id DEFAULT 1 CONSTRAINT ck_semantic_manifests_singleton CHECK (id = 1);
 
 -- batch
-ALTER TABLE dbo.SEMANTIC_MANIFESTS ADD CONSTRAINT PK_SEMANTIC_MANIFESTS PRIMARY KEY (id);
+ALTER TABLE dbo.SEMANTIC_MANIFESTS ADD CONSTRAINT pk_semantic_manifests PRIMARY KEY (id);
 
 -- batch
 DROP INDEX IX_TABLE_WRITE_POLICIES_TENANT_MODE ON dbo.TABLE_WRITE_POLICIES;
@@ -1096,61 +1096,61 @@ DECLARE @v228 NVARCHAR(MAX) = N'ALTER TABLE dbo.WEBHOOK_OUTBOX DROP CONSTRAINT '
 ALTER TABLE dbo.WEBHOOK_OUTBOX DROP COLUMN event_tenant_id;
 
 -- batch
-CREATE INDEX IX_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_ASSIGNMENT_v4 ON dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS (assignment_id, decided_at);
+CREATE INDEX ix_access_profile_assignment_decisions_assignment_v4 ON dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS (assignment_id, decided_at);
 
 -- batch
-CREATE INDEX IX_ACCESS_PROFILE_ASSIGNMENTS_STATUS_v4 ON dbo.ACCESS_PROFILE_ASSIGNMENTS (status);
+CREATE INDEX ix_access_profile_assignments_status_v4 ON dbo.ACCESS_PROFILE_ASSIGNMENTS (status);
 
 -- batch
-CREATE INDEX IX_ACCESS_PROFILE_ASSIGNMENTS_SUBJECT_v4 ON dbo.ACCESS_PROFILE_ASSIGNMENTS (subject_type, subject_norm);
+CREATE INDEX ix_access_profile_assignments_subject_v4 ON dbo.ACCESS_PROFILE_ASSIGNMENTS (subject_type, subject_norm);
 
 -- batch
-CREATE UNIQUE INDEX UX_ACCESS_PROFILE_ASSIGNMENTS_ID_v4 ON dbo.ACCESS_PROFILE_ASSIGNMENTS (assignment_id);
+CREATE UNIQUE INDEX ux_access_profile_assignments_id_v4 ON dbo.ACCESS_PROFILE_ASSIGNMENTS (assignment_id);
 
 -- batch
-CREATE UNIQUE INDEX UX_ACCESS_PROFILE_ITEMS_REF_v4 ON dbo.ACCESS_PROFILE_ITEMS (profile_id, object_ref);
+CREATE UNIQUE INDEX ux_access_profile_items_ref_v4 ON dbo.ACCESS_PROFILE_ITEMS (profile_id, object_ref);
 
 -- batch
 CREATE INDEX ix_audit_target ON dbo.AUDIT_LOG_ENTRIES (target_table_lc, seq);
 
 -- batch
-CREATE INDEX IX_CATALOG_VISIBILITY_GRANTS_CONTAINER_v4 ON dbo.CATALOG_VISIBILITY_GRANTS (container_kind, container_id, is_revoked);
+CREATE INDEX ix_catalog_visibility_grants_container_v4 ON dbo.CATALOG_VISIBILITY_GRANTS (container_kind, container_id, is_revoked);
 
 -- batch
-CREATE INDEX IX_CATALOG_VISIBILITY_GRANTS_GRANTEE_v4 ON dbo.CATALOG_VISIBILITY_GRANTS (grantee_sid_norm, is_revoked);
+CREATE INDEX ix_catalog_visibility_grants_grantee_v4 ON dbo.CATALOG_VISIBILITY_GRANTS (grantee_sid_norm, is_revoked);
 
 -- batch
 CREATE INDEX ix_cloudevent_subs ON dbo.CLOUDEVENT_SUBSCRIPTIONS (is_enabled);
 
 -- batch
-CREATE INDEX IX_CONSENT_REQUESTS_BUNDLE_v4 ON dbo.CONSENT_REQUESTS (bundle_id);
+CREATE INDEX ix_consent_requests_bundle_v4 ON dbo.CONSENT_REQUESTS (bundle_id);
 
 -- batch
-CREATE INDEX IX_CONSENT_REQUESTS_REQUESTER_STATUS_v4 ON dbo.CONSENT_REQUESTS (requester_sid, status);
+CREATE INDEX ix_consent_requests_requester_status_v4 ON dbo.CONSENT_REQUESTS (requester_sid, status);
 
 -- batch
 CREATE INDEX ix_consent_requests_status_v4 ON dbo.CONSENT_REQUESTS (status);
 
 -- batch
-CREATE INDEX IX_CONSENT_REQUESTS_UPDATED ON dbo.CONSENT_REQUESTS (updated_at, id);
+CREATE INDEX ix_consent_requests_updated ON dbo.CONSENT_REQUESTS (updated_at, id);
 
 -- batch
 CREATE UNIQUE INDEX ux_consent_requests_external_ref_v4 ON dbo.CONSENT_REQUESTS (external_system_id, external_reference) WHERE ([external_reference] IS NOT NULL);
 
 -- batch
-CREATE INDEX IX_CONSENT_ROW_SCOPES_POLICY ON dbo.CONSENT_ROW_SCOPES (policy_name);
+CREATE INDEX ix_consent_row_scopes_policy ON dbo.CONSENT_ROW_SCOPES (policy_name);
 
 -- batch
-CREATE INDEX IX_CONSENTS_GRANT_KIND_v4 ON dbo.CONSENTS (grant_kind, is_revoked);
+CREATE INDEX ix_consents_grant_kind_v4 ON dbo.CONSENTS (grant_kind, is_revoked);
 
 -- batch
-CREATE INDEX IX_CONSENTS_PATTERN_v4 ON dbo.CONSENTS (data_source) WHERE ([object_pattern] IS NOT NULL);
+CREATE INDEX ix_consents_pattern_v4 ON dbo.CONSENTS (data_source) WHERE ([object_pattern] IS NOT NULL);
 
 -- batch
 CREATE INDEX ix_consents_request_v4 ON dbo.CONSENTS (consent_request_id);
 
 -- batch
-CREATE INDEX IX_CONSENTS_GRANT_SOURCE ON dbo.CONSENTS (grant_source);
+CREATE INDEX ix_consents_grant_source ON dbo.CONSENTS (grant_source);
 
 -- batch
 CREATE INDEX ix_consents_grantee ON dbo.CONSENTS (grantee_sid_norm, is_revoked);
@@ -1159,106 +1159,106 @@ CREATE INDEX ix_consents_grantee ON dbo.CONSENTS (grantee_sid_norm, is_revoked);
 CREATE INDEX ix_consents_table ON dbo.CONSENTS (table_id, is_revoked);
 
 -- batch
-CREATE UNIQUE INDEX uq_data_products_id ON dbo.DATA_PRODUCTS (id);
+CREATE UNIQUE INDEX ux_data_products_id ON dbo.DATA_PRODUCTS (id);
 
 -- batch
-CREATE INDEX idx_doc_links_source_v4 ON dbo.DOC_LINKS (source_kind, app_id, category, doc_id);
+CREATE INDEX ix_doc_links_source_v4 ON dbo.DOC_LINKS (source_kind, app_id, category, doc_id);
 
 -- batch
-CREATE INDEX idx_doc_links_target_v4 ON dbo.DOC_LINKS (target_domain, target_schema);
+CREATE INDEX ix_doc_links_target_v4 ON dbo.DOC_LINKS (target_domain, target_schema);
 
 -- batch
 CREATE UNIQUE INDEX ux_doc_links_source_target_v4 ON dbo.DOC_LINKS (link_digest);
 
 -- batch
-CREATE INDEX IX_EXTERNAL_WORKFLOW_SYSTEMS_ROLE ON dbo.EXTERNAL_WORKFLOW_SYSTEMS (system_role, enabled);
+CREATE INDEX ix_external_workflow_systems_role ON dbo.EXTERNAL_WORKFLOW_SYSTEMS (system_role, enabled);
 
 -- batch
-CREATE UNIQUE INDEX UX_EXTERNAL_WORKFLOW_SYSTEMS_CLIENT ON dbo.EXTERNAL_WORKFLOW_SYSTEMS (client_id);
+CREATE UNIQUE INDEX ux_external_workflow_systems_client ON dbo.EXTERNAL_WORKFLOW_SYSTEMS (client_id);
 
 -- batch
-CREATE UNIQUE INDEX UX_GOLDEN_QUERIES_KEY_v4 ON dbo.GOLDEN_QUERIES (table_id, source, source_key);
+CREATE UNIQUE INDEX ux_golden_queries_key_v4 ON dbo.GOLDEN_QUERIES (table_id, source, source_key);
 
 -- batch
-CREATE INDEX IX_GOVERNANCE_DEPUTY_RELATIONS_DEPUTY_v4 ON dbo.GOVERNANCE_DEPUTY_RELATIONS (deputy_lookup, valid_to);
+CREATE INDEX ix_governance_deputy_relations_deputy_v4 ON dbo.GOVERNANCE_DEPUTY_RELATIONS (deputy_lookup, valid_to);
 
 -- batch
-CREATE INDEX IX_GOVERNANCE_DEPUTY_RELATIONS_DEPUTY_ALT_v4 ON dbo.GOVERNANCE_DEPUTY_RELATIONS (deputy_alt_lookup, valid_to);
+CREATE INDEX ix_governance_deputy_relations_deputy_alt_v4 ON dbo.GOVERNANCE_DEPUTY_RELATIONS (deputy_alt_lookup, valid_to);
 
 -- batch
-CREATE INDEX IX_GOVERNANCE_DEPUTY_RELATIONS_PRINCIPAL_v4 ON dbo.GOVERNANCE_DEPUTY_RELATIONS (principal_lookup);
+CREATE INDEX ix_governance_deputy_relations_principal_v4 ON dbo.GOVERNANCE_DEPUTY_RELATIONS (principal_lookup);
 
 -- batch
-CREATE UNIQUE INDEX UX_GOVERNANCE_DEPUTY_RELATIONS_EXTERNAL_v4 ON dbo.GOVERNANCE_DEPUTY_RELATIONS (source, external_id);
+CREATE UNIQUE INDEX ux_governance_deputy_relations_external_v4 ON dbo.GOVERNANCE_DEPUTY_RELATIONS (source, external_id);
 
 -- batch
-CREATE INDEX IX_GOVERNANCE_DOMAIN_TABLES_DOMAIN_v4 ON dbo.GOVERNANCE_DOMAIN_TABLES (domain_id);
+CREATE INDEX ix_governance_domain_tables_domain_v4 ON dbo.GOVERNANCE_DOMAIN_TABLES (domain_id);
 
 -- batch
-CREATE UNIQUE INDEX UX_GOVERNANCE_DOMAINS_NAME_v4 ON dbo.GOVERNANCE_DOMAINS (name);
+CREATE UNIQUE INDEX ux_governance_domains_name_v4 ON dbo.GOVERNANCE_DOMAINS (name);
 
 -- batch
-CREATE INDEX IX_GOVERNANCE_MANIFEST_PROPOSALS_SCOPE_v4 ON dbo.GOVERNANCE_MANIFEST_PROPOSALS (scope_name, status);
+CREATE INDEX ix_governance_manifest_proposals_scope_v4 ON dbo.GOVERNANCE_MANIFEST_PROPOSALS (scope_name, status);
 
 -- batch
 CREATE INDEX ix_grant_records_consent_v4 ON dbo.GRANT_RECORDS (consent_id, record_type);
 
 -- batch
-CREATE INDEX IX_IDENTITY_GROUP_MEMBERS_USER_v4 ON dbo.IDENTITY_GROUP_MEMBERS (realm_id, user_key);
+CREATE INDEX ix_identity_group_members_user_v4 ON dbo.IDENTITY_GROUP_MEMBERS (realm_id, user_key);
 
 -- batch
 CREATE INDEX ix_identity_group_nesting_child_v4 ON dbo.IDENTITY_GROUP_NESTING (realm_id, child_group_id);
 
 -- batch
-CREATE UNIQUE INDEX ix_identity_groups_realm_object_sid ON dbo.IDENTITY_GROUPS (realm_id, object_sid) WHERE ([object_sid] IS NOT NULL);
+CREATE UNIQUE INDEX ux_identity_groups_realm_object_sid ON dbo.IDENTITY_GROUPS (realm_id, object_sid) WHERE ([object_sid] IS NOT NULL);
 
 -- batch
-CREATE UNIQUE INDEX UX_IDENTITY_GROUPS_EXT_v4 ON dbo.IDENTITY_GROUPS (realm_id, external_id);
+CREATE UNIQUE INDEX ux_identity_groups_ext_v4 ON dbo.IDENTITY_GROUPS (realm_id, external_id);
 
 -- batch
-CREATE UNIQUE INDEX ix_identity_users_realm_entra_oid ON dbo.IDENTITY_USERS (realm_id, entra_object_id) WHERE ([entra_object_id] IS NOT NULL);
+CREATE UNIQUE INDEX ux_identity_users_realm_entra_oid ON dbo.IDENTITY_USERS (realm_id, entra_object_id) WHERE ([entra_object_id] IS NOT NULL);
 
 -- batch
-CREATE UNIQUE INDEX ix_identity_users_realm_immutable_id ON dbo.IDENTITY_USERS (realm_id, immutable_id) WHERE ([immutable_id] IS NOT NULL);
+CREATE UNIQUE INDEX ux_identity_users_realm_immutable_id ON dbo.IDENTITY_USERS (realm_id, immutable_id) WHERE ([immutable_id] IS NOT NULL);
 
 -- batch
-CREATE UNIQUE INDEX ix_identity_users_realm_object_sid ON dbo.IDENTITY_USERS (realm_id, object_sid) WHERE ([object_sid] IS NOT NULL);
+CREATE UNIQUE INDEX ux_identity_users_realm_object_sid ON dbo.IDENTITY_USERS (realm_id, object_sid) WHERE ([object_sid] IS NOT NULL);
 
 -- batch
-CREATE UNIQUE INDEX ix_identity_users_realm_upn ON dbo.IDENTITY_USERS (realm_id, upn) WHERE ([upn] IS NOT NULL);
+CREATE UNIQUE INDEX ux_identity_users_realm_upn ON dbo.IDENTITY_USERS (realm_id, upn) WHERE ([upn] IS NOT NULL);
 
 -- batch
-CREATE UNIQUE INDEX UX_IDENTITY_USERS_EXT_v4 ON dbo.IDENTITY_USERS (realm_id, external_id);
+CREATE UNIQUE INDEX ux_identity_users_ext_v4 ON dbo.IDENTITY_USERS (realm_id, external_id);
 
 -- batch
-CREATE INDEX IX_PROCEDURE_DEFINITIONS_PRODUCT_v4 ON dbo.PROCEDURE_DEFINITIONS (product_schema, product_name);
+CREATE INDEX ix_procedure_definitions_product_v4 ON dbo.PROCEDURE_DEFINITIONS (product_schema, product_name);
 
 -- batch
-CREATE INDEX IX_TABLE_WRITE_POLICIES_MODE ON dbo.TABLE_WRITE_POLICIES (mode);
+CREATE INDEX ix_table_write_policies_mode ON dbo.TABLE_WRITE_POLICIES (mode);
 
 -- batch
-CREATE INDEX IX_UC_GRANT_PROVISIONING_SOURCE_v4 ON dbo.UC_GRANT_PROVISIONING (data_source, state);
+CREATE INDEX ix_uc_grant_provisioning_source_v4 ON dbo.UC_GRANT_PROVISIONING (data_source, state);
 
 -- batch
-CREATE INDEX IX_USAGE_DAILY_DAY ON dbo.USAGE_DAILY (day);
+CREATE INDEX ix_usage_daily_day ON dbo.USAGE_DAILY (day);
 
 -- batch
-CREATE INDEX IX_USAGE_DAILY_GROUP_SET_DAY ON dbo.USAGE_DAILY (group_set_id, day);
+CREATE INDEX ix_usage_daily_group_set_day ON dbo.USAGE_DAILY (group_set_id, day);
 
 -- batch
-CREATE INDEX IX_USAGE_DAILY_SOURCE_DAY ON dbo.USAGE_DAILY (data_source, day);
+CREATE INDEX ix_usage_daily_source_day ON dbo.USAGE_DAILY (data_source, day);
 
 -- batch
-CREATE INDEX IX_USAGE_DAILY_TABLE_DAY ON dbo.USAGE_DAILY (table_id, day);
+CREATE INDEX ix_usage_daily_table_day ON dbo.USAGE_DAILY (table_id, day);
 
 -- batch
-CREATE INDEX IX_USAGE_DAILY_USER_DAY ON dbo.USAGE_DAILY (user_key, day);
+CREATE INDEX ix_usage_daily_user_day ON dbo.USAGE_DAILY (user_key, day);
 
 -- batch
-CREATE INDEX IX_USAGE_GRANT_DAILY_GRANT_DAY ON dbo.USAGE_GRANT_DAILY (grant_id, day);
+CREATE INDEX ix_usage_grant_daily_grant_day ON dbo.USAGE_GRANT_DAILY (grant_id, day);
 
 -- batch
-CREATE INDEX IX_USAGE_GROUP_SET_SID ON dbo.USAGE_GROUP_SET (group_sid);
+CREATE INDEX ix_usage_group_set_sid ON dbo.USAGE_GROUP_SET (group_sid);
 
 -- batch
 CREATE INDEX ix_webhook_outbox_owner_v4 ON dbo.WEBHOOK_OUTBOX (state);
@@ -1267,13 +1267,13 @@ CREATE INDEX ix_webhook_outbox_owner_v4 ON dbo.WEBHOOK_OUTBOX (state);
 ALTER TABLE dbo.CALLER_ATTRIBUTE_SERVICE_SETS ADD CONSTRAINT uq_caller_attribute_service_sets UNIQUE (application_id, attribute_name);
 
 -- batch
-ALTER TABLE dbo.CALLER_ATTRIBUTES ADD CONSTRAINT uq_caller_attributes_name UNIQUE (name);
+ALTER TABLE dbo.CALLER_ATTRIBUTES ADD CONSTRAINT ux_caller_attributes_name UNIQUE (name);
 
 -- batch
-ALTER TABLE dbo.VIRTUAL_FILTER_ACCESS_PROFILES ADD CONSTRAINT uq_virtual_filter_access_profiles_name UNIQUE (name);
+ALTER TABLE dbo.VIRTUAL_FILTER_ACCESS_PROFILES ADD CONSTRAINT ux_virtual_filter_access_profiles_name UNIQUE (name);
 
 -- batch
-ALTER TABLE dbo.VIRTUAL_FILTERS ADD CONSTRAINT uq_virtual_filters_name UNIQUE (name);
+ALTER TABLE dbo.VIRTUAL_FILTERS ADD CONSTRAINT ux_virtual_filters_name UNIQUE (name);
 
 -- batch
 ALTER TABLE dbo.ACCESS_PROFILE_ASSIGNMENTS ADD CONSTRAINT FK_ACCESS_PROFILE_ASSIGNMENTS_PROFILE FOREIGN KEY (profile_id) REFERENCES dbo.ACCESS_PROFILES (profile_id) ON DELETE CASCADE;

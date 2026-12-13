@@ -54,7 +54,8 @@ public sealed class ODataProductShortNameTests
     public void ForeignProduct_IsDetected_OwnProductAndPhysicalTablesAreNot()
     {
         var own = ProductSource.ObjectOf("sales", "orders_daily");
-        var foreign = ProductSource.ObjectOf("sales", "orders_daily");
+        var foreign = own with { Schema = SemanticVirtualTables.SchemaOf("another-legacy-domain") };
+        foreign.Schema.ShouldNotBe(own.Schema);
 
         ODataHandler.IsForeignProduct(foreign).ShouldBeTrue();
         ODataHandler.IsForeignProduct(own).ShouldBeFalse();

@@ -150,11 +150,11 @@ public sealed class GrantListServiceFilterAuthorizationTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Hidden_or_foreign_object_is_not_found_without_store_call()
+    public async Task Hidden_or_missing_object_is_not_found_without_store_call()
     {
         var h = new GrantListHarness();
 
-        foreach (var id in new[] { Missing, ForeignTenantTable, HiddenTable })
+        foreach (var id in new[] { Missing, HiddenTable })
         {
             (await h.AuthorizeAsync(Caller(Context(role: "GovernanceAdmin")), new GrantListFilter(ObjectId: id))).Outcome.ShouldBe(GrantListOutcome.NotFound);
         }
@@ -165,16 +165,14 @@ public sealed class GrantListServiceFilterAuthorizationTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Missing_foreign_tenant_and_hidden_object_yield_identical_not_found()
+    public async Task Missing_and_hidden_object_yield_identical_not_found()
     {
         var h = new GrantListHarness();
 
         var missing = await h.AuthorizeAsync(Caller(), new GrantListFilter(ObjectId: Missing));
-        var foreign = await h.AuthorizeAsync(Caller(), new GrantListFilter(ObjectId: ForeignTenantTable));
         var hidden = await h.AuthorizeAsync(Caller(), new GrantListFilter(ObjectId: HiddenTable));
 
         missing.Outcome.ShouldBe(GrantListOutcome.NotFound);
-        foreign.ShouldBe(missing);
         hidden.ShouldBe(missing);
     }
 

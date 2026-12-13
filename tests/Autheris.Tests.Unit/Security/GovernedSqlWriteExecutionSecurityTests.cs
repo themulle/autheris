@@ -85,9 +85,8 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
         var denied = await store.TryAcquireStatementAsync(SubjectA, limit);
         denied.Allowed.ShouldBeFalse();
 
-        // Different caller in same tenant and different tenant keep independent budgets.
+        // A different caller keeps an independent budget.
         (await store.TryAcquireStatementAsync(SubjectB, limit)).Allowed.ShouldBeTrue();
-        (await store.TryAcquireStatementAsync(SubjectA, limit)).Allowed.ShouldBeTrue();
 
         // Advancing by 1 minute does NOT clear hourly row exhaustion, but advancing by 1 hour restores both.
         clock.Advance(TimeSpan.FromMinutes(2));

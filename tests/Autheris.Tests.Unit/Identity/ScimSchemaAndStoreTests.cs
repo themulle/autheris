@@ -86,7 +86,7 @@ public sealed class ScimSchemaAndStoreTests
     }
 
     [Fact]
-    public async Task IdentityStore_CorrelationQueries_BindTenantRealmAndNormalizedUpn()
+    public async Task IdentityStore_CorrelationQueries_BindRealmAndNormalizedUpn()
     {
         var recorded = new List<RecordedCommand>();
         var created = DateTimeOffset.Parse("2026-11-14T10:00:00Z");
@@ -111,9 +111,8 @@ public sealed class ScimSchemaAndStoreTests
         user.EntraObjectId.ShouldBe(ValidEntraOid);
 
         recorded.Count.ShouldBe(1);
-        recorded[0].CommandText.ShouldContain("tenant_id = @tenantId");
+        recorded[0].CommandText.ShouldNotContain("tenant_id");
         recorded[0].CommandText.ShouldContain("realm_id = @realmId");
-        recorded[0].Parameters["@tenantId"].ShouldBe("tenant-a");
         recorded[0].Parameters["@realmId"].ShouldBe("realm-1");
         recorded[0].Parameters["@upn"].ShouldBe("alice@example.com");
     }
@@ -176,7 +175,7 @@ public sealed class ScimSchemaAndStoreTests
     }
 
     [Fact]
-    public async Task IdentityStore_GroupNestingAndSyncState_ExecuteTenantScopedSql()
+    public async Task IdentityStore_GroupNestingAndSyncState_ExecuteRealmScopedSql()
     {
         var recorded = new List<RecordedCommand>();
         var contactAt = DateTimeOffset.Parse("2026-11-14T11:00:00Z");
@@ -219,7 +218,7 @@ public sealed class ScimSchemaAndStoreTests
 
         foreach (var cmd in recorded)
         {
-            cmd.Parameters["@tenantId"].ShouldBe("tenant-a");
+            cmd.Parameters.ShouldNotContainKey("@tenantId");
             cmd.Parameters["@realmId"].ShouldBe("realm-1");
         }
     }

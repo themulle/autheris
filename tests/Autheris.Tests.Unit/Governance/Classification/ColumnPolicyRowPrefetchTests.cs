@@ -121,22 +121,6 @@ public sealed class ColumnPolicyRowPrefetchTests
     }
 
     [Fact]
-    public async Task PrefetchOfAnotherTenant_IsNotUsed()
-    {
-        var resolver = Resolver(Store());
-        var metadata = Metadata();
-
-        // A prefetch of another tenant that has no rows: using it would drop the PII and CONFIDENTIAL classifications.
-        var foreign = Empty(IdColumn, SsnColumn, MailColumn);
-        foreign.Covers([IdColumn.ToString()], FixedNow).ShouldBeFalse();
-
-        var (_, combined) = await resolver.ResolveForTableAsync(metadata, [Grant()], null, columnRowPrefetch: foreign);
-        combined.ShouldContainKey("mail");
-        combined["mail"].WinningClassificationCode.ShouldBe(ClassificationScopes.ConfidentialCode);
-        combined.ShouldContainKey("ssn");
-    }
-
-    [Fact]
     public async Task PrefetchThatDoesNotCoverEveryColumn_IsNotUsed()
     {
         var resolver = Resolver(Store());

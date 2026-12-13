@@ -141,7 +141,7 @@ public sealed class ClassificationAccessResolverTests
         var grant = BaseGrant();
         var withDefault = resolver.ResolveColumnForGrant(
             grant, "gov_id", "TEXT", ColumnAccessLevel.Clear,
-            [], [], withDefaultCatalog, TargetSqlDialect.PostgreSql);
+            [ColClass("CUSTOM_GOV", ClassificationScopes.Local)], [], withDefaultCatalog, TargetSqlDialect.PostgreSql);
         withDefault.AccessLevel.ShouldBe(ColumnAccessLevel.Mask);
         withDefault.WinningMaskFunction.ShouldBe(MaskFunction.Nullify);
         withDefault.MaskSpec.ShouldNotBeNull();
@@ -152,7 +152,7 @@ public sealed class ClassificationAccessResolverTests
             new Dictionary<string, ClassificationMaskRule>(StringComparer.Ordinal));
         var noDefault = resolver.ResolveColumnForGrant(
             grant, "gov_id", "INTEGER", ColumnAccessLevel.Clear,
-            [], [], withoutDefaultCatalog, TargetSqlDialect.PostgreSql);
+            [ColClass("CUSTOM_GOV", ClassificationScopes.Local)], [], withoutDefaultCatalog, TargetSqlDialect.PostgreSql);
         noDefault.AccessLevel.ShouldBe(ColumnAccessLevel.Mask);
         noDefault.WinningMaskFunction.ShouldBe(MaskFunction.TypeSafeRedact);
         noDefault.MaskSpec!.Kind.ShouldBe(MaskKind.Redact);
@@ -274,13 +274,13 @@ public sealed class ClassificationAccessResolverTests
         var grant = BaseGrant();
         var higherRankWins = resolver.ResolveColumnForGrant(
             grant, "val", "TEXT", ColumnAccessLevel.Clear,
-            [],
+            [ColClass("CLASS_A", ClassificationScopes.Local), ColClass("CLASS_B", ClassificationScopes.Local)],
             [], catalog, TargetSqlDialect.PostgreSql);
         higherRankWins.WinningClassificationCode.ShouldBe("CLASS_B");
 
         var equalRankTieBreak = resolver.ResolveColumnForGrant(
             grant, "val", "TEXT", ColumnAccessLevel.Clear,
-            [],
+            [ColClass("CLASS_C", ClassificationScopes.Local), ColClass("CLASS_B", ClassificationScopes.Local)],
             [], catalog, TargetSqlDialect.PostgreSql);
         equalRankTieBreak.WinningClassificationCode.ShouldBe("CLASS_B");
     }
@@ -403,14 +403,17 @@ public sealed class ClassificationAccessResolverTests
         ColumnMaskOverride[] overrides =
         [
             Ov(ClassificationScopes.Global, null, MaskFunction.RoundNumber),
-            Ov(ClassificationScopes.Global, ClassificationScopes.PiiCode, MaskFunction.Tokenize, "test-hmac-key")        ];
+            Ov(ClassificationScopes.Local, null, MaskFunction.Hash, "test-hmac-key"),
+            Ov(ClassificationScopes.Global, ClassificationScopes.PiiCode, MaskFunction.Tokenize, "test-hmac-key"),
+            Ov(ClassificationScopes.Local, ClassificationScopes.PiiCode, MaskFunction.Nullify)
+        ];
         var grant = BaseGrant();
-        var keyedTenantWins = resolver.ResolveColumnForGrant(
+        var keyedLocalWins = resolver.ResolveColumnForGrant(
             grant, "card", "TEXT", ColumnAccessLevel.Clear,
             [ColClass(ClassificationScopes.PiiCode, colId: colId)], overrides, catalog, TargetSqlDialect.PostgreSql);
-        keyedTenantWins.WinningMaskFunction.ShouldBe(MaskFunction.Nullify);
+        keyedLocalWins.WinningMaskFunction.ShouldBe(MaskFunction.Nullify);
 
-        ColumnMaskOverride[] piiOnlyKeyed = [];
+        ColumnMaskOverride[] piiOnlyKeyed = [Ov(ClassificationScopes.Local, ClassificationScopes.PiiCode, MaskFunction.Partial)];
         var finOutcome = resolver.ResolveColumnForGrant(
             grant, "balance", "TEXT", ColumnAccessLevel.Clear,
             [ColClass(ClassificationScopes.FinancialCode, colId: colId)], piiOnlyKeyed, catalog, TargetSqlDialect.PostgreSql);
@@ -418,11 +421,13 @@ public sealed class ClassificationAccessResolverTests
 
         ColumnMaskOverride[] unkeyedOnly =
         [
-            Ov(ClassificationScopes.Global, null, MaskFunction.Partial)        ];
-        var unkeyedTenantWins = resolver.ResolveColumnForGrant(
+            Ov(ClassificationScopes.Global, null, MaskFunction.Partial),
+            Ov(ClassificationScopes.Local, null, MaskFunction.Hash, "test-hmac-key")
+        ];
+        var unkeyedLocalWins = resolver.ResolveColumnForGrant(
             grant, "email", "TEXT", ColumnAccessLevel.Clear,
             [ColClass(ClassificationScopes.PiiCode, colId: colId)], unkeyedOnly, catalog, TargetSqlDialect.PostgreSql);
-        unkeyedTenantWins.WinningMaskFunction.ShouldBe(MaskFunction.Hash);
+        unkeyedLocalWins.WinningMaskFunction.ShouldBe(MaskFunction.Hash);
     }
 
     [Fact]
@@ -499,7 +504,8 @@ public sealed class ClassificationAccessResolverTests
 
         var principal = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, UserSid.Value)        ], "Bearer")));
+            new Claim(ClaimTypes.PrimarySid, UserSid.Value)
+        ], "Bearer")));
 
         var req = new AccessRequest(
             SecurityPrincipalContext.FromPrincipal(principal, "Bearer"),

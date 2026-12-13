@@ -511,7 +511,7 @@ public class CompileApiTests
         Assert.Equal("SqlServer", tags["sql.target_dialect"]);
         Assert.Equal("Select", tags["sql.statement_class"]);
         Assert.Equal(CompilerInfo.Version, tags["sql.compiler_version"]);
-        Assert.True((int)tags["sql.bind_count"]! >= 3);
+        Assert.True((int)tags["sql.bind_count"]! >= 2);
         Assert.DoesNotContain(tags.Values, v => v?.ToString()?.Contains("EU") == true || v?.ToString()?.Contains("open") == true);
 
         Assert.Throws<SqlLimitExceededException>(() =>

@@ -18,7 +18,6 @@ public sealed class AttributeTableQueryTests
             ["dataSource"] = "hr_db", ["table"] = table, ["subjectKeyKind"] = "EntraObjectId", ["subjectKeyColumn"] = key, ["valueColumn"] = value
         };
         if (schema is not null) config["schema"] = schema;
-        {}
         if (issuer is not null) config["issuerColumn"] = issuer;
         return config;
     }
@@ -33,15 +32,15 @@ public sealed class AttributeTableQueryTests
     public void Golden_SqlServer()
     {
         var q = AttributeTableQuery.Build(Spec(Config()), DatabaseDialect.SqlServer, "oid-1", null, 50);
-        q.Sql.ShouldBe("SELECT TOP (51) [cost_center], [tenant_id] FROM [hr].[person_attributes] WHERE [person_oid] = @ca_subject AND [tenant_id] COLLATE Latin1_General_100_BIN2 = @ca_tenant AND [cost_center] IS NOT NULL");
-        q.Parameters.Select(p => (p.Key, p.Value)).ShouldBe([("@ca_subject", (object)"oid-1"), ("@ca_tenant", "tenant_a")]);
+        q.Sql.ShouldBe("SELECT TOP (51) [cost_center] FROM [hr].[person_attributes] WHERE [person_oid] = @ca_subject AND [cost_center] IS NOT NULL");
+        q.Parameters.Select(p => (p.Key, p.Value)).ShouldBe([("@ca_subject", (object)"oid-1")]);
     }
 
     [Fact]
     public void Golden_PostgreSql_AndSqlite()
     {
         var pg = AttributeTableQuery.Build(Spec(Config()), DatabaseDialect.PostgreSql, "oid-1", null, 50);
-        pg.Sql.ShouldBe("SELECT \"cost_center\", CAST(\"tenant_id\" AS text) FROM \"hr\".\"person_attributes\" WHERE \"person_oid\" = @ca_subject AND CAST(\"tenant_id\" AS text) COLLATE \"C\" = @ca_tenant AND \"cost_center\" IS NOT NULL LIMIT 51");
+        pg.Sql.ShouldBe("SELECT \"cost_center\" FROM \"hr\".\"person_attributes\" WHERE \"person_oid\" = @ca_subject AND \"cost_center\" IS NOT NULL LIMIT 51");
     }
 
     [Fact]
@@ -58,7 +57,6 @@ public sealed class AttributeTableQueryTests
     {
         var q = AttributeTableQuery.Build(Spec(Config()), DatabaseDialect.SqlServer, "x' OR '1'='1", null, 5);
         q.Sql.ShouldNotContain("OR '1'");
-        q.Sql.ShouldNotContain("tenant_a");
     }
 
     [Theory]
@@ -80,7 +78,7 @@ public sealed class AttributeTableQueryTests
     {
         foreach (var config in new[]
         {
-            Config(table: identifier), Config(schema: identifier), Config(key: identifier), Config(value: identifier), Config(), Config(issuer: identifier)
+            Config(table: identifier), Config(schema: identifier), Config(key: identifier), Config(value: identifier), Config(issuer: identifier)
         })
         {
             AttributeTableSpec.TryParse(config, out var spec, out var error).ShouldBeFalse();

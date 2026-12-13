@@ -1,11 +1,8 @@
-using Autheris.Application.Governance.Ownership;
-using Autheris.Tests.Unit.TestSupport;
 using Autheris.Tests.Common.Fakes;
 using System.Security.Claims;
 using Autheris.Application.Governance.Interfaces;
 using Autheris.Application.Governance.Services;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using NSubstitute;
 using Shouldly;
@@ -117,37 +114,6 @@ public sealed class DeclarativeConsentApplyDatasetsTests
 
         result.Applied.ShouldBe(0);
         result.Details.ShouldContain(d => d.Contains("not available"));
-    }
-
-    [Trait("Category", "Security")]
-    [Fact]
-    public async Task SEC_111_11_RealService_TenantGovernanceAdminInMulti_ForeignAndNonexistentDataset_AreIndistinguishable()
-    {
-        var tables = Substitute.For<ITableMetadataRepository>();
-        var foreign = new TableIdentifier("sales", "dbo", "foreign_t");
-        tables.GetActiveTableIdentifierAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
-            .Returns(ci => ci.Arg<TableIdentifier>().Equals(foreign) ? foreign : (TableIdentifier?)null);
-        var owners = Substitute.For<IContainerOwnership>();
-        var audit = Substitute.For<Autheris.Application.Audit.IAuditWriter>();
-        var service = new DatasetCatalogAdminService(tables, owners, audit,
-            new Autheris.Tests.Common.StaticOptionsMonitor<Autheris.Domain.Options.GatewayOptions>(new Autheris.Domain.Options.GatewayOptions()), TimeProvider.System);
-        var tenantAdmin = new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-TA"), new Claim("tenant_id", "tenant-a"),
-            new Claim(ClaimTypes.Role, "GovernanceAdmin")
-        ], "test"));
-        var apply = new DeclarativeConsentApplyService(new InMemoryTableMetadataRepository(), _consents, new InMemoryAuditLogRepository(), null, service);
-
-        var foreignResult = await apply.ApplyManifestAsync(tenantAdmin, Manifest(new DeclarativeDatasetCatalog("sales", "dbo", "foreign_t", ["x"])));
-        var missingResult = await apply.ApplyManifestAsync(tenantAdmin, Manifest(new DeclarativeDatasetCatalog("sales", "dbo", "ghost_t", ["x"])));
-
-        foreignResult.Applied.ShouldBe(missingResult.Applied);
-        foreignResult.Unchanged.ShouldBe(missingResult.Unchanged);
-        foreignResult.TotalEvaluated.ShouldBe(missingResult.TotalEvaluated);
-        foreignResult.Details.Select(d => d.Replace("foreign_t", "N")).ShouldBe(missingResult.Details.Select(d => d.Replace("ghost_t", "N")));
-        await tables.DidNotReceiveWithAnyArgs().ApplyDatasetSettingsAsync(default!, default);
-        // The skipped entries are one aggregated probe audit per manifest.
-        await audit.Received(2).RecordBestEffortAsync(Arg.Is<AuditLogEntry>(e => e.DetailsJson.Contains("\"source\":\"manifest\"")), Arg.Any<CancellationToken>());
     }
 
     [Trait("Category", "Security")]

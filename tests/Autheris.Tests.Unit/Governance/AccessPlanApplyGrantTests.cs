@@ -174,12 +174,4 @@ public sealed class AccessPlanApplyGrantTests
         ex.ErrorCode.ShouldBe(GrantErrorCodes.SecretRequiresFourEyes);
         _created.ShouldBeEmpty();
     }
-
-    [Fact]
-    public async Task Apply_WithoutTenant_Throws()
-    {
-        var apply = await PlanAndConfirmAsync(Request("sales.public.orders"));
-
-        await Should.ThrowAsync<SecurityException>(() => _service.ApplyAccessAsync(apply, AdminSid));
-    }
 }

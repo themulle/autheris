@@ -239,14 +239,15 @@ public sealed class WebSqlDmlIdempotencyTests
         var store = new InMemoryIdempotencyStore();
         await Run(Ctx(Insert, store, "k-1"));
         (await Run(Ctx(Insert, store, "k-1", sub: "user_2"))).Status.ShouldNotBe(409);
-        (await Run(Ctx(Insert, store, "k-1"))).Status.ShouldNotBe(409);
     }
 
     [Fact]
     public async Task Key_is_not_reserved_for_unauthorized_caller()
     {
         var store = new FakeIdempotencyStore();
-        await Should.ThrowAsync<UnauthorizedAccessException>(() => Run(Ctx(Insert, store, "k-1", authenticated: false)));
+        var (status, sql) = await Run(Ctx(Insert, store, "k-1", authenticated: false));
+        status.ShouldBeOneOf(401, 403);
+        ExecutorCalls(sql).ShouldBe(0);
         store.SetIfNotExistsCalls.ShouldBe(0);
     }
 

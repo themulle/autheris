@@ -20,7 +20,7 @@ public class SelectableSortOrderTests
 
     public static IEnumerable<object[]> AllDialectData() => AllDialects.Select(d => new object[] { d });
 
-    private readonly ClientListHarness _h = new();
+    private readonly ClientListHarness _h = new(ordersRowPolicy: true);
 
     private void MaskEmail() =>
         _h.Masks.Masks[(PolicyFixtures.Orders, "email")] = new MaskSpec(
@@ -82,7 +82,7 @@ public class SelectableSortOrderTests
     [Trait("Category", "Security")]
     public void Unknown_column_in_case_answers_like_plain_unknown()
     {
-        // a table without tenant column or row policy: the row-policy guard does not judge it, so the comparison is between the two ORDER BY forms
+        // a table without row policy: the row-policy guard does not judge it, so the comparison is between the two ORDER BY forms
         var plain = Record.Exception(() => _h.Compile(TargetSqlDialect.SqlServer, "SELECT code FROM lookup ORDER BY no_such_column"));
         var inCase = Record.Exception(() => _h.Compile(TargetSqlDialect.SqlServer,
             "SELECT code FROM lookup ORDER BY CASE __param_sort WHEN 'x' THEN no_such_column END, code"));
@@ -136,7 +136,7 @@ public class SelectableSortOrderTests
     {
         var compiled = _h.Compile(dialect, SortSql);
 
-        Assert.Contains(compiled.Parameters, p => true);
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
         Assert.All(SortSlots(compiled), s => Assert.Equal(BindFamily.Text, s.RequiredFamily));
     }
 
@@ -148,7 +148,7 @@ public class SelectableSortOrderTests
 
         // a NULL sort value matches no WHEN: every CASE key is NULL and the unique tie-breaker alone orders the rows
         Assert.Contains("CASE", compiled.Sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(compiled.Parameters, p => true);
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
     }
 
     // ---- row policy: the root ORDER BY resolves columns in the scope of its single query block ----
@@ -161,7 +161,7 @@ public class SelectableSortOrderTests
         var compiled = _h.Compile(dialect,
             "SELECT Id FROM Orders ORDER BY CASE __param_sort WHEN 'region' THEN Region WHEN 'status' THEN Status END, Id");
 
-        Assert.Contains(compiled.Parameters, p => true);
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
     }
 
     [Theory]

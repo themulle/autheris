@@ -21,7 +21,6 @@ public sealed class ODataFlatEntitySetResolutionTests
     private static readonly TableIdentifier SalesEu = new("sales", "eu_public", "orders");
     private static readonly TableIdentifier SalesEuPublic = new("sales", "eu", "public_orders");
     private static readonly TableIdentifier Customers = new("sales", "dbo", "customers");
-    private static readonly TableIdentifier Foreign = new("finance", "dbo", "customers");
 
     private static TableMetadata Table(TableIdentifier id) => new()
     {
@@ -143,14 +142,13 @@ public sealed class ODataFlatEntitySetResolutionTests
         (await handler.ResolveEntitySetAsync(Caller(), ODataEntityNames.SuffixedName(SalesEuPublic))).ShouldBeNull();
     }
 
-    // SR15-31: an entity set of another tenant never resolves.
+    // SR15-31: an unauthenticated caller resolves no entity set.
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Resolve_ForeignTenantTable_DoesNotResolve()
+    public async Task Resolve_UnauthenticatedCaller_DoesNotResolve()
     {
-        var (handler, _) = CreateHandler([Table(Customers), Table(Foreign)]);
+        var (handler, _) = CreateHandler([Table(Customers)]);
 
-        (await handler.ResolveEntitySetAsync(Caller(), "finance_dbo_customers")).ShouldBeNull();
         (await handler.ResolveEntitySetAsync(new ClaimsPrincipal(new ClaimsIdentity()), "sales_dbo_customers")).ShouldBeNull();
     }
 
@@ -275,40 +273,6 @@ public sealed class ODataFlatEntitySetResolutionTests
         var context = await ContextOfAsync(handler, Caller(), SalesEu);
         context.ShouldBe(ContextFor("sales_eu_public_orders"));
         context.ShouldNotContain(ODataEntityNames.SuffixedName(SalesEu));
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task Context_CollidingTableInForeignDomain_DoesNotChangeCallersName()
-    {
-        // default.eu_public.orders and default_eu.public.orders share a base name; the second lives in a domain the sales tenant
-        // never sees (not a candidate), even though the policy would allow it.
-        var shared = new TableIdentifier("default", "eu_public", "orders");
-        var foreign = new TableIdentifier("default_eu", "public", "orders");
-        var (handler, _) = CreateHandler([Table(shared), Table(foreign)]);
-
-        var csdl = await handler.GetMetadataCsdlAsync(Caller());
-        csdl.ShouldContain("EntitySet Name=\"default_eu_public_orders\"");
-
-        (await ContextOfAsync(handler, Caller(), shared)).ShouldBe(ContextFor("default_eu_public_orders"));
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task Context_CollidingTableInForeignDomain_CostsNoDecisionCall()
-    {
-        // A collision with a table the caller is never a candidate for must not be observable through extra decision calls:
-        // the context of a table colliding only with a foreign-domain table costs exactly what a non-colliding table costs.
-        var shared = new TableIdentifier("default", "eu_public", "orders");
-        var foreign = new TableIdentifier("default_eu", "public", "orders");
-        var decisions = new Counter();
-        var (handler, _) = CreateHandler([Table(shared), Table(foreign), Table(Customers)], memoryCache: null, decisions);
-
-        await ContextOfAsync(handler, Caller(), Customers);
-        var nonColliding = decisions.Value;
-        await ContextOfAsync(handler, Caller(), shared);
-
-        (decisions.Value - nonColliding).ShouldBe(nonColliding);
     }
 
     private sealed class Counter

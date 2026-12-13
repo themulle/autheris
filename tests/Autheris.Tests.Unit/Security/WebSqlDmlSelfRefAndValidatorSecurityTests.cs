@@ -183,9 +183,7 @@ public sealed class WebSqlDmlSelfRefAndValidatorSecurityTests
 
         var (sql, parameters) = connections.ExecutedCommands.ShouldHaveSingleItem();
         sql.ShouldContain("\"owner\"");
-        sql.ShouldContain("\"tenant_id\"");
         parameters.Values.ShouldContain("alice");
-        parameters.Values.ShouldContain("tenant-a");
     }
 
     [Fact]
@@ -203,9 +201,7 @@ public sealed class WebSqlDmlSelfRefAndValidatorSecurityTests
 
         var (sql, parameters) = connections.ExecutedCommands.ShouldHaveSingleItem();
         sql.ShouldContain("\"owner\"");
-        sql.ShouldContain("\"tenant_id\"");
         parameters.Values.ShouldContain("alice");
-        parameters.Values.ShouldContain("tenant-a");
     }
 
     [Fact]

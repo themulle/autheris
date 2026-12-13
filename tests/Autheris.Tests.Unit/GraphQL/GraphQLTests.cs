@@ -9,9 +9,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.GraphQL.Subscriptions;
 using Autheris.GraphQL.Types;
-using Autheris.Infrastructure.Streaming;
 using Autheris.Tests.Common;
 using Autheris.Tests.Common.Fakes;
 using HotChocolate.Execution;
@@ -19,7 +17,6 @@ using HotChocolate.Language;
 using HotChocolate.Types;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Xunit;
 
@@ -173,27 +170,4 @@ public class GraphQLTests
         ex.Errors[0].Message.ShouldBe("The table identifier is invalid.");
         ex.Errors[0].Message.ShouldNotContain("secret-probe-invalid");
     }
-
-    [Fact]
-    public async Task SubscribeToTableEventsAsync_TenantMismatch_DoesNotEchoTenantIds()
-    {
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-TEST"),
-            new Claim("tenant_id", "tenant-alpha")
-        ], "TestAuth"));
-        var channel = new InMemoryCdcEventChannel(NullLogger<InMemoryCdcEventChannel>.Instance);
-        await using var enumerator = new Subscription()
-            .SubscribeToTableEventsAsync("finance.dbo.orders", channel, null!, new ServiceCollection().BuildServiceProvider(), principal, CancellationToken.None)
-            .GetAsyncEnumerator();
-
-        var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(async () => await enumerator.MoveNextAsync());
-
-        ex.Errors[0].Code.ShouldBe("AUTH_TENANT_MISMATCH");
-        ex.Errors[0].Message.ShouldBe("The requested tenant does not match the tenant of the caller.");
-        ex.Errors[0].Message.ShouldNotContain("evil-probe-tenant");
-        ex.Errors[0].Message.ShouldNotContain("tenant-alpha");
-    }
 }
-
-

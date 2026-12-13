@@ -187,7 +187,7 @@ public sealed class RealmBoundIdentifierTests
         {
             if (method.Name == nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync))
             {
-                var rId = (string)args![1]!;
+                var rId = (string)args![0]!;
                 return Task.FromResult(new EffectiveScimGroupsResult(
                     new HashSet<string>([SidFormat.FormatRealmGroupKey(rId, "finance-owners")]),
                     MaxDepthExceeded: false,
@@ -197,7 +197,7 @@ public sealed class RealmBoundIdentifierTests
 
             if (method.Name == nameof(IScimProvisioningStore.GetRealmSyncStateAsync))
             {
-                var rId = (string)args![1]!;
+                var rId = (string)args![0]!;
                 return Task.FromResult<ScimRealmSyncState?>(
                     new ScimRealmSyncState(rId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1));
             }
@@ -256,7 +256,7 @@ oidcRealmA.Id, new ScimGroup(new string('g', 175), null, "Too Long", null, null,
         {
             if (method.Name == nameof(IFunctionalRightRepository.GetApprovedMappingsForGroupsAndRolesAsync))
             {
-                var groupsAndRoles = (IReadOnlyCollection<string>)args![2]!;
+                var groupsAndRoles = (IReadOnlyCollection<string>)args![1]!;
                 seenValidationKeys.AddRange(groupsAndRoles);
                 var matches = groupsAndRoles.Contains(oldSid, StringComparer.OrdinalIgnoreCase);
                 return Task.FromResult<IReadOnlyList<FunctionalRightMapping>>(matches

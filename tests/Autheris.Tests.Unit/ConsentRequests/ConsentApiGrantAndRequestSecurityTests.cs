@@ -15,7 +15,7 @@ using Xunit;
 public sealed class ConsentApiGrantAndRequestSecurityTests
 {
     [Fact]
-    public async Task Requests_Create_Read_ETag_And_Withdraw_EnforceTenantAndPrincipalRules()
+    public async Task Requests_Create_Read_ETag_And_Withdraw_EnforcePrincipalRules()
     {
         await using var harness = ConsentApiTestHarness.Create();
 
@@ -36,15 +36,10 @@ public sealed class ConsentApiGrantAndRequestSecurityTests
 
         var createdId = createResp.ReadJson().GetProperty("id").GetGuid();
 
-        // Another plain user in same tenant cannot view -> 404
+        // Another plain user cannot view -> 404
         var otherUser = ConsentApiTestHarness.BuildUserPrincipal("S-1-5-21-USER-2", "Developer");
         var otherGet = await harness.GetRequestByIdAsync(otherUser, createdId);
         otherGet.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
-
-        // Cross-tenant admin cannot see another tenant's request -> 404
-        var otherTenantUser = ConsentApiTestHarness.BuildUserPrincipal("S-1-5-21-ADMIN-B", "GovernanceAdmin");
-        var crossTenantGet = await harness.GetRequestByIdAsync(otherTenantUser, createdId);
-        crossTenantGet.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
 
         // Owner reads -> 200 with ETag "r1"
         var ownerGet = await harness.GetRequestByIdAsync(userClient, createdId);

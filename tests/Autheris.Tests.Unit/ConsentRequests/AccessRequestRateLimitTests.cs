@@ -51,7 +51,7 @@ public sealed class AccessRequestRateLimitTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Submit_OverTheHourlyLimit_ThrowsRateLimitExceededWithRetryAfter_PerTenantAndSid()
+    public async Task Submit_OverTheHourlyLimit_ThrowsRateLimitExceededWithRetryAfter_PerSid()
     {
         var limiter = Denying(120);
 
@@ -60,7 +60,7 @@ public sealed class AccessRequestRateLimitTests
         ex.Code.ShouldBe("RATE_LIMIT_EXCEEDED");
         ex.RetryAfterSeconds.ShouldBe(120);
         await limiter.Received(1).CheckCostQuotaAsync(
-            "discovery-access-request:tenant-a:S-1", 1, Arg.Is<ClientQuotaPolicy>(p => p.MaxTokensCapacity == 30), Arg.Any<CancellationToken>());
+            "discovery-access-request:S-1", 1, Arg.Is<ClientQuotaPolicy>(p => p.MaxTokensCapacity == 30), Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -29,7 +29,7 @@ public sealed class HmacKeyIdScopingVf12Tests
 
         var scoped = GatewayExecutionService.ScopeRuleForTenant(rule, "key-rotated-7");
 
-        scoped.HmacKeyId.ShouldBe("key-rotated-7|tenant:tenant-a");
+        scoped.HmacKeyId.ShouldBe("key-rotated-7");
     }
 
     [Theory]
@@ -39,6 +39,6 @@ public sealed class HmacKeyIdScopingVf12Tests
     {
         var scoped = GatewayExecutionService.ScopeRuleForTenant(new MaskingRule { RuleType = "HMAC_SHA256" }, keyId);
 
-        scoped.HmacKeyId.ShouldBe("default|tenant:tenant-a");
+        scoped.HmacKeyId.ShouldBe("default");
     }
 }

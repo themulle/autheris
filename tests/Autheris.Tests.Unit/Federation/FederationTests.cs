@@ -56,8 +56,7 @@ public sealed class FederationTests
         request.Headers.Contains("X-Gateway-Subject").ShouldBeTrue();
         request.Headers.GetValues("X-Gateway-Subject").ShouldContain("S-1-5-21-USER-123");
 
-        request.Headers.Contains("X-Tenant-ID").ShouldBeTrue();
-        request.Headers.GetValues("X-Tenant-ID").ShouldContain("tenant-alpha");
+        request.Headers.Contains("X-Tenant-ID").ShouldBeFalse();
 
         request.Headers.Contains("X-Gateway-Roles").ShouldBeTrue();
         var rolesVal = string.Join(",", request.Headers.GetValues("X-Gateway-Roles"));

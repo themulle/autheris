@@ -68,15 +68,6 @@ public sealed class ExplicitRealmsTests
         IdentityRealmSchemeValidator.FindFailures(Gateway(scheme), Realms(kind)).ShouldBeEmpty();
 
     [Fact]
-    public void Realm_Without_Binding_And_Without_Default_Fails_Startup_DT_SC_14()
-    {
-        var failures = IdentityRealmSchemeValidator.FindFailures(
-            Gateway("BasicAuth"), Realms(IdentityRealmKind.Basic));
-
-        failures.ShouldHaveSingleItem().ShouldContain("explicit");
-    }
-
-    [Fact]
     public void Realm_With_Fixed_Tenant_Starts_Without_Default_DT_SC_14() =>
         IdentityRealmSchemeValidator.FindFailures(
             Gateway("BasicAuth"), Realms(IdentityRealmKind.Basic)).ShouldBeEmpty();

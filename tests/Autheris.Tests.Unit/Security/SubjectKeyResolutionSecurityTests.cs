@@ -87,7 +87,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     public async Task Lockout_admits_unlocked_entra_bearer_principal_and_queries_the_canonical_key()
     {
         var principal = await EntraBearerPrincipalAsync(issuedAt: DateTimeOffset.UtcNow);
-        var store = new LockStore((EntraRealm, ObjectId), ("other-realm", ObjectId));
+        var store = new LockStore(("other-realm", ObjectId));
 
         var (context, nextCalled) = await InvokeMiddlewareAsync(principal, store.Repository, Realms());
 
@@ -152,7 +152,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     public async Task WebSocket_connection_init_admits_unlocked_subject()
     {
         var principal = SocketPrincipal();
-        var store = new LockStore((EntraRealm, ObjectId));
+        var store = new LockStore(("other-realm", ObjectId));
 
         var result = await ConnectAsync(principal, store.Repository);
 
