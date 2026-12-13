@@ -29,7 +29,7 @@
           { "name": "protectionClass", "in": "query", "schema": { "type": "string", "enum": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "SECRET"] } },
           { "name": "pii", "in": "query", "schema": { "type": "boolean" } },
           { "name": "sinceSeq", "in": "query", "description": "Only objects whose change sequence is greater than this checkpoint (applied after the caller's visibility). Must not be negative.", "schema": { "type": "integer", "format": "int64", "minimum": 0 } },
-          { "name": "cursor", "in": "query", "description": "Opaque HMAC-authenticated keyset cursor returned as nextCursor on the previous page (at most 512 characters). The signature is mandatory. Bound to all active query filters, tenant and caller scope; passing an unsigned, malformed, stale-version or mismatched cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string", "maxLength": 512 } },
+          { "name": "cursor", "in": "query", "description": "Opaque HMAC-authenticated keyset cursor returned as nextCursor on the previous page (at most 512 characters). The signature is mandatory. Bound to all active query filters and the caller scope; passing an unsigned, malformed, stale-version or mismatched cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string", "maxLength": 512 } },
           { "name": "limit", "in": "query", "description": "Page size. A value outside 1..200 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
           { "name": "accessStatus", "in": "query", "description": "Only objects with this callerState.access, applied before totalCount and nextCursor. User callers only (an app-only caller gets 400). The value is case-insensitive; the MCP names PENDING and REQUEST_ACCESS are accepted as aliases of REQUESTED and NONE. An empty or unknown value is rejected with 400.", "schema": { "type": "string", "enum": ["GRANTED", "REQUESTED", "EXPIRED", "NONE"] } },
           { "name": "q", "in": "query", "description": "Catalog search query (multi-term, BM25/hybrid index when ready) over names, descriptions and the column names the caller may see (never values), applied before totalCount and nextCursor and combinable with accessStatus and the other filters. Trimmed, at most 256 characters (longer: 400). User callers only (an app-only caller gets 400). A nextCursor is bound to q, mode, sort, language and accessStatus.", "schema": { "type": "string", "maxLength": 256 } },
@@ -127,7 +127,7 @@
     "/api/v1/catalog/changes": {
       "get": {
         "operationId": "getCatalogChanges",
-        "summary": "Read incremental tenant catalog changes since a sequence checkpoint",
+        "summary": "Read incremental catalog changes since a sequence checkpoint",
         "description": "Follow nextCursor until it is null, then checkpoint nextSinceSeq and use it as sinceSeq on the next poll. nextSinceSeq is derived from the returned changes only. Changes are retained for 90 days (the newest change is always kept); a sinceSeq whose following changes were purged returns 410 CURSOR_EXPIRED as soon as a following change you may see is retained (until then the page answers like one without changes you may see): read the catalog again and restart with sinceSeq=0.",
         "parameters": [
           { "name": "sinceSeq", "in": "query", "description": "Sequence checkpoint: only changes with a greater sequence are returned. Must not be negative (400 otherwise). Resume with nextSinceSeq, which is derived from the returned changes only.", "schema": { "type": "integer", "format": "int64", "minimum": 0, "default": 0 } },
@@ -173,7 +173,7 @@
           { "name": "status", "in": "query", "schema": { "type": "string" } },
           { "name": "externalSystemId", "in": "query", "schema": { "type": "string", "format": "uuid" } },
           { "name": "updatedAfter", "in": "query", "description": "Only requests updated after this RFC 3339 timestamp (with an offset, not before 2000-01-01 and not more than a day ahead); anything else returns 400 INVALID_QUERY.", "schema": { "type": "string", "format": "date-time" } },
-          { "name": "cursor", "in": "query", "description": "Opaque HMAC-authenticated cursor returned as nextCursor on the previous page (at most 1024 characters). Bound to the tenant, the caller, this route and every other query parameter; an expired, tampered or mismatched cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string", "maxLength": 1024 } },
+          { "name": "cursor", "in": "query", "description": "Opaque HMAC-authenticated cursor returned as nextCursor on the previous page (at most 1024 characters). Bound to the caller, this route and every other query parameter; an expired, tampered or mismatched cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string", "maxLength": 1024 } },
           { "name": "limit", "in": "query", "description": "Page size. A value outside 1..200 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
           { "name": "domain", "in": "query", "schema": { "type": "string" } },
           { "name": "schema", "in": "query", "schema": { "type": "string" } },
@@ -284,7 +284,7 @@
     "/api/v1/consents/events": {
       "get": {
         "operationId": "getConsentEvents",
-        "description": "Event feed for registered external systems only: a workflow system reads the events delivered to it, an observer (Autheris.Consent.Read and Autheris.Consent.Observe) the tenant-wide feed. Persons get 404.",
+        "description": "Event feed for registered external systems only: a workflow system reads the events delivered to it, an observer (Autheris.Consent.Read and Autheris.Consent.Observe) the complete feed. Persons get 404.",
         "parameters": [
           { "name": "sinceSeq", "in": "query", "description": "Only events whose sequence is greater than this checkpoint, among the events the caller may read. Must not be negative.", "schema": { "type": "integer", "format": "int64", "minimum": 0, "default": 0 } },
           { "name": "limit", "in": "query", "description": "Page size. A value outside 1..500 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } }
@@ -314,7 +314,7 @@
     "/api/v1/grants": {
       "get": {
         "operationId": "listGrants",
-        "description": "The grants the caller may see. What a caller sees is decided by the verified identity, never by a parameter: a person gets their own grants and those of their groups, an owner of the filtered table or domain the grants on it, an auditor or administrator the tenant, a service principal with the Autheris.Consent.Read app role the tenant with a reduced field set. The set of response fields depends on that view. A table or domain that does not exist, belongs to another tenant or is not visible to the caller returns one indistinguishable 404. A cursor is bound to the caller, the tenant, the filters and the view.",
+        "description": "The grants the caller may see. What a caller sees is decided by the verified identity, never by a parameter: a person gets their own grants and those of their groups, an owner of the filtered table or domain the grants on it, an auditor or administrator all grants, a service principal with the Autheris.Consent.Read app role all grants with a reduced field set. The set of response fields depends on that view. A table or domain that does not exist or is not visible to the caller returns one indistinguishable 404. A cursor is bound to the caller, the filters and the view.",
         "parameters": [
           { "name": "objectId", "in": "query", "description": "Qualified domain.schema.name of the table. Not combinable with domainId.", "schema": { "type": "string" } },
           { "name": "domainId", "in": "query", "description": "Governance domain id: the grants on the tables of that domain.", "schema": { "type": "string", "format": "uuid" } },
@@ -332,9 +332,9 @@
             "description": "A page of grants",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GrantListPage" } } }
           },
-          "400": { "description": "A parameter is malformed, retired or not combinable, a cursor is invalid for this caller, tenant, filter set or view, or limit is out of range", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } },
-          "403": { "description": "The grantee filter names a principal the caller may not see, or the tenant is unresolved", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } },
-          "404": { "description": "The table or domain does not exist, belongs to another tenant or is not visible to the caller", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } },
+          "400": { "description": "A parameter is malformed, retired or not combinable, a cursor is invalid for this caller, filter set or view, or limit is out of range", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } },
+          "403": { "description": "The grantee filter names a principal the caller may not see", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } },
+          "404": { "description": "The table or domain does not exist or is not visible to the caller", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } },
           "429": { "description": "Rate limited" }
         }
       }
@@ -345,7 +345,7 @@
         "parameters": [
           { "name": "kind", "in": "path", "required": true, "schema": { "type": "string" } },
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "cursor", "in": "query", "description": "Opaque HMAC-authenticated cursor returned as nextCursor on the previous page (at most 1024 characters). Bound to the tenant, the caller, this route and every other query parameter; an expired, tampered or mismatched cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string", "maxLength": 1024 } },
+          { "name": "cursor", "in": "query", "description": "Opaque HMAC-authenticated cursor returned as nextCursor on the previous page (at most 1024 characters). Bound to the caller, this route and every other query parameter; an expired, tampered or mismatched cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string", "maxLength": 1024 } },
           { "name": "limit", "in": "query", "description": "Page size. A value outside 1..200 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
           { "name": "includeInactive", "in": "query", "schema": { "type": "boolean" } }
         ],
@@ -388,7 +388,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Deputy relations: every relation of the tenant for Data Governance and the DeputySync identity; for an owner-group member only the active relations whose principal is an owner-group member of the given container (its effective deputies).",
+            "description": "Deputy relations: every relation for Data Governance and the DeputySync identity; for an owner-group member only the active relations whose principal is an owner-group member of the given container (its effective deputies).",
             "content": { "application/json": { "schema": { "type": "object", "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/DeputyRelationDto" } } } } } }
           },
           "400": { "description": "containerKind and containerId must be given together" },
@@ -414,7 +414,7 @@
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeputyRelationSyncResultDto" } } }
           },
           "400": { "description": "Missing relation list" },
-          "403": { "description": "Neither the tenant-bound DeputySync right nor Data Governance" },
+          "403": { "description": "Neither the DeputySync right nor Data Governance" },
           "409": { "description": "Concurrent change; nothing was applied (DEPUTY_CONCURRENT_CHANGE)" },
           "422": { "description": "Invalid source or too many entries" },
           "429": { "description": "Rate limited" }
@@ -437,7 +437,7 @@
             "description": "Reconciliation diff (dry run or applied); rejected entries are reported per entry and count as absent.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeputyRelationSyncResultDto" } } }
           },
-          "403": { "description": "Neither the tenant-bound DeputySync right nor Data Governance" },
+          "403": { "description": "Neither the DeputySync right nor Data Governance" },
           "409": { "description": "Concurrent change (DEPUTY_CONCURRENT_CHANGE)" },
           "422": { "description": "The entry was rejected (identity, window, self relation)" },
           "429": { "description": "Rate limited" }
@@ -454,7 +454,7 @@
             "description": "Reconciliation diff (dry run or applied); rejected entries are reported per entry and count as absent.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeputyRelationSyncResultDto" } } }
           },
-          "403": { "description": "Neither the tenant-bound DeputySync right nor Data Governance" },
+          "403": { "description": "Neither the DeputySync right nor Data Governance" },
           "404": { "description": "No such relation in the source" },
           "429": { "description": "Rate limited" }
         }
@@ -656,14 +656,13 @@
     "/api/v1/consents/grant-records/verify": {
       "post": {
         "operationId": "verifyGrantRecordsRange",
-        "description": "Verifies grant records of the caller's tenant. Callers need the grants.verify permission or an audit-read role. A tenantId other than the caller's tenant is refused unless the caller is a cluster administrator.",
+        "description": "Verifies grant records. Callers need the grants.verify permission or an audit-read role.",
         "requestBody": {
           "required": false,
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GrantRecordVerifyRequest" } } }
         },
         "responses": {
           "200": { "description": "Verification result" },
-          "400": { "description": "Invalid tenantId" },
           "403": { "description": "Forbidden" },
           "404": { "description": "Not Found" },
           "429": { "description": "Rate limited" }
@@ -815,7 +814,7 @@
           "callName": {
             "type": "string",
             "nullable": true,
-            "description": "Exact identifier that WebSQL CALL resolves for this procedure. Present only on procedure objects whose definition resolves in the caller tenant; absent otherwise. displayName is a label only and must never be used to build SQL."
+            "description": "Exact identifier that WebSQL CALL resolves for this procedure. Present only on procedure objects whose definition resolves; absent otherwise. displayName is a label only and must never be used to build SQL."
           },
           "semantic": {
             "type": "object",
@@ -990,10 +989,9 @@
       },
       "ConsentRequestDto": {
         "type": "object",
-        "required": ["id", "tenantId", "objectId", "requesterSid", "granteeRef", "justification", "status", "version", "workflowMode", "requestedAt", "requestedValidTo", "requestKind"],
+        "required": ["id", "objectId", "requesterSid", "granteeRef", "justification", "status", "version", "workflowMode", "requestedAt", "requestedValidTo", "requestKind"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
-          "tenantId": { "type": "string" },
           "objectId": { "type": "string", "description": "Qualified domain.schema.name of the table." },
           "requesterSid": { "type": "string" },
           "granteeRef": { "$ref": "#/components/schemas/GranteeRefDto" },
@@ -1014,10 +1012,9 @@
       },
       "ConsentGrantDto": {
         "type": "object",
-        "required": ["id", "tenantId", "objectId", "effect", "granteeRef", "validFrom", "validTo", "isRevoked", "grantSource", "grantRecordSeq", "grantKind"],
+        "required": ["id", "objectId", "effect", "granteeRef", "validFrom", "validTo", "isRevoked", "grantSource", "grantRecordSeq", "grantKind"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
-          "tenantId": { "type": "string" },
           "objectId": { "type": "string", "description": "Qualified domain.schema.name of the table." },
           "consentRequestId": { "type": "string", "format": "uuid", "nullable": true },
           "effect": { "type": "string", "enum": ["ALLOW", "DENY"] },

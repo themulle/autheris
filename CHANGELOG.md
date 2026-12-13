@@ -52,7 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Gateway:Authentication:BasicAuth:Users:*:TenantId`, `Authentication:Realms:Realms:*:{FixedTenantId,TenantClaimName,TenantClaimMapping}`
   (use `Authentication:Realms:Realms:*:Admission:{ClaimName,AllowedValues}`), `Gateway:Federation:TenantHeaderName`,
   `Gateway:DataSources:{RequireTenantColumn,TenantColumnExemptTables}`, `Gateway:WebSql:{TenantDataSourceAllowlist,TenantDataSourceAllowlistMode}`
-  (use `Gateway:DataSources:Allowlist`), `Gateway:Webhooks:Subscriptions:*:{TenantId,IsClusterWide}`, `Gateway:Catalog:SharedTables`,
+  (use `Gateway:DataSources:Allowlist`), `Gateway:Webhooks:Subscriptions:*:{TenantId,IsClusterWide}`, `Gateway:Catalog:SharedTables`, `Gateway:Catalog:Discovery:TenantOverrides`,
   the OpenMetadata tenant mapping, the usage quota `Tenant` and tariff `TenantId`, the custom query poller tenant keys,
   `Gateway:Telemetry:IncludeTenant` and every `*PerTenant*` limit (`Gateway:AsyncJobs:MaxQueuedJobs`, `Gateway:ResourceGroups:MaxPersistentConnections`,
   `Gateway:GraphQL:MaxSubscriptions`, `Gateway:Events:CdcWebhooks:MaxSubscriptions`, `Docs:Quota:MaxDocuments` and `Docs:Quota:MaxBytes` replace them).

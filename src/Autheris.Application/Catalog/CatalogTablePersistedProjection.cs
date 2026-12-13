@@ -469,7 +469,7 @@ public sealed class CatalogTablePersistedProjection
             ["MaskingRule.RadiusMeters"] = notWritten, ["MaskingRule.KeepPrefix"] = notWritten, ["MaskingRule.KeepSuffix"] = notWritten,
             ["MaskingRule.MaskChar"] = notWritten, ["MaskingRule.FixedLength"] = notWritten, ["MaskingRule.TokenDomain"] = notWritten,
             ["TableMetadata.Identifier"] = "persisted as Table.SourceName, SchemaName and TableName, which are projected",
-            ["TableMetadata.EnforcementMode"] = derived, ["TableMetadata.IsDelegatedSource"] = derived, ["TableMetadata.OwnerTenantId"] = notWritten,
+            ["TableMetadata.EnforcementMode"] = derived, ["TableMetadata.IsDelegatedSource"] = derived,
             ["TableMetadata.CatalogView"] = "set by the consent filter at read time", ["TableMetadata.CatalogTags"] = overlay,
             ["TableMetadata.SemanticMetrics"] = "search text read from the semantic catalog in memory, never persisted",
             ["TableMetadata.ReplaceKeyDefinition"] = "write intent, not persisted", ["TableMetadata.ReplaceColumns"] = "write intent, not persisted",
@@ -481,7 +481,7 @@ public sealed class CatalogTablePersistedProjection
             ["TableMetadata.IsCompositePrimaryKey"] = derived, ["TableMetadata.DataSourceType"] = derived,
             ["TableMetadata.PhysicalDatabaseName"] = derived, ["TableMetadata.HttpEndpoint"] = derived, ["TableMetadata.PluginName"] = derived,
             ["TableMetadata.RequiredFilterColumns"] = derived, ["TableMetadata.RequiredFilterColumnGroups"] = derived,
-            ["TableMetadata.Dialect"] = derived, ["TableMetadata.TenantColumnName"] = derived, ["TableMetadata.DeletedKeyPolicy"] = notWritten
+            ["TableMetadata.Dialect"] = derived, ["TableMetadata.DeletedKeyPolicy"] = notWritten
         };
     }
 }
