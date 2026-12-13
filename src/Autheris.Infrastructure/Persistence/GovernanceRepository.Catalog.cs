@@ -541,6 +541,12 @@ public partial class GovernanceRepository
         return await CatalogRowHydrator.GetTableEpochAsync(conn, CatalogSql.TableEpochSql, table, ct).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<PolicyEpochStamp>> GetTableEpochsUpdatedSinceAsync(DateTimeOffset since, CancellationToken ct = default)
+    {
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await CatalogRowHydrator.GetPolicyEpochsUpdatedSinceAsync(conn, since, ct).ConfigureAwait(false);
+    }
+
     public async Task<long> IncrementTableEpochAsync(TableIdentifier table, CancellationToken ct = default)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);

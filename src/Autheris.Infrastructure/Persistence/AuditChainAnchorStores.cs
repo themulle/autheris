@@ -867,8 +867,39 @@ public static class AuditChainAnchorStoreFactory
     }
 
     /// <summary>
+    /// The startup error raised outside Development/Test when no persistent anchor store is configured. A signer only signs the
+    /// anchors of a store and never replaces one.
+    /// </summary>
+    public const string MissingPersistentStoreMessage =
+        "CRITICAL AUDIT MISCONFIGURATION (AU-01/AU-03): In production environments, " +
+        "a persistent audit anchor store (Audit:ChainAnchorPath on durable storage or Audit:ChainAnchorWormDirectory) " +
+        "is mandatory. An anchor signer (Audit:ChainAnchorSignerKeyVaultRef or a registered IAuditAnchorSigner) only signs anchors " +
+        "and is not a store. In-memory anchor stores are strictly prohibited outside Development/Test.";
+
+    /// <summary>
+    /// True when <paramref name="audit"/> names a store that survives a restart: the anchor file (<c>Audit:ChainAnchorPath</c>) or the
+    /// WORM directory (<c>Audit:ChainAnchorWormDirectory</c>). Mirrors only copy the anchor file and a signer is never a store.
+    /// </summary>
+    public static bool HasPersistentStore(AuditOptions? audit) =>
+        audit is not null &&
+        (!string.IsNullOrWhiteSpace(audit.ChainAnchorPath) || !string.IsNullOrWhiteSpace(audit.ChainAnchorWormDirectory));
+
+    /// <summary>
+    /// True when every copy of the anchor that <paramref name="store"/> keeps lives only in process memory (looking through the
+    /// governance, signing and composite wrappers), so the anchor is lost on restart.
+    /// </summary>
+    public static bool IsProcessLocalOnly(IAuditChainAnchorStore? store) => store switch
+    {
+        InMemoryAuditChainAnchorStore => true,
+        GovernanceAuditChainAnchorStore g => IsProcessLocalOnly(g.Inner),
+        SigningAuditChainAnchorStore s => IsProcessLocalOnly(s.Inner),
+        CompositeAuditChainAnchorStore c => c.Stores.All(IsProcessLocalOnly),
+        _ => false,
+    };
+
+    /// <summary>
     /// Builds the anchor store of the governance repository for the configured provider (AU-01/AU-03, ARC-I-13). Outside
-    /// Development/Test a persistent anchor (file, WORM directory or KMS signer) is mandatory; the default is <c>Audit:ChainAnchorPath</c>.
+    /// Development/Test a persistent anchor store (file or WORM directory) is mandatory whether or not a signer is configured.
     /// Only PostgreSQL and SQL Server have an anchor store; every other provider throws.
     /// </summary>
     public static IAuditChainAnchorStore CreateForGovernance(
@@ -887,17 +918,10 @@ public static class AuditChainAnchorStoreFactory
         var isDevOrTest = string.Equals(environment.EnvironmentName, "Development", StringComparison.OrdinalIgnoreCase) ||
                           string.Equals(environment.EnvironmentName, "Test", StringComparison.OrdinalIgnoreCase);
 
-        // AU-01 & AU-03: fail closed outside Dev/Test without a persistent anchor path or KMS signer.
-        if (!isDevOrTest &&
-            string.IsNullOrWhiteSpace(audit?.ChainAnchorPath) &&
-            string.IsNullOrWhiteSpace(audit?.ChainAnchorWormDirectory) &&
-            string.IsNullOrWhiteSpace(audit?.ChainAnchorSignerKeyVaultRef) &&
-            signer == null)
+        // AU-01 & AU-03: fail closed outside Dev/Test without a persistent anchor store; a signer alone keeps the anchor in memory.
+        if (!isDevOrTest && !HasPersistentStore(audit))
         {
-            throw new InvalidOperationException(
-                "CRITICAL AUDIT MISCONFIGURATION (AU-01/AU-03): In production environments, " +
-                "a persistent audit anchor store (ChainAnchorPath, ChainAnchorWormDirectory, or KMS Signer) " +
-                "is mandatory. In-memory anchor stores are strictly prohibited outside Development/Test.");
+            throw new InvalidOperationException(MissingPersistentStoreMessage);
         }
 
         // only PostgreSQL and SQL Server have an anchor store; no provider (null/empty/whitespace included) and no
@@ -914,7 +938,13 @@ public static class AuditChainAnchorStoreFactory
             ? new FileAuditChainAnchorStore(audit.ChainAnchorPath)
             : new InMemoryAuditChainAnchorStore();
 
-        return Create(audit, primary, secrets, signer, logger);
+        var store = Create(audit, primary, secrets, signer, logger);
+        if (!isDevOrTest && IsProcessLocalOnly(store))
+        {
+            throw new InvalidOperationException(MissingPersistentStoreMessage);
+        }
+
+        return store;
     }
 
     private static IAuditAnchorSigner? CreateSigner(AuditOptions? options, IKeyVaultSecretProvider? secrets)

@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+- Audit chain anchor: outside Development/Test the gateway now requires a persistent anchor store (`Audit:ChainAnchorPath` on durable storage or `Audit:ChainAnchorWormDirectory`) whether or not an anchor signer is configured. A signer (`Audit:ChainAnchorSignerKeyVaultRef` or a registered `IAuditAnchorSigner`) only signs the anchors of that store; a signer without a store, or mirrors alone, now fail the start, and the governance repository rejects a signed or composite anchor store that only lives in process memory. Helm: with `gateway.production.enforceRequiredSettings` the anchor claim `gateway.audit.anchor.persistentVolumeClaim.existingClaim` is required (the signer key stays optional), and the migration job always gets its job-local anchor file. **Upgrade note:** a production deployment that configured only a signer must add an anchor path or WORM directory.
+- Policy epochs: with Redis, every replica reads the committed policy epochs from the governance database every `Caching:EpochValidation:DatabaseReconcileSeconds` (default 10, 1-60) and invalidates the tables whose epoch moved; the first replica to see a new epoch also bumps the Redis epoch once. A revocation therefore reaches every replica within about one interval even when the writing replica stops between its commit and its Redis epoch bump. A replica whose last successful read is older than three intervals confirms no cached decision until the next read succeeds.
+
 ## [2.9.2] - 2026-12-12
 
 Patch release with security fixes from the third full-project review, the follow-up to the managed NTLM outage (#1825, #1837) and a smaller runtime image. v2.9.1 was tagged but not published: its core image exceeded the footprint budget, so its changes ship here. No schema or configuration changes; upgrade from 2.9.0 in place. Behaviour changes for clients: `SQL_POLICY_DENIED` and the fixed WebSQL hints from 2.9.1 apply; a WebSocket `connection_init` with an agent token is refused; `GET /api/v1/data/.../{id}` uses the declared primary key.

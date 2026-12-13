@@ -75,6 +75,18 @@ public static class GatewayStorageServiceExtensions
             () => sp.GetService<IProtectionSnapshotProvider>()));
         services.AddSingleton<EpochValidationService>();
         services.AddSingleton<IEpochValidationService>(sp => sp.GetRequiredService<EpochValidationService>());
+        if (gatewayOptions.Caching.Redis.Enabled)
+        {
+            // The committed policy epochs in the governance database are the source of truth for cached decisions; Redis only
+            // accelerates their invalidation. Every replica reads them periodically, so a lost post-commit Redis bump is repaired.
+            services.AddHostedService(sp => new PolicyEpochDatabaseReconciler(
+                sp.GetRequiredService<EpochValidationService>(),
+                () => sp.GetService<IPolicyEpochRepository>(),
+                sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>(),
+                sp.GetService<TimeProvider>(),
+                sp.GetService<Microsoft.Extensions.Logging.ILogger<PolicyEpochDatabaseReconciler>>()));
+        }
+
         services.AddSingleton<IParameterBudgetProvider, DatabaseParameterBudgetProvider>();
 
         // SQL Connection Factory & Health Checks

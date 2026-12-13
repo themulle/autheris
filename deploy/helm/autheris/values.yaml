@@ -263,17 +263,19 @@ gateway:
     # those keys have expired (90 days by default). Never delete or re-key the previous Secret while it is listed.
     previousCertificates: []
 
-  # Audit chain anchor. Production needs a persistent anchor: an external signer key, a persistent volume claim, or both.
+  # Audit chain anchor. Production needs a persistent anchor store: the persistent volume claim below is required; the signer key is an
+  # optional add-on that signs every anchor and never replaces the store.
   audit:
     anchor:
-      # Recommended for HA: the anchor is kept in the governance database and signed with this external PEM PKCS#8 key
-      # (Gateway:Audit:ChainAnchorSignerKeyVaultRef). Reference an existing Secret (injected as AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY) or a
-      # Key Vault reference (wins when set).
+      # Optional (recommended): signs every anchor with this external PEM PKCS#8 key (Gateway:Audit:ChainAnchorSignerKeyVaultRef), so an
+      # attacker holding the database and the HMAC key cannot forge an anchor. Reference an existing Secret (injected as
+      # AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY) or a Key Vault reference (wins when set).
       signerKey:
         existingSecret: ""
         key: "signerKey"
         keyVaultRef: ""
-      # File anchor (Gateway:Audit:ChainAnchorPath) on an existing PersistentVolumeClaim. Use a ReadWriteMany claim when replicas > 1.
+      # Required in production: file anchor (Gateway:Audit:ChainAnchorPath) on an existing PersistentVolumeClaim. Use a ReadWriteMany
+      # claim when replicas > 1.
       # The mount path must not be /app/data or /tmp (both are ephemeral emptyDirs).
       persistentVolumeClaim:
         existingClaim: ""

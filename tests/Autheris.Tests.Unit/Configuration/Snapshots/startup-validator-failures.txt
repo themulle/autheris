@@ -73,7 +73,7 @@ ProductionAuthentication_AdfsIncomplete [Production]: ValidationException: Secur
 ProductionAuthentication_AdfsWithoutAllowedClients [Production]: ValidationException: Security violation: Outside Development, Adfs requires AllowedClientIds to be configured with at least one authorized client ID.
 ProductionAuthentication_WellFormedHashAccepted [Production]: OK
 ProductionStorage_FallbackAuditKey [Production]: ValidationException: CRITICAL SECURITY VIOLATION: Hardcoded or fallback HMAC audit keys are strictly prohibited in production.
-ProductionStorage_AnchorMissing [Production]: ValidationException: CRITICAL AUDIT MISCONFIGURATION (AU-01/AU-03): In production environments, a persistent audit anchor store (ChainAnchorPath, ChainAnchorWormDirectory, or KMS Signer) is mandatory. In-memory anchor stores are strictly prohibited outside Development/Test.
+ProductionStorage_AnchorMissing [Production]: ValidationException: CRITICAL AUDIT MISCONFIGURATION (AU-01/AU-03): In production environments, a persistent audit anchor store (Audit:ChainAnchorPath on durable storage or Audit:ChainAnchorWormDirectory) is mandatory. An anchor signer (Audit:ChainAnchorSignerKeyVaultRef or a registered IAuditAnchorSigner) only signs anchors and is not a store. In-memory anchor stores are strictly prohibited outside Development/Test.
 ProductionStorage_AuditChecksSkippedInTestEnvironment [Production]: OK
 GovernanceDbProvider_Unsupported [Production]: ValidationException: GovernanceDb provider 'Oracle' is not supported. Allowed values are 'PostgreSql' or 'SqlServer'.
 GovernanceDbProvider_Unsupported [Development]: ValidationException: GovernanceDb provider 'Oracle' is not supported. Allowed values are 'PostgreSql' or 'SqlServer'.

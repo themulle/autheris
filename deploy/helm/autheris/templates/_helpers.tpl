@@ -432,19 +432,17 @@ and the Kerberos keytab location. Rendered as the entries of a container "env" l
 
 {{/*
 Environment variables of the governance migration job beyond the shared gatewayEnv. The job starts the full host configuration, so the
-audit anchor startup check applies: it gets the signer when one is configured, otherwise a job-local anchor file on the /app/data emptyDir
-(the job never relies on a persisted anchor and never mounts the persistent volume claim). The keytab location matches the application.
+audit anchor startup check applies: it always gets a job-local anchor file on the /app/data emptyDir (a signer never replaces the anchor
+store) and the signer when one is configured. The job never relies on a persisted anchor and never mounts the persistent volume claim.
+The keytab location matches the application.
 */}}
 {{- define "autheris.jobEnv" -}}
 # The job never mounts the shared scratch claim and runs no async queries; it keeps the node-local directory.
 - name: Gateway__AsyncJobs__ScratchDirectory
   value: "/tmp/autheris-jobs"
-{{- $signer := .Values.gateway.audit.anchor.signerKey | default dict }}
 {{- include "autheris.auditSignerEnv" . }}
-{{- if not (or ($signer.keyVaultRef | default "" | toString | trim) ($signer.existingSecret | default "" | toString | trim)) }}
 - name: Gateway__Audit__ChainAnchorPath
   value: "/app/data/audit-chain.anchor"
-{{- end }}
 {{- include "autheris.kerberosKeytabEnv" . }}
 {{- end }}
 
@@ -630,12 +628,10 @@ An empty or whitespace-only string counts as missing. Renders nothing.
 {{- fail "gateway.security.grantRecordsSigningKey.existingSecret and .key are required when gateway.production.enforceRequiredSettings is true" -}}
 {{- end -}}
 {{- $anchor := .Values.gateway.audit.anchor -}}
-{{- $signer := $anchor.signerKey | default dict -}}
 {{- $pvc := $anchor.persistentVolumeClaim | default dict -}}
-{{- $hasSigner := or ($signer.keyVaultRef | default "" | toString | trim) (and ($signer.existingSecret | default "" | toString | trim) ($signer.key | default "" | toString | trim)) -}}
 {{- $hasClaim := $pvc.existingClaim | default "" | toString | trim -}}
-{{- if and (not $hasSigner) (not $hasClaim) -}}
-{{- fail "gateway.audit.anchor.signerKey (existingSecret or keyVaultRef) or gateway.audit.anchor.persistentVolumeClaim.existingClaim is required when gateway.production.enforceRequiredSettings is true" -}}
+{{- if not $hasClaim -}}
+{{- fail "gateway.audit.anchor.persistentVolumeClaim.existingClaim is required when gateway.production.enforceRequiredSettings is true (the anchor needs a persistent store; gateway.audit.anchor.signerKey only signs it)" -}}
 {{- end -}}
 {{- if $hasClaim -}}
 {{- $mount := clean ($pvc.mountPath | default "" | toString | trim) -}}

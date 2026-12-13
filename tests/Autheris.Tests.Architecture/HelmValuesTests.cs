@@ -205,6 +205,20 @@ public sealed class HelmValuesTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public void Production_guard_requires_an_anchor_store_and_never_accepts_the_signer_alone()
+    {
+        var guards = ExtractDefine(ChartText("templates/_helpers.tpl"), "autheris.requiredSettingsGuards");
+        guards.ShouldContain("gateway.audit.anchor.persistentVolumeClaim.existingClaim is required");
+        guards.ShouldNotContain("$hasSigner", customMessage: "a signer key only signs anchors; it must never satisfy the anchor store requirement");
+
+        // The migration job runs the full host startup: it always gets a job-local anchor file, also next to a signer.
+        var jobEnv = ExtractDefine(ChartText("templates/_helpers.tpl"), "autheris.jobEnv");
+        jobEnv.ShouldContain("- name: Gateway__Audit__ChainAnchorPath");
+        jobEnv.ShouldNotContain("if not (or ($signer");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public void SharedScratch_RendersOnlyInGatewayDeployment_NeverInMigrationJob()
     {
         var deployment = ChartText("templates/deployment.yaml");

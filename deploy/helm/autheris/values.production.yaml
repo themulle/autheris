@@ -103,9 +103,9 @@ gateway:
   #   --set gateway.security.hmacSecretExistingSecret=<secret> (key hmacKey)            or gateway.security.hmacSecretKeyVaultRef=<ref>
   #   --set gateway.security.bulkStreamSigningKey.existingSecret=<secret> (key bulkStreamSigningKey)
   #   --set gateway.security.grantRecordsSigningKey.existingSecret=<secret> (key grantRecordsSigningKey, PEM PKCS#8 P-256)
-  #   audit anchor, at least one of:
-  #     --set gateway.audit.anchor.signerKey.existingSecret=<secret> (key signerKey, PEM PKCS#8) or .keyVaultRef=<ref>   (recommended for HA)
-  #     --set gateway.audit.anchor.persistentVolumeClaim.existingClaim=<pvc>   (ReadWriteMany when replicas > 1)
+  #   audit anchor store (required): --set gateway.audit.anchor.persistentVolumeClaim.existingClaim=<pvc>   (ReadWriteMany when replicas > 1)
+  #   audit anchor signer (optional, recommended; signs the anchors, never replaces the store):
+  #     --set gateway.audit.anchor.signerKey.existingSecret=<secret> (key signerKey, PEM PKCS#8) or .keyVaultRef=<ref>
   #   kerberos only: --set gateway.authentication.kerberos.keytab.existingSecret=<secret> (key krb5.keytab, mounted read-only, mode 0400)
   # The governance connection string must use SSL Mode=VerifyFull. Mount a private CA with extraVolumes/extraVolumeMounts.
   # extraEnv entries that would override chart-managed or security-relevant variables fail the render; extraEnvFrom is operator-trusted.
