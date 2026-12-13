@@ -84,10 +84,8 @@ if command -v helm >/dev/null 2>&1; then
     BULK_KEY=(--set gateway.security.bulkStreamSigningKey.existingSecret=bulk-secret)
     GRANT_KEY=(--set gateway.security.grantRecordsSigningKey.existingSecret=grant-secret)
     ANCHOR_SIGNER=(--set gateway.audit.anchor.signerKey.existingSecret=anchor-secret)
-    # The anchor needs a persistent store; the signer only signs it and is never accepted on its own.
-    ANCHOR_STORE=(--set gateway.audit.anchor.persistentVolumeClaim.existingClaim=audit-pvc)
     KERB_TAB=(--set gateway.authentication.kerberos.keytab.existingSecret=krb-keytab)
-    BASE=("${BASE_CORE[@]}" "${BULK_KEY[@]}" "${GRANT_KEY[@]}" "${ANCHOR_STORE[@]}" "${ANCHOR_SIGNER[@]}")
+    BASE=("${BASE_CORE[@]}" "${BULK_KEY[@]}" "${GRANT_KEY[@]}" "${ANCHOR_SIGNER[@]}")
     # O-1: no implicit realm exists; every enabled provider needs an explicit realm of the matching kind, bound by fixedTenantId.
     REALM_ENTRA=(--set gateway.authentication.realms.workforce.kind=EntraWorkforce --set gateway.authentication.realms.workforce.fixedTenantId=corp)
     REALM_ADFS=(--set gateway.authentication.realms.adfsrealm.kind=Adfs --set gateway.authentication.realms.adfsrealm.fixedTenantId=corp)
@@ -185,11 +183,9 @@ if command -v helm >/dev/null 2>&1; then
     # fails closed while a required setting is missing, empty or whitespace-only.
     expect_failure "missing hmac" "gateway.security.hmacSecretExistingSecret" "${BASE[@]}" "${ENTRA[@]}" --set gateway.security.hmacSecretExistingSecret=null
     expect_failure "empty-string hmac" "gateway.security.hmacSecretExistingSecret" "${BASE[@]}" "${ENTRA[@]}" --set-string 'gateway.security.hmacSecretExistingSecret=   '
-    expect_failure "missing bulkstream key" "gateway.security.bulkStreamSigningKey.existingSecret" "${BASE_CORE[@]}" "${GRANT_KEY[@]}" "${ANCHOR_STORE[@]}" "${ENTRA[@]}"
-    expect_failure "missing grantrecords key" "gateway.security.grantRecordsSigningKey.existingSecret" "${BASE_CORE[@]}" "${BULK_KEY[@]}" "${ANCHOR_STORE[@]}" "${ENTRA[@]}"
+    expect_failure "missing bulkstream key" "gateway.security.bulkStreamSigningKey.existingSecret" "${BASE_CORE[@]}" "${GRANT_KEY[@]}" "${ANCHOR_SIGNER[@]}" "${ENTRA[@]}"
+    expect_failure "missing grantrecords key" "gateway.security.grantRecordsSigningKey.existingSecret" "${BASE_CORE[@]}" "${BULK_KEY[@]}" "${ANCHOR_SIGNER[@]}" "${ENTRA[@]}"
     expect_failure "missing audit anchor" "gateway.audit.anchor" "${BASE_CORE[@]}" "${BULK_KEY[@]}" "${GRANT_KEY[@]}" "${ENTRA[@]}"
-    expect_failure "audit anchor signer without a persistent store" "gateway.audit.anchor.persistentVolumeClaim.existingClaim is required" \
-        "${BASE_CORE[@]}" "${BULK_KEY[@]}" "${GRANT_KEY[@]}" "${ANCHOR_SIGNER[@]}" "${ENTRA[@]}"
     expect_failure "missing keytab (kerberos)" "gateway.authentication.kerberos.keytab" "${BASE[@]}" "${REALM_KRB[@]}" --set gateway.authentication.kerberos.enabled=true
     expect_failure "extraEnv ASPNETCORE_ENVIRONMENT denied" "reserved environment variable name" "${BASE[@]}" "${ENTRA[@]}" \
         --set 'extraEnv[0].name=ASPNETCORE_ENVIRONMENT' --set 'extraEnv[0].value=Development'
@@ -251,8 +247,7 @@ if command -v helm >/dev/null 2>&1; then
         JOB_BLOCK="$(job_block "${JOBSIG}")"
         grep -A3 'name: AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY$' <<<"${JOB_BLOCK}" | grep -q 'secretKeyRef:' || { echo "ERROR: migration job lacks the anchor signer secretKeyRef" >&2; FAILURES=$((FAILURES + 1)); }
         grep -q 'name: Gateway__Audit__ChainAnchorSignerKeyVaultRef$' <<<"${JOB_BLOCK}" || { echo "ERROR: migration job lacks the anchor signer reference" >&2; FAILURES=$((FAILURES + 1)); }
-        grep -q 'value: "/app/data/audit-chain.anchor"' <<<"${JOB_BLOCK}" || { echo "ERROR: migration job lacks the job-local ChainAnchorPath next to the signer" >&2; FAILURES=$((FAILURES + 1)); }
-        if grep -q 'persistentVolumeClaim' <<<"${JOB_BLOCK}"; then echo "ERROR: migration job must not mount the anchor volume claim" >&2; FAILURES=$((FAILURES + 1)); fi
+        if grep -q 'ChainAnchorPath' <<<"${JOB_BLOCK}"; then echo "ERROR: migration job must not set ChainAnchorPath when a signer is configured" >&2; FAILURES=$((FAILURES + 1)); fi
     fi
     if ! JOBPVC="$(render "${BASE_CORE[@]}" "${BULK_KEY[@]}" "${GRANT_KEY[@]}" "${ENTRA[@]}" --set governanceMigrationJob.enabled=true \
             --set gateway.audit.anchor.persistentVolumeClaim.existingClaim=audit-pvc)"; then

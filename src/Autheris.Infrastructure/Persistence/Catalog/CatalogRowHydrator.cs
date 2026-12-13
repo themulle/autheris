@@ -369,28 +369,6 @@ internal static partial class CatalogRowHydrator
         return epochs;
     }
 
-    /// <summary>Policy epoch rows written at or after <paramref name="since"/> (same statement on PostgreSQL and SQL Server).</summary>
-    internal static async Task<IReadOnlyList<PolicyEpochStamp>> GetPolicyEpochsUpdatedSinceAsync(
-        DbConnection conn,
-        DateTimeOffset since,
-        CancellationToken ct)
-    {
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT table_id, domain, schema_name, table_name, epoch FROM POLICY_EPOCHS WHERE updated_at >= @since";
-        cmd.AddBound("@since", UtcTimestamp.ToDb(since));
-        var rows = new List<PolicyEpochStamp>();
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            rows.Add(new PolicyEpochStamp(
-                Convert.ToString(reader.GetValue(0), CultureInfo.InvariantCulture) ?? string.Empty,
-                new TableIdentifier(reader.GetString(1), reader.GetString(2), reader.GetString(3)),
-                Convert.ToInt64(reader.GetValue(4), CultureInfo.InvariantCulture)));
-        }
-
-        return rows;
-    }
-
     internal static async Task<long> GetTableEpochAsync(
         DbConnection conn,
         string sql,

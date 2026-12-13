@@ -263,8 +263,8 @@ gateway:
     # those keys have expired (90 days by default). Never delete or re-key the previous Secret while it is listed.
     previousCertificates: []
 
-  # Audit chain anchor. Production needs a persistent anchor store: the persistent volume claim below is required; the signer key is an
-  # optional add-on that signs every anchor and never replaces the store.
+  # Audit chain anchor. Production needs a persistent anchor store: the anchor file on a persistent volume claim. The signer key is an
+  # add-on that signs every anchor and never replaces the store: with a signer and no existingClaim the chart creates the claim below.
   audit:
     anchor:
       # Optional (recommended): signs every anchor with this external PEM PKCS#8 key (Gateway:Audit:ChainAnchorSignerKeyVaultRef), so an
@@ -274,13 +274,20 @@ gateway:
         existingSecret: ""
         key: "signerKey"
         keyVaultRef: ""
-      # Required in production: file anchor (Gateway:Audit:ChainAnchorPath) on an existing PersistentVolumeClaim. Use a ReadWriteMany
-      # claim when replicas > 1.
+      # File anchor (Gateway:Audit:ChainAnchorPath) on an existing PersistentVolumeClaim (required in production unless a signer key is
+      # set, then the chart creates one). Use a ReadWriteMany claim when replicas > 1.
       # The mount path must not be /app/data or /tmp (both are ephemeral emptyDirs).
       persistentVolumeClaim:
         existingClaim: ""
         mountPath: "/var/lib/autheris/audit"
         fileName: "audit-chain.anchor"
+        # Used only when a signer key is set and existingClaim is empty: the chart creates "<fullname>-audit-anchor" (kept on uninstall).
+        # Every replica writes the same anchor file, so with more than one replica the storage class must support ReadWriteMany
+        # (set storageClassName to such a class; the cluster default class often only offers ReadWriteOnce and the claim stays Pending).
+        create:
+          accessMode: "ReadWriteMany"
+          storageClassName: ""
+          size: "1Gi"
 
   # Governance Database Configuration
   governanceDb:

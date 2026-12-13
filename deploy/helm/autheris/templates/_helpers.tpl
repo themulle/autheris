@@ -346,6 +346,29 @@ NF-HA-01 wiring (ARCH-MNT-06-FU-04): renders the four Gateway__HighAvailability_
 {{- end }}
 
 {{/*
+Name of the audit anchor PersistentVolumeClaim, empty when none: gateway.audit.anchor.persistentVolumeClaim.existingClaim, otherwise, when an
+anchor signer is configured, the claim the chart creates for the anchor file (a signer only signs anchors and never replaces the store).
+*/}}
+{{- define "autheris.auditAnchorClaim" -}}
+{{- $anchor := .Values.gateway.audit.anchor | default dict -}}
+{{- $pvc := $anchor.persistentVolumeClaim | default dict -}}
+{{- $existing := $pvc.existingClaim | default "" | toString | trim -}}
+{{- if $existing -}}
+{{- $existing -}}
+{{- else if include "autheris.auditAnchorSignerConfigured" . -}}
+{{- printf "%s-audit-anchor" (include "autheris.fullname" .) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+"true" when an audit anchor signer (Key Vault reference or existing Secret) is configured, empty otherwise.
+*/}}
+{{- define "autheris.auditAnchorSignerConfigured" -}}
+{{- $signer := (.Values.gateway.audit.anchor | default dict).signerKey | default dict -}}
+{{- if or ($signer.keyVaultRef | default "" | toString | trim) ($signer.existingSecret | default "" | toString | trim) -}}true{{- end -}}
+{{- end }}
+
+{{/*
 Audit chain anchor signer environment (secretKeyRef or Key Vault reference). Used by the application container and the migration job.
 */}}
 {{- define "autheris.auditSignerEnv" -}}
@@ -423,7 +446,7 @@ and the Kerberos keytab location. Rendered as the entries of a container "env" l
   value: "/tmp/autheris-jobs"
 {{- end }}
 {{- $pvc := .Values.gateway.audit.anchor.persistentVolumeClaim | default dict }}
-{{- if ($pvc.existingClaim | default "" | toString | trim) }}
+{{- if include "autheris.auditAnchorClaim" . }}
 - name: Gateway__Audit__ChainAnchorPath
   value: {{ printf "%s/%s" (clean ($pvc.mountPath | default "" | toString | trim)) ($pvc.fileName | default "" | toString | trim) | quote }}
 {{- end }}
@@ -432,17 +455,22 @@ and the Kerberos keytab location. Rendered as the entries of a container "env" l
 
 {{/*
 Environment variables of the governance migration job beyond the shared gatewayEnv. The job starts the full host configuration, so the
-audit anchor startup check applies: it always gets a job-local anchor file on the /app/data emptyDir (a signer never replaces the anchor
-store) and the signer when one is configured. The job never relies on a persisted anchor and never mounts the persistent volume claim.
-The keytab location matches the application.
+audit anchor startup check applies and needs a store (a signer never replaces it): with a signer the job gets the signer and a job-local
+WORM anchor directory, otherwise a job-local anchor file, both on the /app/data emptyDir. The job never relies on a persisted anchor and
+never mounts the anchor volume claim. The keytab location matches the application.
 */}}
 {{- define "autheris.jobEnv" -}}
 # The job never mounts the shared scratch claim and runs no async queries; it keeps the node-local directory.
 - name: Gateway__AsyncJobs__ScratchDirectory
   value: "/tmp/autheris-jobs"
 {{- include "autheris.auditSignerEnv" . }}
+{{- if include "autheris.auditAnchorSignerConfigured" . }}
+- name: Gateway__Audit__ChainAnchorWormDirectory
+  value: "/app/data/audit-anchor-worm"
+{{- else }}
 - name: Gateway__Audit__ChainAnchorPath
   value: "/app/data/audit-chain.anchor"
+{{- end }}
 {{- include "autheris.kerberosKeytabEnv" . }}
 {{- end }}
 
@@ -592,7 +620,7 @@ Each failure names the values path to set and never prints a value. Renders noth
 {{- $otherMounts = append $otherMounts (include "autheris.sharedScratchMountPath" .) -}}
 {{- end -}}
 {{- $anchorPvc := .Values.gateway.audit.anchor.persistentVolumeClaim | default dict -}}
-{{- if ($anchorPvc.existingClaim | default "" | toString | trim) -}}
+{{- if include "autheris.auditAnchorClaim" . -}}
 {{- $otherMounts = append $otherMounts (clean ($anchorPvc.mountPath | default "" | toString | trim)) -}}
 {{- end -}}
 {{- $keytabValues := .Values.gateway.authentication.kerberos.keytab | default dict -}}
@@ -629,9 +657,9 @@ An empty or whitespace-only string counts as missing. Renders nothing.
 {{- end -}}
 {{- $anchor := .Values.gateway.audit.anchor -}}
 {{- $pvc := $anchor.persistentVolumeClaim | default dict -}}
-{{- $hasClaim := $pvc.existingClaim | default "" | toString | trim -}}
+{{- $hasClaim := include "autheris.auditAnchorClaim" . -}}
 {{- if not $hasClaim -}}
-{{- fail "gateway.audit.anchor.persistentVolumeClaim.existingClaim is required when gateway.production.enforceRequiredSettings is true (the anchor needs a persistent store; gateway.audit.anchor.signerKey only signs it)" -}}
+{{- fail "gateway.audit.anchor.persistentVolumeClaim.existingClaim (or gateway.audit.anchor.signerKey, for which the chart creates the anchor claim) is required when gateway.production.enforceRequiredSettings is true: the anchor needs a persistent store" -}}
 {{- end -}}
 {{- if $hasClaim -}}
 {{- $mount := clean ($pvc.mountPath | default "" | toString | trim) -}}

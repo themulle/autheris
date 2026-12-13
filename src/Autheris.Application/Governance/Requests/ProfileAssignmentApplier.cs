@@ -182,7 +182,7 @@ public sealed class ProfileAssignmentApplier(
             if (_assignmentStore is not null)
             {
                 // A pattern grant has no table: the store advances the catalog version instead of a table epoch (issue #1044).
-                await _assignmentStore.IncrementTableEpochInTransactionAsync(transaction.Transaction, tableIdentifier, ct).ConfigureAwait(false);
+                await _assignmentStore.IncrementTableEpochInTransactionAsync(transaction.Transaction, req.TenantId, tableIdentifier, ct).ConfigureAwait(false);
             }
 
             if (_extrasWriter is not null && consent.WriteRules.Count > 0)
@@ -256,7 +256,7 @@ public sealed class ProfileAssignmentApplier(
             transaction.Transaction, existing, req.Id, owners, approved.DecidedBy, approved.DecidedAt, ct).ConfigureAwait(false);
 
         // New approving owners can make the pattern grant apply to more tables (issue #1044).
-        await _assignmentStore.IncrementTableEpochInTransactionAsync(transaction.Transaction, existing.TableIdentifier, ct).ConfigureAwait(false);
+        await _assignmentStore.IncrementTableEpochInTransactionAsync(transaction.Transaction, req.TenantId, existing.TableIdentifier, ct).ConfigureAwait(false);
 
         return
         [

@@ -629,18 +629,7 @@ public interface IPolicyEpochRepository
 {
     Task<long> GetTableEpochAsync(TableIdentifier table, CancellationToken ct = default);
     Task<long> IncrementTableEpochAsync(TableIdentifier table, CancellationToken ct = default);
-
-    /// <summary>
-    /// The policy epochs whose row was written at or after <paramref name="since"/> (the epoch is bumped inside the governance write
-    /// transaction, so a committed revocation is visible here even when its post-commit cache invalidation never ran). A store without
-    /// this read throws <see cref="NotSupportedException"/>, which keeps the caches that depend on it failing closed.
-    /// </summary>
-    Task<IReadOnlyList<PolicyEpochStamp>> GetTableEpochsUpdatedSinceAsync(DateTimeOffset since, CancellationToken ct = default) =>
-        throw new NotSupportedException("This governance store does not expose policy epoch changes.");
 }
-
-/// <summary>One committed policy epoch: the table row id, the table and its epoch.</summary>
-public sealed record PolicyEpochStamp(string TableId, TableIdentifier Table, long Epoch);
 
 public interface IConsentApprovalRepository
 {

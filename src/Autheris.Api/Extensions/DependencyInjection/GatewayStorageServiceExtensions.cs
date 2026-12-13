@@ -81,10 +81,12 @@ public static class GatewayStorageServiceExtensions
             // accelerates their invalidation. Every replica reads them periodically, so a lost post-commit Redis bump is repaired.
             services.AddHostedService(sp => new PolicyEpochDatabaseReconciler(
                 sp.GetRequiredService<EpochValidationService>(),
-                () => sp.GetService<IPolicyEpochRepository>(),
+                () => sp.GetService<IPolicyEpochChangeReader>(),
                 sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>(),
                 sp.GetService<TimeProvider>(),
-                sp.GetService<Microsoft.Extensions.Logging.ILogger<PolicyEpochDatabaseReconciler>>()));
+                sp.GetService<Microsoft.Extensions.Logging.ILogger<PolicyEpochDatabaseReconciler>>(),
+                tenant => sp.GetService<Autheris.Application.Policy.Services.AccessProfileCache>()?.InvalidateTenant(tenant),
+                () => sp.GetService<Autheris.Application.Policy.Services.AccessProfileCache>()?.InvalidateAll()));
         }
 
         services.AddSingleton<IParameterBudgetProvider, DatabaseParameterBudgetProvider>();

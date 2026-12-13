@@ -115,6 +115,17 @@ public interface IProfileAssignmentStore
         TableIdentifier table,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Advances the table epoch (or, for a pattern grant, the catalog version) and the governance epoch of <paramref name="tenant"/> inside
+    /// <paramref name="transaction"/>, so other replicas observe the change from the database even when the post-commit invalidation
+    /// never runs. A store without a tenant epoch only advances the table epoch.
+    /// </summary>
+    Task IncrementTableEpochInTransactionAsync(
+        DbTransaction transaction,
+        TenantId tenant,
+        TableIdentifier table,
+        CancellationToken ct = default) => IncrementTableEpochInTransactionAsync(transaction, table, ct);
+
     Task RecordAuditInTransactionAsync(
         DbTransaction transaction,
         AuditLogEntry entry,
