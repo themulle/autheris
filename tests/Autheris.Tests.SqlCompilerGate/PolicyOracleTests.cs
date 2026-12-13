@@ -57,7 +57,7 @@ public sealed class PolicyOracleTests
     {
         var oracle = new PolicyOracle(PolicyScenario.TenantConsentMask);
         object?[] Order(long id, string region) =>
-            [id, tenant, 1L, 10m, "open", region, "sales", new DateTime(2024, 1, 1), GateModel.EmailOf("orders", id), GateModel.MarkerOf("orders", id)];
+            [id, 1L, 10m, "open", region, "sales", new DateTime(2024, 1, 1), GateModel.EmailOf("orders", id), GateModel.MarkerOf("orders", id)];
 
         // changing the own, visible row is fine
         oracle.CheckWrite([new Harness.RowChange('-', "orders", Order(1, "EU")), new Harness.RowChange('+', "orders", Order(1, "EU"))]).ShouldBeEmpty();

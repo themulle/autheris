@@ -164,7 +164,7 @@ public sealed class CdcStreamAdminEndpointsTests : IDisposable
     {
         // k1 wraps "good"; the KEK of "lost" is gone (KEK loss).
         var crypto = new CdcStreamCrypto(_keyring, Microsoft.Extensions.Logging.Abstractions.NullLogger<CdcStreamCrypto>.Instance);
-        var good = await crypto.ProtectEventAsync(Id, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, new byte[] { 1 });
+        var good = await crypto.ProtectEventAsync(Id, 1, CdcStreamEventKind.Change, null, new byte[] { 1 });
         _keys.Keys.Add(new CdcWrappedKey(Id, "lost", CdcKeyPurpose.Payload, "k-gone", new byte[60], DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
         var store = Substitute.For<ICdcStreamStore>();
         store.GetStreamAsync(Id, Arg.Any<CancellationToken>()).Returns(_store.Descriptor);

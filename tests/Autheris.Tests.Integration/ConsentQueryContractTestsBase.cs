@@ -22,9 +22,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
         Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, sid),
-                new System.Security.Claims.Claim("tenant_id", tenant.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, sid)            ], "test")));
 
     protected IGovernanceRepository Repo { get; private set; } = null!;
 
@@ -116,7 +114,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
     {
         var set = subjects.Select(s => new Sid(s)).ToHashSet();
         return seed.Consents
-            .Where(c => !seed.Revoked.Contains(c.Id) && c.TableId == seed.TableId && (tenant == null || c.TenantId == tenant))
+            .Where(c => !seed.Revoked.Contains(c.Id) && c.TableId == seed.TableId)
             .Where(c => seed.Now < c.ValidTo && !(seed.Now < c.ValidFrom && c.Effect != ConsentEffect.Deny))
             .Where(c => c.GranteeSid != null && set.Contains(c.GranteeSid.Value))
             .Select(c => c.Id).ToHashSet();
@@ -204,7 +202,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
 
         result.ShouldContain(c => c.Effect == ConsentEffect.Deny && c.ValidFrom > seed.Now);
         result.ShouldNotContain(c => c.Effect == ConsentEffect.Allow && c.ValidFrom > seed.Now);
-        result.ShouldAllBe(c => c.TableId == seed.TableId && c.TenantId == TenantA);
+        result.ShouldAllBe(c => c.TableId == seed.TableId);
     }
 
     [Fact]
@@ -241,7 +239,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
         if (!Available) return;
         var seed = await SeedAsync();
         var alice = new Sid("S-1-5-21-Alice");
-        var old = seed.Consents.First(c => c.TenantId == TenantA && c.GranteeSid?.Value == "S-1-5-21-Alice" && c.Effect == ConsentEffect.Allow && c.ValidFrom < seed.Now && c.ValidTo > seed.Now);
+        var old = seed.Consents.First(c => c.GranteeSid?.Value == "S-1-5-21-Alice" && c.Effect == ConsentEffect.Allow && c.ValidFrom < seed.Now && c.ValidTo > seed.Now);
         var before = await Repo.GetTableEpochAsync(seed.Table);
 
         await Repo.ReplaceConsentsAsync([old.Id], [NewConsent(seed, GranteeType.User, "S-1-5-21-Dave"), NewConsent(seed, GranteeType.User, "S-1-5-21-Erin")], alice, "apply", TenantAuthority(alice.Value));
@@ -261,9 +259,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
         var caller = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
         [
             new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-MANIFEST-ADMIN"),
-            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin"),
-            new System.Security.Claims.Claim("tenant_id", TenantA.Value)
-        ], "test"));
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin")        ], "test"));
         var policy = new DeclarativeConsentPolicy(seed.Table.Domain, seed.Table.Schema, seed.Table.TableName, "Group", "S-1-5-21-MANIFEST-GROUP", "Allow", Description: "integration test grant", ValidUntil: DateTimeOffset.UtcNow.AddDays(30));
         var epochBefore = await Repo.GetTableEpochAsync(seed.Table);
 
@@ -287,7 +283,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
     {
         if (!Available) return;
         var seed = await SeedAsync();
-        var old = seed.Consents.First(c => c.TenantId == TenantA && c.GranteeSid?.Value == "S-1-5-21-Alice" && c.Effect == ConsentEffect.Allow && c.ValidFrom < seed.Now && c.ValidTo > seed.Now);
+        var old = seed.Consents.First(c => c.GranteeSid?.Value == "S-1-5-21-Alice" && c.Effect == ConsentEffect.Allow && c.ValidFrom < seed.Now && c.ValidTo > seed.Now);
         var before = await Repo.GetTableEpochAsync(seed.Table);
         var clash = new Consent
         {
@@ -307,7 +303,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
     {
         if (!Available) return;
         var seed = await SeedAsync();
-        var old = seed.Consents.First(c => c.TenantId == TenantA && c.GranteeSid?.Value == "S-1-5-21-Alice" && c.Effect == ConsentEffect.Allow && c.ValidFrom < seed.Now && c.ValidTo > seed.Now);
+        var old = seed.Consents.First(c => c.GranteeSid?.Value == "S-1-5-21-Alice" && c.Effect == ConsentEffect.Allow && c.ValidFrom < seed.Now && c.ValidTo > seed.Now);
         var stranger = TenantAuthority("S-1-5-21-STRANGER");
         var aliceAuth = TenantAuthority("S-1-5-21-Alice");
 
@@ -377,7 +373,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
     {
         if (!Available) return;
         var seed = await SeedAsync();
-        var expected = seed.Consents.Where(c => c.TenantId == TenantA && c.TableId == seed.TableId).Select(c => c.Id).ToHashSet();
+        var expected = seed.Consents.Where(c => c.TableId == seed.TableId).Select(c => c.Id).ToHashSet();
         var query = new Autheris.Application.Governance.Paging.ConsentPageQuery(Table: seed.Table, IncludeInactive: true, PageSize: 4);
 
         var seen = new List<Guid>();
@@ -385,7 +381,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
         do
         {
             var page = await Repo.GetConsentPageAsync(query with { AfterId = after });
-            page.Items.ShouldAllBe(c => c.TenantId == TenantA && c.TableId == seed.TableId);
+            page.Items.ShouldAllBe(c => c.TableId == seed.TableId);
             seen.AddRange(page.Items.Select(c => c.Id));
             after = page.NextAfterId;
         }
@@ -420,7 +416,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
             targets.Add(c.Id);
         }
 
-        var decoys = seed.Consents.Where(c => c.TenantId != TenantA || c.TableId != seed.TableId).Select(c => c.Id).ToHashSet();
+        var decoys = seed.Consents.Where(c => c.TableId != seed.TableId).Select(c => c.Id).ToHashSet();
         var visited = new List<Guid>();
         Guid? after = null;
         do

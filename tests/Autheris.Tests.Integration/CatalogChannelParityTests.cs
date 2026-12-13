@@ -146,7 +146,6 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
-        if (tenant != null)
         {
             client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         }
@@ -292,7 +291,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
 
         await repo.ChangeDatasetTagsAsync(SummaryT, ["finance"], [], admin);
 
-        if (openDomainTenant is { } tenant && openTables.Length > 0)
+        if (openTables.Length > 0)
         {
             var domains = scope.ServiceProvider.GetRequiredService<IGovernanceDomainRepository>();
             await CatalogVisibilitySeeding.SeedOpenDomainAsync(

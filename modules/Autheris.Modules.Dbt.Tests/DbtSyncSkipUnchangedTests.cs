@@ -67,9 +67,7 @@ public sealed class DbtSyncSkipUnchangedTests
         {
             var options = new GatewayOptions
             {
-                Dbt = new DbtOptions { CreateMissingTables = true, ActivateNewTables = false },
-                Tenancy = new TenancyOptions { DefaultTenantId = "warehouse" }
-            };
+                Dbt = new DbtOptions { CreateMissingTables = true, ActivateNewTables = false }            };
             options.DataSources.Connections["warehouse"] = new DataSourceConnectionOptions { Provider = "PostgreSql" };
             ColumnService = new InMemoryColumnClassificationService(
                 ClassificationRows,

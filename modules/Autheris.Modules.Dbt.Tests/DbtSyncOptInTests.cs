@@ -247,7 +247,6 @@ public sealed class DbtSyncOptInTests
 
         var stored = repo.Peek(Id("tabc100999"))!;
         stored.Table.ShouldBe(orphan.Table with { IsActive = false });
-        stored.OwnerTenantId.ShouldBe(orphan.OwnerTenantId);
         stored.Columns.Select(c => c.Id).ShouldBe(orphan.Columns.Select(c => c.Id));
         repo.UpsertedTables.Where(t => t.Identifier == Id("tabc100999")).ShouldAllBe(t => !t.Table.IsActive);
     }
@@ -300,7 +299,7 @@ public sealed class DbtSyncOptInTests
 
         var records = audit.Entries.Where(e => e.EventType == AuditEventTypes.DbtOrphanDeactivated).ToList();
         records.Select(e => e.TargetTable).Order().ShouldBe(["warehouse.erp.tabc100998", "warehouse.erp.tabc100999"]);
-        records.ShouldAllBe(e => e.ActorSid == new Sid("S-1-5-21-TEST") && e.Decision == AuditDecisions.Allow && e.TenantId == new TenantId("warehouse"));
+        records.ShouldAllBe(e => e.ActorSid == new Sid("S-1-5-21-TEST") && e.Decision == AuditDecisions.Allow);
         records[0].DetailsJson!.ShouldContain("source.pkg.erp.tabc10099");
     }
 

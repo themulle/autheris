@@ -184,7 +184,6 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-DML-WRITER"),
-                new Claim("tenant_id", Tenant),
                 new Claim(ClaimTypes.Role, WriterRole),
                 new Claim("scp", "Sql.Write"),
                 GroupResolutionClaims.CreateMarker(),

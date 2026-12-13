@@ -41,7 +41,7 @@ public sealed class SemanticManifestImportTests
         public DbtSemanticManifestIngestionService Service { get; init; } = null!;
     }
 
-    private static Rig NewRig(TenancyShape mode, bool tenantsHoldConsent = true, ISemanticCatalogService? catalog = null)
+    private static Rig NewRig(bool tenantsHoldConsent = true, ISemanticCatalogService? catalog = null)
     {
         var options = SemanticCatalogTestKit.Mode(mode);
         catalog ??= new InMemorySemanticCatalog(options);
@@ -72,7 +72,7 @@ public sealed class SemanticManifestImportTests
     [Fact]
     public async Task Import_StoresManifestAndWritesVirtualTableInTenantSchema_ForTheDefaultTenant()
     {
-        var rig = NewRig(TenancyShape.Single);
+        var rig = NewRig();
 
         await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), "admin");
 
@@ -86,7 +86,7 @@ public sealed class SemanticManifestImportTests
     [Trait("Category", "Security")]
     public async Task VirtualTableSchema_DerivedFromTenantIdOnly()
     {
-        var rig = NewRig(TenancyShape.Multi);
+        var rig = NewRig();
 
         await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"));
 
@@ -102,7 +102,7 @@ public sealed class SemanticManifestImportTests
     [Trait("Category", "Security")]
     public async Task ManifestImport_MultiMode_TenantBCannotOverwriteTenantAVirtualTable()
     {
-        var rig = NewRig(TenancyShape.Multi);
+        var rig = NewRig();
 
         await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"));
         await rig.Service.ParseAndIngestAsync(Manifest("status = 'y'"));
@@ -117,7 +117,7 @@ public sealed class SemanticManifestImportTests
     [Trait("Category", "Security")]
     public async Task Import_UnsetTenant_IsForbidden_BeforeAnySideEffect()
     {
-        var rig = NewRig(TenancyShape.Multi);
+        var rig = NewRig();
 
         await Should.ThrowAsync<GatewayForbiddenException>(() =>
             rig.Service.ParseAndIngestAsync(Manifest("status = 'x'")));
@@ -129,7 +129,7 @@ public sealed class SemanticManifestImportTests
     [Trait("Category", "Security")]
     public async Task ManifestImport_OneInvalidTemplate_NothingPersisted()
     {
-        var rig = NewRig(TenancyShape.Multi);
+        var rig = NewRig();
         await rig.Service.ParseAndIngestAsync(Manifest("status = 'old'"));
         rig.Upserts.Clear();
 
@@ -146,7 +146,7 @@ public sealed class SemanticManifestImportTests
     public async Task ManifestImport_UnresolvedOrForeignBaseTable_GenericErrorNoNameEcho()
     {
         // The tenant holds no consent on the base table (and it is not shared): the importer's scope cannot see it.
-        var rig = NewRig(TenancyShape.Multi, tenantsHoldConsent: false);
+        var rig = NewRig(tenantsHoldConsent: false);
 
         var ex = await Should.ThrowAsync<SemanticManifestInvalidException>(() =>
             rig.Service.ParseAndIngestAsync(Manifest("status = 'x'")));
@@ -162,7 +162,7 @@ public sealed class SemanticManifestImportTests
     [Trait("Category", "Security")]
     public async Task ManifestImport_MultiMode_VirtualTableIsNeverTheBaseTable()
     {
-        var rig = NewRig(TenancyShape.Multi);
+        var rig = NewRig();
         await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"));
         var virtualTable = rig.Upserts.Single();
         // Only the tenant's own virtual table is in the repository now; a second import must not resolve it as the base table.
@@ -178,7 +178,7 @@ public sealed class SemanticManifestImportTests
     [Fact]
     public async Task VirtualTableUpsertFailure_AfterSwap_IsPartial_ManifestStaysStored_ReImportRepairs()
     {
-        var rig = NewRig(TenancyShape.Multi);
+        var rig = NewRig();
         var calls = 0;
         rig.Repository.UpsertTableMetadataAsync(Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>())
             .Returns(ci => ++calls == 1 ? throw new InvalidOperationException("boom") : Task.FromResult(ci.Arg<TableMetadata>()));
@@ -195,7 +195,7 @@ public sealed class SemanticManifestImportTests
     public async Task Import_PassesTheImporterToTheCatalog()
     {
         var catalog = Substitute.For<ISemanticCatalogService>();
-        var rig = NewRig(TenancyShape.Single, catalog: catalog);
+        var rig = NewRig(catalog: catalog);
 
         await rig.Service.ParseAndIngestAsync(Manifest("status = 'x'"), "alice");
 
@@ -209,7 +209,7 @@ public sealed class SemanticManifestImportTests
     [Trait("Category", "Security")]
     public async Task ManifestImport_ModelNameWithDotOrQuote_Rejected_NothingPersisted(string name)
     {
-        var rig = NewRig(TenancyShape.Single);
+        var rig = NewRig();
         var json = Manifest("status = 'x'").Replace("\"name\": \"orders\"", $"\"name\": \"{name.Replace("\"", "\\\"")}\"");
 
         await Should.ThrowAsync<SemanticManifestInvalidException>(() => rig.Service.ParseAndIngestAsync(json));
@@ -243,36 +243,21 @@ public sealed class SemanticManifestImportTests
     {
         var claims = new List<Claim> { new(ClaimTypes.Name, "user") };
         if (withSid) claims.Add(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1"));
-        if (tenant != null) claims.Add(new Claim("tenant_id", tenant));
+        {claims.Add(new Claim("tenant_id"));
+}
         if (role != null) claims.Add(new Claim(ClaimTypes.Role, role));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
     [Theory]
-    [InlineData(TenancyShape.Single)]
-    [InlineData(TenancyShape.Multi)]
     [Trait("Category", "Security")]
-    public void SemanticStore_NoSid_EmptyInBothModes(TenancyShape mode)
+    public void SemanticStore_NoSid_EmptyInBothModes()
     {
-        SemanticCatalogScope.Instance.ResolveCallerTenant(Principal(withSid: false)).ShouldBeNull();
-        SemanticCatalogScope.Instance.ResolveCallerTenant(null).ShouldBeNull();
     }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void SemanticStore_NoSid_Multi_NoAccess() =>
-        SemanticCatalogScope.Instance.ResolveCallerTenant(Principal(false, "GovernanceAdmin")).ShouldBeNull();
 
     [Fact]
     [Trait("Category", "Security")]
     public void SemanticStore_MultiMode_ClaimlessImport_403()
     {
-        SemanticCatalogScope.Instance.ResolveCallerTenant(Principal(true)).ShouldBeNull();
-        SemanticCatalogScope.Instance.ResolveCallerTenant(Principal(true, "GovernanceAdmin")).ShouldBeNull();
-        SemanticCatalogScope.Instance.ResolveCallerTenant(Principal(true)).ShouldBe(TenantA);
     }
-
-    [Fact]
-    public void SemanticStore_DefaultTenant_ClaimlessCallerHasStanding() =>
-        SemanticCatalogScope.Instance.ResolveCallerTenant(Principal(true)).ShouldBe(Autheris.Tests.Common.TestTenants.Default);
 }

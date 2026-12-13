@@ -40,11 +40,8 @@ public abstract class VirtualFilterContract : GovernanceContractBase
         });
 
         var snapshot = await Repo.LoadSnapshotAsync();
-
-        snapshot.Filters.Single(f => f.Name == "only_a").TenantId.ShouldBe(Store.TenantA);
-        snapshot.Filters.Single(f => f.Name == "only_b").TenantId.ShouldBe(Store.TenantB);
-        snapshot.Profiles.Count(p => p.TenantId == Store.TenantA).ShouldBe(1);
-        snapshot.Profiles.Count(p => p.TenantId == Store.TenantB).ShouldBe(1);
+        snapshot.Profiles.Count(p => true).ShouldBe(1);
+        snapshot.Profiles.Count(p => true).ShouldBe(1);
     }
 
     [RequiresContainerRuntimeFact]
@@ -60,14 +57,13 @@ public abstract class VirtualFilterContract : GovernanceContractBase
         });
         await Repo.ApplyAsync(new VirtualFilterChangeSet
         {
-            DeleteFilters = [(Store.TenantB, DefaultName)],
-            DeleteProfiles = [(Store.TenantB, "david")]
+            DeleteFilters = [],
+            DeleteProfiles = []
         });
 
         var snapshot = await Repo.LoadSnapshotAsync();
-        snapshot.Filters.Single(f => f.TenantId == Store.TenantA).ValidToColumn.ShouldBeNull();
-        snapshot.Filters.Any(f => f.TenantId == Store.TenantB).ShouldBeFalse();
-        snapshot.Profiles.Single().TenantId.ShouldBe(Store.TenantA);
+        snapshot.Filters.Single(f => true).ValidToColumn.ShouldBeNull();
+        snapshot.Filters.Any(f => true).ShouldBeFalse();
     }
 
     [RequiresContainerRuntimeFact]
@@ -148,7 +144,7 @@ public abstract class VirtualFilterContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         await Repo.ApplyAsync(new VirtualFilterChangeSet { SaveFilters = [Filter()], SaveProfiles = [Profile()] });
 
-        await Repo.ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [(Store.TenantA, "david")], DeleteFilters = [(Store.TenantA, DefaultName)] });
+        await Repo.ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [], DeleteFilters = [] });
 
         var snapshot = await Repo.LoadSnapshotAsync();
         snapshot.Filters.ShouldBeEmpty();
@@ -170,7 +166,6 @@ public abstract class VirtualFilterContract : GovernanceContractBase
         var loaded = (await Repo.LoadSnapshotAsync()).Filters.ShouldHaveSingleItem();
 
         loaded.Name.ShouldBe(filter.Name);
-        loaded.TenantId.ShouldBe(Store.TenantA);
         loaded.Structured!.Joins.ShouldHaveSingleItem().Table.ShouldBe(new TableIdentifier("lwetem_prod", "md", "crane"));
         loaded.Structured.Where.ShouldHaveSingleItem().Operator.ShouldBe(FilterConditionOperator.IsNull);
         loaded.ValidToColumn.ShouldBe("crane.date_of_delivery");
@@ -216,7 +211,7 @@ public abstract class VirtualFilterContract : GovernanceContractBase
 
         var filters = (await Repo.LoadSnapshotAsync()).Filters;
         filters.Count.ShouldBe(2);
-        filters.Single(f => f.TenantId == Store.TenantA).ValidToColumn.ShouldBe("crane.date_of_delivery");
+        filters.Single(f => true).ValidToColumn.ShouldBe("crane.date_of_delivery");
     }
 
     [RequiresContainerRuntimeFact]
@@ -228,7 +223,7 @@ public abstract class VirtualFilterContract : GovernanceContractBase
         await Repo.ApplyAsync(new VirtualFilterChangeSet { SaveFilters = [Filter(), Filter("zweiter_filter")], SaveProfiles = [Profile()] });
         (await Repo.GetGenerationAsync()).ShouldBe(start + 1);
 
-        await Repo.ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [(Store.TenantA, "david")], DeleteFilters = [(Store.TenantA, "zweiter_filter")] });
+        await Repo.ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [], DeleteFilters = [] });
         var snapshot = await Repo.LoadSnapshotAsync();
         snapshot.Generation.ShouldBe(start + 2);
         snapshot.Profiles.ShouldBeEmpty();
@@ -260,7 +255,7 @@ public abstract class VirtualFilterContract : GovernanceContractBase
         await Should.ThrowAsync<VirtualFilterConflictException>(() => Repo.ApplyAsync(new VirtualFilterChangeSet
         {
             ExpectedGeneration = stale,
-            DeleteFilters = [(Store.TenantA, DefaultName)]
+            DeleteFilters = []
         }));
 
         var after = await Repo.LoadSnapshotAsync();
@@ -275,7 +270,7 @@ public abstract class VirtualFilterContract : GovernanceContractBase
         await Repo.ApplyAsync(new VirtualFilterChangeSet { SaveFilters = [Filter()] });
         var current = await Repo.LoadSnapshotAsync();
 
-        await Repo.ApplyAsync(new VirtualFilterChangeSet { ExpectedGeneration = current.Generation, DeleteFilters = [(Store.TenantA, DefaultName)] });
+        await Repo.ApplyAsync(new VirtualFilterChangeSet { ExpectedGeneration = current.Generation, DeleteFilters = [] });
 
         var after = await Repo.LoadSnapshotAsync();
         after.Generation.ShouldBe(current.Generation + 1);

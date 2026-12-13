@@ -102,9 +102,7 @@ public sealed class AstCompilerOracleExecutionTests
         {
             RowFilters = _policies,
             Masks = _policies,
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-        }
+            Catalog = Catalog()        }
     };
 
     private async Task<List<object?[]>> RunAsync(string sql, IReadOnlyDictionary<string, object?>? client = null, bool translateDates = false, int? commandTimeoutSeconds = null, ClientNullShapes? nulls = null)

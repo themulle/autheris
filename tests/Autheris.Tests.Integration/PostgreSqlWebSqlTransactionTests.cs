@@ -126,7 +126,6 @@ public sealed class PostgreSqlWebSqlTransactionTests : IAsyncLifetime
         var claims = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-PG-USER"),
-            new Claim("tenant_id", Tenant),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         ], "Test"));
@@ -139,6 +138,6 @@ public sealed class PostgreSqlWebSqlTransactionTests : IAsyncLifetime
 
         result.Rows.Count.ShouldBe(1);
         result.Rows[0]["id"].ShouldBe(1);
-        result.Rows[0]["active_tenant"].ShouldBe(Tenant);
+        result.Rows[0]["active_tenant"].ShouldBe();
     }
 }

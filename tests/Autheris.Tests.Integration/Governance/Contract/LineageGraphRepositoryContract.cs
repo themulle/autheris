@@ -51,12 +51,11 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
 
         reader.Count.ShouldBe(4);
         var orders = reader.GetNode("dwh.sales.orders").ShouldNotBeNull();
-        (orders.Name, orders.Type, orders.OwnerTeam, orders.OwnerEmail, orders.TenantId)
+        (orders.Name, orders.Type, orders.OwnerTeam, orders.OwnerEmail)
             .ShouldBe(("DWH.SALES.ORDERS", LineageNodeType.Table, "team-dwh.sales.orders", "dwh.sales.orders@example.org", "Tenant-A"));
         orders.DownstreamNodeIds.ShouldBe(["dwh.sales.orders_daily", "bi.dashboard.revenue"]);
         reader.GetNode("bi.dashboard.revenue")!.Type.ShouldBe(LineageNodeType.Dashboard);
         reader.GetUpstreamNodeIds("dwh.sales.orders_daily").ShouldBe(["dwh.sales.orders"]);
-        reader.GetNode("ingest.pipeline")!.TenantId.ShouldBeNull();
         reader.GetUpstreamNodeIds("dwh.sales.orders").ShouldBeEmpty("an untenanted node never links into a tenant group");
     }
 
@@ -101,7 +100,6 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
 
         var all = await Repo.LoadAllAsync();
         all.Select(n => n.Id).Order(StringComparer.Ordinal).ShouldBe(["a3", "b1", "u1"]);
-        all.Single(n => n.Id == "b1").TenantId.ShouldBe("tenant-b");
     }
 
     [RequiresContainerRuntimeFact]
@@ -135,9 +133,6 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
 
         var store = new LineageGraphStore(Repo);
         (await store.RestoreAsync()).ShouldBeTrue();
-
-        store.GetNode("a.src")!.TenantId.ShouldBe(Store.TenantA.Value);
-        store.GetNode("b.dst")!.TenantId.ShouldBe(Store.TenantB.Value);
         store.GetUpstreamNodeIds("b.dst").ShouldBeEmpty();
     }
 
@@ -155,7 +150,6 @@ public abstract class LineageGraphRepositoryContract : GovernanceContractBase
         await Repo.ReplaceTenantGraphAsync([Node("a1")]);
 
         var all = await Repo.LoadAllAsync();
-        all.Single(n => n.Id == "b1").TenantId.ShouldBe(Store.TenantB.Value);
         all.Select(n => n.Id).Order(StringComparer.Ordinal).ShouldBe(["a1", "b1"]);
     }
 

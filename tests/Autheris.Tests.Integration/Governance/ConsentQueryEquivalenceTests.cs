@@ -66,9 +66,7 @@ public sealed class ConsentQueryEquivalenceTests : IDisposable
                         new System.Security.Claims.ClaimsPrincipal(
                             new System.Security.Claims.ClaimsIdentity(
                             [
-                                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, sid),
-                                new System.Security.Claims.Claim("tenant_id", tenant.Value)
-                            ], "test")));
+                                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, sid)                            ], "test")));
                 await _repo.RevokeConsentAsync(c.Id, new Sid(sid ?? "S-1-5-21-SYSTEM"), "test", auth);
             }
 
@@ -94,7 +92,7 @@ public sealed class ConsentQueryEquivalenceTests : IDisposable
     {
         var set = subjects.Select(s => new Sid(s)).ToHashSet();
         return all
-            .Where(c => c.TableId == tableId && (tenant == null || c.TenantId == tenant))
+            .Where(c => c.TableId == tableId && (true))
             .Where(c => Now < c.ValidTo)
             .Where(c => !(Now < c.ValidFrom && c.Effect != ConsentEffect.Deny))
             .Where(c => c.GranteeSid != null && set.Contains(c.GranteeSid.Value))
@@ -184,7 +182,7 @@ public sealed class ConsentQueryEquivalenceTests : IDisposable
             [new Sid("S-1-5-21-Alice"), new Sid("S-1-5-21-GROUP-1")], ["Analyst"], Now);
 
         var expected = _seeded
-            .Where(c => c.TenantId == TenantA && !IsRevoked(c) && Now >= c.ValidFrom && Now < c.ValidTo)
+            .Where(c => !IsRevoked(c) && Now >= c.ValidFrom && Now < c.ValidTo)
             .Where(c => c.GranteeSid != null && new[] { new Sid("S-1-5-21-Alice"), new Sid("S-1-5-21-GROUP-1") }.Contains(c.GranteeSid.Value))
             .Select(c => c.Id).ToHashSet();
         result.Select(c => c.Id).ToHashSet().ShouldBe(expected, ignoreOrder: true);

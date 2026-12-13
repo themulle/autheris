@@ -226,7 +226,6 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LIST-USER"),
-                new Claim("tenant_id", tenant),
                 new Claim(ClaimTypes.Role, writer ? WriterRole : "Reader"),
                 new Claim("scp", "Sql.Write"),
                 GroupResolutionClaims.CreateMarker(),

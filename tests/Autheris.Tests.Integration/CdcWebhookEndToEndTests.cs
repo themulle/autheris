@@ -256,7 +256,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         json.ShouldNotContain(Secret);
         using var doc = JsonDocument.Parse(json);
         doc.RootElement.GetProperty("id").GetString().ShouldNotBe("client-chosen");
-        doc.RootElement.GetProperty("tenantId").GetString().ShouldBe(Tenant);
+        doc.RootElement.GetProperty("tenantId").GetString().ShouldBe();
         return doc.RootElement.GetProperty("id").GetString()!;
     }
 
@@ -264,7 +264,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
     {
         var payload = $$$"""
         {"op":"c","source":{"schema":"crm","table":"customers","name":"salesdb","ts_ms":{{{EventMs}}}},
-         "after":{"id":1,"name":"{{{name}}}","ssn":"123-45-6789","tenant_id":"{{{Tenant}}}"}}
+         "after":{"id":1,"name":"{{{name}}}","ssn":"123-45-6789","tenant_id":""}}
         """;
         var response = await ingest.PostAsync("/api/v1/cdc/events", new StringContent(payload, Encoding.UTF8, "application/json"));
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
@@ -294,7 +294,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         delivery.Body.ShouldNotContain("ssn");
         using var doc = JsonDocument.Parse(delivery.Body);
         doc.RootElement.GetProperty("type").GetString().ShouldBe("autheris.cdc.insert");
-        doc.RootElement.GetProperty("tenantid").GetString().ShouldBe(Tenant);
+        doc.RootElement.GetProperty("tenantid").GetString().ShouldBe();
         doc.RootElement.GetProperty("id").GetString()!.ShouldStartWith("cdc-");
         delivery.Headers["ce-id"].ShouldBe(doc.RootElement.GetProperty("id").GetString());
     }

@@ -71,7 +71,7 @@ public sealed class DbtSemanticModelProductSecurityTests
         var ctx = HttpCtx(dbtOnlyPrincipal, BuildManifestJson(ProductOwnerGroupSid));
 
         var result = await DbtEndpoints.HandleImportSemanticManifestAsync(
-            ctx, new ModuleRequestContext(), harness.Service, harness.Tenancy);
+            ctx, new ModuleRequestContext(), harness.Service);
         await result.ExecuteAsync(ctx);
 
         ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
@@ -96,7 +96,7 @@ public sealed class DbtSemanticModelProductSecurityTests
         var govPrincipal = Principal(GovernanceAdminUserSid, "GovernanceAdmin");
         var govCtx = HttpCtx(govPrincipal, BuildManifestJson(ProductOwnerGroupSid));
         var govResult = await DbtEndpoints.HandleImportSemanticManifestAsync(
-            govCtx, new ModuleRequestContext(), govHarness.Service, govHarness.Tenancy);
+            govCtx, new ModuleRequestContext(), govHarness.Service);
         await govResult.ExecuteAsync(govCtx);
 
         govCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
@@ -115,7 +115,7 @@ public sealed class DbtSemanticModelProductSecurityTests
         var ownerPrincipal = Principal(DbtAdminUserSid, "DbtAdmin");
         var ownerCtx = HttpCtx(ownerPrincipal, BuildManifestJson(ProductOwnerGroupSid));
         var ownerResult = await DbtEndpoints.HandleImportSemanticManifestAsync(
-            ownerCtx, new ModuleRequestContext(), ownerHarness.Service, ownerHarness.Tenancy);
+            ownerCtx, new ModuleRequestContext(), ownerHarness.Service);
         await ownerResult.ExecuteAsync(ownerCtx);
 
         ownerCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
@@ -134,7 +134,7 @@ public sealed class DbtSemanticModelProductSecurityTests
         var govPrincipal = Principal(GovernanceAdminUserSid, "GovernanceAdmin");
         var createCtx = HttpCtx(govPrincipal, BuildManifestJson(ProductOwnerGroupSid));
         var createResult = await DbtEndpoints.HandleImportSemanticManifestAsync(
-            createCtx, new ModuleRequestContext(), harness.Service, harness.Tenancy);
+            createCtx, new ModuleRequestContext(), harness.Service);
         await createResult.ExecuteAsync(createCtx);
 
         var created = await harness.Products.GetProductAsync(SemanticVirtualTables.Domain, "orders_cube");
@@ -143,7 +143,7 @@ public sealed class DbtSemanticModelProductSecurityTests
         // GovernanceAdmin attempts to assign themselves as product_owner on re-import -> OWNER_MUST_DIFFER
         var selfOwnCtx = HttpCtx(govPrincipal, BuildManifestJson(GovernanceAdminUserSid));
         var selfOwnResult = await DbtEndpoints.HandleImportSemanticManifestAsync(
-            selfOwnCtx, new ModuleRequestContext(), harness.Service, harness.Tenancy);
+            selfOwnCtx, new ModuleRequestContext(), harness.Service);
         await selfOwnResult.ExecuteAsync(selfOwnCtx);
 
         selfOwnCtx.Response.Body.Position = 0;
@@ -158,7 +158,7 @@ public sealed class DbtSemanticModelProductSecurityTests
         var dbtPrincipal = Principal(DbtAdminUserSid, "DbtAdmin");
         var hijackCtx = HttpCtx(dbtPrincipal, BuildManifestJson(OtherOwnerGroupSid));
         var hijackResult = await DbtEndpoints.HandleImportSemanticManifestAsync(
-            hijackCtx, new ModuleRequestContext(), harness.Service, harness.Tenancy);
+            hijackCtx, new ModuleRequestContext(), harness.Service);
         await hijackResult.ExecuteAsync(hijackCtx);
 
         hijackCtx.Response.Body.Position = 0;
@@ -176,7 +176,7 @@ public sealed class DbtSemanticModelProductSecurityTests
         {
             new(ClaimTypes.Name, "user"),
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", tenant)
+            new("tenant_id")
         };
         foreach (var r in roles)
         {
@@ -212,7 +212,7 @@ public sealed class DbtSemanticModelProductSecurityTests
         public SecurityHarness(
             IReadOnlyCollection<TableIdentifier>? ownedByActor = null)
         {
-            var opts = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+            var opts = new GatewayOptions { };
             var wrappedOpts = Microsoft.Extensions.Options.Options.Create(opts);
             Catalog = new InMemorySemanticCatalog(wrappedOpts);
             Tenancy = SemanticCatalogScope.Instance;
@@ -302,23 +302,23 @@ public sealed class DbtSemanticModelProductSecurityTests
         private readonly Dictionary<(string Tenant, Guid Id), DataProduct> _byId = [];
 
         public Task<DataProduct?> GetProductAsync(string schema, string name, CancellationToken ct = default) =>
-            Task.FromResult(_byKey.GetValueOrDefault((tenant.Value!, schema.ToLowerInvariant(), name.ToLowerInvariant())));
+            Task.FromResult(_byKey.GetValueOrDefault((schema.ToLowerInvariant(), name.ToLowerInvariant())));
         public Task<DataProduct?> GetProductByIdAsync(Guid productId, CancellationToken ct = default) =>
-            Task.FromResult(_byId.GetValueOrDefault((tenant.Value!, productId)));
+            Task.FromResult(_byId.GetValueOrDefault(productId));
         public Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<DataProduct>>(_byId.Values.Where(p => p.Tenant == tenant).Take(limit).ToList());
+            Task.FromResult<IReadOnlyList<DataProduct>>(_byId.Values.Where(p => true).Take(limit).ToList());
         public Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DataProduct>>([]);
         public Task<ProductWriteOutcome> CreateProductAsync(DataProduct product, DataProductVersion initialVersion, CancellationToken ct = default)
         {
-            _byKey[(product.Tenant.Value!, product.Schema.ToLowerInvariant(), product.Name.ToLowerInvariant())] = product;
-            _byId[(product.Tenant.Value!, product.Id)] = product;
+            _byKey[(product.Schema.ToLowerInvariant(), product.Name.ToLowerInvariant())] = product;
+            _byId[product.Id] = product;
             return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.Created, product));
         }
         public Task<ProductWriteOutcome> ReplaceProductAsync(DataProduct updated, int expectedVersion, DataProductVersion? newRevision, CancellationToken ct = default)
         {
-            _byKey[(updated.Tenant.Value!, updated.Schema.ToLowerInvariant(), updated.Name.ToLowerInvariant())] = updated;
-            _byId[(updated.Tenant.Value!, updated.Id)] = updated;
+            _byKey[(updated.Schema.ToLowerInvariant(), updated.Name.ToLowerInvariant())] = updated;
+            _byId[updated.Id] = updated;
             return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.Replaced, updated));
         }
         public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(Guid productId, CancellationToken ct = default) =>

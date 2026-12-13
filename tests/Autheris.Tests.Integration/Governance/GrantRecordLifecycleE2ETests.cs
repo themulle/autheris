@@ -73,7 +73,6 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             DisabledAt: null), null);
 
         await store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
-            WorkflowRouteScopeKind.Tenant,
             "*",
             ConsentWorkflowMode.External,
             externalSystemId,
@@ -105,7 +104,6 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         var ownerPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, ownerSid.Value),
-            new Claim("tenant_id", tenant.Value),
             new Claim(ClaimTypes.Role, "DataOwner"),
             IdentityClaimIssuers.CreateGroupSidClaim(ownerGroupSid.Value),
             GroupResolutionClaims.CreateMarker(),
@@ -330,15 +328,12 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         ctx.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(ctx);
 
         await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(Guid.NewGuid(), ctx, service);
-
-        service.ExportTenants.Should().Equal(new TenantId("tenant-b"));
     }
 
     private static ClaimsPrincipal BuildPrincipal(string sid, string role) =>
         new(new ClaimsIdentity(
         [
             new Claim("sub", sid),
-            new Claim("tenant_id", tenant.Value),
             new Claim(ClaimTypes.Role, role)
         ], "Test"));
 
@@ -358,7 +353,6 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
 
         public Task<Autheris.Application.Governance.Grants.Records.GrantRecordExportBundle?> ExportForGrantAsync(Guid grantId, System.Threading.CancellationToken ct = default)
         {
-            ExportTenants.Add(tenantId);
             return Task.FromResult<Autheris.Application.Governance.Grants.Records.GrantRecordExportBundle?>(null);
         }
 

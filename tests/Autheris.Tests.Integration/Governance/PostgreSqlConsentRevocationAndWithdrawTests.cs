@@ -109,9 +109,7 @@ public sealed class PostgreSqlConsentRevocationAndWithdrawTests : IDisposable
             new System.Security.Claims.ClaimsIdentity(
             [
                 new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Admin.Value),
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin"),
-                new System.Security.Claims.Claim("tenant_id", Tenant.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin")            ], "test")));
 
         await _repo.RevokeConsentAsync(consent.Id, Admin, "first reason", adminAuth);
         await _repo.RevokeConsentAsync(consent.Id, Admin, "second reason", adminAuth);
@@ -130,9 +128,7 @@ public sealed class PostgreSqlConsentRevocationAndWithdrawTests : IDisposable
         var adminAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Admin.Value),
-                new System.Security.Claims.Claim("tenant_id", Tenant.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Admin.Value)            ], "test")));
         await Should.ThrowAsync<KeyNotFoundException>(() => _repo.RevokeConsentAsync(Guid.NewGuid(), Admin, "missing", adminAuth));
     }
 

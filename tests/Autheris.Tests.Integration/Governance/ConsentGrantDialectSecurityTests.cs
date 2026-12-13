@@ -62,9 +62,7 @@ public sealed class ConsentGrantDialectSecurityTests : IDisposable
         var mallory = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-MALLORY"),
-                new System.Security.Claims.Claim("tenant_id", TenantA.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-MALLORY")            ], "test")));
         await Should.ThrowAsync<Autheris.Domain.Exceptions.ConsentRevocationForbiddenException>(() => _repo.RevokeConsentAsync(consent.Id, new Sid("S-1-5-21-MALLORY"), "nope", mallory));
         await Should.ThrowAsync<Autheris.Domain.Exceptions.ConsentRevocationForbiddenException>(() => _repo.ReplaceConsentsAsync([consent.Id], [], new Sid("S-1-5-21-MALLORY"), "nope", mallory));
 
@@ -86,16 +84,14 @@ public sealed class ConsentGrantDialectSecurityTests : IDisposable
             new System.Security.Claims.ClaimsIdentity(
             [
                 new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Admin.Value),
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin"),
-                new System.Security.Claims.Claim("tenant_id", TenantA.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin")            ], "test")));
 
         await _repo.ReplaceConsentsAsync([mine.Id], [], Admin, "revoke tenant-a only", tenantAAdmin);
 
         (await _repo.GetConsentByIdAsync(mine.Id))!.IsRevoked.ShouldBeTrue();
         (await _repo.GetConsentByIdAsync(foreign.Id))!.IsRevoked.ShouldBeFalse();
         (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Alice")], _table, DateTimeOffset.UtcNow)).Select(c => c.Id).ShouldBe([foreign.Id]);
-        (await _repo.GetAuditLogEntriesAsync(100)).ShouldContain(e => e.EventType == "CONSENT_REVOKED" && e.TenantId == TenantA);
+        (await _repo.GetAuditLogEntriesAsync(100)).ShouldContain(e => e.EventType == "CONSENT_REVOKED");
     }
 
     [Trait("Category", "Security")]
@@ -109,9 +105,7 @@ public sealed class ConsentGrantDialectSecurityTests : IDisposable
         var aliceAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-Alice"),
-                new System.Security.Claims.Claim("tenant_id", TenantA.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-Alice")            ], "test")));
         await _repo.RevokeConsentAsync(consent.Id, new Sid("S-1-5-21-Alice"), "self", aliceAuth);
 
         (await _repo.GetConsentByIdAsync(consent.Id))!.IsRevoked.ShouldBeTrue();

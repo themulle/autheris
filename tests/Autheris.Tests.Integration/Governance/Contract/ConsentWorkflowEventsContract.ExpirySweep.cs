@@ -106,7 +106,7 @@ public abstract partial class ConsentWorkflowEventsContract
 
         Store.SetCaller(new CallerContext("contract-test", "1.0", "revoke"));
         var authority = ConsentRevocationAuthority.FromPrincipal(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, grantee.Value), new Claim("tenant_id", Store.TenantA.Value)], "test")));
+            [new Claim(ClaimTypes.PrimarySid, grantee.Value)], "test")));
         await Store.Consents.RevokeConsentAsync(revoked.Id, grantee, "revoked before the sweep recorded the expiry", authority);
 
         // The candidate was listed before the revoke: recording it now must write nothing.

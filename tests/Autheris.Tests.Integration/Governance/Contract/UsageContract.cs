@@ -52,9 +52,9 @@ day, userSid, gsId, "unassigned",
             new Dictionary<UsageSeriesKey, UsageSeriesCounters> { [key] = c },
             new Dictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters> { [grantKey] = gc },
             groups.Count > 0
-                ? new Dictionary<(TenantId, string), IReadOnlyList<Sid>> { [(tenant, gsId)] = groups.ToList() }
-                : new Dictionary<(TenantId, string), IReadOnlyList<Sid>>(),
-            new Dictionary<(TenantId, string), GrantRef> { [(tenant, grantId)] = new(grantId, grantValidFrom, grantValidUntil) });
+                ? new Dictionary<string, IReadOnlyList<Sid>> { [gsId] = groups.ToList() }
+                : new Dictionary<string, IReadOnlyList<Sid>>(),
+            new Dictionary<string, GrantRef> { [grantId] = new(grantId, grantValidFrom, grantValidUntil) });
     }
 
     [RequiresContainerRuntimeFact]

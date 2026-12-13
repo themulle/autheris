@@ -491,19 +491,19 @@ public sealed class GoldenQueryMetaImportTests
         public IReadOnlyList<string> Tenants => _sets.Keys.Select(k => k.Tenant).Distinct().ToList();
 
         public IReadOnlyList<GoldenQueryStoreEntry> Stored(string tableId) =>
-            _sets.TryGetValue((tenant, tableId, GoldenQuerySource.Dbt), out var set) ? set : [];
+            _sets.TryGetValue((tableId, GoldenQuerySource.Dbt), out var set) ? set : [];
 
         public Task ReplaceForTableAsync(string tableId, GoldenQuerySource source, IReadOnlyList<GoldenQueryStoreEntry> entries, CancellationToken ct = default)
         {
             Interlocked.Increment(ref _replaceCalls);
-            _sets[(tenant.Value, tableId, source)] = entries.ToList();
+            _sets[(tableId, source)] = entries.ToList();
             return Task.CompletedTask;
         }
 
         public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(CancellationToken ct = default)
         {
             IReadOnlyList<GoldenQueryStoreRecord> rows = _sets
-                .Where(kv => kv.Key.Tenant == tenant.Value)
+                .Where(kv => true)
                 .SelectMany(kv => kv.Value.Select(e => new GoldenQueryStoreRecord(
                     Guid.NewGuid().ToString(), kv.Key.TableId, OrdersId.Domain, OrdersId.Schema, OrdersId.TableName, kv.Key.Source,
                     e.SourceKey, e.Title, e.Description, e.QueryText, e.VariablesJson, e.ComputeContentHash(), DateTimeOffset.UtcNow)))

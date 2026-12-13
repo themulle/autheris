@@ -77,7 +77,6 @@ public sealed class GroupExitIntegrationTests : IClassFixture<GroupExitIntegrati
             {
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create(nameof(GroupExitIntegrationTests)),
-                ["Gateway:Tenancy:DefaultTenantId"] = Tenant,
                 ["Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit"] = "1000",
                 ["Gateway:Authentication:Mode"] = "Direct",
                 ["Gateway:Authentication:GroupCacheTtlMinutes"] = "5",
@@ -89,7 +88,6 @@ public sealed class GroupExitIntegrationTests : IClassFixture<GroupExitIntegrati
                 [$"Authentication:Realms:Realms:{RealmId}:GroupSource"] = nameof(RealmGroupSource.Resolver),
                 [$"Authentication:Realms:Realms:{RealmId}:ResolverChain:0"] = ToggleRoleProvider.Id,
                 [$"Authentication:Realms:Realms:{RealmId}:Provisioning"] = nameof(RealmProvisioningMode.None),
-                [$"Authentication:Realms:Realms:{RealmId}:FixedTenantId"] = Tenant,
                 [$"Authentication:Realms:Realms:{RealmId}:Jwks:File"] = _jwksFile
             });
         }

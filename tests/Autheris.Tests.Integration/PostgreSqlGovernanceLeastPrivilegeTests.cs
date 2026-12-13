@@ -480,23 +480,23 @@ public sealed class PostgreSqlGovernanceLeastPrivilegeTests : IClassFixture<Post
     {
         await ExecAsync(_runtimeConnectionString,
             "INSERT INTO grant_records (tenant_id, seq, id, record_type, grant_source, grantee_type, grantee_ref, object_id, scope_json, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id) " +
-            $"VALUES ('{tenant}', 1, '{Guid.NewGuid()}', 'ISSUED', 'CONSENT_REQUEST', 'USER', 'S-1', 'src.dbo.t', '{{}}', 'S-1', '{{}}', now(), now(), repeat('0', 64), repeat('1', 64), 'sig', 'k1'); " +
+            $"VALUES ('', 1, '{Guid.NewGuid()}', 'ISSUED', 'CONSENT_REQUEST', 'USER', 'S-1', 'src.dbo.t', '{{}}', 'S-1', '{{}}', now(), now(), repeat('0', 64), repeat('1', 64), 'sig', 'k1'); " +
             "INSERT INTO consent_events (tenant_id, seq, id, type, subject_id, payload_json, created_at) " +
-            $"VALUES ('{tenant}', 1, '{Guid.NewGuid()}', 'consent.granted', 'c1', '{{}}', now())");
+            $"VALUES ('', 1, '{Guid.NewGuid()}', 'consent.granted', 'c1', '{{}}', now())");
 
         foreach (var sql in new[]
                  {
-                     $"UPDATE grant_records SET key_id = 'k2' WHERE tenant_id = '{tenant}'",
-                     $"DELETE FROM grant_records WHERE tenant_id = '{tenant}'",
-                     $"UPDATE consent_events SET subject_id = 'c2' WHERE tenant_id = '{tenant}'"
+                     $"UPDATE grant_records SET key_id = 'k2' WHERE tenant_id = ''",
+                     $"DELETE FROM grant_records WHERE tenant_id = ''",
+                     $"UPDATE consent_events SET subject_id = 'c2' WHERE tenant_id = ''"
                  })
         {
             (await RuntimeFailsAsync(sql)).SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege, sql);
         }
 
         // The retention purge of the consent event feed still deletes events.
-        await ExecAsync(_runtimeConnectionString, $"DELETE FROM consent_events WHERE tenant_id = '{tenant}'");
-        (await ScalarAsync(_runtimeConnectionString, $"SELECT COUNT(*) FROM grant_records WHERE tenant_id = '{tenant}'")).ShouldBe(1L);
+        await ExecAsync(_runtimeConnectionString, $"DELETE FROM consent_events WHERE tenant_id = ''");
+        (await ScalarAsync(_runtimeConnectionString, $"SELECT COUNT(*) FROM grant_records WHERE tenant_id = ''")).ShouldBe(1L);
     }
 
     private static async Task ExecAsync(string connectionString, string sql)

@@ -39,7 +39,6 @@ public sealed class OpenMetadataWebhookTests
             OpenMetadata = new OpenMetadataOptions
             {
                 Enabled = true,
-                DefaultTenantId = "default-tenant",
                 WebhookSecret = WebhookSecret
             }
         };

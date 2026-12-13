@@ -376,7 +376,6 @@ public sealed class DbtSyncRelationLimitTests
         services.AddLogging();
         services.AddSingleton(Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TestTenants.Default.Value }
         }));
 
         var proposals = new InMemoryDbtProposalRepository();
@@ -427,7 +426,7 @@ public sealed class DbtSyncRelationLimitTests
             new(ClaimTypes.Role, "DbtAdmin"),
             new(ClaimTypes.Role, "ClusterAdmin"),
             new(ClaimTypes.PrimarySid, "S-1-5-21-dbt"),
-            new("tenant_id", TestTenants.Default.Value)
+            new("tenant_id")
         };
 
         var ctx = new DefaultHttpContext

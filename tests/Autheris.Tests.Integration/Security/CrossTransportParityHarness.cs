@@ -616,7 +616,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             NullLogger<IcebergRestCatalogFederationService>.Instance, auditRepo, pdp, consentRepo, AllowingTransportGate.Instance);
         try
         {
-            await svc.LoadTableAsync(s.EffectiveTenant.Value, lakehouseTable.Identifier.Schema, lakehouseTable.Identifier.TableName, s.Principal, ct);
+            await svc.LoadTableAsync(lakehouseTable.Identifier.Schema, lakehouseTable.Identifier.TableName, s.Principal, ct);
             return new ParityOutcome(true);
         }
         catch (Exception ex) when (IsAuthorizationFailure(ex))
@@ -639,7 +639,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             return new ParityOutcome(false);
         }
 
-        var headers = new Dictionary<string, string> { ["X-User-Sid"] = subject.UserSid.Value, ["X-Tenant-Id"] = s.EffectiveTenant.Value };
+        var headers = new Dictionary<string, string> { ["X-User-Sid"] = subject.UserSid.Value};
         var res = await envoy.CheckHttpAsync("GET", $"/tables/{s.Table.Identifier.ToQualifiedName()}", headers, subject, ct);
         return new ParityOutcome(res.Status.Code == EnvoyStatus.Ok.Code);
     }
@@ -750,8 +750,6 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
 
     private static SecurityPrincipalContext SecurityContextOf(ParityScenario s)
     {
-        // An invalid tenant claim is never replaced by the scenario tenant: the decision point must see it and deny.
-        var claimInvalid = SecurityPrincipalContext.FromPrincipal(s.Principal).TenantClaimInvalid;
         return SecurityPrincipalContext.FromPrincipal(s.Principal);
     }
 

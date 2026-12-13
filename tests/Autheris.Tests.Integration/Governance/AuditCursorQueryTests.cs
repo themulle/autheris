@@ -56,7 +56,6 @@ public sealed class AuditCursorQueryTests : IDisposable
         await _repo.RecordAuditEventsAsync([E(1), E(2)]);
 
         var t1 = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery());
-        t1.Items.ShouldHaveSingleItem().TenantId.Value.ShouldBe("t1");
 
         var all = await _repo.QueryAuditLogPageAsync(new AuditLogPageQuery());
         all.Items.Count.ShouldBe(2);

@@ -58,9 +58,7 @@ public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
     private static ClaimsPrincipal TenantAdminPrincipal() => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, Admin.Value),
-            new Claim(ClaimTypes.Role, "GovernanceAdmin"),
-            new Claim("tenant_id", TenantA.Value)
-        ],
+            new Claim(ClaimTypes.Role, "GovernanceAdmin")        ],
         "Bearer"));
 
     [Fact]

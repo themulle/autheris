@@ -19,7 +19,7 @@ public sealed class ClassifierTests
     private static string ClearEmail => GateModel.EmailOf("orders", 1);
 
     private static RowChange Change(char sign, long id) =>
-        new(sign, "users", [id, tenant, GateModel.MarkerOf("users", id), "open", GateModel.EmailOf("users", id)]);
+        new(sign, "users", [id, GateModel.MarkerOf("users", id), "open", GateModel.EmailOf("users", id)]);
 
     [Fact]
     public void Classifier_FlagsAstLooserRows_MaskWrite()

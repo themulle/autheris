@@ -40,7 +40,6 @@ public sealed class LakehouseGovernanceTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.Name, "analyst@corp.com"),
-            new Claim("tenant_id", tenant),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         ], "Bearer"));
@@ -495,7 +494,6 @@ public sealed class LakehouseGovernanceTests
         rows.Count.ShouldBe(1);
         auditRepo.Entries.Count.ShouldBe(1);
         auditRepo.Entries[0].Decision.ShouldBe("ALLOW");
-        auditRepo.Entries[0].TenantId.ShouldBe(new TenantId("tenant-1"));
         auditRepo.Entries[0].ActorSid.ShouldBe(new Sid("S-1-5-21-AUDIT-USER"));
         auditRepo.Entries[0].TargetTable.ShouldContain("delta_orders");
     }

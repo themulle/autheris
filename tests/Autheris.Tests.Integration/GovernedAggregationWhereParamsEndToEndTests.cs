@@ -55,14 +55,14 @@ public abstract class GovernedAggregationWhereParamsBase : IDisposable
         var rows = new List<(string, string, string, int)>();
         for (var i = 0; i < 5; i++)
         {
-            rows.Add((Tenant, "EU", $"2026-01-{11 + i:00}T12:00:00", (i + 1) * 10));
-            rows.Add((Tenant, "US", $"2026-01-{11 + i:00}T12:00:00", i + 1));
-            rows.Add((Tenant, "APAC", $"2026-01-{11 + i:00}T12:00:00", i == 4 ? 70 : 7));
+            rows.Add(("EU", $"2026-01-{11 + i:00}T12:00:00", (i + 1) * 10));
+            rows.Add(("US", $"2026-01-{11 + i:00}T12:00:00", i + 1));
+            rows.Add(("APAC", $"2026-01-{11 + i:00}T12:00:00", i == 4 ? 70 : 7));
             rows.Add(("other", "EU", $"2026-01-{11 + i:00}T12:00:00", 5000));
         }
 
-        rows.Add((Tenant, "EU", "2026-01-20T00:00:00", 999));
-        rows.Add((Tenant, "EU", "2026-01-09T23:59:59", 888));
+        rows.Add(("EU", "2026-01-20T00:00:00", 999));
+        rows.Add(("EU", "2026-01-09T23:59:59", 888));
         return rows;
     }
 
@@ -139,7 +139,6 @@ public abstract class GovernedAggregationWhereParamsBase : IDisposable
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AGG280-E2E"),
-                new Claim("tenant_id", tenant),
                 Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
                 Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
             ],

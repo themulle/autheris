@@ -49,7 +49,7 @@ public sealed class ODataAccessModelTests : IClassFixture<ODataAccessModelTests.
             var dbPath = _dbPath;
             Factory = _root.WithWebHostBuilder(builder =>
             {
-                builder.UseSetting("Gateway:Tenancy:DefaultTenantId", Tenant);
+                builder.UseSetting("Gateway:Tenancy:DefaultTenantId");
                 builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 builder.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "5000");
                 builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");

@@ -76,9 +76,7 @@ public sealed class ConsentAuditAnchorAckTests : IDisposable
             new System.Security.Claims.ClaimsIdentity(
             [
                 new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Admin.Value),
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin"),
-                new System.Security.Claims.Claim("tenant_id", Tenant.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin")            ], "test")));
 
         _anchors.FailSave = true;
         await Should.ThrowAsync<AuditUnavailableException>(() => _repo.CreateConsentAsync(UserConsent("S-1-5-21-Bob")));
@@ -123,9 +121,7 @@ EventType = "GITOPS_CONSENT_APPLY", ActorSid = Admin, TargetTable = _table.ToStr
             new System.Security.Claims.ClaimsIdentity(
             [
                 new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Admin.Value),
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin"),
-                new System.Security.Claims.Claim("tenant_id", Tenant.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin")            ], "test")));
 
         await Should.ThrowAsync<Exception>(() => _repo.ReplaceConsentsAsync([old.Id], [clash], Admin, "apply", adminAuth, [Applied("faulted")]));
 

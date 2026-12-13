@@ -62,11 +62,8 @@ public sealed class LakehousePseudonymizationTests
         const string cleartext = "customer@example.com";
         var baseRule = new MaskingRule { RuleType = "HMAC", HmacKeyId = "lake-key" };
 
-        var ruleTenantA = MaskingRule.CreateTenantScopedHmacRule(baseRule);
-        var ruleTenantB = MaskingRule.CreateTenantScopedHmacRule(baseRule);
-
-        var pseudonymA = _maskingProvider.MaskValue("email", cleartext, ruleTenantA)?.ToString();
-        var pseudonymB = _maskingProvider.MaskValue("email", cleartext, ruleTenantB)?.ToString();
+        var pseudonymA = _maskingProvider.MaskValue("email", cleartext)?.ToString();
+        var pseudonymB = _maskingProvider.MaskValue("email", cleartext)?.ToString();
 
         pseudonymA.ShouldNotBeNull();
         pseudonymB.ShouldNotBeNull();
@@ -75,7 +72,7 @@ public sealed class LakehousePseudonymizationTests
         pseudonymA.ShouldNotBe(pseudonymB);
 
         // Deterministic within same tenant
-        var pseudonymA2 = _maskingProvider.MaskValue("email", cleartext, ruleTenantA)?.ToString();
+        var pseudonymA2 = _maskingProvider.MaskValue("email", cleartext)?.ToString();
         pseudonymA2.ShouldBe(pseudonymA);
     }
 

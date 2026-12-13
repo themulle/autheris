@@ -67,7 +67,7 @@ public sealed class SubscriptionRevocationIntegrationTests(GovernancePostgresFix
         var claims = new Claim[]
         {
             new(ClaimTypes.PrimarySid, userSid.Value),
-            new("tenant_id", store.TenantA.Value),
+            new("tenant_id"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
         };
@@ -75,7 +75,6 @@ public sealed class SubscriptionRevocationIntegrationTests(GovernancePostgresFix
         var adminPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADM-1"),
-            new Claim("tenant_id", store.TenantA.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
 
@@ -95,19 +94,6 @@ public sealed class SubscriptionRevocationIntegrationTests(GovernancePostgresFix
         var epochProvider = store.Services.GetRequiredService<GovernanceEpochProvider>();
         using var streamCts = new CancellationTokenSource();
         var revalidations = new List<Task>();
-
-        // Production wiring: a tenant epoch advance (change notification after a grant revocation) triggers revalidation.
-        using var advanceSubscription = epochProvider.OnTenantEpochAdvanced(changedTenant =>
-        {
-            if (string.Equals(changedTenant, store.TenantA.Value, StringComparison.OrdinalIgnoreCase))
-            {
-                lock (revalidations)
-                {
-                    revalidations.Add(Subscription.RevalidateSubscriptionAccessAsync(
-                        streamCts, subscriptionServices, principal, tableRef, NullLogger.Instance));
-                }
-            }
-        });
 
         await store.Consents.RevokeConsentAsync(grant.Id, new Sid("S-1-5-21-ADM-1"), "Revoked", ConsentRevocationAuthority.FromPrincipal(adminPrincipal));
         epochProvider.InvalidateAll();

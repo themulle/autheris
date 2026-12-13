@@ -279,9 +279,9 @@ public sealed class CrossTransportAuthorizationParityTests
     private sealed class DegradedConsentRepo(IReadOnlyList<Consent> consents) : Autheris.Application.Common.Interfaces.IConsentRepository
     {
         public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.TenantId == tenantId && c.TableIdentifier.Equals(table)).ToList());
+            => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.TableIdentifier.Equals(table)).ToList());
         public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.TenantId == tenantId).ToList());
+            => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => true).ToList());
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;

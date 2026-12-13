@@ -369,21 +369,6 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
             secrets.TryGetValue(secretRef, out var s) ? Encoding.UTF8.GetBytes(s) : new byte[32];
     }
 
-    private sealed class PassThroughTenantRegistry : ITenantRegistry
-    {
-        public ValueTask<TenantRegistration> RegisterOrGetAsync(string? issuer, CancellationToken ct) =>
-            new(TenantRegistration.Registered);
-
-        public ValueTask<TenantRegistration?> TryGetAsync(CancellationToken ct) =>
-            new(TenantRegistration.Existing);
-
-        public ValueTask<TenantCollisionResolution> ResolveCollisionAsync(string? expectedCurrent, CancellationToken ct) =>
-            new(new TenantCollisionResolution(TenantCollisionResolutionStatus.Resolved, null));
-
-        public ValueTask PreseedAsync(IEnumerable<string> configuredTenantIds, CancellationToken ct) =>
-            ValueTask.CompletedTask;
-    }
-
     public Task DisposeAsync() => Task.CompletedTask;
 
     public void Dispose()
@@ -396,7 +381,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
     private HttpClient CreateTransportClient(string role = "Reader")
     {
         var client = _factory!.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Test-User-Sid", $"S-1-5-21-PARITY-{tenant.ToUpperInvariant()}-{role.ToUpperInvariant()}");
+        client.DefaultRequestHeaders.Add("X-Test-User-Sid", $"S-1-5-21-PARITY-{role.ToUpperInvariant()}");
         client.DefaultRequestHeaders.Add("X-Test-Roles", role);
         if (role == "Reader")
         {
@@ -405,7 +390,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
 
         client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenant);
-        client.DefaultRequestHeaders.Add("X-Trino-User", $"user-{tenant}");
+        client.DefaultRequestHeaders.Add("X-Trino-User", $"user");
         return client;
     }
 

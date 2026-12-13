@@ -217,7 +217,7 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
     }
 
     private static ResolvedTableAccess Resolved(TableMetadata meta, TableAccessDecision decision) =>
-        new(meta, decision, new Sid("S-1-5-21-USER"), new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", tenant)])));
+        new(meta, decision, new Sid("S-1-5-21-USER"), new ClaimsPrincipal(new ClaimsIdentity([])));
 
     [SparkFact]
     public async Task CorrelatedOneToMany_ManyToOne_NullFields_AndMaskLiterals_ExecuteOnSpark()

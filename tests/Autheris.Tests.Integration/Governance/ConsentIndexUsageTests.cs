@@ -67,7 +67,5 @@ public sealed class ConsentIndexUsageTests : IDisposable
         }
 
         var forA = await _repo.GetActiveConsentsForSubjectsAsync([subject], table, now);
-
-        forA.ShouldHaveSingleItem().TenantId.Value.ShouldBe("tenant-a");
     }
 }

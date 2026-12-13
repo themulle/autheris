@@ -29,7 +29,7 @@ public sealed class IcebergRestCatalogSecurityTests
 {
     private readonly IIcebergMetadataReader _metadataReader = Substitute.For<IIcebergMetadataReader>();
     private readonly ITableMetadataRepository _metadataRepo = Substitute.For<ITableMetadataRepository>();
-    private readonly IOptions<GatewayOptions> _options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } });
+    private readonly IOptions<GatewayOptions> _options = Options.Create(new GatewayOptions { });
     private readonly IDataSourceTransportGate _transportGate = Substitute.For<IDataSourceTransportGate>();
 
     private static readonly TableIdentifier OrdersId = new("tenant-1", "raw", "orders");
@@ -407,8 +407,7 @@ public sealed class IcebergRestCatalogSecurityTests
             Arg.Is<AuditLogEntry>(e =>
                 e.EventType == "Iceberg.LoadTable" &&
                 e.Decision == "ALLOW" &&
-                e.TargetTable == "tenant-1.raw.orders" &&
-                e.TenantId.Value == "tenant-1"),
+                e.TargetTable == "tenant-1.raw.orders"),
             Arg.Any<CancellationToken>());
     }
 }

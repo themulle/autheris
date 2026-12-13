@@ -38,7 +38,7 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
     private async Task<long> CallsAsync(string day = Day, string application = "powerbi", string query = "Q") =>
         Convert.ToInt64(await Store.ExecuteScalarAsync(
             "SELECT COALESCE(SUM(calls), 0) FROM CONSUMER_APP_QUERYNAME_DAILY WHERE tenant_id = @t AND table_id = @id AND day = @d AND application = @a AND query_name = @q",
-            ("@t", tenant.Value), ("@id", Table.ToString()), ("@d", DateOnly.ParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)), ("@a", application), ("@q", query)));
+            "@t", ("@id", Table.ToString()), ("@d", DateOnly.ParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)), ("@a", application), ("@q", query)));
 
     private async Task<long> RowsAsync() =>
         Convert.ToInt64(await Store.ExecuteScalarAsync("SELECT COUNT(*) FROM CONSUMER_APP_QUERYNAME_DAILY"));
@@ -250,7 +250,7 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
         await Store.Usage.AccumulateAsync(aggregator.Swap());
 
         var stored = (string?)await Store.ExecuteScalarAsync(
-            "SELECT user_key FROM USAGE_DAILY WHERE tenant_id = @t AND table_id = @id", ("@t", Store.TenantA.Value), ("@id", Table.ToString()));
+            "SELECT user_key FROM USAGE_DAILY WHERE tenant_id = @t AND table_id = @id", "@t", ("@id", Table.ToString()));
         stored.ShouldBe(expectedKey);
         stored!.ShouldNotContain(rawSid);
     }

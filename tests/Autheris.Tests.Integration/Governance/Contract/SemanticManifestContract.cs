@@ -128,7 +128,6 @@ public abstract class SemanticManifestContract : GovernanceContractBase
         await Manifests.SaveAsync(Sample(), default);
 
         (await Manifests.GetAsync(default)).ShouldBeNull();
-        (await Manifests.GetAsync(default))!.TenantId.ShouldBe(Store.TenantA);
     }
 
     [RequiresContainerRuntimeFact]

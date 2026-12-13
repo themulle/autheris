@@ -93,7 +93,6 @@ internal sealed partial class CrossTransportParityHarness
     {
         Identifier = OrdersId,
         Table = new Table { Id = Guid.NewGuid(), SourceName = "default", SchemaName = "main", TableName = "orders", SourceType = "PostgreSql", IsActive = true },
-        TenantColumnName = "tenant_id",
         Columns =
         [
             new TableColumn { ColumnName = "id", DataType = "int" },
@@ -143,18 +142,18 @@ internal sealed partial class CrossTransportParityHarness
 
     private sealed class InMemoryParityDomainRepo : IGovernanceDomainRepository, IGovernanceEpochStore
     {
-        private readonly Dictionary<(TenantId, Guid), GovernanceDomain> _domains = [];
-        private readonly Dictionary<(TenantId, Guid), Guid> _tableToDomain = [];
-        private readonly Dictionary<(TenantId, Guid), Dictionary<string, ObjectProtection>> _columnProtections = [];
+        private readonly Dictionary<Guid, GovernanceDomain> _domains = [];
+        private readonly Dictionary<Guid, Guid> _tableToDomain = [];
+        private readonly Dictionary<Guid, Dictionary<string, ObjectProtection>> _columnProtections = [];
 
-        public void Seed(GovernanceDomain domain) => _domains[(domain.Tenant, domain.Id)] = domain;
-        public void Assign(Guid domainId, Guid tableId) => _tableToDomain[(tenant, tableId)] = domainId;
+        public void Seed(GovernanceDomain domain) => _domains[domain.Id] = domain;
+        public void Assign(Guid domainId, Guid tableId) => _tableToDomain[tableId] = domainId;
         public void SetColumnProtection(Guid tableId, string col, ObjectProtection prot)
         {
-            if (!_columnProtections.TryGetValue((tenant, tableId), out var map))
+            if (!_columnProtections.TryGetValue(tableId, out var map))
             {
                 map = new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase);
-                _columnProtections[(tenant, tableId)] = map;
+                _columnProtections[tableId] = map;
             }
             map[col] = prot;
         }
@@ -162,9 +161,9 @@ internal sealed partial class CrossTransportParityHarness
         public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
         public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
         public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => true).Skip(offset).Take(limit).ToList());
         public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(_domains.GetValueOrDefault((tenant, domainId)));
+            Task.FromResult(_domains.GetValueOrDefault(domainId));
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
@@ -176,7 +175,7 @@ internal sealed partial class CrossTransportParityHarness
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
 Guid tableId, CancellationToken ct = default)
         {
-            IReadOnlyDictionary<string, ObjectProtection> cols = _columnProtections.TryGetValue((tenant, tableId), out var map)
+            IReadOnlyDictionary<string, ObjectProtection> cols = _columnProtections.TryGetValue(tableId, out var map)
                 ? map
                 : new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase);
             return Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>((null, cols));
@@ -185,8 +184,8 @@ Guid tableId, CancellationToken ct = default)
             Task.CompletedTask;
         public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
-            if (_tableToDomain.TryGetValue((tenant, tableId), out var domainId) &&
-                _domains.TryGetValue((tenant, domainId), out var dom))
+            if (_tableToDomain.TryGetValue(tableId, out var domainId) &&
+                _domains.TryGetValue(domainId, out var dom))
             {
                 return Task.FromResult(new ContainerDefaults(
                     new ContainerRef(ContainerKind.Domain, dom.Id),
@@ -203,7 +202,6 @@ Guid tableId, CancellationToken ct = default)
     { ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor("ssn"),
         Identifier = OrdersId,
         Table = new Table { Id = Guid.NewGuid(), SourceName = "default", SchemaName = "main", TableName = "orders", SourceType = "PostgreSql", IsActive = true },
-        TenantColumnName = "tenant_id",
         Columns =
         [
             new TableColumn { ColumnName = "id", DataType = "int" },
@@ -226,7 +224,6 @@ Guid tableId, CancellationToken ct = default)
             SourceType = table.Table.SourceType,
             IsActive = table.Table.IsActive
         },
-        TenantColumnName = table.TenantColumnName,
         Columns = table.Columns,
         ColumnClassifications = table.ColumnClassifications,
         ColumnMaskingRules = table.ColumnMaskingRules
@@ -250,7 +247,6 @@ Guid tableId, CancellationToken ct = default)
     {
         Identifier = OrdersId,
         Table = new Table { Id = Guid.NewGuid(), SourceName = "default", SchemaName = "main", TableName = "orders", SourceType = "Databricks", EnforcementMode = EnforcementMode.Delegated, IsActive = true },
-        TenantColumnName = "tenant_id",
         Columns = DefaultOrdersTable().Columns,
         ColumnClassifications = DefaultOrdersTable().ColumnClassifications
     };
@@ -261,7 +257,7 @@ Guid tableId, CancellationToken ct = default)
         {
             new(ClaimTypes.PrimarySid, sid.Value),
             new("sub", sid.Value),
-            new("tenant_id", TenantA.Value),
+            new("tenant_id"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
         };
@@ -275,7 +271,6 @@ Guid tableId, CancellationToken ct = default)
     [
         new(ClaimTypes.PrimarySid, sid.Value),
         new("sub", sid.Value),
-        new("tenant_id", TenantA.Value),
         GroupResolutionClaims.CreateMarker(),
         GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Degraded),
         new(ClaimTypes.GroupSid, group.Value, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline)
@@ -292,7 +287,6 @@ Guid tableId, CancellationToken ct = default)
 
     private static ClaimsPrincipal MissingSidUser() => new(new ClaimsIdentity(
     [
-        new("tenant_id", TenantA.Value),
         GroupResolutionClaims.CreateMarker(),
         GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
     ], "Bearer"));
@@ -407,9 +401,9 @@ Guid tableId, CancellationToken ct = default)
     internal sealed class InMemoryConsentRepo(IReadOnlyList<Consent> consents) : IConsentRepository
     {
         public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.TenantId == tenantId && (c.IsPatternGrant || c.TableIdentifier.Equals(table))).ToList());
+            => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => (c.IsPatternGrant || c.TableIdentifier.Equals(table))).ToList());
         public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.TenantId == tenantId).ToList());
+            => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => true).ToList());
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;
@@ -428,7 +422,7 @@ Guid tableId, CancellationToken ct = default)
         public Task UpsertProfileAsync(AccessProfile profile, CancellationToken ct = default) => Task.CompletedTask;
         public Task<bool> DeleteProfileAsync(string profileId, CancellationToken ct = default) => Task.FromResult(false);
         public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<AccessProfile>>(profiles.Where(p => p.TenantId == tenantId).ToList());
+            => Task.FromResult<IReadOnlyList<AccessProfile>>(profiles.Where(p => true).ToList());
         public Task<AccessProfileAssignment> AssignProfileAsync(string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) => Task.FromResult(assignment);
         public Task<AccessProfileAssignment> DecideAssignmentAsync(string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(int max, PendingAssignmentKey? after, CancellationToken ct = default) => throw new NotSupportedException();

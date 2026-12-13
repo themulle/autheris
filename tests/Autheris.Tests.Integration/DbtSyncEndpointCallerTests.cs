@@ -88,8 +88,6 @@ public sealed class DbtSyncEndpointCallerTests : IClassFixture<DbtSyncEndpointCa
     public async Task DbtSyncEndpoint_PassesCallerTenantAndClusterAdminFlag()
     {
         var tenantAdmin = await PostAndCaptureCallerAsync("S-1-5-21-GOV-1", "GovernanceAdmin");
-
-        tenantAdmin.Tenant.Value.ShouldBe("tenant-a");
         tenantAdmin.IsClusterAdmin.ShouldBeFalse();
         tenantAdmin.Actor.IsSync.ShouldBeFalse();
         tenantAdmin.Actor.Sid.Value.ShouldBe("S-1-5-21-GOV-1");
@@ -97,8 +95,6 @@ public sealed class DbtSyncEndpointCallerTests : IClassFixture<DbtSyncEndpointCa
         _service.ClearReceivedCalls();
 
         var clusterAdmin = await PostAndCaptureCallerAsync("S-1-5-21-CLUSTER-1", "ClusterAdmin");
-
-        clusterAdmin.Tenant.Value.ShouldBe("tenant-b");
         clusterAdmin.IsClusterAdmin.ShouldBeTrue();
     }
 }

@@ -249,9 +249,7 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
         {
             RowFilters = _policies,
             Masks = _policies,
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-        }
+            Catalog = Catalog()        }
     };
 
     internal static JsonArray Parameters(CompiledSql compiled, IReadOnlyDictionary<string, object?> client)

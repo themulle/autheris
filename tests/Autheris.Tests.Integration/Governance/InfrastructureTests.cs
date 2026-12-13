@@ -357,9 +357,7 @@ public class InfrastructureTests : IDisposable
         var userAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, userSid.Value),
-                new System.Security.Claims.Claim("tenant_id", Autheris.Tests.Common.TestTenants.Default.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, userSid.Value)            ], "test")));
         await _repository.RevokeConsentAsync(consent.Id, userSid, "Testing epoch increment", userAuth);
 
         var epochAfter = await _repository.GetTableEpochAsync(table);

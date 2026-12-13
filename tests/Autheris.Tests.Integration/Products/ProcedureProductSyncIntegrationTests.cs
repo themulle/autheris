@@ -184,7 +184,6 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
     {
         var gatewayOptions = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             DataSources = new SqlDataSourceOptions
             {
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
@@ -260,9 +259,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, sid.Value),
-            new Claim("tenant_id", Store.TenantA.Value)
-        ], "Bearer"));
+            new Claim(ClaimTypes.PrimarySid, sid.Value)        ], "Bearer"));
         principal.AddIdentity(new ClaimsIdentity(
             [GroupResolutionClaims.CreateMarker(), GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)],
             "Bearer"));

@@ -37,7 +37,8 @@ public sealed class AttributeTableProviderIntegrationTests
             ("subjectKeyColumn", "person_oid"),
             ("valueColumn", "cost_center")
         };
-        if (tenant is not null) config.Add(("tenantColumn", tenant));
+        {config.Add("tenantColumn");
+}
         if (issuer is not null) config.Add(("issuerColumn", issuer));
         return CallerAttributeTestSupport.Definition("cost_center", "attribute-table", CallerAttributeType.Text, CallerAttributeCardinality.List, max, 60, config.ToArray());
     }

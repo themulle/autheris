@@ -33,7 +33,6 @@ public sealed class LakehousePhysicalLocationIndexTests
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1-2-3-1001"),
             new Claim(ClaimTypes.Name, "analyst@corp.test"),
-            new Claim("tenant_id", tenant),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         ], "Bearer"));
@@ -41,10 +40,9 @@ public sealed class LakehousePhysicalLocationIndexTests
     private static TableMetadata LakehouseTable(string schema, string name, string location) =>
         new()
         {
-            Identifier = new TableIdentifier(tenant, schema, name),
+            Identifier = new TableIdentifier(schema, name),
             Table = new Table
             {
-                SourceName = tenant,
                 SchemaName = schema,
                 TableName = name,
                 DataSourceType = DataSourceType.LakehouseIceberg,

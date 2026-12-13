@@ -130,7 +130,7 @@ public abstract class CloudEventSubscriptionContract : GovernanceContractBase
         await RegisterAsync(Sub("good"));
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO CLOUDEVENT_SUBSCRIPTIONS (id, tenant_id, target_url, filter_table, filter_operations, is_enabled, created_ms) VALUES (@id, @tenant, @url, @filter, @ops, @enabled, @created)",
-            ("@id", "bad"), ("@tenant", Store.TenantA.Value), ("@url", "https://e.test"), ("@filter", "*"), ("@ops", "{not json"), ("@enabled", true), ("@created", 1L));
+            ("@id", "bad"), "@tenant", ("@url", "https://e.test"), ("@filter", "*"), ("@ops", "{not json"), ("@enabled", true), ("@created", 1L));
 
         var list = await Subscriptions.ListSubscriptionsAsync();
 

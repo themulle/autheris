@@ -268,7 +268,7 @@ public sealed class DbtManifestStreamingMemoryTests
             new Claim(ClaimTypes.Name, "dbt-admin"),
             new Claim(ClaimTypes.Role, "DbtAdmin"),
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-dbt"),
-            new Claim("tenant_id", Autheris.Tests.Common.TestTenants.Default.Value)
+            new Claim("tenant_id")
         };
         var ctx = new DefaultHttpContext
         {

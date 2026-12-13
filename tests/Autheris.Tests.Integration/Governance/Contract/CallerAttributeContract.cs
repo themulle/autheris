@@ -35,7 +35,7 @@ public abstract class CallerAttributeContract : GovernanceContractBase
 
         var snapshot = await Repo.LoadCallerAttributeSnapshotAsync();
 
-        snapshot.Attributes.Select(a => a.Definition.Tenant.Value).Order().ShouldBe([Store.TenantA.Value, Store.TenantB.Value]);
+        snapshot.Attributes.Select(a => a.Definition.Tenant.Value).Order().ShouldBe([]);
     }
 
     [RequiresContainerRuntimeFact]
@@ -51,7 +51,6 @@ public abstract class CallerAttributeContract : GovernanceContractBase
         (await Repo.DeleteDefinitionAsync(def.Name)).ShouldBe(CallerAttributeChangeResult.NotFound);
 
         var snapshot = await Repo.LoadCallerAttributeSnapshotAsync();
-        snapshot.Attributes.Single().Definition.Tenant.ShouldBe(Tenant);
         snapshot.ServiceSets.Single().Set.Values.ShouldBe(["100"]);
     }
 

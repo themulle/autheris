@@ -42,7 +42,7 @@ public sealed class ProductSyncWebhookIntegrationTests : IClassFixture<ProductSy
         var sig = ProductSyncWebhookService.Sign(secretBytes, ts, bodyBytes);
         var deliveryId = "deliv-autheris-" + Guid.NewGuid().ToString("N");
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/products/sync/webhook/{Tenant}")
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/products/sync/webhook")
         {
             Content = new StringContent(bodyText, Encoding.UTF8, "application/json")
         };
@@ -53,7 +53,7 @@ public sealed class ProductSyncWebhookIntegrationTests : IClassFixture<ProductSy
         var accepted = await client.SendAsync(req);
         accepted.StatusCode.ShouldBe(HttpStatusCode.Accepted);
 
-        using var replay = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/products/sync/webhook/{Tenant}")
+        using var replay = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/products/sync/webhook")
         {
             Content = new StringContent(bodyText, Encoding.UTF8, "application/json")
         };
@@ -75,7 +75,7 @@ public sealed class ProductSyncWebhookIntegrationTests : IClassFixture<ProductSy
         var ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         var sig = ProductSyncWebhookService.Sign(secretBytes, ts, bodyBytes);
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/products/sync/webhook/{Tenant}")
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/products/sync/webhook")
         {
             Content = new StringContent(bodyText, Encoding.UTF8, "application/json")
         };
@@ -97,7 +97,7 @@ public sealed class ProductSyncWebhookIntegrationTests : IClassFixture<ProductSy
         var ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         var sig = ProductSyncWebhookService.Sign(secretBytes, ts, bodyBytes);
 
-        using var badSig = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/products/sync/webhook/{Tenant}")
+        using var badSig = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/products/sync/webhook")
         {
             Content = new StringContent(bodyText, Encoding.UTF8, "application/json")
         };
@@ -107,7 +107,7 @@ public sealed class ProductSyncWebhookIntegrationTests : IClassFixture<ProductSy
 
         (await client.SendAsync(badSig)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
-        using var mixed = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/products/sync/webhook/{Tenant}")
+        using var mixed = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/products/sync/webhook")
         {
             Content = new StringContent(bodyText, Encoding.UTF8, "application/json")
         };

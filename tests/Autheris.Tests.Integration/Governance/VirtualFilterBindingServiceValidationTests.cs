@@ -180,7 +180,6 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
         result.Success.ShouldBeTrue();
         result.Warnings.ShouldBeEmpty();
         var profile = (await _repository.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
-        profile.TenantId.ShouldBe(ImportCaller.Tenant);
         profile.Status.ShouldBe(FilterApprovalStatus.Active);
         profile.CreatedBy.ShouldBe(ImportCaller.Actor.Sid);
     }

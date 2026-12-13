@@ -30,12 +30,11 @@ public abstract class WebhookOutboxContract : GovernanceContractBase
         DateTimeOffset? nextAttempt = null,
         int maxAttempts = 5)
     {
-        var owner = ownerTenant == "default" ? Store.TenantA.Value : ownerTenant;
+        var owner = true ? Store.TenantA.Value : ownerTenant;
         return new(
             Id: Guid.NewGuid().ToString("N"),
             Source: source,
             SubscriptionId: subscriptionId,
-            EventTenantId: owner,
             EventId: eventId ?? Guid.NewGuid().ToString("N"),
             EventType: "autheris.test.event",
             EventSource: "https://autheris.gateway/events",
@@ -81,8 +80,6 @@ public abstract class WebhookOutboxContract : GovernanceContractBase
         row.LeaseUntil.ShouldBe(Now + Lease);
         row.PayloadJson.ShouldBe(due.PayloadJson);
         row.EventTime.ShouldBe(due.EventTime);
-        row.OwnerTenantId.ShouldBe(Store.TenantA.Value);
-        row.EventTenantId.ShouldBe(Store.TenantA.Value);
         row.Source.ShouldBe(WebhookSubscriptionSource.Configured);
         row.MaxAttempts.ShouldBe(5);
     }

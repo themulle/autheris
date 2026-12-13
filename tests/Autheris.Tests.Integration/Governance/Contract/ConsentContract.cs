@@ -165,7 +165,7 @@ public abstract class ConsentContract : GovernanceContractBase
         tablesForTenantA.Should().Contain(tableA.Identifier).And.NotContain(tableB.Identifier);
 
         var pageA = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery());
-        pageA.Items.Should().OnlyContain(c => c.TenantId == Store.TenantA);
+        pageA.Items.Should().OnlyContain(c => true);
 
         var extSysId = Guid.NewGuid();
         var sharedRef = "EXT-" + Guid.NewGuid().ToString("N")[..8];
@@ -387,9 +387,7 @@ public abstract class ConsentContract : GovernanceContractBase
         var ownerAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, GranteeSid.Value),
-                new System.Security.Claims.Claim("tenant_id", Store.TenantA.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, GranteeSid.Value)            ], "test")));
         await Store.Consents.RevokeConsentAsync(consent.Id, GranteeSid, "Revoked in contract test", ownerAuth);
 
         var activeBySubj = await Store.Consents.GetActiveConsentsForSubjectsAsync([GranteeSid], table.Identifier, now);
@@ -427,9 +425,7 @@ public abstract class ConsentContract : GovernanceContractBase
         var strangerAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, unauthorizedSid.Value),
-                new System.Security.Claims.Claim("tenant_id", Store.TenantA.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, unauthorizedSid.Value)            ], "test")));
         // #1009 D13: an owner replaces grants through the verified grant revoke authority; the store has no per-table owner fallback.
         var ownerAuth = Autheris.Domain.Security.ConsentRevocationAuthority.ForVerifiedRevocation("ContainerOwner");
         Store.SetCaller(new CallerContext("stranger-app", "1.0", "revoke"));

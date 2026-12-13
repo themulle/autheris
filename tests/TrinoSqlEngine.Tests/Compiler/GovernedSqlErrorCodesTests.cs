@@ -40,7 +40,7 @@ public class GovernedSqlErrorCodesTests
         [GovernedSqlErrorCodes.ReservedIdentifier, "The statement uses an identifier that is reserved by the gateway."],
         [GovernedSqlErrorCodes.PolicyDenied, "Access to a referenced table or column is denied."],
         [GovernedSqlErrorCodes.PolicyViolation, "The SQL statement was rejected by the gateway security policy."],
-        [GovernedSqlErrorCodes.TenantIdCollision, "Access denied."],
+        ["Access denied."],
         [GovernedSqlErrorCodes.AffectedRowsLimit, "The statement would change more rows than permitted."],
         [GovernedSqlErrorCodes.CompilerInvariant, "The statement could not be processed."],
         [GovernedSqlErrorCodes.Timeout, "The SQL statement exceeded the execution time limit. Narrow the query (filter, fewer columns, LIMIT) or contact support with the trace id."],

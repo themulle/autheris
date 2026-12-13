@@ -97,7 +97,7 @@ public abstract class CacheCoherenceClusterTests : IAsyncLifetime
         var salary = storedMeta.Columns.Single(c => c.ColumnName == "salary");
         var columnWrite = await Store.Services.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>().ApplyAsync(
             new Autheris.Application.Governance.Classification.ColumnClassificationWrite(
-Store.TenantA.Value!, salary.Id.ToString(), ClassificationSource.Admin, Actor.Value, null, [], [],
+salary.Id.ToString(), ClassificationSource.Admin, Actor.Value, null, [], [],
                 new Autheris.Application.Governance.Classification.ProtectionEdit(ProtectionClass.Secret, "PII_SALARY"),
                 OwnSourceRemovalsOnly: false, DryRun: false, DateTimeOffset.UtcNow));
         columnWrite.Outcome.ShouldBe(Autheris.Application.Governance.Classification.ColumnWriteOutcome.Applied);

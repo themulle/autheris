@@ -51,14 +51,6 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
         MaxPayloadBytes = maxPayloadBytes ?? 262144,
         Subscriptions =
         [
-            new WebhookSubscription
-            {
-                Id = "s1",
-                TargetUrl = $"https://receiver.internal/webhook?token={UrlToken}",
-                Secret = secret,
-                IsClusterWide = tenant is null,
-                MaxAttempts = maxAttempts
-            }
         ]
     };
 
@@ -114,8 +106,6 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
 
         var rows = await ((IWebhookOutbox)_repo).ClaimBatchAsync(10, DateTimeOffset.UtcNow.AddSeconds(1), TimeSpan.FromMinutes(1), "w");
         var row = rows.ShouldHaveSingleItem();
-        row.OwnerTenantId.ShouldBe("tenant-A");
-        row.EventTenantId.ShouldBe("tenant-A");
         row.MaxAttempts.ShouldBe(7);
         row.Source.ShouldBe(WebhookSubscriptionSource.Configured);
         row.PayloadJson.ShouldContain("\"id\":\"ev-1\"");

@@ -276,7 +276,6 @@ public sealed class DbtUniqueIdRebindTests
         persisted.Table.DbtUniqueId.ShouldBe("source.pkg.erp.tcpvmi001108");
         persisted.Table.MinGroupSize.ShouldBe(5);
         persisted.Table.RequiredFilterColumns.ShouldBe(["company_id"]);
-        persisted.OwnerTenantId.ShouldBe("warehouse");
         persisted.CatalogTags.ShouldBe(["erp-core", "finance"]);
         persisted.ColumnMaskingRules["email"].RuleType.ShouldBe("MASK_EMAIL");
         persisted.ColumnClassifications["email"].ShouldHaveSingleItem().Code.ShouldBe("PII");

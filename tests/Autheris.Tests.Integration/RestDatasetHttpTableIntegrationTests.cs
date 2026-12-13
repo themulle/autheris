@@ -84,8 +84,6 @@ public abstract class RestDatasetHttpTableTestBase
             var settings = new Dictionary<string, string?>
             {
                 ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
-                // The seeded table is owned by the shared test default tenant; claim-less test principals are assigned it.
-                ["Gateway:Tenancy:DefaultTenantId"] = Autheris.Tests.Common.TestTenants.Default.Value,
                 ["Gateway:WebSql:CrossSource:Enabled"] = crossSourceEnabled ? "true" : "false",
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("IntegrationTestBillingPlugin"),

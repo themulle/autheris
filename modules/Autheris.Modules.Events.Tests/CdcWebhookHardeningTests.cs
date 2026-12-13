@@ -386,7 +386,7 @@ public sealed class CdcWebhookHardeningTests
 
         public void SetUser(string realm, ScimUser user, IReadOnlySet<string>? groupSids = null)
         {
-            var key = (tenant, realm, user.UserKey);
+            var key = (realm, user.UserKey);
             _users[key] = user;
             if (groupSids is not null)
             {
@@ -395,18 +395,17 @@ public sealed class CdcWebhookHardeningTests
         }
 
         public void SetGroups(string realm, string userKey, IReadOnlySet<string> groupSids) =>
-            _groups[(tenant, realm, userKey)] = groupSids;
+            _groups[(realm, userKey)] = groupSids;
 
         public Task<ScimUser?> GetUserAsync(string realmId, string userKey, CancellationToken ct = default)
         {
-            _users.TryGetValue((tenantId.Value, realmId, userKey), out var user);
+            _users.TryGetValue((realmId, userKey), out var user);
             return Task.FromResult<ScimUser?>(user);
         }
 
         public Task<ScimUser?> GetUserByObjectSidAsync(string realmId, string objectSid, CancellationToken ct = default)
         {
             var match = _users.FirstOrDefault(kv =>
-                string.Equals(kv.Key.Tenant, tenantId.Value, StringComparison.Ordinal) &&
                 string.Equals(kv.Key.Realm, realmId, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(kv.Value.ResolvedObjectSid, objectSid, StringComparison.Ordinal));
             return Task.FromResult<ScimUser?>(match.Value);
@@ -415,7 +414,7 @@ public sealed class CdcWebhookHardeningTests
         public Task<EffectiveScimGroupsResult> GetEffectiveGroupSidsForUserAsync(string realmId, string userKey, int maxDepth = 32, CancellationToken ct = default)
         {
             EffectiveGroupCalls++;
-            var sids = _groups.TryGetValue((tenantId.Value, realmId, userKey), out var found)
+            var sids = _groups.TryGetValue((realmId, userKey), out var found)
                 ? found
                 : new HashSet<string>(StringComparer.Ordinal);
             return Task.FromResult(new EffectiveScimGroupsResult(sids, MaxDepthExceeded: false));

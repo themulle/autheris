@@ -91,9 +91,7 @@ public sealed class OracleGatewayPathTests : IDisposable
         {
             RowFilters = _policies,
             Masks = _policies,
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-        }
+            Catalog = Catalog()        }
     };
 
     private async Task<List<object?[]>> RunAsync(string sql, IReadOnlyDictionary<string, object?>? client = null, Func<DbConnection, Task>? dirtyAfter = null)

@@ -33,7 +33,6 @@ public sealed class DbtNonPersonalClassificationGateTests
         sources.Connections["warehouse"] = new DataSourceConnectionOptions { Provider = "PostgreSql" };
         return new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             Dbt = new DbtOptions { CreateMissingTables = true, ActivateNewTables = activateNewTables },
             DataSources = sources
         };

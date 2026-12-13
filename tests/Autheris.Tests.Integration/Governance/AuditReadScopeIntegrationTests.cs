@@ -113,9 +113,9 @@ public sealed class AuditReadScopeIntegrationTests : IClassFixture<AuditReadScop
 
         foreach (var (table, tenantId, eventType) in new[]
         {
-            (OwnTable, Tenant, AuditEventTypes.PermissionApproved),
-            (OwnTable, Tenant, AuditEventTypes.SelfGrant),
-            (ForeignTable, Tenant, AuditEventTypes.PermissionApproved),
+            (OwnTable, AuditEventTypes.PermissionApproved),
+            (OwnTable, AuditEventTypes.SelfGrant),
+            (ForeignTable, AuditEventTypes.PermissionApproved),
             (OwnTable, "other-tenant", AuditEventTypes.PermissionApproved),
         })
         {
@@ -197,7 +197,7 @@ public sealed class AuditReadScopeIntegrationTests : IClassFixture<AuditReadScop
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var items = (await BodyAsync(response)).GetProperty("items").EnumerateArray().ToList();
         items.ShouldNotBeEmpty();
-        items.ShouldAllBe(i => i.GetProperty("objectId").GetString() == OwnTable && i.GetProperty("tenantId").GetString() == Tenant);
+        items.ShouldAllBe(i => i.GetProperty("objectId").GetString() == OwnTable);
     }
 
     [Fact]

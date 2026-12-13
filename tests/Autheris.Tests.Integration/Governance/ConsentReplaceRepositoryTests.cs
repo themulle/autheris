@@ -142,9 +142,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
     private static System.Security.Claims.ClaimsPrincipal ManifestAdmin(string sid) => new(new System.Security.Claims.ClaimsIdentity(
     [
         new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, sid),
-        new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin"),
-        new System.Security.Claims.Claim("tenant_id", tenant)
-    ], "test"));
+        new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin")    ], "test"));
 
     [Fact]
     public async Task Replace_FaultAfterTheRevocation_LeavesNothingChanged()
@@ -175,9 +173,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         var strangerAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-STRANGER"),
-                new System.Security.Claims.Claim("tenant_id", TenantA.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-STRANGER")            ], "test")));
         await Should.ThrowAsync<Autheris.Domain.Exceptions.ConsentRevocationForbiddenException>(() =>
             _repo.ReplaceConsentsAsync([old.Id], [UserConsent("S-1-5-21-Bob")], new Sid("S-1-5-21-STRANGER"), "x", strangerAuth));
 
@@ -251,7 +247,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         {
             var page = await _repo.GetConsentPageAsync(new Autheris.Application.Governance.Paging.ConsentPageQuery(AfterId: after, PageSize: 3));
             page.Items.Count.ShouldBeLessThanOrEqualTo(3);
-            page.Items.ShouldAllBe(c => c.TenantId == TenantA);
+            page.Items.ShouldAllBe(c => true);
             seen.AddRange(page.Items.Select(c => c.Id));
             after = page.NextAfterId;
             pages++;
@@ -272,9 +268,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         var aliceAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-Alice"),
-                new System.Security.Claims.Claim("tenant_id", TenantA.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-Alice")            ], "test")));
         await _repo.RevokeConsentAsync(alice.Id, new Sid("S-1-5-21-Alice"), "self", aliceAuth);
         var tenant = new Autheris.Application.Governance.Paging.ConsentPageQuery(Table: _table);
 

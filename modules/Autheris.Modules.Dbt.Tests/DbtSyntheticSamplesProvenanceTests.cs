@@ -40,9 +40,7 @@ public sealed class DbtSyntheticSamplesProvenanceTests
     {
         var options = new GatewayOptions
         {
-            Dbt = new DbtOptions { CreateMissingTables = true, ActivateNewTables = true },
-            Tenancy = new TenancyOptions { DefaultTenantId = Tenant.Value }
-        };
+            Dbt = new DbtOptions { CreateMissingTables = true, ActivateNewTables = true }        };
         options.DataSources.Connections["warehouse"] = new DataSourceConnectionOptions { Provider = "PostgreSql" };
 
         var tables = new StubTableRepo();
@@ -194,7 +192,7 @@ public sealed class DbtSyntheticSamplesProvenanceTests
             1,
             ArtifactProvenance.Import), new Sid("S-1-5-21-SYS-1"));
 
-        var gatewayOpts = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = Tenant.Value } });
+        var gatewayOpts = Options.Create(new GatewayOptions { });
         var discOpts = Options.Create(new CatalogDiscoveryOptions());
 
         var suppressedSvc = new DiscoveryArtifactService(
@@ -211,7 +209,6 @@ public sealed class DbtSyntheticSamplesProvenanceTests
         var caller = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
         [
             new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-U1"),
-            new System.Security.Claims.Claim("tenant_id", Tenant.Value),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
         ], "Bearer"));

@@ -244,7 +244,7 @@ public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrante
                 b.UseSetting("Gateway:Catalog:Discovery:RequestsPerMinute", "100000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogGrantedScale"));
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = Tenant }));
+                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { }));
 
                 // Issue #1044: the catalog change indexer re-indexes every freshly seeded table in the background (one artifact read
                 // per table), and the snapshot poll refreshes every 30s, which inflated the time and statement count of the measured requests.

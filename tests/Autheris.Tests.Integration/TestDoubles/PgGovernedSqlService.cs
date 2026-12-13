@@ -69,7 +69,6 @@ internal sealed class PgCompileEnv(string defaultSchema = "public")
                     RowFilters = _policies,
                     Masks = _policies,
                     Catalog = new InMemoryTableCatalog(_tables, defaultSchema),
-                    Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String),
                     TablesWithConsentRowFilter = new HashSet<string>()
                 }
             },

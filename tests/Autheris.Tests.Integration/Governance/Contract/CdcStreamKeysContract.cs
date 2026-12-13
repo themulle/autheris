@@ -34,7 +34,7 @@ public abstract class CdcStreamKeysContract : GovernanceContractBase
     private static CdcProtectedBlob Blob(string dek, byte fill, int length = 40) => new(dek, Enumerable.Repeat(fill, length).ToArray());
 
     private static CdcStreamEventRecord Ev(CdcStreamId id, long offset, long version, string dek = "dek1") =>
-        new(id, offset, version, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, null, Blob(dek, (byte)offset), T0.AddSeconds(offset));
+        new(id, offset, version, CdcStreamEventKind.Change, CdcOperation.Insert, null, Blob(dek, (byte)offset), T0.AddSeconds(offset));
 
     private static CdcAppendBatch Batch(CdcStreamDescriptor stream, long expectedHead, int count, string dek = "dek1") =>
         new(stream.Id, Source, stream.Table, 1, expectedHead, 100,
@@ -54,7 +54,7 @@ public abstract class CdcStreamKeysContract : GovernanceContractBase
         await keys.TryAddKeyAsync(Key(s.Id, "good"));
         await store.AppendAsync(new CdcAppendBatch(s.Id, Source, Orders, 1, 0, 1,
             [Ev(s.Id, 1, 1, "bad"), Ev(s.Id, 2, 2, "good"), Ev(s.Id, 3, 3, "bad")],
-            [new CdcRowImageWrite(Fp(1), CdcTenantScope.Row, Blob("bad", 1), 1), new CdcRowImageWrite(Fp(2), CdcTenantScope.Row, Blob("good", 1), 2)]));
+            []));
 
         var removed = await store.DiscardUnreadableAsync(s.Id, ["bad"]);
 

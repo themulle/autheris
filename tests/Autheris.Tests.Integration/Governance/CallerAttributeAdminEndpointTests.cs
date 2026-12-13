@@ -166,7 +166,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         status.ShouldBe(StatusCodes.Status200OK);
         var attributes = JsonDocument.Parse(body).RootElement.GetProperty("items");
         attributes.GetArrayLength().ShouldBe(1);
-        attributes[0].GetProperty("tenant").GetString().ShouldBe(Tenant);
+        attributes[0].GetProperty("tenant").GetString().ShouldBe();
 
         var denied = Context("nobody", roles: "Consumer");
         (await Run(await CallerAttributeAdminEndpoints.ListAsync(denied, _service), denied)).Status.ShouldBe(StatusCodes.Status403Forbidden);

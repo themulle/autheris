@@ -155,7 +155,7 @@ public sealed class CountingCrmApiHandler : HttpMessageHandler
 
     private static (int Id, string Name, string Tenant)[] All() => Customers;
 
-    private static object Row(object id, string name) => new Dictionary<string, object> { ["id"] = id, ["name"] = name, ["tenant_code"] = tenant };
+    private static object Row(object id, string name) => new Dictionary<string, object> { ["id"] = id, ["name"] = name};
 }
 
 [CollectionDefinition(Name, DisableParallelization = true)]
@@ -334,7 +334,7 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
         Crm.Reset();
         using var scope = Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IVirtualFilterRepository>();
-        await repo.ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [(Tenant, ProfileName)] });
+        await repo.ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [] });
     }
 
     /// <summary>Replaces Alice's profile (scope <c>crm_api.public.*</c>, uncovered tables denied) with these bindings.</summary>

@@ -54,7 +54,6 @@ public sealed class ForwardAuthGovernanceEndpointTests : IClassFixture<ForwardAu
                     options.Realms["forward-gov"] = new IdentityRealmConfigOptions
                     {
                         Kind = IdentityRealmKind.ForwardAuth,
-                        FixedTenantId = TenantA,
                         GroupSource = RealmGroupSource.None,
                         Provisioning = RealmProvisioningMode.None,
                         AllowedGatewayRoles = ["Consumer", "ClusterAdmin", "GovernanceAdmin", "TenantAdmin"]

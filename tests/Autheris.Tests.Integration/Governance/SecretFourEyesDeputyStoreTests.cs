@@ -84,7 +84,7 @@ public abstract class SecretFourEyesDeputyStoreTestsBase : IAsyncLifetime
         Roles = new HashSet<string>(["Reader"], StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "Bearer",
         Principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new(ClaimTypes.PrimarySid, sid), new("tenant_id", Store.TenantA.Value), new("autheris:realm", Realm), new(ClaimTypes.Role, "Reader")], "Bearer"))
+            [new(ClaimTypes.PrimarySid, sid), new("autheris:realm", Realm), new(ClaimTypes.Role, "Reader")], "Bearer"))
     };
 
     private async Task<(PermissionRequestEngine Engine, IGrantEffectApplier Applier, ConsentRequest Request)> ArrangeAsync()

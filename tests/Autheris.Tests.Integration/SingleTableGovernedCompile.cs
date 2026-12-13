@@ -39,9 +39,7 @@ internal static class SingleTableGovernedCompile
             {
                 RowFilters = new NoRowPolicy(),
                 Masks = new NoMasks(),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", tenantValue, SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
         return new FastSqlEngine().Compile(sql.AsMemory(), request, CancellationToken.None);
     }

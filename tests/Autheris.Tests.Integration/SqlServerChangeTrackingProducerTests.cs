@@ -311,10 +311,6 @@ public sealed class SqlServerChangeTrackingProducerTests : IAsyncLifetime
         await rig.Poller.PollTableChangesAsync(rig.Table, 1);
 
         var moved = rig.InnerStore.Only.Events.Last();
-
-        moved.TenantScope.ShouldBe(CdcTenantScope.Row);
-        moved.TenantId.ShouldBe("globex");
-        moved.PriorTenantId.ShouldBe("acme");
     }
 
     // ---- AC-4: expired watermark, produced deterministically

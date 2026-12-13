@@ -126,7 +126,7 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
         await Repo.UpsertAsync(NewDefinition(a));
 
         var listed = (await Repo.ListActiveAsync())
-            .Where(d => d.TenantId == Store.TenantA && (d.Name == a || d.Name == b))
+            .Where(d => (d.Name == a || d.Name == b))
             .Select(d => d.Name)
             .ToArray();
         listed.ShouldBe([a, b]);
@@ -148,11 +148,11 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
 
         var name = "proc_" + Guid.NewGuid().ToString("N")[..8];
         await Repo.UpsertAsync(NewDefinition(name));
-        (await Repo.ListActiveAsync()).ShouldContain(d => d.TenantId == Store.TenantA && d.Name == name);
+        (await Repo.ListActiveAsync()).ShouldContain(d => d.Name == name);
 
         await Repo.DeactivateByProductAsync("sales", name, "deadbee", Now.AddMinutes(2));
 
-        (await Repo.ListActiveAsync()).ShouldNotContain(d => d.TenantId == Store.TenantA && d.Name == name);
+        (await Repo.ListActiveAsync()).ShouldNotContain(d => d.Name == name);
         var retired = await Repo.GetAsync(name);
         retired.ShouldNotBeNull();
         retired!.State.ShouldBe(SyncedProcedureStates.Retired);

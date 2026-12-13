@@ -24,9 +24,9 @@ internal static class ContainerOwnerSeed
         ArgumentNullException.ThrowIfNull(conn);
         var domainId = Guid.NewGuid();
         await ExecAsync(conn, tx, InsertDomainSql,
-            ("@cosTenant", tenant), ("@cosDomain", domainId.ToString("D")), ("@cosName", "owners-" + domainId.ToString("N")[..12]),
+            "@cosTenant", ("@cosDomain", domainId.ToString("D")), ("@cosName", "owners-" + domainId.ToString("N")[..12]),
             ("@cosOwner", ownerGroupSid), ("@cosSystem", false));
-        await ExecAsync(conn, tx, AssignTableSql, ("@cosTenant", tenant), ("@cosTable", tableId.ToString()), ("@cosDomain", domainId.ToString("D")));
+        await ExecAsync(conn, tx, AssignTableSql, "@cosTenant", ("@cosTable", tableId.ToString()), ("@cosDomain", domainId.ToString("D")));
         return domainId;
     }
 
@@ -39,7 +39,7 @@ internal static class ContainerOwnerSeed
         ArgumentNullException.ThrowIfNull(conn);
         await using var find = conn.CreateCommand();
         find.CommandText = "SELECT domain_id FROM GOVERNANCE_DOMAIN_TABLES WHERE tenant_id = @cosTenant AND table_id = @cosTable";
-        AddParameter(find, "@cosTenant", tenant);
+        AddParameter(find, "@cosTenant");
         AddParameter(find, "@cosTable", tableId.ToString());
         var domainId = Convert.ToString(await find.ExecuteScalarAsync());
         if (string.IsNullOrEmpty(domainId))
@@ -49,7 +49,7 @@ internal static class ContainerOwnerSeed
         }
 
         await ExecAsync(conn, null, "UPDATE GOVERNANCE_DOMAINS SET owner_group_sid = @cosOwner WHERE tenant_id = @cosTenant AND id = @cosDomain",
-            ("@cosOwner", ownerGroupSid), ("@cosTenant", tenant), ("@cosDomain", domainId));
+            ("@cosOwner", ownerGroupSid), "@cosTenant", ("@cosDomain", domainId));
     }
 
     private static void AddParameter(DbCommand cmd, string name, object value)

@@ -425,7 +425,6 @@ public sealed class SltEngineRunner(SltScenario scenario, DbConnection connectio
                 RowFilters = _policies,
                 Masks = _policies,
                 Catalog = _catalog ??= BuildCatalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "sim", SqlParameterType.String),
                 TablesWithConsentRowFilter = _consentTables,
                 TablesWithMaskedColumns = FrozenSet<string>.Empty,
             },

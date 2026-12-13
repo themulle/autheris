@@ -117,7 +117,6 @@ public sealed class OpenLineageClientTests
         });
         var gatewayOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" }
         });
 
         return new OpenLineageClient(

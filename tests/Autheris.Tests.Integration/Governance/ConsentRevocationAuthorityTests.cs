@@ -63,9 +63,8 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
             new(ClaimTypes.PrimarySid, sid),
             new(ClaimTypes.Role, role)
         };
-        if (tenantId is not null)
         {
-            claims.Add(new Claim("tenant_id", tenantId));
+            claims.Add(new Claim("tenant_id"));
         }
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer", ClaimTypes.Name, ClaimTypes.Role));

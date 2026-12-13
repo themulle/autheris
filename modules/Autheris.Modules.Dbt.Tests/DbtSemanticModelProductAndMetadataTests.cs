@@ -322,7 +322,6 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         {
             var opts = new GatewayOptions
             {
-                Tenancy = TenancyShape.Multi.Options(),
                 Dbt = new DbtOptions
                 {
                     DatabaseMappings = dbtDatabaseMappings is null
@@ -407,28 +406,28 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         private readonly Dictionary<(string Tenant, Guid Id), DataProduct> _byId = [];
 
         public Task<DataProduct?> GetProductAsync(string schema, string name, CancellationToken ct = default) =>
-            Task.FromResult(_byKey.GetValueOrDefault((tenant.Value!, schema.ToLowerInvariant(), name.ToLowerInvariant())));
+            Task.FromResult(_byKey.GetValueOrDefault((schema.ToLowerInvariant(), name.ToLowerInvariant())));
 
         public Task<DataProduct?> GetProductByIdAsync(Guid productId, CancellationToken ct = default) =>
-            Task.FromResult(_byId.GetValueOrDefault((tenant.Value!, productId)));
+            Task.FromResult(_byId.GetValueOrDefault(productId));
 
         public Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<DataProduct>>(_byId.Values.Where(p => p.Tenant == tenant).Take(limit).ToList());
+            Task.FromResult<IReadOnlyList<DataProduct>>(_byId.Values.Where(p => true).Take(limit).ToList());
 
         public Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DataProduct>>([]);
 
         public Task<ProductWriteOutcome> CreateProductAsync(DataProduct product, DataProductVersion initialVersion, CancellationToken ct = default)
         {
-            _byKey[(product.Tenant.Value!, product.Schema.ToLowerInvariant(), product.Name.ToLowerInvariant())] = product;
-            _byId[(product.Tenant.Value!, product.Id)] = product;
+            _byKey[(product.Schema.ToLowerInvariant(), product.Name.ToLowerInvariant())] = product;
+            _byId[product.Id] = product;
             return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.Created, product));
         }
 
         public Task<ProductWriteOutcome> ReplaceProductAsync(DataProduct updated, int expectedVersion, DataProductVersion? newRevision, CancellationToken ct = default)
         {
-            _byKey[(updated.Tenant.Value!, updated.Schema.ToLowerInvariant(), updated.Name.ToLowerInvariant())] = updated;
-            _byId[(updated.Tenant.Value!, updated.Id)] = updated;
+            _byKey[(updated.Schema.ToLowerInvariant(), updated.Name.ToLowerInvariant())] = updated;
+            _byId[updated.Id] = updated;
             return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.Replaced, updated));
         }
 

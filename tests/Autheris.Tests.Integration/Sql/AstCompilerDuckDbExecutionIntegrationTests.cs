@@ -95,9 +95,7 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
         {
             RowFilters = _policies,
             Masks = _policies,
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-        }
+            Catalog = Catalog()        }
     };
 
     private List<object?[]> Run(string sql, IReadOnlyDictionary<string, object?>? client = null)

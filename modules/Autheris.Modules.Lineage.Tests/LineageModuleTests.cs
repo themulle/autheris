@@ -97,7 +97,6 @@ public sealed class LineageModuleTests
         services.AddSingleton<IHostEnvironment>(new StubHostEnvironment(Environments.Production));
         services.AddSingleton(Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" }
         }));
 
         var config = new ConfigurationBuilder()

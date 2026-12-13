@@ -102,9 +102,7 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
                     Issuers = [Issuer],
                     Audiences = [EntraClient],
                     GroupSource = RealmGroupSource.Token,
-                    Provisioning = RealmProvisioningMode.None,
-                    FixedTenantId = RequestTenant
-                };
+                    Provisioning = RealmProvisioningMode.None                };
             });
             services.RemoveAll<IGraphClientAdapter>();
             services.AddSingleton<IGraphClientAdapter>(GraphAdapter);

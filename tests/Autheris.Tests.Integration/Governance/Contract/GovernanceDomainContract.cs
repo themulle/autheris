@@ -222,7 +222,7 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
         string ColumnId(string name) => meta.Columns.Single(c => c.ColumnName == name).Id.ToString();
         var columns = Store.Services.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>();
         Task Protect(string column, ObjectProtection protection) => columns.ApplyAsync(new Autheris.Application.Governance.Classification.ColumnClassificationWrite(
-Store.TenantA.Value!, ColumnId(column), ClassificationSource.Admin, Alice.Value, null, [], [],
+ColumnId(column), ClassificationSource.Admin, Alice.Value, null, [], [],
             new Autheris.Application.Governance.Classification.ProtectionEdit(protection.Class, protection.MaskCategory),
             OwnSourceRemovalsOnly: false, DryRun: false, T0));
 

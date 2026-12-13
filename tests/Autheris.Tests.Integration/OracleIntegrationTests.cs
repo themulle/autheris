@@ -152,7 +152,7 @@ public class OracleIntegrationTests : IDisposable
         compiled.Sql.ShouldNotContain(") AS \"X0Z_LEGACY_ORDERS\"");
         compiled.Sql.ShouldContain("FETCH NEXT");
         compiled.Sql.ShouldNotContain("tenant-alpha");
-        compiled.Parameters.ShouldContain(p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Tenant && Equals(p.Value, "tenant-alpha"));
+        compiled.Parameters.ShouldContain(p => Equals(p.Value, "tenant-alpha"));
 
         // 4. Den generierten Oracle-SQL-String direkt auf dem echten Container ausführen
         await using (var queryCmd = SingleTableGovernedCompile.BoundCommand(connection, compiled))

@@ -44,7 +44,6 @@ public static class FuzzCompileContext
                     [.. t.Columns.Select(c => new CatalogColumn(c, ColumnType(c)))],
                     1)),
                 Schema),
-            Tenant = new TenantBinding("__autheris_tenant", "A", SqlParameterType.String),
             TablesWithConsentRowFilter = new HashSet<string>(["orders"], StringComparer.OrdinalIgnoreCase).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
             TablesWithMaskedColumns = new HashSet<string>(["orders", "customers", "users"], StringComparer.OrdinalIgnoreCase).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
         },

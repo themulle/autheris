@@ -137,7 +137,7 @@ public class PostgreSqlIntegrationTests : IClassFixture<PostgreSqlContainerFixtu
         compiled.Sql.ShouldContain("\"tenant_id\" =");
         compiled.Sql.ShouldNotContain("tenant-alpha");
         compiled.Sql.ShouldContain("LIMIT");
-        compiled.Parameters.ShouldContain(p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Tenant && Equals(p.Value, "tenant-alpha"));
+        compiled.Parameters.ShouldContain(p => Equals(p.Value, "tenant-alpha"));
 
         // 4. Den generierten PostgreSQL-SQL-String direkt auf dem echten Container ausführen
         await using (var queryCmd = SingleTableGovernedCompile.BoundCommand(connection, compiled))

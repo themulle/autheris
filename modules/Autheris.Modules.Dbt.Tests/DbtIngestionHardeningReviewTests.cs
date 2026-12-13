@@ -223,7 +223,7 @@ public sealed class DbtIngestionHardeningReviewTests
         pagedTables.Add(baseOrders);
 
         var pagedRepo = new PagedTableRepo(pagedTables, pageSize: 2);
-        var opts = Microsoft.Extensions.Options.Options.Create(new GatewayOptions { Tenancy = TenancyShape.Single.Options() });
+        var opts = Microsoft.Extensions.Options.Options.Create(new GatewayOptions { });
         var catalog = new InMemorySemanticCatalog(opts);
         var ingestion = new DbtSemanticManifestIngestionService(
             catalog, NullLogger<DbtSemanticManifestIngestionService>.Instance, pagedRepo, gatewayOptions: opts);
@@ -265,7 +265,6 @@ public sealed class DbtIngestionHardeningReviewTests
     {
         var opts = Microsoft.Extensions.Options.Options.Create(new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options()
         });
 
         var seededTables = new List<TableMetadata>();
@@ -359,7 +358,7 @@ public sealed class DbtIngestionHardeningReviewTests
         // 1. Infrastructure exception -> 503 ServiceUnavailable (never 400 DBT_MANIFEST_INVALID)
         var infraCtx = CreateHttpContext(user, "{}");
         var infraSvc = new StubSemanticIngestionService { NextException = new InvalidOperationException("db down") };
-        var infraRes = await DbtEndpoints.HandleImportSemanticManifestAsync(infraCtx, reqCtx, infraSvc, tenancy);
+        var infraRes = await DbtEndpoints.HandleImportSemanticManifestAsync(infraCtx, reqCtx, infraSvc);
         await infraRes.ExecuteAsync(infraCtx);
         infraCtx.Response.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
         infraCtx.Response.Body.Position = 0;
@@ -369,7 +368,7 @@ public sealed class DbtIngestionHardeningReviewTests
         // 2. SemanticManifestInvalidException -> 400 DBT_MANIFEST_INVALID
         var invalidCtx = CreateHttpContext(user, "{}");
         var invalidSvc = new StubSemanticIngestionService { NextException = new SemanticManifestInvalidException(["BAD"]) };
-        var invalidRes = await DbtEndpoints.HandleImportSemanticManifestAsync(invalidCtx, reqCtx, invalidSvc, tenancy);
+        var invalidRes = await DbtEndpoints.HandleImportSemanticManifestAsync(invalidCtx, reqCtx, invalidSvc);
         await invalidRes.ExecuteAsync(invalidCtx);
         invalidCtx.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
@@ -380,7 +379,7 @@ public sealed class DbtIngestionHardeningReviewTests
         cancelCtx.RequestAborted = cts.Token;
         var cancelSvc = new StubSemanticIngestionService { NextException = new OperationCanceledException(cts.Token) };
         await Should.ThrowAsync<OperationCanceledException>(() =>
-            DbtEndpoints.HandleImportSemanticManifestAsync(cancelCtx, reqCtx, cancelSvc, tenancy));
+            DbtEndpoints.HandleImportSemanticManifestAsync(cancelCtx, reqCtx, cancelSvc));
     }
 
     [Fact]

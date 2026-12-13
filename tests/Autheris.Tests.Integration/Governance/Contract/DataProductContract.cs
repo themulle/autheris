@@ -152,7 +152,7 @@ public abstract class DataProductContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var schedule = new LoadSettings(LoadMode.Schedule, Interval: TimeSpan.FromMinutes(5));
-        foreach (var (tenant, name, load) in new[] { (Store.TenantA, "sched_a", schedule), (Store.TenantB, "sched_b", schedule), (Store.TenantA, "live_a", LoadSettings.Default) })
+        foreach (var (tenant, name, load) in new[] { ("sched_a", schedule), ("sched_b", schedule), ("live_a", LoadSettings.Default) })
         {
             var p = NewProduct(name) with { Load = load };
             await Products.CreateProductAsync(p, Revision(p));
@@ -160,7 +160,7 @@ public abstract class DataProductContract : GovernanceContractBase
 
         var first = await Products.ListScheduledProductsAsync(null, 1);
         var second = await Products.ListScheduledProductsAsync(first.Single(), 10);
-        first.Concat(second).Select(p => (p.Tenant.Value, p.Name)).Should().Equal((Store.TenantA.Value, "sched_a"), (Store.TenantB.Value, "sched_b"));
+        first.Concat(second).Select(p => p.Name).Should().Equal("sched_a", "sched_b");
         first.Single().Load.Interval.Should().Be(TimeSpan.FromMinutes(5));
     }
 
@@ -170,7 +170,7 @@ public abstract class DataProductContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var onDemand = new LoadSettings(LoadMode.OnDemand, TtlMinutes: 10, IdleDropMinutes: 30);
-        foreach (var (tenant, name, load) in new[] { (Store.TenantA, "od_a", onDemand), (Store.TenantB, "od_b", onDemand), (Store.TenantA, "live_a", LoadSettings.Default) })
+        foreach (var (tenant, name, load) in new[] { ("od_a", onDemand), ("od_b", onDemand), ("live_a", LoadSettings.Default) })
         {
             var p = NewProduct(name) with { Load = load };
             await Products.CreateProductAsync(p, Revision(p));
@@ -179,7 +179,7 @@ public abstract class DataProductContract : GovernanceContractBase
         var lister = Store.Services.GetRequiredService<IOnDemandProductStore>();
         var first = await lister.ListOnDemandProductsAsync(null, 1);
         var second = await lister.ListOnDemandProductsAsync(first.Single(), 10);
-        first.Concat(second).Select(p => (p.Tenant.Value, p.Name)).Should().Equal((Store.TenantA.Value, "od_a"), (Store.TenantB.Value, "od_b"));
+        first.Concat(second).Select(p => p.Name).Should().Equal("od_a", "od_b");
     }
 
     [RequiresContainerRuntimeFact]
@@ -220,7 +220,6 @@ public abstract class DataProductContract : GovernanceContractBase
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, Alice.Value),
-            new Claim("tenant_id", Store.TenantA.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
         var caller = SecurityPrincipalContext.FromPrincipal(principal);

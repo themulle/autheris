@@ -75,7 +75,7 @@ public sealed class DbtSemanticManifestIngestionTests
     [Fact]
     public async Task ParseAndIngestAsync_ValidManifest_PopulatesCatalog()
     {
-        var single = SemanticCatalogTestKit.Mode(TenancyShape.Single);
+        var single = SemanticCatalogTestKit.Mode();
         var catalog = new InMemorySemanticCatalog(single);
         var repository = Substitute.For<ITableMetadataRepository>();
         repository.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(SemanticManifestFixtures.Orders());

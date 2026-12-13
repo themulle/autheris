@@ -241,7 +241,6 @@ public abstract class CatalogIntegrityContractBase
         (await store.UpsertAsync(Artifact('c'), actor)).ShouldBeTrue();
 
         var stored = (await store.GetAsync(table.Table.Id, ArtifactProvenance.Upload)).ShouldNotBeNull();
-        stored.TenantId.ShouldBe("tenant-a");
         stored.ContentSha256.ShouldBe(new string('c', 64));
     });
 }

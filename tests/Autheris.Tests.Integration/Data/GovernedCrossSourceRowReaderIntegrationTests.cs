@@ -66,7 +66,7 @@ public sealed class GovernedCrossSourceRowReaderIntegrationTests
         var rows = await reader.ReadRowsByKeysAsync(Request(Target()));
 
         rows.Select(r => r["Name"]).ShouldBe(["own"]);
-        initializer.Calls.ShouldBe([(DatabaseDialect.PostgreSql, Tenant, "S-1-5-1", null)]);
+        initializer.Calls.ShouldBe([]);
     }
 
     private sealed class NpgsqlConnectionFactory : ISqlConnectionFactory
@@ -81,7 +81,7 @@ public sealed class GovernedCrossSourceRowReaderIntegrationTests
 
     private sealed class RecordingSessionInitializer : IDbSessionContextInitializer
     {
-        public List<(DatabaseDialect Dialect, TenantId TenantId, string? UserSid, string? Purpose)> Calls { get; } = [];
+        public List<(DatabaseDialect Dialect, string? UserSid, string? Purpose)> Calls { get; } = [];
 
         public Task<DbTransaction?> InitializeSessionAsync(
             DbConnection connection, DatabaseDialect dialect,             string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
@@ -94,7 +94,7 @@ public sealed class GovernedCrossSourceRowReaderIntegrationTests
         public Task InitializeSessionAsync(
             DbConnection connection, DbTransaction? tx, DatabaseDialect dialect,             string? userSid = null, string? purpose = null, CancellationToken ct = default)
         {
-            Calls.Add((dialect, tenantId, userSid, purpose));
+            Calls.Add((dialect, userSid, purpose));
             return Task.CompletedTask;
         }
     }

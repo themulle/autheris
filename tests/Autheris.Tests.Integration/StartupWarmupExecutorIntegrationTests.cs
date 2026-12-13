@@ -99,7 +99,6 @@ public sealed class StartupWarmupExecutorIntegrationTests
         string[] startupBaseline =
         [
             AuditEventTypes.CatalogVisibilityChanged,
-            AuditEventTypes.TenancyDefaultTenantConfigured,
             AuditEventTypes.MigrationGrantsPurged,
             AuditEventTypes.NotificationChannelChanged
         ];

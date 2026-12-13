@@ -37,9 +37,7 @@ public sealed class GovernancePolicyFactoryIntegrationTests
     private static readonly PolicyPredicateRenderer Renderer = new();
     private readonly FastSqlEngine _engine = new();
 
-    private static TableCatalogEntry Entry(TableIdentity id, string tenantType = "text") => new(id, ImmutableArray.Create(
-        new CatalogColumn("id", "integer"), new CatalogColumn("tenant_id", tenantType), new CatalogColumn("region", "text"),
-        new CatalogColumn("email", "text")), "tenant_id", 1);
+    private static TableCatalogEntry Entry(TableIdentity id, string tenantType = "text") => new(id, "tenant_id", 1);
 
     private static ITableCatalog Catalog(params TableCatalogEntry[] entries) => new InMemoryTableCatalog(entries, "main");
 

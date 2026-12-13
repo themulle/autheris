@@ -118,7 +118,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
 
         await Should.ThrowAsync<VirtualFilterConflictException>(() => _repository.ApplyAsync(new VirtualFilterChangeSet
         {
-            DeleteFilters = [(Tenant, "conflict_filter")],
+            DeleteFilters = [],
             AuditEntries = [entry],
             ExpectedGeneration = stale.Generation
         }));

@@ -123,7 +123,6 @@ public sealed class DbtCatalogMinGroupSizeIngestionTests
 
         var gatewayOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" }
         });
 
         var service = new DbtMetadataIngestionService(

@@ -41,7 +41,7 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", tenant.Value),
+            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -51,7 +51,6 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
             GroupSids = groups ?? new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };
-        http.Items[SecurityPrincipalContext.TenantIdItemKey] = tenant;
         if (ifMatch is not null)
         {
             http.Request.Headers.IfMatch = ifMatch;

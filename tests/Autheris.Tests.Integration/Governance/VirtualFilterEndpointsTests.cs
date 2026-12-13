@@ -152,7 +152,6 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
 
         var snapshot = await _repository.LoadSnapshotAsync();
         var filter = snapshot.Filters.ShouldHaveSingleItem();
-        filter.TenantId.ShouldBe(new TenantId(Tenant));
         filter.Structured!.From.ShouldBe(new TableIdentifier("lwetem_prod", "conf", "client"));
         filter.Structured.Where.ShouldHaveSingleItem().Operator.ShouldBe(FilterConditionOperator.IsNull);
         var profile = snapshot.Profiles.ShouldHaveSingleItem();
@@ -168,7 +167,6 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         // The request tenant is resolved before the handler (X-Tenant-ID of a canonical ClusterAdmin); the body carries no tenant.
         var cluster = Context(DavidFilterBody(), "ClusterAdmin", "FilterAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("nicht_ausgelieferte_krane", cluster, _service), cluster)).ShouldBe(StatusCodes.Status200OK);
-        (await _repository.LoadSnapshotAsync()).Filters.ShouldHaveSingleItem().TenantId.ShouldBe(new TenantId("other"));
     }
 
     [Fact]

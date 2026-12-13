@@ -91,7 +91,7 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
         await using var connection = NewConnection();
         await connection.OpenAsync();
         string table = Schema is null ? "person_attributes" : $"{Schema}.person_attributes";
-        await Exec(connection, $"INSERT INTO {table} (person_oid, cost_center, tenant_id) VALUES (@k, @v, @t)", ("@k", key), ("@v", value), ("@t", tenant));
+        await Exec(connection, $"INSERT INTO {table} (person_oid, cost_center, tenant_id) VALUES (@k, @v, @t)", ("@k", key), ("@v", value), "@t");
     }
 
     private AttributeTableProvider Provider()

@@ -73,18 +73,16 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
             CircuitCooldownSeconds = cooldown,
             Subscriptions =
             [
-                new WebhookSubscription { Id = subId, TargetUrl = "https://hooks.example.com/in", Secret = secret ?? string.Empty, IsClusterWide = tenant is null, MaxAttempts = maxAttempts, IsActive = active }
             ]
         };
 
     private WebhookOutboxMessage Msg(string eventId, string subId = "sub-1", int maxAttempts = 5, WebhookSubscriptionSource source = WebhookSubscriptionSource.Configured, string? owner = null) => new(
-        Id: Guid.NewGuid().ToString("N"), Source: source, SubscriptionId: subId, EventTenantId: owner,
-        EventId: eventId, EventType: "autheris.test", EventSource: "https://autheris.gateway/events", EventTime: _clock.GetUtcNow(),
+        Id: Guid.NewGuid().ToString("N"), Source: source, SubscriptionId: subId,         EventId: eventId, EventType: "autheris.test", EventSource: "https://autheris.gateway/events", EventTime: _clock.GetUtcNow(),
         PayloadJson: "{}", Attempt: 0, MaxAttempts: maxAttempts, State: WebhookOutboxState.Pending, NextAttemptAt: _clock.GetUtcNow(),
         LeaseUntil: null, LeaseOwner: null, LastStatusCode: null, LastErrorCode: null, CreatedAt: _clock.GetUtcNow());
 
     private async Task<IReadOnlyList<WebhookDeadLetter>> DeadLettersAsync() =>
-        await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(tenant is null), 50);
+        await Outbox.ListDeadLettersAsync(new WebhookOwnerScope(false), 50);
 
     [Fact]
     public async Task Success_CompletesRow_AndSendsOnce()

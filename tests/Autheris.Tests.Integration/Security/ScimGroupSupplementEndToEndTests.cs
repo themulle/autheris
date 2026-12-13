@@ -88,7 +88,7 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
                 builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 builder.UseSetting("Gateway:GovernanceDb:ConnectionString", connectionString);
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                    new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = RequestTenant }));
+                    new Dictionary<string, string?> { }));
                 builder.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
 
                 builder.UseSetting("Gateway:Authentication:Mode", "Direct");
@@ -114,8 +114,6 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
                             Audiences = [EntraClient],
                             GroupSource = RealmGroupSource.Token,
                             Provisioning = RealmProvisioningMode.Scim,
-                            // The SCIM secret principal takes its tenant only from the realm binding (never from a default tenant).
-                            FixedTenantId = RequestTenant,
                             Scim = new ScimRealmSecretOptions
                             {
                                 PrimarySecret = ScimSecret,
@@ -133,7 +131,6 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
                             GroupSource = RealmGroupSource.Resolver,
                             ResolverChain = ["scim-store"],
                             Provisioning = RealmProvisioningMode.Scim,
-                            FixedTenantId = RequestTenant,
                             Scim = new ScimRealmSecretOptions
                             {
                                 PrimarySecret = PartnerScimSecret,
@@ -308,7 +305,6 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
             new Claim("sub", AliceOid),
             new Claim("oid", AliceOid),
             new Claim("onprem_sid", UserSid),
-            new Claim("tid", RequestTenant),
             Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim(ScimGroupSid),
             // A principal built by hand carries the pipeline's group-resolution result; without it the groups count as unresolved (fail-closed).
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
@@ -419,7 +415,7 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
             statusCode: 200,
             facts: [new UsageFact(OpenTable, OpenTable.Domain, UsageOutcome.Allow, 1, true, 0, [new GrantRef("consent-scim", null, null)], default)]);
         var snapshot = aggregator.Swap();
-        snapshot.Series.Keys.Any(k => k.Tenant == tenant && k.TableId == OpenTable.ToString()).ShouldBeTrue();
+        snapshot.Series.Keys.Any(k => k.TableId == OpenTable.ToString()).ShouldBeTrue();
         snapshot.GroupSets.Values.Any(g => g.Contains(new Sid(ScimGroupSid))).ShouldBeTrue();
     }
 
@@ -521,7 +517,6 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
             IdentityClaimIssuers.CreatePrimarySidClaim(mallorySid),
             new Claim("oid", malloryOid),
             new Claim("upn", "mallory-e2e@example.com"),
-            new Claim("tid", RequestTenant),
             new Claim("autheris:realm", RealmId),
             new Claim(ClaimTypes.Role, "DataOwner"),
             // #1009 D13: only the foreign-realm group that reuses the owner group id is asserted; it never confers container ownership.

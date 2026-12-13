@@ -136,9 +136,7 @@ public sealed class SetConsentDescriptionTests : IDisposable
         var aliceAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Alice.Value),
-                new System.Security.Claims.Claim("tenant_id", revoked.TenantId.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Alice.Value)            ], "test")));
         await _repository.RevokeConsentAsync(revoked.Id, Alice, "gone", aliceAuth);
         var expired = await NewConsentAsync(validDays: 1);
         var conn = _repository.RawConnection();

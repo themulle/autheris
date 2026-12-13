@@ -475,23 +475,23 @@ public sealed class SqlServerGovernanceLeastPrivilegeTests : IClassFixture<SqlSe
     {
         await ExecAsync(_runtimeConnectionString,
             "INSERT INTO dbo.GRANT_RECORDS (tenant_id, seq, id, record_type, grant_source, grantee_type, grantee_ref, object_id, scope_json, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id) " +
-            $"VALUES (N'{tenant}', 1, N'{Guid.NewGuid()}', N'ISSUED', N'CONSENT_REQUEST', N'USER', N'S-1', N'src.dbo.t', N'{{}}', N'S-1', N'{{}}', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), REPLICATE('0', 64), REPLICATE('1', 64), N'sig', N'k1'); " +
+            $"VALUES (N'', 1, N'{Guid.NewGuid()}', N'ISSUED', N'CONSENT_REQUEST', N'USER', N'S-1', N'src.dbo.t', N'{{}}', N'S-1', N'{{}}', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), REPLICATE('0', 64), REPLICATE('1', 64), N'sig', N'k1'); " +
             "INSERT INTO dbo.CONSENT_EVENTS (tenant_id, seq, id, type, subject_id, payload_json, created_at) " +
-            $"VALUES (N'{tenant}', 1, N'{Guid.NewGuid()}', N'consent.granted', N'c1', N'{{}}', SYSDATETIMEOFFSET())");
+            $"VALUES (N'', 1, N'{Guid.NewGuid()}', N'consent.granted', N'c1', N'{{}}', SYSDATETIMEOFFSET())");
 
         foreach (var sql in new[]
                  {
-                     $"UPDATE dbo.GRANT_RECORDS SET key_id = N'k2' WHERE tenant_id = N'{tenant}'",
-                     $"DELETE FROM dbo.GRANT_RECORDS WHERE tenant_id = N'{tenant}'",
-                     $"UPDATE dbo.CONSENT_EVENTS SET subject_id = N'c2' WHERE tenant_id = N'{tenant}'"
+                     $"UPDATE dbo.GRANT_RECORDS SET key_id = N'k2' WHERE tenant_id = N''",
+                     $"DELETE FROM dbo.GRANT_RECORDS WHERE tenant_id = N''",
+                     $"UPDATE dbo.CONSENT_EVENTS SET subject_id = N'c2' WHERE tenant_id = N''"
                  })
         {
             (await RuntimeFailsAsync(sql)).Number.ShouldBe(50045, sql);
         }
 
         // The retention purge of the consent event feed still deletes events.
-        await ExecAsync(_runtimeConnectionString, $"DELETE FROM dbo.CONSENT_EVENTS WHERE tenant_id = N'{tenant}'");
-        (await ScalarAsync(_runtimeConnectionString, $"SELECT COUNT(*) FROM dbo.GRANT_RECORDS WHERE tenant_id = N'{tenant}'")).ShouldBe(1L);
+        await ExecAsync(_runtimeConnectionString, $"DELETE FROM dbo.CONSENT_EVENTS WHERE tenant_id = N''");
+        (await ScalarAsync(_runtimeConnectionString, $"SELECT COUNT(*) FROM dbo.GRANT_RECORDS WHERE tenant_id = N''")).ShouldBe(1L);
     }
 
     private static async Task<long> ScalarAsync(string connectionString, string sql)

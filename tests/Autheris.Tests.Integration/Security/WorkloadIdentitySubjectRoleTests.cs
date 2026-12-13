@@ -218,7 +218,6 @@ public sealed class WorkloadIdentitySubjectRoleTests : IClassFixture<WorkloadIde
                 options.Realms["forward-auth-it"] = new Autheris.Domain.Options.Security.IdentityRealmConfigOptions
                 {
                     Kind = Autheris.Domain.Identity.IdentityRealmKind.ForwardAuth,
-                    FixedTenantId = TenantA,
                     GroupSource = Autheris.Domain.Identity.RealmGroupSource.None,
                     Provisioning = Autheris.Domain.Identity.RealmProvisioningMode.None,
                     AllowedGatewayRoles = ["Consumer", "TenantAdmin", "ClusterAdmin"]

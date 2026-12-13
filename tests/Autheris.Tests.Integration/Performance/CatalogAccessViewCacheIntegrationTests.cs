@@ -235,7 +235,7 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
         {
             // The grantee revokes its own consent.
             var self = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.PrimarySid, UserSid), new Claim("tenant_id", Tenant)], "test"));
+                [new Claim(ClaimTypes.PrimarySid, UserSid)], "test"));
             return Repo().RevokeConsentAsync(consentId, new Sid(UserSid), "test revoke", ConsentRevocationAuthority.FromPrincipal(self));
         }
 

@@ -58,8 +58,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
     private static ResolvedTableAccess Allowed(TableMetadata metadata) => new(
         metadata,
         TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-        new Sid("S-1-5-21-DAVID"),
-        DefaultTenantCaller.Principal());
+        new Sid("S-1-5-21-DAVID"));
 
     private static Fixture Create(string connectionString, Action<Dictionary<TableIdentifier, ResolvedTableAccess>>? configure = null)
     {
@@ -153,7 +152,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         await SeedAuthorsAndArticlesAsync(db.ConnectionString);
         var fixture = Create(db.ConnectionString);
 
-        using var result = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), AuthorsWithArticles());
+        using var result = await fixture.ExecuteAsync(AuthorsWithArticles());
 
         fixture.Factory.Opened.ShouldBe(1);
         var root = result.RootElement;
@@ -182,7 +181,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
             };
         });
 
-        using var result = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), AuthorsWithArticles());
+        using var result = await fixture.ExecuteAsync(AuthorsWithArticles());
 
         fixture.Factory.Opened.ShouldBe(1);
         fixture.Resolver.Calls.Count(t => t == Authors).ShouldBe(1);
@@ -216,7 +215,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
             };
         });
 
-        using var result = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), AuthorsWithCrmArticles());
+        using var result = await fixture.ExecuteAsync(AuthorsWithCrmArticles());
 
         fixture.Factory.Opened.ShouldBe(1);
         var root = result.RootElement;
@@ -235,13 +234,11 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
             a[Orders] = new ResolvedTableAccess(
                 orders,
                 TypedTreeRowPolicy.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), orderFilter),
-                new Sid("S-1-5-21-DAVID"),
-                DefaultTenantCaller.Principal());
+                new Sid("S-1-5-21-DAVID"));
             a[Lines] = new ResolvedTableAccess(
                 lines,
                 TypedTreeRowPolicy.Allowed(Lines, new Dictionary<string, ColumnAccessLevel>(), lineFilter),
-                new Sid("S-1-5-21-DAVID"),
-                DefaultTenantCaller.Principal());
+                new Sid("S-1-5-21-DAVID"));
         });
 
     [RequiresContainerRuntimeFact]
@@ -252,12 +249,12 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         await SeedCompositeAsync(db.ConnectionString);
         var fixture = CreateComposite(db.ConnectionString);
 
-        using var down = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), OrdersWithLines(3));
+        using var down = await fixture.ExecuteAsync(OrdersWithLines(3));
         Labels(down.RootElement[0]).ShouldBe(["L10"]);
         Labels(down.RootElement[1]).ShouldBe(["L11"]);
         Labels(down.RootElement[2]).ShouldBe(["L12"]);
 
-        using var up = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), LinesWithOrder());
+        using var up = await fixture.ExecuteAsync(LinesWithOrder());
         up.RootElement[0].GetProperty("order").GetProperty("name").GetString().ShouldBe("o1");
         up.RootElement[1].GetProperty("order").GetProperty("name").GetString().ShouldBe("o2");
         up.RootElement[2].GetProperty("order").GetProperty("name").GetString().ShouldBe("o3");
@@ -274,7 +271,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         await SeedCompositeAsync(db.ConnectionString, "INSERT INTO public.orders VALUES (4, 5, 5, 5, 'o4'); INSERT INTO public.lines VALUES (15, 5, 6, 6, 'L15'), (16, 5, 5, 6, 'L16');");
         var fixture = CreateComposite(db.ConnectionString);
 
-        using var result = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), OrdersWithLines(3));
+        using var result = await fixture.ExecuteAsync(OrdersWithLines(3));
 
         Labels(result.RootElement[3]).ShouldBeEmpty();
     }
@@ -290,7 +287,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
             orderFilter: TypedTreeRowPolicy.Text("name", BinaryOperator.NotEqual, "o3"),
             lineFilter: TypedTreeRowPolicy.Text("label", BinaryOperator.NotEqual, "L10"));
 
-        using var result = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), OrdersWithLines(3));
+        using var result = await fixture.ExecuteAsync(OrdersWithLines(3));
 
         result.RootElement.GetArrayLength().ShouldBe(2);
         Labels(result.RootElement[0]).ShouldBeEmpty();

@@ -42,7 +42,7 @@ public sealed class ManifestProposalFlowTests : IDisposable
     public void Dispose() => _repo.Dispose();
 
     private static ClaimsPrincipal Principal(Sid sid, string role) => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, sid.Value), new Claim(ClaimTypes.Role, role), new Claim("tenant_id", TenantA.Value)], "Bearer"));
+        [new Claim(ClaimTypes.PrimarySid, sid.Value), new Claim(ClaimTypes.Role, role)], "Bearer"));
 
     private ManifestProposalService Sut() =>
         new(new DeclarativeConsentApplyService(_repo, _repo, _repo), _store, _audit, notifications: _notifications);

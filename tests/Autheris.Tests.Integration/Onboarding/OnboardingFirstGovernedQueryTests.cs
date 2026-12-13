@@ -59,7 +59,6 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
         {
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Gateway:Tenancy:DefaultTenantId"] = TestTenants.Default.Value,
                 ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create(nameof(OnboardingFirstGovernedQueryTests)),

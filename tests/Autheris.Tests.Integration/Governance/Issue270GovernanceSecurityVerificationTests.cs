@@ -161,9 +161,6 @@ public sealed class Issue270GovernanceSecurityVerificationTests : IDisposable
 
         var baseRule = new MaskingRule { RuleType = "HMAC_SHA256", HmacKeyId = "master-salt" };
 
-        var ruleA = MaskingRule.CreateTenantScopedHmacRule(baseRule);
-        var ruleB = MaskingRule.CreateTenantScopedHmacRule(baseRule);
-
         const long rawValue = 9876543210L;
         var hashA = (string)maskingProvider.MaskValue("account_number", rawValue, ruleA)!;
         var hashB = (string)maskingProvider.MaskValue("account_number", rawValue, ruleB)!;

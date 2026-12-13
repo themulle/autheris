@@ -59,7 +59,6 @@ internal static class GovernedPipelineHarness
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, CallerSid),
-                new Claim("tenant_id", tenant),
                 new Claim(ClaimTypes.Role, "WebSqlWriter"),
                 new Claim("scp", "Sql.Write"),
                 GroupResolutionClaims.CreateMarker(),

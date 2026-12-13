@@ -92,13 +92,7 @@ public sealed class DuckDbCoreSecurityTests
                 DataSources = new SqlDataSourceOptions { Allowlist = ["sales"] },
                 WebSql = new WebSqlOptions
                 {
-                    Enabled = true,
-                    TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        ["tenant-a"] = ["sales"],
-                        ["tenant-b"] = ["sales"]
-                    }
-                },
+                    Enabled = true                },
                 DuckDbOlap = olapOptions
             });
 
@@ -252,7 +246,6 @@ public sealed class DuckDbCoreSecurityTests
     private static ClaimsPrincipal CreatePrincipal(string userSid) =>
         new(new ClaimsIdentity(
         [
-            new Claim("tenant_id", tenantId),
             new Claim("user_sid", userSid)
         ], "Bearer"));
 
@@ -292,21 +285,18 @@ public sealed class DuckDbCoreSecurityTests
             TableMetadata metadata,
             CancellationToken ct = default)
         {
-            if (tenant is not { } tenantId || string.IsNullOrWhiteSpace(tenantId.Value))
+            if (string.IsNullOrWhiteSpace())
             {
                 return Task.FromResult(TableAccessDecision.Denied(table, "Missing tenant."));
             }
 
-            if (string.Equals(tenantId.Value, "tenant-c", StringComparison.OrdinalIgnoreCase))
             {
                 return Task.FromResult(TableAccessDecision.Denied(table, "Tenant not authorized."));
             }
-
-            var escapedTenant = tenantId.Value.Replace("'", "''");
             return Task.FromResult(TableAccessDecision.Allowed(
                 table,
                 new Dictionary<string, ColumnAccessLevel>(),
-                rowFilterSql: $"tenant_id = '{escapedTenant}'",
+                rowFilterSql: $"tenant_id = ''",
                 hasUnconstrainedColumnAllow: true));
         }
     }

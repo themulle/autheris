@@ -77,7 +77,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             ]);
 
         var user = new ClaimsPrincipal(new ClaimsIdentity(
-            [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Name, "AdminUser"), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Name, "AdminUser"), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
             "test"));
 
         // Act
@@ -129,7 +129,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             ]);
 
         var user = new ClaimsPrincipal(new ClaimsIdentity(
-            [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Name, "AdminUser"), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Name, "AdminUser"), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
             "test"));
 
         // Act
@@ -207,8 +207,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 
         var user = new ClaimsPrincipal(new ClaimsIdentity(
-            [DefaultTenantCaller.Claim, 
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"),
+            [                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"),
                 new Claim("scp", "Agent.Read")
             ],
             "test"));
@@ -265,10 +264,10 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             visibilityService: new Autheris.Application.Catalog.Services.CatalogVisibilityService(
                 tableRepo,
                 consentRepo,
-                Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { Tenancy = Autheris.Tests.Common.TenancyShapeExtensions.Options(Autheris.Tests.Common.TenancyShape.Multi) }),
+                Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { }),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<Autheris.Application.Catalog.Services.CatalogVisibilityService>.Instance));
 
-        var user = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1")], "test"));
+        var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1")], "test"));
 
         // Act
         var accessInfo = await catalog.DescribeMyAccessAsync(user, "default.public.customers");

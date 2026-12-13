@@ -70,8 +70,6 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     private WebApplicationFactory<Program>? _factory;
     private readonly Dictionary<string, ParityProduct> _products = new(StringComparer.Ordinal);
 
-    public TenantId Tenant { get; } = new(TenantName);
-
     /// <summary>A product that was never created: the reference of the uniform "not found" answer.</summary>
     public ParityProduct Missing => Describe("p0_never_created");
 
@@ -225,7 +223,7 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     internal IServiceProvider Services => (_factory ?? throw new InvalidOperationException("Host not started.")).Services;
 
     private ParityProduct Describe(string name) =>
-        new(ProductSchema, name, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(Tenant));
+        new(ProductSchema, name);
 
     private WebApplicationFactory<Program> NewHost(string pgConnectionString) => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
     {
@@ -344,7 +342,7 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     internal DateTimeOffset BackdateResult(ParityProduct product, TimeSpan age)
     {
         var catalog = Services.GetRequiredService<ITableCacheCatalog>();
-        var key = ProductSource.CacheKey(Tenant, product.Schema, product.Name);
+        var key = ProductSource.CacheKey(product.Schema, product.Name);
         if (!catalog.TryGet(key, out var meta) || meta is null)
         {
             throw new InvalidOperationException($"Product '{product.Name}' has no cached result to back-date.");
@@ -357,7 +355,7 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
 
     /// <summary>The load time of the current stage-1 result of a product, or null when it has none.</summary>
     internal DateTimeOffset? LoadedAt(ParityProduct product) =>
-        Services.GetRequiredService<ITableCacheCatalog>().TryGet(ProductSource.CacheKey(Tenant, product.Schema, product.Name), out var meta) && meta is not null
+        Services.GetRequiredService<ITableCacheCatalog>().TryGet(ProductSource.CacheKey(product.Schema, product.Name), out var meta) && meta is not null
             ? meta.LastRefreshedAt
             : null;
 }

@@ -21,7 +21,7 @@ public abstract class DocLinkContract : GovernanceContractBase
 
     private static DocLinkTarget Table(string name) => new(DocLinkTargetKind.Table, "sales", "dbo", name);
 
-    private static DocLinkSource Source(string docId = "d1") => new(DocLinkSourceKind.Document, "app-a", DocCategory.Guide, docId, tenant);
+    private static DocLinkSource Source(string docId = "d1") => new(DocLinkSourceKind.Document, "app-a", DocCategory.Guide, docId);
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
@@ -30,8 +30,6 @@ public abstract class DocLinkContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         await Links.ReplaceForSourceAsync(Source(), [Table("orders")], "S-1");
         await Links.ReplaceForSourceAsync(Source(), [Table("orders")], "S-2");
-
-        (await Links.ListForTargetsAsync([Table("orders")])).Should().ContainSingle().Which.TenantId.Should().Be(Store.TenantA.Value);
         (await Links.ListForSourceAsync(Source())).Should().BeEmpty();
     }
 

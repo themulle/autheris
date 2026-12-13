@@ -184,7 +184,7 @@ public abstract class SecretFourEyesStoreTestsBase : IAsyncLifetime
 
     private SecurityPrincipalContext Dg(string sid, params Claim[] extra)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", Store.TenantA.Value), new(ClaimTypes.Role, "GovernanceAdmin") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id"), new(ClaimTypes.Role, "GovernanceAdmin") };
         claims.AddRange(extra);
         return new SecurityPrincipalContext
         {

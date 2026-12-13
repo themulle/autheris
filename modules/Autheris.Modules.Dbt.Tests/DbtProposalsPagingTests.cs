@@ -49,7 +49,7 @@ public sealed class DbtProposalsPagingTests
     private static DefaultHttpContext Ctx(string role, params (string Name, string Value)[] query)
     {
         var services = new ServiceCollection().AddLogging().AddSingleton<IListCursorCodec>(Codec).BuildServiceProvider();
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, CallerSid), new("tenant_id", Tenant), new(ClaimTypes.Role, role) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, CallerSid), new("tenant_id"), new(ClaimTypes.Role, role) };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         var context = new DefaultHttpContext { User = principal, RequestServices = services };
         context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal) with
@@ -57,7 +57,7 @@ public sealed class DbtProposalsPagingTests
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
         };
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
+        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         context.Request.Query = new QueryCollection(query.ToDictionary(static q => q.Name, static q => new StringValues(q.Value)));
         context.Response.Body = new MemoryStream();
         return context;

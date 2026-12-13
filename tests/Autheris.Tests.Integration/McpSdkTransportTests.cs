@@ -58,7 +58,6 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
                     options.Realms["adfs-test"] = new Autheris.Domain.Options.Security.IdentityRealmConfigOptions
                     {
                         Kind = Autheris.Domain.Identity.IdentityRealmKind.Adfs,
-                        FixedTenantId = "tenant_sdk",
                         Provisioning = Autheris.Domain.Identity.RealmProvisioningMode.None
                     }));
             });

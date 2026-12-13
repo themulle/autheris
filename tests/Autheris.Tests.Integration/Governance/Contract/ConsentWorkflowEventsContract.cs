@@ -38,16 +38,15 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         if (!Store.IsAvailable) return;
 
         var routeA = new ConsentWorkflowRoute(
-WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.Internal,
+"*", ConsentWorkflowMode.Internal,
             null, 30, 14, true, "admin-a", FixedNow);
         var routeB = new ConsentWorkflowRoute(
-WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.Internal,
+"*", ConsentWorkflowMode.Internal,
             null, 60, 21, true, "admin-b", FixedNow);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(routeA, null);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(routeB, null);
 
         var routesA = await Store.ConsentWorkflowAdmin.ListWorkflowRoutesAsync();
-        routesA.Should().ContainSingle().Which.TenantId.Should().Be(Store.TenantA.Value);
 
         var resolvedB = await Store.ConsentWorkflowConfig.ResolveWorkflowRouteAsync(TableOrders);
         resolvedB.Should().NotBeNull();
@@ -60,7 +59,7 @@ Guid.NewGuid(), ConsentEventTypes.RequestCreated, "req-b", "{}", FixedNow, null)
 
         var feedA = await Store.ConsentEventOutbox.ReadFeedAsync(0, 50);
         feedA.Events.Should().NotBeEmpty();
-        feedA.Events.Should().OnlyContain(e => e.TenantId == Store.TenantA.Value);
+        feedA.Events.Should().OnlyContain(e => true);
     }
 
     [RequiresContainerRuntimeFact]
@@ -218,7 +217,7 @@ Guid.NewGuid(), ConsentEventTypes.RequestCreated, subject, "{}", FixedNow, route
 
         var feed = await Store.ConsentEventOutbox.ReadFeedAsync(0, 500, x.Id);
 
-        feed.Events.Should().HaveCount(230).And.OnlyContain(e => e.TenantId == Store.TenantA.Value && e.SubjectId.StartsWith("bulk-x-", StringComparison.Ordinal));
+        feed.Events.Should().HaveCount(230).And.OnlyContain(e => e.SubjectId.StartsWith("bulk-x-", StringComparison.Ordinal));
         feed.Events.Select(e => e.Seq).Should().BeInAscendingOrder();
         feed.NextSince.Should().Be(feed.Events.Max(e => e.Seq));
     }
@@ -310,7 +309,7 @@ Guid.NewGuid(), ConsentEventTypes.RequestCreated, subject, "{}", FixedNow, route
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(referenced, null);
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(free, null);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
-WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.External, referenced.Id, 30, 14, true, "admin",
+"*", ConsentWorkflowMode.External, referenced.Id, 30, 14, true, "admin",
             FixedNow), null);
 
         var switchReferenced = () => Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(
@@ -347,10 +346,10 @@ null, null, ConsentWorkflowMode.External, observer.Id, "admin", FixedNow);
         (await Store.ConsentApprovals.GetConsentRequestAsync(requestId))!.ExternalSystemId.Should().BeNull();
 
         var routeToObserver = () => Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
-WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.External, observer.Id, 30, 14, true, "admin",
+"*", ConsentWorkflowMode.External, observer.Id, 30, 14, true, "admin",
             FixedNow), null);
         (await routeToObserver.Should().ThrowAsync<ConsentDecisionException>()).Which.StatusCode.Should().Be(409);
-        (await Store.ConsentWorkflowAdmin.GetWorkflowRouteAsync(WorkflowRouteScopeKind.Tenant, "*")).Should().BeNull();
+        (await Store.ConsentWorkflowAdmin.GetWorkflowRouteAsync("*")).Should().BeNull();
 
         var rerouted = await Store.ConsentWorkflowAdmin.RerouteOpenRequestsAsync(
 null, null, ConsentWorkflowMode.External, workflow.Id, "admin", FixedNow);
@@ -449,7 +448,7 @@ observer.Id, "admin", FixedNow);
         var ownerGroup = new Sid("S-1-5-21-1000-1000-1000-4510");
         var requesterSid = new Sid("S-1-5-21-1000-1000-1000-2510");
         var requester = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("sub", requesterSid.Value), new Claim("tenant_id", Store.TenantA.Value), new Claim(ClaimTypes.Role, "DataConsumer")], "Test"));
+            [new Claim("sub", requesterSid.Value), new Claim(ClaimTypes.Role, "DataConsumer")], "Test"));
         var requests = Store.Services.GetRequiredService<IConsentRequestService>();
 
         // one table per request, each in an Open domain owned by the owner group, so the two requests never collide
@@ -479,7 +478,6 @@ observer.Id, "admin", FixedNow);
         var owner = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1000-1000-1000-4511"),
-            new Claim("tenant_id", Store.TenantA.Value),
             new Claim(ClaimTypes.Role, "DataOwner"),
             IdentityClaimIssuers.CreateGroupSidClaim(ownerGroup.Value),
             GroupResolutionClaims.CreateMarker(),

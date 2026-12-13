@@ -69,7 +69,6 @@ public class GovernanceSecurityTests : IDisposable
     private static IHttpContextAccessor CreateAccessorWithTenant(Sid userSid, params string[] roles)
     {
         var accessor = CreateAccessor(userSid, roles);
-        accessor.HttpContext!.Items["TenantId"] = tenantId;
         return accessor;
     }
 
@@ -227,7 +226,7 @@ public class GovernanceSecurityTests : IDisposable
         // Calling repo.RevokeConsentAsync directly without authorization must throw ConsentRevocationForbiddenException
         await Should.ThrowAsync<ConsentRevocationForbiddenException>(async () =>
         {
-            await _repository.RevokeConsentAsync(consent.Id, attackerSid, "Malicious direct revocation", ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, attackerSid.Value), new System.Security.Claims.Claim("tenant_id", Autheris.Tests.Common.TestTenants.Default.Value)], "test"))));
+            await _repository.RevokeConsentAsync(consent.Id, attackerSid, "Malicious direct revocation", ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, attackerSid.Value)], "test"))));
         });
     }
 
@@ -426,7 +425,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var retrieved = await _repository.GetConsentByIdAsync(consent.Id);
         retrieved.ShouldNotBeNull();
-        retrieved.TenantId.ShouldBe(tenantAlpha);
     }
 
     // ---------- security review 2026-10-05 (recheck 3): E-9, R3-1, R2-5 ----------

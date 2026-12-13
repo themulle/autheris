@@ -222,9 +222,7 @@ public abstract class AstCompilerDmlContract
         {
             RowFilters = Policy,
             Masks = Policy,
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-        }
+            Catalog = Catalog()        }
     };
 
     /// <summary>Compiles through the governed path and executes; returns the affected row count.</summary>

@@ -60,7 +60,7 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
             "INSERT INTO CONSENTS (id, table_id, consent_request_id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, revoked_at, tenant_id, object_pattern, data_source) " +
             "VALUES (@id, @table, @request, 'ALLOW', 'USER', 'S-1-5-21-1814', @from, @to, @revoked, @revokedAt, @tenant, @pattern, @source)",
             ("@id", id), ("@table", tableId), ("@request", requestId), ("@from", LongAgo.AddDays(-100)), ("@to", validTo),
-            ("@revoked", revoked ? 1 : 0), ("@revokedAt", revokedAt), ("@tenant", tenant),
+            ("@revoked", revoked ? 1 : 0), ("@revokedAt", revokedAt), "@tenant",
             ("@pattern", pattern ? "sales.*" : null), ("@source", pattern ? "contract" : null));
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO CONSENT_COLUMN_RULES (id, consent_id, table_column_id, column_name, access_level) VALUES (@id, @consent, @col, 'amount', 1)",
@@ -75,7 +75,7 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
             "INSERT INTO GRANT_RECORDS (tenant_id, seq, id, record_type, consent_id, grant_source, grantee_type, grantee_ref, object_id, scope_json, " +
             "requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id) " +
             "VALUES (@tenant, @seq, @id, @type, @consent, 'CONSENT_REQUEST', 'USER', 'S-1-5-21-1814', 'contract.dbo.t', '{}', 'system', '{}', @at, @at, @hash, @hash, 'sig', 'k1')",
-            ("@tenant", tenant), ("@seq", seq), ("@id", Guid.NewGuid().ToString()), ("@type", recordType), ("@consent", consentId),
+            "@tenant", ("@seq", seq), ("@id", Guid.NewGuid().ToString()), ("@type", recordType), ("@consent", consentId),
             ("@at", LongAgo), ("@hash", new string('0', 64)));
     }
 
@@ -84,13 +84,13 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
         var seq = ++_seq;
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO CONSENT_EVENTS (tenant_id, seq, id, type, subject_id, payload_json, created_at) VALUES (@tenant, @seq, @id, 'grant.revoked', @subject, '{}', @at)",
-            ("@tenant", tenant), ("@seq", seq), ("@id", Guid.NewGuid().ToString()), ("@subject", consentId), ("@at", LongAgo));
+            "@tenant", ("@seq", seq), ("@id", Guid.NewGuid().ToString()), ("@subject", consentId), ("@at", LongAgo));
     }
 
     private async Task ProvisioningAsync(string consentId, string state) =>
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO UC_GRANT_PROVISIONING (tenant_id, consent_id, data_source, state, updated_at) VALUES (@tenant, @consent, 'uc', @state, @at)",
-            ("@tenant", tenant), ("@consent", consentId), ("@state", state), ("@at", LongAgo));
+            "@tenant", ("@consent", consentId), ("@state", state), ("@at", LongAgo));
 
     private async Task<string> RequestAsync(string status, DateTimeOffset updatedAt, string? bundle = null)
     {
@@ -100,14 +100,14 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
             "INSERT INTO CONSENT_REQUESTS (id, table_id, requester_sid, requested_grantee_type, requested_grantee_ref, business_justification, status, " +
             "requested_at, requested_valid_to, tenant_id, requested_valid_from, updated_at, bundle_id) " +
             "VALUES (@id, @table, 'S-1-5-21-1814', 'USER', 'S-1-5-21-1814', 'contract', @status, @at, @at, @tenant, @at, @updated, @bundle)",
-            ("@id", id), ("@table", tableId), ("@status", status), ("@at", LongAgo.AddDays(-100)), ("@tenant", tenant),
+            ("@id", id), ("@table", tableId), ("@status", status), ("@at", LongAgo.AddDays(-100)), "@tenant",
             ("@updated", updatedAt), ("@bundle", bundle));
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO APPROVAL_STEPS (id, consent_request_id, step_number, approver_sid, decision) VALUES (@id, @request, 1, 'S-1-5-21-OWNER', @decision)",
             ("@id", Guid.NewGuid().ToString()), ("@request", id), ("@decision", status == "REJECTED" ? "REJECTED" : "APPROVED")); // a stored step is a decision (APPROVED or REJECTED)
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO PROFILE_ASSIGNMENT_ITEMS (tenant_id, request_id, item_no, object_ref, owner_sid, owner_decision) VALUES (@tenant, @request, 1, 'contract.dbo.t', 'S-1-5-21-OWNER', 'APPROVED')",
-            ("@tenant", tenant), ("@request", id));
+            "@tenant", ("@request", id));
         return id;
     }
 
@@ -197,7 +197,7 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
         await Store.ExecuteNonQueryAsync(
             "INSERT INTO CATALOG_VISIBILITY_GRANTS (id, tenant_id, container_kind, container_id, grantee_type, grantee_sid, grantee_sid_norm, valid_from, " +
             "granted_by_sid, approver_capacity, request_id, created_at) VALUES (@id, @tenant, 'DOMAIN', @container, 'USER', 'S-1', 'S-1', @at, 'S-2', 'DATA_OWNER', @request, @at)",
-            ("@id", Guid.NewGuid().ToString()), ("@tenant", tenant), ("@container", Guid.NewGuid().ToString()), ("@at", LongAgo), ("@request", visibility));
+            ("@id", Guid.NewGuid().ToString()), "@tenant", ("@container", Guid.NewGuid().ToString()), ("@at", LongAgo), ("@request", visibility));
         var bundle = Guid.NewGuid().ToString();
         var bundled = await RequestAsync("REJECTED", LongAgo, bundle);
         var openSibling = await RequestAsync("PENDING", LongAgo, bundle);
@@ -225,9 +225,6 @@ public abstract class ConsentRetentionContract : GovernanceContractBase
     public async Task Purge_has_no_cross_tenant_effect()
     {
         if (!Store.IsAvailable) return;
-
-        var a = Store.TenantA.Value;
-        var b = Store.TenantB.Value;
         var revokedA = await ConsentAsync(Future, revoked: true, revokedAt: LongAgo);
         await ProvisioningAsync(revokedA, "REVOKED");
         var activeB = await ConsentAsync(Future);

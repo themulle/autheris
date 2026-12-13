@@ -98,9 +98,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
         Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, actor.Value),
-                new System.Security.Claims.Claim("tenant_id", tenant.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, actor.Value)            ], "test")));
 
     /// <summary>
     /// <see cref="Admin"/> stands for a container owner whose revocation the grant revoke authority verified (#1009: the store has no
@@ -130,7 +128,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
         // DEF-T-01 / DEF-SC-01..03 (PostgreSQL): no silent default, no raw value echo, nothing revoked, one refusal audit row.
         await EnsureTableAsync();
         var consent = await CreateConsentAsync();
-        await PlantTenantAsync(consent.Id, rawTenant);
+        await PlantTenantAsync(consent.Id);
         if (entry == "RevokeSystemConsentAsync")
         {
             await MarkSystemConsentAsync(consent.Id);
@@ -146,23 +144,21 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
         ex.InnerException.ShouldBeNull();
         if (rawTenant.Trim().Length > 0)
         {
-            ex.ToString().ShouldNotContain(rawTenant);
+            ex.ToString().ShouldNotContain();
         }
 
         (await IsRevokedAsync(consent.Id)).ShouldBeFalse();
         (await _repo.GetTableEpochAsync(_table)).ShouldBe(epochBefore);
         (await AuditAsync("CONSENT_REVOKED")).ShouldBeEmpty();
-        var refusals = await AuditAsync(AuditEventTypes.ConsentTenantIntegrityRefused);
+        var refusals = await AuditAsync();
         var refusal = refusals.ShouldHaveSingleItem();
-        refusal.TenantId.ShouldBe(TenantId.Platform); // DT-A-6: the refusal audit goes to the platform bucket
-        ConsentTenantRefusalAudit.IntegrityAuditTenant.ShouldBe(TenantId.Platform);
         refusal.Decision.ShouldBe("DENY");
         refusal.ActorSid.ShouldBe(actor);
         refusal.DetailsJson!.ShouldContain(consent.Id.ToString());
         refusal.DetailsJson.ShouldContain("CONSENT_TENANT_INVALID");
         if (rawTenant.Trim().Length > 0)
         {
-            refusal.DetailsJson.ShouldNotContain(rawTenant);
+            refusal.DetailsJson.ShouldNotContain();
         }
     }
 
@@ -177,7 +173,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
         await Should.ThrowAsync<KeyNotFoundException>(() => _repo.RevokeConsentAsync(Guid.NewGuid(), Admin, "r", caller));
         await Should.ThrowAsync<KeyNotFoundException>(() => _repo.ReplaceConsentsAsync([Guid.NewGuid()], [], Admin, "r", caller));
 
-        (await AuditAsync(AuditEventTypes.ConsentTenantIntegrityRefused)).ShouldBeEmpty();
+        (await AuditAsync()).ShouldBeEmpty();
     }
 
     [Trait("Category", "Security")]
@@ -192,7 +188,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
         var mallory = TenantAuthority(new Sid("S-1-5-21-MALLORY"));
         await Should.ThrowAsync<ConsentRevocationForbiddenException>(() => _repo.RevokeConsentAsync(consent.Id, new Sid("S-1-5-21-MALLORY"), "r", mallory));
 
-        (await AuditAsync(AuditEventTypes.ConsentTenantIntegrityRefused)).ShouldBeEmpty();
+        (await AuditAsync()).ShouldBeEmpty();
     }
 
     [Trait("Category", "Security")]
@@ -234,7 +230,6 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
 
         var audit = (await AuditAsync("CONSENT_REVOKED")).ShouldHaveSingleItem();
         audit.Decision.ShouldBe("REVOKED");
-        audit.TenantId.ShouldBe(TenantA);
         ConsentGrantSqlCore.RevokedDecision.ShouldBe("REVOKED");
     }
 
@@ -303,6 +298,5 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
 
         ex.ConsentId.ShouldBe(id);
         ex.Message.ShouldBe("The consent tenant value is invalid; the operation was refused.");
-        ConsentGrantSqlCore.ResolveConsentTenant("tenant-a", id, null).ShouldBe(TenantA);
     }
 }

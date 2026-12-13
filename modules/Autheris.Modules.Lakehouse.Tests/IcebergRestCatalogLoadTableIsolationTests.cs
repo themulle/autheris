@@ -49,7 +49,6 @@ public sealed class IcebergRestCatalogLoadTableIsolationTests
         new()
         {
             Identifier = new TableIdentifier(tenant, schema, name),
-            TenantColumnName = tenantColumnName,
             Table = new Table
             {
                 SourceName = tenant,

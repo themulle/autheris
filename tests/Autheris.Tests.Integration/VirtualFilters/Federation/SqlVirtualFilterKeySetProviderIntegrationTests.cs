@@ -115,8 +115,6 @@ public sealed class SqlVirtualFilterKeySetProviderIntegrationTests
         {
             DataSources = new SqlDataSourceOptions
             {
-                RequireTenantColumn = requireTenantColumn,
-                TenantColumnExemptTables = exempt?.ToList() ?? [],
                 Connections = { [Domain] = new DataSourceConnectionOptions { Provider = "PostgreSql", DefaultSchema = "public", ConnectionString = connectionString } }
             },
             VirtualFilters = new VirtualFilterOptions { Federation = new VirtualFilterFederationOptions { MaxAuthorizedKeys = 50_000 } }
@@ -236,7 +234,6 @@ public sealed class SqlVirtualFilterKeySetProviderIntegrationTests
         await using var _ = await SeedAsync(db);
 
         var filter = Filter("granted", "auth", "grant_t", "g", "client_id");
-        Tables.Single(t => t.Identifier.TableName == "grant_t").TenantColumnName.ShouldBe("tenant_id");
 
         var provider = CreateProvider(db.ConnectionString);
         var forA = await provider.GetAsync(filter, IntegerKey);

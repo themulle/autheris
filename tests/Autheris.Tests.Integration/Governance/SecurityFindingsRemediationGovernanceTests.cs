@@ -86,7 +86,6 @@ public sealed class SecurityFindingsRemediationGovernanceTests
         // Act & Assert 1: Querying with tenant-alpha returns the consent
         var alphaConsents = await repo.GetActiveConsentsForSubjectsAsync([userSid], tableId, DateTimeOffset.UtcNow);
         alphaConsents.Count.ShouldBe(1);
-        alphaConsents[0].TenantId.ShouldBe(new TenantId("tenant-alpha"));
 
         // Act & Assert 2: Querying with tenant-beta MUST NOT return the consent
         var betaConsents = await repo.GetActiveConsentsForSubjectsAsync([userSid], tableId, DateTimeOffset.UtcNow);

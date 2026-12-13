@@ -413,7 +413,7 @@ public sealed class DbtSyncGzipAndLimitTests
             new(ClaimTypes.Role, "DbtAdmin"),
             new(ClaimTypes.Role, "ClusterAdmin"),
             new(ClaimTypes.PrimarySid, "S-1-5-21-dbt"),
-            new("tenant_id", TestTenants.Default.Value)
+            new("tenant_id")
         };
 
         var ctx = new DefaultHttpContext

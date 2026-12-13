@@ -23,6 +23,6 @@ internal static class CatalogVisibilityTestFactory
         => new(
             tables,
             consents,
-            Options.Create(options ?? new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(options ?? new GatewayOptions { }),
             logger ?? NullLogger<CatalogVisibilityService>.Instance);
 }

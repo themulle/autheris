@@ -47,7 +47,6 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
             ConnectionString = GovernanceTestDatabase.Create("ConsentRequestWriteRulesIntegrationTests");
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Gateway:Tenancy:DefaultTenantId"] = TestTenants.Default.Value,
                 ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = ConnectionString,

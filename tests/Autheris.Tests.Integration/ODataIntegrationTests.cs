@@ -47,7 +47,6 @@ public class ODataIntegrationTests : IClassFixture<ODataIntegrationTests.HostFix
             // WebSql:Enabled stays off: it switches the client SQL endpoints, not the table reads OData plans itself.
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Gateway:Tenancy:DefaultTenantId"] = Autheris.Tests.Common.TestTenants.Default.Value,
                 ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("ODataIntegrationTests"),

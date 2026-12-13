@@ -193,7 +193,7 @@ internal sealed partial class CrossTransportParityGrantModelRows
         {
             new(ClaimTypes.PrimarySid, sid.Value),
             new("sub", sid.Value),
-            new("tenant_id", CrossTransportParityHarness.TenantA.Value),
+            new("tenant_id"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
         };

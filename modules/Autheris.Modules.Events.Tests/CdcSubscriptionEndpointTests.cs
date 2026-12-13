@@ -84,7 +84,7 @@ public sealed class CdcSubscriptionEndpointTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, "admin"),
-            new("tenant", tenant),
+            new("tenant"),
             new(ClaimTypes.Role, "GovernanceAdmin")
         };
         if (sid is not null)
@@ -214,7 +214,6 @@ public sealed class CdcSubscriptionEndpointTests
         stored.CreatedByGroupSids.ShouldBe(["S-1-5-21-1-2-3-3001"]);
         stored.CreatedByRoles.ShouldBe(["GovernanceAdmin"]);
         stored.CreatedAt!.Value.ShouldBeLessThan(DateTimeOffset.UtcNow.AddMinutes(1));
-        stored.TenantId.ShouldBe("tenant-a");
         stored.Id.ShouldNotBe("chosen-id");
         (await h.Store.ListSubscriptionsAsync()).ShouldBeEmpty();
     }
@@ -258,7 +257,7 @@ public sealed class CdcSubscriptionEndpointTests
     [Fact]
     public async Task Post_QuotaExceeded_Returns429_UsingConfiguredQuota()
     {
-        var h = Create(options: new CdcWebhooksOptions { Enabled = true, MaxSubscriptionsPerTenant = 2 });
+        var h = Create(options: new CdcWebhooksOptions { Enabled = true});
 
         await StreamingCdcEndpoints.CreateSubscriptionAsync(h.Ctx, Body());
         await StreamingCdcEndpoints.CreateSubscriptionAsync(h.Ctx, Body());
@@ -465,7 +464,7 @@ public sealed class CdcSubscriptionEndpointTests
         public ValueTask<bool> IsTableStepUpRestrictedAsync(
             TableIdentifier table, Autheris.Domain.Interfaces.TableAccessDecision? decision, TableMetadata? metadata, CancellationToken ct = default)
         {
-            Calls.Add((table, tenantId));
+            Calls.Add(table);
             return Fail ? throw new InvalidOperationException("classification store down") : ValueTask.FromResult(stepUpTables.Contains(table));
         }
 

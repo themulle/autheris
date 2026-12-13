@@ -93,7 +93,6 @@ public class InsecureGettingStartedIntegrationTests : IClassFixture<InsecureGett
                 Columns = [new TableColumn { TableId = table.Id, ColumnName = "name", DataType = "VARCHAR" }]
             });
         }
-        tenant.ShouldNotBeNullOrWhiteSpace();
         await OpenDomainSeeder.AssignToOpenDomainAsync(autoApproveFactory.Services, tableId);
 
         var mutation = @"

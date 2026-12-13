@@ -106,7 +106,7 @@ public sealed class CatalogSettingsPatchIntegrationTests : IClassFixture<Catalog
         {
             Factory = Root.WithWebHostBuilder(b =>
             {
-                b.UseSetting("Gateway:Tenancy:DefaultTenantId", Tenant);
+                b.UseSetting("Gateway:Tenancy:DefaultTenantId");
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 b.UseSetting("Gateway:Cluster:Secret", "integration-catalog-settings-patch-secret-0123456789abcdef");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
