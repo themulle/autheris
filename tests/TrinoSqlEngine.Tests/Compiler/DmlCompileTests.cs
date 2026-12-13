@@ -60,12 +60,10 @@ public class DmlCompileTests
             {
                 new TableCatalogEntry(Orders, System.Collections.Immutable.ImmutableArray.Create(
                     new CatalogColumn("Id", "NUMBER(10)"), new CatalogColumn("TenantId", "VARCHAR2(64)"), new CatalogColumn("Region", "VARCHAR2(20)"),
-                    new CatalogColumn("Status", "VARCHAR2(20)"), new CatalogColumn("Amount", "NUMBER(18,2)"), new CatalogColumn("Email", "VARCHAR2(200)")),
-                    "TenantId", 1),
+                    new CatalogColumn("Status", "VARCHAR2(20)"), new CatalogColumn("Amount", "NUMBER(18,2)"), new CatalogColumn("Email", "VARCHAR2(200)")), 1),
                 new TableCatalogEntry(Entitlements, System.Collections.Immutable.ImmutableArray.Create(
-                    new CatalogColumn("Id", "NUMBER(10)"), new CatalogColumn("TenantId", "VARCHAR2(64)"), new CatalogColumn("OrderId", "NUMBER(10)")),
-                    "TenantId", 1),
-                new TableCatalogEntry(Lookup, System.Collections.Immutable.ImmutableArray.Create(new CatalogColumn("Code", "VARCHAR2(10)")), null, 1)
+                    new CatalogColumn("Id", "NUMBER(10)"), new CatalogColumn("TenantId", "VARCHAR2(64)"), new CatalogColumn("OrderId", "NUMBER(10)")), 1),
+                new TableCatalogEntry(Lookup, System.Collections.Immutable.ImmutableArray.Create(new CatalogColumn("Code", "VARCHAR2(10)")), 1)
             }, "dbo");
         }
 
@@ -73,12 +71,10 @@ public class DmlCompileTests
         {
             new TableCatalogEntry(Orders, System.Collections.Immutable.ImmutableArray.Create(
                 new CatalogColumn("Id", "integer"), new CatalogColumn("TenantId", "varchar"), new CatalogColumn("Region", "varchar"),
-                new CatalogColumn("Status", "varchar"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "varchar")),
-                "TenantId", 1),
+                new CatalogColumn("Status", "varchar"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "varchar")), 1),
             new TableCatalogEntry(Entitlements, System.Collections.Immutable.ImmutableArray.Create(
-                new CatalogColumn("Id", "integer"), new CatalogColumn("TenantId", "varchar"), new CatalogColumn("OrderId", "integer")),
-                "TenantId", 1),
-            new TableCatalogEntry(Lookup, System.Collections.Immutable.ImmutableArray.Create(new CatalogColumn("Code", "varchar")), null, 1)
+                new CatalogColumn("Id", "integer"), new CatalogColumn("TenantId", "varchar"), new CatalogColumn("OrderId", "integer")), 1),
+            new TableCatalogEntry(Lookup, System.Collections.Immutable.ImmutableArray.Create(new CatalogColumn("Code", "varchar")), 1)
         }, "dbo");
     }
 

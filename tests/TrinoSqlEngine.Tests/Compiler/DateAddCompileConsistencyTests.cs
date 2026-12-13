@@ -19,7 +19,7 @@ public class DateAddCompileConsistencyTests
     private static readonly InMemoryTableCatalog Catalog = new(new[]
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Ts", "datetime2")), "TenantId", 1)
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Ts", "datetime2")), 1)
     }, "dbo");
 
     [Theory]

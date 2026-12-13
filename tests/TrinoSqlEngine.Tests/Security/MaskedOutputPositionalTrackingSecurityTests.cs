@@ -27,8 +27,8 @@ public sealed class MaskedOutputPositionalTrackingSecurityTests
         var catalog = new InMemoryTableCatalog(
             new[]
             {
-                new TableCatalogEntry(Customers, ImmutableArray<CatalogColumn>.Empty, null, 1),
-                new TableCatalogEntry(Accounts, ImmutableArray<CatalogColumn>.Empty, null, 1)
+                new TableCatalogEntry(Customers, ImmutableArray<CatalogColumn>.Empty, 1),
+                new TableCatalogEntry(Accounts, ImmutableArray<CatalogColumn>.Empty, 1)
             },
             "dbo");
         var rowFilters = new DictPolicyProvider();
@@ -75,9 +75,9 @@ public sealed class MaskedOutputPositionalTrackingSecurityTests
         var catalog = new InMemoryTableCatalog(
             new[]
             {
-                new TableCatalogEntry(Customers, customerCols, null, 1),
-                new TableCatalogEntry(Accounts, accountCols, null, 1),
-                new TableCatalogEntry(Orders, orderCols, null, 1)
+                new TableCatalogEntry(Customers, customerCols, 1),
+                new TableCatalogEntry(Accounts, accountCols, 1),
+                new TableCatalogEntry(Orders, orderCols, 1)
             },
             "dbo");
 

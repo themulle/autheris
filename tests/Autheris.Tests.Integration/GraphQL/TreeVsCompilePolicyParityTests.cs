@@ -200,7 +200,7 @@ public sealed class TreeVsCompilePolicyParityTests
                 var parts = c.Split(':');
                 return new CatalogColumn(parts[0], parts.Length > 1 ? parts[1] : "text");
             }).ToArray();
-            _tables.Add(new TableCatalogEntry(new TableIdentity(defaultSchema, name), [.. cols], tenantColumn, 1));
+            _tables.Add(new TableCatalogEntry(new TableIdentity(defaultSchema, name), [.. cols], 1));
             return this;
         }
 

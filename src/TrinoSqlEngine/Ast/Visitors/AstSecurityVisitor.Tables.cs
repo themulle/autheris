@@ -79,13 +79,6 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         }
 
         var conjuncts = new List<Expression>(2);
-        var tenant = typed.BuildTenantPredicate(entry);
-        if (tenant != null)
-        {
-            RowPolicyApplied = true;
-            var id = new SecurityPredicateId(tid.ToString(), 0);
-            conjuncts.Add(new SecurityPredicateExpression(tenant, id, scope));
-        }
 
         bool applies = typed.RowFilters.ShouldApplyPolicy(tid);
         bool referencesTarget = false;
@@ -94,7 +87,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
             RowPolicyApplied = true;
             var predicate = typed.RowFilters.GetPredicate(tid);
             typed.AddValues(predicate.Parameters);
-            var expression = (Expression)new PolicySubqueryTenantRewriter(typed).Visit(predicate.Expression);
+            var expression = (Expression)new PolicySubqueryRewriter(typed).Visit(predicate.Expression);
             expression = (Expression)new PolicyColumnTypeAnnotator(entry).Visit(expression);
             referencesTarget = AstReflection.Collect<ColumnReference>(expression).Any(c =>
                 c.Name.Parts.Count >= 2 && string.Equals(c.Name.Parts[^2].Value, RowFilterAliases.Target, StringComparison.OrdinalIgnoreCase));
@@ -204,20 +197,15 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         var decomposed = PerCellFlagDecomposition.Decompose(
             perCell,
             entry,
-            expr => (Expression)new PolicySubqueryTenantRewriter(typed).Visit(expr),
-            stmt => (SelectStatement)new PolicySubqueryTenantRewriter(typed).Visit(stmt));
+            expr => (Expression)new PolicySubqueryRewriter(typed).Visit(expr),
+            stmt => (SelectStatement)new PolicySubqueryRewriter(typed).Visit(stmt));
 
         var conjuncts = new List<Expression>(2);
-        var tenant = typed.BuildTenantPredicate(entry);
-        if (tenant != null)
-        {
-            conjuncts.Add(new SecurityPredicateExpression(tenant, new SecurityPredicateId(tid.ToString(), 0), scope));
-        }
 
         Expression? narrowingExpr = null;
         if (perCell.NarrowingPredicate is not null)
         {
-            narrowingExpr = (Expression)new PolicySubqueryTenantRewriter(typed).Visit(perCell.NarrowingPredicate.Expression);
+            narrowingExpr = (Expression)new PolicySubqueryRewriter(typed).Visit(perCell.NarrowingPredicate.Expression);
             narrowingExpr = (Expression)new PolicyColumnTypeAnnotator(entry).Visit(narrowingExpr);
         }
 

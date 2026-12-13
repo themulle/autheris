@@ -122,17 +122,15 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
             new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("region", "text"),
-            new CatalogColumn("status", "text"), new CatalogColumn("amount", "numeric(18,2)"), new CatalogColumn("email", "text")),
-            "tenantid", 1),
+            new CatalogColumn("status", "text"), new CatalogColumn("amount", "numeric(18,2)"), new CatalogColumn("email", "text")), 1),
         new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("orderid", "integer")),
-            "tenantid", 1),
+            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("orderid", "integer")), 1),
         new TableCatalogEntry(new TableIdentity("public", "events"), ImmutableArray.Create(
             new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("created_at", "timestamp"),
-            new CatalogColumn("amount", "numeric(18,2)")), "tenantid", 1),
-        new TableCatalogEntry(OrdersIcu, ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "text")), "tenantid", 1),
+            new CatalogColumn("amount", "numeric(18,2)")), 1),
+        new TableCatalogEntry(OrdersIcu, ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "text")), 1),
         new TableCatalogEntry(Org, ImmutableArray.Create(
-            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("parentid", "integer")), "tenantid", 1)
+            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("parentid", "integer")), 1)
     }, "public");
 
     private sealed class Policies : IPolicyPredicateProvider, IColumnMaskProvider

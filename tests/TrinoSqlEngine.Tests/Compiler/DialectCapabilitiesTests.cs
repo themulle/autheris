@@ -56,7 +56,7 @@ public class DialectCapabilitiesTests
     public void TenantPredicate_IsBinaryExact_ForSqlServer()
     {
         var caps = Provider.Get(TargetSqlDialect.SqlServer);
-        Assert.Equal(TenantComparisonStyle.Utf16BinaryCast, caps.TenantComparison);
+        Assert.Equal(ExactComparisonStyle.Utf16BinaryCast, caps.ExactComparison);
     }
 
     [Fact]

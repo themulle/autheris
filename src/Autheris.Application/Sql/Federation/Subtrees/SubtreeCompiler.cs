@@ -149,8 +149,7 @@ public static class SubtreeCompiler
         var entries = subtree.MemberTables
             .Select(m => new TableCatalogEntry(
                 new TableIdentity(m.Metadata.Table.SchemaName, m.Metadata.Table.TableName, null),
-                m.Metadata.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(),
-                m.Metadata.TenantColumnName, 0))
+                m.Metadata.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(), 0))
             .DistinctBy(e => e.Identity)
             .ToList();
 

@@ -285,8 +285,8 @@ UserSid, new HashSet<Sid>(), CompileTable(), [grant], TargetDialect: dialect));
         var aclMeta = AclMetadata(dialect is TargetSqlDialect.DuckDb or TargetSqlDialect.Ansi ? TargetSqlDialect.PostgreSql : dialect);
         var catalog = new InMemoryTableCatalog(
             [
-                new TableCatalogEntry(OrdersIdentity, metadata.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(), metadata.TenantColumnName, 1L),
-                new TableCatalogEntry(AclIdentity, aclMeta.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(), aclMeta.TenantColumnName, 1L)
+                new TableCatalogEntry(OrdersIdentity, metadata.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(), 1L),
+                new TableCatalogEntry(AclIdentity, aclMeta.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(), 1L)
             ],
             "dbo");
         var options = new GatewayOptions { DataMasking = new DataMaskingOptions() };

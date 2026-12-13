@@ -442,7 +442,7 @@ public class SecurityCoverageTests
         {
             if (type == typeof(AstSecurityVisitor)) continue; // creates the nodes; never re-enters them (tested below)
             // Producers that run before an expression is wrapped in a SecurityPredicateExpression need constructor arguments.
-            if (type.Name is "PolicySubqueryTenantRewriter" or "PolicyShaper" or "PolicyColumnTypeAnnotator" or "LiteralColumnTypeAnnotator" or "IntegralOperandClassifier" or "RowPolicyCoercionGuard" or "ClientListExpander" or "OptionalFilterReducer" or "TimeZoneCallValidator" or "PostCompileTableTargetAssertionVisitor") continue;
+            if (type.Name is "PolicySubqueryRewriter" or "PolicyShaper" or "PolicyColumnTypeAnnotator" or "LiteralColumnTypeAnnotator" or "IntegralOperandClassifier" or "RowPolicyCoercionGuard" or "ClientListExpander" or "OptionalFilterReducer" or "TimeZoneCallValidator" or "PostCompileTableTargetAssertionVisitor") continue;
             var rewriter = (SqlAstRewriter)Activator.CreateInstance(type, BindingFlags.Default | BindingFlags.OptionalParamBinding, null, Array.Empty<object>(), null)!;
             var result = rewriter.Visit(stmt);
             Assert.True(ContainsStatementPredicate(result, injected), $"{type.Name} rewrote an injected security predicate");
@@ -505,7 +505,7 @@ public class SecurityCoverageTests
         var table = new TrinoSqlEngine.Governance.TableIdentity("dbo", "t");
         var catalog = new TrinoSqlEngine.Governance.InMemoryTableCatalog(new[]
         {
-            new TrinoSqlEngine.Governance.TableCatalogEntry(table, System.Collections.Immutable.ImmutableArray.Create(new TrinoSqlEngine.Governance.CatalogColumn("id", "int")), null, 1)
+            new TrinoSqlEngine.Governance.TableCatalogEntry(table, System.Collections.Immutable.ImmutableArray.Create(new TrinoSqlEngine.Governance.CatalogColumn("id", "int")), 1)
         }, "dbo");
         var rowFilters = new DictPolicyProvider();
         rowFilters.NoPolicy.Add(table);

@@ -15,7 +15,7 @@ public class ScalarSubqueryPredicateTests
     private static readonly InMemoryTableCatalog Catalog = new(new[]
     {
         new TableCatalogEntry(new TableIdentity("dbo", "Orders"), ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)")), "TenantId", 1)
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)")), 1)
     }, "dbo");
 
     private static string Sql(string sql, TargetSqlDialect dialect) =>

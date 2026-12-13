@@ -96,7 +96,7 @@ internal static class InsertCheckPolicy
                     var column = left ? comparison.Left : comparison.Right;
                     var value = left ? comparison.Right : comparison.Left;
                     if (!IsValue(value)) throw Reject();
-                    return new ParenthesizedExpression(TenantPredicateFactory.ExactEquals(capabilities, column, value));
+                    return new ParenthesizedExpression(ExactEqualityPredicateFactory.ExactEquals(capabilities, column, value));
                 }
                 case InListExpression list when TouchesText(list):
                 {
@@ -105,7 +105,7 @@ internal static class InsertCheckPolicy
                     foreach (var item in list.Items)
                     {
                         if (!IsValue(item)) throw Reject();
-                        var equality = new ParenthesizedExpression(TenantPredicateFactory.ExactEquals(capabilities, list.Operand, item));
+                        var equality = new ParenthesizedExpression(ExactEqualityPredicateFactory.ExactEquals(capabilities, list.Operand, item));
                         result = result is null ? equality : new BinaryExpression(result, BinaryOperator.Or, equality);
                     }
 
@@ -129,7 +129,7 @@ internal static class InsertCheckPolicy
             var column = left ? leaf.Left : leaf.Right;
             var value = left ? leaf.Right : leaf.Left;
             if (!IsValue(value)) return false;
-            expected = TenantPredicateFactory.ExactEquals(capabilities, column, value);
+            expected = ExactEqualityPredicateFactory.ExactEquals(capabilities, column, value);
             return true;
         }
     }

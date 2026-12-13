@@ -45,7 +45,6 @@ public sealed class DatabricksLiveGateTests
                 ColumnKind.Timestamp => "timestamp",
                 _ => "string"
             }))],
-            GateModel.Canon(GateDialect.PostgreSql, GateModel.TenantColumn),
             1)),
         schema);
 

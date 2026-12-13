@@ -42,7 +42,6 @@ public sealed class MetricViewPushdownSecurityTests
                 new CatalogColumn("revenue", "decimal(18,2)"),
                 new CatalogColumn("row_count", "bigint")
             ],
-            tenantCol,
             ImmutableArray<string>.Empty,
             Version: 1,
             default,
@@ -57,7 +56,6 @@ public sealed class MetricViewPushdownSecurityTests
                     new CatalogColumn("region", "string"),
                     new CatalogColumn("tenant_id", "string")
                 ],
-                "tenant_id",
                 Version: 1));
         }
 

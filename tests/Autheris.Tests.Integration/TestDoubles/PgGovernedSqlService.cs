@@ -39,7 +39,7 @@ internal sealed class PgCompileEnv(string defaultSchema = "public")
             cols.Add(new CatalogColumn(parts[0], parts.Length > 1 ? parts[1] : "text"));
         }
 
-        _tables.Add(new TableCatalogEntry(new TableIdentity(defaultSchema, name), cols.ToImmutable(), tenantColumn, 1));
+        _tables.Add(new TableCatalogEntry(new TableIdentity(defaultSchema, name), cols.ToImmutable(), 1));
         return this;
     }
 

@@ -124,13 +124,11 @@ internal static partial class DbtEndpoints
 
         // dbt Ingestion & Exposure Endpoints (F-DATA-11)
         app.MapPost("/sync", HandleSyncAsync)
-          .WithModuleSingleTenantScope(ImportsIntoRequestTenant)
           .WithModuleRequestBodyLimit(validatedMaxManifestBytes) // SEC M-01: explicit large-body exception to the global Kestrel limit
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         // dbt Governance Ingestion Endpoint (R-24)
         app.MapPost("/governance", HandleGovernanceAsync)
-          .WithModuleSingleTenantScope(ImportsIntoRequestTenant)
           .WithModuleRequestBodyLimit(validatedMaxManifestBytes)
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
@@ -148,15 +146,13 @@ internal static partial class DbtEndpoints
 
             var yaml = await exposurePublisher.GenerateExposuresYamlAsync(context.RequestAborted);
             return Results.Content(yaml, "text/yaml; charset=utf-8");
-        }).WithModuleClusterWideScope(DbtStateIsGlobal)
+        })
           .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         app.MapGet("/proposals", ListProposalsAsync)
-          .WithModuleClusterWideScope(DbtStateIsGlobal)
           .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         app.MapPost("/proposals/{id:guid}/decision", HandleProposalDecisionAsync)
-          .WithModuleClusterWideScope(DbtStateIsGlobal)
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved)
           .WithModuleIdempotencyKey();
 
@@ -189,21 +185,17 @@ internal static partial class DbtEndpoints
                 return Results.Ok(report);
             }, runResultsTooLarge);
         })
-          .WithModuleSingleTenantScope("Records the run results against the catalog of the request tenant.")
           .WithModuleRequestBodyLimit(50 * 1024 * 1024) // SEC M-01: explicit large-body exception to the global Kestrel limit
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         app.MapGet("/health", HandleGetHealthAsync)
-          .WithModuleClusterWideScope(HealthIsCrossTenant)
           .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         app.MapPost("/health/reset", HandleResetHealthAsync)
-          .WithModuleClusterWideScope(HealthIsCrossTenant)
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         // Wave 4 / Issue #38: dbt Semantic Manifest Ingestion & Metrics Catalog
         app.MapPost("/semantic-manifest", HandleImportSemanticManifestAsync)
-          .WithModuleSingleTenantScope(ImportsIntoRequestTenant)
           .WithModuleRequestBodyLimit(10 * 1024 * 1024)
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 

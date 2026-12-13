@@ -86,7 +86,7 @@ public sealed class GovernancePolicyEndToEndIntegrationTests
 
         var catalog = new InMemoryTableCatalog([new TableCatalogEntry(Orders, ImmutableArray.Create(
             new CatalogColumn("id", "INTEGER"), new CatalogColumn("tenant_id", "TEXT"), new CatalogColumn("region", "TEXT"),
-            new CatalogColumn("email", "TEXT"), new CatalogColumn("ssn", "TEXT")), "tenant_id", 1)], "public");
+            new CatalogColumn("email", "TEXT"), new CatalogColumn("ssn", "TEXT")), 1)], "public");
         var provider = new StubCatalogProvider(catalog);
 
         var policy = await new GovernancePolicyFactory(provider, new StubTableMetadataRepository(), Options.Create(new GatewayOptions())).CreateAsync(

@@ -86,8 +86,7 @@ public class TypedDmlMessageMutationTests
         _catalog = new InMemoryTableCatalog(new[]
         {
             new TableCatalogEntry(Orders, ImmutableArray.Create(
-                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("STATUS", "nvarchar(20)")),
-                "TenantId", 1)
+                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("STATUS", "nvarchar(20)")), 1)
         }, "dbo");
         Assert.Equal("A DML column name is ambiguous in the catalog.", Reason("INSERT INTO orders (id, tenantid, status) VALUES (1, 'acme', 'x')"));
     }

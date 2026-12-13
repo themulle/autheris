@@ -39,12 +39,10 @@ internal static class PolicyFixtures
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Region", "nvarchar(20)"),
-            new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "nvarchar(200)")),
-            "TenantId", 1),
+            new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "nvarchar(200)")), 1),
         new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")),
-            "TenantId", 1),
-        new TableCatalogEntry(Lookup, ImmutableArray.Create(new CatalogColumn("Code", "nvarchar(10)")), null, 1)
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")), 1),
+        new TableCatalogEntry(Lookup, ImmutableArray.Create(new CatalogColumn("Code", "nvarchar(10)")), 1)
     }, "dbo");
 
     public static PolicyContextBuilder Context(TableIdentity table) => new(table);

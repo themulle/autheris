@@ -28,7 +28,6 @@ public sealed class McpQueryGuideLanguageRulesTests
                 new TableCatalogEntry(
                     T,
                     [new CatalogColumn("x", "INTEGER"), new CatalogColumn("created_at", "TIMESTAMP"), new CatalogColumn("Menge kg", "DOUBLE"), new CatalogColumn("label", "VARCHAR")],
-                    null,
                     1)
             ],
             "main");

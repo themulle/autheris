@@ -281,7 +281,7 @@ public sealed class TreeSecuredSourceTests
     [Fact]
     public async Task SQLA06F_NestedSubquery_DeniesRequest()
     {
-        // the dependent table's own subquery is a nested policy subquery: never accepted (PolicySubqueryTenantRewriter)
+        // the dependent table's own subquery is a nested policy subquery: never accepted (PolicySubqueryRewriter)
         var inner = new ExistsExpression(new SelectStatement(null,
             new QuerySpecification(false, [new ColumnSelectItem(new ColumnReference(new SqlQualifiedName([new SqlIdentifier("ic", true), new SqlIdentifier("item_id", true)])), null)],
                 new NamedTableSource(new SqlQualifiedName([new SqlIdentifier("main", true), new SqlIdentifier("item_consents", true)]), new SqlIdentifier("ic", true)),

@@ -12,8 +12,7 @@ using TrinoSqlEngine.Governance;
 namespace TrinoSqlEngine.Ast.Visitors;
 
 // Typed DML injection. Every write goes through the catalog: the target and the written columns are emitted as canonical
-// delimited names, the tenant of every written row is the gateway-bound tenant parameter (never request text), the tenant and
-// policy predicates are opaque SecurityPredicateExpression conjuncts of the WHERE (UPDATE, DELETE) or of the ON (MERGE), and the
+// delimited names, the policy predicates are opaque SecurityPredicateExpression conjuncts of the WHERE (UPDATE, DELETE) or of the ON (MERGE), and the
 // user part is checked for masked-column reads, policy-column writes and unfiltered scope before anything is injected.
 public sealed partial class AstSecurityVisitor : SqlAstRewriter
 {
@@ -153,12 +152,12 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
 
         var checkMode = ResolveInsertCheckMode(entry, node.Source, bounded);
         var masked = MaskedColumnsOf(entry);
-        var columns = ResolveInsertColumns(entry, node.Columns, masked, out int tenantIndex);
-        var forced = ForceTenantInSource(entry, columns, node.Source, tenantIndex);
+        var columns = ResolveInsertColumns(entry, node.Columns, masked);
+        var forced = CheckInsertSource(columns, node.Source);
         var source = (QueryBody)WithScope(SecurityScope.DmlSource, () => Visit(forced));
         if (checkMode == InsertCheckMode.SqlCheckOption)
         {
-            source = WrapInCheckOption(entry, columns, tenantIndex, (ValuesQueryBody)source);
+            source = WrapInCheckOption(entry, columns, (ValuesQueryBody)source);
         }
         else if (checkMode == InsertCheckMode.PreExecutionCheck)
         {
@@ -210,7 +209,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         return InsertCheckMode.SqlCheckOption;
     }
 
-    private QueryBody WrapInCheckOption(TableCatalogEntry entry, InsertColumns columns, int tenantIndex, ValuesQueryBody values)
+    private QueryBody WrapInCheckOption(TableCatalogEntry entry, InsertColumns columns, ValuesQueryBody values)
     {
         var typed = _typed;
         var tid = entry.Identity;
@@ -222,14 +221,12 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
             throw new SecurityException("An INSERT into a table with a row-level policy must supply every column the policy references.");
         }
 
-        // CR-ADG-42: the policy must see what the database stores, so every row value (but the bound tenant, which the database
-        // refuses to truncate) is cast to the catalog type of its column. An unknown or unsupported type is a typed rejection.
+        // CR-ADG-42: the policy must see what the database stores, so every row value is cast to the catalog type of its column. An unknown or unsupported type is a typed rejection.
         var dialect = typed.Capabilities.Dialect;
         var nativeTypes = new string?[columns.Columns.Count];
         var textColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < columns.Columns.Count; i++)
         {
-            if (i == tenantIndex) continue;
             var column = ResolveColumn(entry, columns.Columns[i]);
             if (!CatalogTypeMap.TryResolve(dialect, column.DataType, out string native, out bool isText))
             {
@@ -347,34 +344,6 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         return match ?? throw new SecurityException("A DML column is not a cataloged column of the target table.");
     }
 
-    private bool IsTenantColumn(TableCatalogEntry entry, CatalogColumn column) =>
-        entry.TenantColumn is not null && string.Equals(column.Name, entry.TenantColumn, StringComparison.Ordinal);
-
-    /// <summary>The gateway-bound tenant as a value of a written row (INV-10); never request text.</summary>
-    private PolicyParameterExpression TenantValue(TableCatalogEntry entry)
-    {
-        var typed = _typed;
-        typed.AddValue(typed.Tenant.ParameterName, new PolicyValue(typed.Tenant.Value, typed.Tenant.Type));
-        var column = entry.Columns.First(c => string.Equals(c.Name, entry.TenantColumn, StringComparison.Ordinal));
-        return new PolicyParameterExpression(typed.Tenant.ParameterName, typed.Tenant.Type, ParameterOrigin.Tenant, ColumnType: column.DataType);
-    }
-
-    /// <summary>Verifies that a user-supplied tenant value is the caller's tenant; the message carries no value (INV-16).</summary>
-    private void EnsureCallerTenantLiteral(Expression value, string operation)
-    {
-        if (value is not LiteralExpression { Value: not null } literal)
-        {
-            throw new SecurityException($"The tenant column in {operation} must be a literal equal to the caller's tenant.");
-        }
-
-        string given = Convert.ToString(literal.Value, CultureInfo.InvariantCulture) ?? string.Empty;
-        string expected = Convert.ToString(_typed.Tenant.Value, CultureInfo.InvariantCulture) ?? string.Empty;
-        if (!string.Equals(given, expected, StringComparison.Ordinal))
-        {
-            throw new SecurityException($"The tenant column value in {operation} does not match the caller's tenant.");
-        }
-    }
-
     private void RejectMergeInsertIntoPolicyTable(TableCatalogEntry entry)
     {
         var id = entry.Identity;
@@ -386,12 +355,12 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         }
     }
 
-    private sealed record InsertColumns(IReadOnlyList<SqlIdentifier> Columns, int OriginalCount, bool TenantAppended);
+    private sealed record InsertColumns(IReadOnlyList<SqlIdentifier> Columns, int OriginalCount);
 
     private static bool ContainsColumn(IReadOnlySet<string> set, string column) =>
         set.Contains(column) || set.Any(c => string.Equals(c, column, StringComparison.OrdinalIgnoreCase));
 
-    private InsertColumns ResolveInsertColumns(TableCatalogEntry entry, IReadOnlyList<SqlIdentifier>? written, ISet<string> masked, out int tenantIndex)
+    private InsertColumns ResolveInsertColumns(TableCatalogEntry entry, IReadOnlyList<SqlIdentifier>? written, ISet<string> masked)
     {
         if (written is null || written.Count == 0)
         {
@@ -399,9 +368,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         }
 
         var permit = _options.WritePermit ?? throw new SecurityException("A write permit is required for DML operations.");
-        var resolved = new List<SqlIdentifier>(written.Count + 1);
+        var resolved = new List<SqlIdentifier>(written.Count);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        tenantIndex = -1;
         foreach (var id in written)
         {
             var column = ResolveColumn(entry, id);
@@ -425,49 +393,13 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 throw new SecurityException("A masked column must not be written.");
             }
 
-            if (IsTenantColumn(entry, column)) tenantIndex = resolved.Count;
             resolved.Add(new SqlIdentifier(column.Name, IsQuoted: true));
         }
 
-        bool appended = false;
-        if (entry.TenantColumn is not null && tenantIndex < 0)
-        {
-            if (_options.RequireTenantColumnInInsert)
-            {
-                throw new SecurityException("The tenant column must be explicitly specified in an INSERT statement.");
-            }
-
-            tenantIndex = resolved.Count;
-            resolved.Add(new SqlIdentifier(entry.TenantColumn, IsQuoted: true));
-            appended = true;
-        }
-
-        return new InsertColumns(resolved, written.Count, appended);
+        return new InsertColumns(resolved, written.Count);
     }
 
-    private IReadOnlyList<Expression> ForceTenantInRow(TableCatalogEntry entry, InsertColumns columns, IReadOnlyList<Expression> row, int tenantIndex)
-    {
-        if (row.Count != columns.OriginalCount)
-        {
-            throw new SecurityException("The number of inserted values does not match the column list.");
-        }
-
-        if (tenantIndex < 0 || entry.TenantColumn is null) return row;
-        var result = row.ToList();
-        if (columns.TenantAppended)
-        {
-            result.Add(TenantValue(entry));
-        }
-        else
-        {
-            EnsureCallerTenantLiteral(result[tenantIndex], "INSERT");
-            result[tenantIndex] = TenantValue(entry);
-        }
-
-        return result;
-    }
-
-    private QueryBody ForceTenantInSource(TableCatalogEntry entry, InsertColumns columns, QueryBody source, int tenantIndex)
+    private static QueryBody CheckInsertSource(InsertColumns columns, QueryBody source)
     {
         switch (source)
         {
@@ -477,37 +409,27 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                     throw new SecurityException("An INSERT VALUES clause without rows cannot be verified.");
                 }
 
-                return values with { Rows = values.Rows.Select(r => new RowValueExpression(ForceTenantInRow(entry, columns, r.Elements, tenantIndex))).ToList() };
+                if (values.Rows.Any(r => r.Elements.Count != columns.OriginalCount))
+                {
+                    throw new SecurityException("The number of inserted values does not match the column list.");
+                }
+
+                return values;
             case QuerySpecification spec:
-            {
                 if (spec.Projections.Count != columns.OriginalCount || spec.Projections.Any(p => p is not ColumnSelectItem))
                 {
                     throw new SecurityException("An INSERT SELECT must project exactly its listed columns (no wildcard).");
                 }
 
-                if (tenantIndex < 0 || entry.TenantColumn is null) return spec;
-                var projections = spec.Projections.ToList();
-                if (columns.TenantAppended)
-                {
-                    projections.Add(new ColumnSelectItem(TenantValue(entry), null));
-                }
-                else
-                {
-                    var item = (ColumnSelectItem)projections[tenantIndex];
-                    EnsureCallerTenantLiteral(item.Expression, "INSERT SELECT");
-                    projections[tenantIndex] = item with { Expression = TenantValue(entry) };
-                }
-
-                return spec with { Projections = projections };
-            }
+                return spec;
             case SetOperationQuery setOp:
                 return setOp with
                 {
-                    Left = ForceTenantInSource(entry, columns, setOp.Left, tenantIndex),
-                    Right = ForceTenantInSource(entry, columns, setOp.Right, tenantIndex)
+                    Left = CheckInsertSource(columns, setOp.Left),
+                    Right = CheckInsertSource(columns, setOp.Right)
                 };
             default:
-                throw new SecurityException("The INSERT source shape cannot be verified against the tenant check option.");
+                throw new SecurityException("The INSERT source shape cannot be verified.");
         }
     }
 
@@ -532,11 +454,6 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 throw new SecurityException("A column is assigned more than once.");
             }
 
-            if (IsTenantColumn(entry, column) && _options.DisallowTenantColumnModificationInUpdate)
-            {
-                throw new SecurityException("The tenant column must not be modified by an UPDATE statement.");
-            }
-
             if (!ContainsColumn(permit.WritableColumns, column.Name))
             {
                 throw new SecurityException("A column is not covered by a write grant.");
@@ -559,16 +476,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
             }
 
             RejectMaskedReads(masked, targetNames, assignment.Value);
-            Expression value;
-            if (IsTenantColumn(entry, column))
-            {
-                EnsureCallerTenantLiteral(assignment.Value, "UPDATE");
-                value = TenantValue(entry);
-            }
-            else
-            {
-                value = (Expression)WithScope(SecurityScope.DmlSource, () => Visit(assignment.Value));
-            }
+            var value = (Expression)WithScope(SecurityScope.DmlSource, () => Visit(assignment.Value));
 
             result.Add(new UpdateAssignment(new SqlIdentifier(column.Name, IsQuoted: true), value));
         }

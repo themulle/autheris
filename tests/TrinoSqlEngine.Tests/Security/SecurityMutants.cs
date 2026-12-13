@@ -77,8 +77,8 @@ internal static class SecurityMutants
         m.Add(new SecurityMutant("skip-coverage-verifier", "skip the coverage verifier", "M-3, CR-ADG-04", Off(SecurityControl.CoverageVerifier)));
         m.Add(new SecurityMutant("skip-emitted-text-checker", "skip the emitted-text invariant checker", "M-3, CR-ADG-04", Off(SecurityControl.EmittedTextChecker)));
         m.Add(new SecurityMutant("disable-bind-by-name", "disable BindByName on the Oracle binder", "M-3, SEC-ADG-03", Off(SecurityControl.OracleBindByName)));
-        m.Add(new SecurityMutant("drop-binary-tenant-template", "drop the SQL Server binary tenant template (DATALENGTH conjunct)", "M-3, SEC-ADG-04", Off(SecurityControl.TenantBinaryLengthConjunct)));
-        m.Add(new SecurityMutant("plain-tenant-equality", "compare the tenant with a plain equality (no byte-exact comparison)", "brief, SEC-ADG-04", Off(SecurityControl.TenantByteExactCompare)));
+        m.Add(new SecurityMutant("drop-binary-tenant-template", "drop the SQL Server binary tenant template (DATALENGTH conjunct)", "M-3, SEC-ADG-04", Off(SecurityControl.BinaryLengthConjunct)));
+        m.Add(new SecurityMutant("plain-tenant-equality", "compare the tenant with a plain equality (no byte-exact comparison)", "brief, SEC-ADG-04", Off(SecurityControl.ByteExactCompare)));
         m.Add(new SecurityMutant("allow-policy-column-assignment-in-update", "allow a policy-column assignment in UPDATE", "M-3, SEC-ADG-06", Relax(d => d with { RejectPolicyColumnAssignment = false })));
         m.Add(new SecurityMutant("omit-policy-values-from-cache-rebind", "omit the tenant and policy values from the cache rebind", "M-3, M-8", Off(SecurityControl.CacheRebindPolicyValues)));
         m.Add(new SecurityMutant("cache-rebind-raw-like-pattern", "bind the raw value of an escaped LIKE pattern slot on a cache hit", "SQLE-10", Off(SecurityControl.CacheRebindLikeEscape)));

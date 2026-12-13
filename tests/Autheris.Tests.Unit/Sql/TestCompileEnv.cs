@@ -40,7 +40,7 @@ internal sealed class TestCompileEnv
             cols.Add(new CatalogColumn(parts[0], parts.Length > 1 ? parts[1] : "TEXT"));
         }
 
-        _tables.Add(new TableCatalogEntry(new TableIdentity(DefaultSchema, name), cols.ToImmutable(), tenantColumn, 1));
+        _tables.Add(new TableCatalogEntry(new TableIdentity(DefaultSchema, name), cols.ToImmutable(), 1));
         return this;
     }
 

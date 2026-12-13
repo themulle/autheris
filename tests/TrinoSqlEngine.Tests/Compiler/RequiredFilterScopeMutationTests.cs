@@ -39,11 +39,10 @@ public class RequiredFilterScopeMutationTests
 
     private static InMemoryTableCatalog Catalog(bool ordersRequireTenant = false) => new(new[]
     {
-        new TableCatalogEntry(Orders, Cols("id", "tenant_id", "region", "status", "amount"), "tenant_id",
-            ordersRequireTenant ? ImmutableArray.Create("tenant_id") : ImmutableArray.Create("region"), 1),
-        new TableCatalogEntry(Items, Cols("id", "order_id", "region", "qty"), null, ImmutableArray<string>.Empty, 1),
-        new TableCatalogEntry(Refs, Cols("id", "name"), null, ImmutableArray<string>.Empty, 1),
-        new TableCatalogEntry(Grp, Cols("id", "a", "b", "c"), null, ImmutableArray<string>.Empty, 1,
+        new TableCatalogEntry(Orders, Cols("id", "tenant_id", "region", "status", "amount"),             ordersRequireTenant ? ImmutableArray.Create("tenant_id") : ImmutableArray.Create("region"), 1),
+        new TableCatalogEntry(Items, Cols("id", "order_id", "region", "qty"), ImmutableArray<string>.Empty, 1),
+        new TableCatalogEntry(Refs, Cols("id", "name"), ImmutableArray<string>.Empty, 1),
+        new TableCatalogEntry(Grp, Cols("id", "a", "b", "c"), ImmutableArray<string>.Empty, 1,
             ImmutableArray.Create(ImmutableArray.Create("a"), ImmutableArray<string>.Empty, ImmutableArray.Create("b", "c")))
     }, "dbo");
 
@@ -135,7 +134,7 @@ public class RequiredFilterScopeMutationTests
     {
         var catalog = new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(Orders, Cols("id", "region"), null, ImmutableArray.Create("region"), 1)
+            new TableCatalogEntry(Orders, Cols("id", "region"), ImmutableArray.Create("region"), 1)
         }, "dbo");
 
         Assert.False(string.IsNullOrEmpty(Compile("SELECT id FROM orders WHERE CAST(region AS varchar) = 'EU'", catalog).Sql));
@@ -212,7 +211,7 @@ public class RequiredFilterScopeMutationTests
     {
         var catalog = new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(Grp, Cols("id", "a"), null, ImmutableArray<string>.Empty, 1,
+            new TableCatalogEntry(Grp, Cols("id", "a"), ImmutableArray<string>.Empty, 1,
                 ImmutableArray.Create(ImmutableArray<string>.Empty))
         }, "dbo");
         Assert.IsType<RequiredFilterColumnMissingException>(Record.Exception(() => Compile("SELECT id FROM grp WHERE a = 'x'", catalog)));
@@ -223,7 +222,7 @@ public class RequiredFilterScopeMutationTests
     {
         var catalog = new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(Grp, Cols("id", "a", "b"), null, ImmutableArray.Create("a"), 1,
+            new TableCatalogEntry(Grp, Cols("id", "a", "b"), ImmutableArray.Create("a"), 1,
                 ImmutableArray.Create(ImmutableArray.Create("b")))
         }, "dbo");
         Assert.False(string.IsNullOrEmpty(Compile("SELECT id FROM grp WHERE b = 'x'", catalog).Sql));
@@ -235,7 +234,7 @@ public class RequiredFilterScopeMutationTests
     {
         var catalog = new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(Grp, Cols("id", "a", "b"), null, ImmutableArray.Create("a", "b"), 1)
+            new TableCatalogEntry(Grp, Cols("id", "a", "b"), ImmutableArray.Create("a", "b"), 1)
         }, "dbo");
         Assert.False(string.IsNullOrEmpty(Compile("SELECT id FROM grp WHERE a = 'x' AND b = 'y'", catalog).Sql));
         Assert.IsType<RequiredFilterColumnMissingException>(Record.Exception(() => Compile("SELECT id FROM grp WHERE a = 'x'", catalog)));

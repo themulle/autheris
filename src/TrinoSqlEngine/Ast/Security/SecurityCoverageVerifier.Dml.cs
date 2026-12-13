@@ -10,16 +10,11 @@ using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Nodes;
 
 // DML post-conditions (INV-2, INV-10). The verifier does not trust the injector: it proves on the
-// final tree that every DML target carries its required security predicates as top-level conjuncts, that every write carries the
-// gateway-bound tenant, that masked and policy columns are never written, and that masked columns are never read by the user part.
+// final tree that every DML target carries its required security predicates as top-level conjuncts, that masked and policy columns are never written, and that masked columns are never read by the user part.
 public sealed partial class SecurityCoverageVerifier
 {
     private sealed partial class Walker
     {
-        private bool IsTenantParameter(Expression? expression) =>
-            expression is PolicyParameterExpression { Origin: ParameterOrigin.Tenant } parameter &&
-            Owner._tenantParameterName is { } name && string.Equals(parameter.Name, name, StringComparison.Ordinal);
-
         private TableCoverageRequirement RequireTarget(NamedTableSource target)
         {
             var requirement = Owner._requirementOf(target.Name)
@@ -94,7 +89,7 @@ public sealed partial class SecurityCoverageVerifier
             }
         }
 
-        /// <summary>Validates assignment targets: cataloged, delimited, unique, not masked, not the tenant column, not a policy column.</summary>
+        /// <summary>Validates assignment targets: cataloged, delimited, unique, not masked, not a policy column.</summary>
         private void VerifyAssignments(TableCoverageRequirement requirement, IReadOnlyList<UpdateAssignment> assignments)
         {
             if (assignments.Count == 0)
@@ -119,15 +114,6 @@ public sealed partial class SecurityCoverageVerifier
                     }
                 }
 
-                if (requirement.TenantColumn is not null && string.Equals(column, requirement.TenantColumn, StringComparison.Ordinal))
-                {
-                    // A tenant assignment is only ever the bound tenant (never a user value) and only when the options allow it.
-                    if (Owner._dml.DisallowTenantColumnModificationInUpdate || !IsTenantParameter(assignment.Value))
-                    {
-                        throw new SecurityCoverageException("The tenant column is assigned by the statement.");
-                    }
-                }
-
                 if (Owner._dml.RejectPolicyColumnAssignment && requirement.PolicyColumns?.Contains(column.ToLowerInvariant()) == true)
                 {
                     throw new SecurityCoverageException("A column referenced by the row policy is assigned by the statement.");
@@ -145,8 +131,8 @@ public sealed partial class SecurityCoverageVerifier
             return column.Value;
         }
 
-        /// <summary>Insert columns: cataloged, unique, not masked; the tenant column is present when the table has one.</summary>
-        private int VerifyInsertColumns(TableCoverageRequirement requirement, IReadOnlyList<SqlIdentifier>? columns, bool allowCheckOption = false)
+        /// <summary>Insert columns: cataloged, unique, not masked.</summary>
+        private void VerifyInsertColumns(TableCoverageRequirement requirement, IReadOnlyList<SqlIdentifier>? columns, bool allowCheckOption = false)
         {
             if (columns is null || columns.Count == 0)
             {
@@ -159,7 +145,6 @@ public sealed partial class SecurityCoverageVerifier
             }
 
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            int tenantIndex = -1;
             for (int i = 0; i < columns.Count; i++)
             {
                 string name = RequireCatalogColumn(requirement, columns[i]);
@@ -175,22 +160,11 @@ public sealed partial class SecurityCoverageVerifier
                         throw new SecurityCoverageException("A masked column is written by the statement.");
                     }
                 }
-
-                if (requirement.TenantColumn is not null && string.Equals(name, requirement.TenantColumn, StringComparison.Ordinal))
-                {
-                    tenantIndex = i;
-                }
             }
 
-            if (requirement.TenantColumn is not null && tenantIndex < 0)
-            {
-                throw new SecurityCoverageException("An INSERT does not carry the bound tenant.");
-            }
-
-            return tenantIndex;
         }
 
-        private void VerifyInsertSourceShape(QueryBody source, int columnCount, int tenantIndex)
+        private void VerifyInsertSourceShape(QueryBody source, int columnCount)
         {
             ExecutionStackGuard.Ensure();
             switch (source)
@@ -203,9 +177,9 @@ public sealed partial class SecurityCoverageVerifier
 
                     foreach (var row in values.Rows)
                     {
-                        if (row.Elements.Count != columnCount || (tenantIndex >= 0 && !IsTenantParameter(row.Elements[tenantIndex])))
+                        if (row.Elements.Count != columnCount)
                         {
-                            throw new SecurityCoverageException("An INSERT row does not carry the bound tenant.");
+                            throw new SecurityCoverageException("An INSERT row does not match the column list.");
                         }
                     }
 
@@ -216,18 +190,13 @@ public sealed partial class SecurityCoverageVerifier
                         throw new SecurityCoverageException("An INSERT SELECT projection cannot be verified (wildcard or column count).");
                     }
 
-                    if (tenantIndex >= 0 && !IsTenantParameter(((ColumnSelectItem)spec.Projections[tenantIndex]).Expression))
-                    {
-                        throw new SecurityCoverageException("An INSERT SELECT does not carry the bound tenant.");
-                    }
-
                     break;
                 case SetOperationQuery setOp:
-                    VerifyInsertSourceShape(setOp.Left, columnCount, tenantIndex);
-                    VerifyInsertSourceShape(setOp.Right, columnCount, tenantIndex);
+                    VerifyInsertSourceShape(setOp.Left, columnCount);
+                    VerifyInsertSourceShape(setOp.Right, columnCount);
                     break;
                 default:
-                    throw new SecurityCoverageException("An INSERT source shape cannot be verified against the tenant check option.");
+                    throw new SecurityCoverageException("An INSERT source shape cannot be verified.");
             }
         }
 
@@ -241,7 +210,7 @@ public sealed partial class SecurityCoverageVerifier
 
             var requirement = RequireTarget(insert.TargetTable);
             var policyIds = requirement.RootPredicates.Where(p => p.Ordinal == 1).ToList();
-            int tenantIndex = VerifyInsertColumns(requirement, insert.Columns, allowCheckOption: true);
+            VerifyInsertColumns(requirement, insert.Columns, allowCheckOption: true);
             Body(insert.Source, ImmutableHashSet<string>.Empty, policyScope: false);
             if (policyIds.Count > 0)
             {
@@ -251,8 +220,8 @@ public sealed partial class SecurityCoverageVerifier
                     insert.Source is ValuesQueryBody values)
                 {
                     // Bounded single-table INSERT on dialects without INSERT row counts (e.g. Databricks Delta):
-                    // verify VALUES shape, bound tenant, and complete SELECT-RLS pre-execution check coverage.
-                    VerifyInsertSourceShape(insert.Source, insert.Columns!.Count, tenantIndex);
+                    // verify VALUES shape and complete SELECT-RLS pre-execution check coverage.
+                    VerifyInsertSourceShape(insert.Source, insert.Columns!.Count);
                     if (Owner._writePermit.BoundedMaxRows is { } cap && values.Rows.Count > cap)
                     {
                         throw new SecurityCoverageException("A bounded single-table INSERT exceeds its maximum row bound.");
@@ -266,7 +235,7 @@ public sealed partial class SecurityCoverageVerifier
                 else
                 {
                     // CR-ADG-35: a table with a row policy accepts only the check-option shape, with the policy over the inserted values.
-                    VerifyCheckOptionSource(insert.Source, insert.Columns!, tenantIndex, policyIds, requirement);
+                    VerifyCheckOptionSource(insert.Source, insert.Columns!, policyIds, requirement);
                 }
 
                 foreach (var id in policyIds)
@@ -276,7 +245,7 @@ public sealed partial class SecurityCoverageVerifier
             }
             else
             {
-                VerifyInsertSourceShape(insert.Source, insert.Columns!.Count, tenantIndex);
+                VerifyInsertSourceShape(insert.Source, insert.Columns!.Count);
             }
 
             CountSecuredReference();
@@ -285,9 +254,9 @@ public sealed partial class SecurityCoverageVerifier
 
         /// <summary>
         /// <c>SELECT v.c1, ... FROM (SELECT row UNION ALL SELECT row ...) v WHERE &lt;policy over v&gt;</c>: the policy is a top-level conjunct
-        /// with the check scope, every row carries the bound tenant, the projection is exactly the listed columns of the derived table.
+        /// with the check scope, the projection is exactly the listed columns of the derived table.
         /// </summary>
-        private void VerifyCheckOptionSource(QueryBody source, IReadOnlyList<SqlIdentifier> columns, int tenantIndex, List<SecurityPredicateId> policyIds, TableCoverageRequirement requirement)
+        private void VerifyCheckOptionSource(QueryBody source, IReadOnlyList<SqlIdentifier> columns, List<SecurityPredicateId> policyIds, TableCoverageRequirement requirement)
         {
             if (source is not QuerySpecification { Distinct: false, GroupBy: null, Having: null, From: SubqueryTableSource derived } spec ||
                 !string.Equals(derived.Alias.Value, Visitors.AstSecurityVisitor.InsertCheckAlias.Value, StringComparison.Ordinal) ||
@@ -318,14 +287,13 @@ public sealed partial class SecurityCoverageVerifier
             {
                 var check = present.FirstOrDefault(p => p.Id == id && p.Scope == SecurityScope.InsertCheck)
                     ?? throw new SecurityCoverageException("An INSERT into a table with a row policy is missing its check predicate.");
-                VerifyCheckStringComparisons(check.Predicate, derived.Alias, columns, tenantIndex, requirement);
+                VerifyCheckStringComparisons(check.Predicate, derived.Alias, columns, requirement);
             }
 
-            // CR-ADG-42: every row value except the bound tenant is cast to the catalog type of its column.
+            // CR-ADG-42: every row value is cast to the catalog type of its column.
             var nativeTypes = new string?[columns.Count];
             for (int i = 0; i < columns.Count; i++)
             {
-                if (i == tenantIndex) continue;
                 if (requirement.ColumnTypes is null || !requirement.ColumnTypes.TryGetValue(columns[i].Value, out string? catalogType) ||
                     !CatalogTypeMap.TryResolve(Owner._dialect, catalogType, out string native, out _))
                 {
@@ -335,7 +303,7 @@ public sealed partial class SecurityCoverageVerifier
                 nativeTypes[i] = native;
             }
 
-            VerifyCheckOptionRows(inner.Body, columns.Count, tenantIndex, nativeTypes);
+            VerifyCheckOptionRows(inner.Body, columns.Count, nativeTypes);
         }
 
         /// <summary>
@@ -343,12 +311,11 @@ public sealed partial class SecurityCoverageVerifier
         /// verifier rebuilds the expected comparison through the factory and compares structure). Range, LIKE, negation and
         /// functions over a string column have no accepted shape.
         /// </summary>
-        private void VerifyCheckStringComparisons(Expression predicate, SqlIdentifier alias, IReadOnlyList<SqlIdentifier> columns, int tenantIndex, TableCoverageRequirement requirement)
+        private void VerifyCheckStringComparisons(Expression predicate, SqlIdentifier alias, IReadOnlyList<SqlIdentifier> columns, TableCoverageRequirement requirement)
         {
             var textColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < columns.Count; i++)
             {
-                if (i == tenantIndex) continue;
                 if (requirement.ColumnTypes is not null && requirement.ColumnTypes.TryGetValue(columns[i].Value, out string? type) &&
                     CatalogTypeMap.TryResolve(Owner._dialect, type, out _, out bool isText) && isText)
                 {
@@ -367,14 +334,14 @@ public sealed partial class SecurityCoverageVerifier
             }
         }
 
-        private void VerifyCheckOptionRows(QueryBody body, int columnCount, int tenantIndex, string?[] nativeTypes)
+        private void VerifyCheckOptionRows(QueryBody body, int columnCount, string?[] nativeTypes)
         {
             ExecutionStackGuard.Ensure();
             switch (body)
             {
                 case SetOperationQuery { Operator: SetOperator.Union, Distinct: false } setOp:
-                    VerifyCheckOptionRows(setOp.Left, columnCount, tenantIndex, nativeTypes);
-                    VerifyCheckOptionRows(setOp.Right, columnCount, tenantIndex, nativeTypes);
+                    VerifyCheckOptionRows(setOp.Left, columnCount, nativeTypes);
+                    VerifyCheckOptionRows(setOp.Right, columnCount, nativeTypes);
                     break;
                 case QuerySpecification { Distinct: false, From: null, Where: null, GroupBy: null, Having: null } row:
                     if (row.Projections.Count != columnCount || row.Projections.Any(p => p is not ColumnSelectItem))
@@ -382,14 +349,8 @@ public sealed partial class SecurityCoverageVerifier
                         throw new SecurityCoverageException("An INSERT check-option row does not match the column list.");
                     }
 
-                    if (tenantIndex >= 0 && !IsTenantParameter(((ColumnSelectItem)row.Projections[tenantIndex]).Expression))
-                    {
-                        throw new SecurityCoverageException("An INSERT row does not carry the bound tenant.");
-                    }
-
                     for (int i = 0; i < columnCount; i++)
                     {
-                        if (i == tenantIndex) continue;
                         if (((ColumnSelectItem)row.Projections[i]).Expression is not CastExpression { IsNativeType: true, IsTryCast: false } cast ||
                             !string.Equals(cast.TargetType, nativeTypes[i], StringComparison.Ordinal))
                         {
@@ -485,11 +446,10 @@ public sealed partial class SecurityCoverageVerifier
                         break;
                     case MergeInsertClause insert:
                     {
-                        int tenantIndex = VerifyInsertColumns(requirement, insert.Columns);
-                        if (insert.Values.Count != insert.Columns!.Count ||
-                            (tenantIndex >= 0 && !IsTenantParameter(insert.Values[tenantIndex])))
+                        VerifyInsertColumns(requirement, insert.Columns);
+                        if (insert.Values.Count != insert.Columns!.Count)
                         {
-                            throw new SecurityCoverageException("A MERGE INSERT clause does not carry the bound tenant.");
+                            throw new SecurityCoverageException("A MERGE INSERT clause does not match its column list.");
                         }
 
                         foreach (var value in insert.Values)

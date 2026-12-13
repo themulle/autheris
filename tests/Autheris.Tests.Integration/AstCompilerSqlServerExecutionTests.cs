@@ -136,18 +136,16 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Region", "nvarchar(20)"),
-            new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "nvarchar(200)")),
-            "TenantId", 1),
+            new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "nvarchar(200)")), 1),
         new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")),
-            "TenantId", 1),
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")), 1),
         new TableCatalogEntry(Org, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("ParentId", "int")), "TenantId", 1),
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("ParentId", "int")), 1),
         new TableCatalogEntry(MaskSamples, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Secret", "nvarchar(200)")), "TenantId", 1),
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Secret", "nvarchar(200)")), 1),
         new TableCatalogEntry(Cyc, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("ParentId", "int")), "TenantId", 1),
-        new TableCatalogEntry(Nums, ImmutableArray.Create(new CatalogColumn("Id", "int")), null, 1), SerialsEntry
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("ParentId", "int")), 1),
+        new TableCatalogEntry(Nums, ImmutableArray.Create(new CatalogColumn("Id", "int")), 1), SerialsEntry
     }, "dbo");
 
     private sealed class Policies : IPolicyPredicateProvider, IColumnMaskProvider
@@ -215,7 +213,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
 
     private static InMemoryTableCatalog AnsiCatalog(string tenantType) => new(new[]
     {
-        new TableCatalogEntry(AnsiOrders, ImmutableArray.Create(new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", tenantType)), "TenantId", 1)
+        new TableCatalogEntry(AnsiOrders, ImmutableArray.Create(new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", tenantType)), 1)
     }, "dbo");
 
     private CompiledSql CompileAnsi(string tenantType) => _engine.Compile("SELECT id FROM ansiorders".AsMemory(), new CompileRequest

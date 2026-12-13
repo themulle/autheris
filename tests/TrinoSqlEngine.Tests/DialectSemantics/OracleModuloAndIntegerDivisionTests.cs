@@ -31,8 +31,7 @@ public sealed class OracleModuloAndIntegerDivisionTests
                 new CatalogColumn("dbl_col", dblType),
                 new CatalogColumn("num0", numZeroType),
                 new CatalogColumn("num_bare", bareNumType),
-                new CatalogColumn("unk_col", "unknown_custom")),
-                null, 1)
+                new CatalogColumn("unk_col", "unknown_custom")), 1)
         }, "dbo");
 
     private CompiledSql CompileOracle(string sql, InMemoryTableCatalog? catalog = null)

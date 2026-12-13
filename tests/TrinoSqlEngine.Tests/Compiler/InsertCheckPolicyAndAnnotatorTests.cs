@@ -44,7 +44,7 @@ public class InsertCheckPolicyAndAnnotatorTests
         var result = Rewrite(Eq(Col("ins", "name"), Param()));
 
         var paren = Assert.IsType<ParenthesizedExpression>(result);
-        Assert.True(AstReflection.StructurallyEqual(paren.Expression, TenantPredicateFactory.ExactEquals(Caps, Col("ins", "name"), Param())));
+        Assert.True(AstReflection.StructurallyEqual(paren.Expression, ExactEqualityPredicateFactory.ExactEquals(Caps, Col("ins", "name"), Param())));
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public class InsertCheckPolicyAndAnnotatorTests
         var result = Rewrite(Eq(Param(), Col("ins", "name")));
 
         var paren = Assert.IsType<ParenthesizedExpression>(result);
-        Assert.True(AstReflection.StructurallyEqual(paren.Expression, TenantPredicateFactory.ExactEquals(Caps, Col("ins", "name"), Param())));
+        Assert.True(AstReflection.StructurallyEqual(paren.Expression, ExactEqualityPredicateFactory.ExactEquals(Caps, Col("ins", "name"), Param())));
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public class InsertCheckPolicyAndAnnotatorTests
 
         var result = Assert.IsType<ParenthesizedExpression>(Rewrite(list));
 
-        Expression Item(string n) => new ParenthesizedExpression(TenantPredicateFactory.ExactEquals(Caps, Col("ins", "name"), Param(n)));
+        Expression Item(string n) => new ParenthesizedExpression(ExactEqualityPredicateFactory.ExactEquals(Caps, Col("ins", "name"), Param(n)));
         Expression expected = new BinaryExpression(new BinaryExpression(Item("a"), BinaryOperator.Or, Item("b")), BinaryOperator.Or, Item("c"));
         Assert.True(AstReflection.StructurallyEqual(result.Expression, expected));
     }
@@ -76,7 +76,7 @@ public class InsertCheckPolicyAndAnnotatorTests
         var result = Assert.IsType<ParenthesizedExpression>(Rewrite(list));
 
         var item = Assert.IsType<ParenthesizedExpression>(result.Expression);
-        Assert.True(AstReflection.StructurallyEqual(item.Expression, TenantPredicateFactory.ExactEquals(Caps, Col("ins", "name"), Param("a"))));
+        Assert.True(AstReflection.StructurallyEqual(item.Expression, ExactEqualityPredicateFactory.ExactEquals(Caps, Col("ins", "name"), Param("a"))));
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public class InsertCheckPolicyAndAnnotatorTests
     [Fact]
     public void Validate_RejectsANegatedByteExactEquality()
     {
-        var exact = new ParenthesizedExpression(TenantPredicateFactory.ExactEquals(Caps, Col("ins", "name"), Param()));
+        var exact = new ParenthesizedExpression(ExactEqualityPredicateFactory.ExactEquals(Caps, Col("ins", "name"), Param()));
         Validate(exact);
         AssertRejected(() => Validate(new UnaryExpression(UnaryOperator.Not, exact)));
     }

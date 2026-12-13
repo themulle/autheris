@@ -16,7 +16,7 @@ public class TypedRejectionTests
     {
         new TableCatalogEntry(new TableIdentity("dbo", "Orders"), ImmutableArray.Create(
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("D", "date"),
-            new CatalogColumn("Ts", "datetime2"), new CatalogColumn("Region", "nvarchar(20)")), "TenantId", 1)
+            new CatalogColumn("Ts", "datetime2"), new CatalogColumn("Region", "nvarchar(20)")), 1)
     }, "dbo");
 
     private static string Sql(string sql, TargetSqlDialect dialect, bool translateDates = false) =>

@@ -256,12 +256,10 @@ public sealed class EvaluationFenceTests
         [
             new TableCatalogEntry(Orders, ImmutableArray.Create(
                 new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", $"{strPrefix}(64)"), new CatalogColumn("Region", $"{strPrefix}(20)"),
-                new CatalogColumn("Status", $"{strPrefix}(20)"), new CatalogColumn("Amount", decimalType), new CatalogColumn("Email", $"{strPrefix}(200)")),
-                "TenantId", 1),
+                new CatalogColumn("Status", $"{strPrefix}(20)"), new CatalogColumn("Amount", decimalType), new CatalogColumn("Email", $"{strPrefix}(200)")), 1),
             new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", $"{strPrefix}(64)"), new CatalogColumn("OrderId", "int")),
-                "TenantId", 1),
-            new TableCatalogEntry(Lookup, ImmutableArray.Create(new CatalogColumn("Code", $"{strPrefix}(10)")), null, 1)
+                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", $"{strPrefix}(64)"), new CatalogColumn("OrderId", "int")), 1),
+            new TableCatalogEntry(Lookup, ImmutableArray.Create(new CatalogColumn("Code", $"{strPrefix}(10)")), 1)
         ], "dbo");
 
         return new CompileRequest

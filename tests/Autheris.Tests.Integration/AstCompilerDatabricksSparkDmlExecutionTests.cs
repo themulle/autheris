@@ -119,14 +119,11 @@ public sealed class AstCompilerDatabricksSparkDmlExecutionTests : AstCompilerDml
     {
         new TableCatalogEntry(OrdersId, ImmutableArray.Create(
             new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_BINARY"), new CatalogColumn("region", "STRING"),
-            new CatalogColumn("status", "STRING"), new CatalogColumn("amount", "DECIMAL(18,2)"), new CatalogColumn("email", "STRING")),
-            "tenantid", 1),
+            new CatalogColumn("status", "STRING"), new CatalogColumn("amount", "DECIMAL(18,2)"), new CatalogColumn("email", "STRING")), 1),
         new TableCatalogEntry(EntitlementsId, ImmutableArray.Create(
-            new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_BINARY"), new CatalogColumn("orderid", "INT")),
-            "tenantid", 1),
+            new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_BINARY"), new CatalogColumn("orderid", "INT")), 1),
         new TableCatalogEntry(new TableIdentity(_schema, "ordersci", CatalogName), ImmutableArray.Create(
-            new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_LCASE"), new CatalogColumn("status", "STRING")),
-            "tenantid", 1)
+            new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_LCASE"), new CatalogColumn("status", "STRING")), 1)
     }, _schema);
 
     // Delta reports no INSERT row count, so the compiler never produces a check-option statement for it (CR-ADG-35).
@@ -212,7 +209,7 @@ public sealed class AstCompilerDatabricksSparkDmlExecutionTests : AstCompilerDml
         var catalog = new InMemoryTableCatalog(new[]
         {
             new TableCatalogEntry(new TableIdentity(_schema, "plain", CatalogName),
-                ImmutableArray.Create(new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_BINARY"), new CatalogColumn("status", "STRING")), "tenantid", 1)
+                ImmutableArray.Create(new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_BINARY"), new CatalogColumn("status", "STRING")), 1)
         }, _schema);
         var plainSql = $"UPDATE {_schema}.plain SET status = 'x' WHERE id > 0";
         // the permit is derived from the catalog that holds the target, so it is built after the catalog is replaced

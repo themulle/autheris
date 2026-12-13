@@ -135,11 +135,9 @@ public class G8AllocationGuardSecurityTests
         var catalog = new InMemoryTableCatalog(new[]
         {
             new TableCatalogEntry(orders,
-                ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("tenant_id", "varchar"), new CatalogColumn("region", "varchar")),
-                "tenant_id", ImmutableArray.Create("region"), 1),
+                ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("tenant_id", "varchar"), new CatalogColumn("region", "varchar")), ImmutableArray.Create("region"), 1),
             new TableCatalogEntry(regions,
-                ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("name", "varchar")),
-                null, ImmutableArray<string>.Empty, 1)
+                ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("name", "varchar")), ImmutableArray<string>.Empty, 1)
         }, "dbo");
         var request = new CompileRequest
         {

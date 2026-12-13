@@ -29,7 +29,6 @@ public sealed class GatePolicies(GateDialect dialect, string defaultSchema, Poli
         GateModel.Tables.Select(t => new TableCatalogEntry(
             IdentityOf(t),
             [.. t.Columns.Select(c => new CatalogColumn(GateModel.Canon(dialect, c.Name), GateModel.TypeOf(dialect, c)))],
-            GateModel.Canon(dialect, GateModel.TenantColumn),
             1)),
         defaultSchema);
 

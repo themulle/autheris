@@ -42,7 +42,6 @@ public static class FuzzCompileContext
                 Tables.Select(t => new TableCatalogEntry(
                     new TableIdentity(Schema, t.Table),
                     [.. t.Columns.Select(c => new CatalogColumn(c, ColumnType(c)))],
-                    TenantColumn,
                     1)),
                 Schema),
             Tenant = new TenantBinding("__autheris_tenant", "A", SqlParameterType.String),

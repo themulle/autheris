@@ -269,7 +269,7 @@ public static class DocIngestionEndpoints
 
             var deletedCount = await docStore.PurgeTenantAsync(ct).ConfigureAwait(false);
             return Results.Ok(new { deletedCount });
-        }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithClusterWideScope("The route names the purged tenant.").WithAudit(AuditLevel.Full, AuditEventTypes.DocTenantPurged);
+        }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocTenantPurged);
 
         // 5. List all registered applications visible to caller scope
         app.MapGet("/api/v1/docs/apps", async (
@@ -385,7 +385,7 @@ public static class DocIngestionEndpoints
 
             var count = await docStore.RefreshIndexAsync(ct).ConfigureAwait(false);
             return Results.Ok(new { indexedSections = count });
-        }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithClusterWideScope("The documentation index covers every tenant.").WithAudit(AuditLevel.Full, AuditEventTypes.DocIndexSyncRequested);
+        }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocIndexSyncRequested);
 
         return app;
     }

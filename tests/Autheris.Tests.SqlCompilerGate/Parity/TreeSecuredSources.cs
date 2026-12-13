@@ -35,7 +35,6 @@ internal sealed class GateTreeSources
         var entries = GateModel.Tables.Select(t => new TableCatalogEntry(
             new TableIdentity(ctx.Schema, t.Name),
             [.. t.Columns.Select(c => new CatalogColumn(c.Name, ParityData.DataTypeOf(c)))],
-            GateModel.TenantColumn,
             1)).ToList();
         _factory = new GovernancePolicyFactory(
             new GateCatalogProvider(new InMemoryTableCatalog(entries, ctx.Schema)),

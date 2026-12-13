@@ -184,7 +184,6 @@ public sealed class PerCellProtectionMaskTests
         var catalogEntry = new TableCatalogEntry(
             OrdersIdentity,
             meta.Columns.Select(static c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(),
-            meta.TenantColumnName,
             1L);
         var catalog = new InMemoryTableCatalog([catalogEntry], "dbo");
         var factory = new GovernancePolicyFactory(

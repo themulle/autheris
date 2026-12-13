@@ -112,13 +112,11 @@ public static class GovernanceClassificationEndpoints
 
             return Results.Ok(proposal);
         }).RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-          .WithSingleTenantScope(ProposalOfRequestTenant)
           .WithAudit(AuditLevel.Summarized, AuditEventTypes.ClassificationProposed);
 
         // 5. Decide a proposal: one decision by a Data Governance member or the data owner, APPROVE or REJECT.
         app.MapPost("/api/v1/governance/classification/proposals/{proposalId:guid}/decision", DecideProposalAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithSingleTenantScope(ProposalOfRequestTenant)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned).WithIdempotencyKey();
 
         // 7. Inspect Current Active Governance WORM Configuration Hash

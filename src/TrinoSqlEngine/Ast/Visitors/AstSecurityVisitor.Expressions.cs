@@ -398,12 +398,6 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         var typed = _typed;
         var tid = entry.Identity;
         var predicates = new List<Expression>(2);
-        var tenant = typed.BuildTenantPredicate(entry);
-        if (tenant != null)
-        {
-            RowPolicyApplied = true;
-            predicates.Add(new SecurityPredicateExpression(Qualify(tenant, qualifier), new SecurityPredicateId(tid.ToString(), 0), scope));
-        }
 
         if (typed.RowFilters.ShouldApplyPolicy(tid))
         {
@@ -421,7 +415,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         var typed = _typed;
         var predicate = typed.RowFilters.GetPredicate(entry.Identity);
         typed.AddValues(predicate.Parameters);
-        var expression = (Expression)new PolicySubqueryTenantRewriter(typed).Visit(predicate.Expression);
+        var expression = (Expression)new PolicySubqueryRewriter(typed).Visit(predicate.Expression);
         expression = (Expression)new PolicyColumnTypeAnnotator(entry).Visit(expression);
         bool referencesTarget = AstReflection.Collect<ColumnReference>(expression).Any(c =>
             c.Name.Parts.Count >= 2 && string.Equals(c.Name.Parts[^2].Value, RowFilterAliases.Target, StringComparison.OrdinalIgnoreCase));

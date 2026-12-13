@@ -38,8 +38,7 @@ public class RecursiveCteGovernanceTests
     private static InMemoryTableCatalog CatalogWithoutOrders() => new(new[]
     {
         new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")),
-            "TenantId", 1)
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")), 1)
     }, "dbo");
 
     private CompileRequest Request(

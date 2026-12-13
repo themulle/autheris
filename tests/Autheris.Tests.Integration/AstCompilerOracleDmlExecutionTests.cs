@@ -91,11 +91,9 @@ public sealed class AstCompilerOracleDmlExecutionTests : AstCompilerDmlContract,
     {
         new TableCatalogEntry(OrdersId, ImmutableArray.Create(
             new CatalogColumn("ID", "NUMBER(10)"), new CatalogColumn("TENANTID", "VARCHAR2(64)"), new CatalogColumn("REGION", "VARCHAR2(20)"),
-            new CatalogColumn("STATUS", "VARCHAR2(20)"), new CatalogColumn("AMOUNT", "NUMBER(18,2)"), new CatalogColumn("EMAIL", "VARCHAR2(200)"), new CatalogColumn("DUE", "DATE")),
-            "TENANTID", 1),
+            new CatalogColumn("STATUS", "VARCHAR2(20)"), new CatalogColumn("AMOUNT", "NUMBER(18,2)"), new CatalogColumn("EMAIL", "VARCHAR2(200)"), new CatalogColumn("DUE", "DATE")), 1),
         new TableCatalogEntry(EntitlementsId, ImmutableArray.Create(
-            new CatalogColumn("ID", "NUMBER(10)"), new CatalogColumn("TENANTID", "VARCHAR2(64)"), new CatalogColumn("ORDERID", "NUMBER(10)")),
-            "TENANTID", 1)
+            new CatalogColumn("ID", "NUMBER(10)"), new CatalogColumn("TENANTID", "VARCHAR2(64)"), new CatalogColumn("ORDERID", "NUMBER(10)")), 1)
     }, AstCompilerOracleFixture.AppUser);
 
     protected override async Task<int> ExecuteAsync(CompiledSql compiled)

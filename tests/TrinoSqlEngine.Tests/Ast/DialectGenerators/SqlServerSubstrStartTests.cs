@@ -23,7 +23,6 @@ public sealed class SqlServerSubstrStartTests
                 new CatalogColumn("Id", "int"),
                 new CatalogColumn("TenantId", "nvarchar(64)"),
                 new CatalogColumn("Email", "nvarchar(200)")),
-            "TenantId",
             1)
     }, "dbo");
 

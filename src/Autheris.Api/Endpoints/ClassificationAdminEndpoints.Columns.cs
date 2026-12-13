@@ -28,21 +28,18 @@ public static partial class ClassificationAdminEndpoints
     {
         app.MapPatch(ColumnRoute + "/classification", PatchColumnClassificationAsync)
         .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.ColumnClassificationChanged)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
 
         app.MapPut(ColumnRoute + "/mask-overrides/{code}", PutColumnMaskOverrideAsync)
         .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.MaskOverrideChanged)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
 
         app.MapDelete(ColumnRoute + "/mask-overrides/{code}", DeleteColumnMaskOverrideAsync)
         .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.MaskOverrideChanged)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");

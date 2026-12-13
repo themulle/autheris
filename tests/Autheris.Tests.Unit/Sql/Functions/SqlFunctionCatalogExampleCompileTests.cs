@@ -32,7 +32,6 @@ public sealed class SqlFunctionCatalogExampleCompileTests
                         new CatalogColumn("x", "INTEGER"), new CatalogColumn("name", "VARCHAR"), new CatalogColumn("amount", "DOUBLE"),
                         new CatalogColumn("created_at", "TIMESTAMP"),
                     ],
-                    null,
                     1)
             ],
             "main");

@@ -33,7 +33,7 @@ public class DuckDbCapabilityTests
         Assert.True(Caps.SupportsLateral);
         Assert.True(Caps.LimitGuaranteed);
         Assert.False(Caps.InDbHmac);                           // decision B-2: HMAC degrades to Redact
-        Assert.Equal(TenantComparisonStyle.EncodedBlob, Caps.TenantComparison);
+        Assert.Equal(ExactComparisonStyle.EncodedBlob, Caps.ExactComparison);
         Assert.Empty(Caps.AllowedTableFunctions);
     }
 

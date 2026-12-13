@@ -588,9 +588,9 @@ public sealed class OracleCompiledSqlBinder : DbCommandCompiledSqlBinder
 
     protected override void ValidateValue(BoundParameter parameter, object? value)
     {
-        if (parameter.Origin is ParameterOrigin.Tenant or ParameterOrigin.Policy && value is string { Length: 0 })
+        if (parameter.Origin is ParameterOrigin.Policy && value is string { Length: 0 })
         {
-            throw new SecurityException("An empty tenant or policy string is rejected on Oracle (it would be NULL).");
+            throw new SecurityException("An empty policy string is rejected on Oracle (it would be NULL).");
         }
 
         // Oracle stores '' as NULL, which would turn NOT IN (.., '') into a predicate that matches nothing.

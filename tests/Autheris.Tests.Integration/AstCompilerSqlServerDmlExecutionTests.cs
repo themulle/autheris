@@ -80,11 +80,9 @@ public sealed class AstCompilerSqlServerDmlExecutionTests : AstCompilerDmlContra
     {
         new TableCatalogEntry(OrdersId, ImmutableArray.Create(
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Region", "nvarchar(20)"),
-            new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "nvarchar(200)"), new CatalogColumn("Due", "date")),
-            "TenantId", 1),
+            new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "nvarchar(200)"), new CatalogColumn("Due", "date")), 1),
         new TableCatalogEntry(EntitlementsId, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")),
-            "TenantId", 1)
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")), 1)
     }, _schema);
 
     protected override async Task<int> ExecuteAsync(CompiledSql compiled)

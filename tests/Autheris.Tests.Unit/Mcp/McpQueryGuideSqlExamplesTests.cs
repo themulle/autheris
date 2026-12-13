@@ -314,18 +314,18 @@ public sealed class McpQueryGuideSqlExamplesTests
                     new CatalogColumn("id", "INTEGER"), new CatalogColumn("x", "INTEGER"), new CatalogColumn("a", "INTEGER"), new CatalogColumn("b", "INTEGER"),
                     new CatalogColumn("name", "VARCHAR"), new CatalogColumn("created", "TIMESTAMP"), new CatalogColumn("created_at", "TIMESTAMP"),
                     new CatalogColumn("label", "VARCHAR"), new CatalogColumn("col", "VARCHAR"), new CatalogColumn("ts", zoneLess)
-                ], null, 1),
-                new TableCatalogEntry(T2, [new CatalogColumn("x", "INTEGER"), new CatalogColumn("ts", "TIMESTAMP"), new CatalogColumn("label", "VARCHAR")], null, 1),
+                ], 1),
+                new TableCatalogEntry(T2, [new CatalogColumn("x", "INTEGER"), new CatalogColumn("ts", "TIMESTAMP"), new CatalogColumn("label", "VARCHAR")], 1),
                 new TableCatalogEntry(Invoices,
                 [
                     new CatalogColumn("id", "INTEGER"), new CatalogColumn("status", "VARCHAR"), new CatalogColumn("amount", "DECIMAL(12,2)"),
                     new CatalogColumn("created_at", "TIMESTAMP"), new CatalogColumn("label", "VARCHAR")
-                ], null, 1),
+                ], 1),
                 new TableCatalogEntry(Auftraege,
                 [
                     new CatalogColumn("auftrag", "INTEGER"), new CatalogColumn("kunde", "VARCHAR"), new CatalogColumn("werk", "VARCHAR"),
                     new CatalogColumn("betrag", "DECIMAL(12,2)"), new CatalogColumn("datum", "DATE"), new CatalogColumn("label", "VARCHAR")
-                ], null, 1)
+                ], 1)
             ],
             "main");
         var policies = new Policies(rowPolicy);

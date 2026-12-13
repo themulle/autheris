@@ -249,8 +249,7 @@ public sealed partial class EgressProtectionTests
             [
                 new TableCatalogEntry(
                     tableIdentity,
-                    [new CatalogColumn("id", "int"), new CatalogColumn("ssn", "varchar")],
-                    "tenant_id")
+                    [new CatalogColumn("id", "int"), new CatalogColumn("ssn", "varchar")])
             ],
             "dbo");
 

@@ -113,7 +113,7 @@ public sealed partial class EgressProtectionTests
 
         var tableIdentity = new TableIdentity("dbo", "orders");
         var catalog = new InMemoryTableCatalog(
-            [new TableCatalogEntry(tableIdentity, [new CatalogColumn("id", "int"), new CatalogColumn("tenant_id", "varchar")], "tenant_id")],
+            [new TableCatalogEntry(tableIdentity, [new CatalogColumn("id", "int"), new CatalogColumn("tenant_id", "varchar")])],
             "dbo");
 
         var gatewayOpts = Options.Create(new GatewayOptions

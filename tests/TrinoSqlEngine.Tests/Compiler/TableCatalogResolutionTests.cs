@@ -69,8 +69,8 @@ public class TableCatalogResolutionTests
         var engine = new FastSqlEngine();
         var catalog = new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(new TableIdentity("s", "t", "main"), ImmutableArray.Create(new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING")), "tenantid", 1),
-            new TableCatalogEntry(new TableIdentity("s", "t", "dev"), ImmutableArray.Create(new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING")), "tenantid", 2)
+            new TableCatalogEntry(new TableIdentity("s", "t", "main"), ImmutableArray.Create(new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING")), 1),
+            new TableCatalogEntry(new TableIdentity("s", "t", "dev"), ImmutableArray.Create(new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING")), 2)
         }, "s");
         CompileRequest Request() => new()
         {

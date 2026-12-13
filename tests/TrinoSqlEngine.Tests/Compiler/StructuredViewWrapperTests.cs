@@ -136,8 +136,7 @@ public class StructuredViewWrapperTests
                 new CatalogColumn("Region", regionType),
                 new CatalogColumn("Amount", amountType),
                 new CatalogColumn("order_date", dateType),
-                new CatalogColumn("created_at", tsType)),
-                "TenantId", 1)
+                new CatalogColumn("created_at", tsType)), 1)
         ], "dbo");
 
         const string sql =

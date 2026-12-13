@@ -137,9 +137,9 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
 
         var catalogEntries = new[]
         {
-            new TableCatalogEntry(new TableIdentity("default", "orders"), [new("id", "INT"), new("tenantid", "STRING", "UTF8_BINARY"), new("region", "STRING"), new("status", "STRING"), new("amount", "DECIMAL(18,2)"), new("email", "STRING")], "tenantid", 1),
-            new TableCatalogEntry(new TableIdentity("default", "entitlements"), [new("id", "INT"), new("tenantid", "STRING", "UTF8_BINARY"), new("orderid", "INT")], "tenantid", 1),
-            new TableCatalogEntry(new TableIdentity("default", "orders_ci"), [new("id", "INT"), new("tenantid", "STRING", "UTF8_LCASE")], "tenantid", 1)
+            new TableCatalogEntry(new TableIdentity("default", "orders"), [new("id", "INT"), new("tenantid", "STRING", "UTF8_BINARY"), new("region", "STRING"), new("status", "STRING"), new("amount", "DECIMAL(18,2)"), new("email", "STRING")], 1),
+            new TableCatalogEntry(new TableIdentity("default", "entitlements"), [new("id", "INT"), new("tenantid", "STRING", "UTF8_BINARY"), new("orderid", "INT")], 1),
+            new TableCatalogEntry(new TableIdentity("default", "orders_ci"), [new("id", "INT"), new("tenantid", "STRING", "UTF8_LCASE")], 1)
         };
         var catalogProvider = Substitute.For<IGovernedCatalogProvider>();
         catalogProvider.GetCatalogAsync(Arg.Any<GovernedDataSource>(), Arg.Any<IReadOnlyCollection<TableIdentifier>>(), Arg.Any<CancellationToken>())

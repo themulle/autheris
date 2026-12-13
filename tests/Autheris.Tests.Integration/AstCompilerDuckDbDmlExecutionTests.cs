@@ -64,11 +64,9 @@ public sealed class AstCompilerDuckDbDmlExecutionTests : AstCompilerDmlContract,
     {
         new TableCatalogEntry(OrdersId, ImmutableArray.Create(
             new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR"), new CatalogColumn("Region", "VARCHAR"),
-            new CatalogColumn("Status", "VARCHAR"), new CatalogColumn("Amount", "DECIMAL(18,2)"), new CatalogColumn("Email", "VARCHAR"), new CatalogColumn("Due", "DATE")),
-            "TenantId", 1),
+            new CatalogColumn("Status", "VARCHAR"), new CatalogColumn("Amount", "DECIMAL(18,2)"), new CatalogColumn("Email", "VARCHAR"), new CatalogColumn("Due", "DATE")), 1),
         new TableCatalogEntry(EntitlementsId, ImmutableArray.Create(
-            new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR"), new CatalogColumn("OrderId", "INTEGER")),
-            "TenantId", 1)
+            new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR"), new CatalogColumn("OrderId", "INTEGER")), 1)
     }, "main");
 
     protected override Task<int> ExecuteAsync(CompiledSql compiled)

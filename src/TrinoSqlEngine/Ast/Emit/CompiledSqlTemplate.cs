@@ -135,7 +135,7 @@ public sealed record CompiledSqlTemplate(
                 hasKeysetSlot = true;
                 value = KeysetValueFor(slot, keysetValues);
             }
-            else if (slot.Origin is ParameterOrigin.Tenant or ParameterOrigin.Policy or ParameterOrigin.Mask)
+            else if (slot.Origin is ParameterOrigin.Policy or ParameterOrigin.Mask)
             {
                 if (slot.SourceName is null || !policyValues.TryGetValue(slot.SourceName, out var current) || current.Type != slot.Type)
                 {
@@ -529,10 +529,6 @@ public static class CompileCacheKey
                 sb.Append('{');
                 foreach (var item in strings.OrderBy(x => x, StringComparer.Ordinal)) Write(sb, item, false);
                 sb.Append('}');
-                return;
-            case TenantBinding tenant:
-                // The tenant VALUE is deliberately not part of the key: the template is value-free and rebound per request.
-                sb.Append("tenant(").Append(tenant.ParameterName).Append(',').Append(tenant.Type).Append(')');
                 return;
             case KeysetCandidate candidate:
                 sb.Append("keyset(");

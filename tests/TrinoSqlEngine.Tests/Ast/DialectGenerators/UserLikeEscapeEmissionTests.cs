@@ -31,7 +31,6 @@ public sealed class UserLikeEscapeEmissionTests
                 new CatalogColumn("TenantId", "nvarchar(64)"),
                 new CatalogColumn("Email", "nvarchar(200)"),
                 new CatalogColumn("Name", "nvarchar(200)")),
-            "TenantId",
             1)
     }, "dbo");
 

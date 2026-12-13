@@ -67,11 +67,9 @@ public sealed class AstCompilerPostgreSqlDmlExecutionTests : AstCompilerDmlContr
     {
         new TableCatalogEntry(OrdersId, ImmutableArray.Create(
             new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("region", "text"),
-            new CatalogColumn("status", "text"), new CatalogColumn("amount", "numeric(18,2)"), new CatalogColumn("email", "text"), new CatalogColumn("due", "date")),
-            "tenantid", 1),
+            new CatalogColumn("status", "text"), new CatalogColumn("amount", "numeric(18,2)"), new CatalogColumn("email", "text"), new CatalogColumn("due", "date")), 1),
         new TableCatalogEntry(EntitlementsId, ImmutableArray.Create(
-            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("orderid", "integer")),
-            "tenantid", 1)
+            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("orderid", "integer")), 1)
     }, _schema);
 
     protected override async Task<int> ExecuteAsync(CompiledSql compiled)

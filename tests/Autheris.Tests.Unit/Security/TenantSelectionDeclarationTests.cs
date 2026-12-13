@@ -81,8 +81,7 @@ public sealed class TenantSelectionDeclarationTests
     public async Task ModuleClusterWideScope_LetsAClusterAdminAdministerWithoutTheHeader()
     {
         var endpoint = ModuleRoute(group => group.MapGet("/streams", () => Results.Ok())
-            .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-            .WithModuleClusterWideScope("The streams are global."));
+            .RequireAuthorization(GatewayPolicies.GovernanceAdmin));
 
         TenantScopeEndpointExtensions.ResolveTenantScope(endpoint).ShouldBe(TenantScope.ClusterWide);
         (await PassesSelectionAsync(Request(endpoint, "ClusterAdmin"))).ShouldBeTrue();
@@ -100,8 +99,7 @@ public sealed class TenantSelectionDeclarationTests
     [Fact]
     public async Task ModuleSingleTenantScope_OnAHandlerGatedRoute_RequiresTheHeaderOfAClusterAdmin()
     {
-        var endpoint = ModuleRoute(group => group.MapPost("/import", () => Results.Ok())
-            .WithModuleSingleTenantScope("Imports into the request tenant."));
+        var endpoint = ModuleRoute(group => group.MapPost("/import", () => Results.Ok()));
 
         (await PassesSelectionAsync(Request(endpoint, "ClusterAdmin", method: "POST"))).ShouldBeFalse();
         (await PassesSelectionAsync(Request(endpoint, "ClusterAdmin", header: "tenant-b", method: "POST"))).ShouldBeTrue();

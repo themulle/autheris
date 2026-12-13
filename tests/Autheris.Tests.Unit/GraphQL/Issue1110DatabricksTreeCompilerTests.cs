@@ -313,8 +313,8 @@ public sealed class Issue1110DatabricksTreeCompilerTests
         // 2. Secured source with :pN markers compiles cleanly and rejects undeclared :evil tokens
         var provider = Substitute.For<IGovernedCatalogProvider>();
         var catalog = new InMemoryTableCatalog([
-            new TableCatalogEntry(new TableIdentity("main", "orders"), [new CatalogColumn("id", "INT"), new CatalogColumn("tenant_id", "STRING")], "tenant_id", 1),
-            new TableCatalogEntry(new TableIdentity("main", "consents"), [new CatalogColumn("order_id", "INT"), new CatalogColumn("tenant_id", "STRING")], "tenant_id", 1)
+            new TableCatalogEntry(new TableIdentity("main", "orders"), [new CatalogColumn("id", "INT"), new CatalogColumn("tenant_id", "STRING")], 1),
+            new TableCatalogEntry(new TableIdentity("main", "consents"), [new CatalogColumn("order_id", "INT"), new CatalogColumn("tenant_id", "STRING")], 1)
         ], "main");
         provider.GetCatalogAsync(Arg.Any<GovernedDataSource>(), Arg.Any<IReadOnlyCollection<TableIdentifier>>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<ITableCatalog>(catalog));

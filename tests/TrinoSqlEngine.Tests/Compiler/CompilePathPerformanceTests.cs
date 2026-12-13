@@ -162,7 +162,7 @@ public class CompilePathPerformanceTests
     public void CatalogLookup_IsCaseInsensitive_ForLongNamesToo()
     {
         string longName = new string('x', 300);
-        var entry = new TableCatalogEntry(new TableIdentity("dbo", longName), System.Collections.Immutable.ImmutableArray.Create(new CatalogColumn("Id", "int")), null, 1);
+        var entry = new TableCatalogEntry(new TableIdentity("dbo", longName), System.Collections.Immutable.ImmutableArray.Create(new CatalogColumn("Id", "int")), 1);
         var catalog = new InMemoryTableCatalog(new[] { entry }, "dbo");
 
         Assert.Same(entry, catalog.Resolve(new TrinoSqlEngine.Ast.Nodes.SqlQualifiedName("DBO", longName.ToUpperInvariant())));

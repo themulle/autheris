@@ -221,7 +221,7 @@ public sealed class MetricViewStatementGuardTests
                 new CatalogColumn("tenant_id", "string"),
                 new CatalogColumn("revenue", "decimal(18,2)"),
                 new CatalogColumn("row_count", "bigint")
-            ], "tenant_id", ImmutableArray<string>.Empty, 1, default, IsMetricView: true)
+            ], ImmutableArray<string>.Empty, 1, default, IsMetricView: true)
         ], "analytics");
 
         var compiled = engine.Compile(

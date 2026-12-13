@@ -21,9 +21,9 @@ public class ColumnBindTypeTests
     private static InMemoryTableCatalog Catalog(string ordersTenantType, string entitlementsTenantType = "nvarchar(64)", string regionType = "varchar(20)") => new(new[]
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", ordersTenantType), new CatalogColumn("Region", regionType)), "TenantId", 1),
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", ordersTenantType), new CatalogColumn("Region", regionType)), 1),
         new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", entitlementsTenantType), new CatalogColumn("OrderId", "int")), "TenantId", 1)
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", entitlementsTenantType), new CatalogColumn("OrderId", "int")), 1)
     }, "dbo");
 
     private CompiledSql Compile(string sql, InMemoryTableCatalog catalog, TargetSqlDialect dialect = TargetSqlDialect.SqlServer) =>

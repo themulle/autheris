@@ -65,11 +65,9 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
             new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR"), new CatalogColumn("Region", "VARCHAR"),
-            new CatalogColumn("Status", "VARCHAR"), new CatalogColumn("Amount", "DECIMAL(18,2)"), new CatalogColumn("Email", "VARCHAR")),
-            "TenantId", 1),
+            new CatalogColumn("Status", "VARCHAR"), new CatalogColumn("Amount", "DECIMAL(18,2)"), new CatalogColumn("Email", "VARCHAR")), 1),
         new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-            new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR"), new CatalogColumn("OrderId", "INTEGER")),
-            "TenantId", 1)
+            new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR"), new CatalogColumn("OrderId", "INTEGER")), 1)
     }, "main");
 
     private sealed class Policies : IPolicyPredicateProvider, IColumnMaskProvider

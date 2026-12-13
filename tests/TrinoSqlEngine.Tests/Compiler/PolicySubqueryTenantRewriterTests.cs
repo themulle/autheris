@@ -13,7 +13,7 @@ namespace TrinoSqlEngine.Tests.Compiler;
 /// policy subqueries are one level deep, an unknown table is rejected and the table is recorded as a cache dependency.
 /// </summary>
 [Trait("Category", "SqlGate")]
-public class PolicySubqueryTenantRewriterTests
+public class PolicySubqueryRewriterTests
 {
     private readonly FastSqlEngine _engine = new();
     private readonly DictPolicyProvider _rowFilters = new();
@@ -127,11 +127,10 @@ public class PolicySubqueryTenantRewriterTests
 
         var changed = new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(Orders, Catalog().Resolve(new SqlQualifiedName("dbo", "Orders"))!.Columns, "TenantId", 1),
+            new TableCatalogEntry(Orders, Catalog().Resolve(new SqlQualifiedName("dbo", "Orders"))!.Columns, 1),
             new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int"), new CatalogColumn("NewColumn", "int")),
-                "TenantId", 2),
-            new TableCatalogEntry(Lookup, ImmutableArray.Create(new CatalogColumn("Code", "nvarchar(10)")), null, 1)
+                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int"), new CatalogColumn("NewColumn", "int")), 2),
+            new TableCatalogEntry(Lookup, ImmutableArray.Create(new CatalogColumn("Code", "nvarchar(10)")), 1)
         }, "dbo");
 
         var second = Compile(changed, engine);

@@ -29,7 +29,6 @@ public sealed class AstCompilerBindLimitTests
                 new TableCatalogEntry(
                     Orders,
                     [new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR")],
-                    "TenantId",
                     1)
             ],
             "main");

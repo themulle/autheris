@@ -174,7 +174,6 @@ public static partial class GovernanceEndpoints
     {
         app.MapGet("/api/v1/governance/audit", ListAuditPageAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithTenantSelectionInHandler("Serves the platform bucket (scope=platform) and the request tenant; the handler requires the tenant header for the tenant form.")
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditRead);
 
         // P11: Automated Schema Deprecation & Client-Impact Sunsetting (Smart Sunsetting Engine)
@@ -190,18 +189,18 @@ public static partial class GovernanceEndpoints
 
             var rules = await sunsettingService.GetRulesAsync(context.RequestAborted);
             return Results.Ok(rules);
-        }).RequireAuthorization(GatewayPolicies.SunsettingRead).WithClusterWideScope("Sunsetting rules are global, not tenant-scoped.").WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+        }).RequireAuthorization(GatewayPolicies.SunsettingRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         app.MapPost("/api/v1/governance/sunsetting/rules", (
             FieldSunsettingRule? rule,
             ISchemaSunsettingService sunsettingService,
             HttpContext context) => RegisterSunsettingRuleAsync(rule, sunsettingService, context))
-            .RequireAuthorization(GatewayPolicies.ClusterAdmin).WithClusterWideScope("Sunsetting rules are global, not tenant-scoped.").WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
+            .RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         app.MapPost("/api/v1/governance/sunsetting/evaluate", (
             EvaluateFieldSunsettingRequest? request,
             ISchemaSunsettingService sunsettingService,
-            HttpContext context) => EvaluateSunsettingAsync(request, sunsettingService, context)).RequireAuthorization(GatewayPolicies.SunsettingEvaluate).WithClusterWideScope("Sunsetting rules are global, not tenant-scoped.").WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
+            HttpContext context) => EvaluateSunsettingAsync(request, sunsettingService, context)).RequireAuthorization(GatewayPolicies.SunsettingEvaluate).WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
 
         // F-AI-12-B: EU AI Act Article 10 Compliance Certificate Endpoint
         app.MapGet("/api/v1/governance/eu-ai-act/article-10-certificate", (
@@ -221,7 +220,6 @@ public static partial class GovernanceEndpoints
             HttpContext context,
             CancellationToken ct) => ExportGdprPdfAsync(domain, schema, table, subjectSid, timeWindowDays, gdprService, pdfExporter, context, ct))
           .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-          .WithSingleTenantScope("The handler decides the governance authority; the disclosure report covers the request tenant.")
           .WithAudit(AuditLevel.Full, AuditEventTypes.AuditExport);
     }
 

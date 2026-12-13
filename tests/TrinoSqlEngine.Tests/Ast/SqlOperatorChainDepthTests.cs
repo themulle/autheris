@@ -94,7 +94,7 @@ public sealed class SqlOperatorChainDepthTests
         }
 
         return new InMemoryTableCatalog(
-            new[] { new TableCatalogEntry(Orders, cols.ToImmutableArray(), "TenantId", 1) },
+            new[] { new TableCatalogEntry(Orders, cols.ToImmutableArray(), 1) },
             "dbo");
     }
 

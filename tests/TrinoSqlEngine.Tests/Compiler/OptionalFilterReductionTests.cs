@@ -336,8 +336,7 @@ public class OptionalFilterReductionTests
     {
         new TableCatalogEntry(PolicyFixtures.Orders, ImmutableArray.Create(
             new CatalogColumn("Id", "integer"), new CatalogColumn("TenantId", "varchar"), new CatalogColumn("Region", "varchar"),
-            new CatalogColumn("Status", "varchar"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "varchar")),
-            "TenantId", ImmutableArray.Create("region"), 1)
+            new CatalogColumn("Status", "varchar"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "varchar")), ImmutableArray.Create("region"), 1)
     }, "dbo");
 
     [Theory]

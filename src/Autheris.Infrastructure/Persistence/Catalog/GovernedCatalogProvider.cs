@@ -120,7 +120,7 @@ public sealed partial class GovernedCatalogProvider : IGovernedCatalogProvider
                 _cache.TryRemove(key, out _);
                 if (TrinoSqlEngine.CompilerHooks.IsDisabled(TrinoSqlEngine.SecurityControl.CatalogLoadFailureDenies))
                 {
-                    entries.Add(new TableCatalogEntry(new TableIdentity(table.Schema, table.TableName), ImmutableArray<CatalogColumn>.Empty, null, 0));
+                    entries.Add(new TableCatalogEntry(new TableIdentity(table.Schema, table.TableName), ImmutableArray<CatalogColumn>.Empty, 0));
                 }
             }
         }
@@ -299,7 +299,6 @@ public sealed partial class GovernedCatalogProvider : IGovernedCatalogProvider
         var entry = new TableCatalogEntry(
             identity,
             catalogColumns,
-            tenantColumn,
             metadata.RequiredFilterColumns,
             CatalogColumnVersion.Compute(metadata.Columns),
             default,

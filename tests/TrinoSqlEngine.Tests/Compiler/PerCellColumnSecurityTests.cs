@@ -24,13 +24,11 @@ public sealed class PerCellColumnSecurityTests
             new CatalogColumn("tenant_id", "varchar(64)"),
             new CatalogColumn("region", "varchar(32)"),
             new CatalogColumn("email", "varchar(128)")),
-            "tenant_id",
             1L),
         new TableCatalogEntry(AclId, ImmutableArray.Create(
             new CatalogColumn("id", "int"),
             new CatalogColumn("tenant_id", "varchar(64)"),
             new CatalogColumn("tag", "varchar(32)")),
-            "tenant_id",
             1L)
     ], "dbo");
 

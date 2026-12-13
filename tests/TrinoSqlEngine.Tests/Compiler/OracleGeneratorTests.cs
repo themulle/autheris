@@ -31,7 +31,7 @@ public class OracleCapabilityTests
         Assert.False(Caps.SupportsTryCast);
         Assert.False(Caps.SupportsFilterClause);
         Assert.False(Caps.InDbHmac);                              // true only after a DBMS_CRYPTO grant probe (WP-F6)
-        Assert.Equal(TenantComparisonStyle.RawCast, Caps.TenantComparison);
+        Assert.Equal(ExactComparisonStyle.RawCast, Caps.ExactComparison);
         Assert.Empty(Caps.AllowedTableFunctions);
     }
 

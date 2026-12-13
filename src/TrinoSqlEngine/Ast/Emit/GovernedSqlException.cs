@@ -37,7 +37,6 @@ public static class GovernedSqlErrorCodes
 
     /// <summary>Statement-level rules that do not depend on whether a table exists (DDL, function not permitted, read-only token, missing writer role).</summary>
     public const string PolicyViolation = "SQL_POLICY_VIOLATION";
-    public const string TenantIdCollision = "TENANT_ID_COLLISION";
     public const string AffectedRowsLimit = "DML_AFFECTED_ROWS_LIMIT";
     public const string CompilerInvariant = "SQL_COMPILER_INVARIANT";
     public const string Timeout = "SQL_TIMEOUT";
@@ -120,7 +119,6 @@ public static class GovernedSqlErrorCodes
         ReservedIdentifier => "The statement uses an identifier that is reserved by the gateway.",
         PolicyDenied => "Access to a referenced table or column is denied.",
         PolicyViolation => "The SQL statement was rejected by the gateway security policy.",
-        TenantIdCollision => "Access denied.",
         AffectedRowsLimit => "The statement would change more rows than permitted.",
         CompilerInvariant => "The statement could not be processed.",
         Timeout => "The SQL statement exceeded the execution time limit. Narrow the query (filter, fewer columns, LIMIT) or contact support with the trace id.",

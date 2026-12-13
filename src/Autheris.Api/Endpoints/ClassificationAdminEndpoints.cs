@@ -62,7 +62,6 @@ public static partial class ClassificationAdminEndpoints
             return ToResult(result, http, rows => new { items = rows.Select(c => ToResponse(c)).ToArray() });
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
@@ -94,7 +93,6 @@ public static partial class ClassificationAdminEndpoints
             return Results.Ok(ToDetailResponse(result.Value!, maskRule));
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
@@ -134,7 +132,6 @@ public static partial class ClassificationAdminEndpoints
             return ToResult(result, http, c => WithETag(http, c.Version, ToResponse(c)));
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationChanged)
         .WithIfMatch()
         .WithIngressTransport(DataSourceTransportFlags.Rest)
@@ -175,7 +172,6 @@ public static partial class ClassificationAdminEndpoints
             return ToResult(result, http, r => WithETag(http, r.Version, ToResponse(r)));
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.MaskRuleChanged)
         .WithIfMatch()
         .WithIngressTransport(DataSourceTransportFlags.Rest)

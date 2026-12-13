@@ -31,7 +31,6 @@ public sealed class SqlServerVarcharBindSecurityTests
                     new CatalogColumn("Id", "int"),
                     new CatalogColumn("TenantId", "varchar(64)"),
                     new CatalogColumn("Department", departmentType)),
-                "TenantId",
                 1)
         },
         "dbo");

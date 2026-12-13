@@ -495,7 +495,7 @@ Guid tableId, CancellationToken ct = default)
         {
             var meta = await repo.GetTableMetadataAsync(OrdersId, ct);
             var cols = meta?.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray() ?? [];
-            return new InMemoryTableCatalog([new TableCatalogEntry(new TableIdentity("main", "orders"), cols, "tenant_id", 1)], "main");
+            return new InMemoryTableCatalog([new TableCatalogEntry(new TableIdentity("main", "orders"), cols, 1)], "main");
         }
     }
 

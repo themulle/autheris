@@ -69,9 +69,9 @@ public class TenantPredicateFactoryTests
     {
         Expression col = new ColumnReference(new SqlQualifiedName("a"));
         var caps = Caps(TargetSqlDialect.PostgreSql);
-        Assert.Equal("capabilities", Assert.Throws<ArgumentNullException>(() => TenantPredicateFactory.ExactEquals(null!, col, col)).ParamName);
-        Assert.Equal("column", Assert.Throws<ArgumentNullException>(() => TenantPredicateFactory.ExactEquals(caps, null!, col)).ParamName);
-        Assert.Equal("value", Assert.Throws<ArgumentNullException>(() => TenantPredicateFactory.ExactEquals(caps, col, null!)).ParamName);
+        Assert.Equal("capabilities", Assert.Throws<ArgumentNullException>(() => ExactEqualityPredicateFactory.ExactEquals(null!, col, col)).ParamName);
+        Assert.Equal("column", Assert.Throws<ArgumentNullException>(() => ExactEqualityPredicateFactory.ExactEquals(caps, null!, col)).ParamName);
+        Assert.Equal("value", Assert.Throws<ArgumentNullException>(() => ExactEqualityPredicateFactory.ExactEquals(caps, col, null!)).ParamName);
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public class TenantPredicateFactoryTests
     [Fact]
     public void UnknownComparisonStyle_FailsClosedWithTheDialectName()
     {
-        var caps = Caps(TargetSqlDialect.PostgreSql) with { TenantComparison = (TenantComparisonStyle)999 };
+        var caps = Caps(TargetSqlDialect.PostgreSql) with { ExactComparison = (ExactComparisonStyle)999 };
         var ex = Assert.Throws<NotSupportedException>(() => TenantPredicateFactory.Build(caps, "TenantId", "p", SqlParameterType.String));
         Assert.Equal($"No binary-exact tenant comparison is defined for {caps.Dialect}.", ex.Message);
     }

@@ -344,8 +344,8 @@ public class CompileApiTests
         Compile("SELECT id FROM orders");
         var changed = new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(Orders, ImmutableArray.Create(new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Region", "nvarchar(20)"), new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "nvarchar(200)")), "TenantId", 2),
-            new TableCatalogEntry(Entitlements, ImmutableArray.Create(new CatalogColumn("Id", "int")), "TenantId", 1)
+            new TableCatalogEntry(Orders, ImmutableArray.Create(new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Region", "nvarchar(20)"), new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "nvarchar(200)")), 2),
+            new TableCatalogEntry(Entitlements, ImmutableArray.Create(new CatalogColumn("Id", "int")), 1)
         }, "dbo");
         Compile("SELECT id FROM orders", Request(catalog: changed));
         Assert.Equal(0, _engine.CompileCache.Stats.Hits);

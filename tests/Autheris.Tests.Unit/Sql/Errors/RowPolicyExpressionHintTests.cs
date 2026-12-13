@@ -119,7 +119,7 @@ public sealed class RowPolicyExpressionHintTests
                 [
                     new CatalogColumn("id", "INTEGER"), new CatalogColumn("amount", "INTEGER"), new CatalogColumn("status", "VARCHAR"),
                     new CatalogColumn("region", "VARCHAR")
-                ], null, 1)
+                ], 1)
             ],
             "main");
         var policies = new RegionPolicy();

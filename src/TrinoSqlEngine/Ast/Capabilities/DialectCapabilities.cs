@@ -20,7 +20,7 @@ public enum IdentifierLengthUnit { Characters, Bytes }
 /// How the tenant column is compared (INV-15). Tenant comparison is always binary-exact, independent of the
 /// column collation or session settings.
 /// </summary>
-public enum TenantComparisonStyle
+public enum ExactComparisonStyle
 {
     /// <summary>
     /// SQL Server: <c>col = @t AND CAST(CAST(col AS nvarchar(256)) AS varbinary(512)) = CAST(CAST(@t AS nvarchar(256)) AS varbinary(512))</c>.
@@ -116,7 +116,7 @@ public sealed record DialectCapabilities(
     bool SupportsTryCast,
     bool LimitGuaranteed,
     bool InDbHmac,
-    TenantComparisonStyle TenantComparison,
+    ExactComparisonStyle ExactComparison,
     FrozenDictionary<SqlParameterType, string> BindExpressionTemplates,
     DialectFunctionMap Functions,
     IReadOnlySet<string> AllowedTableFunctions,

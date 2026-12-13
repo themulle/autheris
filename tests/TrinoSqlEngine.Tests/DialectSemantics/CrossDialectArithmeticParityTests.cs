@@ -26,8 +26,7 @@ public sealed class CrossDialectArithmeticParityTests
                 new CatalogColumn("qty", "INTEGER"),
                 new CatalogColumn("zero", "INTEGER"),
                 new CatalogColumn("price", "DECIMAL(10, 2)"),
-                new CatalogColumn("label", "varchar(20)")),
-                null, 1)
+                new CatalogColumn("label", "varchar(20)")), 1)
         }, "dbo");
 
     private CompiledSql Compile(TargetSqlDialect dialect, string sql) =>

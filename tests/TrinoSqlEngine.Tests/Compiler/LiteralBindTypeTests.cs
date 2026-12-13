@@ -23,9 +23,9 @@ public class LiteralBindTypeTests
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"),
-            new CatalogColumn("Region", regionType), new CatalogColumn("Amount", amountType), new CatalogColumn("Title", titleType)), "TenantId", 1),
+            new CatalogColumn("Region", regionType), new CatalogColumn("Amount", amountType), new CatalogColumn("Title", titleType)), 1),
         new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Code", "nvarchar(10)")), "TenantId", 1)
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Code", "nvarchar(10)")), 1)
     }, "dbo");
 
     private CompiledSql Compile(string sql, InMemoryTableCatalog catalog, TargetSqlDialect dialect = TargetSqlDialect.SqlServer) =>

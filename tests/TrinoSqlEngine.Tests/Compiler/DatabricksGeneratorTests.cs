@@ -33,7 +33,7 @@ public class DatabricksCapabilityTests
         Assert.False(Caps.SupportsLateral);                   // accepted only after the Spark proxy confirms it
         Assert.True(Caps.LimitGuaranteed);
         Assert.False(Caps.InDbHmac);                          // decision B-2
-        Assert.Equal(TenantComparisonStyle.CastBinary, Caps.TenantComparison);
+        Assert.Equal(ExactComparisonStyle.CastBinary, Caps.ExactComparison);
         Assert.Empty(Caps.AllowedTableFunctions);
     }
 }

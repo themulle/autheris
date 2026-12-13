@@ -217,12 +217,10 @@ public sealed class AstCompilerDatabricksSparkExecutionTests : IClassFixture<Spa
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
             new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_BINARY"), new CatalogColumn("region", "STRING"),
-            new CatalogColumn("status", "STRING"), new CatalogColumn("amount", "DECIMAL(18,2)"), new CatalogColumn("email", "STRING")),
-            "tenantid", 1),
+            new CatalogColumn("status", "STRING"), new CatalogColumn("amount", "DECIMAL(18,2)"), new CatalogColumn("email", "STRING")), 1),
         new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-            new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_BINARY"), new CatalogColumn("orderid", "INT")),
-            "tenantid", 1),
-        new TableCatalogEntry(OrdersCi, ImmutableArray.Create(new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_LCASE")), "tenantid", 1)
+            new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_BINARY"), new CatalogColumn("orderid", "INT")), 1),
+        new TableCatalogEntry(OrdersCi, ImmutableArray.Create(new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING", "UTF8_LCASE")), 1)
     }, "default");
 
     private sealed class Policies : IPolicyPredicateProvider, IColumnMaskProvider

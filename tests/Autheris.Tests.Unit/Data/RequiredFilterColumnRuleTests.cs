@@ -287,7 +287,7 @@ public sealed class RequiredFilterColumnRuleTests
             new CatalogColumn("id", "integer"),
             new CatalogColumn("region", "varchar"));
         var catalog = new InMemoryTableCatalog([
-            new TableCatalogEntry(new TableIdentity("dbo", "orders"), cols, null, ImmutableArray.Create("region"), 1)
+            new TableCatalogEntry(new TableIdentity("dbo", "orders"), cols, ImmutableArray.Create("region"), 1)
         ], "dbo");
         var engine = new FastSqlEngine();
         var req = new CompileRequest
@@ -332,7 +332,7 @@ public sealed class RequiredFilterColumnRuleTests
             new CatalogColumn("id", "integer"),
             new CatalogColumn("region", "varchar"));
         var catalog = new InMemoryTableCatalog([
-            new TableCatalogEntry(new TableIdentity("dbo", "orders"), cols, null, ImmutableArray.Create("region"), 1)
+            new TableCatalogEntry(new TableIdentity("dbo", "orders"), cols, ImmutableArray.Create("region"), 1)
         ], "dbo");
         var engine = new FastSqlEngine();
         var req = new CompileRequest

@@ -34,7 +34,7 @@ public class PostgreSqlCapabilityTests
         Assert.True(Caps.SupportsLateral);
         Assert.True(Caps.LimitGuaranteed);
         Assert.True(Caps.InDbHmac);                                  // pgcrypto hmac(); a missing extension fails at execution (closed)
-        Assert.Equal(TenantComparisonStyle.TextSendBytea, Caps.TenantComparison);
+        Assert.Equal(ExactComparisonStyle.TextSendBytea, Caps.ExactComparison);
         Assert.Empty(Caps.AllowedTableFunctions);
     }
 }

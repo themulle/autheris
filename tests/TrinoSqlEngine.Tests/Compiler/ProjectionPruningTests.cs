@@ -58,9 +58,9 @@ public sealed class ProjectionPruningTests
 
         var catalog = new InMemoryTableCatalog(
         [
-            new TableCatalogEntry(Orders, Cols(OrderColumns), "o_tenant", 1),
-            new TableCatalogEntry(Customers, Cols("cust_id", "cust_name", "cust_limit", "cust_phone", "cust_unused", "shared_key"), null, 1),
-            new TableCatalogEntry(Vault, Cols("v_a", "v_b"), null, 1)
+            new TableCatalogEntry(Orders, Cols(OrderColumns), 1),
+            new TableCatalogEntry(Customers, Cols("cust_id", "cust_name", "cust_limit", "cust_phone", "cust_unused", "shared_key"), 1),
+            new TableCatalogEntry(Vault, Cols("v_a", "v_b"), 1)
         ], "dbo");
 
         var policy = new GovernancePolicy

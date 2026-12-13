@@ -49,7 +49,6 @@ public static partial class UsageEndpoints
             CancellationToken ct = default) =>
             HandleGetTariffsAsync(httpContext, tariffService, dataSource, at, scope, ct))
         .RequireAuthorization(GatewayPolicies.UsageAdmin)
-        .WithTenantSelectionInHandler(TariffScope)
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Usage");
@@ -62,7 +61,6 @@ public static partial class UsageEndpoints
             CancellationToken ct = default) =>
             HandleGetTariffVersionsAsync(dataSource, httpContext, tariffService, scope, ct))
         .RequireAuthorization(GatewayPolicies.UsageAdmin)
-        .WithTenantSelectionInHandler(TariffScope)
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Usage");
@@ -76,7 +74,6 @@ public static partial class UsageEndpoints
             CancellationToken ct = default) =>
             HandleAddTariffVersionAsync(dataSource, request, httpContext, tariffService, scope, ct))
         .RequireAuthorization(GatewayPolicies.UsageAdmin)
-        .WithTenantSelectionInHandler(TariffScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.UsageTariffVersionAdded)
         .WithIfMatch()
         .WithIngressTransport(DataSourceTransportFlags.Rest)

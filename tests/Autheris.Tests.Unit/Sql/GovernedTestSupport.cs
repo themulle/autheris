@@ -65,7 +65,6 @@ internal static class GovernedTestSupport
                     entries.Add(new TableCatalogEntry(
                         new TableIdentity(meta.Table.SchemaName, meta.Table.TableName),
                         meta.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(),
-                        meta.TenantColumnName,
                         1));
                 }
             }

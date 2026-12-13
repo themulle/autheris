@@ -30,28 +30,24 @@ public static class CdcStreamAdminEndpoints
     {
         app.MapGet("/streams", (HttpContext context, CdcStreamAdminService service, CancellationToken ct) => ListAsync(context, service, ct))
             .RequireAuthorization(GovernanceAdminPolicy)
-            .WithModuleClusterWideScope(StreamsAreGlobal)
             .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         app.MapPost("/streams/{id}/resync", (
                 string id, bool? discardUnreadable, string? confirmStreamId, HttpContext context, CdcStreamAdminService service, IAuditWriter audit, CancellationToken ct)
             => ResyncAsync(id, discardUnreadable ?? false, confirmStreamId, context, service, audit, ct))
             .RequireAuthorization(GovernanceAdminPolicy)
-            .WithModuleClusterWideScope(StreamsAreGlobal)
             .WithModuleAudit(AuditLevel.Full, AuditEventTypes.CdcStreamResync);
 
         app.MapPost("/streams/{id}/rotate-image-key", (
                 string id, HttpContext context, CdcStreamAdminService service, IAuditWriter audit, CancellationToken ct)
             => RotateImageKeyAsync(id, context, service, audit, ct))
             .RequireAuthorization(GovernanceAdminPolicy)
-            .WithModuleClusterWideScope(StreamsAreGlobal)
             .WithModuleAudit(AuditLevel.Full, AuditEventTypes.CdcStreamKeyRotated);
 
         app.MapPost("/streams/{id}/reset-watermark", (
                 string id, ResetWatermarkRequest request, HttpContext context, CdcStreamAdminService service, IAuditWriter audit, CancellationToken ct)
             => ResetWatermarkAsync(id, request, context, service, audit, ct))
             .RequireAuthorization(GovernanceAdminPolicy)
-            .WithModuleClusterWideScope(StreamsAreGlobal)
             .WithModuleAudit(AuditLevel.Full, AuditEventTypes.CdcStreamWatermarkReset);
     }
 

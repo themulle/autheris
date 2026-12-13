@@ -409,12 +409,10 @@ public sealed class MaskFunctionTests
         [
             new TableCatalogEntry(
                 orders,
-                [new("id", "integer"), new("tenant_id", "varchar(64)"), new("masked_col", "varchar(100)")],
-                "tenant_id"),
+                [new("id", "integer"), new("tenant_id", "varchar(64)"), new("masked_col", "varchar(100)")]),
             new TableCatalogEntry(
                 customers,
-                [new("id", "varchar(100)"), new("tenant_id", "varchar(64)")],
-                "tenant_id")
+                [new("id", "varchar(100)"), new("tenant_id", "varchar(64)")])
         ], "public");
 
         var request = new CompileRequest

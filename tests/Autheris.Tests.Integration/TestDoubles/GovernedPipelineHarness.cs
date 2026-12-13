@@ -212,7 +212,7 @@ internal static class GovernedPipelineHarness
         public ValueTask<ITableCatalog> GetCatalogAsync(GovernedDataSource dataSource, IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct = default)
         {
             var cols = table.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray();
-            return new(new InMemoryTableCatalog([new TableCatalogEntry(new TableIdentity(schema, table.Table.TableName), cols, "tenant_id", 1)], schema));
+            return new(new InMemoryTableCatalog([new TableCatalogEntry(new TableIdentity(schema, table.Table.TableName), cols, 1)], schema));
         }
     }
 

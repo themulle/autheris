@@ -377,8 +377,7 @@ public class MaskGuardSkipSecurityTests
         var catalog = new InMemoryTableCatalog(new[]
         {
             new TableCatalogEntry(Orders, System.Collections.Immutable.ImmutableArray.Create(
-                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Amount", "decimal(18,2)")),
-                "TenantId", 1)
+                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Amount", "decimal(18,2)")), 1)
         }, "dbo");
         var masks = new DictMaskProvider();
         masks.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Nullify, new MaskArguments(), FrozenDictionary<string, PolicyValue>.Empty);

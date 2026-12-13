@@ -33,8 +33,8 @@ public sealed class AstSecurityVisitorRequiredFilterTests
 
         return new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(Orders, ordersCols, "tenant_id", requiredCols.ToImmutableArray(), 1),
-            new TableCatalogEntry(Regions, regionsCols, null, ImmutableArray<string>.Empty, 1)
+            new TableCatalogEntry(Orders, ordersCols, requiredCols.ToImmutableArray(), 1),
+            new TableCatalogEntry(Regions, regionsCols, ImmutableArray<string>.Empty, 1)
         }, "dbo");
     }
 

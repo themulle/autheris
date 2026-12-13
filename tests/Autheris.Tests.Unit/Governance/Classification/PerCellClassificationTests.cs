@@ -137,7 +137,6 @@ public sealed class PerCellClassificationTests
         var catalogEntry = new TableCatalogEntry(
             ordersIdentity,
             meta.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(),
-            meta.TenantColumnName,
             1L);
         var catalog = new InMemoryTableCatalog([catalogEntry], "dbo");
         var policyFactory = new GovernancePolicyFactory(

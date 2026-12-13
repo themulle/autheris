@@ -125,7 +125,6 @@ public sealed class MetricViewGroupSizeExecutionTests
                     new CatalogColumn("revenue", "decimal(18,2)"),
                     new CatalogColumn("row_count", "bigint")
                 ],
-                "tenant_id",
                 ImmutableArray<string>.Empty,
                 Version: 1,
                 default,
@@ -283,7 +282,6 @@ public sealed class MetricViewGroupSizeExecutionTests
                     new CatalogColumn("revenue", "decimal(18,2)"),
                     new CatalogColumn("row_count", "bigint")
                 ],
-                "tenant_id",
                 ImmutableArray<string>.Empty,
                 Version: 1,
                 default,
