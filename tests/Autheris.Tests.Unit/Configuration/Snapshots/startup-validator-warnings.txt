@@ -1,14 +1,11 @@
 ## Warnings_DevelopmentDefault [Development]
 outcome: OK
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 ## Warnings_DevelopmentRecursiveCte [Development]
 outcome: OK
 log: Warning: WebSQL WITH RECURSIVE is enabled (MaxRecursionDepth 100, ExecutionTimeoutSeconds 30). The timeout is the work bound; limit temp space on the gateway database roles (PostgreSQL temp_file_limit/work_mem, Oracle temp tablespace quota or profile, SQL Server tempdb limits).
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 ## Warnings_DevelopmentWebSqlBypassFlag [Development]
 outcome: OK
 log: Warning: [DANGER] danger_bypass_websql_governance has no effect since the AST compiler cutover; every WebSQL statement is governed. Remove the setting.
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 console: ================================================================================
 console: ⚠️⚠️⚠️  INSECURE GETTING-STARTED CONFIGURATION DETECTED  ⚠️⚠️⚠️
 console: The following security bypasses are currently ACTIVE:
@@ -17,45 +14,29 @@ console: NEVER USE THESE INSECURE SETTINGS IN PRODUCTION ENVIRONMENTS!
 console: ================================================================================
 ## Warnings_DevelopmentDangerBypassBanner [Development]
 outcome: OK
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 console: ================================================================================
 console: ⚠️⚠️⚠️  INSECURE GETTING-STARTED CONFIGURATION DETECTED  ⚠️⚠️⚠️
 console: The following security bypasses are currently ACTIVE:
 console:   - DANGER:danger_disable_column_masking
 console: NEVER USE THESE INSECURE SETTINGS IN PRODUCTION ENVIRONMENTS!
 console: ================================================================================
-## Warnings_DevelopmentDefaultTenantConfigured [Development]
-outcome: OK
 ## Warnings_DevelopmentCatalogDiscoveryDeprecated [Development]
 outcome: OK
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
-log: Warning: Gateway:Catalog:AllowAuthenticatedCatalogDiscovery is deprecated and has no effect: non-administrators see only consented tables in the GraphQL catalog.
 ## Warnings_DevelopmentDbtMappedDatabaseWithoutWebSqlMapping [Development]
 outcome: OK
 log: Warning: Gateway:Dbt:DatabaseMappings maps database 'sales' to a connection and Gateway:DataSources:Allowlist enables it, but no Gateway:WebSql:DataSourceMappings entry could be derived (the dbt target is not an existing connection, or is itself a mapping key); WebSQL cannot reach the tables of that database. Add Gateway:WebSql:DataSourceMappings:sales.
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 ## Warnings_ProductionDefault [Production]
 outcome: OK
 log: Warning: Data Protection keys are per process; protected values (list cursors, webhook URLs, TOTP secrets) do not survive a restart or work across replicas. Set Gateway:DataProtection:KeyDirectory to a shared directory.
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 ## Warnings_ProductionDataProtectionKeyDirectoryConfigured [Production]
 outcome: OK
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 ## Warnings_DevelopmentNoDataProtectionWarning [Development]
 outcome: OK
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 ## Warnings_DevelopmentUnencryptedKeyRing [Development]
 outcome: OK
 log: Warning: The persisted Data Protection key ring is not encrypted at rest (allowed in Development only). Set Gateway:DataProtection:Certificate:Path before running outside Development.
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 ## Warnings_ProductionWarnFlags [Production]
 outcome: OK
 log: Warning: Data Protection keys are per process; protected values (list cursors, webhook URLs, TOTP secrets) do not survive a restart or work across replicas. Set Gateway:DataProtection:KeyDirectory to a shared directory.
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.
 console: [Autheris] WARNING: security-relevant settings are active (permitted, review regularly):
 console:   - WARN:warn_allow_all_cors_origins
-## Warnings_ProductionTenantCollisionLoggedCritical [Production]
-outcome: OK
-log: Critical: Security (B-1): tenant ids that differ only in case are configured (ACME / Acme). Requests of these tenants are denied with 403 TENANT_ID_COLLISION until an operator renames one of them.
-log: Warning: Data Protection keys are per process; protected values (list cursors, webhook URLs, TOTP secrets) do not survive a restart or work across replicas. Set Gateway:DataProtection:KeyDirectory to a shared directory.
-log: Warning: Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.

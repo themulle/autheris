@@ -1360,7 +1360,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                             IncludeInactive: false,
                             Limit: Autheris.Application.Catalog.CatalogTableQuery.MaxLimit),
                         m => string.Equals(m.Identifier.Schema, tableId.Schema, StringComparison.OrdinalIgnoreCase) &&
-                             string.Equals(m.Identifier.TableName, tableId.TableName, StringComparison.OrdinalIgnoreCase),
+                             string.Equals(m.Identifier.TableName, tableId.TableName, StringComparison.OrdinalIgnoreCase) &&
+                             (string.IsNullOrWhiteSpace(itemDatabase) || string.Equals(m.Identifier.Domain, tableId.Domain, StringComparison.OrdinalIgnoreCase)),
                         ct: ct).ConfigureAwait(false)).ToList();
 
                     if (candidates.Count > 1)
