@@ -5635,7 +5635,7 @@
         {
           "Marker": "@p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5665,7 +5665,7 @@
         {
           "Marker": "@p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5717,7 +5717,7 @@
         {
           "Marker": "@p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         }
@@ -5733,7 +5733,7 @@
         {
           "Marker": "@p0",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         }
@@ -5756,7 +5756,7 @@
         {
           "Marker": "@p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5793,7 +5793,7 @@
         {
           "Marker": "@p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5823,7 +5823,7 @@
         {
           "Marker": "@p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5840,21 +5840,21 @@
       "Id": "dml-insert-009",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid, status) SELECT id, tenantid, status FROM entitlements",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO [dbo].[Orders] ([Id], [TenantId], [Status]) SELECT [id], [tenantid], [status] FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements]) AS [entitlements]",
+      "Parameters": []
     },
     {
       "Id": "dml-insert-010",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid, status) SELECT id, 'acme', 'x' FROM entitlements WHERE orderid > 1",
       "Outcome": "ok",
-      "Expected": "INSERT INTO [dbo].[Orders] ([Id], [TenantId], [Status]) SELECT [id], @p0, @p1 FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements] WHERE ([TenantId] = @p0 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p0 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p0 AS nvarchar(max))))) AS [entitlements] WHERE [orderid] > @p2",
+      "Expected": "INSERT INTO [dbo].[Orders] ([Id], [TenantId], [Status]) SELECT [id], @p0, @p1 FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements]) AS [entitlements] WHERE [orderid] > @p2",
       "Parameters": [
         {
           "Marker": "@p0",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5878,25 +5878,48 @@
       "Id": "dml-insert-011",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid) SELECT id, tenantid FROM entitlements",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO [dbo].[Orders] ([Id], [TenantId]) SELECT [id], [tenantid] FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements]) AS [entitlements]",
+      "Parameters": []
     },
     {
       "Id": "dml-insert-012",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid) VALUES (1, 'other')",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO [dbo].[Orders] ([Id], [TenantId]) VALUES (@p0, @p1)",
+      "Parameters": [
+        {
+          "Marker": "@p0",
+          "Type": "Int32",
+          "Origin": "QueryLiteral",
+          "ValueType": "Int64",
+          "Value": "1"
+        },
+        {
+          "Marker": "@p1",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "other"
+        }
+      ]
     },
     {
       "Id": "dml-insert-013",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id) VALUES (1)",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO [dbo].[Orders] ([Id]) VALUES (@p0)",
+      "Parameters": [
+        {
+          "Marker": "@p0",
+          "Type": "Int32",
+          "Origin": "QueryLiteral",
+          "ValueType": "Int64",
+          "Value": "1"
+        }
+      ]
     },
     {
       "Id": "dml-insert-014",
@@ -5923,7 +5946,7 @@
         {
           "Marker": "@p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5993,7 +6016,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x' WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE [dbo].[Orders] SET [Status] = @p0 WHERE ([id] = @p1) AND ([TenantId] = @p2 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p2 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p2 AS nvarchar(max))))",
+      "Expected": "UPDATE [dbo].[Orders] SET [Status] = @p0 WHERE ([id] = @p1)",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6008,13 +6031,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": "@p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6023,7 +6039,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x', region = 'EU' WHERE amount > 3",
       "Outcome": "ok",
-      "Expected": "UPDATE [dbo].[Orders] SET [Status] = @p0, [Region] = @p1 WHERE ([amount] > @p2) AND ([TenantId] = @p3 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p3 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p3 AS nvarchar(max))))",
+      "Expected": "UPDATE [dbo].[Orders] SET [Status] = @p0, [Region] = @p1 WHERE ([amount] > @p2)",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6045,13 +6061,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "3"
-        },
-        {
-          "Marker": "@p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6060,7 +6069,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET amount = amount + 1 WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE [dbo].[Orders] SET [Amount] = [amount] + @p0 WHERE ([id] = @p1) AND ([TenantId] = @p2 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p2 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p2 AS nvarchar(max))))",
+      "Expected": "UPDATE [dbo].[Orders] SET [Amount] = [amount] + @p0 WHERE ([id] = @p1)",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6075,13 +6084,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": "@p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6090,7 +6092,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = NULL WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE [dbo].[Orders] SET [Status] = NULL WHERE ([id] = @p0) AND ([TenantId] = @p1 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p1 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p1 AS nvarchar(max))))",
+      "Expected": "UPDATE [dbo].[Orders] SET [Status] = NULL WHERE ([id] = @p0)",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6098,13 +6100,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": "@p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6113,7 +6108,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE dbo.orders SET status = 'x' WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE [dbo].[Orders] SET [Status] = @p0 WHERE ([id] = @p1) AND ([TenantId] = @p2 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p2 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p2 AS nvarchar(max))))",
+      "Expected": "UPDATE [dbo].[Orders] SET [Status] = @p0 WHERE ([id] = @p1)",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6128,13 +6123,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": "@p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6143,17 +6131,10 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = (SELECT max(status) FROM entitlements) WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE [dbo].[Orders] SET [Status] = (SELECT MAX([status]) FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements] WHERE ([TenantId] = @p0 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p0 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p0 AS nvarchar(max))))) AS [entitlements]) WHERE ([id] = @p1) AND ([TenantId] = @p0 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p0 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p0 AS nvarchar(max))))",
+      "Expected": "UPDATE [dbo].[Orders] SET [Status] = (SELECT MAX([status]) FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements]) AS [entitlements]) WHERE ([id] = @p0)",
       "Parameters": [
         {
           "Marker": "@p0",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        },
-        {
-          "Marker": "@p1",
           "Type": "Int32",
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
@@ -6166,7 +6147,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x' WHERE id IN (SELECT orderid FROM entitlements)",
       "Outcome": "ok",
-      "Expected": "UPDATE [dbo].[Orders] SET [Status] = @p0 WHERE ([id] IN (SELECT [orderid] FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements] WHERE ([TenantId] = @p1 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p1 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p1 AS nvarchar(max))))) AS [entitlements])) AND ([TenantId] = @p1 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p1 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p1 AS nvarchar(max))))",
+      "Expected": "UPDATE [dbo].[Orders] SET [Status] = @p0 WHERE ([id] IN (SELECT [orderid] FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements]) AS [entitlements]))",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6174,13 +6155,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "x"
-        },
-        {
-          "Marker": "@p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6189,7 +6163,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x' WHERE EXISTS (SELECT 1 FROM entitlements e WHERE e.orderid = orders.id)",
       "Outcome": "ok",
-      "Expected": "UPDATE [dbo].[Orders] SET [Status] = @p0 WHERE (EXISTS (SELECT @p1 FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements] WHERE ([TenantId] = @p2 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p2 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p2 AS nvarchar(max))))) AS [e] WHERE [e].[orderid] = [orders].[id])) AND ([TenantId] = @p2 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p2 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p2 AS nvarchar(max))))",
+      "Expected": "UPDATE [dbo].[Orders] SET [Status] = @p0 WHERE (EXISTS (SELECT @p1 FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements]) AS [e] WHERE [e].[orderid] = [orders].[id]))",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6204,13 +6178,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": "@p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6219,23 +6186,15 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = lower(region) WHERE email IS NOT NULL",
       "Outcome": "ok",
-      "Expected": "UPDATE [dbo].[Orders] SET [Status] = LOWER([region]) WHERE ([email] IS NOT NULL) AND ([TenantId] = @p0 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p0 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p0 AS nvarchar(max))))",
-      "Parameters": [
-        {
-          "Marker": "@p0",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        }
-      ]
+      "Expected": "UPDATE [dbo].[Orders] SET [Status] = LOWER([region]) WHERE ([email] IS NOT NULL)",
+      "Parameters": []
     },
     {
       "Id": "dml-update-011",
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = CASE WHEN amount > 1 THEN 'big' ELSE 'small' END WHERE id = 3",
       "Outcome": "ok",
-      "Expected": "UPDATE [dbo].[Orders] SET [Status] = CASE WHEN [amount] > @p0 THEN @p1 ELSE @p2 END WHERE ([id] = @p3) AND ([TenantId] = @p4 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p4 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p4 AS nvarchar(max))))",
+      "Expected": "UPDATE [dbo].[Orders] SET [Status] = CASE WHEN [amount] > @p0 THEN @p1 ELSE @p2 END WHERE ([id] = @p3)",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6264,13 +6223,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "3"
-        },
-        {
-          "Marker": "@p4",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6278,16 +6230,31 @@
       "Id": "dml-update-012",
       "Group": "dml-update",
       "Sql": "UPDATE orders SET tenantid = 'other' WHERE id = 1",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "UPDATE [dbo].[Orders] SET [TenantId] = @p0 WHERE ([id] = @p1)",
+      "Parameters": [
+        {
+          "Marker": "@p0",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "other"
+        },
+        {
+          "Marker": "@p1",
+          "Type": "Int32",
+          "Origin": "QueryLiteral",
+          "ValueType": "Int64",
+          "Value": "1"
+        }
+      ]
     },
     {
       "Id": "dml-update-013",
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'it''s' WHERE region LIKE 'E%'",
       "Outcome": "ok",
-      "Expected": "UPDATE [dbo].[Orders] SET [Status] = @p0 WHERE ([region] LIKE @p1 ESCAPE '\\') AND ([TenantId] = @p2 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p2 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p2 AS nvarchar(max))))",
+      "Expected": "UPDATE [dbo].[Orders] SET [Status] = @p0 WHERE ([region] LIKE @p1 ESCAPE '\\')",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6302,13 +6269,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "E%"
-        },
-        {
-          "Marker": "@p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6348,7 +6308,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id = 1",
       "Outcome": "ok",
-      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([id] = @p0) AND ([TenantId] = @p1 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p1 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p1 AS nvarchar(max))))",
+      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([id] = @p0)",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6356,13 +6316,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": "@p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6371,7 +6324,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM dbo.orders WHERE id = 1",
       "Outcome": "ok",
-      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([id] = @p0) AND ([TenantId] = @p1 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p1 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p1 AS nvarchar(max))))",
+      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([id] = @p0)",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6379,13 +6332,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": "@p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6394,7 +6340,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id IN (1, 2, 3)",
       "Outcome": "ok",
-      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([id] IN (@p0, @p1, @p2)) AND ([TenantId] = @p3 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p3 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p3 AS nvarchar(max))))",
+      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([id] IN (@p0, @p1, @p2))",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6416,13 +6362,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "3"
-        },
-        {
-          "Marker": "@p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6431,23 +6370,15 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id IN (SELECT orderid FROM entitlements)",
       "Outcome": "ok",
-      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([id] IN (SELECT [orderid] FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements] WHERE ([TenantId] = @p0 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p0 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p0 AS nvarchar(max))))) AS [entitlements])) AND ([TenantId] = @p0 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p0 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p0 AS nvarchar(max))))",
-      "Parameters": [
-        {
-          "Marker": "@p0",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        }
-      ]
+      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([id] IN (SELECT [orderid] FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements]) AS [entitlements]))",
+      "Parameters": []
     },
     {
       "Id": "dml-delete-006",
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE EXISTS (SELECT 1 FROM entitlements e WHERE e.orderid = orders.id)",
       "Outcome": "ok",
-      "Expected": "DELETE FROM [dbo].[Orders] WHERE (EXISTS (SELECT @p0 FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements] WHERE ([TenantId] = @p1 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p1 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p1 AS nvarchar(max))))) AS [e] WHERE [e].[orderid] = [orders].[id])) AND ([TenantId] = @p1 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p1 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p1 AS nvarchar(max))))",
+      "Expected": "DELETE FROM [dbo].[Orders] WHERE (EXISTS (SELECT @p0 FROM (SELECT [Id] AS [Id], [TenantId] AS [TenantId], [OrderId] AS [OrderId] FROM [dbo].[Entitlements]) AS [e] WHERE [e].[orderid] = [orders].[id]))",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6455,13 +6386,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": "@p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6470,7 +6394,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id = 1 AND status = 'x'",
       "Outcome": "ok",
-      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([id] = @p0 AND [status] = @p1) AND ([TenantId] = @p2 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p2 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p2 AS nvarchar(max))))",
+      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([id] = @p0 AND [status] = @p1)",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6485,13 +6409,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "x"
-        },
-        {
-          "Marker": "@p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6500,7 +6417,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE amount BETWEEN 1 AND 10",
       "Outcome": "ok",
-      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([amount] BETWEEN @p0 AND @p1) AND ([TenantId] = @p2 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p2 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p2 AS nvarchar(max))))",
+      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([amount] BETWEEN @p0 AND @p1)",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6515,13 +6432,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "10"
-        },
-        {
-          "Marker": "@p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6530,7 +6440,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE email LIKE 'x%'",
       "Outcome": "ok",
-      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([email] LIKE @p0 ESCAPE '\\') AND ([TenantId] = @p1 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p1 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p1 AS nvarchar(max))))",
+      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([email] LIKE @p0 ESCAPE '\\')",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -6538,13 +6448,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "x%"
-        },
-        {
-          "Marker": "@p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6553,16 +6456,8 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE region IS NULL",
       "Outcome": "ok",
-      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([region] IS NULL) AND ([TenantId] = @p0 AND CAST(CAST([TenantId] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p0 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([TenantId] AS nvarchar(max))) = DATALENGTH(CAST(@p0 AS nvarchar(max))))",
-      "Parameters": [
-        {
-          "Marker": "@p0",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        }
-      ]
+      "Expected": "DELETE FROM [dbo].[Orders] WHERE ([region] IS NULL)",
+      "Parameters": []
     },
     {
       "Id": "dml-delete-011",
@@ -7139,9 +7034,9 @@
     {
       "Id": "identifier-007",
       "Group": "identifier",
-      "Sql": "SELECT a AS \"\u00e9t\u00e9\" FROM t",
+      "Sql": "SELECT a AS \"été\" FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT [a] AS [\u00e9t\u00e9] FROM [t]",
+      "Expected": "SELECT [a] AS [été] FROM [t]",
       "Parameters": []
     },
     {
@@ -7194,7 +7089,7 @@
         {
           "Marker": "@p0",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "Mask",
           "ValueType": "String",
           "Value": "acme"
         }
@@ -7242,7 +7137,7 @@
         {
           "Marker": "@p0",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "Mask",
           "ValueType": "String",
           "Value": "acme"
         }

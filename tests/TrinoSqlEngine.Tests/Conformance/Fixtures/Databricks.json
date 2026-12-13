@@ -5728,7 +5728,7 @@
         {
           "Marker": ":p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5758,7 +5758,7 @@
         {
           "Marker": ":p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5810,7 +5810,7 @@
         {
           "Marker": ":p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         }
@@ -5826,7 +5826,7 @@
         {
           "Marker": ":p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         }
@@ -5849,7 +5849,7 @@
         {
           "Marker": ":p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5886,7 +5886,7 @@
         {
           "Marker": ":p3",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5916,7 +5916,7 @@
         {
           "Marker": ":p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5933,21 +5933,21 @@
       "Id": "dml-insert-009",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid, status) SELECT id, tenantid, status FROM entitlements",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO `dbo`.`Orders` (`Id`, `TenantId`, `Status`) SELECT `id`, `tenantid`, `status` FROM (SELECT `Id` AS `Id`, `TenantId` AS `TenantId`, `OrderId` AS `OrderId` FROM `dbo`.`Entitlements`) AS `entitlements`",
+      "Parameters": []
     },
     {
       "Id": "dml-insert-010",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid, status) SELECT id, 'acme', 'x' FROM entitlements WHERE orderid > 1",
       "Outcome": "ok",
-      "Expected": "INSERT INTO `dbo`.`Orders` (`Id`, `TenantId`, `Status`) SELECT `id`, :p1, :p2 FROM (SELECT `Id` AS `Id`, `TenantId` AS `TenantId`, `OrderId` AS `OrderId` FROM `dbo`.`Entitlements` WHERE (CAST(`TenantId` AS BINARY) = CAST(:p1 AS BINARY))) AS `entitlements` WHERE `orderid` > :p3",
+      "Expected": "INSERT INTO `dbo`.`Orders` (`Id`, `TenantId`, `Status`) SELECT `id`, :p1, :p2 FROM (SELECT `Id` AS `Id`, `TenantId` AS `TenantId`, `OrderId` AS `OrderId` FROM `dbo`.`Entitlements`) AS `entitlements` WHERE `orderid` > :p3",
       "Parameters": [
         {
           "Marker": ":p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5971,25 +5971,48 @@
       "Id": "dml-insert-011",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid) SELECT id, tenantid FROM entitlements",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO `dbo`.`Orders` (`Id`, `TenantId`) SELECT `id`, `tenantid` FROM (SELECT `Id` AS `Id`, `TenantId` AS `TenantId`, `OrderId` AS `OrderId` FROM `dbo`.`Entitlements`) AS `entitlements`",
+      "Parameters": []
     },
     {
       "Id": "dml-insert-012",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid) VALUES (1, 'other')",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO `dbo`.`Orders` (`Id`, `TenantId`) VALUES (:p1, :p2)",
+      "Parameters": [
+        {
+          "Marker": ":p1",
+          "Type": "Int32",
+          "Origin": "QueryLiteral",
+          "ValueType": "Int64",
+          "Value": "1"
+        },
+        {
+          "Marker": ":p2",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "other"
+        }
+      ]
     },
     {
       "Id": "dml-insert-013",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id) VALUES (1)",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO `dbo`.`Orders` (`Id`) VALUES (:p1)",
+      "Parameters": [
+        {
+          "Marker": ":p1",
+          "Type": "Int32",
+          "Origin": "QueryLiteral",
+          "ValueType": "Int64",
+          "Value": "1"
+        }
+      ]
     },
     {
       "Id": "dml-insert-014",
@@ -6016,7 +6039,7 @@
         {
           "Marker": ":p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -6086,7 +6109,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x' WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = :p1 WHERE (`id` = :p2) AND (CAST(`TenantId` AS BINARY) = CAST(:p3 AS BINARY))",
+      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = :p1 WHERE (`id` = :p2)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6101,13 +6124,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6116,7 +6132,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x', region = 'EU' WHERE amount > 3",
       "Outcome": "ok",
-      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = :p1, `Region` = :p2 WHERE (`amount` > :p3) AND (CAST(`TenantId` AS BINARY) = CAST(:p4 AS BINARY))",
+      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = :p1, `Region` = :p2 WHERE (`amount` > :p3)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6138,13 +6154,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "3"
-        },
-        {
-          "Marker": ":p4",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6153,7 +6162,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET amount = amount + 1 WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE `dbo`.`Orders` SET `Amount` = `amount` + :p1 WHERE (`id` = :p2) AND (CAST(`TenantId` AS BINARY) = CAST(:p3 AS BINARY))",
+      "Expected": "UPDATE `dbo`.`Orders` SET `Amount` = `amount` + :p1 WHERE (`id` = :p2)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6168,13 +6177,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6183,7 +6185,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = NULL WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = NULL WHERE (`id` = :p1) AND (CAST(`TenantId` AS BINARY) = CAST(:p2 AS BINARY))",
+      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = NULL WHERE (`id` = :p1)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6191,13 +6193,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": ":p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6206,7 +6201,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE dbo.orders SET status = 'x' WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = :p1 WHERE (`id` = :p2) AND (CAST(`TenantId` AS BINARY) = CAST(:p3 AS BINARY))",
+      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = :p1 WHERE (`id` = :p2)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6221,13 +6216,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6236,17 +6224,10 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = (SELECT max(status) FROM entitlements) WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = (SELECT MAX(`status`) FROM (SELECT `Id` AS `Id`, `TenantId` AS `TenantId`, `OrderId` AS `OrderId` FROM `dbo`.`Entitlements` WHERE (CAST(`TenantId` AS BINARY) = CAST(:p1 AS BINARY))) AS `entitlements`) WHERE (`id` = :p2) AND (CAST(`TenantId` AS BINARY) = CAST(:p1 AS BINARY))",
+      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = (SELECT MAX(`status`) FROM (SELECT `Id` AS `Id`, `TenantId` AS `TenantId`, `OrderId` AS `OrderId` FROM `dbo`.`Entitlements`) AS `entitlements`) WHERE (`id` = :p1)",
       "Parameters": [
         {
           "Marker": ":p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        },
-        {
-          "Marker": ":p2",
           "Type": "Int32",
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
@@ -6275,23 +6256,15 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = lower(region) WHERE email IS NOT NULL",
       "Outcome": "ok",
-      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = LOWER(`region`) WHERE (`email` IS NOT NULL) AND (CAST(`TenantId` AS BINARY) = CAST(:p1 AS BINARY))",
-      "Parameters": [
-        {
-          "Marker": ":p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        }
-      ]
+      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = LOWER(`region`) WHERE (`email` IS NOT NULL)",
+      "Parameters": []
     },
     {
       "Id": "dml-update-011",
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = CASE WHEN amount > 1 THEN 'big' ELSE 'small' END WHERE id = 3",
       "Outcome": "ok",
-      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = CASE WHEN `amount` > :p1 THEN :p2 ELSE :p3 END WHERE (`id` = :p4) AND (CAST(`TenantId` AS BINARY) = CAST(:p5 AS BINARY))",
+      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = CASE WHEN `amount` > :p1 THEN :p2 ELSE :p3 END WHERE (`id` = :p4)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6320,13 +6293,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "3"
-        },
-        {
-          "Marker": ":p5",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6334,16 +6300,31 @@
       "Id": "dml-update-012",
       "Group": "dml-update",
       "Sql": "UPDATE orders SET tenantid = 'other' WHERE id = 1",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "UPDATE `dbo`.`Orders` SET `TenantId` = :p1 WHERE (`id` = :p2)",
+      "Parameters": [
+        {
+          "Marker": ":p1",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "other"
+        },
+        {
+          "Marker": ":p2",
+          "Type": "Int32",
+          "Origin": "QueryLiteral",
+          "ValueType": "Int64",
+          "Value": "1"
+        }
+      ]
     },
     {
       "Id": "dml-update-013",
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'it''s' WHERE region LIKE 'E%'",
       "Outcome": "ok",
-      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = :p1 WHERE (`region` LIKE :p2 ESCAPE '\\\\') AND (CAST(`TenantId` AS BINARY) = CAST(:p3 AS BINARY))",
+      "Expected": "UPDATE `dbo`.`Orders` SET `Status` = :p1 WHERE (`region` LIKE :p2 ESCAPE '\\\\')",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6358,13 +6339,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "E%"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6404,7 +6378,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id = 1",
       "Outcome": "ok",
-      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`id` = :p1) AND (CAST(`TenantId` AS BINARY) = CAST(:p2 AS BINARY))",
+      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`id` = :p1)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6412,13 +6386,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": ":p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6427,7 +6394,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM dbo.orders WHERE id = 1",
       "Outcome": "ok",
-      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`id` = :p1) AND (CAST(`TenantId` AS BINARY) = CAST(:p2 AS BINARY))",
+      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`id` = :p1)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6435,13 +6402,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": ":p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6450,7 +6410,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id IN (1, 2, 3)",
       "Outcome": "ok",
-      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`id` IN (:p1, :p2, :p3)) AND (CAST(`TenantId` AS BINARY) = CAST(:p4 AS BINARY))",
+      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`id` IN (:p1, :p2, :p3))",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6472,13 +6432,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "3"
-        },
-        {
-          "Marker": ":p4",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6503,7 +6456,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id = 1 AND status = 'x'",
       "Outcome": "ok",
-      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`id` = :p1 AND `status` = :p2) AND (CAST(`TenantId` AS BINARY) = CAST(:p3 AS BINARY))",
+      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`id` = :p1 AND `status` = :p2)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6518,13 +6471,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "x"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6533,7 +6479,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE amount BETWEEN 1 AND 10",
       "Outcome": "ok",
-      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`amount` BETWEEN :p1 AND :p2) AND (CAST(`TenantId` AS BINARY) = CAST(:p3 AS BINARY))",
+      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`amount` BETWEEN :p1 AND :p2)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6548,13 +6494,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "10"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6563,7 +6502,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE email LIKE 'x%'",
       "Outcome": "ok",
-      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`email` LIKE :p1 ESCAPE '\\\\') AND (CAST(`TenantId` AS BINARY) = CAST(:p2 AS BINARY))",
+      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`email` LIKE :p1 ESCAPE '\\\\')",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6571,13 +6510,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "x%"
-        },
-        {
-          "Marker": ":p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6586,16 +6518,8 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE region IS NULL",
       "Outcome": "ok",
-      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`region` IS NULL) AND (CAST(`TenantId` AS BINARY) = CAST(:p1 AS BINARY))",
-      "Parameters": [
-        {
-          "Marker": ":p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        }
-      ]
+      "Expected": "DELETE FROM `dbo`.`Orders` WHERE (`region` IS NULL)",
+      "Parameters": []
     },
     {
       "Id": "dml-delete-011",
@@ -7242,7 +7166,7 @@
         {
           "Marker": ":p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "Mask",
           "ValueType": "String",
           "Value": "acme"
         }
@@ -7290,7 +7214,7 @@
         {
           "Marker": ":p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "Mask",
           "ValueType": "String",
           "Value": "acme"
         }

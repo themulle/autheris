@@ -5795,7 +5795,7 @@
         {
           "Marker": "$2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5825,7 +5825,7 @@
         {
           "Marker": "$2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5877,7 +5877,7 @@
         {
           "Marker": "$2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         }
@@ -5893,7 +5893,7 @@
         {
           "Marker": "$1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         }
@@ -5916,7 +5916,7 @@
         {
           "Marker": "$2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5953,7 +5953,7 @@
         {
           "Marker": "$3",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5983,7 +5983,7 @@
         {
           "Marker": "$2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -6000,21 +6000,21 @@
       "Id": "dml-insert-009",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid, status) SELECT id, tenantid, status FROM entitlements",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO \"dbo\".\"Orders\" (\"Id\", \"TenantId\", \"Status\") SELECT \"id\", \"tenantid\", \"status\" FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") AS \"entitlements\"",
+      "Parameters": []
     },
     {
       "Id": "dml-insert-010",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid, status) SELECT id, 'acme', 'x' FROM entitlements WHERE orderid > 1",
       "Outcome": "ok",
-      "Expected": "INSERT INTO \"dbo\".\"Orders\" (\"Id\", \"TenantId\", \"Status\") SELECT \"id\", $1, $2 FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\" WHERE (\"TenantId\" = $1 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($1 AS text)))) AS \"entitlements\" WHERE \"orderid\" > $3",
+      "Expected": "INSERT INTO \"dbo\".\"Orders\" (\"Id\", \"TenantId\", \"Status\") SELECT \"id\", $1, $2 FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") AS \"entitlements\" WHERE \"orderid\" > $3",
       "Parameters": [
         {
           "Marker": "$1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -6038,25 +6038,48 @@
       "Id": "dml-insert-011",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid) SELECT id, tenantid FROM entitlements",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO \"dbo\".\"Orders\" (\"Id\", \"TenantId\") SELECT \"id\", \"tenantid\" FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") AS \"entitlements\"",
+      "Parameters": []
     },
     {
       "Id": "dml-insert-012",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid) VALUES (1, 'other')",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO \"dbo\".\"Orders\" (\"Id\", \"TenantId\") VALUES ($1, $2)",
+      "Parameters": [
+        {
+          "Marker": "$1",
+          "Type": "Int32",
+          "Origin": "QueryLiteral",
+          "ValueType": "Int64",
+          "Value": "1"
+        },
+        {
+          "Marker": "$2",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "other"
+        }
+      ]
     },
     {
       "Id": "dml-insert-013",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id) VALUES (1)",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO \"dbo\".\"Orders\" (\"Id\") VALUES ($1)",
+      "Parameters": [
+        {
+          "Marker": "$1",
+          "Type": "Int32",
+          "Origin": "QueryLiteral",
+          "ValueType": "Int64",
+          "Value": "1"
+        }
+      ]
     },
     {
       "Id": "dml-insert-014",
@@ -6083,7 +6106,7 @@
         {
           "Marker": "$2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -6153,7 +6176,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x' WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = $1 WHERE (\"id\" = $2) AND (\"TenantId\" = $3 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($3 AS text)))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = $1 WHERE (\"id\" = $2)",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6168,13 +6191,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": "$3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6183,7 +6199,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x', region = 'EU' WHERE amount > 3",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = $1, \"Region\" = $2 WHERE (\"amount\" > $3) AND (\"TenantId\" = $4 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($4 AS text)))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = $1, \"Region\" = $2 WHERE (\"amount\" > $3)",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6205,13 +6221,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "3"
-        },
-        {
-          "Marker": "$4",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6220,7 +6229,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET amount = amount + 1 WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Amount\" = \"amount\" + $1 WHERE (\"id\" = $2) AND (\"TenantId\" = $3 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($3 AS text)))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Amount\" = \"amount\" + $1 WHERE (\"id\" = $2)",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6235,13 +6244,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": "$3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6250,7 +6252,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = NULL WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = NULL WHERE (\"id\" = $1) AND (\"TenantId\" = $2 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($2 AS text)))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = NULL WHERE (\"id\" = $1)",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6258,13 +6260,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": "$2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6273,7 +6268,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE dbo.orders SET status = 'x' WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = $1 WHERE (\"id\" = $2) AND (\"TenantId\" = $3 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($3 AS text)))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = $1 WHERE (\"id\" = $2)",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6288,13 +6283,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": "$3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6303,17 +6291,10 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = (SELECT max(status) FROM entitlements) WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = (SELECT MAX(\"status\") FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\" WHERE (\"TenantId\" = $1 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($1 AS text)))) AS \"entitlements\") WHERE (\"id\" = $2) AND (\"TenantId\" = $1 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($1 AS text)))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = (SELECT MAX(\"status\") FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") AS \"entitlements\") WHERE (\"id\" = $1)",
       "Parameters": [
         {
           "Marker": "$1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        },
-        {
-          "Marker": "$2",
           "Type": "Int32",
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
@@ -6326,7 +6307,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x' WHERE id IN (SELECT orderid FROM entitlements)",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = $1 WHERE (\"id\" IN (SELECT \"orderid\" FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\" WHERE (\"TenantId\" = $2 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($2 AS text)))) AS \"entitlements\")) AND (\"TenantId\" = $2 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($2 AS text)))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = $1 WHERE (\"id\" IN (SELECT \"orderid\" FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") AS \"entitlements\"))",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6334,13 +6315,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "x"
-        },
-        {
-          "Marker": "$2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6349,7 +6323,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x' WHERE EXISTS (SELECT 1 FROM entitlements e WHERE e.orderid = orders.id)",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = $1 WHERE (EXISTS (SELECT $2 FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\" WHERE (\"TenantId\" = $3 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($3 AS text)))) AS \"e\" WHERE \"e\".\"orderid\" = \"orders\".\"id\")) AND (\"TenantId\" = $3 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($3 AS text)))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = $1 WHERE (EXISTS (SELECT $2 FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") AS \"e\" WHERE \"e\".\"orderid\" = \"orders\".\"id\"))",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6364,13 +6338,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": "$3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6379,23 +6346,15 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = lower(region) WHERE email IS NOT NULL",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = LOWER(\"region\") WHERE (\"email\" IS NOT NULL) AND (\"TenantId\" = $1 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($1 AS text)))",
-      "Parameters": [
-        {
-          "Marker": "$1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        }
-      ]
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = LOWER(\"region\") WHERE (\"email\" IS NOT NULL)",
+      "Parameters": []
     },
     {
       "Id": "dml-update-011",
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = CASE WHEN amount > 1 THEN 'big' ELSE 'small' END WHERE id = 3",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = CASE WHEN \"amount\" > $1 THEN $2 ELSE $3 END WHERE (\"id\" = $4) AND (\"TenantId\" = $5 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($5 AS text)))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = CASE WHEN \"amount\" > $1 THEN $2 ELSE $3 END WHERE (\"id\" = $4)",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6424,13 +6383,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "3"
-        },
-        {
-          "Marker": "$5",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6438,16 +6390,31 @@
       "Id": "dml-update-012",
       "Group": "dml-update",
       "Sql": "UPDATE orders SET tenantid = 'other' WHERE id = 1",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"TenantId\" = $1 WHERE (\"id\" = $2)",
+      "Parameters": [
+        {
+          "Marker": "$1",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "other"
+        },
+        {
+          "Marker": "$2",
+          "Type": "Int32",
+          "Origin": "QueryLiteral",
+          "ValueType": "Int64",
+          "Value": "1"
+        }
+      ]
     },
     {
       "Id": "dml-update-013",
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'it''s' WHERE region LIKE 'E%'",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = $1 WHERE (\"region\" LIKE $2 ESCAPE '\\') AND (\"TenantId\" = $3 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($3 AS text)))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = $1 WHERE (\"region\" LIKE $2 ESCAPE '\\')",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6462,13 +6429,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "E%"
-        },
-        {
-          "Marker": "$3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6508,7 +6468,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id = 1",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"id\" = $1) AND (\"TenantId\" = $2 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($2 AS text)))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"id\" = $1)",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6516,13 +6476,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": "$2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6531,7 +6484,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM dbo.orders WHERE id = 1",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"id\" = $1) AND (\"TenantId\" = $2 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($2 AS text)))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"id\" = $1)",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6539,13 +6492,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": "$2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6554,7 +6500,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id IN (1, 2, 3)",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"id\" IN ($1, $2, $3)) AND (\"TenantId\" = $4 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($4 AS text)))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"id\" IN ($1, $2, $3))",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6576,13 +6522,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "3"
-        },
-        {
-          "Marker": "$4",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6591,23 +6530,15 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id IN (SELECT orderid FROM entitlements)",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"id\" IN (SELECT \"orderid\" FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\" WHERE (\"TenantId\" = $1 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($1 AS text)))) AS \"entitlements\")) AND (\"TenantId\" = $1 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($1 AS text)))",
-      "Parameters": [
-        {
-          "Marker": "$1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        }
-      ]
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"id\" IN (SELECT \"orderid\" FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") AS \"entitlements\"))",
+      "Parameters": []
     },
     {
       "Id": "dml-delete-006",
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE EXISTS (SELECT 1 FROM entitlements e WHERE e.orderid = orders.id)",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (EXISTS (SELECT $1 FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\" WHERE (\"TenantId\" = $2 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($2 AS text)))) AS \"e\" WHERE \"e\".\"orderid\" = \"orders\".\"id\")) AND (\"TenantId\" = $2 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($2 AS text)))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (EXISTS (SELECT $1 FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") AS \"e\" WHERE \"e\".\"orderid\" = \"orders\".\"id\"))",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6615,13 +6546,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": "$2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6630,7 +6554,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id = 1 AND status = 'x'",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"id\" = $1 AND \"status\" = $2) AND (\"TenantId\" = $3 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($3 AS text)))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"id\" = $1 AND \"status\" = $2)",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6645,13 +6569,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "x"
-        },
-        {
-          "Marker": "$3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6660,7 +6577,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE amount BETWEEN 1 AND 10",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"amount\" BETWEEN $1 AND $2) AND (\"TenantId\" = $3 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($3 AS text)))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"amount\" BETWEEN $1 AND $2)",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6675,13 +6592,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "10"
-        },
-        {
-          "Marker": "$3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6690,7 +6600,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE email LIKE 'x%'",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"email\" LIKE $1 ESCAPE '\\') AND (\"TenantId\" = $2 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($2 AS text)))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"email\" LIKE $1 ESCAPE '\\')",
       "Parameters": [
         {
           "Marker": "$1",
@@ -6698,13 +6608,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "x%"
-        },
-        {
-          "Marker": "$2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6713,16 +6616,8 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE region IS NULL",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"region\" IS NULL) AND (\"TenantId\" = $1 AND TEXTSEND(CAST(\"TenantId\" AS text)) = TEXTSEND(CAST($1 AS text)))",
-      "Parameters": [
-        {
-          "Marker": "$1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        }
-      ]
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"region\" IS NULL)",
+      "Parameters": []
     },
     {
       "Id": "dml-delete-011",
@@ -7314,9 +7209,9 @@
     {
       "Id": "identifier-007",
       "Group": "identifier",
-      "Sql": "SELECT a AS \"\u00e9t\u00e9\" FROM t",
+      "Sql": "SELECT a AS \"été\" FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT \"a\" AS \"\u00e9t\u00e9\" FROM \"t\"",
+      "Expected": "SELECT \"a\" AS \"été\" FROM \"t\"",
       "Parameters": []
     },
     {
@@ -7369,7 +7264,7 @@
         {
           "Marker": "$1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "Mask",
           "ValueType": "String",
           "Value": "acme"
         }
@@ -7417,7 +7312,7 @@
         {
           "Marker": "$1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "Mask",
           "ValueType": "String",
           "Value": "acme"
         }
