@@ -12,7 +12,7 @@ internal static class WebhookOutboxMapping
 {
     /// <summary>Column order read by <see cref="ReadMessage"/> (RETURNING / OUTPUT / SELECT lists must follow it).</summary>
     public const string Columns =
-        "id, source, subscription_id, owner_tenant_id, event_tenant_id, event_id, event_type, event_source, event_time_ms, payload_json, attempt, max_attempts, state, next_attempt_ms, lease_until_ms, lease_owner, last_status_code, last_error_code, created_ms";
+        "id, source, subscription_id, event_id, event_type, event_source, event_time_ms, payload_json, attempt, max_attempts, state, next_attempt_ms, lease_until_ms, lease_owner, last_status_code, last_error_code, created_ms";
 
     /// <summary>PostgreSQL <c>RETURNING</c> list (alias <c>o</c>).</summary>
     public static readonly string ReturningAliasO = Prefixed("o.");
@@ -29,43 +29,26 @@ internal static class WebhookOutboxMapping
 
     public static int ClampLimit(int limit) => Math.Clamp(limit, 1, 1000);
 
-    /// <summary>Fail-closed scope check: a tenant scope needs a tenant id; cluster scope must not carry one. No all-tenants listing exists.</summary>
-    public static void ValidateScope(WebhookOwnerScope scope)
-    {
-        if (scope.ClusterScope)
-        {
-            if (!string.IsNullOrWhiteSpace(scope.TenantId))
-            {
-                throw new ArgumentException("A cluster scope must not carry a tenant id.", nameof(scope));
-            }
-        }
-        else if (string.IsNullOrWhiteSpace(scope.TenantId))
-        {
-            throw new ArgumentException("A tenant id is required unless the cluster scope is requested.", nameof(scope));
-        }
-    }
-
     public static WebhookOutboxMessage ReadMessage(DbDataReader r)
     {
         return new WebhookOutboxMessage(
             Id: r.GetString(0),
             Source: (WebhookSubscriptionSource)Int(r, 1),
             SubscriptionId: r.GetString(2),
-            EventTenantId: Str(r, 4),
-            EventId: r.GetString(5),
-            EventType: r.GetString(6),
-            EventSource: r.GetString(7),
-            EventTime: FromMs(Long(r, 8)),
-            PayloadJson: r.GetString(9),
-            Attempt: Int(r, 10),
-            MaxAttempts: Int(r, 11),
-            State: (WebhookOutboxState)Int(r, 12),
-            NextAttemptAt: FromMs(Long(r, 13)),
-            LeaseUntil: r.IsDBNull(14) ? null : FromMs(Long(r, 14)),
-            LeaseOwner: Str(r, 15),
-            LastStatusCode: r.IsDBNull(16) ? null : Int(r, 16),
-            LastErrorCode: Str(r, 17),
-            CreatedAt: FromMs(Long(r, 18)));
+            EventId: r.GetString(3),
+            EventType: r.GetString(4),
+            EventSource: r.GetString(5),
+            EventTime: FromMs(Long(r, 6)),
+            PayloadJson: r.GetString(7),
+            Attempt: Int(r, 8),
+            MaxAttempts: Int(r, 9),
+            State: (WebhookOutboxState)Int(r, 10),
+            NextAttemptAt: FromMs(Long(r, 11)),
+            LeaseUntil: r.IsDBNull(12) ? null : FromMs(Long(r, 12)),
+            LeaseOwner: Str(r, 13),
+            LastStatusCode: r.IsDBNull(14) ? null : Int(r, 14),
+            LastErrorCode: Str(r, 15),
+            CreatedAt: FromMs(Long(r, 16)));
     }
 
     public static WebhookDeadLetter ReadDeadLetter(DbDataReader r) => new(

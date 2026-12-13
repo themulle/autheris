@@ -8,9 +8,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy.Lint;
-using Autheris.Application.Security;
 using Autheris.Application.VirtualFilters;
-using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -20,8 +18,8 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// 26 (X1): at startup, lists the tables that the governed SQL pipeline denies (unparsable stored row predicates, dialects that
-/// WebSQL does not admit) so that an operator sees a deny at scale before the first request. It reads the access profiles of the configured
-/// tenants and the virtual filters; it logs table and policy ids and stable codes only. It runs as background work (the host never waits for the store). A store that cannot be read is a warning, never a
+/// WebSQL does not admit) so that an operator sees a deny at scale before the first request. It reads the access profiles
+/// and the virtual filters; it logs table and policy ids and stable codes only. It runs as background work (the host never waits for the store). A store that cannot be read is a warning, never a
 /// failed start (the request path stays fail closed on its own). Correlated consent filters are not part of this report.
 /// </summary>
 public sealed class DeniedTablesStartupReporter(
@@ -62,10 +60,7 @@ public sealed class DeniedTablesStartupReporter(
             var accessProfiles = new List<AccessProfile>();
             if (profiles is not null)
             {
-                foreach (var tenant in tenants)
-                {
-                    accessProfiles.AddRange(await profiles.GetAllProfilesAsync(stoppingToken).ConfigureAwait(false));
-                }
+                accessProfiles.AddRange(await profiles.GetAllProfilesAsync(stoppingToken).ConfigureAwait(false));
             }
 
             var filters = virtualFilters is null

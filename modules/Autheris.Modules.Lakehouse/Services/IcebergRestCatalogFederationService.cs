@@ -59,12 +59,12 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
         _locationIndex = locationIndex ?? new LakehousePhysicalLocationIndex();
     }
 
-    public async ValueTask<IReadOnlyList<string>> ListNamespacesAsync(string tenantId, ClaimsPrincipal principal, CancellationToken ct = default)
+    public async ValueTask<IReadOnlyList<string>> ListNamespacesAsync(string catalog, ClaimsPrincipal principal, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(catalog);
         ArgumentNullException.ThrowIfNull(principal);
 
-        var namespaces = (await VisibleLakehouseTablesAsync(tenantId, principal, ct).ConfigureAwait(false))
+        var namespaces = (await VisibleLakehouseTablesAsync(catalog, principal, ct).ConfigureAwait(false))
             .Select(t => t.Identifier.Schema)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -72,13 +72,13 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
         return namespaces;
     }
 
-    public async ValueTask<IReadOnlyList<string>> ListTablesAsync(string tenantId, string @namespace, ClaimsPrincipal principal, CancellationToken ct = default)
+    public async ValueTask<IReadOnlyList<string>> ListTablesAsync(string catalog, string @namespace, ClaimsPrincipal principal, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(catalog);
         ArgumentException.ThrowIfNullOrWhiteSpace(@namespace);
         ArgumentNullException.ThrowIfNull(principal);
 
-        var tables = (await VisibleLakehouseTablesAsync(tenantId, principal, ct).ConfigureAwait(false))
+        var tables = (await VisibleLakehouseTablesAsync(catalog, principal, ct).ConfigureAwait(false))
             .Where(t => string.Equals(t.Identifier.Schema, @namespace, StringComparison.OrdinalIgnoreCase))
             .Select(t => t.Identifier.TableName)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -88,10 +88,10 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
     }
 
     /// <summary>
-    /// SEC H-3: lakehouse tables of the caller's tenant only. Wunsch 9: of those, only tables the caller may discover
-    /// (same rule as the GraphQL catalog and MCP; no consent repository -> nothing listed).
+    /// SEC H-3: lakehouse tables of the addressed catalog (the Iceberg REST prefix names the catalog database) only. Wunsch 9: of
+    /// those, only tables the caller may discover (same rule as the GraphQL catalog and MCP; no consent repository -> nothing listed).
     /// </summary>
-    private async ValueTask<IReadOnlyList<TableMetadata>> VisibleLakehouseTablesAsync(string tenantId, ClaimsPrincipal principal, CancellationToken ct)
+    private async ValueTask<IReadOnlyList<TableMetadata>> VisibleLakehouseTablesAsync(string catalog, ClaimsPrincipal principal, CancellationToken ct)
     {
         if (principal.Identity?.IsAuthenticated != true)
         {
@@ -103,21 +103,20 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
             return Array.Empty<TableMetadata>();
         }
 
-        var tenantTables = await Autheris.Application.Catalog.CatalogTablePageReader.ReadAllAsync(
+        var catalogTables = await Autheris.Application.Catalog.CatalogTablePageReader.ReadAllAsync(
             _metadataRepo,
             new Autheris.Application.Catalog.CatalogTableQuery(
-                DataSource: tenantId,
+                DataSource: catalog,
                 Limit: Autheris.Application.Catalog.CatalogTableQuery.MaxLimit),
-            t => string.Equals(t.Identifier.Domain, tenantId, StringComparison.OrdinalIgnoreCase) &&
+            t => string.Equals(t.Identifier.Domain, catalog, StringComparison.OrdinalIgnoreCase) &&
                  (t.Table.DataSourceType == DataSourceType.LakehouseIceberg || t.Table.DataSourceType == DataSourceType.LakehouseDelta),
             ct: ct).ConfigureAwait(false);
 
         var visible = await CatalogVisibility.VisibleTablesAsync(
-            tenantTables,
+            catalogTables,
             principal,
             _consentRepo,
             contract: null,
-            _options.Value.Catalog.SharedTables,
             ct).ConfigureAwait(false);
 
         return await FilterByTransportAsync(visible, ct).ConfigureAwait(false);
@@ -162,49 +161,49 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
     }
 
     public ValueTask<IcebergLoadTableResponse> LoadTableAsync(
-        string tenantId,
+        string catalog,
         TableIdentifier table,
         ClaimsPrincipal principal,
         CancellationToken ct = default)
-        => LoadTableAsync(tenantId, table.Schema, table.TableName, principal, ct);
+        => LoadTableAsync(catalog, table.Schema, table.TableName, principal, ct);
 
     public ValueTask<VendedStorageCredential> VendCredentialAsync(
-        string tenantId,
+        string catalog,
         TableIdentifier table,
         ClaimsPrincipal principal,
         CancellationToken ct = default)
-        => VendCredentialAsync(tenantId, table.Schema, table.TableName, principal, ct);
+        => VendCredentialAsync(catalog, table.Schema, table.TableName, principal, ct);
 
     private const string MissingSubjectReason = "missing subject identifier";
 
     public async ValueTask<IcebergLoadTableResponse> LoadTableAsync(
-        string tenantId,
+        string catalog,
         string @namespace,
         string table,
         ClaimsPrincipal principal,
         CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(catalog);
         ArgumentException.ThrowIfNullOrWhiteSpace(@namespace);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
         ArgumentNullException.ThrowIfNull(principal);
 
-        var target = $"{tenantId}.{@namespace}.{table}";
+        var target = $"{catalog}.{@namespace}.{table}";
 
         if (principal.Identity?.IsAuthenticated != true)
         {
             _logger.LogWarning(
-                "Unauthenticated attempt to load Iceberg table '{Namespace}.{Table}' for tenant '{Tenant}'.",
+                "Unauthenticated attempt to load Iceberg table '{Namespace}.{Table}' of catalog '{Catalog}'.",
                 LogSanitizer.Sanitize(@namespace),
                 LogSanitizer.Sanitize(table),
-                LogSanitizer.Sanitize(tenantId));
-            await AuditDenyAsync("Iceberg.LoadTable", tenantId, principal, target, "Unauthenticated caller", ct).ConfigureAwait(false);
+                LogSanitizer.Sanitize(catalog));
+            await AuditDenyAsync("Iceberg.LoadTable", principal, target, "Unauthenticated caller", ct).ConfigureAwait(false);
             throw new SecurityException($"Unauthorized access to table '{@namespace}.{table}'.");
         }
 
         if (principal.GetUserSid() is not { } actorSid)
         {
-            await AuditDenyAsync("Iceberg.LoadTable", tenantId, principal, target, MissingSubjectReason, ct).ConfigureAwait(false);
+            await AuditDenyAsync("Iceberg.LoadTable", principal, target, MissingSubjectReason, ct).ConfigureAwait(false);
             throw new SecurityException(MissingSubjectReason);
         }
 
@@ -214,10 +213,9 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
         IcebergTableMetadata filteredMetadata;
         try
         {
-            tableMeta = await EnsureConsentedRawAccessAsync(tenantId, @namespace, table, principal, ct).ConfigureAwait(false);
-            EnsureExclusiveCatalogTable(tenantId, @namespace, table, tableMeta);
+            tableMeta = await EnsureConsentedRawAccessAsync(catalog, @namespace, table, principal, ct).ConfigureAwait(false);
 
-            var location = tableMeta.Table.Location ?? $"lakehouse/{tenantId}/{@namespace}/{table}";
+            var location = tableMeta.Table.Location ?? $"lakehouse/{catalog}/{@namespace}/{table}";
             LakehouseLocationGuard.EnsureNoTraversal(location, location);
 
             var metadataLocation = IcebergMetadataReader.IsExplicitMetadataFileLocation(location)
@@ -239,16 +237,15 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
                 LakehouseLocationGuard.EnsureNoTraversal(loadedMetadata.Location, location);
             }
 
-            EnsureNoLoadedTenantColumn(@namespace, table, loadedMetadata);
             await EnsureExclusivePhysicalLocationAsync(
-                tenantId, @namespace, table, tableMeta, location, loadedMetadata.Location, ct).ConfigureAwait(false);
+                catalog, @namespace, table, tableMeta, location, loadedMetadata.Location, ct).ConfigureAwait(false);
 
-            (exposedLocation, exposedMetadataLocation) = BuildExposedLocations(tenantId, @namespace, table, metadataLocation);
+            (exposedLocation, exposedMetadataLocation) = BuildExposedLocations(catalog, @namespace, table, metadataLocation);
             filteredMetadata = SanitizeLoadedMetadata(tableMeta, loadedMetadata, exposedLocation);
         }
         catch (SecurityException ex)
         {
-            await AuditDenyAsync("Iceberg.LoadTable", tenantId, principal, target, ex.Message, ct).ConfigureAwait(false);
+            await AuditDenyAsync("Iceberg.LoadTable", principal, target, ex.Message, ct).ConfigureAwait(false);
             throw;
         }
 
@@ -270,54 +267,54 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
     }
 
     public async ValueTask<VendedStorageCredential> VendCredentialAsync(
-        string tenantId,
+        string catalog,
         string @namespace,
         string table,
         ClaimsPrincipal principal,
         CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(catalog);
         ArgumentException.ThrowIfNullOrWhiteSpace(@namespace);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
         ArgumentNullException.ThrowIfNull(principal);
 
-        var target = $"{tenantId}.{@namespace}.{table}";
+        var target = $"{catalog}.{@namespace}.{table}";
 
         if (principal.Identity?.IsAuthenticated != true)
         {
-            await AuditDenyAsync("Iceberg.VendCredential", tenantId, principal, target, "Unauthenticated caller", ct).ConfigureAwait(false);
+            await AuditDenyAsync("Iceberg.VendCredential", principal, target, "Unauthenticated caller", ct).ConfigureAwait(false);
             throw new SecurityException($"Unauthorized access to table '{@namespace}.{table}'.");
         }
 
         if (principal.GetUserSid() is null)
         {
-            await AuditDenyAsync("Iceberg.VendCredential", tenantId, principal, target, MissingSubjectReason, ct).ConfigureAwait(false);
+            await AuditDenyAsync("Iceberg.VendCredential", principal, target, MissingSubjectReason, ct).ConfigureAwait(false);
             throw new SecurityException(MissingSubjectReason);
         }
 
         try
         {
-            await EnsureConsentedRawAccessAsync(tenantId, @namespace, table, principal, ct).ConfigureAwait(false);
+            await EnsureConsentedRawAccessAsync(catalog, @namespace, table, principal, ct).ConfigureAwait(false);
         }
         catch (SecurityException ex)
         {
-            await AuditDenyAsync("Iceberg.VendCredential", tenantId, principal, target, ex.Message, ct).ConfigureAwait(false);
+            await AuditDenyAsync("Iceberg.VendCredential", principal, target, ex.Message, ct).ConfigureAwait(false);
             throw;
         }
 
-        await AuditDenyAsync("Iceberg.VendCredential", tenantId, principal, target, "Direct credential vending not supported.", ct).ConfigureAwait(false);
+        await AuditDenyAsync("Iceberg.VendCredential", principal, target, "Direct credential vending not supported.", ct).ConfigureAwait(false);
 
         throw new NotSupportedException("Direct storage STS/SAS credential vending is not supported; access lakehouse datasets via governed SQL endpoints.");
     }
 
     private async ValueTask<TableMetadata> EnsureConsentedRawAccessAsync(
-        string tenantId,
+        string catalog,
         string @namespace,
         string table,
         ClaimsPrincipal principal,
         CancellationToken ct)
     {
-        var tableId = new TableIdentifier(tenantId, @namespace, table);
+        var tableId = new TableIdentifier(catalog, @namespace, table);
         var tableMeta = await _metadataRepo.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
         if (tableMeta == null || !tableMeta.Table.IsActive)
         {
@@ -359,7 +356,6 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
 
     private Task AuditDenyAsync(
         string eventType,
-        string tenantId,
         ClaimsPrincipal principal,
         string target,
         string reason,
@@ -373,81 +369,8 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
             DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { reason })
         }, ct);
 
-    private void EnsureExclusiveCatalogTable(
-        string tenantId,
-        string @namespace,
-        string table,
-        TableMetadata tableMeta)
-    {
-        if (!string.IsNullOrEmpty(tableMeta.OwnerTenantId) &&
-            !string.Equals(tableMeta.OwnerTenantId, tenantId, StringComparison.Ordinal))
-        {
-            throw new SecurityException($"Access to table '{@namespace}.{table}' denied by policy.");
-        }
-
-        if (IsSharedCatalogTable(tenantId, @namespace, table, tableMeta.Identifier))
-        {
-            throw new SecurityException($"Access to shared lakehouse table '{@namespace}.{table}' via Iceberg REST LoadTable is denied.");
-        }
-
-        if (!string.IsNullOrWhiteSpace(tableMeta.TenantColumnName) ||
-            !string.IsNullOrEmpty(LakehouseLocationGuard.ResolveTenantColumn(
-                tableMeta.Columns.Select(static c => c.ColumnName), string.Empty)))
-        {
-            throw new SecurityException($"Access to shared tenant-scoped table '{@namespace}.{table}' via Iceberg REST LoadTable is denied.");
-        }
-    }
-
-    private bool IsSharedCatalogTable(string tenantId, string @namespace, string table, TableIdentifier tableIdentifier)
-    {
-        var configured = _options.Value.Catalog.SharedTables;
-        if (configured is null || configured.Count == 0)
-        {
-            return false;
-        }
-
-        var parsed = Autheris.Application.Catalog.Discovery.DiscoveryScope.ParseSharedTables(configured);
-        if (parsed.Contains(tableIdentifier))
-        {
-            return true;
-        }
-
-        var schemaTable = $"{@namespace}.{table}";
-        var fullName = $"{tenantId}.{@namespace}.{table}";
-        foreach (var entry in configured)
-        {
-            if (string.IsNullOrWhiteSpace(entry))
-            {
-                continue;
-            }
-
-            var trimmed = entry.Trim();
-            if (string.Equals(trimmed, fullName, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(trimmed, schemaTable, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(trimmed, table, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static void EnsureNoLoadedTenantColumn(string @namespace, string table, IcebergTableMetadata loadedMetadata)
-    {
-        var schemaHasTenant = !string.IsNullOrEmpty(LakehouseLocationGuard.ResolveTenantColumn(
-            loadedMetadata.CurrentSchema?.Fields?.Select(static f => f.Name) ?? [], string.Empty));
-        var partitionHasTenant = !string.IsNullOrEmpty(LakehouseLocationGuard.ResolveTenantColumn(
-            loadedMetadata.PartitionSpec?.Fields?.Select(static pf => pf.Name) ?? [], string.Empty));
-
-        if (schemaHasTenant || partitionHasTenant)
-        {
-            throw new SecurityException($"Access to shared tenant-scoped table '{@namespace}.{table}' via Iceberg REST LoadTable is denied.");
-        }
-    }
-
     private async ValueTask EnsureExclusivePhysicalLocationAsync(
-        string tenantId,
+        string catalog,
         string @namespace,
         string table,
         TableMetadata tableMeta,
@@ -457,7 +380,7 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
     {
         foreach (var kv in _options.Value.Lakehouse.Tables)
         {
-            if (IsCurrentTableConfigKey(kv.Key, tenantId, @namespace, table) ||
+            if (IsCurrentTableConfigKey(kv.Key, catalog, @namespace, table) ||
                 string.IsNullOrWhiteSpace(kv.Value.Location))
             {
                 continue;
@@ -481,10 +404,10 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
         }
     }
 
-    private static bool IsCurrentTableConfigKey(string key, string tenantId, string @namespace, string table) =>
+    private static bool IsCurrentTableConfigKey(string key, string catalog, string @namespace, string table) =>
         string.Equals(key, table, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(key, $"{@namespace}.{table}", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(key, $"{tenantId}.{@namespace}.{table}", StringComparison.OrdinalIgnoreCase);
+        string.Equals(key, $"{catalog}.{@namespace}.{table}", StringComparison.OrdinalIgnoreCase);
 
     private static bool LocationsOverlap(string? left, string? right)
     {
@@ -529,12 +452,12 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
     }
 
     private static (string ExposedLocation, string ExposedMetadataLocation) BuildExposedLocations(
-        string tenantId,
+        string catalog,
         string @namespace,
         string table,
         string resolvedMetadataLocation)
     {
-        var exposedLocation = $"lakehouse/{tenantId}/{@namespace}/{table}";
+        var exposedLocation = $"lakehouse/{catalog}/{@namespace}/{table}";
         var fileName = System.IO.Path.GetFileName(resolvedMetadataLocation.Replace('\\', '/').TrimEnd('/'));
         if (string.IsNullOrWhiteSpace(fileName))
         {

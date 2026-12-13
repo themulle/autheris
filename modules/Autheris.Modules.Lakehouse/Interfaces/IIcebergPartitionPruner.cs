@@ -24,7 +24,7 @@ public interface IIcebergPartitionPruner
 
     /// <summary>
     /// Prunes data files; files lacking a partition value or min/max statistics for any of the
-    /// <paramref name="mandatoryColumns"/> (e.g. the tenant column) are discarded (fail-closed).
+    /// <paramref name="mandatoryColumns"/> are discarded (fail-closed).
     /// </summary>
     IReadOnlyList<IcebergDataFile> PruneDataFiles(
         IReadOnlyList<IcebergDataFile> allFiles,

@@ -62,7 +62,7 @@ public static partial class ConsentApiEndpoints
             return pageProblem!;
         }
 
-        var (tenantId, userSid, _, isServicePrincipal, _, _) = ResolveCaller(context);
+        var (userSid, _, isServicePrincipal, _) = ResolveCaller(context);
         var notFound = ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Container was not found.", context);
         if (isServicePrincipal || !userSid.HasValue || !ConsentWorkflowSqlMapping.TryParseContainerKind(kind.Replace('-', '_'), out var containerKind))
         {
@@ -134,7 +134,7 @@ public static partial class ConsentApiEndpoints
         }
 
         var notFound = ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Catalog grant '{id}' was not found.", context);
-        var (tenantId, userSid, _, isServicePrincipal, _, _) = ResolveCaller(context);
+        var (userSid, _, isServicePrincipal, _) = ResolveCaller(context);
         if (isServicePrincipal || !userSid.HasValue)
         {
             // Catalog grants are revoked by people in a decider capacity; an application identity has none.
@@ -160,9 +160,8 @@ public static partial class ConsentApiEndpoints
             return replayResult!;
         }
 
-        // Only the caller's resolved tenant is read: a grant of another tenant is the same as a missing one.
         var grant = await catalogGrants.GetByIdAsync(id, ct).ConfigureAwait(false);
-        if (grant is null || grant.TenantId != tenantId)
+        if (grant is null)
         {
             return notFound;
         }

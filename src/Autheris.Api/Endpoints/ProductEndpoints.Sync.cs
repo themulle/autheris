@@ -13,6 +13,7 @@ using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Catalog.Sync;
 using Autheris.Application.Common;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Products;
 using Autheris.Application.Products.Sync;
 using Autheris.Domain.Audit;
@@ -24,8 +25,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
 /// <summary>
-/// Git synchronisation routes. Plan (apply with <c>?dryRun=true</c>) and apply are callable only by the <c>DataProductSync</c> identity of the authenticated tenant;
-/// the webhook is anonymous and authenticated by its signature, with the tenant bound by the route.
+/// Git synchronisation routes. Plan (apply with <c>?dryRun=true</c>) and apply are callable only by the <c>DataProductSync</c> identity;
+/// the webhook is anonymous and authenticated by its signature.
 /// </summary>
 public static partial class ProductEndpoints
 {
@@ -39,7 +40,14 @@ public static partial class ProductEndpoints
             .WithRequestBodyLimit(MaxSyncBodyBytes)
             .WithIdempotencyKey()
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductSyncApplied);
-        app.MapPost("/api/v1/products/sync/webhook/{tenant}", (HttpContext context, ProductSyncWebhookService service) => WebhookAsync(context, service))
+        app.MapPost("/api/v1/products/sync/webhook", (HttpContext context, ProductSyncWebhookService service) => WebhookAsync(context, service))
+            .AllowAnonymous()
+            .WithRequestBodyLimit(ProductSyncWebhookService.MaxBodyBytes)
+            .WithAudit(AuditLevel.Delegated, AuditEventTypes.ProductSyncWebhookReceived);
+
+        // Former route with the domain segment: an alias that answers 404 unless the segment names the legacy domain id.
+        app.MapPost("/api/v1/products/sync/webhook/{domain}", (string domain, HttpContext context, ProductSyncWebhookService service) =>
+                LegacyWebhookAsync(domain, context, service))
             .AllowAnonymous()
             .WithRequestBodyLimit(ProductSyncWebhookService.MaxBodyBytes)
             .WithAudit(AuditLevel.Delegated, AuditEventTypes.ProductSyncWebhookReceived);
@@ -86,13 +94,12 @@ public static partial class ProductEndpoints
         }
 
         var caller = new ProductCaller(security.UserSid, false, ViaSyncPath: true);
-        var isClusterAdmin = EndpointSecurity.IsGatewayAdmin(context.User);
         var httpApiCaller = new HttpApiSyncCaller(security.UserSid, ViaSyncPath: true);
 
         return await MapErrorsAsync(async () =>
         {
             var body = await ReadAsync<SyncBody>(context).ConfigureAwait(false);
-            await using var tenantLock = apply && !string.IsNullOrWhiteSpace(security.TenantId.Value)
+            await using var syncLock = apply
                 ? await GitSyncTenantLock.Shared.AcquireAsync(context.RequestAborted).ConfigureAwait(false)
                 : null;
             var commit = body.Commit ?? string.Empty;
@@ -431,13 +438,21 @@ public static partial class ProductEndpoints
         reason = item.Reason
     };
 
-    internal static async Task<IResult> WebhookAsync(HttpContext context, ProductSyncWebhookService service)
+    /// <summary>The former webhook route: 404 unless <paramref name="domain"/> is the legacy domain id of the deployment.</summary>
+    internal static Task<IResult> LegacyWebhookAsync(string domain, HttpContext context, ProductSyncWebhookService service)
     {
-        if (!TenantId.TryParse(tenant, out var tenantId))
+        var identity = context.RequestServices?.GetService(typeof(IGovernanceDomainIdentity)) as IGovernanceDomainIdentity
+            ?? DefaultGovernanceDomainIdentity.Instance;
+        if (!string.Equals(domain, identity.LegacyDomainId, StringComparison.OrdinalIgnoreCase))
         {
-            return Results.Unauthorized();
+            return Task.FromResult(ApiProblems.NotFound(detail: "The requested resource was not found.", httpContext: context));
         }
 
+        return WebhookAsync(context, service);
+    }
+
+    internal static async Task<IResult> WebhookAsync(HttpContext context, ProductSyncWebhookService service)
+    {
         byte[] body;
         try
         {

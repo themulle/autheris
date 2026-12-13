@@ -13,10 +13,10 @@ using Autheris.Domain.Model;
 /// </summary>
 public interface IIcebergRestCatalogFederationService
 {
-    ValueTask<IReadOnlyList<string>> ListNamespacesAsync(string tenantId, ClaimsPrincipal principal, CancellationToken ct = default);
-    ValueTask<IReadOnlyList<string>> ListTablesAsync(string tenantId, string @namespace, ClaimsPrincipal principal, CancellationToken ct = default);
-    ValueTask<IcebergLoadTableResponse> LoadTableAsync(string tenantId, string @namespace, string table, ClaimsPrincipal principal, CancellationToken ct = default);
-    ValueTask<IcebergLoadTableResponse> LoadTableAsync(string tenantId, TableIdentifier table, ClaimsPrincipal principal, CancellationToken ct = default);
-    ValueTask<VendedStorageCredential> VendCredentialAsync(string tenantId, string @namespace, string table, ClaimsPrincipal principal, CancellationToken ct = default);
-    ValueTask<VendedStorageCredential> VendCredentialAsync(string tenantId, TableIdentifier table, ClaimsPrincipal principal, CancellationToken ct = default);
+    ValueTask<IReadOnlyList<string>> ListNamespacesAsync(string catalog, ClaimsPrincipal principal, CancellationToken ct = default);
+    ValueTask<IReadOnlyList<string>> ListTablesAsync(string catalog, string @namespace, ClaimsPrincipal principal, CancellationToken ct = default);
+    ValueTask<IcebergLoadTableResponse> LoadTableAsync(string catalog, string @namespace, string table, ClaimsPrincipal principal, CancellationToken ct = default);
+    ValueTask<IcebergLoadTableResponse> LoadTableAsync(string catalog, TableIdentifier table, ClaimsPrincipal principal, CancellationToken ct = default);
+    ValueTask<VendedStorageCredential> VendCredentialAsync(string catalog, string @namespace, string table, ClaimsPrincipal principal, CancellationToken ct = default);
+    ValueTask<VendedStorageCredential> VendCredentialAsync(string catalog, TableIdentifier table, ClaimsPrincipal principal, CancellationToken ct = default);
 }

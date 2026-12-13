@@ -3,7 +3,7 @@ namespace Autheris.Api.Extensions.DependencyInjection;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Options;
 
-/// <summary>Validates <see cref="AsyncJobOptions"/> at startup (parallelism, per-tenant caps and timeouts).</summary>
+/// <summary>Validates <see cref="AsyncJobOptions"/> at startup (parallelism, queue caps and timeouts).</summary>
 public sealed class AsyncJobOptionsValidator : IValidateOptions<AsyncJobOptions>
 {
     public ValidateOptionsResult Validate(string? name, AsyncJobOptions options)
@@ -16,14 +16,9 @@ public sealed class AsyncJobOptionsValidator : IValidateOptions<AsyncJobOptions>
             return ValidateOptionsResult.Fail($"{section}:MaxConcurrentJobs must be between 1 and 64.");
         }
 
-        if (options.MaxConcurrentJobsPerTenant < 1 || options.MaxConcurrentJobsPerTenant > options.MaxConcurrentJobs)
+        if (options.MaxQueuedJobs < 1)
         {
-            return ValidateOptionsResult.Fail($"{section}:MaxConcurrentJobsPerTenant must be between 1 and MaxConcurrentJobs.");
-        }
-
-        if (options.MaxQueuedJobsPerTenant < 1)
-        {
-            return ValidateOptionsResult.Fail($"{section}:MaxQueuedJobsPerTenant must be at least 1.");
+            return ValidateOptionsResult.Fail($"{section}:MaxQueuedJobs must be at least 1.");
         }
 
         if (options.DefaultTimeoutSeconds < 1 || options.MaxTimeoutSeconds < 1 || options.DefaultTimeoutSeconds > options.MaxTimeoutSeconds)

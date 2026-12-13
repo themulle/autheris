@@ -16,7 +16,6 @@ using Autheris.Application.Lineage;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Domain.Options;
 using Autheris.Modules.Lineage.Domain;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -34,7 +33,7 @@ public sealed class OpenLineageClient : IOpenLineageClient
     private readonly HttpClient _httpClient;
     private readonly ILineageGraphStore _graphStore;
     private readonly IOptions<LineageModuleOptions> _options;
-    private readonly IOptions<GatewayOptions>? _gatewayOptions;
+    private readonly IGovernanceDomainIdentity _domainIdentity;
     private readonly ILogger<OpenLineageClient> _logger;
     private readonly TimeProvider _timeProvider;
     private readonly IHostEnvironment? _environment;
@@ -48,16 +47,16 @@ public sealed class OpenLineageClient : IOpenLineageClient
         ILineageGraphStore graphStore,
         IOptions<LineageModuleOptions> options,
         ILogger<OpenLineageClient> logger,
-        IOptions<GatewayOptions>? gatewayOptions = null,
         IHostEnvironment? environment = null,
         TimeProvider? timeProvider = null,
-        IKeyVaultSecretProvider? secretProvider = null)
+        IKeyVaultSecretProvider? secretProvider = null,
+        IGovernanceDomainIdentity? domainIdentity = null)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _graphStore = graphStore ?? throw new ArgumentNullException(nameof(graphStore));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _gatewayOptions = gatewayOptions;
+        _domainIdentity = domainIdentity ?? DefaultGovernanceDomainIdentity.Instance;
         _environment = environment;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _secretProvider = secretProvider;
@@ -82,15 +81,13 @@ public sealed class OpenLineageClient : IOpenLineageClient
 
         var inputs = new List<OpenLineageDataset>();
         var outputs = new List<OpenLineageDataset>();
-        var rootNamespace = tenant.Value;
+        // The namespace stays the former tenant id of an upgraded deployment, so the backend keeps one dataset identity.
+        var rootNamespace = _domainIdentity.LegacyDomainId;
 
-        // SEC SR-L-19: only this tenant's nodes are pushed. Nodes without a tenant are legacy (single-tenant) data and are
-        // pushed only for the default tenant (fail-closed; none without a default tenant).
-        var tenancy = _gatewayOptions?.Value.Tenancy ?? new TenancyOptions();
-        var tenantNodes = _graphStore.GetAllNodes().Where(node => BelongsToTenant(node)).ToList();
-        var tenantNodeIds = new HashSet<string>(tenantNodes.Select(n => n.Id), StringComparer.Ordinal);
+        var nodes = _graphStore.GetAllNodes();
+        var nodeIds = new HashSet<string>(nodes.Select(n => n.Id), StringComparer.Ordinal);
 
-        foreach (var node in tenantNodes)
+        foreach (var node in nodes)
         {
             var dataset = new OpenLineageDataset(rootNamespace, node.Id, new Dictionary<string, object>
             {
@@ -98,8 +95,8 @@ public sealed class OpenLineageClient : IOpenLineageClient
                 ["name"] = node.Name
             });
 
-            // Downstream references to nodes of other tenants are dropped.
-            if (node.DownstreamNodeIds.Any(tenantNodeIds.Contains))
+            // Downstream references to unknown nodes are dropped.
+            if (node.DownstreamNodeIds.Any(nodeIds.Contains))
             {
                 inputs.Add(dataset);
             }
@@ -129,12 +126,6 @@ public sealed class OpenLineageClient : IOpenLineageClient
 
         return await PushLineageEventAsync(runEvent, ct).ConfigureAwait(false);
     }
-
-    // DT-A-7: a node without tenant belongs to the default tenant (when one is configured), in every deployment shape.
-    private static bool BelongsToTenant(LineageNode node)
-        => string.IsNullOrWhiteSpace(node.TenantId)
-            ? Autheris.Application.Catalog.Services.CallerScopeResolver.IsOwner()
-            : string.Equals(node.TenantId, tenant.Value, StringComparison.OrdinalIgnoreCase);
 
     public async Task<bool> PushLineageEventAsync(OpenLineageRunEvent runEvent, CancellationToken ct = default)
     {

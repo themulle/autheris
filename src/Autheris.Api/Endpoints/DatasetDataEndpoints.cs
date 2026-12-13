@@ -211,6 +211,7 @@ public static class DatasetDataEndpoints
             limit = parsedLimit;
             offset = parsedOffset;
         }
+
         var clientIp = httpContext.Connection.RemoteIpAddress?.ToString();
         var requestContext = new RequestContext(httpContext.User, clientIp);
 
@@ -274,7 +275,7 @@ public static class DatasetDataEndpoints
         catch (Exception ex) when (Autheris.Application.Sql.Services.SqlDataSourceResolver.IsSourceNotUsableDenial(ex))
         {
             // A dataset of a source that is not enabled (also one removed from DataSources:Allowlist at run time, or disabled between the rewrite
-            // and the transport gate) or not allowed for the tenant is hidden from the catalog, so it answers exactly like a missing dataset, never
+            // and the transport gate) is hidden from the catalog, so it answers exactly like a missing dataset, never
             // with the SQL policy or transport code that would confirm it exists.
             logger.LogInformation("Dataset query for {Table} names a source that is not usable: {Kind}", tableId, ex.GetType().Name);
             await WriteDeniedAsync(httpContext).ConfigureAwait(false);

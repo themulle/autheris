@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// Pre-warms discovery documents by generating and caching global OpenAPI index document.
-/// Strictly forbidden from accessing tenant credentials or writing governance/audit data.
+/// Strictly forbidden from accessing data source credentials or writing governance/audit data.
 /// </summary>
 public sealed class DiscoveryDocumentWarmup : IStartupWarmup
 {

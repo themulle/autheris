@@ -92,7 +92,7 @@ internal static class InboxSourceLimits
     public static string Id(Guid id) => id.ToString("D", CultureInfo.InvariantCulture);
 }
 
-/// <summary>Pending HitL step-up tickets of the caller's own tenant that the caller may decide (the gate of the ticket decision route).</summary>
+/// <summary>Pending HitL step-up tickets that the caller may decide (the gate of the ticket decision route).</summary>
 internal sealed class HitLInboxSource : IApprovalInboxSource
 {
     public ApprovalKind Kind => ApprovalKind.HitlTicket;
@@ -106,9 +106,8 @@ internal sealed class HitLInboxSource : IApprovalInboxSource
         }
 
         var approver = HitLEndpoints.BuildApproverContext(context);
-        if (approver == null || string.IsNullOrWhiteSpace(approver.TenantId))
+        if (approver == null)
         {
-            // Never ask the service for "all tenants": without an own tenant the source is empty.
             return InboxSourceResult.Empty;
         }
 
@@ -118,7 +117,7 @@ internal sealed class HitLInboxSource : IApprovalInboxSource
             .ThenBy(static t => t.ApprovalId, StringComparer.Ordinal)
             .ToList();
 
-        // The ownership answer depends on the target table only (tenant and approver are fixed), so it is asked once per table.
+        // The ownership answer depends on the target table only (the approver is fixed), so it is asked once per table.
         var perTable = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         return await InboxSourceLimits.CollectAsync(tickets, cap, async (ticket, token) =>
         {
@@ -142,7 +141,7 @@ internal sealed class HitLInboxSource : IApprovalInboxSource
     }
 }
 
-/// <summary>Pending classification proposals of the caller's tenant for which the caller resolves as reviewer (the gate of the decision route).</summary>
+/// <summary>Pending classification proposals for which the caller resolves as reviewer (the gate of the decision route).</summary>
 internal sealed class ClassificationInboxSource : IApprovalInboxSource
 {
     public ApprovalKind Kind => ApprovalKind.ClassificationProposal;
@@ -194,7 +193,7 @@ internal sealed class ClassificationInboxSource : IApprovalInboxSource
     }
 }
 
-/// <summary>Pending manifest proposals the caller may confirm (Data Governance in the own tenant, never the caller's own submissions).</summary>
+/// <summary>Pending manifest proposals the caller may confirm (Data Governance, never the caller's own submissions).</summary>
 internal sealed class ManifestInboxSource : IApprovalInboxSource
 {
     public ApprovalKind Kind => ApprovalKind.ManifestProposal;
@@ -225,7 +224,7 @@ internal sealed class ManifestInboxSource : IApprovalInboxSource
     }
 }
 
-/// <summary>Pending dbt metadata proposals; only the canonical ClusterAdmin sees them (the gate of the dbt decision route). Skipped without a repository.</summary>
+/// <summary>Pending dbt metadata proposals; only the GatewayAdmin sees them (the gate of the dbt decision route). Skipped without a repository.</summary>
 internal sealed class DbtInboxSource : IApprovalInboxSource
 {
     public ApprovalKind Kind => ApprovalKind.DbtProposal;
@@ -267,7 +266,7 @@ internal sealed class ConsentInboxSource : IApprovalInboxSource
 
     public async Task<InboxSourceResult> ListAsync(HttpContext context, int cap, CancellationToken ct)
     {
-        var (tenantId, userSid, _, isServicePrincipal, _, _) = ConsentApiEndpoints.ResolveCaller(context);
+        var (userSid, _, isServicePrincipal, _) = ConsentApiEndpoints.ResolveCaller(context);
         if (isServicePrincipal || !userSid.HasValue)
         {
             // Decisions are made by people; an application identity has no inbox.
@@ -323,7 +322,7 @@ internal sealed class ProfileAssignmentInboxSource : IApprovalInboxSource
 
     public async Task<InboxSourceResult> ListAsync(HttpContext context, int cap, CancellationToken ct)
     {
-        var (_, userSid, _, isServicePrincipal, _, _) = ConsentApiEndpoints.ResolveCaller(context);
+        var (userSid, _, isServicePrincipal, _) = ConsentApiEndpoints.ResolveCaller(context);
         var callerSid = context.User.GetUserSid()?.Value ?? userSid?.Value;
         // Only a caller who passes the decision route's GovernanceAdmin policy may decide; anyone else learns no profile or assignment id
         // and causes no store or catalog read.
@@ -358,7 +357,7 @@ internal sealed class ProfileAssignmentInboxSource : IApprovalInboxSource
     }
 
     /// <summary>
-    /// The pending assignments of the tenant, newest first, one store page at a time. The keyset cursor is built from the last row the store returned in this
+    /// The pending assignments, newest first, one store page at a time. The keyset cursor is built from the last row the store returned in this
     /// request and never leaves the process; the consumer stops reading at its own bounds, so later pages are only fetched on demand.
     /// </summary>
     private static async IAsyncEnumerable<PendingAccessProfileAssignment> PendingAsync(

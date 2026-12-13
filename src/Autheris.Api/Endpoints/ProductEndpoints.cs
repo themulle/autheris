@@ -24,7 +24,7 @@ using Microsoft.Extensions.DependencyInjection;
 /// <summary>
 /// Data products: administration API. Creation authority is decided by <see cref="ProductAuthorityService"/> (ownership of every
 /// base object, data-source ownership, <c>DataProductAdmin</c>); the product owner only manages its own product. The sync role is limited
-/// to the sync endpoints and is refused here. Callers stay within their tenant.
+/// to the sync endpoints and is refused here.
 /// </summary>
 public static partial class ProductEndpoints
 {

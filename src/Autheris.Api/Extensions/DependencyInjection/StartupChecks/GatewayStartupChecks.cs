@@ -35,7 +35,6 @@ internal static class GatewayStartupChecks
         new("DataSourceMappings", GatewayStartupChecks.DataSourceMappings),
         new("DefaultSchemas", GatewayStartupChecks.DefaultSchemas),
         new("DelegatedProtection", GatewayStartupChecks.DelegatedProtection),
-        new("TenantCollisions", GatewayStartupChecks.TenantCollisions),
         new("WebhookSubscriptions", GatewayStartupChecks.WebhookSubscriptions),
         new("QueryCostOptions", GatewayStartupChecks.QueryCostOptions),
         new("RecursiveCteWarning", GatewayStartupChecks.RecursiveCteWarning),
@@ -92,11 +91,6 @@ internal static class GatewayStartupChecks
     internal static void DelegatedProtection(StartupCheckContext context)
     {
         GatewayStartupValidator.ValidateDelegatedProtection(context.Options);
-    }
-
-    internal static void TenantCollisions(StartupCheckContext context)
-    {
-        GatewayStartupValidator.ValidateTenantCollisions(context.Options, context.Environment, context.Logger);
     }
 
     internal static void WebhookSubscriptions(StartupCheckContext context)

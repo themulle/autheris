@@ -40,8 +40,6 @@ public static class StreamingCdcEndpoints
             ILoggerFactory loggerFactory) =>
         {
             var user = request.HttpContext.User;
-
-            var isClusterAdmin = IsCdcClusterAdmin(user);
             if (!IsAuthorizedCdcIngestion(user))
             {
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -65,26 +63,7 @@ public static class StreamingCdcEndpoints
 
             try
             {
-                // SR-L-20: the row tenant is read from the registered tenant column of the target table.
                 var cdcEvent = DebeziumCdcParser.Parse(body);
-                var services = request.HttpContext.RequestServices;
-                var metadataRepository = services.GetService<ITableMetadataRepository>();
-                var metadata = metadataRepository == null
-                    ? null
-                    : await metadataRepository.GetTableMetadataAsync(cdcEvent.Table, request.HttpContext.RequestAborted);
-                var tenantColumn = metadata?.TenantColumnName;
-                if (tenantColumn != null)
-                {
-                    cdcEvent = DebeziumCdcParser.Parse(body, tenantColumn);
-                }
-
-                var requireTenantColumn = services.GetService<IOptions<GatewayOptions>>()?.Value.DataSources.RequireTenantColumn == true;
-                var rejection = ApplyIngestTenantPolicy(requestContext, request.HttpContext, cdcEvent, isClusterAdmin, tenantColumn != null, requireTenantColumn, out cdcEvent);
-                if (rejection != null)
-                {
-                    return rejection;
-                }
-
                 await ingestionService.PublishEventAsync(cdcEvent, request.HttpContext.RequestAborted);
                 return Results.Accepted(value: new { status = "Ingested", eventId = cdcEvent.EventId });
             }
@@ -114,60 +93,6 @@ public static class StreamingCdcEndpoints
             .RequireAuthorization().WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
     }
 
-    /// <summary>
-    /// A-1 / SR-L-20: fail-closed tenant policy for ingested CDC events. Returns a rejection result or<c>null</c>;
-    /// <paramref name="resolved"/> is the (possibly tenant-stamped) event.
-    /// </summary>
-    internal static IResult? ApplyIngestTenantPolicy(
-        IModuleRequestContext requestContext,
-        HttpContext context,
-        CdcEvent cdcEvent,
-        bool isClusterAdmin,
-        bool tableHasTenantColumn,
-        bool requireTenantColumn,
-        out CdcEvent resolved)
-    {
-        resolved = cdcEvent;
-
-        // A-1: even canonical cluster admins must name the target tenant explicitly (no implicit/null tenant).
-        if (isClusterAdmin && string.IsNullOrWhiteSpace(cdcEvent.TenantId))
-        {
-            return requestContext.BadRequest(ModuleErrorCodes.BadRequest, "CDC event must carry an explicit tenant.", context);
-        }
-
-        if (isClusterAdmin)
-        {
-            return null;
-        }
-
-        // Enforce strict fail-closed tenant isolation on ingested CDC events
-        if (string.IsNullOrWhiteSpace(callerTenant))
-        {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-
-        if (!string.IsNullOrWhiteSpace(cdcEvent.TenantId))
-        {
-            return string.Equals(cdcEvent.TenantId, callerTenant, StringComparison.Ordinal)
-                ? null
-                : Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-
-        // No tenant value on the row: never stamp the caller tenant onto a tenant-scoped table.
-        if (tableHasTenantColumn)
-        {
-            return requestContext.BadRequest(ModuleErrorCodes.BadRequest, "CDC row must carry a tenant value.", context);
-        }
-
-        if (requireTenantColumn)
-        {
-            return requestContext.BadRequest(ModuleErrorCodes.BadRequest, "CDC target table has no tenant column.", context);
-        }
-
-        resolved = cdcEvent with { };
-        return null;
-    }
-
     /// <summary>Returns a 501 problem result while the CDC webhook feature flag is off; otherwise <c>null</c>.</summary>
     internal static IResult? GuardCdcWebhooksDisabled(HttpContext context)
     {
@@ -187,9 +112,6 @@ public static class StreamingCdcEndpoints
             detail: "Outbound CDC webhook delivery is disabled. Set Gateway:Events:CdcWebhooks:Enabled to true to enable it.",
             statusCode: StatusCodes.Status501NotImplemented);
     }
-
-    // DT-A-9: the request tenant is the resolved tenant; an unresolved request has none (GetRequestTenant throws) and is never mapped to a literal.
-    private static string ResolveTenant(HttpContext context) => EventsProblems.RequestContext(context).GetRequestTenant(context).Value;
 
     internal static async Task<IResult> ListSubscriptionsAsync(HttpContext context)
     {
@@ -366,7 +288,7 @@ public static class StreamingCdcEndpoints
         };
         try
         {
-            await store.RegisterSubscriptionAsync(securedSub, options.MaxSubscriptionsPerTenant, context.RequestAborted);
+            await store.RegisterSubscriptionAsync(securedSub, options.MaxSubscriptions, context.RequestAborted);
         }
         catch (CloudEventSubscriptionStoreBusyException ex)
         {
@@ -426,15 +348,11 @@ public static class StreamingCdcEndpoints
         => RoleEvaluator.HasAnyRole(user, [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin]);
 
     /// <summary>
-    /// SEC H-04: Cross-tenant CDC ingestion is decided by roles only. The former substring check ("ADMIN" in SID or
-    /// user name) promoted accounts such as "CORP\badminton" to cluster admin and has been removed.
+    /// SEC H-04: CDC ingestion is decided by roles only. The former substring check ("ADMIN" in SID or user name) promoted
+    /// accounts such as "CORP\badminton" to an administrator and has been removed.
     /// </summary>
-    internal static bool IsCdcClusterAdmin(ClaimsPrincipal user)
-        => GatewayAdminPolicy.IsGatewayAdmin(user);
-
-    // A-1: PlatformAdmin is a tenant-scoped administrator: authorized to ingest, but only into its own tenant.
     internal static bool IsAuthorizedCdcIngestion(ClaimsPrincipal user)
-        => IsCdcClusterAdmin(user) ||
+        => GatewayAdminPolicy.IsGatewayAdmin(user) ||
            user.IsInRole("CdcIngestionService") ||
            RoleEvaluator.HasAnyRole(user, [GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin]);
 }

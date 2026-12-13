@@ -67,12 +67,10 @@ public static class GovernancePlanEndpoints
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The plan was not found or has expired.");
         }
 
-        var isClusterAdmin = EndpointSecurity.IsGatewayAdmin(context.User);
-        if (!isClusterAdmin)
+        if (!EndpointSecurity.IsGatewayAdmin(context.User))
         {
             var adminSid = ResolveAdminSid(context);
-            if (!string.Equals(plan.TenantId, callerTenant, StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(plan.AdminSid, adminSid, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(plan.AdminSid, adminSid, StringComparison.OrdinalIgnoreCase))
             {
                 return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The plan was not found or has expired.");
             }
@@ -151,6 +149,7 @@ public static class GovernancePlanEndpoints
             var effectiveRequest = string.Equals(request.PlanId, planId, StringComparison.OrdinalIgnoreCase)
                 ? request
                 : request with { PlanId = planId };
+
             var result = await planningService.ApplyAccessAsync(effectiveRequest, adminSid, ct: ct, caller: context.User).ConfigureAwait(false);
             return Results.Ok(result);
         }

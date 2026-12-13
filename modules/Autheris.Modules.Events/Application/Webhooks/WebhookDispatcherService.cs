@@ -58,7 +58,7 @@ public sealed class WebhookDispatcherService : IWebhookDispatcherService
             return;
         }
 
-        var matching = webhooks.Subscriptions.Where(s => s.MatchesEvent(@event.EventType, @event.TenantId)).ToList();
+        var matching = webhooks.Subscriptions.Where(s => s.MatchesEvent(@event.EventType)).ToList();
         if (matching.Count == 0)
         {
             return;
@@ -106,7 +106,6 @@ public sealed class WebhookDispatcherService : IWebhookDispatcherService
                 Id: Guid.CreateVersion7().ToString("N"),
                 Source: WebhookSubscriptionSource.Configured,
                 SubscriptionId: subscription.Id,
-                EventTenantId: @event.TenantId,
                 EventId: @event.EventId,
                 EventType: @event.EventType,
                 EventSource: EventSource,

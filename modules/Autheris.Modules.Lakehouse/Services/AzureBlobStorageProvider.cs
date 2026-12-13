@@ -371,7 +371,7 @@ public sealed class AzureBlobStorageProvider : ILakehouseStorageProvider
 
     /// <summary>
     /// EXT-5: the shared key signs requests for every container of the account; only allowlisted containers may be
-    /// addressed, otherwise a table location could reach another tenant's container (confused deputy).
+    /// addressed, otherwise a table location could reach a container outside the configured lakehouse (confused deputy).
     /// </summary>
     private void EnsureAllowedContainer(string container, string location)
     {

@@ -2,10 +2,8 @@ using System.Data;
 using System.Data.Common;
 using Autheris.Application.Governance.Classification;
 using Autheris.Application.Governance.Protection;
-using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Infrastructure.Persistence.Dialects;
 
 namespace Autheris.Infrastructure.Persistence;
 
@@ -46,14 +44,13 @@ public sealed partial class GovernanceDomainStore
 
     /// <summary>
     /// The stored table protection row (class, mask, source) for the entity tag of the dataset settings; read on the caller's connection and
-    /// transaction. Only the row of <paramref name="tenant"/> is read; another tenant's row never shows.
+    /// transaction.
     /// </summary>
     internal static async Task<ObjectProtection?> ReadTableProtectionRowAsync(DbConnection conn, DbTransaction? tx, Guid tableId, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = ColumnClassificationSql.ReadTableProtectionSnapshotSql;
-        cmd.AddBound("@tenantId", tenant.Value);
         cmd.AddBound("@tableId", tableId.ToString("D"));
         cmd.AddBound("@col", string.Empty);
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -195,7 +192,6 @@ public sealed partial class GovernanceDomainStore
         var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = sql;
-        cmd.AddBound("@tenantId", v.Tenant);
         cmd.AddBound("@tableId", v.TableId);
         cmd.AddBound("@col", string.Empty);
         cmd.AddBound("@source", w.Source);
@@ -211,6 +207,7 @@ public sealed partial class GovernanceDomainStore
 
     private static ValidatedTableWrite ValidateTableWrite(TableProtectionWrite w)
     {
+        RequireTableId(w.TableId);
         var source = RequireBounded(w.Source, 16, nameof(w.Source));
         if (!ClassificationSource.IsKnown(source))
         {

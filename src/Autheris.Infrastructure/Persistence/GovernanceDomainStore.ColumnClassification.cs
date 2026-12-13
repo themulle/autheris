@@ -3,10 +3,8 @@ using System.Data.Common;
 using System.Globalization;
 using Autheris.Application.Governance.Classification;
 using Autheris.Application.Governance.Protection;
-using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Infrastructure.Persistence.Dialects;
 
 namespace Autheris.Infrastructure.Persistence;
 
@@ -18,17 +16,12 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
         ColumnClassificationWriteResult Result,
         bool Publish,
         long? Epoch,
-        string? EpochTenant,
         Guid? TableId,
         ColumnCatalogBump? Bump);
 
     private sealed record ValidatedColumnWrite(
         ColumnClassificationWrite Write,
-        string? ProtectionTenant,
-        string BlockTenant,
-        bool IsGlobal,
         int Rank,
-        string? EpochTenant,
         IReadOnlyList<string>? SetCodes,
         IReadOnlyList<string> AddCodes,
         IReadOnlyList<string> RemoveCodes,
@@ -55,7 +48,7 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
 
         if (applied.Publish)
         {
-            if (applied is { Epoch: { } epoch, EpochTenant: { } epochTenant })
+            if (applied.Epoch is { } epoch)
             {
                 await NotifyChangedAsync(epoch, applied.TableId, now).ConfigureAwait(false);
             }
@@ -142,7 +135,7 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
             {
                 return new ColumnApply(
                     new ColumnClassificationWriteResult(ColumnWriteOutcome.ColumnNotFound, ColumnClassificationState.Empty, ColumnClassificationState.Empty),
-                    false, null, null, null, null);
+                    false, null, null, null);
             }
 
             tableIdText = reader.GetString(0);
@@ -205,30 +198,25 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
             var blocked = await probe.ExecuteScalarAsync(ct).ConfigureAwait(false);
             if (blocked is not null and not DBNull && Convert.ToInt64(blocked, CultureInfo.InvariantCulture) != 0)
             {
-                return new ColumnApply(new ColumnClassificationWriteResult(ColumnWriteOutcome.SkippedByPrecedence, before, before), false, null, null, null, null);
+                return new ColumnApply(new ColumnClassificationWriteResult(ColumnWriteOutcome.SkippedByPrecedence, before, before), false, null, null, null);
             }
         }
 
         var after = await ReadColumnStateAsync(conn, tx, v, tableIdText, column, now, ct).ConfigureAwait(false);
         if (StateEquals(before, after))
         {
-            return new ColumnApply(new ColumnClassificationWriteResult(ColumnWriteOutcome.NoChange, before, after), false, null, null, null, null);
+            return new ColumnApply(new ColumnClassificationWriteResult(ColumnWriteOutcome.NoChange, before, after), false, null, null, null);
         }
 
         var result = new ColumnClassificationWriteResult(ColumnWriteOutcome.Applied, before, after);
         if (w.DryRun)
         {
-            return new ColumnApply(result, false, null, null, null, null);
+            return new ColumnApply(result, false, null, null, null);
         }
 
-        long? epoch = null;
-        if (v.EpochTenant is not null)
-        {
-            epoch = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
-        }
-
+        var epoch = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
         var bump = await catalogWriter.BumpInTxAsync(conn, tx, w.TableColumnId, ct).ConfigureAwait(false);
-        return new ColumnApply(result, true, epoch, v.EpochTenant, Guid.TryParse(tableIdText, out var tableGuid) ? tableGuid : null, bump);
+        return new ColumnApply(result, true, epoch, Guid.TryParse(tableIdText, out var tableGuid) ? tableGuid : null, bump);
     }
 
     private async Task ExecColumnWriteAsync(
@@ -260,13 +248,7 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
         cmd.AddBound("@by", w.Actor);
         cmd.AddBound("@at", now, DbType.DateTimeOffset);
         cmd.AddBound("@rank", v.Rank, DbType.Int32);
-        cmd.AddBound("@global", v.IsGlobal ? 1 : 0, DbType.Int32);
         cmd.AddBound("@ownOnly", w.OwnSourceRemovalsOnly ? 1 : 0, DbType.Int32);
-        cmd.AddBound("@blockTenant", v.BlockTenant);
-        if (v.ProtectionTenant is not null)
-        {
-            cmd.AddBound("@tenantId", v.ProtectionTenant);
-        }
 
         if (tableId is not null)
         {
@@ -291,10 +273,9 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
         }
 
         ObjectProtection? protection = null;
-        if (v.ProtectionTenant is not null)
+        await using (var cmd = ColumnCmd(conn, tx, v, now, ColumnClassificationSql.ReadProtectionSql, tableId, column))
+        await using (var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
         {
-            await using var cmd = ColumnCmd(conn, tx, v, now, ColumnClassificationSql.ReadProtectionSql, tableId, column);
-            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 protection = new ObjectProtection(
@@ -314,10 +295,9 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
     {
         var colId = RequireBounded(w.TableColumnId, 128, nameof(w.TableColumnId));
         var scope = RequireBounded(w.Scope, 64, nameof(w.Scope));
-        var isGlobal = ClassificationScopes.IsGlobal(scope);
-        if (!isGlobal && !ClassificationScopes.IsValidTenantScope(scope))
+        if (!ClassificationScopes.IsGlobal(scope) && !ClassificationScopes.IsLocal(scope))
         {
-            throw new ArgumentException("Scope must be '*' or a valid tenant id.", nameof(w));
+            throw new ArgumentException($"Scope must be '{ClassificationScopes.Global}' or '{ClassificationScopes.Local}'.", nameof(w));
         }
 
         var source = RequireBounded(w.Source, 16, nameof(w.Source));
@@ -327,15 +307,6 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
         }
 
         var actor = RequireBounded(w.Actor, 256, nameof(w.Actor));
-        string? protectionTenant = null;
-        if (w.Tenant is { } tenant)
-        {
-            protectionTenant = RequireTenant(GovernanceTable.ObjectProtection);
-            if (!isGlobal && !string.Equals(scope, protectionTenant, StringComparison.Ordinal))
-            {
-                throw new ArgumentException("A tenant-scoped write must address the protection row of the same tenant.", nameof(w));
-            }
-        }
 
         var set = w.SetCodes is null ? null : NormalizeCodes(w.SetCodes, nameof(w.SetCodes));
         var add = NormalizeCodes(w.AddCodes ?? [], nameof(w.AddCodes));
@@ -358,11 +329,6 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
         ProtectionEdit? protection = null;
         if (w.Protection is { } edit)
         {
-            if (protectionTenant is null)
-            {
-                throw new ArgumentException("A protection edit needs a tenant.", nameof(w));
-            }
-
             var mask = ProtectionWriteValidator.ValidateMaskCategory(edit.MaskCategory);
             if (!mask.IsValid)
             {
@@ -377,14 +343,9 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
             throw new ArgumentException("A column write needs at least one part.", nameof(w));
         }
 
-        var epochTenant = protectionTenant ?? (isGlobal ? null : scope);
         return new ValidatedColumnWrite(
             w with { TableColumnId = colId, Scope = scope, Source = source, Actor = actor },
-            protectionTenant,
-            protectionTenant ?? scope,
-            isGlobal,
             ClassificationSource.Rank(source),
-            epochTenant,
             set,
             add,
             remove,

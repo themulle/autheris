@@ -26,9 +26,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// turns the CDC event stream into durable webhook outbox rows. For every event and every matching tenant subscription the
+/// turns the CDC event stream into durable webhook outbox rows. For every event and every matching subscription the
 /// event is authorised as the subscription creator's principal snapshot against the CURRENT policies (<see cref="IStreamRlsPolicyEnforcer"/>:
-/// tenant, consent, row filter, column masking) and only the masked result is enqueued. The raw event never reaches the
+/// consent, row filter, column masking) and only the masked result is enqueued. The raw event never reaches the
 /// outbox or the logs. Network delivery is not done here (see <see cref="WebhookDeliveryHostedService"/>); the channel is at-most-once, so
 /// this service only enqueues. Authorisation failures drop the event silently (no reason text above Debug level).
 /// </summary>
@@ -57,9 +57,9 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
     private readonly ILogger<CdcWebhookDeliveryService> _logger;
     private readonly CdcStreamCompatFeed? _compatFeed;
 
-    private readonly ConcurrentDictionary<string, CacheEntry> _cache = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<(string Tenant, string CreatorSid), IdentityVerdictCacheEntry> _identityVerdictCache = new();
-    private readonly Dictionary<(string Tenant, string Subscription), AuditBatch> _batches = [];
+    private volatile CacheEntry? _subscriptionCache;
+    private readonly ConcurrentDictionary<string, IdentityVerdictCacheEntry> _identityVerdictCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AuditBatch> _batches = new(StringComparer.Ordinal);
     private readonly object _batchGate = new();
 
     public CdcWebhookDeliveryService(
@@ -88,11 +88,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         _logger = logger;
     }
 
-    private const int MaxCachedTenants = 1024;
     private const int MaxCachedCreatorVerdicts = 4096;
-
-    /// <summary>Number of tenants currently cached (bounded by <see cref="MaxCachedTenants"/>).</summary>
-    internal int CachedTenantCount => _cache.Count;
 
     private sealed record CacheEntry(DateTimeOffset ExpiresAt, IReadOnlyList<CloudEventWebhookSubscription> Subscriptions);
     private sealed record IdentityVerdictCacheEntry(DateTimeOffset ExpiresAt, IReadOnlyList<string> Groups, IReadOnlyList<string> Roles);
@@ -219,13 +215,6 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
 
     private async Task ProcessCoreAsync(CdcEvent cdcEvent, bool fromStream, CancellationToken ct)
     {
-        // Never fan out an untenanted event.
-        if (string.IsNullOrWhiteSpace(cdcEvent.TenantId))
-        {
-            Drop("no_tenant");
-            return;
-        }
-
         var options = _options.CurrentValue;
         var webhooks = _gatewayOptions.Value.Webhooks;
         var subscriptions = await GetSubscriptionsAsync(cdcEvent, options, ct).ConfigureAwait(false);
@@ -286,13 +275,6 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         WebhooksOptions webhooks,
         CancellationToken ct)
     {
-        // Defence in depth: the store lookup is tenant-scoped, but a foreign row must never be served.
-        if (!string.Equals(subscription.TenantId, cdcEvent.TenantId, StringComparison.Ordinal))
-        {
-            Drop("tenant_mismatch");
-            return;
-        }
-
         // History replay (initial sync, snapshot re-reads): a subscription only receives changes that happened after its creation.
         if (subscription.CreatedAt is { } createdAt && cdcEvent.Timestamp < createdAt)
         {
@@ -395,9 +377,10 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         {
             return (true, snapshotPrincipal);
         }
+
         var ttlSeconds = Math.Max(0, options.CreatorGroupCacheSeconds);
         var now = _time.GetUtcNow();
-        var cacheKey = (tId.Value ?? string.Empty, subscription.CreatedBySid);
+        var cacheKey = subscription.CreatedBySid;
         if (ttlSeconds > 0 && _identityVerdictCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > now)
         {
             return (true, CdcSubscriptionPrincipal.BuildPrincipal(subscription, cached.Groups, cached.Roles, _time, options));
@@ -464,7 +447,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
             var userKey = string.IsNullOrWhiteSpace(activeUser.UserKey) ? subscription.CreatedBySid : activeUser.UserKey;
             realmsById.TryGetValue(activeRealm, out var activeRealmObj);
             var liveGroups = await ResolveCreatorGroupsAsync(
-activeRealm, activeRealmObj, userKey, identityStore, ct).ConfigureAwait(false);
+                activeRealm, activeRealmObj, userKey, identityStore, ct).ConfigureAwait(false);
             if (liveGroups is null)
             {
                 Drop("groups_unresolved");
@@ -515,8 +498,7 @@ activeRealm, activeRealmObj, userKey, identityStore, ct).ConfigureAwait(false);
         {
             _logger.LogWarning(
                 ex,
-                "CDC creator live identity lookup failed for tenant {TenantId}; dropping event fail-closed ({ErrorType}).",
-                subscription.TenantId,
+                "CDC creator live identity lookup failed; dropping event fail-closed ({ErrorType}).",
                 ex.GetType().Name);
             Drop("identity_store_unavailable");
             return (false, null);
@@ -524,7 +506,7 @@ activeRealm, activeRealmObj, userKey, identityStore, ct).ConfigureAwait(false);
     }
 
     private void CacheCreatorVerdict(
-        (string Tenant, string CreatorSid) cacheKey,
+        string cacheKey,
         DateTimeOffset now,
         int ttlSeconds,
         IReadOnlyList<string> liveGroups,
@@ -557,7 +539,7 @@ activeRealm, activeRealmObj, userKey, identityStore, ct).ConfigureAwait(false);
         CancellationToken ct)
     {
         var effective = await identityStore.GetEffectiveGroupSidsForUserAsync(
-realmId, userKey, maxDepth: 16, ct: ct).ConfigureAwait(false);
+            realmId, userKey, maxDepth: 16, ct: ct).ConfigureAwait(false);
         if (effective is null)
         {
             // Unimplemented test fake: never fall back to frozen snapshot groups.
@@ -655,28 +637,13 @@ realmId, userKey, maxDepth: 16, ct: ct).ConfigureAwait(false);
         CdcEvent cdcEvent, CdcWebhooksOptions options, CancellationToken ct)
     {
         var now = _time.GetUtcNow();
-        if (!_cache.TryGetValue(tenant, out var entry) || entry.ExpiresAt <= now)
+        var entry = _subscriptionCache;
+        if (entry is null || entry.ExpiresAt <= now)
         {
-            // All subscriptions of the tenant are cached (not per table), then matched in memory.
+            // All subscriptions are cached (not per table), then matched in memory.
             var all = await _store.ListSubscriptionsAsync(ct).ConfigureAwait(false);
             entry = new CacheEntry(now.AddSeconds(options.SubscriptionCacheSeconds), all);
-            if (_cache.Count >= MaxCachedTenants)
-            {
-                foreach (var (key, value) in _cache)
-                {
-                    if (value.ExpiresAt <= now)
-                    {
-                        _cache.TryRemove(key, out _);
-                    }
-                }
-
-                if (_cache.Count >= MaxCachedTenants)
-                {
-                    _cache.Clear(); // hard cap: every tenant is just re-read on its next event
-                }
-            }
-
-            _cache[tenant] = entry;
+            _subscriptionCache = entry;
         }
 
         return entry.Subscriptions
@@ -696,10 +663,10 @@ realmId, userKey, maxDepth: 16, ct: ct).ConfigureAwait(false);
         var now = _time.GetUtcNow();
         lock (_batchGate)
         {
-            if (!_batches.TryGetValue((subscription.TenantId, subscription.Id), out var batch))
+            if (!_batches.TryGetValue(subscription.Id, out var batch))
             {
                 batch = new AuditBatch { From = now, ActorSid = subscription.CreatedBySid };
-                _batches[(subscription.TenantId, subscription.Id)] = batch;
+                _batches[subscription.Id] = batch;
             }
 
             batch.To = now;
@@ -707,21 +674,21 @@ realmId, userKey, maxDepth: 16, ct: ct).ConfigureAwait(false);
         }
     }
 
-    /// <summary>Writes one Tier-B audit event per (tenant, subscription) with activity since the last flush. Details never contain event content.</summary>
+    /// <summary>Writes one Tier-B audit event per subscription with activity since the last flush. Details never contain event content.</summary>
     internal async Task FlushAuditAsync(CancellationToken ct)
     {
-        List<((string Tenant, string Subscription) Key, AuditBatch Batch)> pending;
+        List<(string SubscriptionId, AuditBatch Batch)> pending;
         lock (_batchGate)
         {
             pending = _batches.Select(kv => (kv.Key, kv.Value)).ToList();
             _batches.Clear();
         }
 
-        foreach (var (key, batch) in pending)
+        foreach (var (subscriptionId, batch) in pending)
         {
             var details = JsonSerializer.Serialize(new
             {
-                subscriptionId = key.Subscription,
+                subscriptionId,
                 enqueued = batch.Enqueued,
                 deduped = batch.Deduped,
                 droppedDenied = batch.DroppedDenied,

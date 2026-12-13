@@ -26,8 +26,6 @@ public static class GovernanceDomainEndpoints
     public const string DomainTablesRoute = "/api/v1/governance/domains/{id:guid}/tables";
     public const string ImportSamplesRoute = "/api/v1/governance/objects/{datasetId}/import-samples";
 
-    private const string DecidedInService = "The service decides the governance authority; the domain and its tables belong to the request tenant.";
-
     public static IEndpointRouteBuilder MapGovernanceDomainEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet(DomainsRoute, ListDomainsAsync)
@@ -94,7 +92,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -165,7 +163,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -193,7 +191,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -229,7 +227,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -279,7 +277,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -301,7 +299,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -347,7 +345,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -382,7 +380,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }

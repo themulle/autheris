@@ -51,9 +51,6 @@ public static class CdcStreamAdminEndpoints
             .WithModuleAudit(AuditLevel.Full, AuditEventTypes.CdcStreamWatermarkReset);
     }
 
-    /// <summary>The governed CDC streams belong to no tenant, so a ClusterAdmin administers them without selecting one.</summary>
-    internal const string StreamsAreGlobal = "The governed CDC streams are global and belong to no tenant.";
-
     /// <summary>Name of the host policy that admits global governance administrators (equal to the host policy constant).</summary>
     internal const string GovernanceAdminPolicy = "GovernanceAdmin";
 
@@ -182,13 +179,6 @@ public static class CdcStreamAdminEndpoints
 
     private static async Task RecordAsync(HttpContext context, IAuditWriter audit, string eventType, object details)
     {
-        try
-        {
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-        }
-
         await audit.RecordAsync(new AuditLogEntry
         {
             EventType = eventType,

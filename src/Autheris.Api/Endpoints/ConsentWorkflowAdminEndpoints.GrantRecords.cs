@@ -7,7 +7,6 @@ using Autheris.Api.Errors;
 using Autheris.Api.Security;
 using Autheris.Application.ConsentRequests;
 using Autheris.Application.Governance.Grants.Records;
-using Autheris.Domain.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -34,7 +33,6 @@ public static partial class ConsentWorkflowAdminEndpoints
         HttpContext context,
         out IResult? errorResult)
     {
-
         if (context.User?.Identity?.IsAuthenticated != true)
         {
             errorResult = ApiProblems.Unauthorized(httpContext: context);
@@ -46,10 +44,11 @@ public static partial class ConsentWorkflowAdminEndpoints
         {
             errorResult = ApiProblems.Forbidden(
                 ApiErrorCodes.AccessDenied,
-                "Grant record export and verification require SecurityAuditor, GovernanceAdmin, TenantAdmin, or ClusterAdmin access.",
+                "Grant record export and verification require SecurityAuditor, GovernanceAdmin, or GatewayAdmin access.",
                 context);
             return false;
         }
+
         errorResult = null;
         return true;
     }

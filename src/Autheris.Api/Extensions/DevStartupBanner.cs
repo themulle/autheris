@@ -73,7 +73,7 @@ public static class DevStartupBanner
                 : (options.Dev.ShowPasswords ? "<see config>" : "<hidden>");
 
             var roles = user.Roles.Count == 0 ? "-" : string.Join(",", user.Roles);
-            sb.Append($"    {user.Username,-12} pw {pwLabel,-8} {roles,-14} tenant {BasicAuthPrincipalFactory.ResolveTenant(user) ?? "(default tenant)"}");
+            sb.Append($"    {user.Username,-12} pw {pwLabel,-8} {roles,-14}");
             if (sessionActive)
             {
                 var redirectPath = options.GraphQL.EnableBananaCakePop

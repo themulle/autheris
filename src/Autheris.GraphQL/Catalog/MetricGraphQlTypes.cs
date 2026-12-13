@@ -13,7 +13,7 @@ namespace Autheris.GraphQL.Catalog;
 
 /// <summary>
 /// #112 A-8: the typed <c>queryMetrics</c> surface. The schema is global and identical for every caller, so the filter is a generic typed
-/// shape (dimension name plus a one-of typed leaf), never generated from tenant manifest data.
+/// shape (dimension name plus a one-of typed leaf), never generated from manifest data.
 /// </summary>
 internal static class MetricGraphQlTypes
 {

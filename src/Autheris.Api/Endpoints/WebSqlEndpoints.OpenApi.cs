@@ -115,7 +115,7 @@ public static partial class WebSqlEndpoints
             ("type", "object"),
             ("description",
                 "Present only when the request set datasetFacts: true. One entry per table the statement reads that you can see in the catalog (others are left out). " +
-                "rowFilterApplied means a row filter defined by the data owner or by consent applies to you, not that all rows are returned; tenant isolation, virtual and mandatory filters are not reported. " +
+                "rowFilterApplied means a row filter defined by the data owner or by consent applies to you, not that all rows are returned; virtual and mandatory filters are not reported. " +
                 "Descriptions are fixed texts, never SQL or values."),
             ("required", new[] { "truncated", "tables" }),
             ("properties", Obj(
@@ -149,7 +149,7 @@ public static partial class WebSqlEndpoints
             ("maxLength", 512),
             ("description",
                 "Opaque signed token from a previous answer. Send it with the same sql, parameters and dataSource to get the following page. " +
-                $"It is bound to the statement, the parameter values, the caller, the tenant, the data source and the transport, and expires after {webSql.Paging.TokenLifetimeMinutes} minutes. " +
+                $"It is bound to the statement, the parameter values, the caller, the data source and the transport, and expires after {webSql.Paging.TokenLifetimeMinutes} minutes. " +
                 "page may be left out; if sent, its size must match."));
 
         schemas["WebSqlPage"] = Obj(
@@ -198,7 +198,7 @@ public static partial class WebSqlEndpoints
             ("description",
                 "Optional structured view over the result of the fixed statement, for server-side data grids. It only narrows, groups, aggregates and sorts that result; it never reads more than the statement and is not SQL. " +
                 "Columns are the output columns the statement names (or active catalog columns for SELECT * over a single governed table; every expression aliased, no ORDER BY without LIMIT), otherwise 400 SQL_VIEW_INVALID. " +
-                "Row rules, tenant, consent and masks apply to the statement unchanged; a masked column in filter or orderBy is refused (403 FILTER_ON_MASKED_COLUMN), and in groupBy or aggregates is refused (403 AGGREGATION_ON_MASKED_COLUMN). " +
+                "Row rules, consent and masks apply to the statement unchanged; a masked column in filter or orderBy is refused (403 FILTER_ON_MASKED_COLUMN), and in groupBy or aggregates is refused (403 AGGREGATION_ON_MASKED_COLUMN). " +
                 $"Limits: filter depth {Autheris.Application.Sql.View.WebSqlViewComposer.MaxFilterDepth}, {Autheris.Application.Sql.View.WebSqlViewComposer.MaxFilterLeaves} conditions, " +
                 $"{Autheris.Application.Sql.View.WebSqlViewComposer.MaxStringValueLength} characters per string, {Autheris.Application.Sql.View.WebSqlViewComposer.MaxGroupByColumns} groupBy columns, " +
                 $"{Autheris.Application.Sql.View.WebSqlViewComposer.MaxAggregates} aggregates, {Autheris.Application.Sql.View.WebSqlViewComposer.MaxOrderByColumns} sort columns. " +

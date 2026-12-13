@@ -23,7 +23,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Externally sourced deputy relations (issue #1126): full-state reconciliation per source, incremental upsert and delete, and the read
-/// for Data Governance, the sync identity and container owners. Writes require the tenant-bound <c>DeputySync</c> right or Data
+/// for Data Governance, the sync identity and container owners. Writes require the <c>DeputySync</c> right or Data
 /// Governance (policy <see cref="GatewayPolicies.DeputySync"/>); IT administration has no access.
 /// </summary>
 public static partial class ConsentApiEndpoints
@@ -85,7 +85,7 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "A read-only token cannot reconcile deputy relations.", context);
         }
 
-        var (caller, tenant, holdsSync) = DeputyCaller(context);
+        var (caller, holdsSync) = DeputyCaller(context);
         var result = await deputies.ReconcileAsync(caller, holdsSync, source, body.Relations.Select(ToEntry).ToList(), isDryRun, ct).ConfigureAwait(false);
         return ToResponse(result, context);
     }
@@ -121,7 +121,7 @@ public static partial class ConsentApiEndpoints
         }
 
         DryRunQuery.MarkAudit(context, dryRun);
-        var (caller, tenant, holdsSync) = DeputyCaller(context);
+        var (caller, holdsSync) = DeputyCaller(context);
         var result = await deputies.UpsertAsync(
             caller, holdsSync, source, ToEntry(body with { ExternalId = externalId }), IfMatchPrecondition.ReadDeferred(context), dryRun, ct).ConfigureAwait(false);
         var written = result.Created.Count > 0 ? result.Created[0] : result.Updated.Count > 0 ? result.Updated[0].After : null;
@@ -152,7 +152,7 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "A read-only token cannot change deputy relations.", context);
         }
 
-        var (caller, tenant, holdsSync) = DeputyCaller(context);
+        var (caller, holdsSync) = DeputyCaller(context);
         var result = await deputies.DeleteAsync(caller, holdsSync, source, externalId, ct).ConfigureAwait(false);
         return ToResponse(result, context);
     }
@@ -187,17 +187,15 @@ public static partial class ConsentApiEndpoints
             container = new ContainerRef(kind, id);
         }
 
-        var (caller, tenant, holdsSync) = DeputyCaller(context);
+        var (caller, holdsSync) = DeputyCaller(context);
         var result = await deputies.ListAsync(caller, holdsSync, new DeputyRelationQuery(principal, deputy, source, active == true, container), ct).ConfigureAwait(false);
         return ToResponse(result, context);
     }
 
-    private static (SecurityPrincipalContext Caller, Autheris.Domain.Common.TenantId Tenant, bool HoldsSync) DeputyCaller(HttpContext context)
+    private static (SecurityPrincipalContext Caller, bool HoldsSync) DeputyCaller(HttpContext context)
     {
-        var (tenant, _, _, _, _, _) = ResolveCaller(context);
         var caller = context.GetSecurityContext() ?? SecurityPrincipalContext.FromPrincipal(context.User);
-        // DeputySync is tenant-scoped only: the security context confers it only for the authenticated tenant.
-        return (caller, tenant, caller.HasRole(GatewayRole.DeputySync));
+        return (caller, caller.HasRole(GatewayRole.DeputySync));
     }
 
     private static DeputyRelationEntry ToEntry(DeputyRelationBody body) =>

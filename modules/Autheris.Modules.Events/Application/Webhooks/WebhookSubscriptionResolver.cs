@@ -12,7 +12,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Resolves target URL, secret and custom headers of a subscription at delivery time (the outbox row stores none of them).
-/// CloudEvent subscriptions are looked up scoped to the owning tenant. The CloudEvent store is optional.
+/// The CloudEvent store is optional.
 /// </summary>
 public sealed class WebhookSubscriptionResolver(IOptions<GatewayOptions> options, IServiceProvider services)
 {
@@ -36,17 +36,15 @@ public sealed class WebhookSubscriptionResolver(IOptions<GatewayOptions> options
                     return new ResolvedWebhookTarget(configured.TargetUrl, configured.Secret, null, false);
                 }
 
-                // The subscription may have been re-bound since the row was queued: retries must never leave the tenant or filter
-                // the row was matched under (fail closed, same as a missing subscription).
-                var owner = string.IsNullOrWhiteSpace(configured.TenantId) ? null : configured.TenantId;
-                return string.Equals(owner, message.OwnerTenantId, StringComparison.Ordinal)
-                       && configured.MatchesEvent(message.EventType, message.EventTenantId)
+                // The subscription may have been re-bound since the row was queued: retries must never leave the filter the row was
+                // matched under (fail closed, same as a missing subscription).
+                return configured.MatchesEvent(message.EventType)
                     ? new ResolvedWebhookTarget(configured.TargetUrl, configured.Secret, null, true)
                     : null;
 
             case WebhookSubscriptionSource.CloudEvent:
                 var store = services.GetService<ICloudEventSubscriptionStore>();
-                if (store is null || string.IsNullOrWhiteSpace(message.OwnerTenantId))
+                if (store is null)
                 {
                     return null;
                 }

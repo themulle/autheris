@@ -47,7 +47,7 @@ public sealed class IcebergPartitionPruner : IIcebergPartitionPruner
 
         foreach (var file in allFiles)
         {
-            // SEC M-35: fail-closed for mandatory (e.g. tenant) filters – files without partition value or statistics are dropped.
+            // SEC M-35: fail-closed for mandatory filters – files without partition value or statistics are dropped.
             if (!HasMandatoryEvidence(file, filterPredicates, mandatoryColumns))
             {
                 continue;
@@ -81,9 +81,10 @@ public sealed class IcebergPartitionPruner : IIcebergPartitionPruner
                 return false;
             }
 
-            // SEC E-3: only partition equality or lower == upper == value counts as ownership proof; overlapping bounds do not.
-            if (!LakehouseLocationGuard.ProvesTenantOwnership(
-                    file.PartitionValues, file.LowerBounds, file.UpperBounds, column))
+            // SEC E-3: only partition equality or lower == upper == value counts as proof; overlapping bounds do not.
+            if (!LakehouseLocationGuard.ProvesSingleValue(
+                    file.PartitionValues, file.LowerBounds, file.UpperBounds, column,
+                    LakehouseLocationGuard.NormalizeEqualityPredicate(predicates[column])))
             {
                 return false;
             }

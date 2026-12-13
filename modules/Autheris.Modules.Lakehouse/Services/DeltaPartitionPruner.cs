@@ -41,7 +41,7 @@ public sealed class DeltaPartitionPruner : IDeltaPartitionPruner
 
         foreach (var file in allFiles)
         {
-            // SEC E-3: fail-closed for mandatory (tenant) columns - a file without ownership proof is dropped.
+            // SEC E-3: fail-closed for mandatory columns - a file without proof of the required value is dropped.
             if (!HasMandatoryEvidence(file, predicates, mandatoryColumns))
             {
                 continue;
@@ -65,8 +65,9 @@ public sealed class DeltaPartitionPruner : IDeltaPartitionPruner
         foreach (var column in mandatoryColumns)
         {
             if (!predicates.TryGetValue(column, out var expected) ||
-                !LakehouseLocationGuard.ProvesTenantOwnership(
-                    file.PartitionValues, file.MinValues, file.MaxValues, column))
+                !LakehouseLocationGuard.ProvesSingleValue(
+                    file.PartitionValues, file.MinValues, file.MaxValues, column,
+                    LakehouseLocationGuard.NormalizeEqualityPredicate(expected)))
             {
                 return false;
             }

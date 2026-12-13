@@ -11,7 +11,7 @@ using Autheris.Domain.Options;
 
 /// <summary>
 /// Startup validation of the Unity Catalog provisioning section of every Databricks data source. Fails closed: a dedicated
-/// OAuth M2M principal with a secret reference that differs from every query principal, one valid tenant, a non-empty list of
+/// OAuth M2M principal with a secret reference that differs from every query principal, a non-empty list of
 /// allowed schemas inside the data source catalog and a bounded reconcile interval. <c>DriftMode = Revert</c> additionally needs
 /// <c>Mode = Enforce</c> and the preconditions of <see cref="UcRevertPreconditions"/>.
 /// </summary>
@@ -73,11 +73,6 @@ public static class DatabricksProvisioningOptionsValidator
             throw Fail(name, $"Provisioning.ReconcileIntervalSeconds must be between {MinReconcileIntervalSeconds} and {MaxReconcileIntervalSeconds}.");
         }
 
-        if (string.IsNullOrWhiteSpace(provisioning.Tenant) || !IsValidTenant())
-        {
-            throw Fail(name, "Provisioning.Tenant must name exactly one valid tenant.");
-        }
-
         ValidateAllowedSchemas(name, db, provisioning);
         ValidateAuth(name, db, provisioning.Auth, global, queryPrincipals);
     }
@@ -115,9 +110,9 @@ public static class DatabricksProvisioningOptionsValidator
             throw Fail(name, "Provisioning.Auth.Mode must be OAuthM2M; personal access tokens and on-behalf-of tokens are not accepted for provisioning.");
         }
 
-        if (auth.Tenants.Count > 0 || auth.FallbackToGlobalPrincipal || auth.Obo is not null || !string.IsNullOrWhiteSpace(auth.PatRef))
+        if (auth.Obo is not null || !string.IsNullOrWhiteSpace(auth.PatRef))
         {
-            throw Fail(name, "Provisioning.Auth names exactly one principal: ClientId and ClientSecretRef (no Tenants, Obo or PatRef).");
+            throw Fail(name, "Provisioning.Auth names exactly one principal: ClientId and ClientSecretRef (no Obo or PatRef).");
         }
 
         if (string.IsNullOrWhiteSpace(auth.ClientId) || string.IsNullOrWhiteSpace(auth.ClientSecretRef))
@@ -149,7 +144,6 @@ public static class DatabricksProvisioningOptionsValidator
         }
 
         return new[] { auth.ClientId, auth.Obo?.ClientId }
-            .Concat(auth.Tenants.Values.Select(t => t?.ClientId))
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Select(id => id!.Trim())
             .ToArray();
@@ -168,19 +162,6 @@ public static class DatabricksProvisioningOptionsValidator
 
         return string.Equals(uri.Host, host, StringComparison.OrdinalIgnoreCase) ||
                (global.AllowedAccountTokenHosts ?? []).Any(h => string.Equals(h, uri.Host, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static bool IsValidTenant()
-    {
-        try
-        {
-            _ = new TenantId(tenant);
-            return true;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
     }
 
     private static ValidationException Fail(string name, string message) =>

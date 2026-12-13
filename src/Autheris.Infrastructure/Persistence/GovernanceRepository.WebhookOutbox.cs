@@ -20,7 +20,7 @@ public partial class GovernanceRepository : IWebhookOutbox
     {
         public static string Enqueue => $@"
             INSERT INTO WEBHOOK_OUTBOX ({WebhookOutboxMapping.Columns}, updated_ms)
-            VALUES (@id, @source, @sub, @owner, @evTenant, @evId, @evType, @evSource, @evTime, @payload,
+            VALUES (@id, @source, @sub, @evId, @evType, @evSource, @evTime, @payload,
                     @attempt, @maxAttempts, @state, @next, NULL, NULL, NULL, NULL, @created, @created)
             ON CONFLICT (source, subscription_id, event_id) DO NOTHING;";
 
@@ -43,9 +43,9 @@ public partial class GovernanceRepository : IWebhookOutbox
             UPDATE WEBHOOK_OUTBOX SET next_attempt_ms = @until
              WHERE state = 0 AND source = @source AND subscription_id = @sub AND next_attempt_ms < @until;";
 
-        public static string ListDeadLetters(WebhookOwnerScope scope) => $@"
+        public static string ListDeadLetters => $@"
             SELECT {WebhookOutboxMapping.DeadLetterColumns} FROM WEBHOOK_OUTBOX
-             WHERE state = 3 AND {(scope.ClusterScope ? "owner_tenant_id IS NULL" : "owner_tenant_id = @tenant")}
+             WHERE state = 3
              ORDER BY created_ms DESC, id LIMIT @limit;";
 
         public static string CountPending => "SELECT COUNT(*) FROM WEBHOOK_OUTBOX WHERE state IN (0, 1);";
@@ -76,7 +76,7 @@ public partial class GovernanceRepository : IWebhookOutbox
     {
         public static string Enqueue => $@"
             INSERT INTO dbo.WEBHOOK_OUTBOX ({WebhookOutboxMapping.Columns}, updated_ms)
-            SELECT @id, @source, @sub, @owner, @evTenant, @evId, @evType, @evSource, @evTime, @payload,
+            SELECT @id, @source, @sub, @evId, @evType, @evSource, @evTime, @payload,
                    @attempt, @maxAttempts, @state, @next, NULL, NULL, NULL, NULL, @created, @created
              WHERE NOT EXISTS (SELECT 1 FROM dbo.WEBHOOK_OUTBOX WITH (UPDLOCK, HOLDLOCK)
                                 WHERE source = @source AND subscription_id = @sub AND event_id = @evId);";
@@ -96,9 +96,9 @@ public partial class GovernanceRepository : IWebhookOutbox
             UPDATE dbo.WEBHOOK_OUTBOX SET next_attempt_ms = @until
              WHERE state = 0 AND source = @source AND subscription_id = @sub AND next_attempt_ms < @until;";
 
-        public static string ListDeadLetters(WebhookOwnerScope scope) => $@"
+        public static string ListDeadLetters => $@"
             SELECT {WebhookOutboxMapping.DeadLetterColumns} FROM dbo.WEBHOOK_OUTBOX
-             WHERE state = 3 AND {(scope.ClusterScope ? "owner_tenant_id IS NULL" : "owner_tenant_id = @tenant")}
+             WHERE state = 3
              ORDER BY created_ms DESC, id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY;";
 
         public static string CountPending => "SELECT COUNT(*) FROM dbo.WEBHOOK_OUTBOX WHERE state IN (0, 1);";
@@ -195,13 +195,12 @@ public partial class GovernanceRepository : IWebhookOutbox
         return await WebhookOutboxSql.DeferSubscriptionAsync(conn, sql, source, subscriptionId, until, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Every dead letter of the single governance domain; the owner scope no longer narrows the listing.</summary>
     public async Task<IReadOnlyList<WebhookDeadLetter>> ListDeadLettersAsync(WebhookOwnerScope scope, int limit, CancellationToken ct = default)
     {
-        WebhookOutboxMapping.ValidateScope(scope);
-
-        var sql = _dialect is PostgreSqlGovernanceDialect ? WebhookOutboxPostgreSql.ListDeadLetters(scope) : WebhookOutboxSqlServer.ListDeadLetters(scope);
+        var sql = _dialect is PostgreSqlGovernanceDialect ? WebhookOutboxPostgreSql.ListDeadLetters : WebhookOutboxSqlServer.ListDeadLetters;
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await WebhookOutboxSql.ListDeadLettersAsync(conn, sql, scope, limit, ct).ConfigureAwait(false);
+        return await WebhookOutboxSql.ListDeadLettersAsync(conn, sql, limit, ct).ConfigureAwait(false);
     }
 
     public async Task<long> CountPendingAsync(CancellationToken ct = default)
@@ -221,9 +220,8 @@ public partial class GovernanceRepository : IWebhookOutbox
     /// <summary>
     /// Engine-neutral binding, execution and row mapping of the webhook outbox. The dialect repositories own the SQL text, the
     /// connection or write-gate acquisition, the SQL Server unique-violation catch and the dialect-specific fenced-update binding; this class
-    /// receives an open connection and never opens, commits, rolls back or disposes it. Tenant scoping stays in the SQL the dialect hands in:
-    /// the dead-letter list keeps <c>owner_tenant_id = @tenant</c> (or <c>owner_tenant_id IS NULL</c> for the cluster scope), the claim and
-    /// fence statements are system-queue statements keyed by id and lease owner, exactly as before. Every read is bounded by the clamped limit.
+    /// receives an open connection and never opens, commits, rolls back or disposes it. The claim and fence statements are system-queue
+    /// statements keyed by id and lease owner. Every read is bounded by the clamped limit.
     /// </summary>
     internal static class WebhookOutboxSql
     {
@@ -234,8 +232,6 @@ public partial class GovernanceRepository : IWebhookOutbox
             cmd.AddBound("@id", message.Id);
             cmd.AddBound("@source", (int)message.Source);
             cmd.AddBound("@sub", message.SubscriptionId);
-            cmd.AddBound("@owner", (object?)message.OwnerTenantId ?? DBNull.Value);
-            cmd.AddBound("@evTenant", (object?)message.EventTenantId ?? DBNull.Value);
             cmd.AddBound("@evId", message.EventId);
             cmd.AddBound("@evType", message.EventType);
             cmd.AddBound("@evSource", message.EventSource);
@@ -293,15 +289,10 @@ public partial class GovernanceRepository : IWebhookOutbox
         }
 
         public static async Task<IReadOnlyList<WebhookDeadLetter>> ListDeadLettersAsync(
-            DbConnection conn, string sql, WebhookOwnerScope scope, int limit, CancellationToken ct)
+            DbConnection conn, string sql, int limit, CancellationToken ct)
         {
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = sql;
-            if (!scope.ClusterScope)
-            {
-                cmd.AddBound("@tenant", scope.TenantId!);
-            }
-
             cmd.AddBound("@limit", WebhookOutboxMapping.ClampLimit(limit));
             var rows = new List<WebhookDeadLetter>();
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);

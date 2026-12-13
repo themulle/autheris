@@ -11,7 +11,7 @@ using Autheris.Infrastructure.Persistence.Dialects;
 
 namespace Autheris.Infrastructure.Persistence;
 
-/// <summary>Dialect-neutral persistence store for governance domains, table assignments, object protection metadata, and tenant governance epochs.</summary>
+/// <summary>Dialect-neutral persistence store for governance domains, table assignments, object protection metadata, and the governance epoch.</summary>
 public sealed partial class GovernanceDomainStore(
     IGovernanceSqlDialect dialect,
     TimeProvider? timeProvider = null,
@@ -24,44 +24,43 @@ public sealed partial class GovernanceDomainStore(
     private static readonly string UnassignedId = Guid.Empty.ToString("D");
     private static readonly string[] DangerousContactSchemes = ["javascript:", "vbscript:", "data:", "file:"];
 
-    internal const string ListPgSql = "SELECT id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_at, updated_at FROM GOVERNANCE_DOMAINS WHERE tenant_id = @tenantId ORDER BY name, id LIMIT @limit OFFSET @offset";
-    internal const string ListSsSql = "SELECT id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_at, updated_at FROM GOVERNANCE_DOMAINS WHERE tenant_id = @tenantId ORDER BY name, id OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY";
-    internal const string GetSql = "SELECT id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_at, updated_at FROM GOVERNANCE_DOMAINS WHERE tenant_id = @tenantId AND id = @id";
-    internal const string ExistsDomainSql = "SELECT 1 FROM GOVERNANCE_DOMAINS WHERE tenant_id = @tenantId AND id = @id";
-    internal const string InsertDomainSql = "INSERT INTO GOVERNANCE_DOMAINS (tenant_id, id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_by, created_at, updated_at) VALUES (@tenantId, @id, @name, @description, @contact, @ownerGroupSid, @defaultClass, @visibility, @isSystem, 1, @createdBy, @createdAt, @updatedAt)";
-    internal const string UpdateDomainSql = "UPDATE GOVERNANCE_DOMAINS SET name = @name, description = @description, contact = @contact, owner_group_sid = @ownerGroupSid, default_class = @defaultClass, visibility = @visibility, version = @newVersion, updated_at = @updatedAt WHERE tenant_id = @tenantId AND id = @id AND version = @expectedVersion";
-    internal const string DeleteDomainTablesByDomainSql = "DELETE FROM GOVERNANCE_DOMAIN_TABLES WHERE tenant_id = @tenantId AND domain_id = @id";
-    internal const string DeleteDomainSql = "DELETE FROM GOVERNANCE_DOMAINS WHERE tenant_id = @tenantId AND id = @id AND version = @expectedVersion AND is_system = @isSystemFalse";
-    internal const string EnsureUnassignedPgSql = "INSERT INTO GOVERNANCE_DOMAINS (tenant_id, id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_by, created_at, updated_at) VALUES (@tenantId, @id, @name, NULL, NULL, NULL, @defaultClass, @visibility, @isSystem, 1, @createdBy, @createdAt, @updatedAt) ON CONFLICT (tenant_id, id) DO NOTHING";
-    internal const string EnsureUnassignedSsSql = "INSERT INTO GOVERNANCE_DOMAINS (tenant_id, id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_by, created_at, updated_at) SELECT @tenantId, @id, @name, NULL, NULL, NULL, @defaultClass, @visibility, @isSystem, 1, @createdBy, @createdAt, @updatedAt WHERE NOT EXISTS (SELECT 1 FROM GOVERNANCE_DOMAINS WHERE tenant_id = @tenantId AND id = @id)";
-    internal const string UpsertDomainTablePgSql = "INSERT INTO GOVERNANCE_DOMAIN_TABLES (tenant_id, table_id, domain_id, assigned_by, assigned_at) VALUES (@tenantId, @tableId, @domainId, @assignedBy, @assignedAt) ON CONFLICT (tenant_id, table_id) DO UPDATE SET domain_id = EXCLUDED.domain_id, assigned_by = EXCLUDED.assigned_by, assigned_at = EXCLUDED.assigned_at";
-    internal const string UpsertDomainTableSsSql = "MERGE GOVERNANCE_DOMAIN_TABLES WITH (HOLDLOCK) AS target USING (VALUES (@tenantId, @tableId)) AS source (tenant_id, table_id) ON target.tenant_id = source.tenant_id AND target.table_id = source.table_id WHEN MATCHED THEN UPDATE SET domain_id = @domainId, assigned_by = @assignedBy, assigned_at = @assignedAt WHEN NOT MATCHED THEN INSERT (tenant_id, table_id, domain_id, assigned_by, assigned_at) VALUES (@tenantId, @tableId, @domainId, @assignedBy, @assignedAt);";
-    internal const string GetProtectionSql = "SELECT column_name, protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId ORDER BY column_name";
-    internal const string UpsertProtectionPgSql = "INSERT INTO OBJECT_PROTECTION (tenant_id, table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) VALUES (@tenantId, @tableId, @columnName, @protectionClass, @maskCategory, @source, @updatedBy, @updatedAt) ON CONFLICT (tenant_id, table_id, column_name) DO UPDATE SET protection_class = EXCLUDED.protection_class, mask_category = EXCLUDED.mask_category, source = EXCLUDED.source, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at";
-    internal const string UpsertProtectionSsSql = "MERGE OBJECT_PROTECTION WITH (HOLDLOCK) AS target USING (VALUES (@tenantId, @tableId, @columnName)) AS source (tenant_id, table_id, column_name) ON target.tenant_id = source.tenant_id AND target.table_id = source.table_id AND target.column_name = source.column_name WHEN MATCHED THEN UPDATE SET protection_class = @protectionClass, mask_category = @maskCategory, source = @source, updated_by = @updatedBy, updated_at = @updatedAt WHEN NOT MATCHED THEN INSERT (tenant_id, table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) VALUES (@tenantId, @tableId, @columnName, @protectionClass, @maskCategory, @source, @updatedBy, @updatedAt);";
-    internal const string MaskCategoryReferencedSql = "SELECT COUNT(*) FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND UPPER(mask_category) = @category";
-    internal const string MaskCategoryReferencedAnyTenantSql = "SELECT COUNT(*) FROM OBJECT_PROTECTION WHERE UPPER(mask_category) = @category";
-    /// <summary>Protections of one catalog table in any tenant; a protected table restricts the catalog delete (no implicit removal).</summary>
+    internal const string ListPgSql = "SELECT id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_at, updated_at FROM GOVERNANCE_DOMAINS ORDER BY name, id LIMIT @limit OFFSET @offset";
+    internal const string ListSsSql = "SELECT id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_at, updated_at FROM GOVERNANCE_DOMAINS ORDER BY name, id OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY";
+    internal const string GetSql = "SELECT id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_at, updated_at FROM GOVERNANCE_DOMAINS WHERE id = @id";
+    internal const string ExistsDomainSql = "SELECT 1 FROM GOVERNANCE_DOMAINS WHERE id = @id";
+    internal const string InsertDomainSql = "INSERT INTO GOVERNANCE_DOMAINS (id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_by, created_at, updated_at) VALUES (@id, @name, @description, @contact, @ownerGroupSid, @defaultClass, @visibility, @isSystem, 1, @createdBy, @createdAt, @updatedAt)";
+    internal const string UpdateDomainSql = "UPDATE GOVERNANCE_DOMAINS SET name = @name, description = @description, contact = @contact, owner_group_sid = @ownerGroupSid, default_class = @defaultClass, visibility = @visibility, version = @newVersion, updated_at = @updatedAt WHERE id = @id AND version = @expectedVersion";
+    internal const string DeleteDomainTablesByDomainSql = "DELETE FROM GOVERNANCE_DOMAIN_TABLES WHERE domain_id = @id";
+    internal const string DeleteDomainSql = "DELETE FROM GOVERNANCE_DOMAINS WHERE id = @id AND version = @expectedVersion AND is_system = @isSystemFalse";
+    internal const string EnsureUnassignedPgSql = "INSERT INTO GOVERNANCE_DOMAINS (id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_by, created_at, updated_at) VALUES (@id, @name, NULL, NULL, NULL, @defaultClass, @visibility, @isSystem, 1, @createdBy, @createdAt, @updatedAt) ON CONFLICT (id) DO NOTHING";
+    internal const string EnsureUnassignedSsSql = "INSERT INTO GOVERNANCE_DOMAINS (id, name, description, contact, owner_group_sid, default_class, visibility, is_system, version, created_by, created_at, updated_at) SELECT @id, @name, NULL, NULL, NULL, @defaultClass, @visibility, @isSystem, 1, @createdBy, @createdAt, @updatedAt WHERE NOT EXISTS (SELECT 1 FROM GOVERNANCE_DOMAINS WHERE id = @id)";
+    internal const string UpsertDomainTablePgSql = "INSERT INTO GOVERNANCE_DOMAIN_TABLES (table_id, domain_id, assigned_by, assigned_at) VALUES (@tableId, @domainId, @assignedBy, @assignedAt) ON CONFLICT (table_id) DO UPDATE SET domain_id = EXCLUDED.domain_id, assigned_by = EXCLUDED.assigned_by, assigned_at = EXCLUDED.assigned_at";
+    internal const string UpsertDomainTableSsSql = "MERGE GOVERNANCE_DOMAIN_TABLES WITH (HOLDLOCK) AS target USING (VALUES (@tableId)) AS source (table_id) ON target.table_id = source.table_id WHEN MATCHED THEN UPDATE SET domain_id = @domainId, assigned_by = @assignedBy, assigned_at = @assignedAt WHEN NOT MATCHED THEN INSERT (table_id, domain_id, assigned_by, assigned_at) VALUES (@tableId, @domainId, @assignedBy, @assignedAt);";
+    internal const string GetProtectionSql = "SELECT column_name, protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE table_id = @tableId ORDER BY column_name";
+    internal const string UpsertProtectionPgSql = "INSERT INTO OBJECT_PROTECTION (table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) VALUES (@tableId, @columnName, @protectionClass, @maskCategory, @source, @updatedBy, @updatedAt) ON CONFLICT (table_id, column_name) DO UPDATE SET protection_class = EXCLUDED.protection_class, mask_category = EXCLUDED.mask_category, source = EXCLUDED.source, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at";
+    internal const string UpsertProtectionSsSql = "MERGE OBJECT_PROTECTION WITH (HOLDLOCK) AS target USING (VALUES (@tableId, @columnName)) AS source (table_id, column_name) ON target.table_id = source.table_id AND target.column_name = source.column_name WHEN MATCHED THEN UPDATE SET protection_class = @protectionClass, mask_category = @maskCategory, source = @source, updated_by = @updatedBy, updated_at = @updatedAt WHEN NOT MATCHED THEN INSERT (table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) VALUES (@tableId, @columnName, @protectionClass, @maskCategory, @source, @updatedBy, @updatedAt);";
+    internal const string MaskCategoryReferencedSql = "SELECT COUNT(*) FROM OBJECT_PROTECTION WHERE UPPER(mask_category) = @category";
+    /// <summary>Protections of one catalog table; a protected table restricts the catalog delete (no implicit removal).</summary>
     internal const string CountProtectionsOfTablePgSql = "SELECT COUNT(*) FROM OBJECT_PROTECTION WHERE table_id = @tid";
     internal const string CountProtectionsOfTableSsSql = "SELECT COUNT(*) FROM dbo.OBJECT_PROTECTION WHERE table_id = @tid";
-    internal const string DeleteProtectionSql = "DELETE FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND column_name = @columnName";
-    internal const string ClearColumnClassSql = "UPDATE OBJECT_PROTECTION SET protection_class = NULL, updated_by = @updatedBy, updated_at = @updatedAt WHERE tenant_id = @tenantId AND table_id = @tableId AND LOWER(column_name) = LOWER(@columnName) AND mask_category IS NOT NULL";
-    internal const string DeleteEmptyColumnProtectionSql = "DELETE FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND LOWER(column_name) = LOWER(@columnName) AND mask_category IS NULL";
-    internal const string GetProtectionBatchSqlPrefix = "SELECT table_id, column_name, protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id IN (";
+    internal const string DeleteProtectionSql = "DELETE FROM OBJECT_PROTECTION WHERE table_id = @tableId AND column_name = @columnName";
+    internal const string ClearColumnClassSql = "UPDATE OBJECT_PROTECTION SET protection_class = NULL, updated_by = @updatedBy, updated_at = @updatedAt WHERE table_id = @tableId AND LOWER(column_name) = LOWER(@columnName) AND mask_category IS NOT NULL";
+    internal const string DeleteEmptyColumnProtectionSql = "DELETE FROM OBJECT_PROTECTION WHERE table_id = @tableId AND LOWER(column_name) = LOWER(@columnName) AND mask_category IS NULL";
+    internal const string GetProtectionBatchSqlPrefix = "SELECT table_id, column_name, protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE table_id IN (";
     internal const string GetProtectionBatchSqlSuffix = ") ORDER BY table_id, column_name";
-    internal const string GetContainersForTablesSqlPrefix = "SELECT dt.table_id, d.id, d.owner_group_sid, d.default_class, d.visibility FROM GOVERNANCE_DOMAIN_TABLES dt LEFT JOIN GOVERNANCE_DOMAINS d ON d.tenant_id = dt.tenant_id AND d.id = dt.domain_id WHERE dt.tenant_id = @tenantId AND dt.table_id IN (";
+    internal const string GetContainersForTablesSqlPrefix = "SELECT dt.table_id, d.id, d.owner_group_sid, d.default_class, d.visibility FROM GOVERNANCE_DOMAIN_TABLES dt LEFT JOIN GOVERNANCE_DOMAINS d ON d.id = dt.domain_id WHERE dt.table_id IN (";
     internal const string GetContainersForTablesSqlSuffix = ")";
-    internal const string GetUnassignedContainerSql = "SELECT d.id, d.owner_group_sid, d.default_class, d.visibility FROM GOVERNANCE_DOMAINS d WHERE d.tenant_id = @tenantId AND d.id = @unassignedId";
+    internal const string GetUnassignedContainerSql = "SELECT d.id, d.owner_group_sid, d.default_class, d.visibility FROM GOVERNANCE_DOMAINS d WHERE d.id = @unassignedId";
     private const int BatchChunkSize = 500;
 
-    internal const string GetContainerForTableSql = "SELECT d.id, d.owner_group_sid, d.default_class, d.visibility FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN GOVERNANCE_DOMAINS d ON d.tenant_id = dt.tenant_id AND d.id = dt.domain_id WHERE dt.tenant_id = @tenantId AND dt.table_id = @tableId UNION ALL SELECT d.id, d.owner_group_sid, d.default_class, d.visibility FROM GOVERNANCE_DOMAINS d WHERE d.tenant_id = @tenantId AND d.id = @unassignedId AND NOT EXISTS (SELECT 1 FROM GOVERNANCE_DOMAIN_TABLES dt WHERE dt.tenant_id = @tenantId AND dt.table_id = @tableId)";
-    internal const string ListDomainTableIdsPgSql = "SELECT table_id FROM GOVERNANCE_DOMAIN_TABLES WHERE tenant_id = @tenantId AND domain_id = @domainId ORDER BY table_id LIMIT @limit";
-    internal const string ListDomainTableIdsSsSql = "SELECT table_id FROM GOVERNANCE_DOMAIN_TABLES WHERE tenant_id = @tenantId AND domain_id = @domainId ORDER BY table_id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
-    internal const string ListDomainTablesPgSql = "SELECT t.source_name, t.schema_name, t.table_name FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN TABLES t ON t.id = dt.table_id WHERE dt.tenant_id = @tenantId AND dt.domain_id = @domainId ORDER BY dt.table_id LIMIT @limit";
-    internal const string ListDomainTablesSsSql = "SELECT t.source_name, t.schema_name, t.table_name FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN TABLES t ON t.id = dt.table_id WHERE dt.tenant_id = @tenantId AND dt.domain_id = @domainId ORDER BY dt.table_id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
-    internal const string GetEpochSql = "SELECT epoch FROM GOVERNANCE_EPOCHS WHERE tenant_id = @tenantId";
-    internal const string BumpEpochPgSql = "INSERT INTO GOVERNANCE_EPOCHS (tenant_id, epoch, updated_at) VALUES (@tenantId, 1, @updatedAt) ON CONFLICT (tenant_id) DO UPDATE SET epoch = GOVERNANCE_EPOCHS.epoch + 1, updated_at = EXCLUDED.updated_at RETURNING epoch";
-    internal const string BumpEpochSsSql = "MERGE GOVERNANCE_EPOCHS WITH (HOLDLOCK) AS target USING (VALUES (@tenantId)) AS source (tenant_id) ON target.tenant_id = source.tenant_id WHEN MATCHED THEN UPDATE SET epoch = target.epoch + 1, updated_at = @updatedAt WHEN NOT MATCHED THEN INSERT (tenant_id, epoch, updated_at) VALUES (@tenantId, 1, @updatedAt) OUTPUT inserted.epoch;";
+    internal const string GetContainerForTableSql = "SELECT d.id, d.owner_group_sid, d.default_class, d.visibility FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN GOVERNANCE_DOMAINS d ON d.id = dt.domain_id WHERE dt.table_id = @tableId UNION ALL SELECT d.id, d.owner_group_sid, d.default_class, d.visibility FROM GOVERNANCE_DOMAINS d WHERE d.id = @unassignedId AND NOT EXISTS (SELECT 1 FROM GOVERNANCE_DOMAIN_TABLES dt WHERE dt.table_id = @tableId)";
+    internal const string ListDomainTableIdsPgSql = "SELECT table_id FROM GOVERNANCE_DOMAIN_TABLES WHERE domain_id = @domainId ORDER BY table_id LIMIT @limit";
+    internal const string ListDomainTableIdsSsSql = "SELECT table_id FROM GOVERNANCE_DOMAIN_TABLES WHERE domain_id = @domainId ORDER BY table_id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
+    internal const string ListDomainTablesPgSql = "SELECT t.source_name, t.schema_name, t.table_name FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN TABLES t ON t.id = dt.table_id WHERE dt.domain_id = @domainId ORDER BY dt.table_id LIMIT @limit";
+    internal const string ListDomainTablesSsSql = "SELECT t.source_name, t.schema_name, t.table_name FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN TABLES t ON t.id = dt.table_id WHERE dt.domain_id = @domainId ORDER BY dt.table_id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
+    internal const string GetEpochSql = "SELECT epoch FROM GOVERNANCE_EPOCHS WHERE id = 1";
+    internal const string BumpEpochPgSql = "INSERT INTO GOVERNANCE_EPOCHS (id, epoch, updated_at) VALUES (1, 1, @updatedAt) ON CONFLICT (id) DO UPDATE SET epoch = GOVERNANCE_EPOCHS.epoch + 1, updated_at = EXCLUDED.updated_at RETURNING epoch";
+    internal const string BumpEpochSsSql = "MERGE GOVERNANCE_EPOCHS WITH (HOLDLOCK) AS target USING (VALUES (1)) AS source (id) ON target.id = source.id WHEN MATCHED THEN UPDATE SET epoch = target.epoch + 1, updated_at = @updatedAt WHEN NOT MATCHED THEN INSERT (id, epoch, updated_at) VALUES (1, 1, @updatedAt) OUTPUT inserted.epoch;";
 
     internal static IReadOnlyList<string> AllSqlTemplates =>
     [
@@ -85,7 +84,7 @@ public sealed partial class GovernanceDomainStore(
         public DbConnection Conn { get; } = conn;
         public DbTransaction Tx { get; } = tx;
         public bool RollbackRequested { get; set; }
-        public List<(string TenantId, long Epoch, Guid? TableId, DateTimeOffset OccurredAtUtc)> Notifications { get; } = [];
+        public List<(long Epoch, Guid? TableId, DateTimeOffset OccurredAtUtc)> Notifications { get; } = [];
         public List<Func<Task>> AfterCommit { get; } = [];
     }
 
@@ -102,7 +101,7 @@ public sealed partial class GovernanceDomainStore(
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         var state = new AmbientTxState(conn, tx);
         _ambientTx.Value = state;
-        List<(string TenantId, long Epoch, Guid? TableId, DateTimeOffset OccurredAtUtc)>? pendingNotifications = null;
+        List<(long Epoch, Guid? TableId, DateTimeOffset OccurredAtUtc)>? pendingNotifications = null;
         List<Func<Task>>? pendingAfterCommit = null;
         try
         {
@@ -161,10 +160,8 @@ public sealed partial class GovernanceDomainStore(
         return items;
     }
 
-    public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default)
-    {
-        return RunWithReadConnAsync((conn, tx) => ReadByIdAsync(conn, tx, domainId, ct), ct);
-    }
+    public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
+        RunWithReadConnAsync((conn, tx) => ReadByIdAsync(conn, tx, domainId, ct), ct);
 
     public async Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default)
     {
@@ -261,7 +258,8 @@ public sealed partial class GovernanceDomainStore(
         {
             var (inserted, epoch, loaded) = await RunInTxAsync(async (conn, tx) =>
             {
-                await using var cmd = Cmd(conn, tx, IsSqlServer ? EnsureUnassignedSsSql : EnsureUnassignedPgSql,                     ("@id", UnassignedId, null), ("@name", UnassignedName, null), ("@defaultClass", ProtectionClass.Confidential.ToCanonicalName(), null),
+                await using var cmd = Cmd(conn, tx, IsSqlServer ? EnsureUnassignedSsSql : EnsureUnassignedPgSql,
+                    ("@id", UnassignedId, null), ("@name", UnassignedName, null), ("@defaultClass", ProtectionClass.Confidential.ToCanonicalName(), null),
                     ("@visibility", "ON_REQUEST", null), ("@isSystem", true, DbType.Boolean), ("@createdBy", UnassignedCreatedBy, null),
                     ("@createdAt", now, DbType.DateTimeOffset), ("@updatedAt", now, DbType.DateTimeOffset));
                 var affected = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -306,7 +304,7 @@ public sealed partial class GovernanceDomainStore(
         {
             if (!await DomainExistsAsync(conn, tx, domainId, ct).ConfigureAwait(false))
             {
-                throw new KeyNotFoundException($"Governance domain '{domainId}' was not found for tenant.");
+                throw new KeyNotFoundException($"Governance domain '{domainId}' was not found.");
             }
 
             if (ordered.Count == 0)
@@ -314,7 +312,8 @@ public sealed partial class GovernanceDomainStore(
                 return (false, (false, 0L));
             }
 
-            await using var cmd = Cmd(conn, tx, IsSqlServer ? UpsertDomainTableSsSql : UpsertDomainTablePgSql,                 ("@domainId", domainId.ToString("D"), null), ("@assignedBy", actorValue, null), ("@assignedAt", now, DbType.DateTimeOffset));
+            await using var cmd = Cmd(conn, tx, IsSqlServer ? UpsertDomainTableSsSql : UpsertDomainTablePgSql,
+                ("@domainId", domainId.ToString("D"), null), ("@assignedBy", actorValue, null), ("@assignedAt", now, DbType.DateTimeOffset));
             var tableIdParam = cmd.AddBound("@tableId", string.Empty);
             foreach (var tableId in ordered)
             {
@@ -335,6 +334,7 @@ public sealed partial class GovernanceDomainStore(
 
     public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default)
     {
+        RequireTableId(tableId);
         return RunWithReadConnAsync(async (conn, tx) =>
         {
             await using var cmd = Cmd(conn, tx, GetProtectionSql, ("@tableId", tableId.ToString("D"), null));
@@ -350,9 +350,9 @@ public sealed partial class GovernanceDomainStore(
     }
 
     public async Task<IReadOnlyDictionary<Guid, (ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)>> GetProtectionBatchAsync(
-IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
+        IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
     {
-        var (tenantId, ids) = RequireBatchScope(tableIds, GovernanceTable.ObjectProtection);
+        var ids = RequireBatchScope(tableIds);
         var accumulators = ids.ToDictionary(static id => id, static _ => new ProtectionAccumulator());
         if (ids.Count > 0)
         {
@@ -377,7 +377,7 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
 
     public async Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
     {
-        var (tenantId, _, normProt, actorValue) = ValidateProtectionWrite(tableId, string.Empty, protection, actor);
+        var (_, normProt, actorValue) = ValidateProtectionWrite(tableId, string.Empty, protection, actor);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(clearColumns?.Count ?? 0, IGovernanceDomainRepository.MaxBatchAssignCount);
         var clear = (clearColumns ?? []).Select(c => RequireBounded(c, 256, nameof(clearColumns))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var now = _time.GetUtcNow().ToUniversalTime();
@@ -411,22 +411,14 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
         ArgumentException.ThrowIfNullOrWhiteSpace(category);
         var normalized = category.Trim().ToUpperInvariant();
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        await using var cmd = tenant is { } scoped
-            ? Cmd(conn, null, MaskCategoryReferencedSql, ("@category", normalized, null))
-            : conn.CreateCommand();
-        if (tenant is null)
-        {
-            // Retiring a global category: a reference in any tenant keeps it in use.
-            cmd.CommandText = MaskCategoryReferencedAnyTenantSql;
-            cmd.AddBound("@category", normalized);
-        }
-
+        await using var cmd = Cmd(conn, null, MaskCategoryReferencedSql, ("@category", normalized, null));
         var count = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return count is not null and not DBNull && Convert.ToInt64(count, CultureInfo.InvariantCulture) > 0;
     }
 
     public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
     {
+        RequireTableId(tableId);
         return RunWithReadConnAsync(async (conn, tx) =>
         {
             await using var cmd = Cmd(conn, tx, GetContainerForTableSql, ("@tableId", tableId.ToString("D"), null), ("@unassignedId", UnassignedId, null));
@@ -437,12 +429,12 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
 
     /// <summary>
     /// Same result per table as <see cref="GetContainerForTableAsync"/>: the assigned domain (the Unassigned sentinel when its domain row
-    /// is missing); for a table without assignment the tenant's Unassigned domain row, else <see cref="ContainerDefaults.Unassigned"/>.
+    /// is missing); for a table without assignment the Unassigned domain row, else <see cref="ContainerDefaults.Unassigned"/>.
     /// </summary>
     public async Task<IReadOnlyDictionary<Guid, ContainerDefaults>> GetContainersForTablesAsync(
-IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
+        IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
     {
-        var (tenantId, ids) = RequireBatchScope(tableIds, GovernanceTable.GovernanceDomainTables);
+        var ids = RequireBatchScope(tableIds);
         var result = new Dictionary<Guid, ContainerDefaults>(ids.Count);
         if (ids.Count == 0)
         {
@@ -503,13 +495,13 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
         return string.Join(",", names);
     }
 
-    private static (string TenantId, List<Guid> Ids) RequireBatchScope(IReadOnlyCollection<Guid> tableIds, GovernanceTable table)
+    private static List<Guid> RequireBatchScope(IReadOnlyCollection<Guid> tableIds)
     {
         ArgumentNullException.ThrowIfNull(tableIds);
         var ids = tableIds.Distinct().ToList();
         return ids.Contains(Guid.Empty)
             ? throw new ArgumentException("TableId cannot be empty.", nameof(tableIds))
-            : (tenantId, ids);
+            : ids;
     }
 
     /// <summary>Merges OBJECT_PROTECTION rows of one table (empty column name = table row) like the per-table read always has.</summary>
@@ -550,7 +542,8 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = Cmd(
-            conn, null, IsSqlServer ? ListDomainTableIdsSsSql : ListDomainTableIdsPgSql,             ("@domainId", domainId.ToString("D"), null),
+            conn, null, IsSqlServer ? ListDomainTableIdsSsSql : ListDomainTableIdsPgSql,
+            ("@domainId", domainId.ToString("D"), null),
             ("@limit", Math.Min(limit, IGovernanceDomainRepository.MaxPageSize * 10), DbType.Int32));
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var ids = new List<Guid>();
@@ -570,7 +563,8 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = Cmd(
-            conn, null, IsSqlServer ? ListDomainTablesSsSql : ListDomainTablesPgSql,             ("@domainId", domainId.ToString("D"), null),
+            conn, null, IsSqlServer ? ListDomainTablesSsSql : ListDomainTablesPgSql,
+            ("@domainId", domainId.ToString("D"), null),
             ("@limit", Math.Min(limit, IGovernanceDomainRepository.MaxPageSize * 10), DbType.Int32));
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var tables = new List<TableIdentifier>();
@@ -622,7 +616,7 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
     {
         if (_ambientTx.Value is { } state)
         {
-            state.Notifications.Add((tenantId, epoch, tableId, occurredAtUtc));
+            state.Notifications.Add((epoch, tableId, occurredAtUtc));
             return Task.CompletedTask;
         }
 
@@ -695,7 +689,6 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
         var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = sql;
-        cmd.AddBound("@tenantId", tenantId);
         foreach (var (name, value, type) in parameters)
         {
             cmd.AddBound(name, value, type);
@@ -751,22 +744,24 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
             return;
         }
 
-        await using var cmd = Cmd(conn, tx, IsSqlServer ? UpsertProtectionSsSql : UpsertProtectionPgSql,             ("@tableId", tableId.ToString("D"), null), ("@columnName", col, null),
+        await using var cmd = Cmd(conn, tx, IsSqlServer ? UpsertProtectionSsSql : UpsertProtectionPgSql,
+            ("@tableId", tableId.ToString("D"), null), ("@columnName", col, null),
             ("@protectionClass", (object?)p.Class?.ToCanonicalName() ?? DBNull.Value, DbType.String),
             ("@maskCategory", (object?)p.MaskCategory ?? DBNull.Value, DbType.String), ("@source", ClassificationSource.Admin, null), ("@updatedBy", actor, null), ("@updatedAt", now, DbType.DateTimeOffset));
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private static string RequireTenant(GovernanceTable table) =>
-        TenantId.TryParse(TenantScope.RequireTenant(table.ToSqlName()).Value, out var valid)
-            ? valid.Value
-            : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
-
-    private static string RequireTableScope(Guid tableId, GovernanceTable table) =>
-        tableId == Guid.Empty ? throw new ArgumentException("TableId cannot be empty.", nameof(tableId)) : RequireTenant(table);
-
-    private static (string TenantId, string Column, ObjectProtection Protection, string Actor) ValidateProtectionWrite(Guid tableId, string column, ObjectProtection protection, Sid actor)
+    private static void RequireTableId(Guid tableId)
     {
+        if (tableId == Guid.Empty)
+        {
+            throw new ArgumentException("TableId cannot be empty.", nameof(tableId));
+        }
+    }
+
+    private static (string Column, ObjectProtection Protection, string Actor) ValidateProtectionWrite(Guid tableId, string column, ObjectProtection protection, Sid actor)
+    {
+        RequireTableId(tableId);
         ArgumentNullException.ThrowIfNull(column);
         ArgumentNullException.ThrowIfNull(protection);
         var maskResult = ProtectionWriteValidator.ValidateMaskCategory(protection.MaskCategory);
@@ -776,7 +771,6 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
         }
 
         return (
-            tenantId,
             column.Length == 0 ? string.Empty : RequireBounded(column, 256, nameof(column)),
             new ObjectProtection(protection.Class?.NormalizeOrConfidential(), maskResult.NormalizedProtection?.MaskCategory),
             RequireBounded(actor.Value, 256, nameof(actor)));
@@ -794,10 +788,10 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
         internal static string RankOf(string alias) =>
             "CASE " + alias + ".source WHEN 'INGESTION' THEN 1 WHEN 'PROPOSAL' THEN 2 ELSE 3 END";
 
-        /// <summary>True when a row of higher rank than @rank exists for the column (any tenant when @global = 1).</summary>
+        /// <summary>True when a row of higher rank than @rank exists for the column (in any scope).</summary>
         internal static readonly string Blocker =
-            "EXISTS (SELECT 1 FROM COLUMN_CLASSIFICATIONS bc WHERE bc.table_column_id = @colId AND (@global = 1 OR bc.scope IN ('*', @blockTenant)) AND " + RankOf("bc") + " > @rank) "
-            + "OR EXISTS (SELECT 1 FROM OBJECT_PROTECTION bp WHERE bp.table_id = @tableId AND LOWER(bp.column_name) = LOWER(@col) AND (@global = 1 OR bp.tenant_id = @blockTenant) AND " + RankOf("bp") + " > @rank)";
+            "EXISTS (SELECT 1 FROM COLUMN_CLASSIFICATIONS bc WHERE bc.table_column_id = @colId AND " + RankOf("bc") + " > @rank) "
+            + "OR EXISTS (SELECT 1 FROM OBJECT_PROTECTION bp WHERE bp.table_id = @tableId AND LOWER(bp.column_name) = LOWER(@col) AND " + RankOf("bp") + " > @rank)";
 
         internal const string SetLockTimeoutPgSql = "SET LOCAL lock_timeout = '10s'";
         internal const string SetLockTimeoutSsSql = "SET LOCK_TIMEOUT 10000";
@@ -812,9 +806,9 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
         internal const string LockColumnSsSql = "SELECT table_id, column_name FROM TABLE_COLUMNS WITH (UPDLOCK, HOLDLOCK, ROWLOCK) WHERE id = @colId";
 
         internal const string ReadCodesSql = "SELECT scope, code, source FROM COLUMN_CLASSIFICATIONS WHERE table_column_id = @colId AND scope = @scope ORDER BY code";
-        internal const string ReadTableProtectionSnapshotSql = "SELECT protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND column_name = @col";
+        internal const string ReadTableProtectionSnapshotSql = "SELECT protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE table_id = @tableId AND column_name = @col";
 
-        internal const string ReadProtectionSql = "SELECT protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND column_name = @col";
+        internal const string ReadProtectionSql = "SELECT protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE table_id = @tableId AND column_name = @col";
 
         internal static readonly string BlockedProbeSql = "SELECT CASE WHEN (" + Blocker + ") THEN 1 ELSE 0 END";
 
@@ -851,20 +845,20 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
         internal static readonly string DeleteCodesGuardSuffix = DeleteCodeGuard;
 
         internal static readonly string UpsertProtectionPgSql =
-            "INSERT INTO OBJECT_PROTECTION (tenant_id, table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) "
-            + "SELECT @tenantId, @tableId, @col, @protectionClass, @maskCategory, @source, @by, @at WHERE NOT (" + Blocker + ") "
-            + "ON CONFLICT (tenant_id, table_id, column_name) DO UPDATE SET protection_class = EXCLUDED.protection_class, mask_category = EXCLUDED.mask_category, source = EXCLUDED.source, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at "
+            "INSERT INTO OBJECT_PROTECTION (table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) "
+            + "SELECT @tableId, @col, @protectionClass, @maskCategory, @source, @by, @at WHERE NOT (" + Blocker + ") "
+            + "ON CONFLICT (table_id, column_name) DO UPDATE SET protection_class = EXCLUDED.protection_class, mask_category = EXCLUDED.mask_category, source = EXCLUDED.source, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at "
             + "WHERE " + RankOf("OBJECT_PROTECTION") + " <= @rank AND " + OwnSourceKeep("OBJECT_PROTECTION");
 
         internal static readonly string UpsertProtectionSsSql =
             "MERGE OBJECT_PROTECTION WITH (HOLDLOCK) AS t "
-            + "USING (SELECT @tenantId AS tenant_id, @tableId AS table_id, @col AS column_name WHERE NOT (" + Blocker + ")) AS s "
-            + "ON t.tenant_id = s.tenant_id AND t.table_id = s.table_id AND t.column_name = s.column_name "
+            + "USING (SELECT @tableId AS table_id, @col AS column_name WHERE NOT (" + Blocker + ")) AS s "
+            + "ON t.table_id = s.table_id AND t.column_name = s.column_name "
             + "WHEN MATCHED AND " + RankOf("t") + " <= @rank AND " + OwnSourceKeep("t") + " THEN UPDATE SET protection_class = @protectionClass, mask_category = @maskCategory, source = @source, updated_by = @by, updated_at = @at "
-            + "WHEN NOT MATCHED THEN INSERT (tenant_id, table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) VALUES (@tenantId, @tableId, @col, @protectionClass, @maskCategory, @source, @by, @at);";
+            + "WHEN NOT MATCHED THEN INSERT (table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) VALUES (@tableId, @col, @protectionClass, @maskCategory, @source, @by, @at);";
 
         internal static readonly string DeleteProtectionSql =
-            "DELETE FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND column_name = @col AND " + RankOf("OBJECT_PROTECTION") + " <= @rank AND NOT (" + Blocker + ") AND (@ownOnly = 0 OR source = @source)";
+            "DELETE FROM OBJECT_PROTECTION WHERE table_id = @tableId AND column_name = @col AND " + RankOf("OBJECT_PROTECTION") + " <= @rank AND NOT (" + Blocker + ") AND (@ownOnly = 0 OR source = @source)";
 
         // Table protection (the table row has column_name = ''). Column rows never block a table write, so none of these statements carries
         // the blocker predicate; the rank guard and the own-source keep sit on the conflicting or matched row itself.
@@ -872,24 +866,24 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
         internal const string LockTableSsSql = "SELECT id FROM TABLES WITH (UPDLOCK, HOLDLOCK, ROWLOCK) WHERE id = @tableId";
 
         internal const string ReadColumnOverridesSql =
-            "SELECT column_name, protection_class FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND column_name <> '' AND protection_class IS NOT NULL ORDER BY column_name";
+            "SELECT column_name, protection_class FROM OBJECT_PROTECTION WHERE table_id = @tableId AND column_name <> '' AND protection_class IS NOT NULL ORDER BY column_name";
 
         internal static readonly string UpsertTableProtectionPgSql =
-            "INSERT INTO OBJECT_PROTECTION (tenant_id, table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) "
-            + "VALUES (@tenantId, @tableId, '', @protectionClass, @maskCategory, @source, @by, @at) "
-            + "ON CONFLICT (tenant_id, table_id, column_name) DO UPDATE SET protection_class = EXCLUDED.protection_class, mask_category = EXCLUDED.mask_category, source = EXCLUDED.source, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at "
+            "INSERT INTO OBJECT_PROTECTION (table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) "
+            + "VALUES (@tableId, '', @protectionClass, @maskCategory, @source, @by, @at) "
+            + "ON CONFLICT (table_id, column_name) DO UPDATE SET protection_class = EXCLUDED.protection_class, mask_category = EXCLUDED.mask_category, source = EXCLUDED.source, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at "
             + "WHERE " + RankOf("OBJECT_PROTECTION") + " <= @rank AND " + OwnSourceKeep("OBJECT_PROTECTION");
 
         internal static readonly string UpsertTableProtectionSsSql =
             "MERGE OBJECT_PROTECTION WITH (HOLDLOCK) AS t "
-            + "USING (SELECT @tenantId AS tenant_id, @tableId AS table_id, '' AS column_name) AS s "
-            + "ON t.tenant_id = s.tenant_id AND t.table_id = s.table_id AND t.column_name = s.column_name "
+            + "USING (SELECT @tableId AS table_id, '' AS column_name) AS s "
+            + "ON t.table_id = s.table_id AND t.column_name = s.column_name "
             + "WHEN MATCHED AND " + RankOf("t") + " <= @rank AND " + OwnSourceKeep("t") + " THEN UPDATE SET protection_class = @protectionClass, mask_category = @maskCategory, source = @source, updated_by = @by, updated_at = @at "
-            + "WHEN NOT MATCHED THEN INSERT (tenant_id, table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) VALUES (@tenantId, @tableId, '', @protectionClass, @maskCategory, @source, @by, @at);";
+            + "WHEN NOT MATCHED THEN INSERT (table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) VALUES (@tableId, '', @protectionClass, @maskCategory, @source, @by, @at);";
 
         /// <summary>Removes the table row (back to the container default) when the writer outranks or equals its source.</summary>
         internal static readonly string DeleteTableProtectionSql =
-            "DELETE FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND column_name = '' AND " + RankOf("OBJECT_PROTECTION") + " <= @rank AND " + OwnSourceKeep("OBJECT_PROTECTION");
+            "DELETE FROM OBJECT_PROTECTION WHERE table_id = @tableId AND column_name = '' AND " + RankOf("OBJECT_PROTECTION") + " <= @rank AND " + OwnSourceKeep("OBJECT_PROTECTION");
 
         /// <summary>Protection class order of the class column of <paramref name="alias"/> (unknown values rank as CONFIDENTIAL, like the parser).</summary>
         internal static string ClassRankOf(string alias) =>

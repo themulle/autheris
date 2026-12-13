@@ -85,10 +85,6 @@ public static partial class GovernanceEndpoints
         {
             AddIdentifierForms(callerIds, role);
         }
-        foreach (var role in security.ClusterRoles)
-        {
-            AddIdentifierForms(callerIds, role);
-        }
 
         var subjectForms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         AddIdentifierForms(subjectForms, subject);
@@ -216,6 +212,7 @@ public static partial class GovernanceEndpoints
                 "The row filter predicate is not valid SQL.",
                 context);
         }
+
         var rowScope = req.RowScope ?? [];
         if (rowScope.Count > 0)
         {
@@ -401,7 +398,7 @@ public static partial class GovernanceEndpoints
             var clusterState = context.RequestServices.GetService<IDistributedClusterStateProvider>();
             if (clusterState != null)
             {
-                var bumped = await clusterState.IncrementAsync($"profile_epoch:{tenantId.Value}", 1, TimeSpan.Zero, CancellationToken.None).ConfigureAwait(false);
+                var bumped = await clusterState.IncrementAsync(Autheris.Application.Policy.Services.AccessProfileCache.EpochKey, 1, TimeSpan.Zero, CancellationToken.None).ConfigureAwait(false);
                 if (!bumped.HasValue)
                 {
                     return ApiProblems.ServiceUnavailable(httpContext: context);
@@ -431,11 +428,12 @@ public static partial class GovernanceEndpoints
         IAccessProfileRepository accessProfileRepo,
         CancellationToken ct)
     {
-        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GatewayAdmin, GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
+        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
         if (!isPrivileged)
         {
             return ApiProblems.Forbidden(httpContext: context);
         }
+
         var profiles = await accessProfileRepo.GetAllProfilesAsync(ct).ConfigureAwait(false);
         var limits = IndividualGrantLimitsResolution.GetIndividualGrantLimits(context.RequestServices);
         var json = ProfileJsonOptions(context);
@@ -449,7 +447,7 @@ public static partial class GovernanceEndpoints
         IAccessProfileRepository accessProfileRepo,
         CancellationToken ct)
     {
-        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GatewayAdmin, GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
+        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
         if (!isPrivileged)
         {
             return ApiProblems.Forbidden(httpContext: context);
@@ -460,6 +458,7 @@ public static partial class GovernanceEndpoints
         {
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The profile was not found.", context);
         }
+
         var profile = await accessProfileRepo.GetProfileAsync(id, ct).ConfigureAwait(false);
         if (profile == null)
         {
@@ -627,6 +626,7 @@ public static partial class GovernanceEndpoints
         {
             return Refused(context, "ASSIGNMENT_NOT_FOUND", ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The assignment does not exist.", context));
         }
+
         var profile = await accessProfileRepo.GetProfileAsync(id, ct).ConfigureAwait(false);
         var assignment = profile?.Assignments.FirstOrDefault(a => a.Id == assignmentId);
         if (profile == null || assignment == null)
@@ -788,6 +788,7 @@ public static partial class GovernanceEndpoints
         {
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The profile was not found.", context);
         }
+
         var callerSid = context.User.GetUserSid()?.Value ?? context.User.Identity?.Name ?? "UNKNOWN";
         var profile = await accessProfileRepo.GetProfileAsync(id, ct).ConfigureAwait(false);
         if (profile == null)
@@ -875,7 +876,7 @@ public static partial class GovernanceEndpoints
             var clusterState = context.RequestServices.GetService<IDistributedClusterStateProvider>();
             if (clusterState != null)
             {
-                var bumped = await clusterState.IncrementAsync($"profile_epoch:{tenantId.Value}", 1, TimeSpan.Zero, CancellationToken.None).ConfigureAwait(false);
+                var bumped = await clusterState.IncrementAsync(Autheris.Application.Policy.Services.AccessProfileCache.EpochKey, 1, TimeSpan.Zero, CancellationToken.None).ConfigureAwait(false);
                 if (!bumped.HasValue)
                 {
                     return false;
@@ -884,24 +885,5 @@ public static partial class GovernanceEndpoints
         }
 
         return true;
-    }
-
-    private static string ResolveTenantBoundClientId(HttpContext context, string clientId, out bool isForbidden)
-    {
-        isForbidden = false;
-        var isCanonicalClusterAdmin = EndpointSecurity.IsGatewayAdmin(context.User);
-
-        var colonIdx = clientId.IndexOf(':', StringComparison.Ordinal);
-        if (colonIdx > 0)
-        {
-            if (!isCanonicalClusterAdmin && !string.Equals(targetTenant, reqTenant, StringComparison.OrdinalIgnoreCase))
-            {
-                isForbidden = true;
-                return clientId;
-            }
-            return clientId;
-        }
-
-        return string.IsNullOrWhiteSpace(reqTenant) ? clientId : $"{reqTenant}:{clientId}";
     }
 }

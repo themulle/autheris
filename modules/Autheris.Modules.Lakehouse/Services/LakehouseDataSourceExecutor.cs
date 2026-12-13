@@ -66,11 +66,6 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
                 predicates.Remove(column);
             }
         }
-        if (string.IsNullOrWhiteSpace(tenantId) && !_options.Value.IsLakehouseAuthBypassed)
-        {
-            _logger.LogWarning("Lakehouse scan of '{Table}' rejected: no tenant context available.", context.Metadata.Identifier);
-            return Array.Empty<IReadOnlyDictionary<string, object?>>();
-        }
 
         var scanReq = new LakehouseScanRequest(
             context.Metadata.Table.TableName,
@@ -120,10 +115,7 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
                     var rule = context.Metadata.ColumnMaskingRules.TryGetValue(kvp.Key, out var mRule)
                         ? mRule
                         : new MaskingRule { RuleType = "REDACT" };
-                    if (IsHmacRule(rule) && !string.IsNullOrWhiteSpace(tenantId))
-                    {
-                        rule = MaskingRule.CreateTenantScopedHmacRule(rule, _options.Value.DataMasking?.HmacKeyId);
-                    }
+                    rule = ResolveHmacKey(rule, _options.Value.DataMasking?.HmacKeyId);
                     val = _maskingProvider.MaskValue(kvp.Key, val, rule);
                 }
 
@@ -186,7 +178,6 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
 
         return predicates;
     }
-    private const string DefaultTenantColumn = "tenantId";
 
     private readonly IIcebergMetadataReader _metadataReader;
     private readonly IIcebergPartitionPruner _partitionPruner;
@@ -212,7 +203,7 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
     }
 
     /// <summary>
-    /// Ungoverned scan API (no access decision available): every column except the tenant column is masked (fail-closed).
+    /// Ungoverned scan API (no access decision available): every column is masked (fail-closed).
     /// </summary>
     public async ValueTask<LakehouseScanResult> ExecuteScanAsync(
         LakehouseScanRequest request,
@@ -233,7 +224,7 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
             var masked = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
             foreach (var kvp in row)
             {
-                masked[kvp.Key] = kvp.Value != null && !string.Equals(kvp.Key, LakehouseLocationGuard.ResolveTenantColumn(row.Keys, DefaultTenantColumn), StringComparison.OrdinalIgnoreCase)
+                masked[kvp.Key] = kvp.Value != null
                     ? _maskingProvider.MaskValue(kvp.Key, kvp.Value, redact)
                     : kvp.Value;
             }
@@ -249,16 +240,6 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
     {
         var stopwatch = Stopwatch.StartNew();
 
-        // SEC M-35: reject scans without tenant context (fail-closed).
-        if (string.IsNullOrWhiteSpace(request.TenantId) && !_options.Value.IsLakehouseAuthBypassed)
-        {
-            _logger.LogWarning("Lakehouse scan of '{TableName}' rejected: TenantId is required.", request.TableName);
-            return new LakehouseScanResult(
-                request.TableName,
-                Array.Empty<IReadOnlyDictionary<string, object?>>(),
-                0, 0, 0.0, stopwatch.Elapsed);
-        }
-
         var lakehouseOpts = _options.Value.Lakehouse;
         if (!lakehouseOpts.Tables.TryGetValue(request.TableName, out var tableConfig))
         {
@@ -273,32 +254,8 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
         var metadata = await _metadataReader.LoadTableMetadataAsync(tableConfig.Location, cancellationToken).ConfigureAwait(false);
         var allDataFiles = await _metadataReader.LoadDataFilesAsync(metadata, tableConfig.Location, cancellationToken).ConfigureAwait(false);
 
-        // SEC E-3 / E-5: honour the table's tenant column name (schema-derived).
-        var TenantColumn = LakehouseLocationGuard.ResolveTenantColumn(metadata.CurrentSchema.Fields.Select(f => f.Name), DefaultTenantColumn);
-
-        // 2. Inject Tenant Isolation Filter into query predicates (SEC EX-09: check caller tenant predicate instead of silently overwriting)
-        var mergedPredicates = new Dictionary<string, string>(request.FilterPredicates, StringComparer.OrdinalIgnoreCase);
-        var mandatoryColumns = new List<string>(1);
-        if (!string.IsNullOrWhiteSpace(request.TenantId))
-        {
-            if (mergedPredicates.TryGetValue(TenantColumn, out var callerTenantPredicate))
-            {
-                var cleanPredicate = callerTenantPredicate.Trim();
-                var expectedExact = $"== {request.TenantId}";
-                if (!string.Equals(cleanPredicate, expectedExact, StringComparison.Ordinal) &&
-                    !string.Equals(cleanPredicate, request.TenantId, StringComparison.Ordinal))
-                {
-                    throw new System.Security.SecurityException(
-                        $"Tenant isolation violation: Supplied tenant predicate '{callerTenantPredicate}' does not match session tenant '{request.TenantId}'.");
-                }
-            }
-
-            mergedPredicates[TenantColumn] = $"== {request.TenantId}";
-            mandatoryColumns.Add(TenantColumn);
-        }
-
-        // 3. Vectorized Partition & Min/Max Stats Pruning (fail-closed for the tenant column)
-        var matchingFiles = _partitionPruner.PruneDataFiles(allDataFiles, mergedPredicates, metadata.PartitionSpec, mandatoryColumns);
+        // 2. Vectorized Partition & Min/Max Stats Pruning
+        var matchingFiles = _partitionPruner.PruneDataFiles(allDataFiles, request.FilterPredicates, metadata.PartitionSpec);
         var totalPruned = allDataFiles.Count - matchingFiles.Count;
         var efficiency = allDataFiles.Count > 0 ? (double)totalPruned / allDataFiles.Count * 100.0 : 0.0;
 
@@ -308,7 +265,7 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
             throw new Autheris.Domain.Exceptions.GatewayNotImplementedException("Reading lakehouse data files is not implemented; only sample rows are available with demo data enabled (Development).");
         }
 
-        // 4. Generate/Scan Rows from matching data files (SEC EX-18: clamp limit by MaxScanRowsLimit)
+        // 3. Generate/Scan Rows from matching data files (SEC EX-18: clamp limit by MaxScanRowsLimit)
         var rows = new List<IReadOnlyDictionary<string, object?>>();
         var maxLimit = _options.Value.Lakehouse.MaxScanRowsLimit > 0 ? _options.Value.Lakehouse.MaxScanRowsLimit : 50000;
         var limit = request.Limit > 0 ? Math.Min(request.Limit, maxLimit) : Math.Min(1000, maxLimit);
@@ -332,36 +289,8 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
                         continue;
                     }
 
-                    // SEC E-3: the tenant value is only ever a stored one (resolved below), never a synthesized sample.
-                    if (string.Equals(field.Name, TenantColumn, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
                     // Populate mock / scanned data based on field name and type (masking is applied by the callers)
                     row[field.Name] = GenerateSampleValue(field.Name, field.Type, i);
-                }
-
-                // SEC E-3: the tenant value of a row is the stored one (partition value or single-valued statistics) and is never
-                // stamped with the session tenant. Rows without any stored tenant value are dropped.
-                if (!string.IsNullOrWhiteSpace(request.TenantId))
-                {
-                    if (!row.ContainsKey(TenantColumn))
-                    {
-                        var stored = LakehouseLocationGuard.GetStoredTenantValue(file.PartitionValues, file.LowerBounds, file.UpperBounds, TenantColumn);
-                        if (stored == null)
-                        {
-                            continue;
-                        }
-
-                        row[TenantColumn] = stored;
-                    }
-
-                    if (!LakehouseLocationGuard.RowBelongsToTenant(row, TenantColumn))
-                    {
-                        _logger.LogWarning("Lakehouse scan of '{TableName}' dropped a row of a foreign tenant (row-level isolation).", request.TableName);
-                        continue;
-                    }
                 }
 
                 rows.Add(row);
@@ -406,5 +335,15 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
     }
 
     // R-POL-12: same rule set as the SQL paths (HASH included).
-    private static bool IsHmacRule(MaskingRule rule) => rule.IsHmac;
+    /// <summary>SEC D-3: an HMAC rule is keyed by its own key id, else <paramref name="defaultKeyId"/>, else <c>default</c>.</summary>
+    private static MaskingRule ResolveHmacKey(MaskingRule rule, string? defaultKeyId) =>
+        rule.IsHmac
+            ? rule with
+            {
+                RuleType = "HMAC_SHA256",
+                HmacKeyId = !string.IsNullOrWhiteSpace(rule.HmacKeyId)
+                    ? rule.HmacKeyId
+                    : !string.IsNullOrWhiteSpace(defaultKeyId) ? defaultKeyId : "default"
+            }
+            : rule;
 }

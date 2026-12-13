@@ -52,7 +52,6 @@ internal static class ModuleSecurityGuards
         typeof(IPluginAuthorizationHook),
         typeof(IPluginManager),
         typeof(ICallerContextProvider),
-        typeof(ITenantRegistry),
         typeof(ISqlConnectionFactory),
         typeof(IStartupFilter),
         typeof(IHostedService),

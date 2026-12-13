@@ -25,7 +25,10 @@ using Microsoft.Extensions.Logging;
 /// </summary>
 public static class IcebergRestCatalogEndpoints
 {
-    /// <summary>Route prefix of the catalog; Iceberg clients use it (plus the catalog prefix) as their catalog base URI.</summary>
+    /// <summary>
+    /// Route prefix of the catalog; Iceberg clients use it (plus the catalog prefix) as their catalog base URI. The Iceberg REST
+    /// <c>{prefix}</c> segment names the catalog database of the addressed tables.
+    /// </summary>
     internal const string RoutePrefix = "/modules/lakehouse/iceberg/v1";
 
     public static void MapEndpoints(IModuleEndpointRegistrar endpoints)
@@ -48,12 +51,20 @@ public static class IcebergRestCatalogEndpoints
         group.MapGet("/{prefix}/namespaces", async (
             string prefix,
             HttpContext context,
-            [FromServices] IModuleRequestContext requestContext,
             [FromServices] IIcebergRestCatalogFederationService catalogService,
             CancellationToken ct) =>
         {
-            var tenant = RequireTenant(requestContext, context);
-            var namespaces = await catalogService.ListNamespacesAsync(tenant, context.User, ct);
+            IReadOnlyList<string> namespaces;
+            try
+            {
+                namespaces = await catalogService.ListNamespacesAsync(prefix, context.User, ct);
+            }
+            catch (ArgumentException ex)
+            {
+                // A whitespace-only prefix is a bad request, never a 500.
+                return HandleIcebergError(context, ex);
+            }
+
             var response = new IcebergListNamespacesResponse(namespaces.Select(ns => (IReadOnlyList<string>)new[] { ns }).ToList());
             return Results.Ok(response);
         });
@@ -62,19 +73,17 @@ public static class IcebergRestCatalogEndpoints
             string prefix,
             string @namespace,
             HttpContext context,
-            [FromServices] IModuleRequestContext requestContext,
             [FromServices] IIcebergRestCatalogFederationService catalogService,
             CancellationToken ct) =>
         {
-            var tenant = RequireTenant(requestContext, context);
             IReadOnlyList<string> tables;
             try
             {
-                tables = await catalogService.ListTablesAsync(tenant, @namespace, context.User, ct);
+                tables = await catalogService.ListTablesAsync(prefix, @namespace, context.User, ct);
             }
             catch (ArgumentException ex)
             {
-                // A whitespace-only namespace is a bad request (as on the table route), never a 500.
+                // A whitespace-only prefix or namespace is a bad request (as on the table route), never a 500.
                 return HandleIcebergError(context, ex);
             }
 
@@ -88,14 +97,12 @@ public static class IcebergRestCatalogEndpoints
             string @namespace,
             string table,
             HttpContext context,
-            [FromServices] IModuleRequestContext requestContext,
             [FromServices] IIcebergRestCatalogFederationService catalogService,
             CancellationToken ct) =>
         {
-            var tenant = RequireTenant(requestContext, context);
             try
             {
-                var response = await catalogService.LoadTableAsync(tenant, @namespace, table, context.User, ct);
+                var response = await catalogService.LoadTableAsync(prefix, @namespace, table, context.User, ct);
                 return Results.Ok(response);
             }
             catch (TransportNotAllowedException ex)
@@ -117,14 +124,12 @@ public static class IcebergRestCatalogEndpoints
             string @namespace,
             string table,
             HttpContext context,
-            [FromServices] IModuleRequestContext requestContext,
             [FromServices] IIcebergRestCatalogFederationService catalogService,
             CancellationToken ct) =>
         {
-            var tenant = RequireTenant(requestContext, context);
             try
             {
-                var credential = await catalogService.VendCredentialAsync(tenant, @namespace, table, context.User, ct);
+                var credential = await catalogService.VendCredentialAsync(prefix, @namespace, table, context.User, ct);
                 return Results.Ok(credential);
             }
             catch (TransportNotAllowedException ex)
@@ -161,17 +166,6 @@ public static class IcebergRestCatalogEndpoints
 
         LogFailure(context, status, code, ex);
         return Results.Json(new { error = new { message, type = code, code = status } }, statusCode: status);
-    }
-
-    internal static string RequireTenant(IModuleRequestContext requestContext, HttpContext context)
-    {
-        var tenant = requestContext.GetRequestTenant(context);
-        if (string.IsNullOrWhiteSpace(tenant.Value))
-        {
-            throw new TenantUnresolvedException();
-        }
-
-        return tenant.Value;
     }
 
     private static void LogFailure(HttpContext? context, int status, string code, Exception exception)

@@ -88,7 +88,7 @@ public static partial class UsageEndpoints
             AuditEventTypes.UsageReportRead);
 
         ConfigureReportEndpoint(
-            app.MapGet("/api/v1/usage/tenant", (
+            app.MapGet("/api/v1/usage/summary", (
                 HttpContext httpContext,
                 [FromServices] IUsageReportService reportService,
                 string? from = null,
@@ -101,10 +101,10 @@ public static partial class UsageEndpoints
             {
                 if (!TryParseGroupBy(by, UsageGroupBy.Day, ["day", "source", "table", "transport", "application", "client", "group", "billing_group", "user"], out var groupBy))
                 {
-                    return Task.FromResult(ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "Invalid 'by' grouping for tenant usage report.", httpContext));
+                    return Task.FromResult(ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "Invalid 'by' grouping for the usage summary report.", httpContext));
                 }
 
-                return HandleSimpleAdminReportAsync(httpContext, reportService, "tenant", groupBy, true, from, to, limit, cursor, format, ct);
+                return HandleSimpleAdminReportAsync(httpContext, reportService, "summary", groupBy, true, from, to, limit, cursor, format, ct);
             }),
             GatewayPolicies.UsageAdmin,
             AuditLevel.Delegated,
@@ -194,8 +194,6 @@ public static partial class UsageEndpoints
             AuditEventTypes.UsageDataErased);
     }
 
-    private const string UsageOfRequestTenant = "Owners and usage administrators read the usage of the request tenant; the handler decides the authority.";
-
     private static void ConfigureReportEndpoint(
         RouteHandlerBuilder builder,
         string policy,
@@ -261,7 +259,7 @@ public static partial class UsageEndpoints
         IUsageReportService reportService,
         string reportSlug,
         UsageGroupBy groupBy,
-        bool includeTenantTotal,
+        bool includeTotal,
         string? from,
         string? to,
         int? limit,
@@ -269,11 +267,6 @@ public static partial class UsageEndpoints
         string? format,
         CancellationToken ct)
     {
-        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var tenantErr))
-        {
-            return tenantErr!;
-        }
-
         string? caller = EndpointSecurity.GetCallerIdentity(httpContext);
         if (string.IsNullOrWhiteSpace(caller))
         {
@@ -308,7 +301,7 @@ public static partial class UsageEndpoints
                     ClientId: queryFilters.ClientId,
                     Limit: page.Limit,
                     Cursor: page.Cursor,
-                    IncludeTenantTotal: includeTenantTotal);
+                    IncludeTenantTotal: includeTotal);
                 var audit = new UsageReportAuditContext(caller, reportSlug, null, httpContext.TraceIdentifier);
                 return Task.FromResult<(UsageReportFilter, UsageReportAuditContext?)>((filter, audit));
             },
@@ -337,11 +330,6 @@ public static partial class UsageEndpoints
         if (!DatasetId.TryParse(datasetId, out var parsedTable))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
-        }
-
-        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var tenantErr))
-        {
-            return tenantErr!;
         }
 
         bool isUsageAdmin = IsUsageAdmin(httpContext);
@@ -414,11 +402,6 @@ public static partial class UsageEndpoints
             return authErr!;
         }
 
-        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var tenantErr))
-        {
-            return tenantErr!;
-        }
-
         string trimmedGrantId = grantId.Trim();
         if (!IsUsageAdmin(httpContext))
         {
@@ -460,11 +443,6 @@ public static partial class UsageEndpoints
         IUsageReportService reportService,
         CancellationToken ct)
     {
-        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var tenantErr))
-        {
-            return tenantErr!;
-        }
-
         string? caller = EndpointSecurity.GetCallerIdentity(httpContext);
         if (string.IsNullOrWhiteSpace(caller))
         {
@@ -513,7 +491,7 @@ public static partial class UsageEndpoints
         }
 
         var consent = await consentRepo.GetConsentByIdAsync(consentId, ct).ConfigureAwait(false);
-        if (consent is null || consent.TenantId != targetTenant)
+        if (consent is null)
         {
             return false;
         }
@@ -627,20 +605,6 @@ public static partial class UsageEndpoints
             return false;
         }
 
-        error = null;
-        return true;
-    }
-
-    private static bool TryResolveTargetTenant(
-        HttpContext httpContext,
-        bool clusterAdminRequiresTenant,
-        out IResult? error)
-    {
-        if (clusterAdminRequiresTenant && EndpointSecurity.RequireTenantSelectionForClusterAdmin(httpContext) is { } selectionError)
-        {
-            error = selectionError;
-            return false;
-        }
         error = null;
         return true;
     }

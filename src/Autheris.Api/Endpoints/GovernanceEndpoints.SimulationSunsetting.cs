@@ -24,7 +24,7 @@ public static partial class GovernanceEndpoints
         ISchemaSunsettingService sunsettingService,
         HttpContext context)
     {
-        // SEC M-11: Sunsetting rules are global (not tenant-scoped) -> canonical ClusterAdmin only (OD-9).
+        // SEC M-11: Sunsetting rules are global -> GatewayAdmin only (OD-9).
         if (!EndpointSecurity.IsGatewayAdmin(context.User))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);

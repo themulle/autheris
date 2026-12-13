@@ -89,10 +89,8 @@ public static partial class VirtualFilterEndpoints
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
         var opt = options?.Value?.VirtualFilters ?? new VirtualFilterOptions();
 
-        // A ClusterAdmin sees every tenant unless it selected one with the tenant header; everyone else sees the own tenant only.
-        var allTenants = security.IsClusterAdmin && !security.TenantSelectedByHeader;
-        var filters = snapshot.Filters.Where(f => allTenants || f.TenantId == security.TenantId).ToList();
-        var profiles = snapshot.Profiles.Where(p => allTenants || p.TenantId == security.TenantId).ToList();
+        var filters = snapshot.Filters.ToList();
+        var profiles = snapshot.Profiles.ToList();
 
         var managedFilters = filters.Where(f => f.ManagedBy != null).ToList();
         var managedProfiles = profiles.Where(p => p.ManagedBy != null).ToList();
