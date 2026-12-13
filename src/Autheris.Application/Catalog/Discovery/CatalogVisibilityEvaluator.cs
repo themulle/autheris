@@ -25,7 +25,7 @@ public readonly record struct UserHiddenVisibility(
     public bool CanViewHiddenColumns(TableMetadata table) => AllHiddenAllowed || OwnedHiddenTables.Contains(table.Identifier);
 }
 
-/// <summary>Shared catalog tenant-scope, hidden-object visibility, and snapshot-first table loading rules.</summary>
+/// <summary>Shared catalog scope, hidden-object visibility, and snapshot-first table loading rules.</summary>
 public interface ICatalogVisibilityEvaluator
 {
     ValueTask<IReadOnlySet<TableIdentifier>> GetTenantConsentTablesAsync(

@@ -17,7 +17,7 @@ public enum SqlStatementClass { Select, Insert, Update, Delete, Merge }
 /// <summary>
 /// A bound parameter. <paramref name="Marker"/> is the exact marker text in the SQL; <paramref name="Name"/> is the provider
 /// binding name. <paramref name="SourceName"/> is the client parameter name (<see cref="ParameterOrigin.ClientNamed"/>) or the
-/// policy parameter name (Tenant, Policy, Mask); it is null for query literals. For client parameters
+/// policy parameter name (Policy, Mask); it is null for query literals. For client parameters
 /// <paramref name="Value"/> is null (the binder resolves it per request) and <paramref name="Type"/> is a placeholder.
 /// </summary>
 public readonly record struct BoundParameter(

@@ -50,7 +50,7 @@ public interface IWebSqlStatementManager
 
     /// <summary>
     /// Resumes or polls an existing statement execution. Waits up to waitTimeout for completion.
-    /// Fails closed if the caller does not match the statement's tenant and user.
+    /// Fails closed if the caller does not match the statement's user.
     /// </summary>
     Task<StatementExecutionStatus> GetStatusOrWaitAsync(
         string statementId,
@@ -61,7 +61,7 @@ public interface IWebSqlStatementManager
         CancellationToken ct = default);
 
     /// <summary>
-    /// Cancels a running statement. Fails closed if the caller does not match the statement's tenant and user.
+    /// Cancels a running statement. Fails closed if the caller does not match the statement's user.
     /// </summary>
     Task<bool> CancelStatementAsync(
         string statementId,

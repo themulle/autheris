@@ -97,7 +97,7 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
         Autheris.Application.Common.Quota.ScopeExecutionLease lease,
         CancellationToken ct)
     {
-        // A short product name names the product object of the request tenant (never of another tenant).
+        // A short product name names the product object in the domain schema.
         var expanded = Autheris.Application.Catalog.CatalogObjectNames.Expand(request.Table);
         if (!expanded.Equals(request.Table))
         {
@@ -342,7 +342,7 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
                     if (colInfo.Masked && !sqlResult.InDbColumnMaskingExecuted && !_options.IsColumnMaskingDisabled)
                     {
                         var rule = metadata.ColumnMaskingRules.TryGetValue(colInfo.Name, out var r) ? r : new MaskingRule { RuleType = "REDACT" };
-                        var scopedRule = Autheris.Application.Services.GatewayExecutionService.ScopeRuleForTenant(
+                        var scopedRule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(
                             rule,
                             _options.DataMasking?.HmacKeyId);
                         rowDict[colInfo.Name] = _maskingProvider.MaskValue(colInfo.Name, val, scopedRule);

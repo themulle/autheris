@@ -13,10 +13,10 @@ using Autheris.Domain.Security;
 /// </summary>
 public interface IGovernanceCapabilities
 {
-    /// <summary>True when the principal holds tenant-valid governance admin privileges for <paramref name="tenant"/>.</summary>
+    /// <summary>True when the principal holds governance admin privileges.</summary>
     bool IsGovernance(ClaimsPrincipal? principal);
 
-    /// <summary>True when the principal holds canonical ClusterAdmin or tenant-valid IT administration for <paramref name="tenant"/>.</summary>
+    /// <summary>True when the principal holds GatewayAdmin or IT administration.</summary>
     bool IsItAdmin(ClaimsPrincipal? principal);
 
     /// <summary>True when the principal belongs to the owner group of <paramref name="container"/>.</summary>
@@ -25,12 +25,12 @@ public interface IGovernanceCapabilities
         ContainerRef container,
         CancellationToken ct);
 
-    /// <summary>True when the principal may classify assets in <paramref name="container"/> within <paramref name="objectTenant"/>.</summary>
+    /// <summary>True when the principal may classify assets in <paramref name="container"/>.</summary>
     ValueTask<bool> CanClassifyAsync(
         SecurityPrincipalContext principal,
         ContainerRef container,
         CancellationToken ct);
 
-    /// <summary>True when the principal may edit governance policies within <paramref name="objectTenant"/>.</summary>
+    /// <summary>True when the principal may edit governance policies.</summary>
     bool CanEditPolicy(ClaimsPrincipal? principal);
 }

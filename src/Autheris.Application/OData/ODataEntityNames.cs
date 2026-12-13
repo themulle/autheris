@@ -34,7 +34,7 @@ public sealed class ODataEntityNames
 
     /// <summary>
     /// The unsuffixed name <c>{domain}_{schema}_{table}</c>. A data product is named by its short name (<c>products_{schema}_{name}</c>), so
-    /// the tenant hash of its catalog identity never appears in a document; the collision suffix still hashes the catalog identity.
+    /// the domain schema hash of its catalog identity never appears in a document; the collision suffix still hashes the catalog identity.
     /// </summary>
     public static string BaseName(TableIdentifier table) =>
         Autheris.Application.Catalog.CatalogObjectNames.TryShortParts(table, out var schema, out var name) && schema is not null

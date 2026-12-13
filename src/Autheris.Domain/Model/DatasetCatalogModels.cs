@@ -112,14 +112,14 @@ public sealed record DatasetSettingsSnapshot(
     bool RequiredFiltersUnavailable = false)
 {
     /// <summary>
-    /// The table row without columns (tenant rule input). Not part of the entity tag and never returned to callers; null when the store
+    /// The table row without columns (eligibility rule input). Not part of the entity tag and never returned to callers; null when the store
     /// does not supply it.
     /// </summary>
     public TableMetadata? Target { get; init; }
 
     /// <summary>
-    /// The stored table protection row of the request tenant only (class, mask and writer source; null when that tenant has none). Part of the
-    /// entity tag, so a protection-only change alters it and another tenant's row never does.
+    /// The stored table protection row (class, mask and writer source; null when the table has none). Part of the entity tag, so a
+    /// protection-only change alters it.
     /// </summary>
     public ObjectProtection? Protection { get; init; }
 }

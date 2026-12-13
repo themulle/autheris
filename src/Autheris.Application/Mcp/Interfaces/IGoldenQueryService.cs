@@ -31,14 +31,14 @@ public interface IGoldenQueryService
     ValueTask<IReadOnlyList<GoldenQuery>> GetGoldenQueriesAsync(string? domain, string? tableName, Func<GoldenQuery, bool>? visible, CancellationToken ct);
 
     /// <summary>
-    /// Serves configured entries plus the tenant's stored entries (dbt <c>meta.golden_queries</c>). Caller visibility from
+    /// Serves configured entries plus the stored entries (dbt <c>meta.golden_queries</c>). Caller visibility from
     /// <paramref name="context"/> is applied before the per-request cap: an entry is returned only when its owning and referenced datasets
     /// are visible and it mentions no hidden column. Configured entries win on an equal id, except against a persisted config copy.
     /// </summary>
     ValueTask<IReadOnlyList<GoldenQuery>> GetGoldenQueriesAsync(GoldenQueryReadContext context, string? domain, string? tableName, CancellationToken ct);
 
     /// <summary>
-    /// Caller-independent candidate entries for (<paramref name="tenant"/>, <paramref name="domain"/>, <paramref name="tableName"/>) used
+    /// Caller-independent candidate entries for (<paramref name="domain"/>, <paramref name="tableName"/>) used
     /// only to scope <c>GoldenQueryCallerView</c> relation walks; callers must still filter via
     /// <see cref="GetGoldenQueriesAsync(GoldenQueryReadContext, string?, string?, CancellationToken)"/>.
     /// </summary>

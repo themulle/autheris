@@ -70,7 +70,7 @@ public interface IScimProvisioningStore
     Task<bool> IsSubjectLockedAsync(string realmId, string userKey, CancellationToken ct = default);
     Task<IReadOnlyList<ScimLock>> GetLocksAsync(string realmId, CancellationToken ct = default);
     /// <summary>
-    /// Counts the locks of (tenant, realm) whose source is one of <paramref name="sources"/> and whose lock time is at or after
+    /// Counts the locks of the realm whose source is one of <paramref name="sources"/> and whose lock time is at or after
     /// <paramref name="sinceUtc"/>, stopping at <paramref name="cap"/> (bounded scan). Also returns the oldest matching lock time.
     /// One row per user (distinct users).
     /// </summary>

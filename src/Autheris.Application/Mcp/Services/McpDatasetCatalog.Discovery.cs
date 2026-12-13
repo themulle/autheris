@@ -774,7 +774,7 @@ public sealed partial class McpDatasetCatalog
     /// </summary>
     public static string SqlNameOf(TableIdentifier id, Autheris.Domain.Options.GatewayOptions? gatewayOptions = null)
     {
-        // A product or semantic model is queried by its short name; the tenant schema never leaves the server.
+        // A product or semantic model is queried by its short name; the domain schema never leaves the server.
         if (Autheris.Application.Catalog.CatalogObjectNames.TryShortParts(id, out _, out _))
         {
             return Autheris.Application.Catalog.CatalogObjectNames.ShortName(id);

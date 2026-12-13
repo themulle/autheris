@@ -9,7 +9,7 @@ using Autheris.Domain.Model;
 
 /// <summary>
 /// opaque keyset cursor. It only encodes a position (a chain sequence or an id) and carries no authority: every page query
-/// still applies the tenant and the caller's filters, so a forged or replayed cursor can never widen what a caller may read.
+/// still applies the caller's filters, so a forged or replayed cursor can never widen what a caller may read.
 /// </summary>
 public static class PageCursor
 {
@@ -59,7 +59,6 @@ public static class PageCursor
 }
 
 /// <summary>Keyset page request over the audit chain, newest first. <see cref="BeforeSequence"/> is exclusive.</summary>
-/// <param name="Tenant">Null only for a cluster-wide read (ClusterAdmin); every other caller is bound to its tenant.</param>
 /// <param name="EventTypes">When set, only rows of these event types (exact match). An empty set matches nothing.</param>
 /// <param name="TargetTables">When set, only rows of exactly these objects (ignoring case). An empty set matches nothing.</param>
 public sealed record AuditLogPageQuery(
@@ -83,7 +82,7 @@ public sealed record AuditLogPageQuery(
 /// <param name="NextBeforeSequence">Null when this is the last page.</param>
 public sealed record AuditLogPage(IReadOnlyList<AuditLogEntry> Items, long? NextBeforeSequence);
 
-/// <summary>Keyset page request over the consents of one tenant, ordered by id. <see cref="AfterId"/> is exclusive.</summary>
+/// <summary>Keyset page request over the consents, ordered by id. <see cref="AfterId"/> is exclusive.</summary>
 /// <param name="DomainId">When set, only grants on tables assigned to this governance domain (joined in the query, never truncated).</param>
 /// <param name="Grantees">When non-empty, matches consents whose normalized grantee SID is in this set (capped at <see cref="MaxGranteeFilterCount"/>; takes precedence over <see cref="Grantee"/>).</param>
 public sealed record ConsentPageQuery(

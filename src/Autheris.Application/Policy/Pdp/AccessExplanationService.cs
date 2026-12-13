@@ -215,7 +215,7 @@ public sealed class AccessExplanationService(
         }
     }
 
-    /// <summary>Uniform NotFound for unknown, foreign-tenant, hidden or unresolvable objects (no existence oracle).</summary>
+    /// <summary>Uniform NotFound for unknown, hidden or unresolvable objects (no existence oracle).</summary>
     private async Task<(ExplainOutcome Outcome, TableMetadata? VisibleMetadata, TableMetadata? RawMetadata)> FindObjectAsync(SecurityPrincipalContext caller, string? objectName, CancellationToken ct)
     {
         if (!DatasetId.TryParse(objectName, out var id))

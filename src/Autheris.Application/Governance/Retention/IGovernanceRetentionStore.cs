@@ -4,11 +4,11 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 
-/// <summary>Retention deletes of governance history tables without a purge of their own (all tenants, batched).</summary>
+/// <summary>Retention deletes of governance history tables without a purge of their own (batched).</summary>
 public interface IGovernanceRetentionStore
 {
     /// <summary>
-    /// Deletes catalog changes older than <paramref name="cutoff"/>, always keeping the newest change of every tenant (the next change continues
+    /// Deletes catalog changes older than <paramref name="cutoff"/>, always keeping the newest change (the next change continues
     /// at <c>MAX(seq) + 1</c>), and the removal tombstones of <c>CATALOG_OBJECT_VERSIONS</c> whose change is no longer in the feed.
     /// Deletes at most <paramref name="batchSize"/> rows per table and returns the number of deleted rows.
     /// </summary>

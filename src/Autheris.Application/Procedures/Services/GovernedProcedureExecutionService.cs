@@ -461,7 +461,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
 
     private async Task AuditUnknownAsync(string? name, ClaimsPrincipal user, string traceId, CancellationToken ct)
     {
-        // only authenticated callers, rate limited per tenant and SID; anonymous (bypass) callers are not audited.
+        // only authenticated callers, rate limited per SID; anonymous (bypass) callers are not audited.
         var sid = user.GetUserSid();
         if (sid == null)
         {

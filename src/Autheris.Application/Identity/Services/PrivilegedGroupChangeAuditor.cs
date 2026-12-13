@@ -16,7 +16,7 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Resolves configured employee/internal group SIDs for a tenant so privileged group audits can flag changes to employee-access groups.
+/// Resolves configured employee/internal group SIDs so privileged group audits can flag changes to employee-access groups.
 /// </summary>
 public interface IEmployeeGroupLookup
 {
@@ -45,7 +45,7 @@ public sealed record PrivilegedGroupClassification(
 public sealed record ScimMembershipAuditItem(string MemberKey, string MemberType, string Operation);
 
 /// <summary>
-/// Classifies SCIM groups against tenant owner groups, configured employee groups, and role-mapped groups,
+/// Classifies SCIM groups against owner groups, configured employee groups, and role-mapped groups,
 /// enforcing fail-closed audit logging prior to mutation and dispatching notifications after commit.
 /// </summary>
 public sealed class PrivilegedGroupChangeAuditor

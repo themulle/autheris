@@ -39,7 +39,7 @@ public sealed class SqlDataSourceResolver
 
     /// <summary>
     /// Whether <paramref name="exception"/> is the governed SQL denial of a source that is not enabled (also one removed from the allowlist at run
-    /// time), not allowed for the tenant or not mapped, or the transport gate's refusal of a source that is unknown or not enabled (reached when
+    /// time) or not mapped, or the transport gate's refusal of a source that is unknown or not enabled (reached when
     /// the source is disabled between the rewrite and the gate). Such a source's datasets are hidden from the catalog, so a channel that answers
     /// a missing dataset with its own fixed denial (REST data, MCP query_dataset, OData) answers this one the same way.
     /// </summary>
@@ -65,17 +65,8 @@ public sealed class SqlDataSourceResolver
     public bool TryResolveAllowedDataSource(string? requested, out string resolved) =>
         EvaluateAllowed(requested, out resolved) == null;
 
-    private string? EvaluateAllowed(string? requested, out string resolved)
-    {
-        if (!TryResolveGloballyEnabled(requested, out resolved))
-        {
-            return DataSourceNotEnabledMessage;
-        }
-
-        return GovernedSqlExecutionService.IsDataSourceAllowedForTenant(_options.Value.WebSql, resolved, _logger)
-            ? null
-            : DataSourceNotEnabledMessage;
-    }
+    private string? EvaluateAllowed(string? requested, out string resolved) =>
+        TryResolveGloballyEnabled(requested, out resolved) ? null : DataSourceNotEnabledMessage;
 
     public string ResolveGloballyAllowedDataSource(string? requested)
     {
@@ -115,7 +106,7 @@ public sealed class SqlDataSourceResolver
         return false;
     }
 
-    /// <summary>The global enablement decision (<see cref="DataSourceEnablement"/>); the tenant allowlist is applied by the callers.</summary>
+    /// <summary>The global enablement decision (<see cref="DataSourceEnablement"/>).</summary>
     public static bool TryResolveGloballyAllowedDataSource(GatewayOptions gatewayOptions, string? requested, out string resolved) =>
         DataSourceEnablement.TryResolveEnabled(gatewayOptions, requested, out resolved);
 

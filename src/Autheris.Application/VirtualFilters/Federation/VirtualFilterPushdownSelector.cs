@@ -109,7 +109,7 @@ internal static class VirtualFilterPushdownSelector
 
     private static int EstimateUrlLength(HttpEndpointDescriptor descriptor, string parameter, IReadOnlyList<string> values)
     {
-        // Base + path + "?" + name + "=" + encoded values and separators, plus headroom for the tenant parameter.
+        // Base + path + "?" + name + "=" + encoded values and separators, plus headroom for further parameters.
         int length = descriptor.BaseUrl.Length + descriptor.PathTemplate.Length + parameter.Length + 2 + 64;
         foreach (var value in values)
         {

@@ -13,7 +13,7 @@ using Autheris.Domain.Model;
 
 /// <summary>
 /// Resolves physical base-table origins for semantic model virtual tables so facets and origin filters group semantic models
-/// next to their backing tables while respecting tenant boundaries (fail closed for foreign tenants).
+/// next to their backing tables (fail closed for a model outside the domain schema).
 /// </summary>
 public static class SemanticOriginResolver
 {

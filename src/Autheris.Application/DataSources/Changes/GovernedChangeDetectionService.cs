@@ -188,7 +188,7 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
 
         EnsurePrimaryKeyColumnsClear(metadata, decision);
 
-        // VF-11: on a scoped table (tenant column or row-level filter) a removal is only disclosed with a pre-image proving that the caller could see
+        // VF-11: on a scoped table (row-level filter) a removal is only disclosed with a pre-image proving that the caller could see
         // the row. A provider without pre-images cannot serve it, and it is refused before any change is read (never a silent drop of removals).
         if (IsScopedTable(metadata, decision) && !_versionProvider.ProvidesPreImages)
         {

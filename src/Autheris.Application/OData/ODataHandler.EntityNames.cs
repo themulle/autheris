@@ -48,7 +48,7 @@ public sealed partial class ODataHandler
             return baseName;
         }
 
-        // Group members the caller can never see (another tenant's domain, a foreign virtual table, a hidden transport) are dropped
+        // Group members the caller can never see (a foreign virtual table, a hidden transport) are dropped
         // before any decision, so they cost no decision call: a table left alone among the candidates keeps its base name.
         var candidates = CandidateTablesFor(principal, group);
         if (candidates.Count < 2)

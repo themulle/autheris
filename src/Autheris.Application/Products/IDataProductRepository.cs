@@ -11,7 +11,7 @@ public enum ProductWriteStatus { Created, Replaced, AlreadyExists, NotFound, Ver
 public sealed record ProductWriteOutcome(ProductWriteStatus Status, DataProduct? Product = null);
 
 /// <summary>
-/// Tenant-scoped store of data products and their definition history. Every statement carries the tenant predicate; a blank tenant throws.
+/// Store of data products and their definition history.
 /// <c>Version</c> is the revision counter of the product row (optimistic concurrency).
 /// </summary>
 public interface IDataProductRepository
@@ -21,12 +21,12 @@ public interface IDataProductRepository
     Task<DataProduct?> GetProductByIdAsync(System.Guid productId, CancellationToken ct = default) =>
         Task.FromResult<DataProduct?>(null);
 
-    /// <summary>Products of the tenant ordered by schema and name; <paramref name="afterKey"/> is the <c>schema/name</c> of the last item of the previous page.</summary>
+    /// <summary>Products ordered by schema and name; <paramref name="afterKey"/> is the <c>schema/name</c> of the last item of the previous page.</summary>
     Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default);
 
     /// <summary>
-    /// The scheduled views of every tenant, ordered by tenant, schema and name (keyset after <paramref name="after"/>). The only cross-tenant
-    /// read of the store: it serves the schedule worker, which loads each product under the product's own tenant.
+    /// All scheduled views, ordered by schema and name (keyset after <paramref name="after"/>). It serves the schedule worker, which loads
+    /// each due product.
     /// </summary>
     Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default);
 

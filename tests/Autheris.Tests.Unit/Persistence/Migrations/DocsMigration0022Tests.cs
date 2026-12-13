@@ -14,9 +14,16 @@ public sealed class DocsMigration0022Tests
     [Fact]
     public void Migration0022_GlobalTableAllowlistMatchesDocumentScope()
     {
-        GovernanceGlobalTables.IsGlobal("DOC_OFFICIAL_DOCUMENTS").ShouldBeTrue();
-        GovernanceGlobalTables.IsGlobal("DOC_TENANT_DOCUMENTS").ShouldBeFalse();
-        GovernanceGlobalTables.IsGlobal("DOC_TENANT_USAGE").ShouldBeFalse();
+        // One governance domain: official documents, user documents and the usage row carry no tenant column.
+        foreach (var sql in new[]
+                 {
+                     DocumentStoreSql.CreateOfficialPgSql, DocumentStoreSql.CreateOfficialSsSql,
+                     DocumentStoreSql.CreateUserPgSql, DocumentStoreSql.CreateUserSsSql,
+                     DocumentStoreSql.EnsureUsagePgSql, DocumentStoreSql.EnsureUsageSsSql,
+                 })
+        {
+            sql.ShouldNotContain("tenant_id", Case.Insensitive);
+        }
     }
 
     private static string FindRepoRoot()

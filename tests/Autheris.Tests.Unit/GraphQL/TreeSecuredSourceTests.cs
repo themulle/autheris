@@ -63,7 +63,6 @@ public sealed class TreeSecuredSourceTests
         [SecuredTreeHarness.OrdersId] = new TreeTableAccess(
             SecuredTreeHarness.Meta(SecuredTreeHarness.OrdersId),
             SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()),
-            "tenant_id",
             source)
     };
 
@@ -121,7 +120,6 @@ public sealed class TreeSecuredSourceTests
             [SecuredTreeHarness.ItemsId] = new TreeTableAccess(
                 SecuredTreeHarness.Meta(SecuredTreeHarness.ItemsId),
                 SecuredTreeHarness.Decision(SecuredTreeHarness.ItemsId, SecuredTreeHarness.ItemPolicy()),
-                null,
                 b)
         };
 

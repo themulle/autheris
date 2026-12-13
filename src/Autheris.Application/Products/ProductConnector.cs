@@ -82,7 +82,7 @@ public sealed class ProductConnector : IAutherisConnector
                 throw new ProductLoadException(ProductErrorCodes.Unavailable);
             }
 
-            // the router re-reads the product of the caller's tenant and loads or refuses per its mode; the key is that product's own result
+            // the router re-reads the product and loads or refuses per its mode; the key is that product's own result
             var route = await router.RouteAsync(productObject, ct).ConfigureAwait(false);
             var key = ProductSource.CacheKey(schema, name);
             if (route.Metadata is null || route.Metadata.Table != key)

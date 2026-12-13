@@ -9,7 +9,7 @@ using System.Text.Json;
 using Autheris.Application.Docs.Services;
 
 /// <summary>
-/// Sanitises untrusted tenant-provided catalog metadata using the shared rune filtering rules,
+/// Sanitises untrusted, externally provided catalog metadata using the shared rune filtering rules,
 /// Unicode NFC normalisation, and rune-boundary length capping.
 /// </summary>
 public static class DiscoveryTextSanitizer

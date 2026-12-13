@@ -137,7 +137,7 @@ public sealed partial class GovernedProcedureExecutionService
                 }
 
                 rule ??= new MaskingRule { RuleType = "REDACT" };
-                rule = Autheris.Application.Services.GatewayExecutionService.ScopeRuleForTenant(
+                rule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(
                     rule, _options.Value.DataMasking?.HmacKeyId);
             }
 

@@ -11,8 +11,8 @@ using Autheris.Domain.Model;
 public interface IProductResultRouter
 {
     /// <summary>
-    /// The routing of a query on <paramref name="table"/> for <paramref name="tenant"/>. The target is always the cached result of the
-    /// product (loaded per its mode); a missing, retired or foreign product, a product without a result and a result beyond
+    /// The routing of a query on <paramref name="table"/>. The target is always the cached result of the
+    /// product (loaded per its mode); a missing or retired product, a product without a result and a result beyond
     /// <c>MaxStaleness</c> fail with a <see cref="ProductLoadException"/>. There is no fallback to the base tables.
     /// </summary>
     Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, CancellationToken ct = default);

@@ -591,7 +591,6 @@ public class AccessPlanningService : IAccessPlanningService
     public async Task<AdminRegisterDatasourceResult> RegisterDatasourceAsync(
         AdminRegisterDatasourceRequest request,
         string adminSid,
-        bool isClusterAdmin = false,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);

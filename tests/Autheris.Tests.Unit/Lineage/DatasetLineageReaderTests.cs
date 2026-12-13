@@ -18,14 +18,13 @@ public sealed class DatasetLineageReaderTests
     private static LineageNode Node(string id, params string[] downstream) =>
         new(id, "Orders", LineageNodeType.Table, downstream, OwnerTeam: "sales-team");
 
-    private static Task<DatasetLineageView?> ReadAsync(ILineageGraphStore store, string dataset, string[] visible, bool clusterAdmin = false, LineageReadLimits? limits = null)
+    private static Task<DatasetLineageView?> ReadAsync(ILineageGraphStore store, string dataset, string[] visible, LineageReadLimits? limits = null)
     {
         var set = new HashSet<string>(visible, StringComparer.OrdinalIgnoreCase);
         return DatasetLineageReader.ReadAsync(
             store,
             (id, _) => Task.FromResult(set.Contains(id.ToString())),
             dataset,
-            clusterAdmin,
             limits ?? LineageReadLimits.Default,
             CancellationToken.None);
     }
@@ -78,11 +77,11 @@ public sealed class DatasetLineageReaderTests
     }
 
     [Fact]
-    public async Task ClusterAdmin_SeesForeignTenantNode_StillFilteredByVisibility()
+    public async Task VisibleNode_HidesInvisibleDownstream()
     {
         var store = new InMemoryLineageStore(Node("sales.dbo.foreign", "sales.dbo.hidden"));
 
-        var view = await ReadAsync(store, "sales.dbo.foreign", ["sales.dbo.foreign"], clusterAdmin: true);
+        var view = await ReadAsync(store, "sales.dbo.foreign", ["sales.dbo.foreign"]);
 
         view.ShouldNotBeNull();
         view.DownstreamNodes.ShouldBeEmpty();

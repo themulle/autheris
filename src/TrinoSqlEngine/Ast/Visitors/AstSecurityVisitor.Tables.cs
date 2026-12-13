@@ -19,7 +19,7 @@ namespace TrinoSqlEngine.Ast.Visitors;
 
 public sealed partial class AstSecurityVisitor : SqlAstRewriter
 {
-    /// <summary>True once a table of the statement received a tenant predicate or a row policy; see <see cref="Security.RowPolicyErrorGuard"/>.</summary>
+    /// <summary>True once a table of the statement received a row policy; see <see cref="Security.RowPolicyErrorGuard"/>.</summary>
     public bool RowPolicyApplied { get; private set; }
 
     /// <summary>
@@ -56,9 +56,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     }
 
     /// <summary>
-    /// Typed injection: the table becomes<c>(SELECT cataloged columns FROM [schema].[table] WHERE tenant AND policy)</c>.
-    /// The tenant predicate (binary-exact) always applies when the catalog declares a tenant column; the policy predicate
-    /// applies when the provider says so. Both are opaque <see cref="SecurityPredicateExpression"/> nodes.
+    /// Typed injection: the table becomes<c>(SELECT cataloged columns FROM [schema].[table] WHERE policy)</c>.
+    /// The policy predicate applies when the provider says so; it is an opaque <see cref="SecurityPredicateExpression"/> node.
     /// </summary>
     private SubqueryTableSource SecureTyped(NamedTableSource node)
     {

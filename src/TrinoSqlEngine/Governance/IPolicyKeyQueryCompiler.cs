@@ -10,7 +10,7 @@ using TrinoSqlEngine.Ast.Nodes;
 /// <summary>
 /// Issue #107 (107 C-7, A-3): turns a registered correlated<c>EXISTS</c> policy node into an equivalent, governed key
 /// query (<c>SELECT DISTINCT dep.pk ... WHERE dep.pk IS NOT NULL AND ...</c>). The key query is governed by the same
-/// <c>PolicySubqueryRewriter</c> as the <c>EXISTS</c> body, so the tenant wrapper of every physical table is guaranteed.
+/// <c>PolicySubqueryRewriter</c> as the <c>EXISTS</c> body.
 /// </summary>
 public interface IPolicyKeyQueryCompiler
 {

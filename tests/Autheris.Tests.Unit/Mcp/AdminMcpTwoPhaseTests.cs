@@ -253,7 +253,7 @@ public sealed class AdminMcpTwoPhaseTests
             DryRun: false);
 
         // Act
-        var result = await service.RegisterDatasourceAsync(request, AdminSid, isClusterAdmin: true);
+        var result = await service.RegisterDatasourceAsync(request, AdminSid);
 
         // Assert
         result.ShouldNotBeNull();

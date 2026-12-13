@@ -18,7 +18,7 @@ using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// The read decision of the semantic query path (#38, #1761): the PDP read decision on the backing table, then semantic-object
-/// (<c>semantic.&lt;tenant&gt;.&lt;model&gt;</c>, <c>products.&lt;tenant&gt;.semantic__&lt;model&gt;</c>) and metric (<c>metric:&lt;name&gt;</c>)
+/// (<c>semantic.&lt;domain_schema&gt;.&lt;model&gt;</c>, <c>products.&lt;domain_schema&gt;.semantic__&lt;model&gt;</c>) and metric (<c>metric:&lt;name&gt;</c>)
 /// consents. An explicit Deny on an involved semantic object or metric always wins; an Allow is projected onto the backing table and decided
 /// again through the full PDP. <see cref="SemanticMetricQueryService"/> executes with this decision, and discovery reports a model's access
 /// state from <see cref="DecideModelReadAsync"/>, so a model is never shown as granted when a query would be denied.
@@ -105,7 +105,7 @@ public sealed class SemanticModelAccessDecider
             return (tableDecision, false);
         }
 
-        // 2. Check metric-scoped consents ("metric:<metricName>") and semantic-object consents ("semantic.<tenant>.<model>").
+        // 2. Check metric-scoped consents ("metric:<metricName>") and semantic-object consents ("semantic.<domain_schema>.<model>").
         // Explicit Deny on any involved semantic object or metric always overrides a permissive table-level Allow (fail closed).
         if (_consentRepository != null)
         {

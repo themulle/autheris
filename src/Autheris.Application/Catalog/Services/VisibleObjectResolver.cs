@@ -10,7 +10,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
 /// <summary>
-/// One uniform "not found" for an object the caller cannot see: unknown, owned by another tenant, hidden by the catalog visibility rule,
+/// One uniform "not found" for an object the caller cannot see: unknown, hidden by the catalog visibility rule,
 /// or unresolvable (a lookup error). A caller learns nothing beyond "not found" (no existence oracle).
 /// </summary>
 internal static class VisibleObjectResolver

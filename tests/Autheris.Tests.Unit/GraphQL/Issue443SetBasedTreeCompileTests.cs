@@ -90,8 +90,8 @@ public sealed class Issue443SetBasedTreeCompileTests
 
         return new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Parents] = new(ParentsMeta(parentWithPk), parentDecision, "tenant_id"),
-            [Children] = new(ChildrenMeta(childIndexed, childWithPk), childDecision, "tenant_id"),
+            [Parents] = new(ParentsMeta(parentWithPk), parentDecision),
+            [Children] = new(ChildrenMeta(childIndexed, childWithPk), childDecision),
             [Grandchildren] = new(GrandchildrenMeta(), grandDecision)
         };
     }
@@ -264,7 +264,6 @@ public sealed class Issue443SetBasedTreeCompileTests
         access[Children] = new TreeTableAccess(
             originalChildAccess.Metadata,
             originalChildAccess.Decision,
-            null,
             new TreeSecuredSource("SELECT id, parent_id, ts, value, tenant_id, secret FROM secured_children",
                 System.Collections.Immutable.ImmutableArray<TrinoSqlEngine.Ast.Emit.BoundParameter>.Empty,
                 TrinoSqlEngine.TargetSqlDialect.SqlServer));

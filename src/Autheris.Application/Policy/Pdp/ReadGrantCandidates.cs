@@ -51,7 +51,7 @@ public sealed class ReadGrantCandidates
 
     internal bool ContainsTargeted(TableIdentifier table) => _targeted.Contains(table);
 
-    /// <summary>Reads the active consents of <paramref name="subjects"/> in <paramref name="tenant"/> once and keeps the Allow grant targets.</summary>
+    /// <summary>Reads the active consents of <paramref name="subjects"/> once and keeps the Allow grant targets.</summary>
     public static async Task<ReadGrantCandidates> LoadAsync(
         IConsentRepository consentRepository,
         IEnumerable<Sid> subjects,

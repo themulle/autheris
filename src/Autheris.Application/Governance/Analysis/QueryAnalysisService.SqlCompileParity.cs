@@ -307,12 +307,4 @@ public sealed partial class QueryAnalysisService
         GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.SyntaxError),
         QueryName: queryName,
         BlocksExecution: true);
-
-    /// <summary>
-    /// A simulated target is evaluated inside the caller's tenant only: a target of another (or an unresolved) tenant is refused
-    /// before any compile or catalog read.
-    /// </summary>
-    private static void EnsureTargetInCallerTenant(ClaimsPrincipal caller, ClaimsPrincipal target)
-    {
-    }
 }

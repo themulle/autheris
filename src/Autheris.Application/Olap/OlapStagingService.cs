@@ -753,7 +753,7 @@ public sealed partial class OlapStagingService(
         try
         {
             DataSourceAllowlistGuard.EnsureAllowed(
-                gatewayOptions.Value,                 meta.Identifier.Domain);
+                gatewayOptions.Value, meta.Identifier.Domain);
         }
         catch (WebSqlPolicyException)
         {
@@ -779,7 +779,7 @@ public sealed partial class OlapStagingService(
         // counts; only the typed row policy and whole identifiers of the decision's row filter do.
         try
         {
-            Autheris.Application.DataSources.Services.RequiredFilterColumnRule.Enforce(meta, decision, clientConstrainedColumns: null, tenantColumnCounts: true);
+            Autheris.Application.DataSources.Services.RequiredFilterColumnRule.Enforce(meta, decision, clientConstrainedColumns: null);
         }
         catch (TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException ex)
         {

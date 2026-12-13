@@ -109,7 +109,7 @@ public sealed class GrantListServiceViewResolutionTests
     {
         var context = Context(role: "GovernanceAdmin", groupStatus: GroupResolutionStatus.Degraded);
 
-        (await ResolveAsync(new GrantListHarness(), Caller(context, clusterAdmin: true))).View.ShouldBe(GrantListView.Self);
+        (await ResolveAsync(new GrantListHarness(), Caller(context))).View.ShouldBe(GrantListView.Self);
     }
 
     [Fact]

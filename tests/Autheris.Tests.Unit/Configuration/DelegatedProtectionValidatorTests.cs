@@ -238,8 +238,7 @@ public sealed class DelegatedProtectionValidatorTests
         var ex = await Should.ThrowAsync<ValidationException>(() =>
             delegatedSvc.RegisterDatasourceAsync(
                 new AdminRegisterDatasourceRequest("orders", "uc-prod"),
-                "S-1-5-21-ADM",
-                isClusterAdmin: true));
+                "S-1-5-21-ADM"));
         ex.Message.ShouldContain(DelegatedProtectionValidator.ErrorCode);
 
         var defenceInDepthSvc = new AccessPlanningService(
@@ -248,8 +247,7 @@ public sealed class DelegatedProtectionValidatorTests
 
         var ok = await defenceInDepthSvc.RegisterDatasourceAsync(
             new AdminRegisterDatasourceRequest("orders", "uc-prod"),
-            "S-1-5-21-ADM",
-            isClusterAdmin: true);
+            "S-1-5-21-ADM");
         ok.DatasourceId.ShouldBe("uc-prod.orders");
     }
 

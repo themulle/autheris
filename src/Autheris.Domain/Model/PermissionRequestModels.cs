@@ -63,7 +63,7 @@ public sealed record MigrationPurgeReportEntry(
     DateTimeOffset PurgedAt,
     DateTimeOffset? AuditedAt);
 
-/// <summary>Archived tenant ledger head captured before a D13 purge.</summary>
+/// <summary>Archived grant-record ledger head captured before a D13 purge.</summary>
 public sealed record GrantRecordHeadArchiveEntry(
     string Step,
     long LastSeq,

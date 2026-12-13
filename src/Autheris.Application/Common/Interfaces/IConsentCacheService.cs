@@ -86,9 +86,9 @@ public interface IConsentCacheService
 /// </summary>
 /// <param name="Epoch">The table's invalidation epoch.</param>
 /// <param name="LocalGlobalGeneration">The node-local global invalidation generation.</param>
-/// <param name="LocalTenantGeneration">The node-local tenant invalidation generation.</param>
+/// <param name="LocalTenantGeneration">Not set by the cache (always 0).</param>
 /// <param name="ClusterGlobalGeneration">The cluster-wide global invalidation generation.</param>
-/// <param name="ClusterTenantGeneration">The cluster-wide tenant invalidation generation.</param>
+/// <param name="ClusterTenantGeneration">Not set by the cache (always 0).</param>
 /// <param name="ClusterGenerationsKnown">False when the cluster generations could not be read; the decision is then not shared.</param>
 /// <param name="Catalog">The catalog version, when the cache keys decisions by catalog version.</param>
 public readonly record struct ConsentCacheLoadSnapshot(

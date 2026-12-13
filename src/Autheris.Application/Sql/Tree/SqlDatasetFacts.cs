@@ -36,7 +36,7 @@ public sealed record SqlDatasetFactsContext(
 /// can see in the catalog of the channel get an entry (an invisible table is left out, never named), descriptions are the
 /// fixed constants shared with <c>describe_my_access</c>, and neither the statement nor any parameter or value is echoed.
 /// <c>RowFilterApplied</c> means "a row filter defined by the data owner or by consent applies to you", not "all rows are
-/// returned"; tenant isolation, virtual and mandatory filters are intentionally not reported.
+/// returned"; virtual and mandatory filters are intentionally not reported.
 /// </summary>
 public static class SqlDatasetFacts
 {

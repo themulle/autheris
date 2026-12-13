@@ -31,7 +31,7 @@ public sealed record SqlSlot(
     BindFamily? RequiredFamily = null);
 
 /// <summary>
-/// Value-free cached compile output (INV-12). It holds the SQL text and slot descriptors; tenant, policy and
+/// Value-free cached compile output (INV-12). It holds the SQL text and slot descriptors; policy and
 /// mask values are rebound from the current request on every hit. It is only created from verified output.
 /// </summary>
 public sealed record CompiledSqlTemplate(
@@ -252,7 +252,7 @@ public sealed class CompiledSqlTemplateCache
         }
         finally
         {
-            System.Buffers.ArrayPool<char>.Shared.Return(rented, clearArray: true);   // holds the key material (tenant, policy)
+            System.Buffers.ArrayPool<char>.Shared.Return(rented, clearArray: true);   // holds the key material (policy values)
         }
     }
 
@@ -277,7 +277,7 @@ public sealed class CompiledSqlTemplateCache
             }
             finally
             {
-                System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true);   // holds the key material (tenant, policy)
+                System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true);   // holds the key material (policy values)
             }
         }
 
@@ -379,7 +379,7 @@ public sealed class CompiledSqlTemplateCache
 
 /// <summary>
 /// Canonical serialization of the entire <see cref="CompileRequest"/>. Every property takes part, so a new
-/// property can never be forgotten: an unknown property type throws. Providers, catalog and the tenant value are excluded; they
+/// property can never be forgotten: an unknown property type throws. Providers, catalog and the bound values are excluded; they
 /// are validated per table on a hit (policy shape fingerprints) or rebound (values).
 /// </summary>
 public static class CompileCacheKey

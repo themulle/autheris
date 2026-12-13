@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// I1 compatibility feed (99 D-A13): keeps the existing at-most-once webhook behaviour working from the durable
-/// stream. Decoded stream deliveries of MSSQL-tracked tables are mapped to <see cref="CdcEvent"/> (opaque id, tenant attribution) and handed to
+/// stream. Decoded stream deliveries of MSSQL-tracked tables are mapped to <see cref="CdcEvent"/> (opaque id) and handed to
 /// a sink. It runs only on the replica holding the lease <c>cdc:webhook:compat</c> (outbox dedupe on <c>event_id</c> covers a takeover) and is
 /// replaced by durable consumers in I2. Without a registered stream store it is inert.
 /// </summary>

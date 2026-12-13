@@ -8,13 +8,12 @@ using Autheris.Domain.Options;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Admission control for OLAP requests, taken BEFORE the first source read: a global cap (<c>DuckDbOlap:MaxConcurrentQueries</c>) and a
-/// per-tenant cap (<c>DuckDbOlap:MaxConcurrentQueriesPerTenant</c>), so one tenant cannot hold every slot and staged rows of
-/// unbounded concurrent requests cannot pile up in gateway memory.
+/// Admission control for OLAP requests, taken BEFORE the first source read: a global cap (<c>DuckDbOlap:MaxConcurrentQueries</c>), so staged
+/// rows of unbounded concurrent requests cannot pile up in gateway memory.
 /// </summary>
 public interface IOlapRequestLimiter
 {
-    /// <summary>Returns a lease that must be disposed, or <c>null</c> when the tenant or the gateway is at capacity (answer 429).</summary>
+    /// <summary>Returns a lease that must be disposed, or <c>null</c> when the gateway is at capacity (answer 429).</summary>
     Task<IDisposable?> TryAcquireAsync(CancellationToken ct);
 }
 

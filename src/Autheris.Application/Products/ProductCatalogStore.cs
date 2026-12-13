@@ -30,7 +30,7 @@ public interface IProductCatalogStore
 }
 
 /// <summary>
-/// Product-only catalog write: accepts nothing but the product identity of the tenant (see <see cref="ProductSource.EnsureProductObject"/>).
+/// Product-only catalog write: accepts nothing but a product identity (see <see cref="ProductSource.EnsureProductObject"/>).
 /// The regular catalog write path keeps rejecting the reserved product source.
 /// </summary>
 public interface IProductCatalogObjectWriter
@@ -39,8 +39,8 @@ public interface IProductCatalogObjectWriter
 }
 
 /// <summary>
-/// Catalog persistence of data products over the regular catalog write path: the product object is an ordinary tenant-scoped table
-/// (<c>products.t_&lt;tenanthash&gt;.&lt;schema&gt;__&lt;name&gt;</c>), so discovery, the decision point, the consent workflow and the TABLES reports
+/// Catalog persistence of data products over the regular catalog write path: the product object is an ordinary table
+/// (<c>products.t_&lt;domainhash&gt;.&lt;schema&gt;__&lt;name&gt;</c>), so discovery, the decision point, the consent workflow and the TABLES reports
 /// see it like any other object. The write is idempotent: repeating it after a failure converges to the same state.
 /// </summary>
 public sealed class ProductCatalogStore(

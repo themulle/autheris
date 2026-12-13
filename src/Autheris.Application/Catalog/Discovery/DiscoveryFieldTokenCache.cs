@@ -22,7 +22,7 @@ internal static class DiscoveryFieldTokenCache
     // per table has about 400,000 distinct fields, so the working set of such a catalog fits one generation.
     internal const int MaxEntriesPerGeneration = 1 << 20;
 
-    // A pure memo of a function of the text (like the sanitizer's source description cache): nothing host-, tenant- or caller-specific
+    // A pure memo of a function of the text (like the sanitizer's source description cache): nothing host- or caller-specific
     // is held, so one process-wide instance is safe to share between hosts.
     private static readonly Generations Cache = new();
 

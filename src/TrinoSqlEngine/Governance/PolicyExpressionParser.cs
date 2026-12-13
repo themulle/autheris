@@ -44,7 +44,7 @@ public sealed record PolicyParseContext(
     /// <summary>Catalog for correlated subqueries; without it every subquery is rejected.</summary>
     public ITableCatalog? Catalog { get; init; }
 
-    /// <summary>Cache partition (for example the tenant): one partition cannot evict another's entries.</summary>
+    /// <summary>Cache partition: one partition cannot evict another's entries.</summary>
     public string? CachePartition { get; init; }
 
     /// <summary>
@@ -314,7 +314,7 @@ public sealed class PolicyExpressionParser : IPolicyExpressionParser
     /// <summary>
     /// 17 item 2: in Oracle the empty string is NULL.<c>NOT (col = :p)</c>, <c>CASE ... ELSE</c> and <c>COALESCE</c>
     /// over a string parameter turn into a looser predicate when the value is empty. The Oracle binder already rejects an empty
-    /// tenant or policy string; this closes the same hole at parse time (defense in depth) because any string parameter can be
+    /// policy string; this closes the same hole at parse time (defense in depth) because any string parameter can be
     /// empty by configuration.
     /// </summary>
     private static void RejectEmptyStringSensitiveForms(Expression shaped, PolicyParseContext context, IReadOnlyDictionary<string, PolicyValue> literals)

@@ -7,7 +7,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Tenant-scoped catalog lookup port that avoids full catalog scans on per-request hot paths while enforcing strict tenant isolation.
+/// Catalog lookup port that avoids full catalog scans on per-request hot paths.
 /// </summary>
 public interface ICatalogLookup
 {

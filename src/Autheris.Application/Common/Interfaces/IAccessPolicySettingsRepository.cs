@@ -12,7 +12,7 @@ public sealed record AccessPolicyWriteResult(
     public bool Succeeded => Status is AccessPolicyWriteStatus.Created or AccessPolicyWriteStatus.Updated;
 }
 
-/// <summary>Tenant-isolated persistence for tenant access policy overrides (<c>access_policy_settings</c>).</summary>
+/// <summary>Persistence for the access policy overrides of the governance domain (<c>access_policy_settings</c>).</summary>
 public interface IAccessPolicySettingsRepository
 {
     Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default);

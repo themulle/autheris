@@ -8,8 +8,8 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Resolves the backing <see cref="DataProduct"/> for product catalog entries and tenant-owned semantic model virtual tables.
-/// Never resolves a foreign tenant's semantic virtual table (fail closed).
+/// Resolves the backing <see cref="DataProduct"/> for product catalog entries and semantic model virtual tables
+/// of the domain schema. Never resolves a semantic virtual table outside it (fail closed).
 /// </summary>
 internal static class SemanticModelProductLookup
 {

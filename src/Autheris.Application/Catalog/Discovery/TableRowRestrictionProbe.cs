@@ -140,7 +140,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
         return true;
     }
 
-    /// <summary>Any profile of the tenant whose scope or binding target covers the table (mandatory Virtual Filters and hard row policies).</summary>
+    /// <summary>Any profile whose scope or binding target covers the table (mandatory Virtual Filters and hard row policies).</summary>
     private static bool HasVirtualFilterProfile(VirtualFilterSnapshot snapshot, TableIdentifier table)
     {
         foreach (var profile in snapshot.Profiles)

@@ -128,7 +128,7 @@ public sealed class SrH03DatasourceSecretRefTests
         var request = new AdminRegisterDatasourceRequest("crane", "telemetry",
             Auth: new DatasourceAuthDto("apiKey", SecretRef: "ConnectionStrings:Default"));
 
-        await Should.ThrowAsync<ArgumentException>(() => service.RegisterDatasourceAsync(request, "S-1-5-21-1-500", isClusterAdmin: true));
+        await Should.ThrowAsync<ArgumentException>(() => service.RegisterDatasourceAsync(request, "S-1-5-21-1-500"));
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed class SrH03DatasourceSecretRefTests
         var request = new AdminRegisterDatasourceRequest("crane", "telemetry",
             Auth: new DatasourceAuthDto("apiKey", SecretRef: "datasource:other-domain:crane:auth_secret"));
 
-        await Should.ThrowAsync<ArgumentException>(() => service.RegisterDatasourceAsync(request, "S-1-5-21-1-500", isClusterAdmin: true));
+        await Should.ThrowAsync<ArgumentException>(() => service.RegisterDatasourceAsync(request, "S-1-5-21-1-500"));
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class SrH03DatasourceSecretRefTests
         var request = new AdminRegisterDatasourceRequest("crane", "telemetry",
             Auth: new DatasourceAuthDto("apiKey", SecretRef: "datasource:telemetry:_gitsync:crane:api-key"));
 
-        await Should.ThrowAsync<ArgumentException>(() => service.RegisterDatasourceAsync(request, "S-1-5-21-1-500", isClusterAdmin: true));
+        await Should.ThrowAsync<ArgumentException>(() => service.RegisterDatasourceAsync(request, "S-1-5-21-1-500"));
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class SrH03DatasourceSecretRefTests
         var request = new AdminRegisterDatasourceRequest("crane", "telemetry",
             Auth: new DatasourceAuthDto("apiKey", SecretRef: "datasource:telemetry:crane:auth_secret"));
 
-        var result = await service.RegisterDatasourceAsync(request, "S-1-5-21-1-500", isClusterAdmin: true);
+        var result = await service.RegisterDatasourceAsync(request, "S-1-5-21-1-500");
         result.SecretRef.ShouldBe("datasource:telemetry:crane:auth_secret");
     }
 
@@ -198,7 +198,7 @@ public sealed class SrH03DatasourceSecretRefTests
         var request = new AdminRegisterDatasourceRequest("crane", "telemetry",
             BaseUrl: "not-a-valid-uri");
 
-        await Should.ThrowAsync<ArgumentException>(() => service.RegisterDatasourceAsync(request, "S-1-5-21-1-500", isClusterAdmin: true));
+        await Should.ThrowAsync<ArgumentException>(() => service.RegisterDatasourceAsync(request, "S-1-5-21-1-500"));
     }
 
     [Theory]
@@ -212,7 +212,7 @@ public sealed class SrH03DatasourceSecretRefTests
         var request = new AdminRegisterDatasourceRequest("crane", "telemetry",
             BaseUrl: restrictedUrl);
 
-        await Should.ThrowAsync<System.Security.SecurityException>(() => service.RegisterDatasourceAsync(request, "S-1-5-21-1-500", isClusterAdmin: true));
+        await Should.ThrowAsync<System.Security.SecurityException>(() => service.RegisterDatasourceAsync(request, "S-1-5-21-1-500"));
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public sealed class SrH03DatasourceSecretRefTests
         var request = new AdminRegisterDatasourceRequest("crane", "telemetry",
             BaseUrl: "https://admin:super-secret-password@api.example.com/v1");
 
-        var result = await service.RegisterDatasourceAsync(request, "S-1-5-21-1-500", isClusterAdmin: true);
+        var result = await service.RegisterDatasourceAsync(request, "S-1-5-21-1-500");
         result.DatasourceId.ShouldBe("telemetry.crane");
 
         var capturedAudit = auditWriter.Entries.ShouldHaveSingleItem();

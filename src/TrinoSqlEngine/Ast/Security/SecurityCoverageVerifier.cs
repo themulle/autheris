@@ -28,7 +28,7 @@ public sealed class SecurityCoverageException : SecurityException
 /// <param name="Catalog">Optional catalog part (Unity Catalog); when set the canonical name has three parts.</param>
 /// <param name="Table">Catalog canonical table name (exact case).</param>
 /// <param name="RootPredicates">Predicates required when the table is referenced by the user query.</param>
-/// <param name="PolicySubqueryPredicates">Predicates required when the table is referenced inside a policy subquery (none since the tenant removal; kept for the proof shape).</param>
+/// <param name="PolicySubqueryPredicates">Predicates required when the table is referenced inside a policy subquery (none today; kept for the proof shape).</param>
 /// <param name="MaskedColumns">Canonical names of columns that must be projected as <see cref="MaskExpression"/> (never raw).</param>
 /// <param name="CatalogColumns">Canonical names of the cataloged columns; a secured derived table may project only these (CR-ADG-06). Null: any named column.</param>
 /// <param name="PolicyColumns">Lower-case names of the columns the applicable row-policy predicate references; an assignment to one of them is rejected.</param>

@@ -1016,11 +1016,11 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     /// <summary>
     /// Issue #127: the only producer of column levels for MCP dataset description. The level is the one the
     /// data path resolves for the same caller: token scopes from the claims overload (as <c>TableAccessPolicy</c>), consents
-    /// of the caller's tenant, <see cref="Autheris.Domain.Interfaces.IConsentResolutionService"/> and
+    /// of the caller, <see cref="Autheris.Domain.Interfaces.IConsentResolutionService"/> and
     /// <c>GetEffectiveColumnAccess</c>. A caller with an access status other than GRANTED (feature
     /// <c>ReleaseProfileToCatalogViewers</c>) gets the catalog baseline lowered by Deny-effect consents; a GRANTED caller whose
     /// decision is denied, and any resolution failure, yields Deny for every column. Nothing is cached across callers: a cache
-    /// key here would have to include tenant, user SID and the hash of groups, roles and scopes.
+    /// key here would have to include user SID and the hash of groups, roles and scopes.
     /// </summary>
     private IReadOnlyDictionary<string, Autheris.Domain.Interfaces.ColumnAccessLevel> ResolveColumnLevels(
         ClaimsPrincipal principal,
@@ -1041,7 +1041,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         ClaimsPrincipal principal, GatewayOptions? gatewayOptions, IConsentRepository consentRepository, IConsentApprovalRepository? approvalRepository, ILogger? logger, CancellationToken ct)
     {
         var roles = principal.GetUserRoles();
-        // The caller class comes from the canonical resolver; a GovernanceAdmin without a resolvable tenant is no administrator.
+        // The caller class comes from the canonical resolver.
         var scope = CallerScopeResolver.Resolve(principal);
         if (logger != null)
         {
@@ -1199,7 +1199,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
 
     /// <summary>
     /// The domain, schema and table <c>describe_dataset</c> shows: the parts of the short name for a product (<c>products</c>, schema, name) and a
-    /// semantic model (<c>semantic</c>, empty schema, model), otherwise the catalog identity. The tenant schema is never shown (#1762).
+    /// semantic model (<c>semantic</c>, empty schema, model), otherwise the catalog identity. The domain schema is never shown (#1762).
     /// </summary>
     internal static (string Domain, string Schema, string Table) ShownParts(TableIdentifier id) =>
         Autheris.Application.Catalog.CatalogObjectNames.TryShortParts(id, out var schema, out var name)
@@ -1252,7 +1252,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
 
     /// <summary>
     /// The dataset a tool argument names for the caller: a <c>domain.schema.table</c> id, or a short product or semantic-model name (also a bare
-    /// model name) resolved in the caller's own tenant (#1762).
+    /// model name) resolved in the domain schema (#1762).
     /// </summary>
     internal static bool TryParseDatasetFor(ClaimsPrincipal principal, string? dataset, out TableIdentifier id) =>
         Autheris.Application.Catalog.CatalogObjectNames.TryParseStrict(dataset, allowBareModelName: true, out id);

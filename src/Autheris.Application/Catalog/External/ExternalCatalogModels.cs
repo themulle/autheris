@@ -37,7 +37,7 @@ public sealed record CatalogChangesFeedResult(
     bool CursorExpired = false);
 
 /// <summary>
-/// Persistence contract for tenant-partitioned catalog object version hashes and monotonic change feed rows.
+/// Persistence contract for catalog object version hashes and monotonic change feed rows.
 /// </summary>
 public interface ICatalogChangeStore
 {

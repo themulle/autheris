@@ -11,7 +11,6 @@ using Autheris.Application.Mcp.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -95,7 +94,6 @@ internal static class CatalogDatasetDetailIncludes
                     store,
                     async (id, token) => await discoveryService.GetDatasetDetailAsync(id, context, token).ConfigureAwait(false) != null,
                     table.ToString(),
-                    GatewayAdminPolicy.IsGatewayAdmin(httpContext.User),
                     LineageReadLimits.Default,
                     ct).ConfigureAwait(false);
             detail = detail with

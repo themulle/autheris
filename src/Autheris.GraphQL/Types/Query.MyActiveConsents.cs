@@ -156,8 +156,7 @@ public sealed partial class Query
             context,
             IsServicePrincipal: false,
             HasConsentReadAppRole: false,
-            IsConsentReviewer: false,
-            IsCanonicalClusterAdmin: GatewayAdminPolicy.IsGatewayAdmin(principal));
+            IsConsentReviewer: false);
         return (caller, context.UserSid.Value);
     }
 

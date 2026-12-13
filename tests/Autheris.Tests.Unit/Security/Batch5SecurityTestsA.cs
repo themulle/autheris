@@ -208,7 +208,7 @@ public sealed class Batch5SecurityTestsA
 
         var ticket = Assert.Single(service.GetPendingTickets());
         var approvalId = ticket.ApprovalId;
-        var approverContext = new HitLApproverContext(approverSid, [approverSid], IsCrossTenantAdmin: false);
+        var approverContext = new HitLApproverContext(approverSid, [approverSid]);
 
         // Act: approver supplies no TOTP code even though they have an enrolled secret
         var result = await service.ApproveStepUpRequestAsync(approvalId, approverContext, totpCode: null);

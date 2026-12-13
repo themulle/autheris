@@ -321,7 +321,7 @@ public static class GovernedConnectorReader
 
     /// <summary>
     /// Denied columns are stripped; catalog-sensitive columns are masked unless an explicit Clear rule exists; a column
-    /// the source did not return is null. HMAC rules are tenant-scoped (SEC D-3).
+    /// the source did not return is null. HMAC rules carry their effective key id (SEC D-3).
     /// </summary>
     public static Dictionary<string, object?> ProjectRow(
         IReadOnlyDictionary<string, object?> rawRow,
@@ -364,7 +364,7 @@ public static class GovernedConnectorReader
                 var rule = metadata.ColumnMaskingRules.TryGetValue(col.ColumnName, out var mRule)
                     ? mRule
                     : new MaskingRule { RuleType = "REDACT" };
-                rule = GatewayExecutionService.ScopeRuleForTenant(rule, policy.HmacKeyId);
+                rule = GatewayExecutionService.WithEffectiveHmacKeyId(rule, policy.HmacKeyId);
                 value = policy.MaskingProvider.MaskValue(col.ColumnName, value, rule);
             }
 

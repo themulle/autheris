@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Autheris.Domain.Model;
 
-/// <summary>Immutable read view of one tenant's manifest: lookups by metric and model name (case-insensitive), listing and version.</summary>
+/// <summary>Immutable read view of the manifest: lookups by metric and model name (case-insensitive), listing and version.</summary>
 internal sealed class SemanticCatalogPartition
 {
     internal const string DefaultVersion = "1.0";

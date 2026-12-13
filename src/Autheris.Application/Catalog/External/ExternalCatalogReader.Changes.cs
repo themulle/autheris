@@ -64,8 +64,8 @@ public sealed partial class ExternalCatalogReader
         //
         // Expiry is decided from the window rows themselves (a purge gap before the first row, see CatalogChangesFeedResult), never from a
         // separate MIN(seq) read, so it cannot race the retention purge. It is reported only together with a change the caller may see: a
-        // purge gap followed by hidden changes alone is not answered with 410 (that would let a free sinceSeq probe the tenant's retained floor,
-        // which in a quiet tenant is its head, or tell a caller that something it cannot see changed). Without a visible change the page is
+        // purge gap followed by hidden changes alone is not answered with 410 (that would let a free sinceSeq probe the retained floor,
+        // which in a quiet catalog is its head, or tell a caller that something it cannot see changed). Without a visible change the page is
         // otherwise answered exactly like a page without a gap; a cursor carries the gap sealed, so the 410 still arrives with the first visible
         // change after it and no visible change is ever skipped silently.
         var items = new List<ExternalCatalogChangeDto>(clampedLimit);

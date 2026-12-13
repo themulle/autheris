@@ -19,13 +19,11 @@ using Microsoft.Extensions.Options;
 /// Issue #223 / Production implementation of<see cref="ICrossSourceRowReader"/> that executes
 /// real parameterized queries against the target data source via <see cref="ISqlConnectionFactory"/>.
 /// <para>VF-02: the statement is built from catalog-checked identifiers only (quoted per dialect, no <c>SELECT *</c>), every value is bound
-/// with the dialect's marker style, a tenanted target always gets a bound tenant predicate, and the database session (tenant and user)
-/// is initialized before the read, so database-side row security applies.</para>
+/// with the dialect's marker style, and the database session (user) is initialized before the read, so database-side row security
+/// applies.</para>
 /// </summary>
 public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
 {
-    private const string TenantParameter = "vf_tenant";
-
     private readonly ISqlConnectionFactory _connectionFactory;
     private readonly IOptions<GatewayOptions> _gatewayOptions;
     private readonly IDbSessionContextInitializer _sessionInitializer;

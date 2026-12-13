@@ -15,7 +15,7 @@ using Autheris.Domain.Model;
 /// <summary>
 /// The single source of the bulk-stream keyset cursor binding. The streaming endpoint (issuing <c>nextCursor</c>) and
 /// <see cref="GovernedTableReadPlanner.PlanKeysetStream"/> (verifying the supplied cursor) both build the context here, so
-/// an issued cursor verifies on the continuation request and only there: same tenant, same caller, same table
+/// an issued cursor verifies on the continuation request and only there: same caller, same table
 /// (domain, schema, name), same key columns and direction, and the same filter and projection.
 /// </summary>
 public static class KeysetCursorContextFactory
@@ -38,7 +38,6 @@ public static class KeysetCursorContextFactory
     }
 
     /// <summary>Builds the bulk-stream cursor context.</summary>
-    /// <param name="tenantId">The request tenant id value.</param>
     /// <param name="metadata">The table being streamed (its identifier names domain, schema and table).</param>
     /// <param name="keyColumns">The resolved seek key (primary key, else the first unique index).</param>
     /// <param name="callerSid">The caller SID the cursor is issued to.</param>
@@ -66,8 +65,7 @@ public static class KeysetCursorContextFactory
             RequestHash: ComputeRequestHash(request.Filter, request.Select));
     }
 
-    /// <summary>Builds the GraphQL keyset cursor context binding tenant, table, caller SID, and query shape.</summary>
-    /// <param name="tenantId">The request tenant id value.</param>
+    /// <summary>Builds the GraphQL keyset cursor context binding table, caller SID, and query shape.</summary>
     /// <param name="metadata">The table being queried.</param>
     /// <param name="keyColumns">The resolved seek key columns.</param>
     /// <param name="callerSid">The caller SID the cursor is issued to.</param>
@@ -97,10 +95,9 @@ public static class KeysetCursorContextFactory
     }
 
     /// <summary>
-    /// Builds the REST data API (<c>GET /api/v1/data/...</c>) keyset cursor context: tenant, caller, table, key, directions and the request
+    /// Builds the REST data API (<c>GET /api/v1/data/...</c>) keyset cursor context: caller, table, key, directions and the request
     /// shape (filter text and projection). The request hash carries its own surface tag, so a GraphQL or bulk-stream cursor never verifies here.
     /// </summary>
-    /// <param name="tenantId">The request tenant id value.</param>
     /// <param name="metadata">The table being read.</param>
     /// <param name="keyColumns">The resolved seek key columns.</param>
     /// <param name="callerSid">The caller SID the cursor is issued to.</param>
@@ -130,11 +127,10 @@ public static class KeysetCursorContextFactory
     }
 
     /// <summary>
-    /// Builds the OData <c>$skiptoken</c> context: tenant, caller, entity set (domain, schema, table), key, directions and the request shape
+    /// Builds the OData <c>$skiptoken</c> context: caller, entity set (domain, schema, table), key, directions and the request shape
     /// (<c>$filter</c> text and <c>$select</c>). The request hash carries the surface tag <c>odata</c>, so a REST, GraphQL or bulk-stream cursor
     /// never verifies as a skip token and the other way round.
     /// </summary>
-    /// <param name="tenantId">The request tenant id value.</param>
     /// <param name="metadata">The table being read.</param>
     /// <param name="keyColumns">The resolved seek key columns.</param>
     /// <param name="callerSid">The caller SID the token is issued to.</param>

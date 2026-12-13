@@ -13,7 +13,7 @@ public sealed record ProductListPage<T>(IReadOnlyList<T> Items, string? NextAfte
 /// <summary>
 /// The shared scan of the product listings. Visibility is decided per product, so a page is filled from the repository in key order
 /// and every row is judged by the caller's selector. The cursor is the scan position (the key of the last row examined, visible or not),
-/// protected and bound to the tenant and the caller, so it never reveals a row the caller may not see. Each request examines at most
+/// protected and bound to the caller, so it never reveals a row the caller may not see. Each request examines at most
 /// <see cref="MaxScanRows"/> rows; when that budget runs out first the page is returned short, possibly empty, with a cursor that
 /// continues the scan, so the listing is complete and never ends before the repository is exhausted.
 /// </summary>

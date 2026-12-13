@@ -88,7 +88,7 @@ public sealed partial class DataProductService(
     }
 
     /// <summary>
-    /// One page of the products the caller may view. The returned cursor is opaque, bound to the tenant and the caller, and marks the scan
+    /// One page of the products the caller may view. The returned cursor is opaque, bound to the caller, and marks the scan
     /// position; a page may hold fewer than <paramref name="limit"/> items, or none, while the cursor is set. The listing is complete once it is null.
     /// </summary>
     /// <exception cref="InvalidCursorException"><paramref name="afterCursor"/> is not a cursor issued to this caller.</exception>

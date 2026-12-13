@@ -16,7 +16,7 @@ public readonly record struct ListParameterLimits(int ConfiguredMaxValues, int M
     /// <summary>Hard ceiling of the raw array length, whatever the configuration.</summary>
     public const int RawListCeiling = 100_000;
 
-    /// <summary>Headroom below the dialect bind budget (owner decision Q-128-1): the budget also holds tenant, policy and literal binds.</summary>
+    /// <summary>Headroom below the dialect bind budget (owner decision Q-128-1): the budget also holds policy and literal binds.</summary>
     public const int BindBudgetHeadroom = 100;
 
     /// <summary>Hard ceiling of the raw array length: <c>min(10 x configured, 100,000)</c>checked before any element is read.</summary>

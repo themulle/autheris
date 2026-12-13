@@ -35,18 +35,17 @@ public static class UcReasonCodes
     public const string PrincipalAmbiguous = "PRINCIPAL_AMBIGUOUS";
     public const string DenyPresent = "DENY_PRESENT";
     public const string VirtualFilter = "VIRTUAL_FILTER";
-    public const string TableOwnedByOtherTenant = "TABLE_OWNED_BY_OTHER_TENANT";
     public const string HiddenTable = "HIDDEN_TABLE";
     public const string ColumnsUnknown = "COLUMNS_UNKNOWN";
 }
 
 /// <summary>
-/// Restrictions on a table that live outside the consent and the table metadata, resolved by the caller for the consent's
-/// tenant. Each flag must be true when it cannot be resolved (fail closed); <see cref="Unknown"/> sets all of them.
+/// Restrictions on a table that live outside the consent and the table metadata, resolved by the caller.
+/// Each flag must be true when it cannot be resolved (fail closed); <see cref="Unknown"/> sets all of them.
 /// </summary>
-/// <param name="HasDenyConsents">An active deny consent of the tenant covers the table (table, column or pattern deny).</param>
-/// <param name="HasMandatoryRowFilters">A virtual filter profile of the tenant may narrow rows of the table.</param>
-/// <param name="HasColumnClassifications">The table has classifications or mask overrides in the tenant's scope.</param>
+/// <param name="HasDenyConsents">An active deny consent covers the table (table, column or pattern deny).</param>
+/// <param name="HasMandatoryRowFilters">A virtual filter profile may narrow rows of the table.</param>
+/// <param name="HasColumnClassifications">The table has classifications or mask overrides.</param>
 public sealed record UcTableRestrictions(bool HasDenyConsents, bool HasMandatoryRowFilters, bool HasColumnClassifications)
 {
     public static UcTableRestrictions None { get; } = new(false, false, false);
@@ -75,9 +74,9 @@ public sealed record UcEligibility(UcTablePrivilege? Target, string? ReasonCode)
 /// <summary>
 /// Decides whether a consent can be expressed exactly as a Unity Catalog privilege. A table-wide <c>SELECT</c> carries no
 /// expiry, column, row or masking restriction, so the decision is an allowlist: only an allow data grant on one table without column
-/// rules (which clears every column, the whole-table case of the column set), of the
-/// provisioning tenant, without any column or row restriction on the consent or the table, below Confidential and inside an
-/// allowed schema is provisionable. Every other or unknown construct is unsupported and stays enforced by the gateway only.
+/// rules (which clears every column, the whole-table case of the column set),
+/// without any column or row restriction on the consent or the table, below Confidential and inside an allowed schema is
+/// provisionable. Every other or unknown construct is unsupported and stays enforced by the gateway only.
 /// </summary>
 public static class UcProvisioningEligibility
 {

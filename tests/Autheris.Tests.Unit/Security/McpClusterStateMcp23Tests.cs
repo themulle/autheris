@@ -104,7 +104,7 @@ public sealed class McpClusterStateMcp23Tests
 
         result.IsApproved.ShouldBeFalse();
         result.Message.ShouldNotBeNull().ShouldContain("another cluster node");
-        await service.RejectStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward", ["steward"], IsCrossTenantAdmin: true)).WaitAsync(Fast);
+        await service.RejectStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward", ["steward"])).WaitAsync(Fast);
         _ = request;
     }
 }

@@ -120,7 +120,7 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
                 ? target.Catalog
                 : (requestedDataSource ?? _webSqlOptions.DefaultDataSourceName);
             var schema = !string.IsNullOrWhiteSpace(target.Schema) ? target.Schema : "public";
-            // A short product name (products.<schema>.<name>) names the product object of the request tenant.
+            // A short product name (products.<schema>.<name>) names the product object in the domain schema.
             var tableId = Autheris.Application.Catalog.CatalogObjectNames.Expand(new TableIdentifier(domain, schema, target.TableName));
 
             // SR-H-06: same data-source allowlists as the single-catalog path, for every referenced catalog,
@@ -144,7 +144,7 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{target.FullName}'.");
             }
 
-            // a product object is read from its cached result only: the object must be this tenant's product, the source is the reserved one
+            // a product object is read from its cached result only: the object must be a product, the source is the reserved one
             // (never mapped) and the table is staged like a non-SQL source so the caller's decision on the product applies to every row.
             if (Autheris.Application.Products.ProductSource.IsProductSource(tableId.Domain) ||
                 Autheris.Application.Products.ProductSource.IsProductSource(meta.Table.SourceName))

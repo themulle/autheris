@@ -10,7 +10,7 @@ public sealed record VirtualFilterSnapshot(long Generation, IReadOnlyList<Virtua
     public static readonly VirtualFilterSnapshot Empty = new(0, [], []);
 }
 
-/// <summary>A set of writes applied in one transaction: saves (insert or replace by tenant and name), then deletes.</summary>
+/// <summary>A set of writes applied in one transaction: saves (insert or replace by name), then deletes.</summary>
 public sealed record VirtualFilterChangeSet
 {
     public IReadOnlyList<VirtualFilter> SaveFilters { get; init; } = [];

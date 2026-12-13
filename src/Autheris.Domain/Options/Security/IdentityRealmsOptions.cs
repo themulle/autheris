@@ -162,7 +162,7 @@ public sealed class ScimOptions
 
 /// <summary>
 /// Rate guard against a compromised or buggy IdP mass-deactivating users through SCIM. Counts distinct users locked by SCIM per
-/// tenant and realm in a sliding window (shared lock table, cluster-wide); beyond the limit SCIM deprovisioning answers 429.
+/// realm in a sliding window (shared lock table, cluster-wide); beyond the limit SCIM deprovisioning answers 429.
 /// Admin and manual locks are never counted or blocked. <c>Enabled=false</c> is an explicit opt-out.
 /// </summary>
 public sealed class ScimMassChangeProtectionOptions

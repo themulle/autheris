@@ -115,7 +115,7 @@ public static class McpErrorCodes
     /// <summary>The async query job is unknown, malformed or owned by another caller (one answer for all causes).</summary>
     public const string JobNotFound = "JOB_NOT_FOUND";
 
-    /// <summary>The tenant or the caller has reached the maximum number of queued or running async jobs, or the scratch quota.</summary>
+    /// <summary>The gateway or the caller has reached the maximum number of queued or running async jobs, or the scratch quota.</summary>
     public const string JobQueueLimitExceeded = "JOB_QUEUE_LIMIT_EXCEEDED";
 
     /// <summary>The change cursor is older than the retention of the source or than its maximum age.</summary>

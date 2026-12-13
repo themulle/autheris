@@ -25,7 +25,7 @@ public interface ICatalogGrantRevocationWriter
 }
 
 /// <summary>
-/// Tenant- and container-scoped repository for catalog visibility grants stored in <c>catalog_visibility_grants</c>.
+/// Container-scoped repository for catalog visibility grants stored in <c>catalog_visibility_grants</c>.
 /// Catalog grants expose metadata only and never authorize data access.
 /// </summary>
 public interface ICatalogVisibilityGrantRepository

@@ -11,7 +11,7 @@ namespace Autheris.Application.Catalog.Search;
 
 /// <summary>
 /// Cache key for visible table sets under multi-epoch governance invalidation.
-/// Includes tenant, groups, roles and scopes to prevent cross-principal cache collisions, and the governance grant epoch so a grant,
+/// Includes user, groups, roles and scopes to prevent cross-principal cache collisions, and the governance grant epoch so a grant,
 /// revoke or container visibility change never serves a stale visible set.
 /// </summary>
 public readonly record struct CatalogVisibilityCacheKey(

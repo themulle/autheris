@@ -20,7 +20,7 @@ public static partial class SemanticVirtualTables
     /// <summary>The <c>DocumentationSource</c> the ingestion service sets (server-set marker).</summary>
     public const string SourceMarker = "dbt";
 
-    /// <summary>The legacy domain id a fresh installation uses (the governance schema step stores the former tenant id or this value).</summary>
+    /// <summary>The legacy domain id a fresh installation uses (<c>governance_domain.legacy_tenant_id</c> holds the former tenant id or this value).</summary>
     public const string DefaultLegacyDomainId = "default";
 
     [GeneratedRegex("^t_[0-9a-f]{16}$", RegexOptions.CultureInvariant)]

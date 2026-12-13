@@ -8,7 +8,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 
-/// <summary>The grant records an applied access plan creates: one Allow record per planned grant, scoped to the caller tenant.</summary>
+/// <summary>The grant records an applied access plan creates: one Allow record per planned grant.</summary>
 internal static class AccessGrantRecords
 {
     /// <summary>

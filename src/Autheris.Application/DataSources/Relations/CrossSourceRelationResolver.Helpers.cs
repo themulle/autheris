@@ -276,7 +276,7 @@ public sealed partial class CrossSourceRelationResolver
             if (access == ColumnAccessLevel.Mask)
             {
                 var rule = childMetadata.ColumnMaskingRules.TryGetValue(colName, out var r) ? r : DefaultRedactRule;
-                var scopedRule = GatewayExecutionService.ScopeRuleForTenant(rule, _maskingProvider.DefaultHmacKeyId);
+                var scopedRule = GatewayExecutionService.WithEffectiveHmacKeyId(rule, _maskingProvider.DefaultHmacKeyId);
                 projected[colName] = _maskingProvider.MaskValue(colName, val, scopedRule);
             }
             else

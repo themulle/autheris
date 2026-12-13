@@ -119,7 +119,7 @@ public sealed class ProductDiscoveryService(
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     /// <summary>
-    /// One page of the products the caller may see. The returned cursor is opaque, bound to the tenant and the caller, and marks the scan
+    /// One page of the products the caller may see. The returned cursor is opaque, bound to the caller, and marks the scan
     /// position rather than the last visible item. A page may therefore hold fewer than <paramref name="limit"/> items, or none, while
     /// the cursor is set; the listing is complete once the cursor is null.
     /// </summary>

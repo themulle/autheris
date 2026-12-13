@@ -25,8 +25,8 @@ public sealed record ConsentRerouteResult(
     IReadOnlyList<Guid> ReroutedRequestIds);
 
 /// <summary>
-/// Resolves workflow routes at request creation (<c>DATA_SOURCE -&gt; DATA_OWNER -&gt; TENANT -&gt; Internal</c>).
-/// Conflicting data-owner routes fail safely back to <see cref="ConsentWorkflowMode.Internal"/> and record an audit event.
+/// Resolves workflow routes at request creation (<c>DOMAIN -&gt; GLOBAL -&gt; Internal</c>).
+/// Routes of a removed or unknown scope kind are inert.
 /// </summary>
 public interface IConsentWorkflowRouter
 {

@@ -17,7 +17,7 @@ public interface IAiDataGuardrailService
     /// Executes a tool call under zero-trust governance and applies automated data scrubbing.
     /// </summary>
     /// <param name="request">The tool call request containing tool name and arguments.</param>
-    /// <param name="sessionContext">The caller's MCP session context including tenant and service principal identity.</param>
+    /// <param name="sessionContext">The caller's MCP session context including the service principal identity.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Sanitized tool call result ready for consumption by an LLM.</returns>
     ValueTask<McpToolCallResult> ExecuteToolWithGuardrailAsync(

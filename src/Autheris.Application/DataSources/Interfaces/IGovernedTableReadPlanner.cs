@@ -104,7 +104,7 @@ public interface IGovernedTableReadPlanner
     /// <summary>
     /// Plans a bulk keyset streaming query against a single table using monotonic keyset cursor seek.
     /// Rejects joins, subqueries, and raw SQL injection. A supplied cursor is verified against the context built by
-    /// <see cref="KeysetCursorContextFactory.ForBulkStream"/> from <paramref name="tenantId"/>, <paramref name="callerSid"/>,
+    /// <see cref="KeysetCursorContextFactory.ForBulkStream"/> from <paramref name="callerSid"/>,
     /// the table, its key and the request filter/projection; a cursor issued for any other context is rejected.
     /// </summary>
     PlannedTableRead PlanKeysetStream(

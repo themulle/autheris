@@ -368,7 +368,7 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
 
     private async Task<PreparedDocument[]> PrepareDocumentsAsync(IReadOnlyList<TableMetadata> tables, CancellationToken ct)
     {
-        // Issue #1753: a semantic model is indexed with the texts of its metrics (in memory only, per owner tenant).
+        // Issue #1753: a semantic model is indexed with the texts of its metrics (in memory only).
         tables = await Autheris.Application.Catalog.Semantic.SemanticMetricSearch.EnrichAsync(tables, _semanticCatalog, ct).ConfigureAwait(false);
         var docs = new PreparedDocument[tables.Count];
         var hiddenResolver = new ClassificationAccessResolver.IndexingHiddenTextResolver(_classificationRepository);

@@ -11,7 +11,7 @@ using Autheris.Domain.Common;
 
 /// <summary>
 /// Executes WebSQL queries targeting the semantic layer (<c>semantic.metrics</c>, <c>semantic.&lt;model&gt;</c>,
-/// or <c>semantic.&lt;tenant_schema&gt;.&lt;model&gt;</c>) with full WebSQL and governance parity
+/// or <c>semantic.&lt;domain_schema&gt;.&lt;model&gt;</c>) with full WebSQL and governance parity
 /// (bound parameters, optional filters, <c>view</c>, result cache, paging, aggregate-only grants, RLS, masking,
 /// minimum group size, audit, and ad-hoc/post-processing certification tracking).
 /// </summary>

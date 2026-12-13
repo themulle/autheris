@@ -6,7 +6,7 @@ using Autheris.Domain.Security;
 
 /// <summary>
 /// K-K10: Single Source of Truth for Enterprise RBAC evaluation across the Gateway.
-/// Resolves and evaluates effective roles considering hierarchy and tenant qualification.
+/// Resolves and evaluates effective roles considering the role hierarchy.
 /// </summary>
 public interface IGatewayRoleEvaluator
 {

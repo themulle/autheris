@@ -7,13 +7,13 @@ using System.Threading.Tasks;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Persists and queries tenant-scoped data classification vocabulary, classification mask rules,
+/// Persists and queries the scoped data classification vocabulary, classification mask rules,
 /// column classification assignments, and per-column mask overrides.
 /// </summary>
 public interface IClassificationRepository
 {
     /// <summary>
-    /// Returns classifications visible to <paramref name="tenantScope"/> (<c>*</c> and matching tenant rows,
+    /// Returns classifications visible to <paramref name="tenantScope"/> (<c>*</c> and <c>local</c> rows for <c>local</c>,
     /// or strictly <c>*</c> when <paramref name="tenantScope"/> is <c>null</c> or <c>*</c>).
     /// </summary>
     Task<IReadOnlyList<DataClassification>> GetClassificationsAsync(
@@ -130,7 +130,7 @@ public interface IClassificationRepository
 
     /// <summary>
     /// True when <paramref name="code"/> of <paramref name="scope"/> is still referenced by a column classification (for <c>*</c>:
-    /// in any tenant; for a tenant scope: global and that tenant's rows). A store failure throws; callers refuse the change (fail closed).
+    /// in any scope; for <c>local</c>: global and local rows). A store failure throws; callers refuse the change (fail closed).
     /// </summary>
     Task<bool> IsClassificationReferencedAsync(
         string scope,

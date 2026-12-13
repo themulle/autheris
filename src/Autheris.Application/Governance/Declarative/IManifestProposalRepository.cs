@@ -7,11 +7,11 @@ using System.Threading.Tasks;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
-/// <summary>Tenant-scoped store for declarative manifest proposals (<c>governance_manifest_proposals</c>).</summary>
+/// <summary>Store for declarative manifest proposals (<c>governance_manifest_proposals</c>).</summary>
 public interface IManifestProposalRepository
 {
     /// <summary>
-    /// Stores a new pending proposal and, in the same transaction, marks every pending proposal of the same tenant and scope as
+    /// Stores a new pending proposal and, in the same transaction, marks every pending proposal of the same scope as
     /// <see cref="ManifestProposalStatus.Superseded"/>. Returns the ids of the superseded proposals.
     /// </summary>
     Task<IReadOnlyList<Guid>> CreateAsync(ManifestProposal proposal, CancellationToken ct = default);
@@ -34,11 +34,11 @@ public interface IManifestProposalRepository
     /// <summary>Replaces the diff and the state hash of a pending proposal (after a stale confirmation). False when it is no longer pending.</summary>
     Task<bool> UpdateDiffAsync(Guid id, string diffJson, string stateHash, CancellationToken ct = default);
 
-    /// <summary>Pending proposals of every tenant whose lifetime ended at <paramref name="now"/>, oldest first, at most <paramref name="max"/>.</summary>
+    /// <summary>Pending proposals whose lifetime ended at <paramref name="now"/>, oldest first, at most <paramref name="max"/>.</summary>
     Task<IReadOnlyList<ManifestProposal>> ListExpiredPendingAsync(DateTimeOffset now, int max, CancellationToken ct = default);
 
     /// <summary>
-    /// Summary rows of the pending, unexpired proposals of <paramref name="tenantId"/>, newest submission first (then id), at most
+    /// Summary rows of the pending, unexpired proposals, newest submission first (then id), at most
     /// <paramref name="max"/> (clamped to 1..501). With <paramref name="after"/> only the rows strictly after that position of the same order are returned.
     /// The manifest and the diff are never read.
     /// </summary>

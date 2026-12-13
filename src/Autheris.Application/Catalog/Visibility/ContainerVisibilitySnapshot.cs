@@ -14,7 +14,7 @@ public sealed record ContainerInfo(
     bool IsSystemUnassigned = false);
 
 /// <summary>
-/// Per (tenant, caller) view of what the container visibility rule needs: the tenant's containers with their visibility, the
+/// Per-caller view of what the container visibility rule needs: the containers with their visibility, the
 /// containers the caller holds an active catalog grant on, the containers the caller owns, the tables with an active data grant,
 /// and the caller's governance or IT capacity. Rule: an object is visible when its container is <c>Open</c>, or the caller holds a
 /// catalog grant on the container, or a data grant on the object, or is Data Governance or IT, or is an owner-group member.

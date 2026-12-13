@@ -6,18 +6,18 @@ using Autheris.Application.Products;
 using Autheris.Domain.Common;
 
 /// <summary>
-/// The one translation between the client-facing short names of tenant-scoped catalog objects and their catalog identity. A data product
+/// The one translation between the client-facing short names of domain-schema catalog objects and their catalog identity. A data product
 /// is stored as <c>products.t_&lt;hash&gt;.&lt;schema&gt;__&lt;name&gt;</c> and a semantic model as <c>semantic.t_&lt;hash&gt;.&lt;model&gt;</c>; clients
-/// address and see them as <c>products.&lt;schema&gt;.&lt;name&gt;</c> and <c>semantic.&lt;model&gt;</c>. The tenant hash is added from the
-/// server-resolved request tenant only and is never emitted. Every other identifier passes through unchanged, so a real table can neither be
+/// address and see them as <c>products.&lt;schema&gt;.&lt;name&gt;</c> and <c>semantic.&lt;model&gt;</c>. The hash is the server-side domain
+/// schema (<see cref="SemanticVirtualTables.DomainSchema"/>) and is never emitted. Every other identifier passes through unchanged, so a real table can neither be
 /// reached nor shadowed through this mapping (the <c>products</c> and <c>semantic</c> sources stay reserved).
 /// </summary>
 public static class CatalogObjectNames
 {
     /// <summary>
-    /// The catalog identity a three-part identifier names for <paramref name="tenant"/>: a short product name
-    /// <c>products.&lt;schema&gt;.&lt;name&gt;</c> becomes the tenant's product object. A full form (any tenant schema), every other domain and a
-    /// short name that cannot name a product (a schema with the separator, no tenant) are returned unchanged, so a foreign hash stays an unknown object.
+    /// The catalog identity a three-part identifier names: a short product name <c>products.&lt;schema&gt;.&lt;name&gt;</c> becomes the product
+    /// object in the domain schema. The full form, every other domain and a short name that cannot name a product (a schema with the
+    /// separator) are returned unchanged.
     /// </summary>
     public static TableIdentifier Expand(TableIdentifier id)
     {
@@ -32,10 +32,10 @@ public static class CatalogObjectNames
     }
 
     /// <summary>
-    /// The semantic model a two-part reference <c>semantic.&lt;model&gt;</c> of a semantic WebSQL statement names for <paramref name="tenant"/>.
+    /// The semantic model a two-part reference <c>semantic.&lt;model&gt;</c> of a semantic WebSQL statement names.
     /// The SQL target resolver qualifies the reference with the default data source (<paramref name="defaultDataSource"/>, or <c>default</c>), so
-    /// exactly <c>&lt;defaultDataSource&gt;.semantic.&lt;model&gt;</c> is mapped; the unified <c>semantic.metrics</c> table, a full form with a tenant
-    /// schema (also a foreign one) and every other identifier pass through unchanged.
+    /// exactly <c>&lt;defaultDataSource&gt;.semantic.&lt;model&gt;</c> is mapped; the unified <c>semantic.metrics</c> table, a full form with a schema
+    /// and every other identifier pass through unchanged.
     /// </summary>
     public static TableIdentifier ExpandSemanticSqlReference(TableIdentifier id, string? defaultDataSource)
     {
@@ -51,9 +51,9 @@ public static class CatalogObjectNames
     }
 
     /// <summary>
-    /// Parses a client dataset name for <paramref name="tenant"/>: <c>domain.schema.table</c> (expanded with <see cref="Expand"/>),
+    /// Parses a client dataset name: <c>domain.schema.table</c> (expanded with <see cref="Expand"/>),
     /// <c>semantic.&lt;model&gt;</c> and, with <paramref name="allowBareModelName"/>, a bare <c>&lt;model&gt;</c> (only a semantic model is ever
-    /// addressed by one name). Anything else, and a short semantic name without a tenant, is no dataset name.
+    /// addressed by one name). Anything else is no dataset name.
     /// </summary>
     public static bool TryParse(string? text, bool allowBareModelName, out TableIdentifier id)
     {
@@ -91,8 +91,8 @@ public static class CatalogObjectNames
     /// <summary>
     /// The strict form of <see cref="TryParse"/> for every channel that takes a dataset address: a <c>domain.schema.table</c> id must pass
     /// <see cref="DatasetId.TryParse"/> (no trimming, no slash form, no percent decoding) and is then expanded with <see cref="Expand"/>. The only
-    /// shorter forms are <c>semantic.&lt;model&gt;</c> and, with <paramref name="allowBareModelName"/>, a bare <c>&lt;model&gt;</c>, both unpadded and
-    /// only for a resolved tenant. A full form with a foreign tenant hash passes unchanged, so it stays an unknown object.
+    /// shorter forms are <c>semantic.&lt;model&gt;</c> and, with <paramref name="allowBareModelName"/>, a bare <c>&lt;model&gt;</c>, both unpadded. A full form
+    /// with any other schema hash passes unchanged, so it stays an unknown object.
     /// </summary>
     public static bool TryParseStrict(string? text, bool allowBareModelName, out TableIdentifier id)
     {
@@ -123,7 +123,7 @@ public static class CatalogObjectNames
 
     /// <summary>
     /// The client-visible name of a catalog identity: <c>products.&lt;schema&gt;.&lt;name&gt;</c> for a product object and <c>semantic.&lt;model&gt;</c>
-    /// for a semantic model, otherwise <c>domain.schema.table</c>. A tenant hash is never part of the result.
+    /// for a semantic model, otherwise <c>domain.schema.table</c>. The domain schema hash is never part of the result.
     /// </summary>
     public static string ShortName(TableIdentifier id)
     {
@@ -140,7 +140,7 @@ public static class CatalogObjectNames
         TableIdentifier.TryCreate(domain, schema, name, out var id) ? ShortName(id) : string.Concat(domain, ".", schema, ".", name);
 
     /// <summary>
-    /// The parts of the short name of a tenant-scoped object: a product yields its schema and name, a semantic model a null schema and its
+    /// The parts of the short name of a domain-schema object: a product yields its schema and name, a semantic model a null schema and its
     /// model name. False for every other identifier.
     /// </summary>
     public static bool TryShortParts(TableIdentifier id, out string? schema, out string name)

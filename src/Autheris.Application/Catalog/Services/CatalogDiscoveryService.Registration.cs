@@ -46,7 +46,7 @@ public sealed partial class CatalogDiscoveryService
         }
 
         // SR-H-03: a client-supplied SecretRef is never trusted as vault key; it must lie inside the datasource's own namespace.
-        // GHSA-v5c2: the namespace carries the owning tenant, so a ref can never address another tenant's secret.
+        // GHSA-v5c2: the namespace carries the data source domain and name, so a ref can never address another data source's secret.
         var secretNamespace = $"{DatasourceSecretRefPolicy.DomainPrefix(request.Domain)}{request.Name.ToLowerInvariant()}:";
         DatasourceSecretRefPolicy.ValidateApiClientRef(request.Auth?.SecretRef, secretNamespace);
 

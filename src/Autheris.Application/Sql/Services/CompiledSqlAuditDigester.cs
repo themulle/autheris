@@ -101,7 +101,7 @@ public sealed class CompiledSqlAuditDigester
     /// <summary>
     /// The keyed digest of the values a statement binds from the client or from query literals (the new values of a DML statement):
     /// <c>HMAC-SHA256(key, ordinal || type || length-prefixed value)</c> per slot, in ordinal order. The key is its own HKDF sub-key, so a
-    /// low-entropy value cannot be recovered by hashing candidates, and the record carries no value. Tenant, policy, mask and paging
+    /// low-entropy value cannot be recovered by hashing candidates, and the record carries no value. Policy, mask and paging
     /// slots are gateway-derived and left out.
     /// </summary>
     /// <exception cref="InvalidOperationException">No usable audit key outside Development and Test (fail closed).</exception>

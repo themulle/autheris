@@ -10,7 +10,7 @@ public sealed record GovernanceDomainUpsertResult(GovernanceDomainWriteStatus St
     public bool Succeeded => Status is GovernanceDomainWriteStatus.Created or GovernanceDomainWriteStatus.Updated;
 }
 
-/// <summary>Tenant-isolated persistence for governance domains, domain table assignments, and object protection metadata.</summary>
+/// <summary>Persistence for governance domains, domain table assignments, and object protection metadata.</summary>
 public interface IGovernanceDomainRepository
 {
     public const int MaxPageSize = 500;
@@ -27,14 +27,14 @@ public interface IGovernanceDomainRepository
     Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default);
 
     /// <summary>
-    /// True when an object protection row names <paramref name="category"/> as its mask category, in <paramref name="tenant"/> or, when
-    /// <paramref name="tenant"/> is <c>null</c>, in any tenant. A store without the check throws, so the caller refuses (fail closed).
+    /// True when an object protection row names <paramref name="category"/> as its mask category. A store without the check throws, so
+    /// the caller refuses (fail closed).
     /// </summary>
     Task<bool> IsMaskCategoryReferencedAsync(string category, CancellationToken ct = default) =>
         throw new NotSupportedException("The mask category reference check is not available.");
 
     /// <summary>
-    /// <see cref="GetProtectionAsync"/> for several tables of one tenant (every requested id is present in the result). Implementations
+    /// <see cref="GetProtectionAsync"/> for several tables (every requested id is present in the result). Implementations
     /// read set-based; the default reads table by table.
     /// </summary>
     async Task<IReadOnlyDictionary<Guid, (ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)>> GetProtectionBatchAsync(
@@ -51,7 +51,7 @@ public interface IGovernanceDomainRepository
     }
 
     /// <summary>
-    /// <see cref="GetContainerForTableAsync"/> for several tables of one tenant (every requested id is present in the result). Implementations
+    /// <see cref="GetContainerForTableAsync"/> for several tables (every requested id is present in the result). Implementations
     /// read set-based; the default reads table by table.
     /// </summary>
     async Task<IReadOnlyDictionary<Guid, ContainerDefaults>> GetContainersForTablesAsync(

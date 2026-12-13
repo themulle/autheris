@@ -44,7 +44,7 @@ public sealed record UpsertTableWritePolicyInput(
 
 /// <summary>
 /// Governance application service for explicit table-level write policies (issue #1154).
-/// Enforces GovernanceAdmin authorization, tenant ownership, policy-dependency exclusion,
+/// Enforces GovernanceAdmin authorization, policy-dependency exclusion,
 /// column metadata validation, fail-closed audit, and cache invalidation.
 /// </summary>
 public sealed class TableWritePolicyService(

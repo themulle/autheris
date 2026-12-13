@@ -17,8 +17,7 @@ using Autheris.Domain.Model;
 /// <param name="DurationDays">Requested validity in days (used when <paramref name="RequestedValidTo"/> and <paramref name="RequestedDuration"/> are omitted).</param>
 /// <param name="IdempotencyKey">Optional client idempotency key.</param>
 /// <param name="UserSid">Authenticated requester.</param>
-/// <param name="Principal">Authenticated principal (claims used for tenant and identity resolution).</param>
-/// <param name="ContextTenant">Tenant resolved for the current request/connection context, or the legacy single tenant.</param>
+/// <param name="Principal">Authenticated principal (claims used for identity resolution).</param>
 /// <param name="Context">Optional operational context provided by the requester.</param>
 /// <param name="RequestedWriteRules">Optional requested write rules for insert/update grants.</param>
 /// <param name="RequestWriteOnly">Optional flag controlling whether write requests omit read column grants.</param>

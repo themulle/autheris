@@ -22,7 +22,7 @@ public class SqlAstRewriter : ISqlAstVisitor<SqlNode>
 
     protected void TickVisit()
     {
-        // a StackOverflowException cannot be caught and would end the process for every tenant. Deep trees raise
+        // a StackOverflowException cannot be caught and would end the process for every caller. Deep trees raise
         // InsufficientExecutionStackException here, which the compiler maps to a typed limit error.
         ExecutionStackGuard.Ensure();
         if ((++_visits & 255) == 0)

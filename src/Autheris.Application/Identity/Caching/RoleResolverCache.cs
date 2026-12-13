@@ -21,7 +21,7 @@ public interface IRoleResolverCache
 /// <summary>
 /// Node-local cache of role resolutions. Role resolutions depend on identity data only, so the cache reacts to identity events
 /// (<see cref="IdentityGroupsChanged"/>, governance events carrying a group or subject key) and to full invalidations, never to
-/// ordinary tenant governance writes. It is deliberately not an <see cref="IGovernanceCacheInvalidator"/>.
+/// ordinary governance writes. It is deliberately not an <see cref="IGovernanceCacheInvalidator"/>.
 /// </summary>
 public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
 {

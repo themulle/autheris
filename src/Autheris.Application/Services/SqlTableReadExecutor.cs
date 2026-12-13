@@ -18,7 +18,7 @@ namespace Autheris.Application.Services;
 /// <summary>
 /// the governed table-read executor of SQL data sources. It replaces the former<c>SqlDataSourceExecutor</c>, which
 /// built its own SQL text: the read intent is planned by <see cref="IGovernedTableReadPlanner"/> (Trino text plus client
-/// parameters) and executed through <see cref="IGovernedSqlExecutionService"/>, so tenant, row policy, masks, limits and the audit
+/// parameters) and executed through <see cref="IGovernedSqlExecutionService"/>, so row policy, masks, limits and the audit
 /// digest all come from the single compiler path. No SQL text is built here and no <c>DbCommand</c> is touched.
 /// <para>
 /// Two attestations are reported through <see cref="DataSourceExecutionContext.Attestation"/>: <see cref="ConnectorSecurityAttestation.RlsPushdownExecuted"/>

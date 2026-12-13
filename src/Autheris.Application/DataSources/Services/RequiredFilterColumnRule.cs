@@ -12,9 +12,9 @@ using TrinoSqlEngine.Governance;
 
 /// <summary>
 /// MISC-03/MISC-04: the one definition of "a required filter column is satisfied" (RequiredFilterColumns / RequiredFilterColumnGroups).
-/// This check is a cost/DoS guard against unconstrained full-table scans, not an authorization boundary (row policies and tenant
-/// filters enforce access separately). A column counts through (a) the tenant column, (b) the typed row policy, (c) a whole
-/// identifier of the decision's row filter (accepted residual because row policies are operator-authored), or (d) a column strictly
+/// This check is a cost/DoS guard against unconstrained full-table scans, not an authorization boundary (row policies
+/// enforce access separately). A column counts through (a) the typed row policy, (b) a whole
+/// identifier of the decision's row filter (accepted residual because row policies are operator-authored), or (c) a column strictly
 /// constrained by the client filter (<see cref="Common.Interfaces.TableFilterClause.ConstrainedColumns"/>). An unanalysable row filter satisfies nothing.
 /// </summary>
 internal static class RequiredFilterColumnRule
@@ -66,10 +66,9 @@ internal static class RequiredFilterColumnRule
     public static void Enforce(
         TableMetadata metadata,
         TableAccessDecision decision,
-        IEnumerable<string>? clientConstrainedColumns,
-        bool tenantColumnCounts)
+        IEnumerable<string>? clientConstrainedColumns)
     {
-        if (!IsSatisfied(metadata, decision, clientConstrainedColumns, tenantColumnCounts))
+        if (!IsSatisfied(metadata, decision, clientConstrainedColumns))
         {
             throw new TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException(
                 GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.RequiredFilterColumnMissing));
@@ -80,8 +79,7 @@ internal static class RequiredFilterColumnRule
     public static bool IsSatisfied(
         TableMetadata metadata,
         TableAccessDecision decision,
-        IEnumerable<string>? clientConstrainedColumns,
-        bool tenantColumnCounts)
+        IEnumerable<string>? clientConstrainedColumns)
     {
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(decision);
@@ -91,7 +89,7 @@ internal static class RequiredFilterColumnRule
         }
 
         var rowFilterColumns = ResolveRowFilterColumns(decision);
-        bool Column(string column) => IsColumnSatisfied(column, metadata, rowFilterColumns, clientConstrainedColumns, tenantColumnCounts);
+        bool Column(string column) => IsColumnSatisfied(column, rowFilterColumns, clientConstrainedColumns);
 
         if (metadata.RequiredFilterColumnGroups.Length > 0)
         {
@@ -119,18 +117,14 @@ internal static class RequiredFilterColumnRule
         string requiredColumn,
         TableMetadata metadata,
         TableAccessDecision decision,
-        IEnumerable<string>? clientConstrainedColumns,
-        bool tenantColumnCounts) =>
-        IsColumnSatisfied(requiredColumn, metadata, ResolveRowFilterColumns(decision), clientConstrainedColumns, tenantColumnCounts);
+        IEnumerable<string>? clientConstrainedColumns) =>
+        IsColumnSatisfied(requiredColumn, ResolveRowFilterColumns(decision), clientConstrainedColumns);
 
     private static bool IsColumnSatisfied(
         string requiredColumn,
-        TableMetadata metadata,
         RowFilterColumnResolution rowFilterColumns,
-        IEnumerable<string>? clientConstrainedColumns,
-        bool tenantColumnCounts)
+        IEnumerable<string>? clientConstrainedColumns)
     {
-
         if (rowFilterColumns.Contains(requiredColumn))
         {
             return true;

@@ -85,7 +85,7 @@ public sealed class UcProvisioningService(
 
 /// <summary>
 /// One reconcile cycle over every provisioning-managed Databricks data source. Per source the desired privileges are derived from
-/// the active consents of the provisioning tenant and compared with the ledger: revokes run first, then grants, then the
+/// the active consents and compared with the ledger: revokes run first, then grants, then the
 /// per-consent feedback is updated. A failure while planning ends that source's cycle without any change; Unity Catalog failures
 /// are recorded per privilege and retried with backoff. Gateway enforcement never depends on any of this.
 /// </summary>
@@ -312,7 +312,7 @@ public sealed partial class UcProvisioningReconciler(
         return new UcDesiredState(new Dictionary<UcPrivilegeKey, UcDesiredPrivilege>(), plans);
     }
 
-    /// <summary>Evaluates every active consent of the tenant on the source and resolves the principals of the provisionable ones.</summary>
+    /// <summary>Evaluates every active consent on the source and resolves the principals of the provisionable ones.</summary>
     private async Task<UcDesiredState> PlanAsync(string name, DatabricksDataSourceOptions db, DateTimeOffset now, CancellationToken ct)
     {
         var consents = (await store.ListTableConsentsAsync(name, now, ct).ConfigureAwait(false))

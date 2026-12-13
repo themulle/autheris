@@ -20,7 +20,7 @@ public sealed record DeputyRelationFilter(
     IReadOnlyCollection<string>? SubjectKeys = null,
     DateTimeOffset? ActiveAt = null);
 
-/// <summary>One atomic change set of deputy relations of a single tenant.</summary>
+/// <summary>One atomic change set of deputy relations.</summary>
 public sealed record DeputyRelationChanges(
     IReadOnlyList<DeputyRelation> Inserts,
     IReadOnlyList<(DeputyRelation Before, DeputyRelation After)> Updates,
@@ -30,13 +30,12 @@ public sealed record DeputyRelationChanges(
 }
 
 /// <summary>
-/// Persistence of externally sourced deputy relations (<c>governance_deputy_relations</c>, issue #1126). Every read and write is bound to
-/// a validated, non-reserved tenant. A change set is applied with its audit entries in one transaction: an update or delete applies only
+/// Persistence of externally sourced deputy relations (<c>governance_deputy_relations</c>, issue #1126). A change set is applied with its audit entries in one transaction: an update or delete applies only
 /// while the stored row still equals its "before" state, and any conflict, storage or audit failure rolls the whole set back.
 /// </summary>
 public interface IDeputyRelationRepository
 {
-    /// <summary>Relations of <paramref name="tenant"/> matching <paramref name="filter"/>, ordered by source and external id; at most <paramref name="max"/>.</summary>
+    /// <summary>Relations matching <paramref name="filter"/>, ordered by source and external id; at most <paramref name="max"/>.</summary>
     Task<IReadOnlyList<DeputyRelation>> ListAsync(DeputyRelationFilter filter, int max, CancellationToken ct = default);
 
     /// <summary>

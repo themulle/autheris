@@ -242,7 +242,7 @@ public sealed partial class ExternalCatalogReader(
             return ExternalCatalogResult.Fail<ExternalCatalogObjectDto>(404, "OBJECT_NOT_FOUND", "Catalog object was not found.");
         }
 
-        // A user caller is scoped by the discovery read below (tenant scope plus the container visibility rule), an app caller here.
+        // A user caller is scoped by the discovery read below (the container visibility rule), an app caller here.
         if (visibility.IsServicePrincipal && !await IsAppObjectReadableInTenantAsync(user, matchedTable, ct).ConfigureAwait(false))
         {
             return ExternalCatalogResult.Fail<ExternalCatalogObjectDto>(404, "OBJECT_NOT_FOUND", "Catalog object was not found.");
@@ -364,7 +364,7 @@ public sealed partial class ExternalCatalogReader(
 
     /// <summary>
     /// Fills <c>callerState.rowScopeDescription</c> for the granted objects of one response page: the caller's own applicable allow consents
-    /// (the predicate of the access explanation), tenant bound, one consent read and one description load per page. Any failure leaves the
+    /// (the predicate of the access explanation), one consent read and one description load per page. Any failure leaves the
     /// field <c>null</c> and never hides the object. The text is never logged.
     /// </summary>
     private async Task AttachRowScopeDescriptionsAsync(

@@ -30,7 +30,7 @@ public class ProductScheduleService(
         MaxJitter: TimeSpan.FromSeconds(5));
 }
 
-/// <summary>One tick: pages through the scheduled views of all tenants and loads the due ones. A failing product never blocks the others.</summary>
+/// <summary>One tick: pages through all scheduled views and loads the due ones. A failing product never blocks the others.</summary>
 public sealed class ProductScheduleJob(
     IDataProductRepository products,
     ProductLoadService loader,

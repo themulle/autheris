@@ -43,33 +43,29 @@ public sealed record LineageReadLimits(int Depth, int MaxNodesPerDirection)
 
 /// <summary>
 /// The one visibility-filtered lineage read of MCP <c>get_data_lineage</c> and the REST catalog dataset detail. A node is served only when it
-/// belongs to the caller's tenant (or carries none, or the caller is a cluster administrator) and names a catalog dataset the caller can
-/// discover; neighbour ids the caller cannot discover are left out, because their ids alone disclose hidden datasets, and the walk never
-/// continues through them, so nothing reachable only through a hidden or foreign node is shown. Unknown, foreign and hidden nodes give the
-/// same answer (null).
+/// names a catalog dataset the caller can discover; neighbour ids the caller cannot discover are left out, because their ids alone disclose
+/// hidden datasets, and the walk never continues through them, so nothing reachable only through a hidden node is shown. Unknown and hidden
+/// nodes give the same answer (null).
 /// </summary>
 public static class DatasetLineageReader
 {
-    /// <inheritdoc cref="ReadAsync(ILineageGraphStore, Func{TableIdentifier, CancellationToken, Task{bool}}, string, bool, LineageReadLimits, CancellationToken)"/>
+    /// <inheritdoc cref="ReadAsync(ILineageGraphStore, Func{TableIdentifier, CancellationToken, Task{bool}}, string, LineageReadLimits, CancellationToken)"/>
     public static Task<DatasetLineageView?> ReadAsync(
         ILineageGraphStore store,
         Func<TableIdentifier, CancellationToken, Task<bool>> isDatasetVisible,
         string dataset,
-        bool isClusterAdmin,
         CancellationToken ct) =>
-        ReadAsync(store, isDatasetVisible, dataset, isClusterAdmin, LineageReadLimits.Default, ct);
+        ReadAsync(store, isDatasetVisible, dataset, LineageReadLimits.Default, ct);
 
     /// <param name="store">The lineage graph.</param>
     /// <param name="isDatasetVisible">Whether the caller can discover a catalog dataset (the caller's catalog detail visibility).</param>
     /// <param name="dataset">The lineage node id (<c>domain.schema.table</c>).</param>
-    /// <param name="isClusterAdmin">Kept for callers; every node is in scope (still filtered by visibility).</param>
     /// <param name="limits">Depth and node cap of each direction.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<DatasetLineageView?> ReadAsync(
         ILineageGraphStore store,
         Func<TableIdentifier, CancellationToken, Task<bool>> isDatasetVisible,
         string dataset,
-        bool isClusterAdmin,
         LineageReadLimits limits,
         CancellationToken ct)
     {

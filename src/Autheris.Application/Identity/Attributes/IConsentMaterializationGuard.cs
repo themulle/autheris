@@ -15,7 +15,7 @@ using Autheris.Domain.Model;
 public interface IConsentMaterializationGuard
 {
     /// <summary>Returns when a consent for the table with these filters may be stored; otherwise throws (fail closed).</summary>
-    /// <exception cref="ConsentOnAttributeSourceException">The table is read by a caller attribute table provider (any tenant).</exception>
+    /// <exception cref="ConsentOnAttributeSourceException">The table is read by a caller attribute table provider.</exception>
     /// <exception cref="InvalidOperationException">A caller attribute filter violates the registry rules, or the registry is unavailable.</exception>
     ValueTask EnsureMayMaterializeAsync(TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default);
 }

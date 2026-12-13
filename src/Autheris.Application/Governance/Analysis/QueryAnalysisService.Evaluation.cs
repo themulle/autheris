@@ -443,7 +443,7 @@ public sealed partial class QueryAnalysisService
 
     /// <summary>
     /// Issue #127: predicted level per column, resolved once per table by the data-path resolver so the analysis never
-    /// promises more than the execution delivers. Consents are restricted to the principal's tenant. An impersonated target has
+    /// promises more than the execution delivers. An impersonated target has
     /// no known token: the prediction is the minimum of the evaluation without scopes and the evaluation with every scope named
     /// by a rule of the table. A resolver failure denies every column.
     /// </summary>

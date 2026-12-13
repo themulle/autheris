@@ -4,11 +4,10 @@ using System.Collections.Generic;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Context binding for keyset cursors (Issue #237 / #222) to prevent cross-dataset, cross-tenant, cross-caller,
+/// Context binding for keyset cursors (Issue #237 / #222) to prevent cross-dataset, cross-caller,
 /// cross-filter or cross-direction cursor replay. Bulk-stream cursors are built exclusively through
 /// <c>KeysetCursorContextFactory.ForBulkStream</c> so the issuing endpoint and the decoding planner bind the identical context.
 /// </summary>
-/// <param name="TenantId">The request tenant id value (compared exactly).</param>
 /// <param name="DataSource">The catalog domain of the table (compared case-insensitively).</param>
 /// <param name="TableName">The table name (compared case-insensitively).</param>
 /// <param name="Direction">The seek direction (compared case-insensitively).</param>

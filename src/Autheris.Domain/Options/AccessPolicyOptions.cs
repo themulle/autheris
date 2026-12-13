@@ -5,8 +5,8 @@ using Autheris.Domain.Security;
 namespace Autheris.Domain.Options;
 
 /// <summary>
-/// Deployment defaults and hard upper ceilings for tenant-configurable access policies
-/// (<c>Gateway:Governance:AccessPolicy</c>). Tenant overrides may only tighten these bounds.
+/// Deployment defaults and hard upper ceilings for the governance domain's configurable access policy
+/// (<c>Gateway:Governance:AccessPolicy</c>). Stored overrides may only tighten these bounds.
 /// </summary>
 public sealed class AccessPolicyOptions
 {
@@ -92,7 +92,7 @@ public sealed class AccessPolicyOptions
 }
 
 /// <summary>
-/// Deployment defaults and allowlists for resolving the internal audience within tenant access policies.
+/// Deployment defaults and allowlists for resolving the internal audience within the access policy.
 /// </summary>
 public sealed class InternalAccessPolicySettings
 {

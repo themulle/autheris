@@ -61,7 +61,7 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
     /// <summary>
     /// Unfiltered raw internal batch read for active table metadata matching <paramref name="identifiers"/>.
     /// Intended strictly for internal Application and Infrastructure services; callers MUST NOT map results directly to
-    /// endpoint DTOs and MUST enforce tenant, visibility, masking, and consent filtering before returning data.
+    /// endpoint DTOs and MUST enforce visibility, masking, and consent filtering before returning data.
     /// Unknown and hidden identifiers are omitted identically without raising existence errors. Internal callers may pass
     /// arbitrarily sized batches (chunked by DB parameter budget); external request-derived lists must call
     /// <see cref="GetTablesForRequestAsync"/> so the 500-item cap applies.
@@ -82,7 +82,7 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
     /// <summary>
     /// Request-capped wrapper over <see cref="GetTablesAsync"/> for identifier lists derived from external request input
     /// (enforces <see cref="Autheris.Application.Catalog.CatalogTableQuery.MaxRequestIdentifiers"/> = 500).
-    /// Unfiltered raw internal read; callers MUST apply tenant, visibility, masking, and consent filtering before returning DTOs.
+    /// Unfiltered raw internal read; callers MUST apply visibility, masking, and consent filtering before returning DTOs.
     /// </summary>
     Task<IReadOnlyList<TableMetadata>> GetTablesForRequestAsync(IReadOnlyCollection<TableIdentifier> identifiers, CancellationToken ct = default)
     {
@@ -92,9 +92,9 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
 
     /// <summary>
     /// Unfiltered raw internal keyset-paged catalog table query for Application and Infrastructure services only.
-    /// Never map returned <see cref="TableMetadata"/> directly to endpoint DTOs; callers MUST apply tenant, visibility,
+    /// Never map returned <see cref="TableMetadata"/> directly to endpoint DTOs; callers MUST apply visibility,
     /// masking, and consent filtering before determining page boundaries, counts, or visible continuation cursors.
-    /// The repository has no tenant concept and clamps <see cref="Autheris.Application.Catalog.CatalogTableQuery.Limit"/> to 1..500.
+    /// The repository clamps <see cref="Autheris.Application.Catalog.CatalogTableQuery.Limit"/> to 1..500.
     /// </summary>
     async Task<Autheris.Application.Catalog.CatalogTablePage> QueryTablesAsync(
         Autheris.Application.Catalog.CatalogTableQuery query,
@@ -236,8 +236,8 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
         => throw new NotSupportedException($"{GetType().Name} does not implement atomic dataset settings.");
 
     /// <summary>
-    /// The stored table protection row of <paramref name="tenant"/> only (class, mask, writer source); null when that tenant has none. It is the
-    /// protection part of the dataset settings entity tag, so another tenant's row never influences it. Stores without protection return null.
+    /// The stored table protection row (class, mask, writer source); null when the table has none. It is the protection part of the dataset
+    /// settings entity tag. Stores without protection return null.
     /// </summary>
     Task<ObjectProtection?> GetTableProtectionAsync(TableIdentifier table, CancellationToken ct = default)
         => Task.FromResult<ObjectProtection?>(null);
@@ -378,7 +378,7 @@ public interface IConsentRepository
 
     /// <summary>
     /// Earliest <c>ValidFrom</c> strictly after <paramref name="atTime"/> among non-revoked data Allow consents for
-    /// <paramref name="subjects"/> in <paramref name="tenantId"/> (#1063 §4d), or null when none are scheduled.
+    /// <paramref name="subjects"/> (#1063 §4d), or null when none are scheduled.
     /// </summary>
     Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
         => Task.FromResult<DateTimeOffset?>(null);
@@ -393,7 +393,7 @@ public interface IConsentRepository
 
     /// <summary>
     /// SEC E-05 / EX-02: All non-revoked, not yet expired consents of <paramref name="owner"/> (the consents of one origin request, or
-    /// the consents of a sync grant source such as the OpenMetadata sync) – without any subject, role, table or tenant filter (used for
+    /// the consents of a sync grant source such as the OpenMetadata sync) – without any subject, role or table filter (used for
     /// reconcile). The default owner is refused.
     /// </summary>
     Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(SystemConsentOwner owner, DateTimeOffset atTime, CancellationToken ct = default);
@@ -408,7 +408,7 @@ public interface IConsentRepository
     Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default);
 
     /// <summary>
-    /// System revocation of one consent by id, scoped to <paramref name="tenantId"/>: a consent of another tenant is never touched.
+    /// System revocation of one consent by id.
     /// Used by deprovisioning and grant renewal, which revoke grants regardless of kind or request linkage. Returns false when
     /// nothing was revoked. A <see cref="SystemRevocationKind.Revoked"/> revocation appends its grant.revoked consent event in the same
     /// transaction; a <see cref="SystemRevocationKind.Renewal"/> supersede appends grant.renewed for <paramref name="renewedConsentId"/> (required for
@@ -420,8 +420,8 @@ public interface IConsentRepository
         => throw new NotSupportedException("RevokeSystemConsentByIdAsync is not implemented by this repository.");
 
     /// <summary>
-    /// All active grants of any kind (data, unmask, catalog-scoped table grants and pattern grants) held by <paramref name="subjects"/> in
-    /// <paramref name="tenantId"/> at <paramref name="atTime"/>, capped at <paramref name="maxResults"/>. Unlike
+    /// All active grants of any kind (data, unmask, catalog-scoped table grants and pattern grants) held by <paramref name="subjects"/>
+    /// at <paramref name="atTime"/>, capped at <paramref name="maxResults"/>. Unlike
     /// <see cref="GetAllActiveConsentsForSubjectsAsync"/> it is not restricted to data grants and is meant for revocation sweeps only.
     /// Implementations must override; the default fails closed.
     /// </summary>
@@ -439,16 +439,15 @@ public interface IConsentRepository
             : Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
 
     /// <summary>
-    /// SR-L-21: Tables on which <paramref name="tenantId"/> holds at least one non-revoked consent record (Allow or Deny).
-    /// Consent-derived tenant ownership signal for catalog isolation (decision G-11: <c>TableMetadata</c> has no owner tenant).
+    /// SR-L-21: Tables that hold at least one non-revoked consent record (Allow or Deny).
     /// The default returns nothing (fail-closed: no consent-derived visibility).
     /// </summary>
     Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<TableIdentifier>>(Array.Empty<TableIdentifier>());
 
     /// <summary>
-    /// one keyset page of the consents of a tenant (ordered by id), including group and user grants, optionally filtered by
-    /// table and grantee. The tenant predicate is mandatory. Every persistence provider implements it with an indexed query; there is no
+    /// one keyset page of the consents (ordered by id), including group and user grants, optionally filtered by
+    /// table and grantee. Every persistence provider implements it with an indexed query; there is no
     /// default, so a consent listing can never load every consent into memory.
     /// </summary>
     Task<Autheris.Application.Governance.Paging.ConsentPage> GetConsentPageAsync(
@@ -481,7 +480,7 @@ public interface IConsentRepository
         ReplaceConsentsAsync(revokeConsentIds, create, actor, reason, authority, auditEntries, ct);
 
     /// <summary>
-    /// Returns the tables in <paramref name="tenantId"/> on which <paramref name="userSid"/> held a non-revoked
+    /// Returns the tables on which <paramref name="userSid"/> held a non-revoked
     /// Allow consent whose validity window expired on or after <paramref name="since"/>. Used by discovery to mark
     /// <c>Expired</c> vs <c>None</c>; never grants access.
     /// </summary>
@@ -489,13 +488,13 @@ public interface IConsentRepository
         Sid userSid, DateTimeOffset since, CancellationToken ct = default)
         => Task.FromResult<IReadOnlySet<TableIdentifier>>(new HashSet<TableIdentifier>());
 
-    /// <summary>Returns all active non-revoked pattern grants in <paramref name="tenantId"/> at <paramref name="atTime"/>.</summary>
+    /// <summary>Returns all active non-revoked pattern grants at <paramref name="atTime"/>.</summary>
     Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(
         DateTimeOffset atTime, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<Consent>>([]);
 
     /// <summary>
-    /// Returns active non-revoked data pattern grants in <paramref name="tenantId"/> at <paramref name="atTime"/>
+    /// Returns active non-revoked data pattern grants at <paramref name="atTime"/>
     /// targeting any SID in <paramref name="subjects"/>.
     /// </summary>
     Task<IReadOnlyList<Consent>> GetActivePatternConsentsForSubjectsAsync(
@@ -511,7 +510,7 @@ public interface IConsentRepository
         => GetActivePatternConsentsAsync(atTime, ct);
 
     /// <summary>
-    /// Returns active data pattern grants plus not-yet-valid Deny pattern grants in <paramref name="tenantId"/>
+    /// Returns active data pattern grants plus not-yet-valid Deny pattern grants
     /// targeting any SID in <paramref name="subjects"/>.
     /// </summary>
     Task<IReadOnlyList<Consent>> GetPatternConsentsForSubjectsWithPendingDeniesAsync(
@@ -548,7 +547,7 @@ public interface IConsentRepository
         return filtered;
     }
 
-    /// <summary>Returns all active non-revoked Internal-workflow Allow pattern grants across tenants at <paramref name="atTime"/>.</summary>
+    /// <summary>Returns all active non-revoked Internal-workflow Allow pattern grants at <paramref name="atTime"/>.</summary>
     Task<IReadOnlyList<Consent>> GetActiveInternalPatternConsentsAsync(
         DateTimeOffset atTime, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<Consent>>([]);
@@ -645,7 +644,7 @@ public interface IConsentApprovalRepository
         => Task.FromResult<IReadOnlyList<ConsentRequest>>(Array.Empty<ConsentRequest>());
 
     /// <summary>
-    /// Pending approval requests in <paramref name="tenantId"/> where <paramref name="subject"/> is either the requester
+    /// Pending approval requests where <paramref name="subject"/> is either the requester
     /// or the target grantee, across all withdrawable pending workflow states.
     /// </summary>
     Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForSubjectAsync(Sid subject, CancellationToken ct = default)
@@ -664,7 +663,7 @@ public interface IConsentApprovalRepository
     Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default);
 
     /// <summary>
-    /// Tenant-bound external reference lookup (<c>WHERE external_system_id = @sysId AND external_reference = @ref AND tenant_id = @tenant</c>).
+    /// External reference lookup (<c>WHERE external_system_id = @sysId AND external_reference = @ref</c>).
     /// Fails closed when not overridden.
     /// </summary>
     Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(
@@ -675,7 +674,7 @@ public interface IConsentApprovalRepository
             $"{GetType().Name} does not implement tenant-scoped external reference lookup.");
 
     /// <summary>
-    /// Counts pending permission requests submitted by <paramref name="requesterSid"/> in <paramref name="tenantId"/>.
+    /// Counts pending permission requests submitted by <paramref name="requesterSid"/>.
     /// </summary>
     Task<int> CountPendingRequestsForRequesterAsync(
         Sid requesterSid,
@@ -791,7 +790,7 @@ public interface IGovernanceRepository :
 public interface IConsentDescriptionRepository
 {
     /// <summary>
-    /// Sets the description of one non-revoked, unexpired consent of <paramref name="tenant"/> and writes <paramref name="audit"/> in the SAME transaction
+    /// Sets the description of one non-revoked, unexpired consent and writes <paramref name="audit"/> in the SAME transaction
     /// (an audit failure rolls the update back). Touches only <c>description</c>: no epoch bump, no validity or rule change. Returns false, changes nothing and
     /// writes no audit row when no such consent exists.
     /// </summary>
@@ -807,7 +806,7 @@ public interface IConsentDescriptionRepository
     /// <summary>
     /// Same contract as <see cref="IConsentRepository.ReplaceConsentsAsync(IReadOnlyList{Guid}, IReadOnlyList{Consent}, Sid, string, ConsentRevocationAuthority, IReadOnlyList{AuditLogEntry}?, CancellationToken)"/>
     /// plus in-place description updates of non-revoked consents in the SAME transaction. A description update changes no other column and bumps no epoch;
-    /// a revoked, expired, unknown or foreign-tenant target changes nothing (no error, no resurrection). The attribute-validating decorator implements this
+    /// a revoked, expired or unknown target changes nothing (no error, no resurrection). The attribute-validating decorator implements this
     /// interface too, so the create list is validated on this path as well.
     /// </summary>
     Task ReplaceConsentsAsync(

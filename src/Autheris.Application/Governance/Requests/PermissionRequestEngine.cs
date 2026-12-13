@@ -187,7 +187,7 @@ public sealed partial class PermissionRequestEngine : IPermissionRequestEngine
     private static string GetTraceId() => Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
 
     /// <summary>
-    /// Appends a thin request event to the consent outbox: the request's tenant and external system, so routed delivery and the
+    /// Appends a thin request event to the consent outbox: the request's external system, so routed delivery and the
     /// observer fan-out apply. With a transaction the event commits with the state change; without one it follows the commit.
     /// </summary>
     private Task AppendRequestEventAsync(

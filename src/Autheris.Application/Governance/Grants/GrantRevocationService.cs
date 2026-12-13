@@ -35,7 +35,7 @@ public sealed class GrantRevocationIncompleteException(GrantRevocationResult res
 public interface IGrantRevocationService
 {
     /// <summary>
-    /// Revokes all data, unmask and catalog grants of <paramref name="subject"/> within <paramref name="tenant"/> and withdraws
+    /// Revokes all data, unmask and catalog grants of <paramref name="subject"/> and withdraws
     /// its pending requests, with one audit entry per item. Revocation is terminal and the run is idempotent.
     /// </summary>
     Task<GrantRevocationResult> RevokeAllForSubjectAsync(Sid subject, string reason, CancellationToken ct = default);

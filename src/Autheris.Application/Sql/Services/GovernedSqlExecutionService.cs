@@ -349,23 +349,13 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
     // Backward-Compatible Static Helper Methods
     // -------------------------------------------------------------
 
-    /// <summary>
-    /// Every globally allowed data source is queryable: the only data source allowlist is <c>Gateway:DataSources:Allowlist</c>,
-    /// which the callers resolve before this check.
-    /// </summary>
-    internal static bool IsDataSourceAllowedForTenant(WebSqlOptions webSqlOptions, string dataSourceName) =>
-        IsDataSourceAllowedForTenant(webSqlOptions, dataSourceName, logger: null);
-
-    internal static bool IsDataSourceAllowedForTenant(WebSqlOptions webSqlOptions, string dataSourceName, ILogger? logger) => true;
-
     internal static bool IsDataSourceQueryable(GatewayOptions options, string dataSourceName)
     {
         ArgumentNullException.ThrowIfNull(options);
         var webSqlOptions = options.WebSql;
         return webSqlOptions.Enabled &&
                !string.IsNullOrWhiteSpace(dataSourceName) &&
-               SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(options, dataSourceName, out var resolved) &&
-               IsDataSourceAllowedForTenant(webSqlOptions, resolved);
+               SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(options, dataSourceName, out _);
     }
 
     internal static bool TryMapProviderToDialect(string? provider, out DatabaseDialect dialect) =>

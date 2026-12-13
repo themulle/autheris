@@ -11,7 +11,7 @@ public interface IProcedureRegistry
     bool TryGet(string name, out RegisteredProcedure? procedure);
     IReadOnlyList<RegisteredProcedure> GetAll();
 
-    /// <summary>Returns global procedures and procedures scoped to <paramref name="tenant"/>.</summary>
+    /// <summary>Returns every registered procedure.</summary>
     IReadOnlyList<RegisteredProcedure> GetForTenant() => GetAll();
 
     bool Unregister(string name);

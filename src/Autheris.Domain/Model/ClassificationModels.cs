@@ -231,7 +231,7 @@ public sealed record ColumnMaskOverride
     public DateTimeOffset UpdatedAt { get; init; }
 }
 
-/// <summary>Validates classification definitions, rank invariants, cycles, and tenant overrides.</summary>
+/// <summary>Validates classification definitions, rank invariants, cycles, and local overrides.</summary>
 public static class ClassificationHierarchyValidator
 {
     public const int MinRestrictionRank = 0;

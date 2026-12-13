@@ -44,8 +44,7 @@ public sealed record GrantListCaller(
     SecurityPrincipalContext Context,
     bool IsServicePrincipal,
     bool HasConsentReadAppRole,
-    bool IsConsentReviewer,
-    bool IsCanonicalClusterAdmin);
+    bool IsConsentReviewer);
 
 public enum GrantListOutcome
 {

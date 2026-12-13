@@ -46,7 +46,7 @@ public sealed partial class McpToolExecutionHandler
                 return await SubmitQueryJobAsync(root, userPrincipal, ct).ConfigureAwait(false);
             }
 
-            // Owner check first: an unknown, malformed, foreign-owner and foreign-tenant job id all answer JOB_NOT_FOUND.
+            // Owner check first: an unknown, malformed and foreign-owner job id all answer JOB_NOT_FOUND.
             var owner = AsyncJobOwner.Resolve(userPrincipal);
             if (owner is null || !TryReadJobId(root, out var jobId))
             {

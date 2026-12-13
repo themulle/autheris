@@ -199,7 +199,7 @@ public sealed class IdentityPipelineSubjectRoleTests
         SubjectRoleStartupLog.Write(logger, [SubjectRoleMappingTests.Realm()]);
 
         logger.Entries.ShouldContain(e => e.Level == LogLevel.Information && e.Message.Contains("1 workload subjects"));
-        logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("ClusterAdmin"));
+        logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("GatewayAdmin"));
         logger.Entries.ShouldNotContain(e => e.Message.Contains(SubjectRoleMappingTests.Subject) || e.Message.Contains(SubjectRoleMappingTests.Issuer));
     }
 

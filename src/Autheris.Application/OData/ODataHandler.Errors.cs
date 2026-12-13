@@ -93,7 +93,7 @@ public sealed partial class ODataHandler
                 _logger.LogWarning(ex, "OData query for {Table} failed with a transient data source error.", table);
                 return Error(503, ODataErrorCodes.ServiceUnavailable, ODataErrorCodes.FixedMessage(ODataErrorCodes.ServiceUnavailable)!, UnavailableRetryAfterSeconds);
             case var ex when Autheris.Application.Sql.Services.SqlDataSourceResolver.IsSourceNotUsableDenial(ex):
-                // A source that is not enabled or not allowed for the tenant: its entity sets are hidden, so the answer is the missing one.
+                // A source that is not enabled: its entity sets are hidden, so the answer is the missing one.
                 _logger.LogWarning("OData query for {Table} names a source that is not usable.", table);
                 return Error(403, ODataErrorCodes.AccessDenied, GenericDenied);
             case var ex when Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped):

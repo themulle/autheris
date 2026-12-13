@@ -572,7 +572,6 @@ tool.Name, TransportNotAllowedException.Code,
                 _lineageGraphStore,
                 async (id, token) => await _catalogDiscoveryService.GetDatasetDetailAsync(id, requestContext, token).ConfigureAwait(false) != null,
                 dataset,
-                isGatewayAdmin,
                 LineageReadLimits.For(requestedDepth),
                 ct).ConfigureAwait(false);
             if (lineage == null)

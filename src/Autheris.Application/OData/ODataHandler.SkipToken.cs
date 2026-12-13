@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging;
 /// <summary>
 /// <c>$skiptoken</c>: server-driven paging over the declared key order. A page read in the caller's default order (no <c>$orderby</c>) whose
 /// key the caller reads in clear text continues with a signed keyset cursor instead of an offset; the cursor is bound to the caller, the
-/// tenant, the entity set, the key with its directions and the request shape (<c>$filter</c>, <c>$select</c>), the same rules as the REST
+/// entity set, the key with its directions and the request shape (<c>$filter</c>, <c>$select</c>), the same rules as the REST
 /// data API cursor under its own surface tag.
 /// </summary>
 public sealed partial class ODataHandler
@@ -66,7 +66,7 @@ public sealed partial class ODataHandler
     }
 
     /// <summary>
-    /// The seek of a <c>$skiptoken</c>, or null when it is not honoured (no codec, unknown table, no key, anonymous or tenantless caller,
+    /// The seek of a <c>$skiptoken</c>, or null when it is not honoured (no codec, unknown table, no key, anonymous caller,
     /// or a token that does not verify for this caller and request). The signature is verified before any value is used.
     /// </summary>
     private SkipTokenPlan? DecodeSkipToken(ClaimsPrincipal? principal, TableMetadata? metadata, string token, string? filterText, IReadOnlyList<string>? select)

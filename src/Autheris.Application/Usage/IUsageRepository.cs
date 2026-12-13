@@ -155,7 +155,7 @@ public sealed record UsageQuotaSeriesEntry(
     long SourceCostMicros,
     long AllowCount);
 
-/// <summary>Cached persisted usage state for one tenant over the active quota window.</summary>
+/// <summary>Cached persisted usage state over the active quota window.</summary>
 public sealed record UsageQuotaTenantSnapshot(
     IReadOnlyList<UsageQuotaSeriesEntry> Series,
     IReadOnlyDictionary<string, IReadOnlyList<Sid>> GroupSets,

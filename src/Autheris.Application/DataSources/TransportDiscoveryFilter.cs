@@ -46,7 +46,7 @@ public static class TransportDiscoveryFilter
 
     /// <summary>
     /// Enablement-only form for listings that run without an ingress transport (service layer): a table whose logical source is not enabled
-    /// (default data source or <c>DataSources:Allowlist</c>) is hidden. The reserved product source and the tenant semantic domain are exempt.
+    /// (default data source or <c>DataSources:Allowlist</c>) is hidden. The reserved product source and the semantic domain are exempt.
     /// No resolver leaves the list unfiltered; every doubt (blank source, resolver failure) hides.
     /// </summary>
     public static IReadOnlyList<TableMetadata> ApplyEnablement(IDataSourceOptionsResolver? resolver, IReadOnlyList<TableMetadata> tables)

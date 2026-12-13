@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 /// <summary>
 /// Periodic retention purge of the catalog change feed, the manifest proposals and the terminal consents and consent requests. The retention
-/// periods are fixed: a catalog change stays in the feed for <see cref="CatalogChangesRetentionDays"/> days (the newest change of every tenant
+/// periods are fixed: a catalog change stays in the feed for <see cref="CatalogChangesRetentionDays"/> days (the newest change
 /// is always kept; an older cursor receives <c>410 CURSOR_EXPIRED</c>), a manifest proposal is kept for <see cref="ManifestProposalRetentionDays"/>
 /// days after its lifetime ended, and a revoked or expired consent and a decided consent request are kept for
 /// <see cref="TerminalConsentRetentionDays"/> days after their terminal state (the default data-access audit horizon). Consents are purged

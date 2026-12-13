@@ -5,7 +5,7 @@ using Autheris.Domain.Exceptions;
 namespace Autheris.Application.Sql.Tree;
 
 /// <summary>
-/// The read slots of ONE GraphQL operation for one gate key (tenant, user, root table). Root fields of the same operation
+/// The read slots of ONE GraphQL operation for one gate key (user, root table). Root fields of the same operation
 /// share the slots the operation already holds instead of competing with each other for the per-user limit: a finishing
 /// root field hands its gate lease directly to a waiting sibling. The operation never holds more global leases than the
 /// gate allows, because every lease comes from the gate.

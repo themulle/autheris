@@ -11,7 +11,7 @@ public sealed record AccessPolicyUpdateResult(
     string? ErrorCode = null,
     string? ErrorMessage = null);
 
-/// <summary>Resolves deployment-clamped tenant access policies and applies audited tenant updates.</summary>
+/// <summary>Resolves the deployment-clamped access policy and applies audited updates.</summary>
 public interface IAccessPolicySettingsProvider
 {
     Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default);

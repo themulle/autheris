@@ -180,7 +180,7 @@ public sealed class SqlEmitterContext
             return Bind(new DedupKey(DedupKind.PolicyLike, 0, 0, parameter.Name, parameter.ColumnType, 0, null), LikePatternEscaper.Escape(text), policyValue.Type, parameter.Origin, parameter.Name, parameter.ColumnType, escapeLikePattern: true);
         }
 
-        // The compared column's type is part of the identity: one tenant value is bound once per distinct column type.
+        // The compared column's type is part of the identity: one policy value is bound once per distinct column type.
         return Bind(new DedupKey(DedupKind.Policy, 0, 0, parameter.Name, parameter.ColumnType, 0, null), policyValue.Value, policyValue.Type, parameter.Origin, parameter.Name, parameter.ColumnType);
     }
 

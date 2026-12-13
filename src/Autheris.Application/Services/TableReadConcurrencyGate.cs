@@ -4,7 +4,7 @@ using Autheris.Application.Common.Quota;
 namespace Autheris.Application.Services;
 
 /// <summary>
-/// O10: counts running reads per key (tenant, user, table) in this process and lets further requests wait a bounded
+/// O10: counts running reads per key (user, table) in this process and lets further requests wait a bounded
 /// time in first-in-first-out order. A key has state only while it has running reads or waiters. Waiters exist only
 /// while the key is at its limit; a released slot is handed to the oldest live waiter without ever dropping below
 /// the running count, so new callers cannot overtake queued ones.

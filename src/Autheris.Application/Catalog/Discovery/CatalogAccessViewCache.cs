@@ -20,7 +20,7 @@ using Microsoft.Extensions.Options;
 /// kept across requests so that list pages, facets and searches with <c>accessStatus</c> cost statements in proportion to the page.
 /// <list type="bullet">
 /// <item>Labels only: the view selects discovery set membership; page items and data requests are decided per request.</item>
-/// <item>The key is the tenant, the user, the channel and a hash over the caller's full claim set (<see cref="DiscoveryService"/>).</item>
+/// <item>The key is the user, the channel and a hash over the caller's full claim set (<see cref="DiscoveryService"/>).</item>
 /// <item>An entry carries the stamp read before its load: the invalidation generation, the catalog version and the virtual filter
 /// generation. A moved catalog or filter generation drops it; a moved invalidation generation re-decides the tables the invalidation log
 /// names, or drops the entry when the log cannot prove the set (compare-and-set, RR-L4-06).</item>
@@ -52,7 +52,7 @@ public sealed class CatalogAccessViewCache : IDisposable
         Autheris.Application.Plugins.Auth.IAuthPluginHost? authPlugins = null,
         Autheris.Application.Governance.Caching.GovernanceEpochProvider? governanceEpochs = null)
     {
-        // Protection gates and tenant access-policy settings decide Discover too; their changes advance the tenant governance epoch.
+        // Protection gates and access-policy settings decide Discover too; their changes advance the governance epoch.
         _governanceEpochs = governanceEpochs;
         // Authorization plugin hooks may decide on per-request inputs (client address) and audit every call: no cached view with hooks.
         var auth = gatewayOptions?.Value?.Plugins?.Auth;

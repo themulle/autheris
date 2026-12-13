@@ -106,7 +106,7 @@ public interface IMandatoryRowFilterResolver
     ValueTask<MandatoryFilterOutcome> ResolveAsync(MandatoryFilterQuery query, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether the tenant has any Virtual Filter profile. A caller without a subject identity cannot be matched to a
+    /// Whether any Virtual Filter profile exists. A caller without a subject identity cannot be matched to a
     /// grantee, so a channel that would otherwise substitute an anonymous identity must deny when this is true. An
     /// implementation that cannot tell answers true (fail closed).
     /// </summary>
@@ -194,7 +194,7 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
     private long _memoClearedAtTick = Environment.TickCount64;
 
     /// <summary>
-    /// VF-08: the memo is keyed by the virtual filter generation only, so catalog changes (tenant columns, table columns, source type)
+    /// VF-08: the memo is keyed by the virtual filter generation only, so catalog changes (table columns, source type)
     /// do not invalidate it. Entries therefore live at most this long.
     /// </summary>
     internal TimeSpan MemoTtl { get; set; } = TimeSpan.FromSeconds(30);
@@ -205,10 +205,9 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
     /// <param name="snapshots">Current filters and profiles.</param>
     /// <param name="predicates">Builds the SQL of one applying filter.</param>
     /// <param name="catalog">
-    /// SR-L-11: resolves the tenant column of the source tables of the filters. Production wiring always supplies it; without a
-    /// catalog (tests) the predicates are built without tenant binding.
+    /// SR-L-11: the catalog of the source tables of the filters. Production wiring always supplies it; tests may leave it out.
     /// </param>
-    /// <param name="options">Gateway options (<c>DataSources:RequireTenantColumn</c> and its exempt tables).</param>
+    /// <param name="options">Gateway options.</param>
     public MandatoryRowFilterResolver(
         IVirtualFilterSnapshotProvider snapshots,
         IVirtualFilterPredicateBuilder predicates,

@@ -188,7 +188,7 @@ public sealed class TypedPolicyContext
 
     /// <summary>
     /// A verifier whose expectations come from the providers, independent of the injector (plan 3.2): every table needs its
-    /// tenant predicate (when it has a tenant column) and its policy predicate (when the provider says one applies).
+    /// policy predicate (when the provider says one applies).
     /// </summary>
     public SecurityCoverageVerifier CreateVerifier(
         TargetSqlDialect dialect = TargetSqlDialect.SqlServer,

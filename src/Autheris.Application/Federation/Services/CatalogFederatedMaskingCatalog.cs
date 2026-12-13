@@ -16,7 +16,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// SR-L-12: Derives federated masking classifications from the governance catalog. Columns flagged sensitive or carrying a
-/// masking rule are mapped by normalized column name. The map is cached per tenant (never shared across tenants) for a short TTL.
+/// masking rule are mapped by normalized column name. The map is cached for a short TTL.
 /// </summary>
 public sealed class CatalogFederatedMaskingCatalog : IFederatedMaskingCatalog
 {

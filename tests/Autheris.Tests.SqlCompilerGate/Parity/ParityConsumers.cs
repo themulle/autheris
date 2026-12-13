@@ -144,7 +144,7 @@ public sealed class TreeSqlCompilerConsumer : IParityConsumer
 
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [metadata.Identifier] = new(metadata, decision, GateModel.TenantColumn, secured)
+            [metadata.Identifier] = new(metadata, decision, secured)
         };
         var root = new TreeQueryNode(metadata.Identifier, ["id"]) { OrderBy = [new TreeOrder("id")], Limit = 5000 };
         CompiledTreeQuery compiled;

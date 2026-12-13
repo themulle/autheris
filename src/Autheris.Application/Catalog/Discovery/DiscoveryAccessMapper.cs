@@ -48,7 +48,7 @@ public static class DiscoveryAccessMapper
             : (null, null);
         var visibleCols = table.Columns.Where(static c => !c.DiscoveryHidden).ToList();
 
-        // Value-bearing statistics describe every row of the table (of every tenant): a row-restricted caller gets format and empty share only, and a
+        // Value-bearing statistics describe every row of the table: a row-restricted caller gets format and empty share only, and a
         // table with fewer rows than the threshold (or an unknown row count) publishes no min, max or top values.
         var rowRestricted = colStatsByName is not null && IsRowRestrictedOrUndetermined(decision);
         var valuesReleasable = !rowRestricted && tableStats?.ApproxRowCount is >= MinRowsForValueStatistics;

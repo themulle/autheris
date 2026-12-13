@@ -20,8 +20,8 @@ public enum AccessMode
 
 /// <summary>
 /// M-1: Centralizes database session and transaction initialization across all database access paths
-/// (GraphQL, OData, WebSQL, Procedures). Ensures consistent PostgreSQL session GUCs (autheris.tenant_id,
-/// app.tenant_id, user_sid, purpose, TimeZone) and SQL Server SESSION_CONTEXT.
+/// (GraphQL, OData, WebSQL, Procedures). Ensures consistent PostgreSQL session GUCs (autheris.user_sid,
+/// autheris.purpose, TimeZone) and SQL Server SESSION_CONTEXT.
 /// </summary>
 public interface IDbSessionContextInitializer
 {

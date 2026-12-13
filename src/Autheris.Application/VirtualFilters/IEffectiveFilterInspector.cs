@@ -7,7 +7,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
 /// <summary>
-/// Query of the effective-filters inspection for the request tenant: raw <c>user</c>, <c>groups</c>, <c>roles</c> and <c>table</c> values (validated by
+/// Query of the effective-filters inspection: raw <c>user</c>, <c>groups</c>, <c>roles</c> and <c>table</c> values (validated by
 /// the inspector) and, for the list mode, the last table of the previous page (<paramref name="After"/>, from the verified cursor) and the page size.
 /// </summary>
 public sealed record EffectiveFilterQuery(string? User, string? Groups, string? Roles, string? Table, string? After = null, int Limit = 50);

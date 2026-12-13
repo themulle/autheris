@@ -84,7 +84,7 @@ public sealed record ProcedureDefinition(
     public string? Description { get; init; }
 
     /// <summary>
-    /// Product schema of the procedure when it is exposed as a data product (<c>products.t_&lt;tenanthash&gt;.&lt;schema&gt;__&lt;name&gt;</c>, the name
+    /// Product schema of the procedure when it is exposed as a data product (<c>products.&lt;domain schema&gt;.&lt;schema&gt;__&lt;name&gt;</c>, the name
     /// being <see cref="Name"/>). Blank means a plain procedure governed by consents on its table set.
     /// </summary>
     public string? ProductSchema { get; init; }

@@ -76,7 +76,7 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
     }
 
     /// <summary>
-    /// Review R4-1: the key may contain '|' (tenant-scoped keys), so the two numeric fields are split from the right.
+    /// Review R4-1: the key may contain '|' (legacy keys written before the single-domain conversion), so the two numeric fields are split from the right.
     /// </summary>
     internal static bool TryParseEvent(string payload, out string key, out DateTimeOffset revokedAt, out DateTimeOffset until)
     {

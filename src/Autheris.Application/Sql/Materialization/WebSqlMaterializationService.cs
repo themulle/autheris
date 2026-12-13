@@ -25,7 +25,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Governed WebSQL result materialization in DuckDB (#1172): executes a governed statement once against
-/// an opted-in source, stores the caller- and tenant-isolated result in a node-local LRU store with
+/// an opted-in source, stores the caller-isolated result in a node-local LRU store with
 /// idle + absolute TTL and live epoch invalidation, and serves interactive filter/sort/group/page
 /// follow-up queries in-process via <see cref="IDuckDbOlapEngine"/>.
 /// </summary>

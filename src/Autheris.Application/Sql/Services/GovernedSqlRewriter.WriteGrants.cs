@@ -185,8 +185,6 @@ public sealed partial class GovernedSqlRewriter
     private static string? FirstReasonCode(TableAccessDecision decision) =>
         decision.Reasons is { Count: > 0 } reasons ? reasons[0].Code : null;
 
-    // A DML target without a tenant column is exempt only by its exact schema-qualified name (case-insensitive, never by suffix or bare table name).
-
     private void ValidateRowFilterOrThrowPolicyError(TableAccessDecision decision, string tableName)
     {
         if (string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql))

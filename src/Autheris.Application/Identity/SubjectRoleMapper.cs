@@ -52,7 +52,7 @@ public static class SubjectRoleMapper
 
     /// <summary>
     /// The mapped roles for the identity, or an empty list. Applies only when the realm is a GenericOidc realm that keys users by
-    /// <c>sub</c> with a fixed tenant, the token issuer is one of the realm's own issuers (exact), the token carries exactly one
+    /// <c>sub</c>, the token issuer is one of the realm's own issuers (exact), the token carries exactly one
     /// <c>sub</c> claim and that subject equals a configured subject exactly (ordinal). Roles outside the realm ceiling are never returned.
     /// </summary>
     public static IReadOnlyList<GatewayRole> Resolve(IdentityRealm? realm, ClaimsIdentity identity)

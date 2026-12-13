@@ -12,7 +12,7 @@ using Microsoft.Extensions.Options;
 /// <summary>
 /// Who changes virtual filters; <see cref="IsSync"/> is the file repository sync (the only writer of managed rows). <see cref="Groups"/>
 /// are the writer's resolved group SIDs (null = unknown or degraded, which refuses a change the self-widening check cannot verify).
-/// <see cref="IsDataGovernance"/> is the tenant-bound Data Governance capacity of the writer, the only capacity that may activate or
+/// <see cref="IsDataGovernance"/> is the Data Governance capacity of the writer, the only capacity that may activate or
 /// delete an access profile (a declarative grant, decision D5).
 /// </summary>
 public sealed record VirtualFilterActor(
@@ -74,7 +74,7 @@ public sealed class ManagedResourceLockedException(string message) : InvalidOper
 /// <summary>The change conflicts with existing rows or needs <c>force</c> (HTTP 409).</summary>
 public sealed class VirtualFilterConflictException(string message) : InvalidOperationException(message);
 
-/// <summary>Desired state of one tenant from the file repository.</summary>
+/// <summary>Desired state from the file repository.</summary>
 public sealed record VirtualFilterSyncRequest(
     ManagedBy ManagedBy,
     IReadOnlyList<VirtualFilter> Filters,

@@ -70,7 +70,7 @@ public sealed class AccessPlanningAuditTests
         AuditDown();
         var request = new AdminRegisterDatasourceRequest("crane", "telemetry", Auth: new DatasourceAuthDto("apiKey", Secret: "s"));
 
-        await Should.ThrowAsync<AuditUnavailableException>(() => _service.RegisterDatasourceAsync(request, AdminSid, isClusterAdmin: true));
+        await Should.ThrowAsync<AuditUnavailableException>(() => _service.RegisterDatasourceAsync(request, AdminSid));
 
         _secrets.DidNotReceiveWithAnyArgs().SetSecret(default!, default!);
     }

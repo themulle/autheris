@@ -6,60 +6,33 @@ using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Model;
-using Autheris.Domain.Options;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Audits whether a default tenant is configured once at startup and on every configuration change. The write is best effort and never blocks the host.
+/// Records the start of catalog governance in the catalog visibility audit trail once per host start. The write is best effort and never
+/// blocks the host.
 /// </summary>
 public sealed class CatalogGovernanceHostedService : BackgroundService
 {
     private readonly IAuditWriter _audit;
-    private readonly IOptionsMonitor<GatewayOptions> _options;
     private readonly ILogger<CatalogGovernanceHostedService> _logger;
-    private IDisposable? _subscription;
-    private string _lastAudited = string.Empty;
 
     public CatalogGovernanceHostedService(
         IAuditWriter audit,
-        IOptionsMonitor<GatewayOptions> options,
         ILogger<CatalogGovernanceHostedService> logger)
     {
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
-        _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
-        await AuditConfigurationAsync("startup", _options.CurrentValue, cancellationToken).ConfigureAwait(false);
-        _subscription = _options.OnChange(o => _ = OnOptionsChangedAsync(o));
+        await WriteAsync("startup", new { source = "startup" }, cancellationToken).ConfigureAwait(false);
         await base.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public override async Task StopAsync(CancellationToken cancellationToken)
-    {
-        _subscription?.Dispose();
-        await base.StopAsync(cancellationToken).ConfigureAwait(false);
-    }
-
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
-
-    internal Task OnOptionsChangedAsync(GatewayOptions options) => AuditConfigurationAsync("configuration", options, CancellationToken.None, onlyWhenChanged: true);
-
-    private async Task AuditConfigurationAsync(string source, GatewayOptions options, CancellationToken ct, bool onlyWhenChanged = false)
-    {
-        var mode = "None";
-        if (onlyWhenChanged && string.Equals(mode, _lastAudited, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        _lastAudited = mode;
-        await WriteAsync(source, new { source }, ct).ConfigureAwait(false);
-    }
 
     private async Task WriteAsync(string source, object details, CancellationToken ct)
     {

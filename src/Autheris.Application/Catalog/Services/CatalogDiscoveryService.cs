@@ -600,8 +600,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         ct.ThrowIfCancellationRequested();
 
         // Administrator metadata (endpoint URLs, authentication state): only the administrator classes get an answer; everybody else
-        // (including a GovernanceAdmin without a resolvable tenant) gets the empty list. A tenant-scoped GovernanceAdmin sees the data
-        // sources of the tables of its tenant-confined set, grouped per table, so a foreign table in the same domain never leaks its BaseUrl.
+        // gets the empty list.
         var scope = CallerScopeResolver.Resolve(context.User);
         if (!CallerScopeResolver.IsAdminView(scope))
         {

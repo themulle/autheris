@@ -14,7 +14,7 @@ using Autheris.Domain.Model;
 public interface IFederatedMaskingCatalog
 {
     /// <summary>
-    /// Returns the classification map (normalized field name to masking rule) for the given tenant.
+    /// Returns the classification map (normalized field name to masking rule) of the governance catalog.
     /// Throws if the catalog cannot be read; callers must fail closed.
     /// </summary>
     ValueTask<IReadOnlyDictionary<string, MaskingRule>> GetClassificationsAsync(CancellationToken ct = default);

@@ -5,22 +5,17 @@ using Autheris.Application.DataSources;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// SR-H-06 / the single enforcement point for the global data source enablement (<see cref="DataSourceEnablement"/>) and
-/// <c>WebSql.TenantDataSourceAllowlist</c>. Every path that reads a data source (single-catalog SQL,
-/// cross-source routing, HTTP-declarative tables, OLAP staging) must call this before any data is read.
-/// Fails closed when the data source name is empty or unknown.
+/// SR-H-06 / the single enforcement point for the global data source enablement (<see cref="DataSourceEnablement"/>). Every path that
+/// reads a data source (single-catalog SQL, cross-source routing, HTTP-declarative tables, OLAP staging) must call this before any data
+/// is read. Fails closed when the data source name is empty or unknown.
 /// </summary>
 public static class DataSourceAllowlistGuard
 {
-    public static string EnsureAllowed(GatewayOptions options, string? dataSourceName) =>
-        EnsureAllowed(options, dataSourceName, logger: null);
-
-    public static string EnsureAllowed(GatewayOptions options, string? dataSourceName, ILogger? logger)
+    public static string EnsureAllowed(GatewayOptions options, string? dataSourceName)
     {
-        string? denial = Evaluate(options, dataSourceName, logger, out string resolved);
+        string? denial = Evaluate(options, dataSourceName, out string resolved);
         if (denial != null)
         {
             throw new WebSqlPolicyException(denial);
@@ -30,16 +25,13 @@ public static class DataSourceAllowlistGuard
     }
 
     /// <summary>
-    /// non-throwing form of<see cref="EnsureAllowed(GatewayOptions, TenantId, string?)"/> with the identical decision (shared core). In-memory only, never
+    /// non-throwing form of<see cref="EnsureAllowed(GatewayOptions, string?)"/> with the identical decision (shared core). In-memory only, never
     /// touches a repository, so callers can answer a denied source uniformly before any metadata lookup.
     /// </summary>
     public static bool IsAllowed(GatewayOptions options, string? dataSourceName) =>
-        IsAllowed(options, dataSourceName, logger: null);
+        Evaluate(options, dataSourceName, out _) == null;
 
-    public static bool IsAllowed(GatewayOptions options, string? dataSourceName, ILogger? logger) =>
-        Evaluate(options, dataSourceName, logger, out _) == null;
-
-    private static string? Evaluate(GatewayOptions options, string? dataSourceName, ILogger? logger, out string resolved)
+    private static string? Evaluate(GatewayOptions options, string? dataSourceName, out string resolved)
     {
         ArgumentNullException.ThrowIfNull(options);
         resolved = string.Empty;
@@ -50,24 +42,16 @@ public static class DataSourceAllowlistGuard
         }
 
         // the reserved product source is no configured data source: a product object is read from its cached result, decided by the
-        // caller's product grants, so neither allowlist names it (the tenant of the object is checked by the product router).
+        // caller's product grants, so the allowlist does not name it.
         if (Autheris.Application.Products.ProductSource.IsProductSource(dataSourceName))
         {
             resolved = dataSourceName;
             return null;
         }
 
-        if (!DataSourceEnablement.TryResolveEnabled(options, dataSourceName, out resolved))
-        {
-            return SqlDataSourceResolver.DataSourceNotEnabledMessage;
-        }
-
-        if (!GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options.WebSql ?? new WebSqlOptions(), resolved, logger))
-        {
-            return SqlDataSourceResolver.DataSourceNotEnabledMessage;
-        }
-
-        return null;
+        return DataSourceEnablement.TryResolveEnabled(options, dataSourceName, out resolved)
+            ? null
+            : SqlDataSourceResolver.DataSourceNotEnabledMessage;
     }
 
     /// <summary>

@@ -106,7 +106,7 @@ public static class McpSemanticTools
     }
 
     /// <summary>
-    /// <c>list_metrics</c>: the metrics of the caller's tenant whose semantic models the caller can discover (<paramref name="discoverable"/>;
+    /// <c>list_metrics</c>: the metrics whose semantic models the caller can discover (<paramref name="discoverable"/>;
     /// without it a caller who is no manifest administrator gets nothing).
     /// </summary>
     public static async Task<string> ExecuteListMetricsAsync(

@@ -68,7 +68,7 @@ public interface IUsageAggregator
     /// <summary>Validates that <paramref name="sourceCostUnit"/> matches the expected unit configured for <paramref name="dataSource"/>.</summary>
     bool IsSourceCostUnitValid(string dataSource, string? sourceCostUnit);
 
-    /// <summary>Copies unflushed series and group-set entries for <paramref name="tenant"/> within the UTC window for quota evaluation.</summary>
+    /// <summary>Copies unflushed series and group-set entries within the UTC window for quota evaluation.</summary>
     void CollectQuotaUsage(
         DateOnly fromUtc,
         DateOnly toUtc,

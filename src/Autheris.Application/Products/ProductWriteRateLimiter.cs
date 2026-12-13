@@ -7,7 +7,7 @@ using Autheris.Application.State;
 using Autheris.Domain.Common;
 
 /// <summary>
-/// Per-product call limit of write procedures: a fixed window per tenant and product, counted in the cluster state (one counter per window
+/// Per-product call limit of write procedures: a fixed window per product, counted in the cluster state (one counter per window
 /// with a TTL, so no window outlives its use and every node shares the limit). It bounds the damage a runaway or abusive caller can do
 /// with a granted write procedure; the database rights of the connection stay the hard limit.
 /// </summary>

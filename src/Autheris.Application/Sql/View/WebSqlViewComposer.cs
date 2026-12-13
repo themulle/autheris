@@ -19,7 +19,7 @@ using TrinoSqlEngine.Ast.Nodes;
 /// <summary>
 /// Applies an optional structured <c>view</c> (filter, sort, total count) to a fixed stored statement. The view is a closed model, never SQL:
 /// it is compiled to Trino text that wraps the stored statement as a derived table, <c>SELECT * FROM (stored) AS v WHERE ... ORDER BY ...</c>.
-/// The wrapped text then runs through the same governed pipeline as any statement, so row rules, tenant, consent, masks, the coverage proof,
+/// The wrapped text then runs through the same governed pipeline as any statement, so row rules, consent, masks, the coverage proof,
 /// the cost gate and the audit apply to the stored statement unchanged, and the outer query can read nothing but the derived table.
 /// Columns are resolved against the output columns the stored statement names; every value is a bound parameter.
 /// </summary>

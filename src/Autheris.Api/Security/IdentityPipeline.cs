@@ -443,7 +443,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
             {
                 if (isForwardAuth && parsedRole == GatewayRole.GatewayAdmin)
                 {
-                    _logger.LogWarning("ForwardAuth identity dropped resolved ClusterAdmin role from realm role resolver for realm {RealmId}.", realmId);
+                    _logger.LogWarning("ForwardAuth identity dropped resolved GatewayAdmin role from realm role resolver for realm {RealmId}.", realmId);
                     continue;
                 }
 
@@ -465,7 +465,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
         {
             if (isForwardAuth && GatewayAdminPolicy.IsGatewayAdminRole(mappedRole))
             {
-                _logger.LogWarning("ForwardAuth identity dropped mapped ClusterAdmin role for realm {RealmId}.", realmId);
+                _logger.LogWarning("ForwardAuth identity dropped mapped GatewayAdmin role for realm {RealmId}.", realmId);
                 continue;
             }
 

@@ -14,19 +14,19 @@ using Microsoft.Extensions.Logging;
 
 public sealed partial class DiscoveryService
 {
-    // Issue #1761: the semantic read decision per (tenant, model table) of this request; null means "not granted".
+    // Issue #1761: the semantic read decision per model table of this request; null means "not granted".
     private readonly Dictionary<TableIdentifier, TableAccessDecision?> _semanticReadMemo = [];
     private SemanticModelAccessDecider? _semanticAccessDecider;
 
     /// <summary>
-    /// Issue #1761: true for a semantic model of the caller's tenant. Its access state is the read decision of the semantic query path
+    /// Issue #1761: true for a semantic model of the domain schema. Its access state is the read decision of the semantic query path
     /// (<see cref="SemanticModelAccessDecider"/>), not the decision on the virtual table: the model is queried through its backing table.
     /// </summary>
     private static bool IsCallerSemanticModel(TableMetadata table, CatalogCaller caller) =>
         SemanticVirtualTables.BelongsToDomain(table);
 
     /// <summary>
-    /// Issue #1761: the semantic read decision of every semantic model of the caller's tenant in <paramref name="tables"/>, keyed by table.
+    /// Issue #1761: the semantic read decision of every semantic model in <paramref name="tables"/>, keyed by table.
     /// A missing catalog, model, backing table or decision dependency, and any failure, is "not granted" (null), never an allow.
     /// </summary>
     private async Task<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>> DecideSemanticModelReadsAsync(

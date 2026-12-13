@@ -75,7 +75,7 @@ public sealed record EffectiveAccessObjectEntry(
     long PolicyEpoch,
     long? CatalogEpoch = null);
 
-/// <summary>Paged effective-access report for one subject within a tenant.</summary>
+/// <summary>Paged effective-access report for one subject.</summary>
 public sealed record EffectiveAccessReport(
     string SubjectSid,
     IReadOnlyList<EffectiveAccessObjectEntry> Items,

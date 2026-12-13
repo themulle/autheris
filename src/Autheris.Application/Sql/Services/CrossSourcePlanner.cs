@@ -573,7 +573,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         foreach (var reqCol in t.Metadata.RequiredFilterColumns)
         {
             if (!Autheris.Application.DataSources.Services.RequiredFilterColumnRule.IsColumnSatisfied(
-                    reqCol, t.Metadata, dec, clientConstrainedColumns, tenantColumnCounts: true))
+                    reqCol, t.Metadata, dec, clientConstrainedColumns))
             {
                 return false;
             }

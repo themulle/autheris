@@ -11,11 +11,11 @@ using Autheris.Domain.Model;
 /// </summary>
 public interface ICloudEventSubscriptionStore
 {
-    /// <summary>Default per-tenant subscription quota used by <see cref="RegisterSubscriptionAsync(CloudEventWebhookSubscription, CancellationToken)"/>.</summary>
+    /// <summary>Default subscription quota used by <see cref="RegisterSubscriptionAsync(CloudEventWebhookSubscription, CancellationToken)"/>.</summary>
     const int DefaultMaxSubscriptionsPerTenant = 100;
 
     /// <summary>
-    /// Stores a new subscription. Throws <see cref="System.InvalidOperationException"/> when the tenant already holds
+    /// Stores a new subscription. Throws <see cref="System.InvalidOperationException"/> when the store already holds
     /// <paramref name="maxSubscriptionsPerTenant"/> subscriptions, or when the id is already taken (never overwrites a row).
     /// </summary>
     ValueTask RegisterSubscriptionAsync(CloudEventWebhookSubscription subscription, int maxSubscriptionsPerTenant, CancellationToken ct = default);

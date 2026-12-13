@@ -12,7 +12,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// The WebSQL result cache. It only skips source execution: callers authenticate, authorize, rewrite and audit every request
-/// first. A hit needs an equal tenant and user, an unexpired entry and unchanged governance and table epochs.
+/// first. A hit needs an equal user, an unexpired entry and unchanged governance and table epochs.
 /// </summary>
 public interface IWebSqlResultCache
 {

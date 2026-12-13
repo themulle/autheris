@@ -29,7 +29,7 @@ public sealed class ExternalDecisionService(
         }
 
         var system = await workflowConfig.GetExternalWorkflowSystemAsync(envelope.ExternalSystemId, ct).ConfigureAwait(false);
-        // The same effective route (domain, then tenant; removed or unknown scopes inert) that directed the request at submission.
+        // The same effective route (domain, then global; removed or unknown scopes inert) that directed the request at submission.
         var route = await router.ResolveForTableAsync(request.TableIdentifier, ct).ConfigureAwait(false);
 
         var validated = await guard.ValidateAsync(envelope, request, route, system, ct).ConfigureAwait(false);

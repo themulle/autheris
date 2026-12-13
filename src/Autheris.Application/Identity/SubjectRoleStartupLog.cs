@@ -6,7 +6,7 @@ using Autheris.Domain.Identity;
 using Autheris.Domain.Security;
 using Microsoft.Extensions.Logging;
 
-/// <summary>Startup summary of the workload subject mappings: counts only (never a subject, a key or a file content), and a warning for every ClusterAdmin mapping.</summary>
+/// <summary>Startup summary of the workload subject mappings: counts only (never a subject, a key or a file content), and a warning for every GatewayAdmin mapping.</summary>
 public static class SubjectRoleStartupLog
 {
     public static void Write(ILogger logger, IEnumerable<IdentityRealm> realms)
@@ -38,7 +38,7 @@ public static class SubjectRoleStartupLog
             if (privileged > 0)
             {
                 logger.LogWarning(
-                    "Realm {RealmId} maps {PrivilegedCount} workload subjects to ClusterAdmin; review the realm's SubjectRoles configuration.",
+                    "Realm {RealmId} maps {PrivilegedCount} workload subjects to GatewayAdmin; review the realm's SubjectRoles configuration.",
                     realm.Id, privileged);
             }
         }

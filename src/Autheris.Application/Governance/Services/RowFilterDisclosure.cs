@@ -6,7 +6,7 @@ namespace Autheris.Application.Governance.Services;
 /// <summary>
 /// The only row-filter text a caller may learn about: fixed constants, never SQL, parameters, recipe names or consent text.
 /// Shared by <c>describe_my_access</c> and the GraphQL dataset-facts extension so both always agree. Scope: a row filter
-/// defined by the data owner or by consent (including per-cell consent filters); tenant isolation, virtual and mandatory
+/// defined by the data owner or by consent (including per-cell consent filters); virtual and mandatory
 /// filters are intentionally not reported, so a Virtual Filter never changes what a caller learns.
 /// </summary>
 internal static class RowFilterDisclosure

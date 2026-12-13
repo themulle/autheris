@@ -68,7 +68,7 @@ public static class DmlDenyCodes
     /// <summary>The table is referenced with differing spellings or is catalogued twice.</summary>
     public const string TableNameConflict = "TABLE_NAME_CONFLICT";
 
-    /// <summary>The requested data source is not in the global or tenant WebSQL allowlist.</summary>
+    /// <summary>The requested data source is not in the WebSQL allowlist.</summary>
     public const string DataSourceNotAllowed = "DATA_SOURCE_NOT_ALLOWED";
 
     /// <summary>The effective data source does not resolve to a connection (<c>WebSql:DataSourceMappings</c>).</summary>
@@ -164,7 +164,7 @@ public static class DmlDenyCodes
             return rule;
         }
 
-        // the two tenant-literal rules name the operation (INSERT/UPDATE) only
+        // the two tenant-literal messages name the operation (INSERT/UPDATE) only
         if (message.StartsWith("The tenant column in ", StringComparison.Ordinal) ||
             message.StartsWith("The tenant column value in ", StringComparison.Ordinal))
         {

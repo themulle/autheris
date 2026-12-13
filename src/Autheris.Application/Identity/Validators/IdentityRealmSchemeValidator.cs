@@ -10,8 +10,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// DT-A-11 / DT-SC-14: identity realms are explicit. An enabled authentication scheme needs a realm of the matching kind in
-/// <c>Authentication:Realms</c> (no implicit <c>*-legacy</c> realm exists), and a realm without its own tenant binding needs a
-/// configured default tenant. Messages name the scheme and the realm id, never configured values.
+/// <c>Authentication:Realms</c> (no implicit <c>*-legacy</c> realm exists). Messages name the scheme and the realm id, never configured values.
 /// </summary>
 public sealed class IdentityRealmSchemeValidator(GatewayOptions gateway) : IValidateOptions<IdentityRealmsOptions>
 {

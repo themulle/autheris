@@ -52,7 +52,7 @@ public interface IAccessPlanningService
 
     /// <summary>
     /// Verifies and consumes (once, cluster-wide) the confirmation token of a <see cref="PlanAdminOperationAsync"/> plan with the checks of
-    /// every apply (plan kind, expiry, administrator, tenant, token). Throws <see cref="System.Security.SecurityException"/> when any check
+    /// every apply (plan kind, expiry, administrator, token). Throws <see cref="System.Security.SecurityException"/> when any check
     /// fails or when the plan was made for another operation or other arguments; the caller runs the operation only after this returns.
     /// </summary>
     Task ConsumeAdminOperationAsync(
@@ -68,7 +68,6 @@ public interface IAccessPlanningService
     Task<AdminRegisterDatasourceResult> RegisterDatasourceAsync(
         AdminRegisterDatasourceRequest request,
         string adminSid,
-        bool isClusterAdmin = false,
         CancellationToken ct = default);
 
     /// <summary>

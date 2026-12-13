@@ -45,7 +45,7 @@ public sealed record TableAccessQuery(
     /// <summary>Issue #1043: batch-prefetched consents (see <see cref="AccessRequest.ConsentPrefetch"/>).</summary>
     public ConsentBatchPrefetch? ConsentPrefetch { get; init; }
 
-    /// <summary>Batch-prefetched effective tenant access policy (see <see cref="AccessRequest.AccessPolicyPrefetch"/>).</summary>
+    /// <summary>Batch-prefetched effective access policy (see <see cref="AccessRequest.AccessPolicyPrefetch"/>).</summary>
     public AccessPolicyPrefetch? AccessPolicyPrefetch { get; init; }
 
     /// <summary>Issue #1047: only <see cref="TableAccessDecision.IsAllowed"/> is used (see <see cref="AccessRequest.AllowOnly"/>).</summary>
@@ -94,10 +94,10 @@ public sealed record TableAccessQuery(
 /// (<see cref="Autheris.Application.Services.GatewayExecutionService"/>), WebSQL, stored procedures, DuckDB OLAP and the unified PDP all decide here, in
 /// the same order:
 /// <list type="number">
-/// <item>consents: bypass switch, else decision cache (epoch compare-and-set) or the consent repository, tenant-filtered;</item>
+/// <item>consents: bypass switch, else decision cache (epoch compare-and-set) or the consent repository;</item>
 /// <item>virtual filters, access profiles and the authorization plugin hooks, which can only restrict the consent decision.</item>
 /// </list>
-/// Callers keep what is specific to them (catalog lookup, tenant selection, audit, SQL validation of the merged filter).
+/// Callers keep what is specific to them (catalog lookup, audit, SQL validation of the merged filter).
 /// </summary>
 public sealed partial class TableAccessPolicy
 {

@@ -25,8 +25,8 @@ public sealed class HmacCrossChannelParityTests
         var maskingProvider = new ColumnMaskingProvider();
 
         var baseRule = new MaskingRule { RuleType = "HMAC" };
-        var scopedRule1 = GatewayExecutionService.ScopeRuleForTenant(baseRule, "default");
-        var scopedRule2 = GatewayExecutionService.ScopeRuleForTenant(baseRule, "default");
+        var scopedRule1 = GatewayExecutionService.WithEffectiveHmacKeyId(baseRule, "default");
+        var scopedRule2 = GatewayExecutionService.WithEffectiveHmacKeyId(baseRule, "default");
 
         var hash1 = maskingProvider.MaskValue("ssn", 123456789, scopedRule1)?.ToString();
         var hash2 = maskingProvider.MaskValue("ssn", 123456789, scopedRule2)?.ToString();

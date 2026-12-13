@@ -35,7 +35,7 @@ internal static class CatalogColumnAccessResolver
     /// <summary>
     /// Level per column for a caller whose consents are evaluated by the data-path resolver. A denied or missing decision
     /// (no applicable Allow consent, hard Deny, subject or time mismatch) yields <see cref="ColumnAccessLevel.Deny"/> for every column.
-    /// <paramref name="tenantConsents"/> must already be restricted to the caller's tenant.
+    /// <paramref name="tenantConsents"/> are the consents to evaluate.
     /// </summary>
     public static Dictionary<string, ColumnAccessLevel> ResolveGranted(
         IConsentResolutionService resolver,

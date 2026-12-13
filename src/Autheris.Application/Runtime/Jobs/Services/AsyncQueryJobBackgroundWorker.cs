@@ -367,11 +367,11 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
             cost.Failed = false;
 
             // Persist output to scratch directory (Pre-Storage DDM & RLS applied by GovernedSqlExecutionService)
-            var tenantDir = Path.Combine(_queue.ScratchDirectory);
-            Directory.CreateDirectory(tenantDir);
+            var scratchDir = _queue.ScratchDirectory;
+            Directory.CreateDirectory(scratchDir);
 
             var ext = item.Job.Format.Equals("csv", StringComparison.OrdinalIgnoreCase) ? "csv" : "json";
-            var filePath = Path.Combine(tenantDir, $"{item.Job.JobId}.{ext}");
+            var filePath = Path.Combine(scratchDir, $"{item.Job.JobId}.{ext}");
             writtenPath = filePath;
 
             if (ext == "csv")

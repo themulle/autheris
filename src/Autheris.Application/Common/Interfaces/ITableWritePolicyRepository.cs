@@ -7,7 +7,7 @@ using Autheris.Domain.Model;
 
 namespace Autheris.Application.Common.Interfaces;
 
-/// <summary>Tenant-scoped store for explicit table-level write policies (issue #1154).</summary>
+/// <summary>Store for explicit table-level write policies (issue #1154).</summary>
 public interface ITableWritePolicyRepository
 {
     Task<TableWritePolicy?> GetAsync(Guid tableId, CancellationToken ct = default);

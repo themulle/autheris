@@ -113,9 +113,8 @@ public sealed class ForwardAuthOptions
     public List<string> TrustedNetworks { get; init; } = [];
 
     /// <summary>
-    /// Allowlist of roles accepted from the (proxy-asserted) roles header. Matching uses the role name
-    /// after an optional "tenant:" prefix. Administrative roles (ClusterAdmin, TenantAdmin,
-    /// GovernanceAdmin, BreakGlassOperator) are never accepted from headers.
+    /// Allowlist of roles accepted from the (proxy-asserted) roles header. A prefixed value ("x:Role") grants nothing.
+    /// Administrative roles (GatewayAdmin and its aliases, GovernanceAdmin, BreakGlassOperator) are never accepted from headers.
     /// When not configured, GatewayUser and Consumer are accepted; a configured list replaces that
     /// default entirely. Nullable on purpose: the configuration binder appends to pre-filled lists, so a non-empty
     /// default could not be narrowed. An empty JSON array aborts the start (it would silently apply the default); a list containing only a
@@ -149,7 +148,7 @@ public sealed class ForwardAuthOptions
     private HashSet<string>? _allowedRoleSet;
     private byte[]? _sharedSecretDigest;
 
-    /// <summary>Configured, non-blank identity header names (user, email, groups, roles, tenant, user SID); computed once from options only.</summary>
+    /// <summary>Configured, non-blank identity header names (user, email, groups, roles, user SID); computed once from options only.</summary>
     public IReadOnlyList<string> IdentityHeaderNames => _identityHeaderNames ??=
         [.. new[] { UserHeader, EmailHeader, GroupsHeader, RolesHeader, UserSidHeader }.Where(h => !string.IsNullOrWhiteSpace(h))!];
 

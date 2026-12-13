@@ -7,10 +7,9 @@ using Autheris.Domain.Common;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// Throttled diagnostic for the one silent downgrade of the catalog scope: a principal that holds the GovernanceAdmin role but carries
-/// no tenant claim while no default tenant is configured has no catalog standing. In a single-tenant installation that is a
-/// misconfiguration, so the log names the option. At most one Warning per principal and window; the per-process table
-/// is bounded.
+/// Throttled diagnostic for a silent downgrade of the catalog scope: an authenticated principal with a SID that holds the
+/// GovernanceAdmin role but was answered with no catalog standing. At most one Warning per principal and window; the per-process
+/// table is bounded.
 /// </summary>
 public static class CallerScopeDiagnostics
 {
@@ -41,7 +40,6 @@ public static class CallerScopeDiagnostics
 
         LastReportedTicks[key] = now;
         logger.LogWarning(
-            "A principal with the GovernanceAdmin role has no tenant claim and no default tenant is configured: it has no catalog standing. " +
-            "Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.");
+            "A principal with the GovernanceAdmin role was answered with no catalog standing; check the role claim mapping of its identity provider.");
     }
 }

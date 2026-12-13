@@ -138,9 +138,8 @@ internal sealed class GrantListHarness
         SecurityPrincipalContext? context = null,
         bool servicePrincipal = false,
         bool appRole = false,
-        bool reviewer = false,
-        bool clusterAdmin = false) =>
-        new(context ?? Context(), servicePrincipal, appRole, reviewer, clusterAdmin);
+        bool reviewer = false) =>
+        new(context ?? Context(), servicePrincipal, appRole, reviewer);
 
     private static TableMetadata Meta(TableIdentifier id) => new()
     {

@@ -272,7 +272,7 @@ public static class McpAdminTools
                     return pending;
                 }
 
-                var result = await planningService.RegisterDatasourceAsync(req, adminSid, isClusterAdmin: true, ct: ct).ConfigureAwait(false);
+                var result = await planningService.RegisterDatasourceAsync(req, adminSid, ct: ct).ConfigureAwait(false);
                 return new McpToolCallResult(true, JsonSerializer.Serialize(result, JsonOptions));
             }
 

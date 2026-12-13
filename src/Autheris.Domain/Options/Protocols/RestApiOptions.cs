@@ -73,13 +73,13 @@ public sealed class WebSqlOptions
     /// <summary>Maximum size of one cached WebSQL result in megabytes (at least 1; values above <c>ResultCacheMaxMegabytes</c> are clamped to it).</summary>
     public int ResultCacheMaxEntryMegabytes { get; init; } = 16;
 
-    /// <summary>Maximum memory one tenant and user may occupy in the WebSQL result cache in megabytes (at least 1; values above <c>ResultCacheMaxMegabytes</c> are clamped to it).</summary>
+    /// <summary>Maximum memory one user may occupy in the WebSQL result cache in megabytes (at least 1; values above <c>ResultCacheMaxMegabytes</c> are clamped to it).</summary>
     public int ResultCacheMaxUserMegabytes { get; init; } = 64;
 
     /// <summary>Maximum number of rows of one cached WebSQL result (1..100,000). Larger results are streamed and not stored.</summary>
     public int ResultCacheMaxRowsPerEntry { get; init; } = 10_000;
 
-    /// <summary>Maximum number of cached WebSQL results per tenant and user (1..10,000).</summary>
+    /// <summary>Maximum number of cached WebSQL results per user (1..10,000).</summary>
     public int ResultCacheMaxEntriesPerUser { get; init; } = 100;
 
     /// <summary>Default execution timeout in seconds for WebSQL statements.</summary>
@@ -130,12 +130,12 @@ public sealed class WebSqlOptions
     public long MaxAffectedRows { get; init; } = 1000;
 
     /// <summary>
-    /// Maximum number of DML write statements per minute allowed for a single tenant and caller identity when DML is enabled.
+    /// Maximum number of DML write statements per minute allowed for a single caller identity when DML is enabled.
     /// </summary>
     public int WriteStatementsPerMinute { get; init; } = 60;
 
     /// <summary>
-    /// Maximum cumulative number of rows affected per hour across DML write statements for a single tenant and caller identity when DML is enabled.
+    /// Maximum cumulative number of rows affected per hour across DML write statements for a single caller identity when DML is enabled.
     /// </summary>
     public long WriteRowsPerHour { get; init; } = 10_000;
 

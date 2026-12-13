@@ -19,7 +19,7 @@ public static class GatewayDiagnostics
     public static readonly Counter<long> ForbiddenRequestsCounter =
         Meter.CreateCounter<long>("autheris_forbidden_requests_total", description: "Total number of rejected requests (403/Forbidden)");
 
-    /// <summary>R-3: a Redis event-bus publish failed (tag <c>message_type</c> only: channel names can carry tenant ids).</summary>
+    /// <summary>R-3: a Redis event-bus publish failed (tag <c>message_type</c> only: channel names can carry identifiers).</summary>
     public static readonly Counter<long> EventBusPublishFailedCounter =
         Meter.CreateCounter<long>("autheris_event_bus_publish_failed_total", description: "Redis event bus publishes that failed and were rethrown");
 

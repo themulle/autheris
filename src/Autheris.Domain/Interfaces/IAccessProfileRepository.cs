@@ -35,7 +35,7 @@ public interface IAccessProfileRepository
 
     /// <summary>
     /// decides a PENDING assignment of an <c>Unmasked</c> profile by its id: approve (the approver rules apply) or reject. The first decision wins; any other state throws
-    /// <see cref="AccessProfileAssignmentRejectedException"/> with <see cref="AccessProfileAssignmentRules.NotPending"/>. An unknown or foreign-tenant id throws <see cref="KeyNotFoundException"/>.
+    /// <see cref="AccessProfileAssignmentRejectedException"/> with <see cref="AccessProfileAssignmentRules.NotPending"/>. An unknown id throws <see cref="KeyNotFoundException"/>.
     /// <paramref name="decisionAudit"/> is written atomically with the status change: when the write fails, an <c>AuditUnavailableException</c> is thrown and nothing changes. A lost race writes no audit.
     /// </summary>
     Task<AccessProfileAssignment> DecideAssignmentAsync(string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default);
@@ -52,7 +52,7 @@ public interface IAccessProfileRepository
     /// <summary>removes one assignment; false when it did not exist.</summary>
     Task<bool> RemoveAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default);
 
-    /// <summary>Profile assignments that the authorization migration deactivated, across tenants (report only).</summary>
+    /// <summary>Profile assignments that the authorization migration deactivated (report only).</summary>
     Task<IReadOnlyList<DeactivatedProfileAssignment>> GetDeactivatedAssignmentsAsync(CancellationToken ct = default);
 
     /// <summary>Consents revoked by row-policy migration due to unconvertible row filters (report only).</summary>

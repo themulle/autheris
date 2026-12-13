@@ -31,7 +31,7 @@ public interface IAsyncQueryJobManager
         TrinoSqlEngine.ISqlEngine? sqlEngine = null,
         CancellationToken ct = default);
 
-    /// <summary>The caller's own jobs in the request tenant, newest first (the owner check of <see cref="GetJobAsync"/> applies to each).</summary>
+    /// <summary>The caller's own jobs, newest first (the owner check of <see cref="GetJobAsync"/> applies to each).</summary>
     Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(
         string userSid,
         CancellationToken ct = default);

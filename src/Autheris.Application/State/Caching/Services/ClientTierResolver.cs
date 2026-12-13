@@ -252,7 +252,7 @@ public sealed class ClientTierResolver : IClientTierResolver
     }
 
     /// <summary>
-    /// M-16 &amp; quota subject of an authenticated caller = Tenant + user SID + client_id + canonicalScope.
+    /// M-16 &amp; quota subject of an authenticated caller = user SID + client_id + canonicalScope.
     /// </summary>
     internal static string BuildAuthenticatedSubjectId(ClaimsPrincipal principal)
     {
@@ -262,13 +262,6 @@ public sealed class ClientTierResolver : IClientTierResolver
 
     internal static string BuildAuthenticatedSubjectId(ClaimsPrincipal principal, string? canonicalScope)
     {
-        try
-        {
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-        }
-
         var userSid = principal.GetUserSid()?.Value;
         if (string.IsNullOrWhiteSpace(userSid))
         {

@@ -289,7 +289,7 @@ public sealed partial class ColumnMaskingProvider : IColumnMaskingProvider
 
     /// <summary>
     /// Evaluates a classification <see cref="MaskSpec"/> in memory using identical null handling, rounding, bucketing,
-    /// truncation, email extraction, partial reveal, and tenant-derived HKDF HMAC/tokenization semantics as the SQL dialect emitters.
+    /// truncation, email extraction, partial reveal, and HKDF-derived HMAC/tokenization semantics as the SQL dialect emitters.
     /// </summary>
     public object? EvaluateClassificationMask(
         MaskSpec spec,

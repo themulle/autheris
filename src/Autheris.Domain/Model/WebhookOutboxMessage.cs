@@ -66,7 +66,7 @@ public static class WebhookDeliveryErrorCodes
     public const string Unknown = "unknown";
 }
 
-/// <summary>Owner scope for dead-letter listings. There is intentionally no "all tenants" scope.</summary>
+/// <summary>Owner scope for dead-letter listings. With one governance domain it no longer narrows the listing.</summary>
 public readonly record struct WebhookOwnerScope(bool ClusterScope);
 
 /// <summary>Dead-letter projection without payload.</summary>

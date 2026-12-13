@@ -45,7 +45,7 @@ public static class SubjectLockLookup
 
     /// <summary>
     /// Returns true when any of <paramref name="candidateKeys"/> (from <see cref="CandidateKeys"/>) is locked in
-    /// <paramref name="tenantId"/> and <paramref name="realmId"/>. Store failures propagate so that callers fail closed.
+    /// <paramref name="realmId"/>. Store failures propagate so that callers fail closed.
     /// </summary>
     public static async Task<bool> IsLockedAsync(
         IIdentityStoreRepository store,

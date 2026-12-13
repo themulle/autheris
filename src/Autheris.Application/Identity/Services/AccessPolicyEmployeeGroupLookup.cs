@@ -13,7 +13,7 @@ using Autheris.Domain.Options;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Resolves tenant-effective internal employee group SIDs from <see cref="IAccessPolicySettingsProvider"/>,
+/// Resolves the effective internal employee group SIDs from <see cref="IAccessPolicySettingsProvider"/>,
 /// falling back to deployment <see cref="AccessPolicyOptions"/> when no settings provider is wired.
 /// </summary>
 public sealed class AccessPolicyEmployeeGroupLookup : IEmployeeGroupLookup

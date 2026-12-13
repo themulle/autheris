@@ -252,7 +252,7 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
 
     /// <summary>
     /// True when the unprefixed raw role value names <paramref name="roleName"/>: gateway roles compare by role (so the
-    /// ClusterAdmin and TenantAdmin aliases match GatewayAdmin), other names compare case-insensitively.
+    /// ClusterAdmin, TenantAdmin and PlatformAdmin aliases match GatewayAdmin), other names compare case-insensitively.
     /// </summary>
     private static bool RoleValueMatches(string raw, string roleName)
     {

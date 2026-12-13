@@ -33,8 +33,7 @@ public sealed record DocAppSummary(
 
 /// <summary>
 /// Request payload to deposit a document or runbook via MCP or REST.
-/// <see cref="TenantId"/> is the depositing tenant (null for official documentation deposited by a cluster administrator
-/// or shipped with the gateway); <see cref="AuthorSid"/> is the depositing principal.
+/// <see cref="AuthorSid"/> is the depositing principal.
 /// </summary>
 public sealed record DepositDocRequest(
     string AppId,

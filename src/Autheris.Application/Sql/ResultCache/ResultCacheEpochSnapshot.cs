@@ -20,7 +20,7 @@ public static class WebSqlResultCacheInvalidationReasons
 }
 
 /// <summary>
-/// The epochs a cached result depends on: the durable governance epoch of the tenant, the authoritative epochs of the accessed
+/// The epochs a cached result depends on: the durable governance epoch, the authoritative epochs of the accessed
 /// tables, and the stamp of the in-process invalidation log. Any component that cannot be read makes the snapshot unavailable, and
 /// the cache then neither serves nor stores (fail closed).
 /// </summary>

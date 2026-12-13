@@ -48,7 +48,7 @@ public sealed class UsageAccountingOptions
     /// <summary>Maximum number of group SIDs tracked per user per usage event.</summary>
     public int MaxGroupsPerUser { get; set; } = DefaultMaxGroupsPerUser;
 
-    /// <summary>Per-tenant mapping from group SIDs to billing groups.</summary>
+    /// <summary>Mapping from group SIDs to billing groups.</summary>
     public Dictionary<string, List<string>> BillingGroups { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Static display names overriding directory lookups for known group SIDs.</summary>
@@ -71,7 +71,7 @@ public sealed class UsageAccountingOptions
 
     public bool EffectiveDataOwnersSeeUsers => DataOwnersSeeUsers;
 
-    /// <summary>Optional initial tariff entries seeded at startup when USAGE_TARIFF has no row for the (tenant, data source) pair.</summary>
+    /// <summary>Optional initial tariff entries seeded at startup when USAGE_TARIFF has no row for the data source.</summary>
     public List<InitialTariffConfig> InitialTariffs { get; set; } = [];
 
     /// <summary>Maximum age in seconds of cached usage totals before quota-governed requests fail closed with HTTP 503.</summary>

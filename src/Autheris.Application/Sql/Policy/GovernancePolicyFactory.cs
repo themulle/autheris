@@ -25,8 +25,7 @@ using TrinoSqlEngine.Governance;
 
 /// <summary>
 /// Everything stage 3 of the governed pipeline decided for one statement (WP-X0l). <see cref="Decisions"/> is keyed by the canonical
-/// physical identity of the catalog entry. <see cref="TablesWithoutRls"/> lists the tables that have no row policy at all (the tenant
-/// predicate is not a row policy: the compiler injects it from the catalog's tenant column).
+/// physical identity of the catalog entry. <see cref="TablesWithoutRls"/> lists the tables that have no row policy at all.
 /// </summary>
 public sealed record GovernedPolicyInput(
     string DataSourceName,
@@ -61,9 +60,7 @@ public sealed record GovernedPolicyInput(
 /// Assembles the typed <see cref="GovernancePolicy"/> of one statement from its access decisions and the verified catalog.
 /// Fail closed per table: a table is part of the policy's catalog only when its decision is allowed, its row
 /// filter and masks exist as typed policies, and the string and typed forms agree. Every other table is unknown to the compiler, which
-/// rejects a reference to it with the same error as for a table that does not exist. The tenant predicate is not assembled here: the
-/// compiler builds it from the catalog's tenant column and its database type, with the tenant bound as
-/// <see cref="RowPolicyFactory.TenantParameterName"/>.
+/// rejects a reference to it with the same error as for a table that does not exist.
 /// </summary>
 public sealed class GovernancePolicyFactory(
     IGovernedCatalogProvider catalogs,
@@ -113,8 +110,8 @@ public sealed class GovernancePolicyFactory(
 
         var catalog = await _catalogs.GetCatalogAsync(new GovernedDataSource(input.DataSourceName, input.ConnectionKey), requested, ct).ConfigureAwait(false);
 
-        // M-A1: a table that only a policy subquery reads is governed like a primary table: it must be active and satisfy
-        // DataSources:RequireTenantColumn. The policy that needs a table that violates this denies its own table (below).
+        // M-A1: a table that only a policy subquery reads is governed like a primary table: it must be active and have a governance
+        // record. The policy that needs a table that violates this denies its own table (below).
         var unusableDependents = await FindUnusableDependentsAsync(input, catalog, requested, records, ct).ConfigureAwait(false);
 
         var rowPredicates = new Dictionary<TableIdentity, PolicyPredicate?>();
@@ -242,8 +239,7 @@ public sealed class GovernancePolicyFactory(
     }
 
     /// <summary>
-    /// M-A1: the verified tables that the policies read in a subquery and that are inactive, have no governance record, or violate
-    /// <c>DataSources:RequireTenantColumn</c> (not exempt). Any failure to load the governance record counts as unusable (fail closed).
+    /// M-A1: the verified tables that the policies read in a subquery and that are inactive or have no governance record. Any failure to load the governance record counts as unusable (fail closed).
     /// </summary>
     private async ValueTask<HashSet<TableIdentity>> FindUnusableDependentsAsync(
         GovernedPolicyInput input, ITableCatalog catalog, List<TableIdentifier> requested, Dictionary<TableIdentifier, GovernanceRecord> records, CancellationToken ct)

@@ -16,7 +16,7 @@ public interface IHitLStepUpApprovalService
         CancellationToken ct = default);
 
     /// <summary>
-    /// Approves a ticket with full approver context (all identifiers + tenant binding).
+    /// Approves a ticket with full approver context (all identifiers).
     /// Supports optional RFC 6238 TOTP Step-Up 2FA validation.
     /// </summary>
     Task<HitLApprovalResult> ApproveStepUpRequestAsync(string approvalId, HitLApproverContext approver, CancellationToken ct = default);
@@ -24,7 +24,7 @@ public interface IHitLStepUpApprovalService
     Task<HitLApprovalResult> ApproveStepUpRequestAsync(string approvalId, HitLApproverContext approver, string? totpCode, CancellationToken ct = default);
 
     /// <summary>
-    /// Rejects a ticket with full approver context (tenant binding).
+    /// Rejects a ticket with full approver context.
     /// </summary>
     Task<HitLApprovalResult> RejectStepUpRequestAsync(string approvalId, HitLApproverContext approver, string? reason = null, CancellationToken ct = default);
 
@@ -106,9 +106,6 @@ public sealed record HitLTicketConsumeRequest(
 /// <param name="ApproverSid">Primary approver identity (same derivation as the requester: <c>GetUserSid()</c>).</param>
 /// <param name="Identifiers">All user-bound identifiers of the approver (oid, sub, upn, NameIdentifier, PrimarySid ...).
 /// If any of them equals the requester identity the approval is treated as self-approval.</param>
-/// <param name="TenantId">Tenant of the approver. Tickets of other tenants are invisible unless <paramref name="IsCrossTenantAdmin"/> is set.</param>
-/// <param name="IsCrossTenantAdmin">True for cluster-wide administrators that may act across tenants.</param>
 public sealed record HitLApproverContext(
     string ApproverSid,
-    IReadOnlyCollection<string> Identifiers,
-    bool IsCrossTenantAdmin = false);
+    IReadOnlyCollection<string> Identifiers);

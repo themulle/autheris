@@ -34,7 +34,7 @@ public interface IWebhookOutbox
     /// <summary>Circuit breaker: pushes the next attempt of all Pending rows of a subscription to <paramref name="until"/> (cluster-wide, no attempt is consumed).</summary>
     Task<int> DeferSubscriptionAsync(WebhookSubscriptionSource source, string subscriptionId, DateTimeOffset until, CancellationToken ct = default);
 
-    /// <summary>Dead letters of exactly one owner scope (a tenant, or cluster-wide subscriptions); never all tenants. No payloads.</summary>
+    /// <summary>Dead letters of the governance domain (the owner scope no longer narrows the listing). No payloads.</summary>
     Task<IReadOnlyList<WebhookDeadLetter>> ListDeadLettersAsync(WebhookOwnerScope scope, int limit, CancellationToken ct = default);
 
     /// <summary>Number of undelivered rows (Pending and InFlight).</summary>

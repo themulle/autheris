@@ -365,7 +365,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
                             : DefaultRedactRule;
 
                         // SEC D-3: HMAC pseudonyms use the rule's key id, else the configured default key.
-                        rule = Autheris.Application.Services.GatewayExecutionService.ScopeRuleForTenant(
+                        rule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(
                             rule, _options.DataMasking?.HmacKeyId);
                         maskedResult[columnName] = _maskingProvider.MaskValue(columnName, rawValue, rule);
                     }

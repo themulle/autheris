@@ -26,7 +26,6 @@ public sealed class DropTableOwnershipMigration0045Tests
         foreach (var dropped in DroppedTables)
         {
             names.ShouldNotContain(dropped);
-            GovernanceGlobalTables.IsGlobal(dropped).ShouldBeFalse();
             GovernanceSchemaValidator.RequiredWave2Tables.ShouldNotContain(dropped);
         }
     }

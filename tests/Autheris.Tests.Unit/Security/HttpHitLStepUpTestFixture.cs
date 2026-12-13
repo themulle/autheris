@@ -173,7 +173,7 @@ internal sealed class HitLHttpTestFixture
     public Task<HitLApprovalResult> ApproveAsync(string ticketId, string approverSid) =>
         ApprovalService.ApproveStepUpRequestAsync(
             ticketId,
-            new HitLApproverContext(approverSid, [approverSid], IsCrossTenantAdmin: false));
+            new HitLApproverContext(approverSid, [approverSid]));
 
     /// <summary>Replaces the approval service handed to enforcers built by this fixture (fail-closed tests).</summary>
     public IHitLStepUpApprovalService? ApprovalServiceOverride { get; set; }

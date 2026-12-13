@@ -17,8 +17,8 @@ public enum BooleanRepresentation { Native, Integer01, Number1 }
 public enum IdentifierLengthUnit { Characters, Bytes }
 
 /// <summary>
-/// How the tenant column is compared (INV-15). Tenant comparison is always binary-exact, independent of the
-/// column collation or session settings.
+/// How a string column is compared byte-exact (INV-15), independent of the column collation or session settings (used by the
+/// insert check option).
 /// </summary>
 public enum ExactComparisonStyle
 {
@@ -44,7 +44,7 @@ public enum ExactComparisonStyle
     /// <summary>
     /// Oracle: <c>col = t AND UTL_RAW.CAST_TO_RAW(CAST(col AS VARCHAR2(4000))) = UTL_RAW.CAST_TO_RAW(CAST(t AS VARCHAR2(4000)))</c>.
     /// RAW comparison is byte-exact whatever <c>NLS_COMP</c>, <c>NLS_SORT</c> or the column collation (for example
-    /// <c>BINARY_CI</c>) say. The binder rejects an empty tenant string because Oracle treats it as NULL.
+    /// <c>BINARY_CI</c>) say. The binder rejects an empty policy string because Oracle treats it as NULL.
     /// </summary>
     RawCast,
 

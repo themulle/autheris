@@ -128,8 +128,7 @@ public static partial class TrinoMetadataQueryHandler
 
     /// <summary>
     /// Resolves each named source through the same visibility pipeline as SHOW TABLES. A visible table counts only when its source is enabled
-    /// (<paramref name="liveEnablement"/>, when wired, as discovery applies it) and, for a SQL table, allowed for the tenant
-    /// (<c>WebSql:TenantDataSourceAllowlist</c>), as a statement on it would be. Any source that is malformed, unknown, invisible, not usable or
+    /// (<paramref name="liveEnablement"/>, when wired, as discovery applies it), as a statement on it would be. Any source that is malformed, unknown, invisible, not usable or
     /// without a counted table fails the whole request with one fixed refusal; the reads run for every well-formed source either way.
     /// </summary>
     internal static async Task<IReadOnlyDictionary<string, VisibleSourceShape>> ResolveVisibleSourcesAsync(
@@ -171,8 +170,7 @@ public static partial class TrinoMetadataQueryHandler
             var count = 0;
             foreach (var table in Autheris.Application.DataSources.TransportDiscoveryFilter.ApplyEnablement(liveEnablement, visible))
             {
-                if (!string.Equals(table.Identifier.Domain, name, StringComparison.OrdinalIgnoreCase) ||
-                    !IsAllowedForTenant(table, gatewayOptions))
+                if (!string.Equals(table.Identifier.Domain, name, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -206,12 +204,6 @@ public static partial class TrinoMetadataQueryHandler
 
         return result;
     }
-
-    // A SQL table counts only when a statement on its source would pass the tenant data source allowlist.
-    private static bool IsAllowedForTenant(TableMetadata table, GatewayOptions? gatewayOptions) =>
-        table.Table.DataSourceType != DataSourceType.Sql ||
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(
-            gatewayOptions?.WebSql ?? new WebSqlOptions(), Autheris.Application.Sql.Services.DataSourceAllowlistGuard.LogicalDataSource(table));
 
     internal static bool IsWellFormedSourceName(string name)
     {

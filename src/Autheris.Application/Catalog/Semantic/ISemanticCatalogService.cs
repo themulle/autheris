@@ -8,12 +8,11 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Tenant-explicit semantic catalog (#112 A-9, F-6): there are no tenant-less members and no fallback to another tenant's data. A tenant
-/// sees only its own manifest; in <c>Single</c> tenancy mode every tenant id maps to the one legacy partition.
+/// Semantic catalog of the governance domain (#112 A-9, F-6): one manifest partition, read and replaced as a whole.
 /// </summary>
 public interface ISemanticCatalogService : ISemanticMetricImport
 {
-    /// <summary>Replaces the whole manifest of the tenant (removed metrics disappear). Throws <c>GatewayForbiddenException</c> for a tenant that has no catalog standing.</summary>
+    /// <summary>Replaces the whole manifest (removed metrics disappear). Throws <c>GatewayForbiddenException</c> for a caller that has no catalog standing.</summary>
     Task RegisterManifestAsync(DbtSemanticManifest manifest, string? importedBy = null, CancellationToken cancellationToken = default);
 
     Task ISemanticMetricImport.ImportAsync(DbtSemanticManifest manifest, string? importedBy, CancellationToken cancellationToken) =>
@@ -24,10 +23,10 @@ public interface ISemanticCatalogService : ISemanticMetricImport
     Task<IReadOnlyList<DbtSemanticModel>> ListSemanticModelsAsync(CancellationToken cancellationToken = default);
     Task<DbtSemanticModel?> GetSemanticModelAsync(string modelName, CancellationToken cancellationToken = default);
 
-    /// <summary>The manifest version of the tenant's own partition (<c>1.0</c> when none was imported). Never reflects another tenant's import.</summary>
+    /// <summary>The manifest version (<c>1.0</c> when none was imported).</summary>
     Task<string> GetManifestVersionAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Time spine table configurations declared on the tenant's manifest, if any.</summary>
+    /// <summary>Time spine table configurations declared on the manifest, if any.</summary>
     Task<IReadOnlyList<DbtTimeSpine>> ListTimeSpinesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<DbtTimeSpine>>([]);
 
@@ -35,7 +34,7 @@ public interface ISemanticCatalogService : ISemanticMetricImport
     Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> ListMetricViewDiagnosticsAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<MetricViewConsistencyDiagnostic>>([]);
 
-    /// <summary>Saved query examples declared in the tenant's manifest, if any.</summary>
+    /// <summary>Saved query examples declared in the manifest, if any.</summary>
     Task<IReadOnlyList<DbtSavedQuery>> ListSavedQueriesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<DbtSavedQuery>>([]);
 
@@ -57,7 +56,7 @@ public interface IDbtSemanticManifestIngestionService
         ParseAndIngestAsync(manifestJson, caller.Sid.Value, cancellationToken);
 
     /// <summary>
-    /// Imports the manifest (replacing the tenant's semantic catalog and deactivating models that left it) or, with
+    /// Imports the manifest (replacing the semantic catalog and deactivating models that left it) or, with
     /// <paramref name="dryRun"/>, runs parsing, validation, base-table resolution and product authorization and reports the outcome
     /// without writing anything.
     /// </summary>
@@ -84,7 +83,7 @@ public sealed record SemanticModelBaseTable(string Model, string? Table);
 /// <param name="Manifest">The parsed manifest with its import diagnostics.</param>
 /// <param name="DryRun">True when nothing was written.</param>
 /// <param name="BaseTables">The base table per model.</param>
-/// <param name="RemovedModels">Models of the tenant's catalog that the manifest no longer contains (capped list).</param>
+/// <param name="RemovedModels">Models of the catalog that the manifest no longer contains (capped list).</param>
 /// <param name="RemovedModelsCount">The uncapped number of removed models.</param>
 public sealed record SemanticManifestImportOutcome(
     DbtSemanticManifest Manifest,

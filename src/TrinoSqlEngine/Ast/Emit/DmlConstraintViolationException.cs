@@ -18,8 +18,8 @@ public enum DmlConstraintKind
 }
 
 /// <summary>
-/// A DML or MERGE statement violated a constraint. 08 d / R-12: a unique-key violation caused by another tenant's row is
-/// the one side channel that tenant-scoped DML cannot remove (it reveals that the key exists), so the error that reaches the caller
+/// A DML or MERGE statement violated a constraint. 08 d / R-12: a unique-key violation caused by a row outside the caller's row policy
+/// is the one side channel that governed DML cannot remove (it reveals that the key exists), so the error that reaches the caller
 /// is this typed exception with a fixed message: no driver text, no key value, no constraint, table or schema name, and no inner
 /// exception (the inner exception would carry the driver message). The original error stays in the server-side log only.
 /// </summary>

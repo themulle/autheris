@@ -52,7 +52,6 @@ internal sealed class StubAccessPlanningService : IAccessPlanningService
     public Task<AdminRegisterDatasourceResult> RegisterDatasourceAsync(
         AdminRegisterDatasourceRequest request,
         string adminSid,
-        bool isClusterAdmin = false,
         CancellationToken ct = default)
         => throw new NotSupportedException();
 

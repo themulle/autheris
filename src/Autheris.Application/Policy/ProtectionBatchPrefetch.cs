@@ -11,7 +11,7 @@ using Autheris.Domain.Model;
 /// <summary>
 /// The protection snapshots of a batch of access decisions (<c>IAccessDecisionPoint.DecideManyAsync</c>), resolved once at <see cref="ReadAt"/>
 /// from the metadata those decisions use (<see cref="IProtectionSnapshotProvider.ResolveManyAsync"/>) instead of a snapshot load per table.
-/// Like <see cref="ConsentBatchPrefetch"/> it answers only for its own tenant, only for the tables it resolved and only within
+/// Like <see cref="ConsentBatchPrefetch"/> it answers only for the tables it resolved and only within
 /// <see cref="ConsentBatchPrefetch.MaxAge"/> of <see cref="ReadAt"/>; any other decision resolves its snapshot per table as before. It lives
 /// for one batch only and is never cached.
 /// </summary>
@@ -27,7 +27,7 @@ public sealed class ProtectionBatchPrefetch
 
     public DateTimeOffset ReadAt { get; }
 
-    /// <summary>Resolves the snapshots of <paramref name="tables"/> for <paramref name="tenant"/> at <paramref name="readAt"/>.</summary>
+    /// <summary>Resolves the snapshots of <paramref name="tables"/> at <paramref name="readAt"/>.</summary>
     public static async Task<ProtectionBatchPrefetch> LoadAsync(
         IProtectionSnapshotProvider provider,
         IReadOnlyList<TableMetadata> tables,
@@ -40,7 +40,7 @@ public sealed class ProtectionBatchPrefetch
         return new ProtectionBatchPrefetch(readAt, byTable);
     }
 
-    /// <summary>The snapshot of <paramref name="table"/> when this prefetch resolved it for <paramref name="tenant"/> and is fresh at <paramref name="now"/>.</summary>
+    /// <summary>The snapshot of <paramref name="table"/> when this prefetch resolved it and is fresh at <paramref name="now"/>.</summary>
     public bool TryGet(TableIdentifier table, DateTimeOffset now, out EffectiveProtection protection)
     {
         if (now >= ReadAt &&

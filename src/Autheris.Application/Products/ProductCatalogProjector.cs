@@ -4,7 +4,7 @@ using System;
 using System.Linq;
 using Autheris.Domain.Model;
 
-/// <summary>Projects a product onto the catalog object the decision point decides: <c>products.t_&lt;tenanthash&gt;.&lt;schema&gt;__&lt;name&gt;</c>.</summary>
+/// <summary>Projects a product onto the catalog object the decision point decides: <c>products.t_&lt;domainhash&gt;.&lt;schema&gt;__&lt;name&gt;</c>.</summary>
 public static class ProductCatalogProjector
 {
     /// <summary>

@@ -15,7 +15,7 @@ public sealed class GovernanceOptions
     public ExternalApiSettings ExternalApi { get; init; } = new();
 
     /// <summary>
-    /// Deployment defaults and upper ceilings for tenant access policies (<c>Gateway:Governance:AccessPolicy</c>).
+    /// Deployment defaults and upper ceilings for the access policy (<c>Gateway:Governance:AccessPolicy</c>).
     /// </summary>
     public AccessPolicyOptions AccessPolicy { get; init; } = new();
 
@@ -45,7 +45,7 @@ public sealed class GovernanceCacheSettings
     public int NegativeTtlSeconds { get; init; } = 60;
 
     /// <summary>
-    /// Interval in seconds between database governance epoch polls per tenant (1 to 60).
+    /// Interval in seconds between database governance epoch polls (1 to 60).
     /// </summary>
     [Range(1, 60)]
     public int EpochPollSeconds { get; init; } = 2;
@@ -79,7 +79,7 @@ public sealed class ExternalApiSettings
 }
 
 /// <summary>
-/// Rate limit budgets (requests per minute, per tenant: per person (SID) and per app-only client id) for the consent REST API.
+/// Rate limit budgets (requests per minute: per person (SID) and per app-only client id) for the consent REST API.
 /// </summary>
 public sealed class ExternalApiRateLimitSettings
 {

@@ -13,7 +13,7 @@ using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// Deterministic workflow router resolving <c>DOMAIN -&gt; TENANT -&gt; Internal</c>. A route whose scope kind was removed
+/// Deterministic workflow router resolving <c>DOMAIN -&gt; GLOBAL -&gt; Internal</c>. A route whose scope kind was removed
 /// (data owner, data source) or is unknown is inert: it never matches, never auto-approves and is never a wildcard.
 /// </summary>
 public sealed class ConsentWorkflowRouter(
@@ -26,7 +26,7 @@ public sealed class ConsentWorkflowRouter(
 {
     /// <summary>
     /// Route maximum when no route configures one: there is no compiled-in ceiling, so the route imposes no limit
-    /// (<see cref="int.MaxValue"/> days) and the tenant <c>Gateway:Governance:Grants:MaxDuration</c> alone bounds the grant.
+    /// (<see cref="int.MaxValue"/> days) and <c>Gateway:Governance:Grants:MaxDuration</c> alone bounds the grant.
     /// </summary>
     public const int FallbackMaxDurationDays = int.MaxValue;
     public const int FallbackRequestTimeoutDays = 30;

@@ -50,7 +50,7 @@ public sealed partial class GovernedSqlExecutor
         clientValues.Values.Any(v => v is ClientListValue) ||
         compiled.Parameters.Any(p => p.Origin == ParameterOrigin.Policy && p.SourceName != null && Autheris.Application.Identity.Attributes.CallerAttributeParameterName.IsReserved(p.SourceName));
 
-    /// <summary>Every value bound to the statement (client scalars, client list elements, compiled policy and tenant values), for log redaction.</summary>
+    /// <summary>Every value bound to the statement (client scalars, client list elements, compiled policy values), for log redaction.</summary>
     internal static IEnumerable<object?> BoundValuesOf(CompiledSql compiled, IReadOnlyDictionary<string, object?> clientValues)
     {
         foreach (var value in clientValues.Values)

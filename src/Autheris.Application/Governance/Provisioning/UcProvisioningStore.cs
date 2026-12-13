@@ -68,7 +68,7 @@ public enum UcGrantState
     Revoked = 4
 }
 
-/// <summary>The provisioning feedback of one consent; tenant scoped like the consent.</summary>
+/// <summary>The provisioning feedback of one consent.</summary>
 public sealed record UcGrantFeedback(
     Guid ConsentId,
     string DataSource,
@@ -163,7 +163,7 @@ public static class UcProvisioningStoreNames
 public interface IUcProvisioningStore
 {
     /// <summary>
-    /// Every non-revoked table consent of <paramref name="tenant"/> on a table of <paramref name="dataSource"/> that has not ended before
+    /// Every non-revoked table consent on a table of <paramref name="dataSource"/> that has not ended before
     /// <paramref name="now"/> minus one day, hydrated with its column, row, row-scope and write rules. The pages are read in one
     /// transaction (a snapshot where the engine offers one); under concurrent changes without a snapshot a consent can be missed, so
     /// callers must not revoke on a single read while the set is changing. The caller applies the exact validity window.
@@ -195,12 +195,12 @@ public interface IUcProvisioningStore
 
     Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(string dataSource, CancellationToken ct);
 
-    /// <summary>The feedback of the given consents of <paramref name="tenant"/>; consents without a row are absent.</summary>
+    /// <summary>The feedback of the given consents; consents without a row are absent.</summary>
     Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(IReadOnlyCollection<Guid> consentIds, CancellationToken ct);
 
     /// <summary>
-    /// Inserts or replaces feedback rows of <paramref name="tenant"/> on <paramref name="dataSource"/>, with the audit entries, fenced like
-    /// <see cref="SaveLedgerAsync"/>. <paramref name="events"/> are appended to the tenant's consent event outbox in the same transaction,
+    /// Inserts or replaces feedback rows on <paramref name="dataSource"/>, with the audit entries, fenced like
+    /// <see cref="SaveLedgerAsync"/>. <paramref name="events"/> are appended to the consent event outbox in the same transaction,
     /// as its last writes.
     /// </summary>
     Task SaveFeedbackAsync(

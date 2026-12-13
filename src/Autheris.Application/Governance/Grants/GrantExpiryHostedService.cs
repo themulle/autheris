@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// Periodic background sweep (default every 5 minutes, distributed lock guarded) that sends staged
-/// grant expiry reminders (tenant <c>ReminderDays</c>, each stage at most once), writes immutable EXPIRED ledger entries once grants pass <c>valid_until</c>,
+/// grant expiry reminders (<c>ReminderDays</c>, each stage at most once), writes immutable EXPIRED ledger entries once grants pass <c>valid_until</c>,
 /// and expires stale undecided consent requests past <c>request_timeout_days</c>. The reminder and timeout parts read keyset pages,
 /// at most <see cref="MaxPagesPerSweep"/> per sweep, and resume after the last row read, so every row is reached within a bounded
 /// number of sweeps however many rows are not due yet.

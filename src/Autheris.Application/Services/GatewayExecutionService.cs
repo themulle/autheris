@@ -757,7 +757,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
     /// SEC D-3: returns a copy of an HMAC rule keyed by its own key id, else <paramref name="defaultKeyId"/>, else <c>default</c>,
     /// and the rule itself for every other rule type.
     /// </summary>
-    internal static MaskingRule ScopeRuleForTenant(MaskingRule rule, string? defaultKeyId) =>
+    internal static MaskingRule WithEffectiveHmacKeyId(MaskingRule rule, string? defaultKeyId) =>
         IsHmacRule(rule)
             ? rule with
             {

@@ -484,7 +484,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         var node = JsonNode.Parse(json) ?? new JsonArray();
         foreach (var hmac in compiled.HmacColumns)
         {
-            var rule = Autheris.Application.Services.GatewayExecutionService.ScopeRuleForTenant(hmac.Rule, _options.DataMasking?.HmacKeyId);
+            var rule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(hmac.Rule, _options.DataMasking?.HmacKeyId);
             Pseudonymize(node, hmac.Path, 0, hmac.Column, rule);
         }
 

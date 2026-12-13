@@ -7,10 +7,9 @@ using System.Security.Cryptography;
 using System.Text;
 
 /// <summary>
-/// The request context a list cursor is bound to. A cursor issued for one tenant, caller, route or filter set is
+/// The request context a list cursor is bound to. A cursor issued for one caller, route or filter set is
 /// rejected on any other.
 /// </summary>
-/// <param name="TenantId">Tenant of the authenticated caller (from the security context, never from the request).</param>
 /// <param name="CallerId">Stable identity of the authenticated caller (user SID or client id).</param>
 /// <param name="RouteId">Stable identifier of the list route.</param>
 /// <param name="FilterHash">Result of <see cref="ComputeFilterHash"/> over the non-paging query.</param>

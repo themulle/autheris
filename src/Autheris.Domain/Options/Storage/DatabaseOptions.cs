@@ -6,7 +6,7 @@ public sealed class SqlDataSourceOptions
 {
 
     /// <summary>
-    /// O10: Maximum number of concurrent table reads (OData, GraphQL, MCP, kernel) per tenant, user and table. Further
+    /// O10: Maximum number of concurrent table reads (OData, GraphQL, MCP, kernel) per user and table. Further
     /// requests get 429 with Retry-After instead of occupying another database worker and pool connection.
     /// 0 disables the limit.
     /// </summary>
@@ -29,7 +29,7 @@ public sealed class SqlDataSourceOptions
     /// <summary>
     /// Channel-neutral allowlist of logical data source names (exact, case-insensitive; no wildcards). A data source is enabled for
     /// every channel (REST, WebSQL, GraphQL, OData, MCP, Trino and the rest) or for none: <c>WebSql:DefaultDataSourceName</c> is always
-    /// enabled, every other source must be listed here. A <c>WebSql:DataSourceMappings</c> key, a catalog entry or a tenant list does not
+    /// enabled, every other source must be listed here. A <c>WebSql:DataSourceMappings</c> key, or a catalog entry does not
     /// enable a source. An empty list enables only the default data source.
     /// </summary>
     public List<string> Allowlist { get; init; } = [];

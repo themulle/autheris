@@ -19,8 +19,8 @@ public interface IAccessProfileCache
 
     /// <summary>
     /// the profiles that are effective for a caller found through ALL its user ids (SIDs, aliases), groups and roles in one repository call
-    /// (<see cref="Autheris.Domain.Interfaces.IAccessProfileRepository.GetProfilesForSubjectsAsync"/>), most restrictive first. The cache key is the tenant, the
-    /// epoch and a hash of the normalised subject set, so callers with the same identities share an entry and a tenant never sees another tenant's entry.
+    /// (<see cref="Autheris.Domain.Interfaces.IAccessProfileRepository.GetProfilesForSubjectsAsync"/>), most restrictive first. The cache key is the
+    /// epoch and a hash of the normalised subject set, so callers with the same identities share an entry.
     /// Throws <see cref="Autheris.Application.Policy.Exceptions.AccessProfileSourceUnavailableException"/> when the source is unavailable (caller: deny).
     /// </summary>
     ValueTask<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(
@@ -30,7 +30,7 @@ public interface IAccessProfileCache
         CancellationToken ct = default);
 
     /// <summary>
-    /// Bumps the tenant epoch in the cluster store and publishes best-effort invalidation; throws on store failure.
+    /// Bumps the epoch in the cluster store and publishes best-effort invalidation; throws on store failure.
     /// </summary>
     Task InvalidateTenantAsync(CancellationToken ct = default);
 }

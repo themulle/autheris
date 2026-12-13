@@ -19,7 +19,7 @@ public enum CatalogChannel
     Mcp = 2
 }
 
-/// <summary>The caller of a discovery request. <see cref="Tenant"/> is supplied by the channel exactly as before (never wider).</summary>
+/// <summary>The caller of a discovery request and the channel it arrived on.</summary>
 public sealed record CatalogCaller(ClaimsPrincipal? Principal, CatalogChannel Channel);
 
 /// <summary>

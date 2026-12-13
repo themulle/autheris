@@ -128,7 +128,6 @@ public class RestMcpHitlAndWebhookSecurityTests
 
         approver.ShouldNotBeNull();
         approver.ApproverSid.ShouldBe(context.User.GetUserSid()!.Value.Value);
-        approver.IsCrossTenantAdmin.ShouldBeFalse();
         approver.Identifiers.ShouldContain("0000-oid-1000");
         approver.Identifiers.ShouldContain("sub-1000");
         approver.Identifiers.ShouldContain("user1000@corp.example");

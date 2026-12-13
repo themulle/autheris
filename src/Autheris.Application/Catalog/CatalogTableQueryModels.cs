@@ -11,7 +11,7 @@ using Autheris.Domain.Model;
 
 /// <summary>
 /// Internal unfiltered catalog table page query for Application and Infrastructure callers.
-/// Never map query results directly to endpoint DTOs; callers must enforce tenant, visibility, masking,
+/// Never map query results directly to endpoint DTOs; callers must enforce visibility, masking,
 /// and consent filtering before paging, sorting, or building user-facing responses.
 /// </summary>
 /// <param name="DataSource">Optional case-insensitive exact filter on the table domain/source name.</param>

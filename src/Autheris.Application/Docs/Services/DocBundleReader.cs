@@ -124,7 +124,7 @@ internal static class DocBundleReader
             {
                 if (!writer.IsOfficial)
                 {
-                    // Tenant bundles carry documentation only: manifests are ignored.
+                    // Non-official bundles carry documentation only: manifests are ignored.
                     continue;
                 }
 

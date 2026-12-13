@@ -21,8 +21,8 @@ public sealed partial class QueryAnalysisService
     /// <summary>
     /// The catalog tables the statements name, keyed by the caller's spelling and the canonical id. Only tables listed for the caller
     /// (<paramref name="isListed"/>: not hidden from the effective principal) are candidates, so a hidden table is resolved, counted and
-    /// answered exactly like a name that does not exist. A three-part short product name is expanded with the caller's tenant first, as
-    /// the execution expands it.
+    /// answered exactly like a name that does not exist. A three-part short product name is expanded first, as the execution
+    /// expands it.
     /// </summary>
     private async Task<Dictionary<string, TableMetadata>> ResolveReferencedTablesAsync(
         IReadOnlyList<QueryAnalysisItem> queries,
@@ -158,7 +158,7 @@ public sealed partial class QueryAnalysisService
                 .Select(g => g.First())
                 .ToList();
 
-            // Ambiguity-safe: only resolve an unqualified name when exactly one table listed for the caller in the caller's tenant matches
+            // Ambiguity-safe: only resolve an unqualified name when exactly one table listed for the caller matches
         // (a hidden namesake is no candidate, so it never turns a visible name into an ambiguous one).
             if (exactMatches.Count == 1)
             {

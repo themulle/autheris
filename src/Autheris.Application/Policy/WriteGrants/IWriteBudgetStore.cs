@@ -8,8 +8,8 @@ using Autheris.Domain.Common;
 /// <summary>
 /// Configured write execution quotas and statement limits for a single governed DML call.
 /// </summary>
-/// <param name="StatementsPerMinute">Maximum DML statements per minute allowed for the caller within the tenant.</param>
-/// <param name="RowsPerHour">Maximum cumulative rows affected per hour allowed for the caller within the tenant.</param>
+/// <param name="StatementsPerMinute">Maximum DML statements per minute allowed for the caller.</param>
+/// <param name="RowsPerHour">Maximum cumulative rows affected per hour allowed for the caller.</param>
 /// <param name="GrantMaxRowsPerStatement">Optional per-statement cap from the matched write grant.</param>
 /// <param name="ConfiguredMaxAffectedRows">Configured global <c>WebSql:MaxAffectedRows</c> limit.</param>
 public sealed record WriteBudgetLimit(
@@ -60,7 +60,7 @@ public sealed record WriteBudgetAcquisition(
     string? DenyReason = null);
 
 /// <summary>
-/// Enforces per-(tenant, subject) DML statement-per-minute and row-per-hour write budgets.
+/// Enforces per-subject DML statement-per-minute and row-per-hour write budgets.
 /// </summary>
 public interface IWriteBudgetStore
 {
