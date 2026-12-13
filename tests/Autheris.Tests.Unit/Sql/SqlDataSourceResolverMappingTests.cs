@@ -120,20 +120,6 @@ public sealed class SqlDataSourceResolverMappingTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void TenantAllowlist_AppliesToLogicalName()
-    {
-        var sut = Build(o =>
-        {
-            o.WebSql.DataSourceMappings["sales"] = "pgdata";
-            o.DataSources.Allowlist.Add("sales");
-        }, "pgdata");
-
-        sut.TryResolveAllowedDataSource("sales", out _).ShouldBeTrue();
-        sut.TryResolveAllowedDataSource("sales", out _).ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public void SourceRemovedAtRuntime_AnswersLikeUnknown()
     {
         var gateway = new GatewayOptions

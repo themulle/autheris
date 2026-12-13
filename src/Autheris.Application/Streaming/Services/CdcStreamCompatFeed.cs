@@ -27,9 +27,7 @@ public sealed class CdcStreamCompatFeed(IServiceProvider services, TimeProvider 
     private static readonly TimeSpan RescanInterval = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// Maps a stream delivery to channel-style events: <c>[0]</c>for the event tenant and, when a row moved between tenants,
-    /// a delete for the previous tenant. A before-image is only ever attached to an event of its own tenant. Control events, unresolved and
-    /// shared-scope changes map to nothing.
+    /// Maps a stream delivery to channel-style events: one event per change. Control events map to nothing.
     /// </summary>
     public static IReadOnlyList<CdcEvent> Map(CdcStreamDelivery delivery)
     {
@@ -41,18 +39,7 @@ public sealed class CdcStreamCompatFeed(IServiceProvider services, TimeProvider 
         }
 
         var id = CdcEventId.Format(record.StreamId, record.Offset);
-        var moved = false;
-        var events = new List<CdcEvent>(2)
-        {
-            new(id, delivery.Table, moved && op == CdcOperation.Update ? CdcOperation.Insert : op,                 moved ? null : change.Before, change.After, record.ProducedAt)
-        };
-
-        if (moved && op == CdcOperation.Update && change.Before is not null)
-        {
-            events.Add(new CdcEvent(id, delivery.Table, CdcOperation.Delete, change.Before, null, record.ProducedAt));
-        }
-
-        return events;
+        return [new CdcEvent(id, delivery.Table, op, change.Before, change.After, record.ProducedAt)];
     }
 
     /// <summary>Runs until cancelled: holds the compat lease, attaches to every active MSSQL stream and feeds the sink.</summary>

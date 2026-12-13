@@ -403,7 +403,7 @@ public sealed partial class ExternalCatalogReader(
                     continue;
                 }
 
-                var forTable = byTable.TryGetValue(id, out var rows) ? rows.Where(c => true).ToList() : [];
+                var forTable = byTable.TryGetValue(id, out var rows) ? rows.ToList() : [];
                 var applicable = EffectiveAccessExplanationService.MatchingAllowConsents(forTable, id, now, userSid.Value, groupSids, roles, allUserSids, _grantLimits);
                 applicableByObject[item.ObjectId] = applicable;
                 foreach (var c in applicable)

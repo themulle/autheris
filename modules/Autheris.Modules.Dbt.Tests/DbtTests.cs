@@ -736,7 +736,7 @@ public sealed class DbtTests
 
     [Trait("Category", "Security")]
     [Fact]
-    public async Task DbtMetadataIngestionService_UnqualifiedImportLookup_OnlyCallersExactTableIsCandidate()
+    public async Task DbtMetadataIngestionService_UnqualifiedImportLookup_OnlyExactTableNameIsCandidate()
     {
         static TableMetadata Make(string domain, string name) => new()
         {
@@ -746,9 +746,8 @@ public sealed class DbtTests
         };
 
         var own = Make("postgres", "customers");
-        var foreignTenant = Make("other_tenant", "customers");
         var prefixSibling = Make("postgres", "customers_x");
-        var metadataRepo = new PagedOnlyTableMetadataRepository(own, foreignTenant, prefixSibling);
+        var metadataRepo = new PagedOnlyTableMetadataRepository(own, prefixSibling);
         var service = new DbtMetadataIngestionService(new InMemoryDbtProposalRepository(), metadataRepo, new InMemoryLineageGraphStore(), NullLogger<DbtMetadataIngestionService>.Instance);
 
         // The direct point lookup misses, so the paged schema plus name candidates decide.

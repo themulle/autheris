@@ -285,14 +285,16 @@ internal static class SecurityProbes
         Add("Cache_KeyContainsTheTargetDialect", "cache-key", () =>
         {
             // PostgreSQL and DuckDB share one catalog shape, so only the key (not the table fingerprint) can tell them apart.
-            // PostgreSQL computes the HMAC mask in the database; DuckDB degrades it to a redaction, so a shared template would leak the HMAC text.
+            // The byte-exact string comparison of the INSERT check option is spelled per dialect (TEXTSEND on PostgreSQL, ENCODE on DuckDB).
+            const string insert = "INSERT INTO orders (id, region) VALUES (1, 'EU')";
             var env = new ProbeEnv(TargetSqlDialect.PostgreSql);
-            env.MaskEmailHmac();
-            var first = env.Engine.Compile("SELECT email FROM orders".AsMemory(), env.Request(), CancellationToken.None);
-            Assert.Contains("HMAC(", first.Sql);
-            var other = env.Engine.Compile("SELECT email FROM orders".AsMemory(), env.Request(dialect: TargetSqlDialect.DuckDb), CancellationToken.None);
+            env.RegionPolicy();
+            var first = env.Engine.Compile(insert.AsMemory(), env.Request().WithTestWritePermit(insert), CancellationToken.None);
+            Assert.Contains("TEXTSEND", first.Sql, StringComparison.OrdinalIgnoreCase);
+            var other = env.Engine.Compile(insert.AsMemory(), env.Request(dialect: TargetSqlDialect.DuckDb).WithTestWritePermit(insert), CancellationToken.None);
             Assert.Equal(TargetSqlDialect.DuckDb, other.Dialect);
-            Assert.DoesNotContain("HMAC(", other.Sql);
+            Assert.Contains("ENCODE(", other.Sql, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("TEXTSEND", other.Sql, StringComparison.OrdinalIgnoreCase);
         });
 
         Add("Cache_KeyContainsTheRowLimit", "cache-key", () =>

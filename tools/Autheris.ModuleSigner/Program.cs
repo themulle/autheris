@@ -22,7 +22,7 @@ public static class ModuleSignerCli
 {
     public const string SigningKeyEnvVar = "AUTHERIS_MODULE_SIGNING_KEY_PEM";
     public const string DefaultHostVersion = "1.0.0";
-    public const string DefaultAbstractionsVersion = "1.0.0";
+    public const string DefaultAbstractionsVersion = "2.0.0";
     private const int ManifestSchemaVersion = 1;
     private const int MaxModuleIdLength = 64;
 

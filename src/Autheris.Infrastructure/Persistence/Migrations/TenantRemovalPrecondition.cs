@@ -108,7 +108,8 @@ internal static class TenantRemovalPrecondition
         if (values.Count > 1)
         {
             throw new GovernanceSchemaDriftException(
-                $"{ErrorCode}: the governance database holds data of {values.Count} tenants ({string.Join(", ", values.Take(MaxListedValues))}) in " +
+                ErrorCode,
+                $"The governance database holds data of {values.Count} tenants ({string.Join(", ", values.Take(MaxListedValues))}) in " +
                 $"{string.Join(", ", tablesWithData)}; Autheris has a single governance domain. Nothing was executed; split or export the extra tenants first.");
         }
 
@@ -131,7 +132,8 @@ internal static class TenantRemovalPrecondition
         if (collisions.Count > 0)
         {
             throw new GovernanceSchemaDriftException(
-                $"{ErrorCode}: keys rebuilt without the tenant column would collide: {string.Join("; ", collisions)}. Nothing was executed.");
+                ErrorCode,
+                $"Keys rebuilt without the tenant column would collide: {string.Join("; ", collisions)}. Nothing was executed.");
         }
     }
 

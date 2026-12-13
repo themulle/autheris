@@ -45,7 +45,7 @@ public sealed class IcebergRestCatalogSecurityTests
         Columns = columns.Select(c => new TableColumn { ColumnName = c }).ToList()
     };
 
-    private static Consent AllowFor(string sid, string tenant = "tenant-1", DateTimeOffset? validTo = null,
+    private static Consent AllowFor(string sid, DateTimeOffset? validTo = null,
         IReadOnlyList<ConsentColumnRule>? rules = null) => new()
     {
         TableIdentifier = OrdersId,
@@ -240,14 +240,6 @@ public sealed class IcebergRestCatalogSecurityTests
         var response = await service.LoadTableAsync("tenant-1", "raw", "orders", Analyst());
 
         response.ShouldNotBeNull();
-    }
-
-    [Fact]
-    public async Task LoadTable_WithConsentOfOtherTenant_IsDenied()
-    {
-        var service = ServiceWith(Orders("id"), AllowFor("analyst@corp.com", tenant: "tenant-2"));
-
-        await Should.ThrowAsync<SecurityException>(() => service.LoadTableAsync("tenant-1", "raw", "orders", Analyst()).AsTask());
     }
 
     [Fact]

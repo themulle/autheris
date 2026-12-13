@@ -35,7 +35,7 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
             ],
             "Test")));
 
-    private static TableMetadata CreateTable(TableIdentifier id, bool hasTenantColumn) => new()
+    private static TableMetadata CreateTable(TableIdentifier id, bool hasRegionColumn) => new()
     {
         Identifier = id,
         Table = new Table
@@ -45,11 +45,11 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
             SourceName = DataSource,
             SourceType = "PostgreSql"
         },
-        Columns = hasTenantColumn
+        Columns = hasRegionColumn
             ?
             [
                 new TableColumn { ColumnName = "id", DataType = "int" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" },
+                new TableColumn { ColumnName = "region", DataType = "varchar" },
                 new TableColumn { ColumnName = "amount", DataType = "decimal" }
             ]
             :
@@ -66,22 +66,28 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
         var publicId = new TableIdentifier(DataSource, "public", "orders");
         var archiveId = new TableIdentifier(DataSource, "archive", "orders");
 
-        var publicMeta = CreateTable(publicId, hasTenantColumn: true);
-        var archiveMeta = CreateTable(archiveId, hasTenantColumn: false);
+        var publicMeta = CreateTable(publicId, hasRegionColumn: true);
+        var archiveMeta = CreateTable(archiveId, hasRegionColumn: false);
 
         var repo = new InMemoryTableMetadataRepository(publicMeta, archiveMeta);
         var consents = new InMemoryConsentRepository();
+        // public.orders carries a row policy (region filter); archive.orders has none.
         var resolution = new StubConsentResolutionService(tbl =>
-            TableAccessDecision.Allowed(
+        {
+            var allowed = TableAccessDecision.Allowed(
                 tbl,
                 new Dictionary<string, ColumnAccessLevel>
                 {
                     ["id"] = ColumnAccessLevel.Clear,
-                    ["tenant_id"] = ColumnAccessLevel.Clear,
+                    ["region"] = ColumnAccessLevel.Clear,
                     ["amount"] = ColumnAccessLevel.Clear
                 },
                 null,
-                hasUnconstrainedColumnAllow: true));
+                hasUnconstrainedColumnAllow: true);
+            return tbl == publicId
+                ? allowed.WithAdditionalRowPolicy(Autheris.Tests.Unit.GraphQL.TypedTreeRowPolicy.Text("region", TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal, "region_multi"))
+                : allowed;
+        });
 
         var options = new GatewayOptions
         {
@@ -123,10 +129,10 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
         await service.ExecuteQueryBufferedAsync(request, CreateUser());
 
         cmd.CommandText.ShouldNotBeNull();
-        // public.orders tenant isolation must NOT have been removed by archive.orders
-        cmd.CommandText.ShouldNotContain("tenant_multi");
-        cmd.BoundValues().ShouldContain("tenant_multi");
-        cmd.CommandText.ShouldContain("tenant_id");
+        // the row policy of public.orders must NOT have been removed by archive.orders
+        cmd.CommandText.ShouldNotContain("region_multi");
+        cmd.BoundValues().ShouldContain("region_multi");
+        cmd.CommandText.ShouldContain("region");
     }
 
     [Fact]

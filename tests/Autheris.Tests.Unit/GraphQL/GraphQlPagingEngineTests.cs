@@ -525,20 +525,22 @@ public sealed class GraphQlPagingEngineTests
             [
                 new TableColumn { ColumnName = "id", DataType = "integer" },
                 new TableColumn { ColumnName = "name", DataType = "text" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "text" }
+                new TableColumn { ColumnName = "region", DataType = "text" }
             ]
         };
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
             [Customers] = new(
                 meta,
-                TableAccessDecision.Allowed(Customers, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true),
-                "tenant_id")
+                TypedTreeRowPolicy.Allowed(
+                    Customers,
+                    new Dictionary<string, ColumnAccessLevel>(),
+                    TypedTreeRowPolicy.Text("region", TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal, "EU")))
         };
 
         var compiled = TreeSqlCompiler.Compile(node, access, Autheris.Domain.Common.DatabaseDialect.PostgreSql);
 
-        compiled.Sql.ShouldContain("\"tenant_id\" = ");
-        compiled.Parameters.Values.ShouldContain("tenant-1");
+        compiled.Sql.ShouldContain("\"region\" = ");
+        compiled.Parameters.Values.ShouldContain("EU");
     }
 }

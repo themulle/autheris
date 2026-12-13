@@ -36,15 +36,14 @@ public sealed class CdcSubscriptionPrincipalTests
     }
 
     [Fact]
-    public void TryBuild_TenantClaimComesFromSubscription_NeverFromSnapshot()
+    public void TryBuild_CarriesOnlySnapshotClaims_NoTenantClaim()
     {
         var p = CdcSubscriptionPrincipal.TryBuild(Sub(roles: ["Admin"]), _time, _options)!;
 
-        p.FindFirst("tenant_id")!.Value.ShouldBe("tenant-a");
-        p.Claims.Count(c => c.Type == "tenant_id").ShouldBe(1);
-        // No other claim types than sid, groups, roles, tenant and the pipeline marker and status (Casbin copies every claim into attributes).
+        p.FindFirst("tenant_id").ShouldBeNull();
+        // No other claim types than sid, groups, roles and the pipeline marker and status (Casbin copies every claim into attributes).
         p.Claims.Select(c => c.Type).Distinct().ShouldBe(
-            [ClaimTypes.PrimarySid, ClaimTypes.GroupSid, ClaimTypes.Role, "tenant_id",
+            [ClaimTypes.PrimarySid, ClaimTypes.GroupSid, ClaimTypes.Role,
              Autheris.Domain.Identity.GroupResolutionClaims.MarkerClaimType, Autheris.Domain.Identity.GroupResolutionClaims.StatusClaimType, Autheris.Domain.Identity.GroupResolutionClaims.ExpiresAtClaimType], ignoreOrder: true);
     }
 

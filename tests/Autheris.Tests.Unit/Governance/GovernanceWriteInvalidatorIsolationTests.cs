@@ -119,7 +119,7 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
         await invalidator.InvalidateTablesAsync(Tables);
 
         epochs.Bumped.ShouldBe(Tables);
-        notifier.Events.Single().IsFullInvalidation.ShouldBeTrue();
+        notifier.Events.Single().IsFullInvalidation.ShouldBeFalse();
     }
 
     private sealed class ScriptedEpochService(params TableIdentifier[] failOn) : IEpochValidationService

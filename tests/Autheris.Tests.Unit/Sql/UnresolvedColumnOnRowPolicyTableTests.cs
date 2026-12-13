@@ -16,7 +16,7 @@ using Xunit;
 /// <summary>
 /// On a table with a row policy the row-policy guards refuse an expression over an unresolvable column. That refusal must answer like every
 /// other unknown column (named when the caller sees every table, else the denial of a hidden column) so the code never separates an unknown
-/// column from a hidden one. A resolvable column keeps the guard's own answer. The tables carry a tenant column, so every statement runs under a row policy.
+/// column from a hidden one. A resolvable column keeps the guard's own answer. Every table carries a row policy on its region column, so every statement runs under a row policy.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class UnresolvedColumnOnRowPolicyTableTests
@@ -33,7 +33,7 @@ public sealed class UnresolvedColumnOnRowPolicyTableTests
 
     private static async Task AssertLooksLikeDeniedColumnAsync(string unknownSql, string hiddenSql)
     {
-        var rewriter = UnknownColumnNamingTests.Rewriter(HiddenSecret);
+        var rewriter = UnknownColumnNamingTests.Rewriter(HiddenSecret, regionRowPolicy: true);
 
         var unknown = await RefusalAsync(rewriter, unknownSql);
         var hidden = await RefusalAsync(rewriter, hiddenSql);
@@ -75,7 +75,7 @@ public sealed class UnresolvedColumnOnRowPolicyTableTests
     [Fact]
     public async Task UnknownColumn_OnFullyVisibleRowPolicyTable_IsNamedUnknownColumn()
     {
-        var error = await RefusalAsync(UnknownColumnNamingTests.Rewriter(), "SELECT id FROM orders WHERE nope = 'x'");
+        var error = await RefusalAsync(UnknownColumnNamingTests.Rewriter(regionRowPolicy: true), "SELECT id FROM orders WHERE nope = 'x'");
 
         var named = error.ShouldBeOfType<SqlUnknownColumnException>();
         named.ColumnName.ShouldBe("nope");
@@ -91,7 +91,7 @@ public sealed class UnresolvedColumnOnRowPolicyTableTests
     public async Task ResolvedColumn_RowPolicyGuardBehaviourUnchanged()
     {
         // id is an int catalog column: comparing it with a string literal is a mixed-family expression the guard still refuses
-        foreach (var rewriter in new[] { UnknownColumnNamingTests.Rewriter(), UnknownColumnNamingTests.Rewriter(HiddenSecret) })
+        foreach (var rewriter in new[] { UnknownColumnNamingTests.Rewriter(regionRowPolicy: true), UnknownColumnNamingTests.Rewriter(HiddenSecret, regionRowPolicy: true) })
         {
             var error = await RefusalAsync(rewriter, "SELECT id FROM orders WHERE id = 'x'");
 
@@ -104,18 +104,18 @@ public sealed class UnresolvedColumnOnRowPolicyTableTests
     [Fact]
     public async Task UnresolvedColumnException_NeverCarriesPolicyText()
     {
-        var error = await RefusalAsync(UnknownColumnNamingTests.Rewriter(HiddenSecret), "SELECT id FROM orders WHERE nope = 'x'");
+        var error = await RefusalAsync(UnknownColumnNamingTests.Rewriter(HiddenSecret, regionRowPolicy: true), "SELECT id FROM orders WHERE nope = 'x'");
 
         error.ShouldBeOfType<WebSqlTableDeniedException>();
         error.InnerException.ShouldBeNull();
-        foreach (var text in new[] { "nope", "tenant", "secret", "ssn" })
+        foreach (var text in new[] { "nope", "region", "__rf_", "secret", "ssn" })
         {
             error.Message.ShouldNotContain(text, Case.Insensitive);
             UnknownColumnNamingTests.Body(error).ShouldNotContain(text, Case.Insensitive);
         }
 
         // a name that is not safe to echo is a denial even where the caller sees every table
-        var unsafeName = await RefusalAsync(UnknownColumnNamingTests.Rewriter(), "SELECT id FROM orders WHERE \"bad name\" = 'x'");
+        var unsafeName = await RefusalAsync(UnknownColumnNamingTests.Rewriter(regionRowPolicy: true), "SELECT id FROM orders WHERE \"bad name\" = 'x'");
         unsafeName.ShouldBeOfType<WebSqlTableDeniedException>();
     }
 
@@ -130,7 +130,7 @@ public sealed class UnresolvedColumnOnRowPolicyTableTests
     {
         // A name the statement defines itself is never echoed as an unknown column. (UNNEST alias lists are not supported by the compiler,
         // so they never reach the guard.)
-        var error = await RefusalAsync(UnknownColumnNamingTests.Rewriter(), "SELECT id FROM orders nope WHERE nope = 'x'");
+        var error = await RefusalAsync(UnknownColumnNamingTests.Rewriter(regionRowPolicy: true), "SELECT id FROM orders nope WHERE nope = 'x'");
 
         error.ShouldBeOfType<WebSqlTableDeniedException>();
         UnknownColumnNamingTests.Body(error).ShouldContain("SQL_POLICY_DENIED");
@@ -157,7 +157,7 @@ public sealed class UnresolvedColumnOnRowPolicyTableTests
             ["orders"] = new() { ["secret"] = ColumnAccessLevel.Mask }
         };
 
-        var error = await RefusalAsync(UnknownColumnNamingTests.Rewriter(masked), "SELECT id FROM orders nope WHERE nope = 'x'");
+        var error = await RefusalAsync(UnknownColumnNamingTests.Rewriter(masked, regionRowPolicy: true), "SELECT id FROM orders nope WHERE nope = 'x'");
 
         error.ShouldBeOfType<WebSqlTableDeniedException>();
         UnknownColumnNamingTests.Body(error).ShouldContain("SQL_POLICY_DENIED");

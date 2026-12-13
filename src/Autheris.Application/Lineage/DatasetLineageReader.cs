@@ -50,7 +50,7 @@ public sealed record LineageReadLimits(int Depth, int MaxNodesPerDirection)
 /// </summary>
 public static class DatasetLineageReader
 {
-    /// <inheritdoc cref="ReadAsync(ILineageGraphStore, Func{TableIdentifier, CancellationToken, Task{bool}}, string, string?, bool, LineageReadLimits, CancellationToken)"/>
+    /// <inheritdoc cref="ReadAsync(ILineageGraphStore, Func{TableIdentifier, CancellationToken, Task{bool}}, string, bool, LineageReadLimits, CancellationToken)"/>
     public static Task<DatasetLineageView?> ReadAsync(
         ILineageGraphStore store,
         Func<TableIdentifier, CancellationToken, Task<bool>> isDatasetVisible,
@@ -62,8 +62,7 @@ public static class DatasetLineageReader
     /// <param name="store">The lineage graph.</param>
     /// <param name="isDatasetVisible">Whether the caller can discover a catalog dataset (the caller's catalog detail visibility).</param>
     /// <param name="dataset">The lineage node id (<c>domain.schema.table</c>).</param>
-    /// <param name="callerTenant">The caller's tenant.</param>
-    /// <param name="isClusterAdmin">A cluster administrator may read nodes of every tenant (still filtered by visibility).</param>
+    /// <param name="isClusterAdmin">Kept for callers; every node is in scope (still filtered by visibility).</param>
     /// <param name="limits">Depth and node cap of each direction.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<DatasetLineageView?> ReadAsync(
@@ -83,28 +82,18 @@ public static class DatasetLineageReader
             return null;
         }
 
-        var node = Lookup(store, dataset, isClusterAdmin);
-        if (node == null || !IsInScope(node, isClusterAdmin) || !await IsVisibleAsync(isDatasetVisible, node.Id, ct).ConfigureAwait(false))
+        var node = store.GetNode(dataset);
+        if (node == null || !await IsVisibleAsync(isDatasetVisible, node.Id, ct).ConfigureAwait(false))
         {
             return null;
         }
 
-        var walk = new Walk(store, isDatasetVisible, isClusterAdmin, limits);
+        var walk = new Walk(store, isDatasetVisible, limits);
         var (downstream, downstreamTruncated) = await walk.RunAsync(node.Id, upstream: false, ct).ConfigureAwait(false);
         var (upstream, upstreamTruncated) = await walk.RunAsync(node.Id, upstream: true, ct).ConfigureAwait(false);
 
         return new DatasetLineageView(node.Id, node.Name, node.Type, upstream, downstream, node.OwnerTeam, limits.Depth, downstreamTruncated || upstreamTruncated);
     }
-
-    /// <summary>
-    /// The node of the caller's tenant group, else the untenanted one; a cluster administrator falls back to the node of another tenant.
-    /// Tenants that ingested the same catalog table each keep their own node, so the lookup never depends on ingest order.
-    /// </summary>
-    private static LineageNode? Lookup(ILineageGraphStore store, string nodeId, bool isClusterAdmin) =>
-        store.GetNode(nodeId) ?? (isClusterAdmin ? store.GetNode(nodeId) : null);
-
-    private static bool IsInScope(LineageNode node, bool isClusterAdmin) =>
-        true;
 
     /// <summary>
     /// Ids that are no table identifier (dashboards, pipelines, malformed ids) cannot be checked against the catalog and are not visible
@@ -132,7 +121,6 @@ public static class DatasetLineageReader
     private sealed class Walk(
         ILineageGraphStore store,
         Func<TableIdentifier, CancellationToken, Task<bool>> isDatasetVisible,
-        bool isClusterAdmin,
         LineageReadLimits limits)
     {
         private readonly Dictionary<string, bool> _visibility = new(StringComparer.Ordinal);
@@ -173,7 +161,7 @@ public static class DatasetLineageReader
                         }
 
                         result.Add(neighbourId);
-                        if (level < limits.Depth && Lookup(store, neighbourId, isClusterAdmin) is { } neighbour && IsInScope(neighbour, isClusterAdmin))
+                        if (level < limits.Depth && store.GetNode(neighbourId) is not null)
                         {
                             next.Add(neighbourId);
                         }
@@ -188,10 +176,9 @@ public static class DatasetLineageReader
 
         private IEnumerable<string> Neighbours(string nodeId, bool upstream)
         {
-            var scoped = store.GetNode(nodeId) is not null || !isClusterAdmin;
             return upstream
-                ? (scoped ? store.GetUpstreamNodeIds(nodeId) : store.GetUpstreamNodeIds(nodeId)) ?? []
-                : Lookup(store, nodeId, isClusterAdmin)?.DownstreamNodeIds ?? [];
+                ? store.GetUpstreamNodeIds(nodeId) ?? []
+                : store.GetNode(nodeId)?.DownstreamNodeIds ?? [];
         }
 
         private async Task<bool> IsVisibleCachedAsync(string nodeId, CancellationToken ct)

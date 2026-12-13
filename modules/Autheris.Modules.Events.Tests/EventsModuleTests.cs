@@ -254,7 +254,7 @@ public sealed class EventsModuleTests
         var protector = Substitute.For<IWebhookSecretProtector>();
         protector.IsAvailable.Returns(true);
         protector.Protect(Arg.Any<string>(), Arg.Any<string>())
-            .Returns(c => "enc:v1:" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(c.ArgAt<string>(2)).Reverse().ToArray()));
+            .Returns(c => "enc:v1:" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(c.ArgAt<string>(1)).Reverse().ToArray()));
         var env = Substitute.For<IHostEnvironment>();
         env.EnvironmentName.Returns(Environments.Production);
 
@@ -272,13 +272,12 @@ public sealed class EventsModuleTests
         {
             UserSid = new Autheris.Domain.Common.Sid("S-1-5-21-ADMIN"),
             GroupSids = new HashSet<Autheris.Domain.Common.Sid>(),
-            Roles = new HashSet<string>(),
+            Roles = new HashSet<string> { "GovernanceAdmin" },
             AuthenticationScheme = "Test"
         };
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, "admin"),
-            new("tenant", "tenant-a"),
             new(ClaimTypes.Role, "GovernanceAdmin"),
             new(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"),
             Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim("S-1-5-21-1-2-3-3003"),

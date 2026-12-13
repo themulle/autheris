@@ -37,20 +37,14 @@ public sealed class GovernanceCacheInvalidationHostedService(
         _subscription = null;
     }
 
-    private void OnChange(GovernanceChangeEvent change)
+    private void OnChange(GovernanceChangeEvent _)
     {
         foreach (var target in _targets)
         {
             try
             {
-                if (change.IsFullInvalidation)
-                {
-                    target.InvalidateAll();
-                }
-                else
-                {
-                    target.InvalidateAll();
-                }
+                // One governance domain: every governance change invalidates the whole target.
+                target.InvalidateAll();
             }
             catch (Exception ex)
             {

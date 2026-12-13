@@ -47,7 +47,7 @@ public sealed class GovernedCatalogProviderTests
     }
 
     private static (GovernedCatalogProvider Provider, Clock Clock, IGovernanceRepository Governance) Build(
-        string provider, TableColumn[] columns, int ttl = 300, IGovernanceRepository? governance = null, string? tenantColumn = null,
+        string provider, TableColumn[] columns, int ttl = 300, IGovernanceRepository? governance = null,
         DiscoveryObjectKind objectKind = DiscoveryObjectKind.Table)
     {
         var gateway = new GatewayOptions
@@ -111,7 +111,7 @@ public sealed class GovernedCatalogProviderTests
             Col("tenant_id", "nvarchar(64)", "SQL_Latin1_General_CP1_CI_AS"),
             Col("amount", "decimal(18,2)")
         };
-        var (sut, _, _) = Build("SqlServer", columns, tenantColumn: "tenant_id");
+        var (sut, _, _) = Build("SqlServer", columns);
 
         var catalog = await sut.GetCatalogAsync(Source, new[] { Orders }, CancellationToken.None);
         var entry = Resolve(catalog);
@@ -164,17 +164,6 @@ public sealed class GovernedCatalogProviderTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task UndeclaredTenantColumn_Denied()
-    {
-        var columns = new[] { Col("id", "int") };
-        var (sut, _, _) = Build("SqlServer", columns, tenantColumn: "tenant_id");
-
-        var entry = Resolve(await sut.GetCatalogAsync(Source, new[] { Orders }, CancellationToken.None));
-        entry.ShouldBeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public void NullCollationStringKey_NotBindable()
     {
         // SEC-SIMPL-142: string keys with unknown collation are not bindable
@@ -196,7 +185,7 @@ public sealed class GovernedCatalogProviderTests
     public async Task Databricks_admission_follows_tier_only()
     {
         var columns = new[] { Col("id", "int"), Col("tenantid", "string", "UTF8_BINARY") };
-        var (sut, _, _) = Build("Databricks", columns, tenantColumn: "tenantid");
+        var (sut, _, _) = Build("Databricks", columns);
 
         var catalog = await sut.GetCatalogAsync(Source, new[] { Orders }, CancellationToken.None);
         var entry = Resolve(catalog);

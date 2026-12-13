@@ -414,6 +414,31 @@ public static partial class SqlFilterCompiler
         }
     }
 
+    /// <summary>
+    /// VF-01 at compile time: a stored definition with a nested query or ambiguous qualifiers is denied, never skipped (the definition may
+    /// predate a validation rule or bypass the write path).
+    /// </summary>
+    private static void RevalidateStoredDefinition(VirtualFilter filter)
+    {
+        RejectTenantPlaceholder(filter);
+        var (tree, _) = FastSqlEngine.Default.Parse(Statement(filter.Sql!).AsMemory(), null, CancellationToken.None);
+        var ast = new TrinoSqlEngine.Ast.Builder.SqlAstBuilder(BuilderOptions()).BuildStatement(tree);
+        if (ast is not SelectStatement { Body: QuerySpecification { Where: not null } spec } select)
+        {
+            throw new InvalidOperationException($"The virtual filter '{filter.Name}' did not compile to a correlated subquery.");
+        }
+
+        try
+        {
+            RejectNestedQueries(select, filter);
+            RejectDuplicateQualifiers(spec, filter);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new InvalidOperationException(ex.Message, ex);
+        }
+    }
+
     private static void ValidateAstPredicates(Expression expr, VirtualFilter filter)
     {
         switch (expr)
@@ -597,7 +622,7 @@ public static partial class SqlFilterCompiler
             return CallerAttributeFilterText;
         }
 
-        RejectTenantPlaceholder(filter);
+        RevalidateStoredDefinition(filter);
         var fragment = filter.Sql ?? throw new InvalidOperationException($"The virtual filter '{filter.Name}' has no sql definition.");
         var target = Sql.SqlDialectMapper.ToTargetDialect(dialect);
         var generated = GenerateInline(Statement(fragment), target);
@@ -640,7 +665,7 @@ public static partial class SqlFilterCompiler
         if (CallerPlaceholders.Contains(filter.Sql))
             filter = filter with { Sql = CallerPlaceholders.Rewrite(filter.Sql!, out _) };
 
-        RejectTenantPlaceholder(filter);
+        RevalidateStoredDefinition(filter);
         var fragment = filter.Sql ?? throw new InvalidOperationException($"The virtual filter '{filter.Name}' has no sql definition.");
         var target = Sql.SqlDialectMapper.ToTargetDialect(dialect);
         var (tree, _) = engine.Parse(Statement(fragment).AsMemory(), SqlTokenSecurityOptions.ForDialect(target), CancellationToken.None);

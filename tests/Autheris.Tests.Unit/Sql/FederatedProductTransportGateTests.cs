@@ -36,7 +36,6 @@ public sealed class FederatedProductTransportGateTests
 {
     private const string DenialMessage = "Cross-catalog queries across multiple data sources are not supported in WebSQL.";
     private static readonly TableIdentifier ProductId = ProductSource.ObjectOf("sales", "orders_view");
-    private static readonly TableIdentifier ForeignProductId = ProductSource.ObjectOf("sales", "orders_view");
     private static readonly string ProductSql = $"SELECT id FROM {ProductId.Domain}.{ProductId.Schema}.{ProductId.TableName}";
     private static readonly string MixedSql = $"SELECT p.id FROM {ProductId.Domain}.{ProductId.Schema}.{ProductId.TableName} p JOIN crm.public.orders o ON o.id = p.id";
     private const string CrossSql = "SELECT o.id, s.id FROM crm.public.orders o JOIN logistics.v1.shipments s ON o.id = s.id";
@@ -44,7 +43,8 @@ public sealed class FederatedProductTransportGateTests
     private static ClaimsPrincipal Caller() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-1")        ], "TestAuth")));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-1")
+        ], "TestAuth")));
 
     private static TableMetadata Meta(TableIdentifier id, string sourceName, DataSourceType type) => new()
     {
@@ -58,15 +58,14 @@ public sealed class FederatedProductTransportGateTests
         var tables = new InMemoryTableMetadataRepository(
         [
             Meta(ProductId, ProductSource.Name, DataSourceType.Sql),
-            Meta(ForeignProductId, ProductSource.Name, DataSourceType.Sql),
             Meta(new TableIdentifier("crm", "public", "orders"), "crm", DataSourceType.Sql),
             Meta(new TableIdentifier("logistics", "v1", "shipments"), "logistics", DataSourceType.Sql)
         ]);
         var connectors = new InMemoryConnectorRegistry();
         connectors.RegisterConnector("crm", new StubAutherisConnector("crm",
-            []));
+            [new Dictionary<string, object?> { ["id"] = 1 }]));
         connectors.RegisterConnector("logistics", new StubAutherisConnector("logistics",
-            []));
+            [new Dictionary<string, object?> { ["id"] = 1 }]));
 
         var gatewayOptions = new GatewayOptions
         {
@@ -178,24 +177,6 @@ public sealed class FederatedProductTransportGateTests
 
         shortName.ShouldBe(full);
         shortName.ShouldNotContain("access denied");
-    }
-
-    [Fact]
-    public async Task Issue1762_ForeignHashProduct_AnswersLikeUnknownProduct()
-    {
-        var h = CreateHarness();
-        var foreignName = ForeignProductId.ToString();
-        var unknownName = ProductSource.ObjectOf("sales", "missing_view").ToString();
-
-        var foreign = await ExecuteOutcomeAsync(h, $"SELECT id FROM {foreignName}", SqlTransports.WebSql);
-        var unknown = await ExecuteOutcomeAsync(h, $"SELECT id FROM {unknownName}", SqlTransports.WebSql);
-        var unknownShort = await ExecuteOutcomeAsync(h, "SELECT id FROM products.sales.missing_view", SqlTransports.WebSql);
-
-        foreign.ShouldNotBe("ok");
-        foreign.Replace(foreignName, "<table>", StringComparison.Ordinal)
-            .ShouldBe(unknown.Replace(unknownName, "<table>", StringComparison.Ordinal));
-        unknownShort.Replace("products.sales.missing_view", "<table>", StringComparison.Ordinal)
-            .ShouldBe(unknown.Replace(unknownName, "<table>", StringComparison.Ordinal));
     }
 
     [Theory]

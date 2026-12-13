@@ -93,7 +93,7 @@ public sealed class GraphQlCallerRoleTests
     [Fact]
     public async Task DbtHealthMiddleware_RecognizesGovernanceAdmin_IgnoresPrefixedRoleValues()
     {
-        var tableId = new TableIdentifier("shop", "default", "orders");
+        var tableId = new TableIdentifier("default", "default", "orders");
         var breaker = new StubDbtHealthCircuitBreaker(tableId);
         var executor = await new ServiceCollection()
             .AddSingleton<IDbtHealthCircuitBreaker>(breaker)

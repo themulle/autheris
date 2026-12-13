@@ -15,7 +15,7 @@ public interface IProtectionSnapshotProvider
     /// every table with <see cref="GetAsync"/>.
     /// </summary>
     async ValueTask<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>> ResolveManyAsync(
-IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
+        IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tables);
         var result = new Dictionary<TableIdentifier, EffectiveProtection>(tables.Count);

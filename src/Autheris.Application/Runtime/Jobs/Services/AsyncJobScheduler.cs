@@ -3,7 +3,6 @@ namespace Autheris.Application.Runtime.Jobs.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
-using System.Linq;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -21,18 +20,13 @@ internal sealed class AsyncJobScheduler : IDisposable
     private static readonly UpDownCounter<long> PendingGauge = Meter.CreateUpDownCounter<long>("autheris.asyncjobs.pending", description: "Async jobs waiting for a slot on this node.");
     private static readonly Counter<long> DiscardedCounter = Meter.CreateCounter<long>("autheris.asyncjobs.discarded", description: "Async jobs cancelled before start because the node shut down.");
 
-    // One governance domain: every job is filed under the same key, so the cap equals the global concurrency.
-    private const string DomainKey = "";
-    private readonly int _maxPerTenant;
     private readonly Func<AsyncJobExecutionItem, CancellationToken, Task> _run;
     private readonly Func<AsyncJobExecutionItem, Task>? _onDiscard;
     private readonly Func<bool>? _canDequeue;
     private readonly ILogger _logger;
     private readonly SemaphoreSlim _global;
     private readonly object _gate = new();
-    private readonly Dictionary<string, int> _running = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Queue<AsyncJobExecutionItem>> _pending = new(StringComparer.Ordinal);
-    private readonly Queue<string> _rotation = new();
+    private readonly Queue<AsyncJobExecutionItem> _pending = new();
     private readonly HashSet<Task> _tracked = [];
     private TaskCompletionSource _eligible = NewSignal();
 
@@ -47,7 +41,6 @@ internal sealed class AsyncJobScheduler : IDisposable
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(logger);
         _global = new SemaphoreSlim(maxConcurrent, maxConcurrent);
-        _maxPerTenant = maxConcurrent;
         _run = run;
         _logger = logger;
         _onDiscard = onDiscard;
@@ -107,7 +100,7 @@ internal sealed class AsyncJobScheduler : IDisposable
         }
     }
 
-    /// <summary>With a global slot held: files new channel work per tenant, then serves tenants round-robin; null when the channel is done and nothing waits.</summary>
+    /// <summary>With a global slot held: files new channel work, then serves the queue in FIFO order; null when the channel is done and nothing waits.</summary>
     private async Task<AsyncJobExecutionItem?> NextItemAsync(ChannelReader<AsyncJobExecutionItem> reader, CancellationToken ct)
     {
         var channelDone = false;
@@ -121,8 +114,7 @@ internal sealed class AsyncJobScheduler : IDisposable
             Task eligible;
             lock (_gate)
             {
-                // Everything readable is filed under its tenant first; the slot is then given round-robin, so neither a
-                // backlog nor a flood of fresh items can keep another tenant waiting longer than one rotation.
+                // Everything readable is filed first, then the oldest waiting item gets the slot.
                 while (reader.TryRead(out var fresh))
                 {
                     Enqueue(fresh);
@@ -170,48 +162,22 @@ internal sealed class AsyncJobScheduler : IDisposable
         }
     }
 
-    private bool UnderCap() => _running.GetValueOrDefault(DomainKey) < _maxPerTenant;
-
     private void Enqueue(AsyncJobExecutionItem item)
     {
-        if (!_pending.TryGetValue(DomainKey, out var queue))
-        {
-            _pending[DomainKey] = queue = new Queue<AsyncJobExecutionItem>();
-            _rotation.Enqueue(DomainKey);
-        }
-
-        queue.Enqueue(item);
+        _pending.Enqueue(item);
         PendingGauge.Add(1);
     }
 
-    /// <summary>Takes the next waiting item round-robin from a tenant that is under its cap (caller holds the lock).</summary>
+    /// <summary>Takes the oldest waiting item (caller holds the lock and a global slot).</summary>
     private AsyncJobExecutionItem? TakePending()
     {
-        for (var i = _rotation.Count; i > 0; i--)
+        if (!_pending.TryDequeue(out var item))
         {
-            var queue = _pending[DomainKey];
-            if (!UnderCap())
-            {
-                _rotation.Enqueue(DomainKey);
-                continue;
-            }
-
-            var item = queue.Dequeue();
-            PendingGauge.Add(-1);
-            if (queue.Count == 0)
-            {
-                _pending.Remove(DomainKey);
-            }
-            else
-            {
-                _rotation.Enqueue(DomainKey);
-            }
-
-            _running[DomainKey] = _running.GetValueOrDefault(DomainKey) + 1;
-            return item;
+            return null;
         }
 
-        return null;
+        PendingGauge.Add(-1);
+        return item;
     }
 
     private void Start(AsyncJobExecutionItem item, CancellationToken ct)
@@ -244,17 +210,7 @@ internal sealed class AsyncJobScheduler : IDisposable
             RunningGauge.Add(-1);
             lock (_gate)
             {
-                var left = _running.GetValueOrDefault(DomainKey) - 1;
-                if (left <= 0)
-                {
-                    _running.Remove(DomainKey);
-                }
-                else
-                {
-                    _running[DomainKey] = left;
-                }
-
-                // A waiting tenant may be eligible again: wake the dispatch loop if it is waiting for work.
+                // Wake the dispatch loop if it is waiting for work.
                 var signal = _eligible;
                 _eligible = NewSignal();
                 signal.TrySetResult();
@@ -277,14 +233,9 @@ internal sealed class AsyncJobScheduler : IDisposable
         List<AsyncJobExecutionItem> discarded = [];
         lock (_gate)
         {
-            foreach (var queue in _pending.Values)
-            {
-                discarded.AddRange(queue);
-            }
-
-            PendingGauge.Add(-_pending.Values.Sum(q => q.Count));
+            discarded.AddRange(_pending);
+            PendingGauge.Add(-_pending.Count);
             _pending.Clear();
-            _rotation.Clear();
             if (shuttingDown)
             {
                 // Items still in the channel would be lost with the process: they are cancelled too.

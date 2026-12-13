@@ -109,7 +109,7 @@ public sealed class RowPolicyMigrationTests
                 new LegacyAccessProfilePredicateInput("prof-none", null)
             ]);
 
-        result.DroppedProfilePredicates.ShouldBe([]);
+        result.DroppedProfilePredicates.ShouldBe(["prof-with-pred"]);
     }
 
     [Fact]

@@ -98,14 +98,12 @@ public sealed class GovernedSqlValidateParityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Validate_UsesTargetPrincipalAndTenant()
+    public async Task Validate_UsesTargetPrincipal()
     {
-        // only the target has a consent: the statement is accepted for it and refused for the other principal of the same tenant
+        // only the target has a consent: the statement is accepted for it and refused for the other principal
         var h = new SqlCompileParityHarness(consents: SqlCompileParityHarness.AllowConsent("S-1-TARGET"));
 
         await h.Governed.ValidateAsync("SELECT id FROM demo.main.t", SqlCompileParityHarness.Caller("S-1-TARGET"), DataSource);
         await Should.ThrowAsync<Exception>(() => h.Governed.ValidateAsync("SELECT id FROM demo.main.t", SqlCompileParityHarness.Caller("S-1-USER"), DataSource));
-        // another tenant sees none of the consents of this one
-        await Should.ThrowAsync<Exception>(() => h.Governed.ValidateAsync("SELECT id FROM demo.main.t", SqlCompileParityHarness.Caller("S-1-TARGET"), DataSource));
     }
 }

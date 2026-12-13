@@ -55,8 +55,7 @@ public static partial class SemanticCubeBuilder
         if (metadataRepository is not null)
         {
             var resolver = new SemanticBaseTableResolver(metadataRepository);
-            bool IsTenantAccessible(TableMetadata meta) => true;
-            var primaryBase = await resolver.TryResolveAsync(model, isVisible: IsTenantAccessible, ct).ConfigureAwait(false);
+            var primaryBase = await resolver.TryResolveAsync(model, ct: ct).ConfigureAwait(false);
             if (primaryBase is not null)
             {
                 baseTableByModel[model.Name] = primaryBase;
@@ -69,7 +68,7 @@ public static partial class SemanticCubeBuilder
                     if (!baseTableByModel.ContainsKey(other.Name) &&
                         SemanticEntityJoinPlanner.CanReachModelWithoutFanOut(model, other, allModels))
                     {
-                        var resolvedOther = await resolver.TryResolveAsync(other, isVisible: IsTenantAccessible, ct).ConfigureAwait(false);
+                        var resolvedOther = await resolver.TryResolveAsync(other, ct: ct).ConfigureAwait(false);
                         if (resolvedOther is not null)
                         {
                             baseTableByModel[other.Name] = resolvedOther;

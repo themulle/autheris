@@ -416,7 +416,7 @@ public interface IConsentRepository
     /// grant was announced by a committed grant.renewed. Implementations must override; the default fails closed.
     /// </summary>
     Task<bool> RevokeSystemConsentByIdAsync(
-Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
+        Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
         => throw new NotSupportedException("RevokeSystemConsentByIdAsync is not implemented by this repository.");
 
     /// <summary>
@@ -433,7 +433,7 @@ Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = Sys
     /// <paramref name="afterId"/> so a failing or large batch never starves later active grants.
     /// </summary>
     Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAfterAsync(
-IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int maxResults, CancellationToken ct = default)
+        IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int maxResults, CancellationToken ct = default)
         => afterId is null
             ? GetActiveGrantsForSubjectsAsync(subjects, atTime, maxResults, ct)
             : Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
@@ -491,7 +491,7 @@ IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int max
 
     /// <summary>Returns all active non-revoked pattern grants in <paramref name="tenantId"/> at <paramref name="atTime"/>.</summary>
     Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(
-DateTimeOffset atTime, CancellationToken ct = default)
+        DateTimeOffset atTime, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<Consent>>([]);
 
     /// <summary>
@@ -507,7 +507,7 @@ DateTimeOffset atTime, CancellationToken ct = default)
     /// re-applies the activity rule at each decision's time (a Deny that starts during the batch must not be lost).
     /// </summary>
     Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(
-DateTimeOffset atTime, CancellationToken ct = default)
+        DateTimeOffset atTime, CancellationToken ct = default)
         => GetActivePatternConsentsAsync(atTime, ct);
 
     /// <summary>

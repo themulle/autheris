@@ -68,7 +68,6 @@ public sealed class GatewayStartupValidatorGoldenTests : IDisposable
             Dev("DataSourceMappings_ChainedMapping", ("DataSources:Connections:a:Provider", "PostgreSql"), ("DataSources:Connections:a:ConnectionString", "Host=a;Database=a"), ("DataSources:Connections:b:Provider", "PostgreSql"), ("DataSources:Connections:b:ConnectionString", "Host=b;Database=b"), ("WebSql:DataSourceMappings:a", "b"), ("WebSql:DataSourceMappings:b", "a")),
             Prod("DefaultSchemas_InvalidSchema", ("DataSources:Connections:pg:Provider", "PostgreSql"), ("DataSources:Connections:pg:ConnectionString", "Host=h;Database=d"), ("DataSources:Connections:pg:DefaultSchema", "bad schema;")),
             Prod("DelegatedProtection_WithoutDefenceInDepth", ("DataSources:Connections:pg:Provider", "PostgreSql"), ("DataSources:Connections:pg:ConnectionString", "Host=h;Database=d"), ("DataSources:Connections:pg:DefaultSchema", "public"), ("DataSources:Connections:pg:EnforcementMode", "Delegated")),
-            Prod("TenantCollisions_StrictMode", ("TenantIsolation:StrictCollisionStartup", "true"), ("Authentication:ForwardAuth:AllowedTenantIds:0", "Acme"), ("Authentication:ForwardAuth:AllowedTenantIds:1", "ACME")),
             Prod("WebhookSubscriptions_MissingId", ("Webhooks:Subscriptions:0:Url", "https://example.org/hook")),
             Prod("QueryCost_FailureFeeRange", ("QueryCost:FailureFee", "0")),
             ProdMutated("QueryCost_Null", o => typeof(Autheris.Domain.Options.GatewayOptions).GetProperty("QueryCost")!.SetValue(o, null)),
@@ -181,7 +180,6 @@ public sealed class GatewayStartupValidatorGoldenTests : IDisposable
         Dev("Warnings_DevelopmentRecursiveCte", ("WebSql:AllowRecursiveCte", "true")),
         Dev("Warnings_DevelopmentWebSqlBypassFlag", ("Insecure:danger_bypass_websql_governance", "true")),
         Dev("Warnings_DevelopmentDangerBypassBanner", ("Insecure:danger_disable_column_masking", "true")),
-        Dev("Warnings_DevelopmentDefaultTenantConfigured", ("Tenancy:DefaultTenantId", "default-tenant")),
         Dev("Warnings_DevelopmentCatalogDiscoveryDeprecated", ("Catalog:AllowAuthenticatedCatalogDiscovery", "true")),
         Dev("Warnings_DevelopmentDbtMappedDatabaseWithoutWebSqlMapping", ("Dbt:DatabaseMappings:sales", "pgdata"), ("DataSources:Allowlist:0", "sales"), ("DataSources:Connections:pgdata:Provider", "PostgreSql"), ("DataSources:Connections:pgdata:ConnectionString", "Host=p;Database=p"), ("DataSources:Connections:pgdata:DefaultSchema", "public")),
         Prod("Warnings_ProductionDefault"),
@@ -189,7 +187,6 @@ public sealed class GatewayStartupValidatorGoldenTests : IDisposable
         Dev("Warnings_DevelopmentNoDataProtectionWarning"),
         Dev("Warnings_DevelopmentUnencryptedKeyRing", ("DataProtection:KeyDirectory", "{tmp}")),
         Prod("Warnings_ProductionWarnFlags", ("Insecure:warn_allow_all_cors_origins", "true"), ("AllowInsecureWarnFlagsInProduction", "true")),
-        Prod("Warnings_ProductionTenantCollisionLoggedCritical", ("Authentication:ForwardAuth:AllowedTenantIds:0", "Acme"), ("Authentication:ForwardAuth:AllowedTenantIds:1", "ACME")),
     ];
 
     [Fact]

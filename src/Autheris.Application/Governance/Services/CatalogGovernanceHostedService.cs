@@ -58,7 +58,7 @@ public sealed class CatalogGovernanceHostedService : BackgroundService
         }
 
         _lastAudited = mode;
-        await WriteAsync(source, new { source}, ct).ConfigureAwait(false);
+        await WriteAsync(source, new { source }, ct).ConfigureAwait(false);
     }
 
     private async Task WriteAsync(string source, object details, CancellationToken ct)

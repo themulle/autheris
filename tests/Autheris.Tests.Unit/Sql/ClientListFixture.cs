@@ -64,7 +64,8 @@ internal sealed class ClientListFixture : IAsyncDisposable
         IFederatedQueryExecutionService? federated = null,
         bool crossSourceCatalog = false,
         string provider = "PostgreSql",
-        Autheris.Application.Sql.TimeZones.ITimeZoneConversionState? timeZoneState = null)
+        Autheris.Application.Sql.TimeZones.ITimeZoneConversionState? timeZoneState = null,
+        bool statusRowPolicy = false)
     {
         const string connectionString = "Host=unused;Database=clientlist";
 
@@ -131,7 +132,13 @@ internal sealed class ClientListFixture : IAsyncDisposable
 
         var consentResolution = Substitute.For<IConsentResolutionService>();
         consentResolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), callerScopes: Arg.Any<IReadOnlySet<string>?>())
-            .Returns(ci => TableAccessDecision.Allowed(ci.ArgAt<TableIdentifier>(3), new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true));
+            .Returns(ci =>
+            {
+                var allowed = TableAccessDecision.Allowed(ci.ArgAt<TableIdentifier>(3), new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
+                return statusRowPolicy
+                    ? allowed.WithAdditionalRowPolicy(Autheris.Tests.Unit.GraphQL.TypedTreeRowPolicy.Text("status", TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal, "open"))
+                    : allowed;
+            });
 
         var fixtureEntries = new List<AuditLogEntry>();
         var audit = Substitute.For<IAuditLogRepository>();

@@ -114,9 +114,7 @@ public sealed class WriteGrantTests
 
         var (sql, parameters) = h.Connections.ExecutedCommands.ShouldHaveSingleItem();
         sql.ShouldContain("\"region\"");
-        sql.ShouldContain("\"tenant_id\"");
         parameters.Values.ShouldContain("EU");
-        parameters.Values.ShouldContain("tenant-a");
     }
 
     [Fact]
@@ -173,7 +171,7 @@ public sealed class WriteGrantTests
     }
 
     [Fact]
-    public async Task Update_AllRows_keeps_tenant_and_mandatory_filters()
+    public async Task Update_AllRows_keeps_mandatory_filters()
     {
         var readConsent = CreateConsent(
             columnRules:
@@ -194,9 +192,7 @@ public sealed class WriteGrantTests
 
         var (sql, parameters) = h.Connections.ExecutedCommands.ShouldHaveSingleItem();
         sql.ShouldNotContain("\"region\"");
-        sql.ShouldContain("\"tenant_id\"");
         sql.ShouldContain("\"status\"");
-        parameters.Values.ShouldContain("tenant-a");
         parameters.Values.ShouldContain("OPEN");
         parameters.Values.ShouldNotContain("EU");
     }

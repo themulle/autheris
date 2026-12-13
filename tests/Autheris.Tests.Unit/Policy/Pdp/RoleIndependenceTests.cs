@@ -84,12 +84,12 @@ public sealed class RoleIndependenceTests
         // A persisted profile with an unknown grantee type fails the snapshot load; it is never skipped.
         var definition = "{\"GranteeType\":3,\"GranteeSid\":null,\"Scope\":\"a.b.c\",\"Uncovered\":0,\"Bindings\":[]}";
         var rows = new System.Data.DataTable();
-        foreach (var column in new[] { "id", "tenant_id", "name", "definition_json", "definition_hash", "managed_path", "managed_commit", "updated_by", "updated_at" })
+        foreach (var column in new[] { "id", "name", "definition_json", "definition_hash", "managed_path", "managed_commit", "updated_by", "updated_at" })
         {
             rows.Columns.Add(column, typeof(string));
         }
 
-        rows.Rows.Add(Guid.NewGuid().ToString(), "t", "p", definition, "h", null, null, null, now.ToString("O"));
+        rows.Rows.Add(Guid.NewGuid().ToString(), "p", definition, "h", null, null, null, now.ToString("O"));
         using var reader = rows.CreateDataReader();
         reader.Read().ShouldBeTrue();
         var readProfile = typeof(Autheris.Infrastructure.Persistence.VirtualFilterStore).GetMethod("ReadProfile", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -111,14 +111,14 @@ public sealed class RoleIndependenceTests
                  {
                      ("id", typeof(string)), ("table_id", typeof(string)), ("consent_request_id", typeof(string)), ("effect", typeof(string)),
                      ("grantee_type", typeof(string)), ("grantee_sid", typeof(string)), ("valid_from", typeof(DateTimeOffset)), ("valid_to", typeof(DateTimeOffset)),
-                     ("is_revoked", typeof(int)), ("tenant_id", typeof(string))
+                     ("is_revoked", typeof(int))
                  })
         {
             rows.Columns.Add(name, type);
         }
 
         var now = DateTimeOffset.UtcNow;
-        rows.Rows.Add(Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), null, "DENY", "Role", null, now.AddDays(-1), now.AddDays(1), 0, "t");
+        rows.Rows.Add(Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), null, "DENY", "Role", null, now.AddDays(-1), now.AddDays(1), 0);
         using var reader = rows.CreateDataReader();
         var consents = new List<Consent>();
 

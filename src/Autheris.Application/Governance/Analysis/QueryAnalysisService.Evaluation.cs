@@ -463,14 +463,13 @@ public sealed partial class QueryAnalysisService
         var resolverAllowed = false;
         try
         {
-            var tenantConsents = activeConsents.Where(c => true).ToList();
             var groups = principal.GetGroupSids();
             var roles = principal.GetUserRoles();
 
             var evaluations = new List<IReadOnlySet<string>> { scopeContext.Scopes };
             if (scopeContext.TargetImpersonated)
             {
-                var worstCase = CatalogColumnAccessResolver.AllRuleScopes(table, tenantConsents);
+                var worstCase = CatalogColumnAccessResolver.AllRuleScopes(table, activeConsents);
                 if (worstCase.Count > 0)
                 {
                     evaluations.Add(worstCase);
@@ -484,10 +483,10 @@ public sealed partial class QueryAnalysisService
                 }
             }
 
-            levels = CatalogColumnAccessResolver.ResolveGranted(_consentResolution, table, sid, groups, roles, tenantConsents, evaluations[0]);
+            levels = CatalogColumnAccessResolver.ResolveGranted(_consentResolution, table, sid, groups, roles, activeConsents, evaluations[0]);
             for (var i = 1; i < evaluations.Count; i++)
             {
-                var other = CatalogColumnAccessResolver.ResolveGranted(_consentResolution, table, sid, groups, roles, tenantConsents, evaluations[i]);
+                var other = CatalogColumnAccessResolver.ResolveGranted(_consentResolution, table, sid, groups, roles, activeConsents, evaluations[i]);
                 foreach (var (column, level) in other)
                 {
                     if (level < levels[column])

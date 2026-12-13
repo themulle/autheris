@@ -49,14 +49,6 @@ public sealed class WebhookSubscriptionResolverTests
     }
 
     [Fact]
-    public async Task CloudEvent_WrongTenant_ReturnsNull()
-    {
-        var (resolver, _) = await Setup("enc:v1:abc");
-
-        (await resolver.ResolveAsync(Row(), default)).ShouldBeNull();
-    }
-
-    [Fact]
     public async Task CloudEvent_UnprotectFailure_Throws_NeverSignsWithCiphertext()
     {
         var (resolver, protector) = await Setup("enc:v1:abc");
@@ -79,50 +71,5 @@ public sealed class WebhookSubscriptionResolverTests
         var (resolver, _) = await Setup(string.Empty);
 
         (await resolver.ResolveAsync(Row(), default))!.Secret.ShouldBeEmpty();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task ConfiguredSubscription_TenantDifferingOnlyByCase_ReturnsNull()
-    {
-        var gatewayOptions = new GatewayOptions();
-        gatewayOptions.Webhooks.Subscriptions.Add(new WebhookSubscription
-        {
-            Id = "sub-acme",
-            TargetUrl = "https://hooks.example.test/acme",
-            Secret = "secret-123",
-            IsActive = true
-        });
-
-        var resolver = new WebhookSubscriptionResolver(
-            Options.Create(gatewayOptions),
-            new ServiceCollection().BuildServiceProvider());
-
-        var now = DateTimeOffset.UtcNow;
-        var wrongOwnerCase = new WebhookOutboxMessage(
-            Id: Guid.NewGuid().ToString("N"),
-            Source: WebhookSubscriptionSource.Configured,
-            SubscriptionId: "sub-acme",
-            EventId: Guid.NewGuid().ToString("N"),
-            EventType: "governance.consent.approved",
-            EventSource: "/governance",
-            EventTime: now,
-            PayloadJson: "{}",
-            Attempt: 0,
-            MaxAttempts: 3,
-            State: WebhookOutboxState.Pending,
-            NextAttemptAt: now,
-            LeaseUntil: null,
-            LeaseOwner: null,
-            LastStatusCode: null,
-            LastErrorCode: null,
-            CreatedAt: now);
-
-        var wrongEventCase = wrongOwnerCase with { };
-        var exactMatch = wrongOwnerCase with { };
-
-        (await resolver.ResolveAsync(wrongOwnerCase, default)).ShouldBeNull();
-        (await resolver.ResolveAsync(wrongEventCase, default)).ShouldBeNull();
-        (await resolver.ResolveAsync(exactMatch, default)).ShouldNotBeNull();
     }
 }

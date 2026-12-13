@@ -89,16 +89,12 @@ public sealed class WebSqlResultCacheStoreTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void Tenant_or_sid_mismatch_never_served_SECRC04()
+    public void Sid_mismatch_never_served_SECRC04()
     {
         using var store = Store(ResultCacheFixtures.Limits());
         store.TryPut(Entry("a", "S-1", 10)).ShouldBeTrue();
 
         store.TryGet("a", "S-2").ShouldBeNull();
-        store.EntryCount.ShouldBe(0);
-
-        store.TryPut(Entry("a", "S-1", 10)).ShouldBeTrue();
-        store.TryGet("a", "S-1").ShouldBeNull();
         store.EntryCount.ShouldBe(0);
     }
 

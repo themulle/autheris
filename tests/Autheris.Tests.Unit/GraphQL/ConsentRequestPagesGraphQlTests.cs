@@ -229,28 +229,6 @@ public sealed class ConsentRequestPagesGraphQlTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Tenant_Isolation_Positive_Case_And_Cursor_Cannot_Cross_Tenants()
-    {
-        var own = Enumerable.Range(1, 3).Select(i => Request(i, "user:bob", OrdersTable)).ToList();
-        var foreign = Request(7, "user:bob", OrdersTable);
-        var fixture = new PermissionInboxServiceTests.InboxFixture([.. own, foreign]);
-        var query = new Query();
-        var owner = AccessorFor("user:owner", [SalesOwners]);
-
-        var page = await query.PendingApprovalsForMeAsync(2, null, fixture.Service, Codec, owner);
-        var rest = await query.PendingApprovalsForMeAsync(2, page.NextCursor, fixture.Service, Codec, owner);
-
-        page.Items.Concat(rest.Items).Select(i => i.Id).Order().ShouldBe(own.Select(r => r.Id).Order());
-        page.Items.Concat(rest.Items).ShouldNotContain(i => i.Id == foreign.Id);
-
-        // the same caller in tenant-b cannot continue the tenant-a cursor
-        var otherTenant = AccessorFor("user:owner", [SalesOwners]);
-        (await CaptureAsync(() => query.PendingApprovalsForMeAsync(2, page.NextCursor, fixture.Service, Codec, otherTenant)))
-            .Errors[0].Code.ShouldBe("INVALID_CURSOR");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task Schema_Uses_After_And_No_Offset_On_Both_Fields()
     {
         var services = new ServiceCollection();

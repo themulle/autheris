@@ -163,16 +163,6 @@ public sealed class TypedMaskSpecTests
         EveryParameterIsDeclaredMaskValue(spec);
     }
 
-    [Fact]
-    public void Hmac_IsTenantScoped()
-    {
-        var provider = Provider();
-        var a = provider.GetMaskSpec(new MaskingRule { RuleType = "HMAC" }, "col", "varchar", DatabaseDialect.PostgreSql);
-        var b = provider.GetMaskSpec(new MaskingRule { RuleType = "HMAC" }, "col", "varchar", DatabaseDialect.PostgreSql);
-
-        Value(a, a.Arguments.HmacKey).ShouldNotBe(Value(b, b.Arguments.HmacKey));
-    }
-
     [Theory]
     [InlineData(true, true, DatabaseDialect.PostgreSql)]
     [InlineData(false, false, DatabaseDialect.PostgreSql)]

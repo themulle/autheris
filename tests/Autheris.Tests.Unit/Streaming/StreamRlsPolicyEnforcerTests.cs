@@ -73,32 +73,6 @@ public sealed class StreamRlsPolicyEnforcerTests
     }
 
     [Fact]
-    public async Task EvaluateAndMaskAsync_TenantMismatch_ReturnsDenied()
-    {
-        var table = new TableIdentifier("sales", "crm", "customers");
-        var cdcEvent = new CdcEvent(
-            EventId: "evt-1",
-            Table: table,
-            Operation: CdcOperation.Insert,
-            Before: null,
-            After: new Dictionary<string, object?> { ["id"] = 1, ["name"] = "Alice" },
-            Timestamp: DateTimeOffset.UtcNow
-        );
-
-        var subscriber = new ClaimsPrincipal(new ClaimsIdentity(new[]
-        {
-            new Claim("tenant_id", "tenant-b"),
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-ALICE")
-        }));
-
-        var result = await _sut.EvaluateAndMaskAsync(cdcEvent, subscriber);
-
-        result.IsAllowed.ShouldBeFalse();
-        result.FilterReason.ShouldBe("Tenant mismatch");
-        result.MaskedPayload.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task EvaluateAndMaskAsync_DecisionPointDenied_ReturnsDenied()
     {
         var table = new TableIdentifier("sales", "crm", "customers");

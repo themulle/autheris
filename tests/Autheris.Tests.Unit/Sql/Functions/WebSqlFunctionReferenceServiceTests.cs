@@ -96,25 +96,6 @@ public sealed class WebSqlFunctionReferenceServiceTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task OtherTenantSource_IsIndistinguishableFromUnknown()
-    {
-        var unknown = await DenialAsync(["nonexistent"]);
-        var other = await DenialAsync(["other"]);
-        other.ShouldBe(unknown);
-
-        // A consent of another tenant does not make the source visible.
-        var catalog = new[] { Crm.Foreign };
-        var repo = Wp0.Tables(catalog);
-        var consents = Wp0.Consents(Wp0.Allow(Crm.Foreign.Identifier, "S-1-5-21-USER", "id"));
-        var visibility = TrinoMetadataVisibilityFakes.AllowAll(catalog);
-        var service = new Autheris.Application.Sql.Functions.WebSqlFunctionReferenceService(
-            repo, visibility.Discovery, visibility.DecisionPoint, new MutableMonitor(Options()), consents);
-        var ex = await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ResolveAsync(["other"], User(), default));
-        ex.Message.ShouldBe(unknown);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task SourceOutsideDataSourceAllowlist_IsDenied()
     {
         // Consent exists but discovery (the allowlist and policy filter) does not list the source.

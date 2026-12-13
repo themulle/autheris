@@ -107,33 +107,6 @@ public sealed class SemanticManifestImportLifecycleTests
     }
 
     [Fact]
-    [Trait("Category", "Security")]
-    public async Task RemovedModel_ScanNeverTouchesAnotherTenantsVirtualTables()
-    {
-        var harness = new DbtSemanticModelProductAndMetadataTests.IngestionHarness();
-        harness.AddBaseTable("analytics", "public", "orders");
-        var foreign = new TableMetadata
-        {
-            Identifier = SemanticVirtualTables.IdentifierFor("foreign_model"),
-            Table = new Table
-            {
-                Id = Guid.NewGuid(),
-                SchemaName = SemanticVirtualTables.SchemaFor(),
-                TableName = "foreign_model",
-                DocumentationSource = SemanticVirtualTables.SourceMarker,
-                IsActive = true,
-                ObjectKind = DiscoveryObjectKind.SemanticModel
-            }
-        };
-        await harness.Tables.UpsertTableMetadataAsync(foreign);
-
-        var outcome = await harness.Service.ImportAsync(OneModel, Admin, dryRun: false);
-
-        outcome.RemovedModels.ShouldBeEmpty();
-        (await harness.Tables.GetTableMetadataAsync(foreign.Identifier))!.ShouldBe(foreign);
-    }
-
-    [Fact]
     public async Task ReAddedModel_IsReactivated()
     {
         var harness = new DbtSemanticModelProductAndMetadataTests.IngestionHarness();

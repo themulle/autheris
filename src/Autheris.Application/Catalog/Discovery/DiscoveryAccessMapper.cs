@@ -663,7 +663,7 @@ public static class DiscoveryAccessMapper
     }
 
     public static (bool Pii, bool ClearRequiresSeparateApproval, IReadOnlyList<DiscoveryColumnClassification> Classifications, IReadOnlyList<string> ClearRequestable)
-        ResolveColumnClassifications(TableMetadata table, TableColumn column, bool isHidden,             IReadOnlyDictionary<string, DataClassification>? classificationDefinitions = null, IReadOnlyList<ColumnClassification>? overrideRows = null)
+        ResolveColumnClassifications(TableMetadata table, TableColumn column, bool isHidden, IReadOnlyDictionary<string, DataClassification>? classificationDefinitions = null, IReadOnlyList<ColumnClassification>? overrideRows = null)
     {
         if (isHidden || column.DiscoveryHidden) return (false, false, [], []);
         IReadOnlyList<ColumnClassification> effective = overrideRows is { Count: > 0 }

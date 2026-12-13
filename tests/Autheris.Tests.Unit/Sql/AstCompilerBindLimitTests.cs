@@ -66,7 +66,7 @@ public sealed class AstCompilerBindLimitTests
         string sql = "SELECT id FROM orders WHERE id IN (" + string.Join(",", Enumerable.Range(1, 2200)) + ")";
         var request = Request() with { CompileTimeout = CompileLimits.MaxCompileTimeout };
 
-        UnbudgetedEngine().Compile(sql.AsMemory(), request, CancellationToken.None).Parameters.Length.ShouldBeGreaterThan(2200);
+        UnbudgetedEngine().Compile(sql.AsMemory(), request, CancellationToken.None).Parameters.Length.ShouldBe(2200);
     }
 
     private sealed class NoOpPolicies : IPolicyPredicateProvider, IColumnMaskProvider

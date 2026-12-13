@@ -95,10 +95,9 @@ public sealed class AuthzMigrationTests
 
     [Theory]
     [InlineData("GovernanceAdmin")]
-    [InlineData("TenantAdmin")]
     [InlineData("tenant-a:ClusterAdmin")]
     [Trait("Category", "Security")]
-    public async Task MigrationReport_ClusterAdminOnly(string role)
+    public async Task MigrationReport_GatewayAdminOnly(string role)
     {
         var repo = Substitute.For<IAccessProfileRepository>();
 

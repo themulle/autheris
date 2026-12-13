@@ -46,10 +46,10 @@ public interface ISemanticCatalogService : ISemanticMetricImport
 
 public interface IDbtSemanticManifestIngestionService
 {
-    /// <summary>Parses, validates and persists the manifest of <paramref name="tenantId"/> (the server-resolved request tenant).</summary>
+    /// <summary>Parses, validates and persists the semantic manifest.</summary>
     Task<DbtSemanticManifest> ParseAndIngestAsync(string manifestJson, string? importedBy = null, CancellationToken cancellationToken = default);
 
-    /// <summary>Parses, validates and persists the manifest of <paramref name="tenantId"/> under the caller's product authority context.</summary>
+    /// <summary>Parses, validates and persists the semantic manifest under the caller's product authority context.</summary>
     Task<DbtSemanticManifest> ParseAndIngestAsync(
         string manifestJson,
         ProductCaller caller,

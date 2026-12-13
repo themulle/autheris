@@ -1,7 +1,6 @@
 namespace Autheris.Tests.Unit.Sql.Functions;
 
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Autheris.Application.Mcp.Services;
@@ -30,7 +29,7 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
     private static readonly TableMetadata Crm = SqlTable("crm", "orders");
     private static readonly TableMetadata Lake = SqlTable("lake", "events", "Databricks");
 
-    private static GatewayOptions OptionsWith(Dictionary<string, List<string>>? tenantAllowlist = null) => new()
+    private static GatewayOptions OptionsWith() => new()
     {
         DataSources = new SqlDataSourceOptions { Allowlist = ["erp", "crm", "lake"] },
         WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "crm"}
@@ -57,10 +56,10 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task ShowFunctions_UnknownDisabledTenantDisallowedSource_AnswerIdentically()
+    public async Task ShowFunctions_UnknownAndDisabledSource_AnswerIdentically()
     {
-        // "crm" is allowed for the tenant and enabled; "lake" is not allowed for the tenant; "erp" is removed from the live allowlist.
-        var configured = OptionsWith(new(StringComparer.OrdinalIgnoreCase) { });
+        // "crm" is enabled; "erp" is removed from the live allowlist.
+        var configured = OptionsWith();
         var live = OptionsWith();
         live.DataSources.Allowlist.Remove("erp");
         using var enablement = new Autheris.Application.DataSources.HierarchicalDataSourceOptionsResolver(
@@ -69,25 +68,13 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
         var service = Service(configured, enablement);
 
         var unknown = await DenialAsync(service, "SHOW FUNCTIONS FROM nowhere");
-        var tenantDisallowed = await DenialAsync(service, "SHOW FUNCTIONS FROM lake");
         var disabled = await DenialAsync(service, "SHOW FUNCTIONS FROM erp");
-        var mixed = await DenialAsync(service, "SHOW FUNCTIONS FROM crm, lake LIKE '%date%'");
+        var mixed = await DenialAsync(service, "SHOW FUNCTIONS FROM crm, erp LIKE '%date%'");
 
-        new[] { tenantDisallowed, disabled, mixed }.ShouldAllBe(body => body == unknown);
-        unknown.ShouldNotContain("lake");
+        new[] { disabled, mixed }.ShouldAllBe(body => body == unknown);
         unknown.ShouldNotContain("erp");
         McpErrorEnvelopeAssert.Code(unknown).ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyDenied);
         (await service.ShowAsync("SHOW FUNCTIONS FROM crm", User(), null, default)).Rows.ShouldNotBeEmpty();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task ShowFunctions_SourceOutsideTenantAllowlist_ListsNothing()
-    {
-        var service = Service(OptionsWith(new(StringComparer.OrdinalIgnoreCase) { }));
-
-        await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ResolveAsync(["erp"], User(), default));
-        (await service.ResolveAsync(["crm"], User(), default)).Functions.ShouldNotBeEmpty();
     }
 
     [Fact]

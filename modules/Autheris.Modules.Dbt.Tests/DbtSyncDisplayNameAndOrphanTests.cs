@@ -81,7 +81,7 @@ public sealed class DbtSyncDisplayNameAndOrphanTests
         };
     }
 
-    private static DbtGovernanceImportCaller Caller(bool isClusterAdmin = false) =>
+    private static DbtGovernanceImportCaller Caller() =>
         new(new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false));
 
     private static MemoryStream Manifest(Dictionary<string, object?> sources) =>
@@ -319,28 +319,5 @@ public sealed class DbtSyncDisplayNameAndOrphanTests
 
         result.ReboundCount.ShouldBe(1);
         result.Orphaned.ShouldBeEmpty();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task Orphaned_EntryOfOtherTenant_IsNotReported()
-    {
-        var kept = Seed("tabc100108", "source.pkg.erp.tabc100108", "tabc100108");
-        var otherDomain = Seed("tabc100999", "source.pkg.erp.tabc100999", "tabc100999", domain: "finance");
-        var otherOwner = Seed("tabc100777", "source.pkg.erp.tabc100777", "tabc100777");
-        var (service, _) = CreateHarness(kept, otherDomain, otherOwner);
-
-        var result = await service.IngestManifestStreamAsync(
-            Manifest(new() { ["source.pkg.erp.tabc100108"] = Source("tabc100108") }),
-            Caller());
-
-        result.OrphanedCount.ShouldBe(0);
-        result.Orphaned.ShouldBeEmpty();
-
-        var adminResult = await service.IngestManifestStreamAsync(
-            Manifest(new() { ["source.pkg.erp.tabc100108"] = Source("tabc100108") }),
-            Caller(isClusterAdmin: true),
-            dryRun: true);
-        adminResult.Orphaned.Select(o => o.Table).Order().ShouldBe(["finance.erp.tabc100999", "warehouse.erp.tabc100777"]);
     }
 }

@@ -39,19 +39,20 @@ public sealed class AccessExplanationServiceTests
     private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
     private readonly IExplainSubjectResolver _resolver = Substitute.For<IExplainSubjectResolver>();
 
-    private static SecurityPrincipalContext Ctx(string sid, params string[] clusterRoles) => new()
+    private static SecurityPrincipalContext Ctx(string sid, params string[] roles) => new()
     {
         UserSid = new Sid(sid),
         GroupSids = new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
-        Roles = new HashSet<string>(),
+        Roles = new HashSet<string>(roles),
         AuthenticationScheme = "test"
     };
 
     private static TableMetadata Meta() => new()
     {
         Table = new Table { SourceName = "default", SchemaName = "dbo", TableName = "orders", IsActive = true },
-        Identifier = Orders    };
+        Identifier = Orders
+    };
 
     private AccessExplanationService Create(TableMetadata? meta, bool visible = true, Autheris.Application.Policy.Explain.IDecisionTraceBuilder? traceBuilder = null)
     {
@@ -80,15 +81,14 @@ public sealed class AccessExplanationServiceTests
     private static readonly JsonSerializerOptions Web = Autheris.Api.Serialization.ApiJson.Apply(new(JsonSerializerDefaults.Web));
 
     [Fact]
-    public async Task Foreign_object_returns_uniform_404_and_no_predicate_values()
+    public async Task Hidden_or_unknown_object_returns_uniform_404_and_no_predicate_values()
     {
-        var caller = Ctx("S-1-ADMIN", clusterRoles: "ClusterAdmin");
+        var caller = Ctx("S-1-ADMIN", roles: "GatewayAdmin");
 
-        var foreign = await Create(Meta()).ExplainAsync(caller, Req("S-1-ADMIN"));
         var hidden = await Create(Meta(), visible: false).ExplainAsync(caller, Req("S-1-ADMIN"));
         var unknown = await Create(null).ExplainAsync(caller, Req("S-1-ADMIN"));
 
-        foreach (var r in new[] { foreign, hidden, unknown })
+        foreach (var r in new[] { hidden, unknown })
         {
             r.Outcome.ShouldBe(ExplainOutcome.NotFound);
             r.Explanation.ShouldBeNull();
@@ -117,8 +117,8 @@ public sealed class AccessExplanationServiceTests
 
         (await service.ExplainAsync(Ctx("S-1-USER"), Req("S-1-OTHER"))).Outcome.ShouldBe(ExplainOutcome.Forbidden);
         (await service.ExplainAsync(Ctx("S-1-OWNER"), Req("S-1-OTHER"))).Outcome.ShouldBe(ExplainOutcome.Ok);
-        (await service.ExplainAsync(Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin"), Req("S-1-OTHER"))).Outcome.ShouldBe(ExplainOutcome.Ok);
-        (await service.ExplainAsync(Ctx("S-1-AUD", clusterRoles: "SecurityAuditor"), Req("S-1-OTHER"))).Outcome.ShouldBe(ExplainOutcome.Ok);
+        (await service.ExplainAsync(Ctx("S-1-ADMIN", roles: "GovernanceAdmin"), Req("S-1-OTHER"))).Outcome.ShouldBe(ExplainOutcome.Ok);
+        (await service.ExplainAsync(Ctx("S-1-AUD", roles: "SecurityAuditor"), Req("S-1-OTHER"))).Outcome.ShouldBe(ExplainOutcome.Ok);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class AccessExplanationServiceTests
         _resolver.ResolveAsync(Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<SecurityPrincipalContext?>(Task.FromException<SecurityPrincipalContext?>(new InvalidOperationException("boom"))));
 
-        var result = await service.ExplainAsync(Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin"), Req("S-1-OTHER"));
+        var result = await service.ExplainAsync(Ctx("S-1-ADMIN", roles: "GovernanceAdmin"), Req("S-1-OTHER"));
 
         result.Outcome.ShouldBe(ExplainOutcome.NotFound);
         result.Explanation.ShouldBeNull();
@@ -136,10 +136,10 @@ public sealed class AccessExplanationServiceTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task HiddenUnknownAndOtherTenantDataset_IdenticalNotFound()
+    public async Task HiddenAndUnknownDataset_IdenticalNotFound()
     {
-        // SEC-1625-22: hidden by policy, unknown and other-tenant datasets give the same outcome and no payload on explain.
-        var caller = Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin");
+        // SEC-1625-22: hidden by policy and unknown datasets give the same outcome and no payload on explain.
+        var caller = Ctx("S-1-ADMIN", roles: "GovernanceAdmin");
 
         var hidden = Create(Meta(), visible: false);
         var hiddenExplain = await hidden.ExplainAsync(caller, Req("S-1-ADMIN"));
@@ -147,23 +147,11 @@ public sealed class AccessExplanationServiceTests
         var unknown = Create(null);
         var unknownExplain = await unknown.ExplainAsync(caller, Req("S-1-ADMIN"));
 
-        var foreign = Create(Meta());
-        var foreignExplain = await foreign.ExplainAsync(caller, Req("S-1-ADMIN"));
-
-        foreach (var explain in new[] { hiddenExplain, unknownExplain, foreignExplain })
+        foreach (var explain in new[] { hiddenExplain, unknownExplain })
         {
             explain.Outcome.ShouldBe(ExplainOutcome.NotFound);
             explain.Explanation.ShouldBeNull();
         }
-    }
-
-    [Fact]
-    public async Task Explain_CrossTenant_Uniform404()
-    {
-        // A caller of another tenant, even with a cluster role, cannot see tenant-a's object through its own tenant.
-        var result = await Create(Meta()).ExplainAsync(Ctx("S-1-ADMIN", "ClusterAdmin"), Req("S-1-ADMIN"));
-
-        result.Outcome.ShouldBe(ExplainOutcome.NotFound);
     }
 
     [Fact]
@@ -246,7 +234,7 @@ public sealed class AccessExplanationServiceTests
         var resolver = new DegradedExplainSubjectResolver();
         service = new AccessExplanationService(_pdp, _tables, _visibility, _owners, resolver, _audit, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 
-        var foreign = await service.ExplainAsync(Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin"), Req("S-1-OTHER"));
+        var foreign = await service.ExplainAsync(Ctx("S-1-ADMIN", roles: "GovernanceAdmin"), Req("S-1-OTHER"));
         var self = await service.ExplainAsync(Ctx("S-1-USER"), Req("S-1-USER"));
 
         foreign.Explanation!.Groups.Status.ShouldBe("Degraded");
@@ -282,9 +270,9 @@ public sealed class AccessExplanationServiceTests
     }
 
     [Fact]
-    public async Task NotFound_results_are_identical_for_foreign_hidden_unknown_and_failing_lookup()
+    public async Task NotFound_results_are_identical_for_hidden_unknown_and_failing_lookup()
     {
-        var caller = Ctx("S-1-ADMIN", clusterRoles: "ClusterAdmin");
+        var caller = Ctx("S-1-ADMIN", roles: "GatewayAdmin");
         Func<AccessExplanationService> failing = () =>
         {
             var created = Create(Meta());
@@ -294,7 +282,7 @@ public sealed class AccessExplanationServiceTests
         var services = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(Microsoft.Extensions.DependencyInjection.OptionsServiceCollectionExtensions.AddOptions(Microsoft.Extensions.DependencyInjection.LoggingServiceCollectionExtensions.AddLogging(new Microsoft.Extensions.DependencyInjection.ServiceCollection())));
 
         var bodies = new List<(int, string)>();
-        foreach (var factory in new Func<AccessExplanationService>[] { () => Create(Meta()), () => Create(Meta(), visible: false), () => Create(null), failing })
+        foreach (var factory in new Func<AccessExplanationService>[] { () => Create(Meta(), visible: false), () => Create(null), failing })
         {
             var service = factory();
             var outcome = (await service.ExplainAsync(caller, Req("S-1-ADMIN"))).Outcome;

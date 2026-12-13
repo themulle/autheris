@@ -38,7 +38,7 @@ public interface IGovernanceDomainRepository
     /// read set-based; the default reads table by table.
     /// </summary>
     async Task<IReadOnlyDictionary<Guid, (ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)>> GetProtectionBatchAsync(
-IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
+        IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tableIds);
         var result = new Dictionary<Guid, (ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)>(tableIds.Count);
@@ -55,7 +55,7 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
     /// read set-based; the default reads table by table.
     /// </summary>
     async Task<IReadOnlyDictionary<Guid, ContainerDefaults>> GetContainersForTablesAsync(
-IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
+        IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tableIds);
         var result = new Dictionary<Guid, ContainerDefaults>(tableIds.Count);

@@ -106,11 +106,11 @@ public sealed class GrantEffectPreviewService(
         }
 
         var consents = await LoadConsentsForSubjectsAsync(allSids, now, ct).ConfigureAwait(false);
-        var domainTables = FilterTenantTables(allTables);
+        var domainTables = FilterDiscoverableTables(allTables);
 
         foreach (var entry in entries)
         {
-            if (domainTables.Count == 0)
+            if (entry.RequestedItems.Count == 0 || domainTables.Count == 0)
             {
                 bool includesFuture = entry.RequestedItems.Any(static i => !string.IsNullOrWhiteSpace(i.Target) && i.Target.Contains('*', StringComparison.Ordinal));
                 results[entry.RequestId] = new GrantEffectPreviewResult(0, includesFuture, Array.Empty<RedundantGrantFlag>(), false, Array.Empty<string>());
@@ -152,14 +152,14 @@ public sealed class GrantEffectPreviewService(
             return new GrantEffectPreviewResult(0, includesFutureObjects, Array.Empty<RedundantGrantFlag>(), false, Array.Empty<string>());
         }
 
-        var tenantTables = FilterTenantTables(allTables);
+        var domainTables = FilterDiscoverableTables(allTables);
         var now = _time.GetUtcNow();
         var existingConsents = await LoadConsentsForSubjectsAsync(BuildSubjectSids(subject), now, ct).ConfigureAwait(false);
         var snapshot = await LoadSnapshotAsync(ct).ConfigureAwait(false);
-        return EvaluateForSubject(tenantTables, snapshot, existingConsents, subject, requestedItems, now);
+        return EvaluateForSubject(domainTables, snapshot, existingConsents, subject, requestedItems, now);
     }
 
-    private static List<TableMetadata> FilterTenantTables(IReadOnlyList<TableMetadata> allTables) =>
+    private static List<TableMetadata> FilterDiscoverableTables(IReadOnlyList<TableMetadata> allTables) =>
         allTables
             .Where(t => !t.Table.DiscoveryHidden)
             .OrderBy(t => t.Identifier.ToString(), StringComparer.Ordinal)
@@ -186,7 +186,7 @@ public sealed class GrantEffectPreviewService(
     }
 
     private GrantEffectPreviewResult EvaluateForSubject(
-        IReadOnlyList<TableMetadata> tenantTables,
+        IReadOnlyList<TableMetadata> domainTables,
         VirtualFilterSnapshot? snapshot,
         IReadOnlyList<Consent> existingConsents,
         SecurityPrincipalContext subject,
@@ -201,7 +201,7 @@ public sealed class GrantEffectPreviewService(
         var seenRedundant = new HashSet<(Guid GrantId, Guid CoveredBy)>();
         bool emptyHardIntersection = false;
 
-        foreach (var table in tenantTables)
+        foreach (var table in domainTables)
         {
             var matchingSynthetics = new List<Consent>();
             foreach (var item in requestedItems)

@@ -65,7 +65,6 @@ public sealed class DbtNonPersonalClassificationGateTests
 
     private static DbtGovernanceImportCaller MakeCaller(
         string actorSid = "user:alice",
-        bool isClusterAdmin = false,
         bool isGovernanceAdmin = true) =>
         new(
             new VirtualFilterActor(new Sid(actorSid), IsSync: false, null),

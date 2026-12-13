@@ -95,7 +95,7 @@ internal static class PrivilegedGroupLookupHelper
         for (var pageIndex = 0; pageIndex < MaxDomainPages; pageIndex++)
         {
             var domains = await domainRepository.ListAsync(
-IGovernanceDomainRepository.MaxPageSize, offset, ct).ConfigureAwait(false);
+                IGovernanceDomainRepository.MaxPageSize, offset, ct).ConfigureAwait(false);
             if (domains.Count == 0)
             {
                 break;
@@ -137,7 +137,7 @@ IGovernanceDomainRepository.MaxPageSize, offset, ct).ConfigureAwait(false);
         for (var pageIndex = 0; pageIndex < MaxProductPages; pageIndex++)
         {
             var products = await productRepository.ListProductsAsync(
-afterKey, ProductPageSize, ct).ConfigureAwait(false);
+                afterKey, ProductPageSize, ct).ConfigureAwait(false);
             if (products.Count == 0)
             {
                 break;

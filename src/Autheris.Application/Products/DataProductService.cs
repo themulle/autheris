@@ -263,7 +263,7 @@ public sealed partial class DataProductService(
             {
                 grantSyncAttempted = true;
                 await _ownerGrants.SyncProductOwnerChangeAsync(
-retired, previousOwner: retiredOwner, newOwner: null, caller.Sid, OwnerGrantSynchronizer.ProductRetiredReason, ct).ConfigureAwait(false);
+                    retired, previousOwner: retiredOwner, newOwner: null, caller.Sid, OwnerGrantSynchronizer.ProductRetiredReason, ct).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -314,7 +314,7 @@ retired, previousOwner: retiredOwner, newOwner: null, caller.Sid, OwnerGrantSync
             {
                 grantSyncAttempted = true;
                 await _ownerGrants.SyncProductOwnerChangeAsync(
-updated, previousOwner: product.OwnerGroupSid, newOwner: updated.OwnerGroupSid, caller.Sid, ct: ct).ConfigureAwait(false);
+                    updated, previousOwner: product.OwnerGroupSid, newOwner: updated.OwnerGroupSid, caller.Sid, ct: ct).ConfigureAwait(false);
             }
             else if (_ownerGrants is not null)
             {

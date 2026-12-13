@@ -181,20 +181,6 @@ public sealed class AstSecurityVisitorRequiredFilterTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void T_SEC_163_11_QueryWithoutWhere_ActiveTenantConstrainsColumn_Permitted()
-    {
-        // Table has tenant_id as required filter column
-        var catalog = CreateCatalog("tenant_id");
-        var request = CreateRequest(catalog);
-        var engine = new FastSqlEngine();
-
-        // No query WHERE clause, but active tenant predicate constrains tenant_id -> permitted
-        var compiled = engine.Compile("SELECT id FROM orders".AsMemory(), request, default);
-        Assert.NotNull(compiled);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public void T_SEC_163_12_QueryInCte_RequiredColumnMissingInCte_Rejected()
     {
         var catalog = CreateCatalog("region");

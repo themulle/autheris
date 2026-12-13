@@ -266,7 +266,6 @@ public sealed class ErrorSanitizingFilterCodeTests
     [InlineData("Production", "PENDING_REQUEST_LIMIT_EXCEEDED")]
     [InlineData("Production", "BUNDLE_LIMIT_EXCEEDED")]
     [InlineData("Production", "UNAUTHENTICATED")]
-    [InlineData("Production", "INVALID_TENANT")]
     [InlineData("Production", "INVALID_COLUMNS")]
     [InlineData("Production", "COLUMN_METADATA_UNAVAILABLE")]
     [Trait("Category", "Security")]

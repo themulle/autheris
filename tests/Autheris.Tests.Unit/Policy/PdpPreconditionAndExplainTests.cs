@@ -109,7 +109,7 @@ public sealed class PdpPreconditionAndExplainTests
     }
 
     [Fact]
-    public async Task Preconditions_evaluated_identity_tenant_groups_before_table_state()
+    public async Task Preconditions_evaluated_identity_groups_before_table_state()
     {
         var pdp = new AccessDecisionPoint(Options.Create(new GatewayOptions()));
         var inactive = ActiveTable(isActive: false);
@@ -121,14 +121,6 @@ public sealed class PdpPreconditionAndExplainTests
             AccessTransport.Rest));
         anon.IsAllowed.ShouldBeFalse();
         anon.Reasons.Select(r => r.Code).ShouldBe(["IDENTITY_INCOMPLETE"]);
-
-        var noTenant = await pdp.DecideAsync(new AccessRequest(
-            Subject(isAuthenticated: true, groupStatus: GroupResolutionStatus.Degraded),
-            inactive,
-            AccessOperation.Insert,
-            AccessTransport.Rest));
-        noTenant.IsAllowed.ShouldBeFalse();
-        noTenant.Reasons.Select(r => r.Code).ShouldBe(["TENANT_UNRESOLVED"]);
 
         var degraded = await pdp.DecideAsync(new AccessRequest(
             Subject(isAuthenticated: true, groupStatus: GroupResolutionStatus.Degraded),

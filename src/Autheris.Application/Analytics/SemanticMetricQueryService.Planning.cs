@@ -95,6 +95,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
 
         var preferredBackend = NormalizePreferredBackend(request.PreferredBackend);
 
+        var hasStanding = Autheris.Application.Catalog.Semantic.SemanticCatalogScope.HasStanding(principal);
         var resolvedMetrics = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase);
         foreach (var rawName in request.Metrics)
         {
@@ -103,7 +104,8 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
                 throw new ArgumentException("Metric name must not be empty.", nameof(request));
             }
 
-            var metric = (await _catalogService.GetMetricAsync(rawName.Trim(), ct).ConfigureAwait(false))
+            // A caller without catalog standing (no SID) gets the same answer as an unknown metric.
+            var metric = (hasStanding ? await _catalogService.GetMetricAsync(rawName.Trim(), ct).ConfigureAwait(false) : null)
                 ?? throw new KeyNotFoundException($"Metric '{rawName}' was not found in the semantic catalog.");
             resolvedMetrics[metric.Name] = metric;
         }

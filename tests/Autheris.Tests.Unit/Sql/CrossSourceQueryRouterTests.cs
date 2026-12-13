@@ -74,16 +74,6 @@ public sealed class CrossSourceQueryRouterTests
         await Should.ThrowAsync<WebSqlTableDeniedException>(() => Route(router, sql));
     }
 
-    [Fact]
-    public async Task SourceNotEnabledForTenant_ThrowsTableDenied()
-    {
-        var (router, _) = CreateRouter(new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-        {
-        });
-
-        await Should.ThrowAsync<WebSqlTableDeniedException>(() => Route(router, "SELECT id FROM crm.public.orders"));
-    }
-
     [Trait("Category", "Security")]
     [Fact]
     public async Task DeniedSource_NoMetadataLookup()

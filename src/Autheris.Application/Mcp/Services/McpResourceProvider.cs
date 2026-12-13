@@ -279,7 +279,6 @@ public sealed class McpResourceProvider : IMcpResourceProvider
             var sb = new StringBuilder();
             sb.AppendLine("# Autheris Governance - Current Session Access Profile\n");
             sb.AppendLine($"- **Principal:** `{session.UserSid ?? session.ServicePrincipalId}`");
-            sb.AppendLine($"- **Tenant:** ``");
             sb.AppendLine($"- **Roles:** {(session.Roles != null && session.Roles.Count > 0 ? string.Join(", ", session.Roles) : "None")}");
             var groups = EffectiveGroupSids(session);
             sb.AppendLine($"- **Groups:** {(groups.Count > 0 ? string.Join(", ", groups) : "None")}");

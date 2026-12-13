@@ -102,7 +102,7 @@ public sealed partial class GovernanceDomainService
     /// <summary>Writes the required audit entries of an applied table protection write (called inside the atomic scope of the write).</summary>
     internal Task AuditTableProtectionAppliedAsync(TableProtectionPlan plan, TableProtectionWriteResult result, CancellationToken ct) =>
         AuditTableProtectionChangeAsync(
-plan.Caller.Actor, plan.Meta, plan.Container, plan.BeforeEffective, AfterEffective(plan, result), plan.Change, plan.Caller.Source, result, ct);
+            plan.Caller.Actor, plan.Meta, plan.Container, plan.BeforeEffective, AfterEffective(plan, result), plan.Change, plan.Caller.Source, result, ct);
 
     /// <summary>
     /// Resolves, authorizes and validates one table protection change without writing anything: the caller kind rules, classify authority,

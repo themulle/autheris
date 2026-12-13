@@ -335,16 +335,14 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
               "current-schema-id": 0,
               "schemas": [ { "schema-id": 0, "fields": [
                   { "id": 1, "name": "region", "type": "string" },
-                  { "id": 2, "name": "note", "type": "string" },
-                  { "id": 3, "name": "tenantId", "type": "string" } ] } ],
+                  { "id": 2, "name": "note", "type": "string" } ] } ],
               "snapshots": [ { "snapshot-id": 1, "timestamp-ms": 1, "manifest-list": "s3://lake/orders/metadata/list.json" } ]
             }
             """));
         storage.ReadTextAsync("s3://lake/orders/metadata/list.json", Arg.Any<CancellationToken>())
             .Returns(new ValueTask<string>("""
             { "entries": [
-                { "file_path": "s3://lake/orders/data/a.parquet", "record_count": 2, "partition": { "tenantId": "tenant-a", "region": "SECRET-REGION" } },
-                { "file_path": "s3://lake/orders/data/unpartitioned.parquet", "record_count": 2 }
+                { "file_path": "s3://lake/orders/data/a.parquet", "record_count": 2, "partition": { "region": "SECRET-REGION" } }
             ] }
             """));
 
@@ -375,8 +373,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
             Columns =
             [
                 new TableColumn { ColumnName = "region" },
-                new TableColumn { ColumnName = "note" },
-                new TableColumn { ColumnName = "tenantId" }
+                new TableColumn { ColumnName = "note" }
             ],
             ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
             {
@@ -396,35 +393,23 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
             new Dictionary<string, ColumnAccessLevel>
             {
                 ["region"] = ColumnAccessLevel.Clear,
-                ["note"] = ColumnAccessLevel.Clear,
-                ["tenantId"] = ColumnAccessLevel.Clear
+                ["note"] = ColumnAccessLevel.Clear
             }),
         Arguments: new Dictionary<string, object?>(),
-        RequestedFields: ["region", "note", "tenantId"],
+        RequestedFields: ["region", "note"],
         Limit: 10);
 
     [Fact]
-    public async Task M35_LakehouseExecutor_WithoutTenant_IsRejected()
+    public async Task M35_LakehouseExecutor_MasksByRules_IncludingPartitionColumns()
     {
         var (executor, metadata) = CreateLakehouseExecutor();
 
         var rows = await executor.ExecuteAsync(CreateContext(metadata));
 
-        rows.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task M35_LakehouseExecutor_MasksByRules_IncludingPartitionColumns_AndDropsUnpartitionedFiles()
-    {
-        var (executor, metadata) = CreateLakehouseExecutor();
-
-        var rows = await executor.ExecuteAsync(CreateContext(metadata));
-
-        rows.Count.ShouldBe(2); // 2 records from the tenant-a file only; the unpartitioned file is pruned (fail-closed)
+        rows.Count.ShouldBe(2);
         foreach (var row in rows)
         {
             // Explicit Clear in the access decision wins over catalog sensitivity (same semantics as the SQL executor).
-            row["tenantId"].ShouldBe("tenant-a");
             row["region"].ShouldBe("SECRET-REGION");
         }
 
@@ -977,85 +962,6 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
     }
 
     [Fact]
-    public async Task EX03_OpenMetadataSync_AssignsTargetTenant_AndScopesReconcileByTenant()
-    {
-        var table1 = new OpenMetadataTable
-        {
-            Id = Guid.NewGuid(),
-            Name = "patients",
-            FullyQualifiedName = "health-service.clinical.dbo.patients",
-            Service = new OpenMetadataEntityReference { Name = "health-service" },
-            Database = new OpenMetadataEntityReference { Name = "clinical" },
-            DatabaseSchema = new OpenMetadataEntityReference { Name = "dbo" }
-        };
-        var table2 = new OpenMetadataTable
-        {
-            Id = Guid.NewGuid(),
-            Name = "accounts",
-            FullyQualifiedName = "finance-service.ledger.dbo.accounts",
-            Service = new OpenMetadataEntityReference { Name = "finance-service" },
-            Database = new OpenMetadataEntityReference { Name = "ledger" },
-            DatabaseSchema = new OpenMetadataEntityReference { Name = "dbo" }
-        };
-        var policyId = Guid.NewGuid();
-        var client = new StubOpenMetadataClient
-        {
-            Tables = [table1, table2],
-            Policies =
-            [
-                new OpenMetadataPolicy
-                {
-                    Id = policyId,
-                    Name = "DenyPolicy",
-                    Enabled = true,
-                    Rules = [new OpenMetadataRule { Name = "DenyAll", Effect = "deny", Resources = ["table"], Operations = ["ViewAll"] }]
-                }
-            ],
-            Teams = [new OpenMetadataTeam { Id = Guid.NewGuid(), Name = "BlockedTeam", Policies = [new OpenMetadataEntityReference { Id = policyId, Name = "DenyPolicy" }] }]
-        };
-
-        var foreignConsent = new Consent
-        {
-            Id = Guid.NewGuid(),
-            TableId = Guid.NewGuid(),
-            TableIdentifier = new TableIdentifier("other-service", "dbo", "records"),
-            GrantSource = ConsentGrantSource.OpenMetadataSync,
-            GranteeType = GranteeType.Group,
-            GranteeSid = new Sid("BlockedRole"),
-            Effect = ConsentEffect.Deny,
-            ValidFrom = DateTimeOffset.UtcNow.AddHours(-1),
-            ValidTo = DateTimeOffset.UtcNow.AddHours(1)
-        };
-        var consentRepo = new RecordingConsentRepository(foreignConsent);
-
-        var options = Options.Create(new GatewayOptions
-        {
-            OpenMetadata = new OpenMetadataOptions
-            {
-                Enabled = true,
-                TeamToGroupSidMap = new Dictionary<string, string> { ["name:BlockedTeam"] = "S-1-5-21-BLOCKED" }            }
-        });
-
-        var service = new OpenMetadataSyncService(client, new InMemoryTableMetadataRepository(), consentRepo, new InMemoryPolicyEpochRepository(), options, NullLogger<OpenMetadataSyncService>.Instance);
-        var result = await service.SyncPermissionsAsync();
-
-        result.Success.ShouldBeTrue();
-        var created = consentRepo.CreatedConsents;
-        created.Count.ShouldBe(2);
-
-        var clinicalConsent = created.FirstOrDefault(c => c.TableIdentifier.Domain == "health-service");
-        clinicalConsent.ShouldNotBeNull();
-        clinicalConsent.Effect.ShouldBe(ConsentEffect.Deny);
-
-        var financeConsent = created.FirstOrDefault(c => c.TableIdentifier.Domain == "finance-service");
-        financeConsent.ShouldNotBeNull();
-        financeConsent.Effect.ShouldBe(ConsentEffect.Deny);
-
-        // foreignConsent for tenant-unrelated must NOT be revoked as it belongs to an unmanaged tenant
-        consentRepo.RevokedIds.ShouldNotContain(foreignConsent.Id);
-    }
-
-    [Fact]
     public async Task EX04_LakehouseExecutor_EvaluatesRlsFilter_BeforeColumnMasking()
     {
         var (executor, metadata) = CreateLakehouseExecutor();
@@ -1071,8 +977,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
                 new Dictionary<string, ColumnAccessLevel>
                 {
                     ["region"] = ColumnAccessLevel.Mask,
-                    ["note"] = ColumnAccessLevel.Clear,
-                    ["tenantId"] = ColumnAccessLevel.Clear
+                    ["note"] = ColumnAccessLevel.Clear
                 },
                 rowFilterSql: "region <> 'SECRET-REGION'")
         };
@@ -1091,8 +996,7 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
                 new Dictionary<string, ColumnAccessLevel>
                 {
                     ["region"] = ColumnAccessLevel.Mask,
-                    ["note"] = ColumnAccessLevel.Clear,
-                    ["tenantId"] = ColumnAccessLevel.Clear
+                    ["note"] = ColumnAccessLevel.Clear
                 },
                 rowFilterSql: "region <> 'OTHER-REGION'")
         };

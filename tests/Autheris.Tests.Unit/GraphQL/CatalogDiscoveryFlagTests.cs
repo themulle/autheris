@@ -58,11 +58,6 @@ public sealed class CatalogDiscoveryFlagTests
     }
 
     [Fact]
-    public async Task FlagOn_ClaimlessGovernanceAdmin_Multi_IsNotAnAdministrator()
-        => (await Should.ThrowAsync<HotChocolate.GraphQLException>(() => CatalogAsync(Wp0.User("S-ADM", ["GovernanceAdmin"]), flag: true)))
-            .Errors.ShouldContain(e => e.Code == "UNAUTHORIZED"); // DT-A-3: no tenant claim, no default tenant
-
-    [Fact]
     public async Task FlagOn_SingleModeGovernanceAdminAndClusterAdmin_Unchanged()
     {
         (await CatalogAsync(Wp0.User("S-ADM", ["GovernanceAdmin"]), flag: true)).Count.ShouldBe(2);

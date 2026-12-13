@@ -94,7 +94,6 @@ public sealed class DbtSyncOptInTests
     }
 
     private static DbtGovernanceImportCaller Caller(
-        bool isClusterAdmin = false,
         bool updateDisplayNames = false,
         bool deactivateOrphaned = false) =>
         new(
@@ -161,22 +160,6 @@ public sealed class DbtSyncOptInTests
 
         result.RenamedCount.ShouldBe(0);
         repo.Peek(Id("orders"))!.Table.DisplayName.ShouldBe("orders");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task UpdateDisplayNames_EntryOwnedByOtherTenant_IsNotRenamed()
-    {
-        var (service, repo, _) = CreateHarness(Seed("tabc100108", "source.pkg.erp.tabc100108", "Company 108"));
-
-        var result = await service.IngestManifestStreamAsync(Manifest("tabc100108"), Caller(updateDisplayNames: true));
-
-        result.RenamedCount.ShouldBe(0);
-        repo.Peek(Id("tabc100108"))!.Table.DisplayName.ShouldBe("Company 108");
-
-        var adminResult = await service.IngestManifestStreamAsync(Manifest("tabc100108"), Caller(isClusterAdmin: true, updateDisplayNames: true));
-        adminResult.RenamedCount.ShouldBe(1);
-        repo.Peek(Id("tabc100108"))!.Table.DisplayName.ShouldBe("tabc100108");
     }
 
     [Fact]
@@ -249,24 +232,6 @@ public sealed class DbtSyncOptInTests
         stored.Table.ShouldBe(orphan.Table with { IsActive = false });
         stored.Columns.Select(c => c.Id).ShouldBe(orphan.Columns.Select(c => c.Id));
         repo.UpsertedTables.Where(t => t.Identifier == Id("tabc100999")).ShouldAllBe(t => !t.Table.IsActive);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task DeactivateOrphaned_EntryOfOtherTenant_IsNotDeactivated()
-    {
-        var (service, repo, audit) = CreateHarness(
-            Seed("tabc100108", "source.pkg.erp.tabc100108", "tabc100108"),
-            Seed("tabc100999", "source.pkg.erp.tabc100999", "tabc100999", domain: "finance"),
-            Seed("tabc100777", "source.pkg.erp.tabc100777", "tabc100777"));
-
-        var result = await service.IngestManifestStreamAsync(Manifest("tabc100108"), Caller(deactivateOrphaned: true));
-
-        result.DeactivatedCount.ShouldBe(0);
-        result.Deactivated.ShouldBeEmpty();
-        repo.Peek(Id("tabc100999", "finance"))!.Table.IsActive.ShouldBeTrue();
-        repo.Peek(Id("tabc100777"))!.Table.IsActive.ShouldBeTrue();
-        audit.Entries.ShouldNotContain(e => e.EventType == AuditEventTypes.DbtOrphanDeactivated);
     }
 
     [Fact]

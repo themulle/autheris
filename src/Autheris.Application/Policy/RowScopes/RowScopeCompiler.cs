@@ -249,7 +249,6 @@ public sealed partial class RowScopeCompiler
         }
 
         var filtersByName = snapshot?.Filters
-            .Where(f => true)
             .ToDictionary(f => f.Name, StringComparer.Ordinal)
             ?? new Dictionary<string, VirtualFilter>(StringComparer.Ordinal);
 

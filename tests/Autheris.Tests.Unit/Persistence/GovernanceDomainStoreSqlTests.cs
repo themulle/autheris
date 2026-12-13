@@ -24,20 +24,11 @@ public sealed partial class GovernanceDomainStoreSqlTests
     public static TheoryData<string> Dialects() => DialectKit.Names();
 
     [Fact]
-    public void AllSqlTemplates_AreConstantParameterizedAndTenantScoped()
+    public void AllSqlTemplates_AreConstantAndParameterized()
     {
         foreach (var sql in GovernanceDomainStore.AllSqlTemplates)
         {
-            if (sql.StartsWith("INSERT INTO", StringComparison.Ordinal) || sql.StartsWith("MERGE ", StringComparison.Ordinal))
-            {
-                sql.ShouldContain("tenant_id");
-                sql.ShouldContain("@tenantId");
-            }
-            else
-            {
-                sql.ShouldContain("tenant_id = @tenantId");
-            }
-
+            sql.ShouldNotContain("tenant_id");
             sql.ShouldNotContain("'");
             sql.Replace("epoch + 1", string.Empty, StringComparison.Ordinal).ShouldNotContain("+");
             sql.ShouldNotContain("$");
@@ -50,7 +41,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public async Task ListAsync_BindsTenantLimitAndOffset_AndClampsAboveCap(string dialectName)
+    public async Task ListAsync_BindsLimitAndOffset_AndClampsAboveCap(string dialectName)
     {
         var (store, conn) = CreateStore(dialectName);
 
@@ -59,25 +50,20 @@ public sealed partial class GovernanceDomainStoreSqlTests
         result.ShouldBeEmpty();
         var cmd = conn.Commands.Last();
         cmd.CommandText.ShouldBe(dialectName == "SqlServer" ? GovernanceDomainStore.ListSsSql : GovernanceDomainStore.ListPgSql);
-        cmd.Parameters.ShouldContain(p => p.Name == "@tenantId" && Equals(p.Value));
+        cmd.Parameters.ShouldNotContain(p => p.Name == "@tenantId");
         cmd.Parameters.ShouldContain(p => p.Name == "@limit" && Equals(p.Value, IGovernanceDomainRepository.MaxPageSize));
         cmd.Parameters.ShouldContain(p => p.Name == "@offset" && Equals(p.Value, 10));
     }
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public async Task ListAsync_RejectsInvalidPagingAndInvalidTenants(string dialectName)
+    public async Task ListAsync_RejectsInvalidPaging(string dialectName)
     {
         var (store, _) = CreateStore(dialectName);
 
         await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.ListAsync(limit: 0, offset: 0));
         await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.ListAsync(limit: -1, offset: 0));
         await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.ListAsync(limit: 10, offset: -1));
-        await Should.ThrowAsync<ArgumentException>(() => store.ListAsync());
-        await Should.ThrowAsync<ArgumentException>(() => store.ListAsync());
-        await Should.ThrowAsync<ArgumentException>(() => store.GetAsync(Guid.NewGuid()));
-        await Should.ThrowAsync<ArgumentException>(() => store.GetAsync(Guid.NewGuid()));
-        await Should.ThrowAsync<ArgumentException>(() => store.EnsureUnassignedAsync());
     }
 
     [Theory]
@@ -106,7 +92,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         created.Domain.Version.ShouldBe(1);
 
         var insertCmd = conn.Commands.First(c => c.CommandText == GovernanceDomainStore.InsertDomainSql);
-        insertCmd.Parameters.ShouldContain(p => p.Name == "@tenantId" && Equals(p.Value));
+        insertCmd.Parameters.ShouldNotContain(p => p.Name == "@tenantId");
         insertCmd.Parameters.ShouldContain(p => p.Name == "@id" && Equals(p.Value, domainId.ToString("D")));
         insertCmd.Parameters.ShouldContain(p => p.Name == "@name" && Equals(p.Value, "Human Resources"));
         insertCmd.Parameters.ShouldContain(p => p.Name == "@defaultClass" && Equals(p.Value, "CONFIDENTIAL"));

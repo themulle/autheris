@@ -428,7 +428,6 @@ public sealed class CatalogGraphQlChangeSignalTests
 
         (await PollAsync(sampler, "S-1-5-21-1")).IsHandled.ShouldBeFalse();
         (await PollAsync(sampler, "S-1-5-21-2")).IsHandled.ShouldBeFalse("another caller's first poll is never suppressed by the first caller");
-        (await PollAsync(sampler, "S-1-5-21-1")).IsHandled.ShouldBeFalse("the key includes the tenant");
         (await PollAsync(sampler, "S-1-5-21-1")).IsHandled.ShouldBeTrue("the same caller is aggregated");
     }
 

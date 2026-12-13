@@ -12,7 +12,7 @@ public interface IScimUserStore
     Task<ScimUser?> GetUserAsync(string realmId, string userKey, CancellationToken ct = default);
 
     /// <summary>
-    /// True when another realm of <paramref name="tenantId"/> holds a user with the same <paramref name="userKey"/>, so a bare
+    /// True when another realm holds a user with the same <paramref name="userKey"/>, so a bare
     /// (realm-less) subject form of that key cannot be attributed to <paramref name="realmId"/> alone. The default is
     /// fail-closed: a store that cannot tell reports the key as ambiguous.
     /// </summary>

@@ -476,7 +476,7 @@ public sealed partial class DiscoveryService
                     : await _protectionProvider.GetAsync(table.Identifier, ct).ConfigureAwait(false);
             var mapped = DiscoveryAccessMapper.Map(
                 table, decision, owners, isPending, isExpired, artifacts, language,
-                isHidden: table.Table.DiscoveryHidden, insertDecisions[i], updateDecisions[i], deleteDecisions[i], defs, repoColClasses,                 hideMaskedTextForRestrictedScopes: _discoveryOptions.Discovery?.HideMaskedColumnCatalogTextForRestrictedScopes == true,
+                isHidden: table.Table.DiscoveryHidden, insertDecisions[i], updateDecisions[i], deleteDecisions[i], defs, repoColClasses, hideMaskedTextForRestrictedScopes: _discoveryOptions.Discovery?.HideMaskedColumnCatalogTextForRestrictedScopes == true,
                 effectiveProtection: protection,
                 importSamplesAvailable: importSamplesAvailable);
 
@@ -588,7 +588,7 @@ public sealed partial class DiscoveryService
     }
 
     private async ValueTask<IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>> ResolveUnclassifiedColumnsAsync(
-List<string> columnIds, ColumnPolicyRowPrefetch? colPrefetch, DateTimeOffset now, CancellationToken ct)
+        List<string> columnIds, ColumnPolicyRowPrefetch? colPrefetch, DateTimeOffset now, CancellationToken ct)
     {
         if (columnIds.Count == 0) return new Dictionary<string, IReadOnlyList<ColumnClassification>>();
         if (colPrefetch is not null && colPrefetch.Covers(columnIds, now))
@@ -601,7 +601,7 @@ List<string> columnIds, ColumnPolicyRowPrefetch? colPrefetch, DateTimeOffset now
     }
 
     private async ValueTask<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>?> ResolveBatchProtectionsWithPrefetchAsync(
-IReadOnlyList<TableMetadata> tables, ProtectionBatchPrefetch? protPrefetch, DateTimeOffset now, CancellationToken ct)
+        IReadOnlyList<TableMetadata> tables, ProtectionBatchPrefetch? protPrefetch, DateTimeOffset now, CancellationToken ct)
     {
         if (_protectionProvider is null) return null;
         if (protPrefetch is null) return await _protectionProvider.ResolveManyAsync(tables, ct).ConfigureAwait(false);

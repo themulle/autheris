@@ -74,8 +74,8 @@ public sealed class ConsentWorkflowRouter(
                 return FromRoute(domainRoute);
             }
 
-            var tenantRoute = routes.FirstOrDefault(r => true);
-            return tenantRoute is not null ? FromRoute(tenantRoute) : DefaultInternal();
+            var globalRoute = routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Global);
+            return globalRoute is not null ? FromRoute(globalRoute) : DefaultInternal();
         }
 
         if (_configRepository != null && tables.Count == 1)
@@ -98,8 +98,8 @@ public sealed class ConsentWorkflowRouter(
             return FromRoute(domainRoute);
         }
 
-        var tenantRoute = routes.FirstOrDefault(r => true);
-        return tenantRoute is not null ? FromRoute(tenantRoute) : DefaultInternal();
+        var globalRoute = routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Global);
+        return globalRoute is not null ? FromRoute(globalRoute) : DefaultInternal();
     }
 
     /// <summary>Matches a domain route only when every table resolves to the same governance domain; anything else (unknown scope kinds included) never matches.</summary>

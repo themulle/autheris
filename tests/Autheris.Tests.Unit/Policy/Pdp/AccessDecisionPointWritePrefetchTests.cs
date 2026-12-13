@@ -75,33 +75,32 @@ public sealed class AccessDecisionPointWritePrefetchTests
     }
 
     [Fact]
-    public async Task DecideWriteAsync_CrossTenantOrExpiredPrefetch_FallsBackToGetAsync()
+    public async Task DecideWriteAsync_ExpiredPrefetch_FallsBackToGetAsync()
     {
         var time = new FakeTimeProvider(T0);
         var table = MakeTable("orders");
         var protectionProvider = new CountingProtectionProvider(MakeProtection(ProtectionClass.Internal));
-        var otherTenantPrefetch = await ProtectionBatchPrefetch.LoadAsync(protectionProvider, [table], T0, CancellationToken.None);
-        var sameTenantPrefetch = await ProtectionBatchPrefetch.LoadAsync(protectionProvider, [table], T0, CancellationToken.None);
+        var prefetch = await ProtectionBatchPrefetch.LoadAsync(protectionProvider, [table], T0, CancellationToken.None);
         protectionProvider.ResetCounters();
 
         var pdp = CreatePdp(time, protectionProvider, allowWrite: true);
 
-        var crossTenant = await pdp.DecideAsync(
+        var fresh = await pdp.DecideAsync(
             new AccessRequest(CreateSubject(), table, AccessOperation.Insert, AccessTransport.WebSql, Columns: ["amount"])
             {
-                ProtectionPrefetch = otherTenantPrefetch
+                ProtectionPrefetch = prefetch
             });
-        crossTenant.IsAllowed.ShouldBeTrue();
-        protectionProvider.GetCalls.ShouldBe(1);
+        fresh.IsAllowed.ShouldBeTrue();
+        protectionProvider.GetCalls.ShouldBe(0);
 
         time.Advance(ConsentBatchPrefetch.MaxAge + TimeSpan.FromSeconds(1));
         var expired = await pdp.DecideAsync(
             new AccessRequest(CreateSubject(), table, AccessOperation.Insert, AccessTransport.WebSql, Columns: ["amount"])
             {
-                ProtectionPrefetch = sameTenantPrefetch
+                ProtectionPrefetch = prefetch
             });
         expired.IsAllowed.ShouldBeTrue();
-        protectionProvider.GetCalls.ShouldBe(2);
+        protectionProvider.GetCalls.ShouldBe(1);
     }
 
     [Fact]

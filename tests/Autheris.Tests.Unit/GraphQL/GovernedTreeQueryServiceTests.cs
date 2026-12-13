@@ -378,7 +378,7 @@ public sealed partial class GovernedTreeQueryServiceTests
     }
 
     [Fact]
-    public async Task HmacColumns_ArePseudonymizedInTheGateway_WithDefaultKey()
+    public async Task HmacColumns_ArePseudonymizedInTheGateway_WithConfiguredKey()
     {
         var masking = Substitute.For<IColumnMaskingProvider>();
         masking.MaskValue(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<MaskingRule>())
@@ -408,7 +408,7 @@ public sealed partial class GovernedTreeQueryServiceTests
         using var result = await fixture.ExecuteAsync(Caller(), tree, null);
 
         result.RootElement[0].GetProperty("author").GetProperty("email").GetString().ShouldBe("H(ann@example.com)");
-        masking.Received().MaskValue("email", Arg.Any<object?>(), Arg.Is<MaskingRule>(r => r.HmacKeyId == "default"));
+        masking.Received().MaskValue("email", Arg.Any<object?>(), Arg.Is<MaskingRule>(r => r.HmacKeyId == new Autheris.Domain.Options.DataMaskingOptions().HmacKeyId));
     }
 
     [Fact]

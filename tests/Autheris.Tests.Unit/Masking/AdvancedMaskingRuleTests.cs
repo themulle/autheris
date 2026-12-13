@@ -136,10 +136,6 @@ public class AdvancedMaskingRuleTests
         result1.ShouldNotBeNull();
         result1.ShouldBe(result2);
 
-        // Different tenant yields different jitter
-        var resultDifferentTenant = ColumnMaskingProvider.MaskValue(lat, rule);
-        resultDifferentTenant.ShouldNotBe(result1);
-
         // Coordinate was perturbed but within reasonable delta (~500m jitter is ~0.0045 degrees)
         var delta = Math.Abs((double)result1! - lat);
         delta.ShouldBeGreaterThan(0.0);

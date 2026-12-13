@@ -63,7 +63,7 @@ public sealed class GovernanceWriteInvalidatorTests
         logSet.ShouldContain("lake.sales.orders");
         (await epochs.GetCurrentEpochAsync(table)).ShouldBeGreaterThan(1L);
         notifier.Events.Count.ShouldBe(1);
-        notifier.Events[0].IsFullInvalidation.ShouldBeTrue();
+        notifier.Events[0].IsFullInvalidation.ShouldBeFalse();
         cacheTarget.AllInvalidations.ShouldBe(1);
     }
 

@@ -142,10 +142,7 @@ public static class SemanticOriginResolver
             modelByName.TryGetValue(table.Identifier.TableName, out var model) &&
             resolver is not null)
         {
-            var baseMeta = await resolver.TryResolveAsync(
-                model,
-                isVisible: meta => true,
-                ct: ct).ConfigureAwait(false);
+            var baseMeta = await resolver.TryResolveAsync(model, ct: ct).ConfigureAwait(false);
             if (baseMeta is not null && seen.Add(baseMeta.Identifier))
             {
                 ordered.Add(baseMeta.Identifier);

@@ -116,9 +116,9 @@ public sealed class ConsentSqlCoreGoldenTests
         await ConsentSqlCore.DeleteConsentRequestRowsAsync(conn, null, reqId, CancellationToken.None);
 
         conn.Commands.Count.ShouldBe(2);
-        conn.Commands[0].CommandText.ShouldBe("DELETE FROM APPROVAL_STEPS WHERE consent_request_id = @id AND EXISTS (SELECT 1 FROM CONSENT_REQUESTS WHERE id = @id AND tenant_id = @tenant)");
+        conn.Commands[0].CommandText.ShouldBe("DELETE FROM APPROVAL_STEPS WHERE consent_request_id = @id");
         conn.Commands[0].Parameters.Select(p => (p.Name, p.Value)).ShouldBe([("@id", reqId.ToString())]);
-        conn.Commands[1].CommandText.ShouldBe("DELETE FROM CONSENT_REQUESTS WHERE id = @id AND tenant_id = @tenant");
+        conn.Commands[1].CommandText.ShouldBe("DELETE FROM CONSENT_REQUESTS WHERE id = @id");
         conn.Commands[1].Parameters.Select(p => (p.Name, p.Value)).ShouldBe([("@id", reqId.ToString())]);
     }
 }

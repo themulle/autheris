@@ -135,8 +135,11 @@ public static class McpSemanticTools
             {
             }
         }
-        IReadOnlyList<DbtMetric> metrics = await SemanticMetricDiscoverability.FilterAsync(
-                await catalog.ListMetricsAsync(datasetFilter, ct).ConfigureAwait(false), catalog, principal, discoverable, ct).ConfigureAwait(false);
+        // A caller without standing (no SID) sees nothing; descriptive fields unless administrator.
+        IReadOnlyList<DbtMetric> metrics = SemanticCatalogScope.HasStanding(principal)
+            ? await SemanticMetricDiscoverability.FilterAsync(
+                await catalog.ListMetricsAsync(datasetFilter, ct).ConfigureAwait(false), catalog, principal, discoverable, ct).ConfigureAwait(false)
+            : [];
         return JsonSerializer.Serialize(new
         {
             total = metrics.Count,
@@ -178,7 +181,9 @@ public static class McpSemanticTools
         {
             return McpToolError.Serialize("INVALID_PARAMS", "Argument 'metric' is required.");
         }
-        var metric = await catalog.GetMetricAsync(metricName, ct).ConfigureAwait(false);
+        var metric = SemanticCatalogScope.HasStanding(principal)
+            ? await catalog.GetMetricAsync(metricName, ct).ConfigureAwait(false)
+            : null;
         if (metric != null &&
             (await SemanticMetricDiscoverability.FilterAsync([metric], catalog, principal, discoverable, ct).ConfigureAwait(false)).Count == 0)
         {

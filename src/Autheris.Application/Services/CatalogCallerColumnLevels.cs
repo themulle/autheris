@@ -2,7 +2,6 @@ namespace Autheris.Application.Services;
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Security.Claims;
 using Autheris.Application.Security;
 using Autheris.Domain.Interfaces;
@@ -49,15 +48,13 @@ public static class CatalogCallerColumnLevels
             }
             else
             {
-                // DT-A-3: claims only; the explicit MCP auth bypass may carry no tenant (no tenant consent applies), every other caller fails closed.
-                List<Consent> tenantConsents = activeConsents.Where(c => true).ToList();
                 var groups = principal.GetGroupSids();
                 var roles = principal.GetUserRoles();
                 var scopes = Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims);
 
                 levels = isGranted
-                    ? CatalogColumnAccessResolver.ResolveGranted(consentResolution, table, userSid.Value, groups, roles, tenantConsents, scopes)
-                    : CatalogColumnAccessResolver.ResolveBaseline(consentResolution, table, userSid.Value, groups, roles, tenantConsents, scopes);
+                    ? CatalogColumnAccessResolver.ResolveGranted(consentResolution, table, userSid.Value, groups, roles, activeConsents, scopes)
+                    : CatalogColumnAccessResolver.ResolveBaseline(consentResolution, table, userSid.Value, groups, roles, activeConsents, scopes);
             }
         }
         catch (OperationCanceledException)

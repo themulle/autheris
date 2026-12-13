@@ -11,22 +11,13 @@ namespace Autheris.Tests.Unit.Persistence.Migrations;
 [Trait("Category", "Security")]
 public sealed class DocLinksMigration0026Tests
 {
-    [Fact]
-    public void Migration0026_LinksAreTenantScopedNotGlobal_AndSqlIsAlwaysTenantFiltered()
-    {
-        GovernanceGlobalTables.IsGlobal("DOC_LINKS").ShouldBeFalse();
-        DocLinkOperations.ListSourceSql.ShouldContain("tenant_id = @tenant_id");
-        DocLinkOperations.DeleteSourceSql.ShouldContain("tenant_id = @tenant_id");
-        DocLinkOperations.InsertSql.ShouldContain("@tenant_id");
-    }
 
     [Fact]
-    public void Migration0026_DocumentDeleteAndPurgeRemoveLinksInTheSameTransaction()
+    public void Migration0026_DocumentDeleteRemovesLinksInTheSameTransaction()
     {
         DocLinkOperations.DeleteDeletedOfficialDocSql.ShouldContain("DOC_LINKS");
         var deleteSource = File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "Autheris.Infrastructure", "Persistence", "Docs", "DocumentStoreOperations.cs"));
         deleteSource.ShouldContain("DocLinkOperations.DeleteForDeletedDocumentAsync");
-        deleteSource.ShouldContain("DocLinkOperations.DeleteForTenantAsync");
     }
 
     private static string FindRepoRoot()

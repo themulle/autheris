@@ -157,15 +157,6 @@ public sealed class UnmaskGrantResolverTests
         (await h.Resolve()).IsEmpty.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task Other_tenant_grant_is_ignored()
-    {
-        using var h = new Harness();
-        await h.Consents.CreateConsentAsync(Unmask(User, GranteeType.User));
-
-        (await h.Resolve()).IsEmpty.ShouldBeTrue();
-    }
-
     private sealed class EpochStore : IGovernanceEpochStore
     {
         public Exception? Failure { get; set; }

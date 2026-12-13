@@ -56,9 +56,7 @@ public sealed partial class TableAccessPolicy
         IReadOnlyList<Consent> loadedConsents = fromPrefetch
             ? prefetchedConsents
             : await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, ct).ConfigureAwait(false);
-        var activeConsents = loadedConsents
-            .Where(c => true) // multi-tenancy isolation
-            .ToList();
+        var activeConsents = loadedConsents.ToList();
         if (query.SupplementalConsents is { Count: > 0 } supplemental)
         {
             foreach (var extra in supplemental)

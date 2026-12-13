@@ -48,10 +48,13 @@ public sealed class ExtensionsSecurityAuditRemediationTests
             });
 
         // SR-M-16: a missing decision is a deny, so the access check must answer explicitly.
-        var execMock = StubGatewayExecutionService.WithAccessDecision(m =>
-            TableAccessDecision.Allowed(m.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
-        var policyEnforcer = new DelegatingODataQueryPolicyEnforcer((_, tableMeta, _, _) =>
-            ValueTask.FromResult(TableAccessDecision.Allowed(tableMeta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)));
+        // The 'secret' table is denied by the access check; every other table is allowed.
+        static TableAccessDecision Decide(TableMetadata m) =>
+            string.Equals(m.Identifier.Domain, "secret", StringComparison.Ordinal)
+                ? TableAccessDecision.Denied(m.Identifier, "Denied by policy")
+                : TableAccessDecision.Allowed(m.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
+        var execMock = StubGatewayExecutionService.WithAccessDecision(Decide);
+        var policyEnforcer = new DelegatingODataQueryPolicyEnforcer((_, tableMeta, _, _) => ValueTask.FromResult(Decide(tableMeta)));
         using var memoryCache = new MemoryCache(new MemoryCacheOptions());
         var handler = new ODataHandler(
             metaMock,
@@ -70,11 +73,11 @@ public sealed class ExtensionsSecurityAuditRemediationTests
         csdl.ShouldNotContain("invoices");
         csdl.ShouldNotContain("salaries");
 
-        // 2. Authenticated principal for 'corp' tenant
-        var corpUser = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "corp")], "TestAuth"));
-        var corpCsdl = await handler.GetMetadataCsdlAsync(corpUser);
-        corpCsdl.ShouldContain("invoices");
-        corpCsdl.ShouldNotContain("salaries"); // 'secret' domain not visible to 'corp' tenant
+        // 2. Authenticated principal: only the tables the access check allows
+        var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ODATA-USER")], "TestAuth"));
+        var userCsdl = await handler.GetMetadataCsdlAsync(user);
+        userCsdl.ShouldContain("invoices");
+        userCsdl.ShouldNotContain("salaries"); // denied by the access check
     }
 
     [Fact]

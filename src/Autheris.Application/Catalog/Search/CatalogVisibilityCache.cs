@@ -96,17 +96,7 @@ public sealed class CatalogVisibilityLruCache : ICatalogVisibilityCache, IGovern
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _cache = new ConcurrentDictionary<CatalogVisibilityCacheKey, CachedVisibleSetEntry>();
-        _governanceSubscription = changeNotifier?.Subscribe(change =>
-        {
-            if (change.IsFullInvalidation)
-            {
-                InvalidateAll();
-            }
-            else
-            {
-                InvalidateAll();
-            }
-        });
+        _governanceSubscription = changeNotifier?.Subscribe(_ => InvalidateAll());
     }
 
     public bool TryGet(CatalogVisibilityCacheKey key, out CatalogVisibleBitSet? bitSet)

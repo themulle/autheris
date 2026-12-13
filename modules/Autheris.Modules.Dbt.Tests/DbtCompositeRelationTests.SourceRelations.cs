@@ -106,44 +106,6 @@ public sealed partial class DbtCompositeRelationTests
     }
 
     [Fact]
-    [Trait("Category", "Security")]
-    public async Task Ingest_RelationToRejectedTenantByUniqueId_Dropped_ReasonDoesNotNameForeignNode()
-    {
-        // I392-T-06 (I392-SC-07): erp.customers lives in db_b, outside the caller's tenant db_a.
-        var h = new Harness();
-        var json = JsonSerializer.Serialize(new Dictionary<string, object>
-        {
-            ["metadata"] = new Dictionary<string, object> { ["project_name"] = "shop" },
-            ["nodes"] = new Dictionary<string, object>
-            {
-                ["test.shop.r"] = new Dictionary<string, object>
-                {
-                    ["test_metadata"] = new Dictionary<string, object>
-                    {
-                        ["name"] = "relationships",
-                        ["kwargs"] = new Dictionary<string, object> { ["column_name"] = "customer_id", ["to"] = "source('erp', 'secret_parent')", ["field"] = "customer_id" }
-                    },
-                    ["depends_on"] = new Dictionary<string, object> { ["nodes"] = new[] { "source.shop.erp.secret_parent", "source.shop.crm.orders" } }
-                }
-            },
-            ["sources"] = new Dictionary<string, object>
-            {
-                ["source.shop.erp.secret_parent"] = SourceNode("erp", "secret_parent", "db_b"),
-                ["source.shop.crm.orders"] = SourceNode("crm", "orders", "db_a")
-            }
-        });
-        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
-
-        var result = await h.Service.IngestManifestStreamAsync(stream);
-
-        result.ImportedRelationsCount.ShouldBe(0);
-        h.Written.ShouldBeEmpty();
-        var dropped = result.Warnings.Single(w => w.StartsWith("A relationship was dropped", StringComparison.Ordinal));
-        dropped.ShouldNotContain("secret_parent");
-        dropped.ShouldNotContain("db_b");
-    }
-
-    [Fact]
     public async Task Ingest_CombinationWithoutName_DifferentChildColumns_ImportsBothWithDistinctDerivedNames()
     {
         // Issue #1501: unnamed tests to the same parent with different child columns derive <parent>_by_<child_columns> and both import.

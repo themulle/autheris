@@ -747,7 +747,7 @@ public sealed partial class GovernedSqlExecutor
                         try
                         {
                             await RecordDmlAuditAsync(
-user, dsName, dmlContext,
+                                user, dsName, dmlContext,
                                 rejected ? AuditEventTypes.WebSqlDmlRejected : AuditEventTypes.WebSqlDmlFailed, "DENY", compiled,
                                 affectedRows: null, reason: rejected ? ErrorCodeOf(dmlEx) : dmlEx.GetType().Name, synthetic: false,
                                 denial: rejected ? DmlDenyCodes.Classify(dmlEx) : null).ConfigureAwait(false);

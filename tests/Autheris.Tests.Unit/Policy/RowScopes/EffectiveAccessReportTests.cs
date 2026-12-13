@@ -48,7 +48,6 @@ public sealed class EffectiveAccessReportTests
 
     private static readonly TableIdentifier Orders = new("pg", "sales", "orders");
     private static readonly TableIdentifier Invoices = new("pg", "sales", "invoices");
-    private static readonly TableIdentifier ForeignOrders = new("pg", "sales", "foreign_orders");
 
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
@@ -114,7 +113,7 @@ public sealed class EffectiveAccessReportTests
             [userGrant, groupGrant],
             new VirtualFilterSnapshot(3, [regionPolicy, hardPolicy], [hardProfile]));
 
-        var admin = BuildContext(AdminSid, clusterRoles: ["GovernanceAdmin"]);
+        var admin = BuildContext(AdminSid, roles: ["GovernanceAdmin"]);
         var alice = BuildContext(AliceSid, groupSids: [GroupFinSid]);
         h.Subjects.Register(AliceSid.Value, alice);
 
@@ -216,7 +215,7 @@ public sealed class EffectiveAccessReportTests
             [broadSuperset, narrowSubset],
             new VirtualFilterSnapshot(1, [regionPolicy], []));
         var alice = BuildContext(AliceSid, groupSids: [GroupFinSid]);
-        var admin = BuildContext(AdminSid, clusterRoles: ["GovernanceAdmin"]);
+        var admin = BuildContext(AdminSid, roles: ["GovernanceAdmin"]);
         h.Subjects.Register(AliceSid.Value, alice);
 
         var result = await h.Service.GetEffectiveAccessAsync(
@@ -294,7 +293,7 @@ public sealed class EffectiveAccessReportTests
             [grant],
             new VirtualFilterSnapshot(2, [onlyEu, onlyUs], [profileEu, profileUs]));
         var alice = BuildContext(AliceSid, groupSids: [GroupFinSid]);
-        var admin = BuildContext(AdminSid, clusterRoles: ["GovernanceAdmin"]);
+        var admin = BuildContext(AdminSid, roles: ["GovernanceAdmin"]);
         h.Subjects.Register(AliceSid.Value, alice);
 
         var result = await h.Service.GetEffectiveAccessAsync(
@@ -354,7 +353,7 @@ public sealed class EffectiveAccessReportTests
             [bobGrant],
             new VirtualFilterSnapshot(5, [regionPolicy, hardPolicy], [hardProfile]));
         var bob = BuildContext(BobSid);
-        var admin = BuildContext(AdminSid, clusterRoles: ["GovernanceAdmin"]);
+        var admin = BuildContext(AdminSid, roles: ["GovernanceAdmin"]);
         h.Subjects.Register(BobSid.Value, bob);
 
         var result = await h.Service.GetEffectiveAccessAsync(
@@ -384,18 +383,16 @@ public sealed class EffectiveAccessReportTests
     {
         var orders = BuildTable(Orders, col("id"));
         var invoices = BuildTable(Invoices, col("id"));
-        var foreignOrders = BuildTable(ForeignOrders, col("id"));
 
-        var h = CreateHarness([orders, invoices, foreignOrders], [], VirtualFilterSnapshot.Empty);
+        var h = CreateHarness([orders, invoices], [], VirtualFilterSnapshot.Empty);
         h.Owners.SetOwners(Orders, OwnerSid);
         h.Subjects.Register(BobSid.Value, BuildContext(BobSid));
         h.Subjects.Register(AliceSid.Value, BuildContext(AliceSid));
 
         var userCaller = BuildContext(AliceSid);
         var ownerCaller = BuildContext(OwnerSid);
-        var adminCaller = BuildContext(AdminSid, clusterRoles: ["GovernanceAdmin"]);
-        var auditorCaller = BuildContext(AuditorSid, clusterRoles: ["SecurityAuditor"]);
-        var foreignCaller = BuildContext(AdminSid, clusterRoles: ["GovernanceAdmin"]);
+        var adminCaller = BuildContext(AdminSid, roles: ["GovernanceAdmin"]);
+        var auditorCaller = BuildContext(AuditorSid, roles: ["SecurityAuditor"]);
 
         // Non-owner user querying another subject -> 403 Forbidden
         var forbidden = await h.Service.GetEffectiveAccessAsync(userCaller, new EffectiveAccessReportQuery(BobSid.Value, "pg.sales.orders"));
@@ -417,12 +414,12 @@ public sealed class EffectiveAccessReportTests
         (await h.Service.GetEffectiveAccessAsync(adminCaller, new EffectiveAccessReportQuery(BobSid.Value, "pg.sales.orders"))).Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
         (await h.Service.GetEffectiveAccessAsync(auditorCaller, new EffectiveAccessReportQuery(BobSid.Value, "pg.sales.orders"))).Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
 
-        // Cross-tenant and unknown -> uniform 404 NotFound with identical HTTP body
+        // Unknown objects -> uniform 404 NotFound with identical HTTP body
         var services = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider();
         var bodies = new List<(int Status, string Body)>();
         foreach (var query in new[]
         {
-            new EffectiveAccessReportQuery(BobSid.Value, ForeignOrders.ToString()),
+            new EffectiveAccessReportQuery(BobSid.Value, "pg.other.unknown_table"),
             new EffectiveAccessReportQuery(BobSid.Value, "pg.sales.unknown_table")
         })
         {
@@ -434,9 +431,6 @@ public sealed class EffectiveAccessReportTests
             ctx.Response.Body.Position = 0;
             bodies.Add((ctx.Response.StatusCode, await new StreamReader(ctx.Response.Body).ReadToEndAsync()));
         }
-
-        var foreignTenantCall = await h.Service.GetEffectiveAccessAsync(foreignCaller, new EffectiveAccessReportQuery(BobSid.Value, Orders.ToString()));
-        foreignTenantCall.Outcome.ShouldBe(EffectiveAccessOutcome.NotFound);
 
         bodies.Select(b => b.Status).Distinct().ShouldBe([404]);
         bodies.Select(b => b.Body).Distinct().Count().ShouldBe(1);
@@ -596,7 +590,7 @@ public sealed class EffectiveAccessReportTests
     private static SecurityPrincipalContext BuildContext(
         Sid userSid,
         IReadOnlyList<Sid>? groupSids = null,
-        IReadOnlyList<string>? clusterRoles = null)
+        IReadOnlyList<string>? roles = null)
     {
         var claims = new List<Claim>
         {
@@ -610,9 +604,9 @@ public sealed class EffectiveAccessReportTests
             }
         }
 
-        if (clusterRoles is not null)
+        if (roles is not null)
         {
-            foreach (var r in clusterRoles)
+            foreach (var r in roles)
             {
                 claims.Add(new Claim(ClaimTypes.Role, r));
             }
@@ -624,7 +618,7 @@ public sealed class EffectiveAccessReportTests
             UserSid = userSid,
             GroupSids = groupSids is null ? new HashSet<Sid>() : new HashSet<Sid>(groupSids),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            Roles = new HashSet<string>(),
+            Roles = roles is null ? new HashSet<string>() : new HashSet<string>(roles),
             AuthenticationScheme = "test"
         };
     }

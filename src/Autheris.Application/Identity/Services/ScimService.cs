@@ -138,7 +138,7 @@ public sealed partial class ScimService : IScimService
                 new { realm_id = realmId, user_key = userKey, operation = "deactivate" },
                 ct).ConfigureAwait(false);
             await _deprovisioningService.DeprovisionAndLockSubjectAsync(
-realmId, userKey, "SCIM_DEPROVISION", "SCIM_PUT", ct).ConfigureAwait(false);
+                realmId, userKey, "SCIM_DEPROVISION", "SCIM_PUT", ct).ConfigureAwait(false);
             await _repository.IncrementRealmDeprovisionEpochAsync(realmId, ct).ConfigureAwait(false);
             _roleCache?.Invalidate(realmId, userKey);
             await NotifyIdentityGovernanceChangeAsync(realmId, userKey, groupId: null, now, ct).ConfigureAwait(false);
@@ -205,7 +205,7 @@ realmId, userKey, "SCIM_DEPROVISION", "SCIM_PUT", ct).ConfigureAwait(false);
                 new { realm_id = realmId, user_key = userKey, operation = "deactivate" },
                 ct).ConfigureAwait(false);
             await _deprovisioningService.DeprovisionAndLockSubjectAsync(
-realmId, userKey, "SCIM_DEPROVISION", "SCIM_PATCH", ct).ConfigureAwait(false);
+                realmId, userKey, "SCIM_DEPROVISION", "SCIM_PATCH", ct).ConfigureAwait(false);
             await _repository.IncrementRealmDeprovisionEpochAsync(realmId, ct).ConfigureAwait(false);
             _roleCache?.Invalidate(realmId, userKey);
             await NotifyIdentityGovernanceChangeAsync(realmId, userKey, groupId: null, now, ct).ConfigureAwait(false);
@@ -256,7 +256,7 @@ realmId, userKey, "SCIM_DEPROVISION", "SCIM_PATCH", ct).ConfigureAwait(false);
             new { realm_id = realmId, user_key = userKey, operation = "delete" },
             ct).ConfigureAwait(false);
         await _deprovisioningService.DeprovisionAndLockSubjectAsync(
-realmId, userKey, "SCIM_DEPROVISION", "SCIM_DELETE", ct).ConfigureAwait(false);
+            realmId, userKey, "SCIM_DEPROVISION", "SCIM_DELETE", ct).ConfigureAwait(false);
 
         await _repository.DeleteUserAsync(realmId, userKey, ct).ConfigureAwait(false);
         await _repository.IncrementRealmDeprovisionEpochAsync(realmId, ct).ConfigureAwait(false);
@@ -357,7 +357,7 @@ realmId, userKey, "SCIM_DEPROVISION", "SCIM_DELETE", ct).ConfigureAwait(false);
             {
                 var memberType = ScimRequestValidator.NormalizeMemberType(m.Type);
                 await RecordMembershipChangeAuditAsync(
-realmId, groupId, entity.ObjectSid, m.Value, memberType, "add", now, ct).ConfigureAwait(false);
+                    realmId, groupId, entity.ObjectSid, m.Value, memberType, "add", now, ct).ConfigureAwait(false);
             }
         }
 
@@ -445,7 +445,7 @@ realmId, groupId, entity.ObjectSid, m.Value, memberType, "add", now, ct).Configu
             if (_membershipValidator != null && usersToRemove.Count > 0)
             {
                 await _membershipValidator.ValidateMembershipChangeAsync(
-realmId, groupId, currentUsers.Count, usersToRemove.Count, updated.ObjectSid, existing.ObjectSid, ct).ConfigureAwait(false);
+                    realmId, groupId, currentUsers.Count, usersToRemove.Count, updated.ObjectSid, existing.ObjectSid, ct).ConfigureAwait(false);
             }
         }
 
@@ -483,22 +483,22 @@ realmId, groupId, currentUsers.Count, usersToRemove.Count, updated.ObjectSid, ex
             foreach (var removedUser in usersToRemove)
             {
                 await RecordMembershipChangeAuditAsync(
-realmId, groupId, updated.ObjectSid, removedUser, ScimMemberTypes.User, "remove", now, ct).ConfigureAwait(false);
+                    realmId, groupId, updated.ObjectSid, removedUser, ScimMemberTypes.User, "remove", now, ct).ConfigureAwait(false);
             }
             foreach (var removedChild in removedChildren)
             {
                 await RecordMembershipChangeAuditAsync(
-realmId, groupId, updated.ObjectSid, removedChild, ScimMemberTypes.Group, "remove", now, ct).ConfigureAwait(false);
+                    realmId, groupId, updated.ObjectSid, removedChild, ScimMemberTypes.Group, "remove", now, ct).ConfigureAwait(false);
             }
             foreach (var addedUser in addedUsers)
             {
                 await RecordMembershipChangeAuditAsync(
-realmId, groupId, updated.ObjectSid, addedUser, ScimMemberTypes.User, "add", now, ct).ConfigureAwait(false);
+                    realmId, groupId, updated.ObjectSid, addedUser, ScimMemberTypes.User, "add", now, ct).ConfigureAwait(false);
             }
             foreach (var addedChild in addedChildren)
             {
                 await RecordMembershipChangeAuditAsync(
-realmId, groupId, updated.ObjectSid, addedChild, ScimMemberTypes.Group, "add", now, ct).ConfigureAwait(false);
+                    realmId, groupId, updated.ObjectSid, addedChild, ScimMemberTypes.Group, "add", now, ct).ConfigureAwait(false);
             }
         }
 
@@ -654,7 +654,7 @@ realmId, groupId, updated.ObjectSid, addedChild, ScimMemberTypes.Group, "add", n
         if (_membershipValidator != null && userRemovals.Count > 0)
         {
             await _membershipValidator.ValidateMembershipChangeAsync(
-realmId, groupId, currentUserMembers.Count, userRemovals.Count, effectiveGroupSid, existing.ObjectSid, ct).ConfigureAwait(false);
+                realmId, groupId, currentUserMembers.Count, userRemovals.Count, effectiveGroupSid, existing.ObjectSid, ct).ConfigureAwait(false);
         }
 
         var currentUserSet = currentUserMembers.ToHashSet(StringComparer.Ordinal);
@@ -698,7 +698,7 @@ realmId, groupId, currentUserMembers.Count, userRemovals.Count, effectiveGroupSi
             foreach (var change in patchAuditChanges)
             {
                 await RecordMembershipChangeAuditAsync(
-realmId, groupId, effectiveGroupSid, change.MemberKey, change.MemberType, change.Operation, now, ct).ConfigureAwait(false);
+                    realmId, groupId, effectiveGroupSid, change.MemberKey, change.MemberType, change.Operation, now, ct).ConfigureAwait(false);
             }
         }
 
@@ -778,7 +778,7 @@ realmId, groupId, effectiveGroupSid, change.MemberKey, change.MemberType, change
 
         var now = _timeProvider.GetUtcNow();
         var privilegedDeleteClassification = await PreparePrivilegedGroupAuditAsync(
-realmId, groupId, existing.ObjectSid, null, [], "delete", now, ct).ConfigureAwait(false);
+            realmId, groupId, existing.ObjectSid, null, [], "delete", now, ct).ConfigureAwait(false);
 
         await RecordRequiredScimAuditAsync(
             realmId,

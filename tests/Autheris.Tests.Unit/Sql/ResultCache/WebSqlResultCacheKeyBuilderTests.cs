@@ -82,7 +82,6 @@ public sealed class WebSqlResultCacheKeyBuilderTests
         var baseHash = Hash(Input());
         var variants = new WebSqlResultCacheKeyInput[]
         {
-            Input() with { },
             Input() with { LogicalSource = "other" },
             Input() with { ConnectionKey = "c2" },
             Input() with { ConnectionFingerprint = "fp2" },

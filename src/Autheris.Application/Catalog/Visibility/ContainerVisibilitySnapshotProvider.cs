@@ -114,7 +114,7 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
         }
 
         var userSid = principal.GetUserSid();
-        if ((userSid is null && !isAppOnly))
+        if (userSid is null && !isAppOnly)
         {
             return ContainerVisibilitySnapshot.Unavailable(isGovernance, isItAdmin);
         }

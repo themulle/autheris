@@ -48,19 +48,18 @@ public sealed class KeyVaultWebhookSecretProtectorTests
         var a = p.Protect("s1", "super-secret-value");
         var b = p.Protect("s1", "super-secret-value");
 
-        a.ShouldStartWith("enc:v1:");
+        a.ShouldStartWith("enc:v2:");
         a.ShouldNotContain("super-secret-value");
         a.ShouldNotBe(b);
     }
 
     [Fact]
-    public void Unprotect_WithOtherSubscriptionOrTenant_Throws()
+    public void Unprotect_WithOtherSubscription_Throws()
     {
         var p = Create(Kek);
         var protectedValue = p.Protect("s1", "super-secret-value");
 
         Should.Throw<WebhookSecretUnavailableException>(() => p.Unprotect("s2", protectedValue));
-        Should.Throw<WebhookSecretUnavailableException>(() => p.Unprotect("s1", protectedValue));
     }
 
     [Fact]

@@ -38,7 +38,7 @@ public static class SemanticMetricDiscoverability
     }
 
     /// <summary>
-    /// The metrics of <paramref name="metrics"/> the caller may see: a manifest administrator sees every metric of the tenant; any other caller
+    /// The metrics of <paramref name="metrics"/> the caller may see: a manifest administrator sees every metric; any other caller
     /// only a metric every semantic model of which (the models the query path computes it from, ratio and derived inputs included) is
     /// discoverable for the caller. No filter, a metric that cannot be planned, and any failure yield nothing (fail closed).
     /// </summary>
@@ -55,7 +55,8 @@ public static class SemanticMetricDiscoverability
         {
             return metrics;
         }
-        if (discoverable is null)
+
+        if (discoverable is null || principal is null)
         {
             return [];
         }

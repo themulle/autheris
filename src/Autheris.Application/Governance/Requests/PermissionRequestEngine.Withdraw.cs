@@ -27,7 +27,7 @@ public sealed partial class PermissionRequestEngine
 
         if (req is null || !isOwner)
         {
-            // A foreign, cross-tenant or missing request is indistinguishable for the caller.
+            // A foreign or missing request is indistinguishable for the caller.
             throw new ConsentRequestException("NOT_FOUND", $"Consent request '{requestId}' was not found.");
         }
 

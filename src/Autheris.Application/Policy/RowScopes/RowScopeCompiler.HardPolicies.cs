@@ -44,7 +44,6 @@ public sealed partial class RowScopeCompiler
         }
 
         var filtersByName = snapshot.Filters
-            .Where(f => true)
             .ToDictionary(f => f.Name, StringComparer.Ordinal);
 
         var applying = new List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)>();
