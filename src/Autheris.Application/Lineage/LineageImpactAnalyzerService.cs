@@ -79,7 +79,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
 
         // Zero-trust column authorization for ownerEmail:
         // Only GovernanceAdmin, GatewayAdmin, or the registered Data Owner of the affected table may see emails
-        bool canViewEmail = callerContext.IsGovernanceAdmin || IsGatewayAdmin(callerContext);
+        bool canViewEmail = callerContext.IsGovernanceAdmin || callerContext.IsGatewayAdmin;
         if (!canViewEmail)
         {
             canViewEmail = await _ownershipRepo.IsAuthorizedApproverForTableAsync(consent.TableIdentifier, callerContext.UserSid, ct).ConfigureAwait(false);
@@ -186,7 +186,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         bool canViewEmail = false;
         if (callerContext != null)
         {
-            canViewEmail = callerContext.IsGovernanceAdmin || IsGatewayAdmin(callerContext);
+            canViewEmail = callerContext.IsGovernanceAdmin || callerContext.IsGatewayAdmin;
             if (!canViewEmail)
             {
                 canViewEmail = await _ownershipRepo.IsAuthorizedApproverForTableAsync(table, callerContext.UserSid, ct).ConfigureAwait(false);
@@ -436,9 +436,6 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
 
         return await _ownershipRepo.IsAuthorizedApproverForTableAsync(table, callerContext.UserSid, ct).ConfigureAwait(false);
     }
-
-    private static bool IsGatewayAdmin(CallerSecurityContext callerContext) =>
-        callerContext.Roles.Any(Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdminRole);
 
     public sealed class LineagePathNode(string nodeId, LineagePathNode? parent)
     {

@@ -220,7 +220,7 @@ public sealed class Issue1098PolicyAndGrantsTests
     }
 
     [Fact]
-    public async Task H1_CrossTenantAndCrossDomainPatternConsents_CannotWeakenClassificationOrRowScope()
+    public async Task H1_CrossDomainPatternConsents_CannotWeakenClassificationOrRowScope()
     {
         var time = new AdjustableClassificationTimeProvider(FixedNow);
         var classStore = new TestInMemoryClassificationStore();
@@ -275,24 +275,7 @@ public sealed class Issue1098PolicyAndGrantsTests
             ValidTo = FixedNow.AddDays(5)
         };
 
-        var crossTenantPattern = new Consent
-        {
-            Id = Guid.NewGuid(),
-            DataSource = "domainB",
-            ObjectPattern = "domainB.dbo.*",
-            TableIdentifier = default,
-            GranteeType = GranteeType.User,
-            GranteeSid = UserSid,
-            Effect = ConsentEffect.Allow,
-            GrantKind = PermissionGrantKind.Data,
-            WorkflowMode = ConsentWorkflowMode.External,
-            ColumnSetMode = ColumnSetMode.AllNonHidden,
-            ColumnRules = [new ConsentColumnRule { ColumnName = "email", AccessLevel = ColumnAccessLevel.Clear }],
-            ValidFrom = FixedNow.AddDays(-1),
-            ValidTo = FixedNow.AddDays(5)
-        };
-
-        var consentRepo = new PatternAwareConsentRepository([rowFilteredDomainB, unauthorizedDomainAPattern, crossTenantPattern]);
+        var consentRepo = new PatternAwareConsentRepository([rowFilteredDomainB, unauthorizedDomainAPattern]);
         var ownership = new DomainRestrictedOwnership(["S-1-5-21-DOMAIN-B-OWNER"]);
         var rowCompiler = new RowScopeCompiler(classificationResolver: resolver, timeProvider: time);
         var pdp = CreatePdp(
@@ -304,10 +287,7 @@ public sealed class Issue1098PolicyAndGrantsTests
         var principal = CreatePrincipal(UserSid);
         var subject = SecurityPrincipalContext.FromPrincipal(principal, "Bearer");
 
-        var decision = await pdp.DecideAsync(new AccessRequest(subject, meta, AccessOperation.Read, AccessTransport.Rest)
-        {
-            SupplementalConsents = [crossTenantPattern]
-        });
+        var decision = await pdp.DecideAsync(new AccessRequest(subject, meta, AccessOperation.Read, AccessTransport.Rest));
 
         decision.IsAllowed.ShouldBeTrue(string.Join("; ", decision.DeniedReasons));
         decision.GetColumnAccess("email").ShouldBe(ColumnAccessLevel.Mask);
@@ -529,8 +509,7 @@ public sealed class Issue1098PolicyAndGrantsTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, userSid.Value),
-            new("sub", userSid.Value),
-            new("tenant_id")
+            new("sub", userSid.Value)
         };
         if (groupSid.HasValue)
         {

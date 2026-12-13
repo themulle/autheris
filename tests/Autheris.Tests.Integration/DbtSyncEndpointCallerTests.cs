@@ -18,8 +18,7 @@ using Autheris.Tests.Integration.Governance;
 using Autheris.Tests.Integration.Modules;
 
 /// <summary>
-/// EXT-05: POST /api/v1/integrations/dbt/sync hands the server-resolved request tenant and the canonical ClusterAdmin flag to the
-/// ingestion service (the caller can no longer widen the tenant scope through the manifest).
+/// EXT-05: POST /api/v1/integrations/dbt/sync hands the server-resolved caller and the GatewayAdmin flag to the ingestion service.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class DbtSyncEndpointCallerTests : IClassFixture<DbtSyncEndpointCallerTests.HostFixture>
@@ -72,10 +71,6 @@ public sealed class DbtSyncEndpointCallerTests : IClassFixture<DbtSyncEndpointCa
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
-
-        // The sync imports into the request tenant, so a canonical ClusterAdmin names it (#1816); the header equals the claim here.
-        client.DefaultRequestHeaders.Add("X-Tenant-ID", tenant);
 
         var response = await client.PostAsync("/api/v1/integrations/dbt/sync", new StringContent("{}", Encoding.UTF8, "application/json"));
         response.IsSuccessStatusCode.ShouldBeTrue();
@@ -85,16 +80,16 @@ public sealed class DbtSyncEndpointCallerTests : IClassFixture<DbtSyncEndpointCa
     }
 
     [Fact]
-    public async Task DbtSyncEndpoint_PassesCallerTenantAndClusterAdminFlag()
+    public async Task DbtSyncEndpoint_PassesCallerAndGatewayAdminFlag()
     {
-        var tenantAdmin = await PostAndCaptureCallerAsync("S-1-5-21-GOV-1", "GovernanceAdmin");
-        tenantAdmin.IsClusterAdmin.ShouldBeFalse();
-        tenantAdmin.Actor.IsSync.ShouldBeFalse();
-        tenantAdmin.Actor.Sid.Value.ShouldBe("S-1-5-21-GOV-1");
+        var governanceAdmin = await PostAndCaptureCallerAsync("S-1-5-21-GOV-1", "GovernanceAdmin");
+        governanceAdmin.IsGatewayAdmin.ShouldBeFalse();
+        governanceAdmin.Actor.IsSync.ShouldBeFalse();
+        governanceAdmin.Actor.Sid.Value.ShouldBe("S-1-5-21-GOV-1");
 
         _service.ClearReceivedCalls();
 
-        var clusterAdmin = await PostAndCaptureCallerAsync("S-1-5-21-CLUSTER-1", "ClusterAdmin");
-        clusterAdmin.IsClusterAdmin.ShouldBeTrue();
+        var gatewayAdmin = await PostAndCaptureCallerAsync("S-1-5-21-GATEWAY-1", "GatewayAdmin");
+        gatewayAdmin.IsGatewayAdmin.ShouldBeTrue();
     }
 }

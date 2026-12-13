@@ -79,8 +79,7 @@ internal sealed class SecuredTreeHarness
             "items" => ImmutableArray.Create(new CatalogColumn("id", "INTEGER"), new CatalogColumn("order_id", "INTEGER"), new CatalogColumn("label", "TEXT"), new CatalogColumn("tenant_id", "TEXT")),
             _ => ImmutableArray.Create(new CatalogColumn("id", "INTEGER"), new CatalogColumn("item_id", "INTEGER"), new CatalogColumn("tenant_id", "TEXT"))
         },
-        "tenant_id",
-        1);
+        Version: 1);
 
     public static TableMetadata DependentMetadata(TableIdentifier id, bool withTenant = true, bool active = true) => new()
     {
@@ -206,6 +205,6 @@ internal sealed class SecuredTreeHarness
             source = await Builder.BuildAsync(Resolved(meta, decision), DataSource, DatabaseDialect.PostgreSql, CancellationToken.None);
         }
 
-        return new TreeTableAccess(meta, decision, "tenant_id", source);
+        return new TreeTableAccess(meta, decision, SecuredSource: source);
     }
 }

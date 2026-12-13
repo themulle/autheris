@@ -3,7 +3,6 @@ namespace Autheris.Tests.Unit.Security;
 using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Data.Common;
 using System.Linq;
 using System.Security.Claims;
 using System.Text.Json;
@@ -20,20 +19,14 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.GraphQL.Types;
 using Autheris.Infrastructure.Persistence;
-using Autheris.Infrastructure.Persistence.Dialects;
-using Autheris.Tests.Unit.Persistence.DialectSql;
-using HotChocolate;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
 
 public sealed partial class AdvisoryRegressionTests
 {
-    /// <summary>GHSA-7v65-hxqv regression checks for realm user key binding, tenant-scoped approval queries, cache isolation, SCIM additions, and fail-closed revocation.</summary>
+    /// <summary>GHSA-7v65-hxqv regression checks for realm user key binding, cache isolation, SCIM additions, and fail-closed revocation.</summary>
     [Fact]
     [Trait("Category", "Security")]
     public async Task Ghsa_7v65_hxqv_regression()
@@ -41,7 +34,6 @@ public sealed partial class AdvisoryRegressionTests
         await VerifyCrossRealmWindowsSidStrippingAndUserBindingAsync();
         await VerifyNonWindowsScimCorrelationWithoutOnpremSidAsync();
         await VerifyRealmUserKeyResolverClaimsAsync();
-        await VerifyConsentQueryTenantIsolationAsync();
         await VerifyRoleAndScimCacheNamespaceIsolationAsync();
         await VerifyScimAdditionInvalidationAsync();
         VerifyFailClosedRevocationAuthority();
@@ -63,13 +55,6 @@ public sealed partial class AdvisoryRegressionTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task GraphQl_MyAccessRequests_And_PendingApprovalsForMe_EnforceTenantIsolation()
-    {
-        await VerifyConsentQueryTenantIsolationAsync();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task RoleCache_DisjointNamespaces_PreventUserKeyPrefixCollision_AndInvalidatePrefixedKeys()
     {
         await VerifyRoleAndScimCacheNamespaceIsolationAsync();
@@ -80,7 +65,6 @@ public sealed partial class AdvisoryRegressionTests
         var realmA = new IdentityRealm(
             "oidc-a",
             IdentityRealmKind.GenericOidc,
-            new TenantBindingSpecification(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.None,
             issuers: ["https://idp-a.example"],
@@ -90,7 +74,6 @@ public sealed partial class AdvisoryRegressionTests
         var realmB = new IdentityRealm(
             "oidc-b",
             IdentityRealmKind.GenericOidc,
-            new TenantBindingSpecification(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.None,
             issuers: ["https://idp-b.example"],
@@ -126,7 +109,7 @@ public sealed partial class AdvisoryRegressionTests
         result.GetAllUserSids().ShouldNotContain(new Sid(victimAdSid));
         result.GetAllUserSids().ShouldNotContain(new Sid("Alice"));
         result.GetAllUserSids().ShouldNotContain(new Sid("oidc-a|Alice"));
-        roleCache.KeysSeen.ShouldContain(("oidc-b", "role:ttenant-shared:Alice"));
+        roleCache.KeysSeen.ShouldContain(("oidc-b", "role:Alice"));
         roleCache.KeysSeen.ShouldNotContain(("oidc-b", "role:victim-oid-001"));
 
         var lowerOidc = new ClaimsPrincipal(new ClaimsIdentity(
@@ -149,7 +132,7 @@ public sealed partial class AdvisoryRegressionTests
         var delimiterResult = await pipeline.ProcessAsync(delimiterPrincipal, "Bearer", null, CancellationToken.None);
         delimiterResult.GetUserSid().ShouldBe(new Sid("oidc-b|oidc-b|alice"));
         (delimiterResult.GetUserSid()!.Value == lowerResult.GetUserSid()!.Value).ShouldBeFalse();
-        roleCache.KeysSeen.ShouldContain(("oidc-b", "role:ttenant-shared:oidc-b|alice"));
+        roleCache.KeysSeen.ShouldContain(("oidc-b", "role:oidc-b|alice"));
 
         // Inbound cert: values without clientCert must still be stripped and realm-bound.
         var certSpoofOidc = new ClaimsPrincipal(new ClaimsIdentity(
@@ -172,8 +155,7 @@ public sealed partial class AdvisoryRegressionTests
             var strictRealm = new IdentityRealm(
                 "strict-oidc",
                 IdentityRealmKind.GenericOidc,
-                new TenantBindingSpecification(),
-                groupSource,
+                    groupSource,
                 RealmProvisioningMode.None,
                 issuers: ["https://strict.example"],
                 userKeyClaim: "sub");
@@ -213,7 +195,6 @@ public sealed partial class AdvisoryRegressionTests
         var oidcScimRealm = new IdentityRealm(
             "oidc-scim",
             IdentityRealmKind.GenericOidc,
-            new TenantBindingSpecification(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim,
             issuers: ["https://oidc-scim.example"],
@@ -223,7 +204,6 @@ public sealed partial class AdvisoryRegressionTests
         var entraScimRealm = new IdentityRealm(
             "entra-scim",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim,
             issuers: ["https://entra-scim.example"],
@@ -292,7 +272,6 @@ public sealed partial class AdvisoryRegressionTests
         var subRealm = new IdentityRealm(
             "r-sub",
             IdentityRealmKind.GenericOidc,
-            new TenantBindingSpecification(),
             userKeyClaim: "sub");
 
         var principalWithOidAndSub = new ClaimsPrincipal(new ClaimsIdentity(
@@ -309,7 +288,6 @@ public sealed partial class AdvisoryRegressionTests
         var customRealm = new IdentityRealm(
             "r-custom",
             IdentityRealmKind.GenericOidc,
-            new TenantBindingSpecification(),
             userKeyClaim: "employee_uid");
         var customPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim("sub", "sub-val"), new Claim("oid", "oid-val"), new Claim("employee_uid", "emp-42")],
@@ -322,84 +300,6 @@ public sealed partial class AdvisoryRegressionTests
         RealmUserKeyResolver.Resolve(missingCustom, customRealm).ShouldBeNull();
 
         return Task.CompletedTask;
-    }
-
-    private static async Task VerifyConsentQueryTenantIsolationAsync()
-    {
-        var sid = new Sid("S-1-5-21-USER-1");
-        var repo = new RecordingApprovalRepository
-        {
-            Requests =
-            [
-                new ConsentRequest
-                {
-                    Id = Guid.NewGuid(),
-                    TableId = Guid.NewGuid(),
-                    TableIdentifier = new TableIdentifier("db", "s", "t1"),
-                    RequesterSid = sid,
-                    RequestedGranteeType = GranteeType.User,
-                    RequestedGranteeRef = sid.Value,
-                    BusinessJustification = "a",
-                    Status = "PENDING"                },
-                new ConsentRequest
-                {
-                    Id = Guid.NewGuid(),
-                    TableId = Guid.NewGuid(),
-                    TableIdentifier = new TableIdentifier("db", "s", "t2"),
-                    RequesterSid = sid,
-                    RequestedGranteeType = GranteeType.User,
-                    RequestedGranteeRef = sid.Value,
-                    BusinessJustification = "b",
-                    Status = "PENDING"                }
-            ]
-        };
-
-        var query = new Query();
-        var tenantAAccessor = new HttpContextAccessor
-        {
-            HttpContext = new DefaultHttpContext
-            {
-                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid.Value)], "Bearer"))
-            }
-        };
-
-        var codec = Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.Codec;
-        var mine = await query.MyAccessRequestsAsync(null, null, null, repo, codec, tenantAAccessor, ct: CancellationToken.None);
-        mine.Items.Count.ShouldBe(1);
-        mine.Items[0].TableIdentifier.ShouldBe("db.s.t1");
-
-        // an eligible approver of tenant A sees the tenant-A row and never the tenant-B row
-        var ownerGroup = new Sid("group:S-1-5-21-SALES-OWNERS");
-        var approverAccessor = Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.AccessorFor("user:owner", [ownerGroup]);
-        var inbox = new Autheris.Tests.Unit.Governance.Requests.PermissionInboxServiceTests.InboxFixture(repo.Requests).Service;
-        var pending = await query.PendingApprovalsForMeAsync(null, null, inbox, codec, approverAccessor, null, ct: CancellationToken.None);
-        pending.Items.Count.ShouldBe(1);
-        pending.Items[0].TableIdentifier.ShouldBe("db.s.t1");
-
-        var noTenantAccessor = new HttpContextAccessor
-        {
-            HttpContext = new DefaultHttpContext
-            {
-                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid.Value)], "Bearer"))
-            }
-        };
-        await Should.ThrowAsync<GraphQLException>(() => query.MyAccessRequestsAsync(null, null, null, repo, codec, noTenantAccessor, ct: CancellationToken.None));
-        await Should.ThrowAsync<GraphQLException>(() => query.PendingApprovalsForMeAsync(null, null, inbox, codec, noTenantAccessor, null, ct: CancellationToken.None));
-
-        using var conn = DialectKit.PostgreSql.NewConnection();
-        var governanceRepo = new GovernanceRepository(
-            new PostgreSqlGovernanceDialect(() => conn),
-            options: Options.Create(new GatewayOptions()),
-            logger: NullLogger<GovernanceRepository>.Instance);
-        conn.EnqueueReader(new DataTable());
-        await governanceRepo.GetRequestsByRequesterSidAsync(sid);
-        conn.EnqueueReader(new DataTable());
-        await governanceRepo.GetPendingRequestsForApproverAsync(sid);
-
-        conn.Commands.Count.ShouldBe(2);
-        conn.Commands.ShouldAllBe(c => c.CommandText.Contains("r.tenant_id = @tenantId", StringComparison.Ordinal));
-        conn.Commands[0].Parameters.Single(p => p.Name == "@tenantId").Value.ShouldBe();
-        conn.Commands[1].Parameters.Single(p => p.Name == "@tenantId").Value.ShouldBe();
     }
 
     private static async Task VerifyRoleAndScimCacheNamespaceIsolationAsync()
@@ -438,21 +338,21 @@ public sealed partial class AdvisoryRegressionTests
         var groupResolution = await groupResolver.ResolveAsync(principalForScim, scimRealm, "Bearer", CancellationToken.None);
         groupResolution.GroupSids.ShouldContain(new Sid("S-1-5-21-1000-2000-3000-7001"));
 
-        var cachedScimEntry = await cache.GetAsync("scim-realm", $"scim:te0:scim:alice");
+        var cachedScimEntry = await cache.GetAsync("scim-realm", "scim:e0:scim:alice");
         cachedScimEntry.ShouldNotBeNull();
 
         var roleIdentity = new ResolvedIdentity("scim:alice", null, null, null, "scim-realm", []);
         var resolvedRoles = await roleResolver.ResolveRolesAsync(roleIdentity);
         resolvedRoles.Groups.ShouldContain("S-1-5-21-1000-2000-3000-8001");
-        (await cache.GetAsync("scim-realm", $"role:te0:scim:alice")).ShouldNotBeNull();
-        // Pre-existing SCIM entry under scim:t<tenant>:e0:scim:alice remains untouched by RoleResolver.
-        (await cache.GetAsync("scim-realm", $"scim:te0:scim:alice"))!.Groups.ShouldContain("S-1-5-21-1000-2000-3000-7001");
+        (await cache.GetAsync("scim-realm", "role:e0:scim:alice")).ShouldNotBeNull();
+        // Pre-existing SCIM entry under scim:e0:scim:alice remains untouched by RoleResolver.
+        (await cache.GetAsync("scim-realm", "scim:e0:scim:alice"))!.Groups.ShouldContain("S-1-5-21-1000-2000-3000-7001");
 
         var nonScimIdentity = new ResolvedIdentity("alice-plain", null, null, null, "nonscim-realm", []);
         await roleResolver.ResolveRolesAsync(nonScimIdentity);
-        (await cache.GetAsync("nonscim-realm", $"role:talice-plain")).ShouldNotBeNull();
+        (await cache.GetAsync("nonscim-realm", "role:alice-plain")).ShouldNotBeNull();
         cache.Invalidate("nonscim-realm", "alice-plain");
-        (await cache.GetAsync("nonscim-realm", $"role:talice-plain")).ShouldBeNull();
+        (await cache.GetAsync("nonscim-realm", "role:alice-plain")).ShouldBeNull();
 
         // Cache accommodates max-length (256-char) userKeys with role/SCIM prefixes and invalidates userKeys literally prefixed with "role:".
         var maxUserKey = new string('u', 256);
@@ -468,9 +368,9 @@ public sealed partial class AdvisoryRegressionTests
         (await cache.GetAsync("scim-realm", overlongPrefixedKey)).ShouldBeNull();
 
         await roleResolver.ResolveRolesAsync(new ResolvedIdentity("role:admin", null, null, null, "nonscim-realm", []));
-        (await cache.GetAsync("nonscim-realm", $"role:trole:admin")).ShouldNotBeNull();
+        (await cache.GetAsync("nonscim-realm", "role:role:admin")).ShouldNotBeNull();
         cache.Invalidate("nonscim-realm", "role:admin");
-        (await cache.GetAsync("nonscim-realm", $"role:trole:admin")).ShouldBeNull();
+        (await cache.GetAsync("nonscim-realm", "role:role:admin")).ShouldBeNull();
     }
 
     private static async Task VerifyScimAdditionInvalidationAsync()
@@ -503,9 +403,9 @@ public sealed partial class AdvisoryRegressionTests
         var fromNull = ConsentRevocationAuthority.FromPrincipal(null);
         fromNull.AllowsAdmin().ShouldBeFalse();
 
-        var tenantlessAuth = ConsentRevocationAuthority.FromPrincipal(
+        var consumerAuth = ConsentRevocationAuthority.FromPrincipal(
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1000-1"), new Claim(ClaimTypes.Role, "Consumer")], "Bearer")));
-        tenantlessAuth.AllowsAdmin().ShouldBeFalse();
+        consumerAuth.AllowsAdmin().ShouldBeFalse();
     }
 
     private static DataTable BuildConsentSubjectRows(params (string GranteeSid, Guid Id)[] rows)
@@ -523,12 +423,11 @@ public sealed partial class AdvisoryRegressionTests
         dt.Columns.Add("revoked_by_sid", typeof(string));
         dt.Columns.Add("revoked_at", typeof(DateTimeOffset));
         dt.Columns.Add("revoke_reason", typeof(string));
-        dt.Columns.Add("tenant_id", typeof(string));
         var now = DateTimeOffset.UtcNow;
         var tableId = Guid.NewGuid().ToString();
         foreach (var (sid, id) in rows)
         {
-            dt.Rows.Add(id.ToString(), tableId, DBNull.Value, "ALLOW", "USER", sid, now.AddDays(-1), now.AddDays(5), 0, DBNull.Value, DBNull.Value, DBNull.Value, TenantA.Value);
+            dt.Rows.Add(id.ToString(), tableId, DBNull.Value, "ALLOW", "USER", sid, now.AddDays(-1), now.AddDays(5), 0, DBNull.Value, DBNull.Value);
         }
 
         return dt;
@@ -565,36 +464,6 @@ public sealed partial class AdvisoryRegressionTests
             Task.FromResult(new ProviderRoleResult(new HashSet<string>(groupSidsForRealm(realm)), new HashSet<string>(), new Dictionary<string, string>()));
     }
 
-    private sealed class RecordingApprovalRepository : IConsentApprovalRepository
-    {
-        public List<ConsentRequest> Requests { get; init; } = [];
-
-        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default)
-        {
-            return Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid).ToList());
-        }
-
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default)
-        {
-            return Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => true).ToList());
-        }
-
-        public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
-        {
-            var rows = Requests
-                .Where(r => (query.RequesterSid is null || r.RequesterSid.Value == query.RequesterSid))
-                .Take(query.Limit)
-                .ToList();
-            return Task.FromResult(new ConsentRequestPage(rows, null));
-        }
-
-        public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
-    }
-
     private sealed class NoOpDeprovisioning : IIdentityDeprovisioningService
     {
         public Task DeprovisionAndLockSubjectAsync(string realmId, string userKey, string reason, string source, CancellationToken ct = default) => Task.CompletedTask;
@@ -602,8 +471,8 @@ public sealed partial class AdvisoryRegressionTests
 
     private sealed class InMemoryScimCacheAndEpochStore(string? effectiveUserKey = null, string? effectiveGroupSid = null) : IIdentityStoreRepository
     {
-        private readonly Dictionary<(string Tenant, string Realm, string Id), ScimGroup> _groups = [];
-        private readonly HashSet<(string Tenant, string Realm, string GroupId, string UserKey)> _members = [];
+        private readonly Dictionary<(string Realm, string Id), ScimGroup> _groups = [];
+        private readonly HashSet<(string Realm, string GroupId, string UserKey)> _members = [];
         private long _epoch;
 
         public Task<ScimUser?> GetUserAsync(string realmId, string userKey, CancellationToken ct = default) => Task.FromResult<ScimUser?>(null);

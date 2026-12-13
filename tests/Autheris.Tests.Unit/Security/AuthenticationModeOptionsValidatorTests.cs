@@ -136,7 +136,7 @@ public sealed class AuthenticationModeOptionsValidatorTests
     [Fact]
     [Trait("SecurityCondition", "SEC-AUTH-05e")]
     public void Trust_upstream_tenant_without_allowed_tenants_fails() =>
-        Failure(Upstream(f => new ForwardAuthOptions { Enabled = true, TrustedProxies = ["10.0.0.1"], SharedSecret = Secret, TrustUpstreamTenant = true }))
+        Failure(Upstream(f => new ForwardAuthOptions { Enabled = true, TrustedProxies = ["10.0.0.1"], SharedSecret = Secret}))
             .ShouldContain("TrustUpstreamTenant requires a non-empty");
 
     [Fact]

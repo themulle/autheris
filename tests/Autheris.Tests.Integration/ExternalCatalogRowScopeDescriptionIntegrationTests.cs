@@ -20,13 +20,11 @@ using Xunit;
 
 /// <summary>
 /// Issue #858: <c>callerState.rowScopeDescription</c> over the real pipeline. A caller sees only the description of a consent that applies to
-/// the caller in the caller's own tenant; a user grant wins over a group grant.
+/// the caller; a user grant wins over a group grant.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class ExternalCatalogRowScopeDescriptionIntegrationTests : IClassFixture<ExternalCatalogRowScopeDescriptionIntegrationTests.HostFixture>
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
     private const string GroupSid = "S-1-5-21-111-222-333-2001";
     private static readonly TableIdentifier Orders = new("dom_a", "main", "orders_desc");
 
@@ -44,7 +42,6 @@ public sealed class ExternalCatalogRowScopeDescriptionIntegrationTests : IClassF
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("RowScopeDescription"));
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));
             });
         }
 
@@ -104,7 +101,6 @@ public sealed class ExternalCatalogRowScopeDescriptionIntegrationTests : IClassF
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         client.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
         if (groupSids is not null)
         {
@@ -119,26 +115,6 @@ public sealed class ExternalCatalogRowScopeDescriptionIntegrationTests : IClassF
 
     private static string? Description(JsonElement state) =>
         state.TryGetProperty("rowScopeDescription", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
-
-    [Fact]
-    public async Task ExternalCatalog_RowScopeDescription_TenantIsolation_AcrossTwoTenants()
-    {
-        // The same grantee in tenant B never sees tenant A's description (and tenant A's table is not in tenant B at all).
-        await SeedAsync();
-        var client = _fixture.Factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-A-USER");
-        client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", TenantB);
-        client.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
-
-        var response = await client.GetAsync($"/api/v1/catalog/objects/{Orders}");
-        var body = await response.Content.ReadAsStringAsync();
-
-        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        body.ShouldNotContain("Your own user grant text.");
-
-        Description(await CallerStateAsync("S-A-USER")).ShouldBe("Your own user grant text.");
-    }
 
     [Fact]
     public async Task ExternalCatalog_RowScopeDescription_UserVsGroupGrant_EndToEnd()

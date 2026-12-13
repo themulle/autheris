@@ -28,7 +28,7 @@ public abstract class ClassificationContract : GovernanceContractBase
         var code = "CAS_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         DataClassification Def(string name) => new()
         {
-Code = code, DisplayName = name, RestrictionRank = 50, UpdatedBy = "admin-a", UpdatedAt = FixedTime, Version = 1
+            Scope = ClassificationScopes.Local, Code = code, DisplayName = name, RestrictionRank = 50, UpdatedBy = "admin-a", UpdatedAt = FixedTime, Version = 1
         };
 
         var created = await Classifications.UpsertClassificationAsync(Def("v1"), 0);
@@ -39,58 +39,56 @@ Code = code, DisplayName = name, RestrictionRank = 50, UpdatedBy = "admin-a", Up
         await ((Func<Task>)(() => Classifications.UpsertClassificationAsync(Def("stale"), 1)))
             .Should().ThrowAsync<Autheris.Application.Common.ResourcePreconditionFailedException>();
 
-        var stored = await Classifications.GetClassificationAsync(code);
+        var stored = await Classifications.GetClassificationAsync(ClassificationScopes.Local, code);
         stored!.DisplayName.Should().Be("v2");
         stored.Version.Should().Be(2);
 
         var rule = new ClassificationMaskRule
         {
-Code = code, MaskFunction = MaskFunction.Redact, UpdatedBy = "admin-a", UpdatedAt = FixedTime, Version = 1
+            Scope = ClassificationScopes.Local, Code = code, MaskFunction = MaskFunction.Redact, UpdatedBy = "admin-a", UpdatedAt = FixedTime, Version = 1
         };
         (await Classifications.UpsertClassificationMaskRuleAsync(rule, 0)).Version.Should().Be(1);
         await ((Func<Task>)(() => Classifications.UpsertClassificationMaskRuleAsync(rule with { MaskFunction = MaskFunction.Nullify }, 0)))
             .Should().ThrowAsync<Autheris.Application.Common.ResourcePreconditionFailedException>();
-        (await Classifications.GetClassificationMaskRuleAsync(code))!.MaskFunction.Should().Be(MaskFunction.Redact);
+        (await Classifications.GetClassificationMaskRuleAsync(ClassificationScopes.Local, code))!.MaskFunction.Should().Be(MaskFunction.Redact);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: the strictly global read never returns rows of the local scope.
         if (!Store.IsAvailable) return;
 
         await Classifications.UpsertClassificationAsync(new DataClassification
         {
-            Code = "TENANT_A_ONLY",
-            DisplayName = "Tenant A Only",
+            Scope = ClassificationScopes.Local,
+            Code = "LOCAL_ONLY",
+            DisplayName = "Local Only",
             RestrictionRank = 50,
             UpdatedBy = "admin-a",
             UpdatedAt = FixedTime
         }, null);
 
-        await Classifications.UpsertClassificationAsync(new DataClassification
-        {
-            Code = "TENANT_B_ONLY",
-            DisplayName = "Tenant B Only",
-            RestrictionRank = 50,
-            UpdatedBy = "admin-b",
-            UpdatedAt = FixedTime
-        }, null);
+        var localRows = await Classifications.GetClassificationsAsync(ClassificationScopes.Local);
+        localRows.Select(r => r.Code).Should().Contain("LOCAL_ONLY");
 
-        var tenantARows = await Classifications.GetClassificationsAsync();
-        tenantARows.Select(r => r.Code).Should().Contain("TENANT_A_ONLY").And.NotContain("TENANT_B_ONLY");
+        var globalRows = await Classifications.GetClassificationsAsync(ClassificationScopes.Global);
+        globalRows.Select(r => r.Code).Should().NotContain("LOCAL_ONLY");
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: a local definition of a code never rewrites the global row of the same code.
         if (!Store.IsAvailable) return;
 
         await Classifications.UpsertClassificationAsync(new DataClassification
         {
+            Scope = ClassificationScopes.Global,
             Code = "SHARED_CUSTOM",
-            DisplayName = "Tenant B Definition",
+            DisplayName = "Global Definition",
             RestrictionRank = 55,
             UpdatedBy = "admin-b",
             UpdatedAt = FixedTime
@@ -98,30 +96,32 @@ Code = code, MaskFunction = MaskFunction.Redact, UpdatedBy = "admin-a", UpdatedA
 
         await Classifications.UpsertClassificationAsync(new DataClassification
         {
+            Scope = ClassificationScopes.Local,
             Code = "SHARED_CUSTOM",
-            DisplayName = "Tenant A Definition",
+            DisplayName = "Local Definition",
             RestrictionRank = 70,
             UpdatedBy = "admin-a",
             UpdatedAt = FixedTime
         }, null);
 
-        var tenantBRow = await Classifications.GetClassificationAsync("SHARED_CUSTOM");
-        tenantBRow.Should().NotBeNull();
-        tenantBRow!.DisplayName.Should().Be("Tenant B Definition");
-        tenantBRow.RestrictionRank.Should().Be(55);
+        var globalRow = await Classifications.GetClassificationAsync(ClassificationScopes.Global, "SHARED_CUSTOM");
+        globalRow.Should().NotBeNull();
+        globalRow!.DisplayName.Should().Be("Global Definition");
+        globalRow.RestrictionRank.Should().Be(55);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: a scope other than the global or the local one is refused.
         if (!Store.IsAvailable) return;
 
         Func<Task> badRead = () => Classifications.GetClassificationsAsync("invalid tenant!");
         await badRead.Should().ThrowAsync<ArgumentException>();
 
-        Func<Task> reservedRead = () => Classifications.GetClassificationsAsync();
-        await reservedRead.Should().ThrowAsync<ArgumentException>();
+        Func<Task> blankRead = () => Classifications.GetClassificationAsync(" ", "SHARED_CUSTOM");
+        await blankRead.Should().ThrowAsync<ArgumentException>();
     }
 
     [RequiresContainerRuntimeFact]
@@ -131,6 +131,7 @@ Code = code, MaskFunction = MaskFunction.Redact, UpdatedBy = "admin-a", UpdatedA
 
         var rule = new ClassificationMaskRule
         {
+            Scope = ClassificationScopes.Local,
             Code = "PII",
             MaskFunction = MaskFunction.Hash,
             KeyRef = "kv-pii-key",
@@ -156,6 +157,7 @@ Code = code, MaskFunction = MaskFunction.Redact, UpdatedBy = "admin-a", UpdatedA
 
         var invalidChild = new DataClassification
         {
+            Scope = ClassificationScopes.Local,
             Code = "LOW_CHILD",
             DisplayName = "Invalid Child",
             ParentCode = "PII",
@@ -173,8 +175,8 @@ Code = code, MaskFunction = MaskFunction.Redact, UpdatedBy = "admin-a", UpdatedA
     {
         if (!Store.IsAvailable) return;
 
-        var firstPass = await Classifications.GetClassificationsAsync();
-        var secondPass = await Classifications.GetClassificationsAsync();
+        var firstPass = await Classifications.GetClassificationsAsync(ClassificationScopes.Local);
+        var secondPass = await Classifications.GetClassificationsAsync(ClassificationScopes.Local);
 
         var firstKeys = firstPass.Select(c => $"{c.Scope}:{c.Code}").ToArray();
         var secondKeys = secondPass.Select(c => $"{c.Scope}:{c.Code}").ToArray();
@@ -197,6 +199,7 @@ Code = code, MaskFunction = MaskFunction.Redact, UpdatedBy = "admin-a", UpdatedA
 
         await Classifications.UpsertClassificationAsync(new DataClassification
         {
+            Scope = ClassificationScopes.Local,
             Code = "RETIRED_TAG",
             DisplayName = "Retired Tag",
             RestrictionRank = 25,
@@ -205,10 +208,10 @@ Code = code, MaskFunction = MaskFunction.Redact, UpdatedBy = "admin-a", UpdatedA
             UpdatedAt = FixedTime
         }, null);
 
-        var activeOnly = await Classifications.GetClassificationsAsync(includeInactive: false);
+        var activeOnly = await Classifications.GetClassificationsAsync(ClassificationScopes.Local, includeInactive: false);
         activeOnly.Select(c => c.Code).Should().NotContain("RETIRED_TAG");
 
-        var withInactive = await Classifications.GetClassificationsAsync(includeInactive: true);
+        var withInactive = await Classifications.GetClassificationsAsync(ClassificationScopes.Local, includeInactive: true);
         withInactive.Select(c => c.Code).Should().Contain("RETIRED_TAG");
     }
 
@@ -236,13 +239,12 @@ Code = code, MaskFunction = MaskFunction.Redact, UpdatedBy = "admin-a", UpdatedA
 
         await Store.Services.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>().ApplyAsync(
             new Autheris.Application.Governance.Classification.ColumnClassificationWrite(
-columnId, ClassificationSource.Admin, "admin-a", null, ["REF_TAG"], [], null,
+                ClassificationScopes.Local, columnId, ClassificationSource.Admin, "admin-a", null, ["REF_TAG"], [], null,
                 OwnSourceRemovalsOnly: false, DryRun: false, FixedTime));
 
-        (await Classifications.IsClassificationReferencedAsync("REF_TAG")).Should().BeTrue();
+        (await Classifications.IsClassificationReferencedAsync(ClassificationScopes.Local, "REF_TAG")).Should().BeTrue();
         (await Classifications.IsClassificationReferencedAsync(ClassificationScopes.Global, "REF_TAG")).Should().BeTrue();
-        (await Classifications.IsClassificationReferencedAsync("REF_TAG")).Should().BeFalse();
-        Func<Task> invalid = () => Classifications.IsClassificationReferencedAsync("bad code");
+        Func<Task> invalid = () => Classifications.IsClassificationReferencedAsync(ClassificationScopes.Local, "bad code");
         await invalid.Should().ThrowAsync<ArgumentException>();
     }
 

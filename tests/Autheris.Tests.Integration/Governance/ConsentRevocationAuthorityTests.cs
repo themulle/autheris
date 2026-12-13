@@ -63,9 +63,6 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
             new(ClaimTypes.PrimarySid, sid),
             new(ClaimTypes.Role, role)
         };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer", ClaimTypes.Name, ClaimTypes.Role));
     }
@@ -83,7 +80,7 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
     }
 
     [Fact]
-    public async Task Revoke_TokenGovernanceAdmin_SameTenant_Succeeds()
+    public async Task Revoke_TokenGovernanceAdmin_Succeeds()
     {
         await EnsureTableAsync();
         var consent = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
@@ -95,27 +92,15 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
     }
 
     [Fact]
-    public async Task Revoke_TokenGovernanceAdmin_OtherTenantConsent_ReturnsNotFound_AndKeepsConsent()
-    {
-        await EnsureTableAsync();
-        var consentB = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
-        var authority = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Admin.Value, "GovernanceAdmin"));
-
-        await Should.ThrowAsync<KeyNotFoundException>(() => _repo.RevokeConsentAsync(consentB.Id, Admin, "cross-tenant", authority));
-
-        (await _repo.GetConsentByIdAsync(consentB.Id))!.IsRevoked.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task Revoke_TokenClusterAdmin_AnyTenant_Succeeds()
+    public async Task Revoke_TokenGatewayAdmin_Succeeds()
     {
         await EnsureTableAsync();
         var consentA = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
         var consentB = await _repo.CreateConsentAsync(UserConsent(Bob.Value));
-        var authority = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Admin.Value, "ClusterAdmin"));
+        var authority = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Admin.Value, "GatewayAdmin"));
 
-        await _repo.RevokeConsentAsync(consentA.Id, Admin, "cluster revoke A", authority);
-        await _repo.RevokeConsentAsync(consentB.Id, Admin, "cluster revoke B", authority);
+        await _repo.RevokeConsentAsync(consentA.Id, Admin, "gateway revoke A", authority);
+        await _repo.RevokeConsentAsync(consentB.Id, Admin, "gateway revoke B", authority);
 
         (await _repo.GetConsentByIdAsync(consentA.Id))!.IsRevoked.ShouldBeTrue();
         (await _repo.GetConsentByIdAsync(consentB.Id))!.IsRevoked.ShouldBeTrue();
@@ -155,7 +140,7 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
     public async Task Revoke_ByNonGranteeToken_IsDenied_OwnersRevokeThroughVerifiedAuthority()
     {
         // #1009 W3-12b (D13): the store has no per-table owner fallback any more. A container owner revokes through the grant revoke
-        // authority, which hands the store a verified tenant authority; a plain token of a non-admin, non-grantee caller is refused.
+        // authority, which hands the store a verified authority; a plain token of a non-admin, non-grantee caller is refused.
         await EnsureTableAsync();
         var consent = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
 
@@ -223,20 +208,6 @@ public sealed class ConsentRevocationAuthorityTests : IDisposable
         (await _repo.GetConsentByIdAsync(owned.Id))!.IsRevoked.ShouldBeFalse();
         (await _repo.GetConsentByIdAsync(other.Id))!.IsRevoked.ShouldBeFalse();
         (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-CARL")], _table, DateTimeOffset.UtcNow)).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Revoke_ForeignTenantConsent_ForbiddenAndUnknownLookLikeEachOther()
-    {
-        await EnsureTableAsync();
-        var consentB = await _repo.CreateConsentAsync(UserConsent(Alice.Value));
-        var authority = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(Admin.Value, "GovernanceAdmin"));
-
-        var foreign = await Should.ThrowAsync<KeyNotFoundException>(() => _repo.RevokeConsentAsync(consentB.Id, Admin, "probe", authority));
-        var missingId = Guid.NewGuid();
-        var unknown = await Should.ThrowAsync<KeyNotFoundException>(() => _repo.RevokeConsentAsync(missingId, Admin, "probe", authority));
-
-        foreign.Message.Replace(consentB.Id.ToString(), "<id>").ShouldBe(unknown.Message.Replace(missingId.ToString(), "<id>"));
     }
 
     [Fact]

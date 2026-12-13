@@ -27,10 +27,6 @@ public class SecurityReviewG3EndpointAuthzTests
     private static DefaultHttpContext Ctx(string[] roles, IContainerOwnership? repo = null)
     {
         var claims = roles.Select(r => new Claim(ClaimTypes.Role, r)).ToList();
-        if (!string.IsNullOrEmpty())
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
         claims.Add(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-OWNER"));
         var services = new ServiceCollection();
         if (repo != null) services.AddSingleton(repo);
@@ -39,16 +35,6 @@ public class SecurityReviewG3EndpointAuthzTests
             User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Test", ClaimTypes.Name, ClaimTypes.Role)),
             RequestServices = services.BuildServiceProvider()
         };
-    }
-
-    [Fact]
-    public void A1_PlatformAdmin_IsTenantScopedNotCdcClusterAdmin()
-    {
-        var user = Ctx(["TenantAdmin"]).User;
-        StreamingCdcEndpoints.IsCdcClusterAdmin(user).ShouldBeFalse();
-        StreamingCdcEndpoints.IsAuthorizedCdcIngestion(user).ShouldBeTrue();
-        StreamingCdcEndpoints.IsAuthorizedCdcIngestion(Ctx(["PlatformAdmin"]).User).ShouldBeFalse();
-        StreamingCdcEndpoints.IsCdcClusterAdmin(Ctx(["ClusterAdmin"]).User).ShouldBeTrue();
     }
 
     [Fact]
@@ -61,8 +47,8 @@ public class SecurityReviewG3EndpointAuthzTests
         GatewayPolicies.HasAnyRole(Ctx(["SchemaPublisher"]).User, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
         GatewayPolicies.HasAnyRole(Ctx(["GovernanceAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
 
-        GatewayPolicies.HasAnyRole(Ctx(["TenantAdmin"]).User, GatewayPolicies.SchemaPublisherRoles).ShouldBeTrue();
-        GatewayPolicies.HasAnyRole(Ctx(["TenantAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeTrue();
+        GatewayPolicies.HasAnyRole(Ctx(["GatewayAdmin"]).User, GatewayPolicies.SchemaPublisherRoles).ShouldBeTrue();
+        GatewayPolicies.HasAnyRole(Ctx(["GatewayAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeTrue();
         GatewayPolicies.HasAnyRole(Ctx(["ClusterAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
         GatewayPolicies.HasAnyRole(Ctx(["SchemaPublisher"]).User, GatewayPolicies.SchemaPublisherRoles).ShouldBeTrue();
     }
@@ -109,7 +95,6 @@ public class SecurityReviewG3EndpointAuthzTests
 
     [Theory]
     [InlineData("Reader")]
-    [InlineData("TenantAdmin")]
     [InlineData("GovernanceAdmin")]
     public async Task SqlEndpointOpenApi_NonAdmin_SeesParametersButNoBaseTableColumns(string role)
     {
@@ -151,9 +136,9 @@ public class SecurityReviewG3EndpointAuthzTests
     }
 
     [Fact]
-    public void OpenApi_TenantScopedRolesAreNotAdmins()
+    public void OpenApi_NonGatewayAdminRolesAreNotAdmins()
     {
-        foreach (var r in new[] { "TenantAdmin", "SchemaPublisher", "Consumer", "SecurityAuditor", "GovernanceAdmin" })
+        foreach (var r in new[] { "SchemaPublisher", "Consumer", "SecurityAuditor", "GovernanceAdmin" })
         {
             ODataEndpoints.IsOpenApiAdmin(Ctx([r]).User).ShouldBeFalse(r);
         }

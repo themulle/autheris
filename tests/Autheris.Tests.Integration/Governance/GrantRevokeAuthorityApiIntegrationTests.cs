@@ -228,7 +228,7 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
         // PostgreSQL rejects a NUL character in text: the audit insert fails inside the revoke transaction.
         var broken = RevokedEntry(target, seeded.CatalogGrant.Id, traceId: "trace\0broken");
         await Should.ThrowAsync<Exception>(() => writer.RevokeWithAuditAsync(
-seeded.CatalogGrant.Id, new Sid("S-1-5-21-9101-OWNER-MEMBER"), "access no longer needed", DateTimeOffset.UtcNow, broken));
+            seeded.CatalogGrant.Id, new Sid("S-1-5-21-9101-OWNER-MEMBER"), "access no longer needed", DateTimeOffset.UtcNow, broken));
 
         (await ReloadCatalogGrantAsync(seeded.CatalogGrant.Id)).ShouldNotBeNull().IsRevoked.ShouldBeFalse();
         (await AuditOfAsync(target)).ShouldBeEmpty();
@@ -243,7 +243,7 @@ seeded.CatalogGrant.Id, new Sid("S-1-5-21-9101-OWNER-MEMBER"), "access no longer
         var missing = Guid.NewGuid();
 
         var revoked = await writer.RevokeWithAuditAsync(
-missing, new Sid("S-1-5-21-9101-OWNER-MEMBER"), "access no longer needed", DateTimeOffset.UtcNow, RevokedEntry(target, missing));
+            missing, new Sid("S-1-5-21-9101-OWNER-MEMBER"), "access no longer needed", DateTimeOffset.UtcNow, RevokedEntry(target, missing));
 
         revoked.ShouldBeFalse();
         (await AuditOfAsync(target)).ShouldBeEmpty();

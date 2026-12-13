@@ -65,7 +65,7 @@ public sealed class Issue158ExplainAccessMatchingTests
 
     private static ClaimsPrincipal Caller(string[]? roles = null, string[]? groups = null, string[]? linked = null)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid), new("tenant_id") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid) };
         claims.AddRange((roles ?? []).Select(r => new Claim(ClaimTypes.Role, r)));
         claims.AddRange((groups ?? []).Select(g => Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim(g)));
         claims.AddRange((linked ?? []).Select(l => new Claim("oid", l)));
@@ -341,16 +341,6 @@ public sealed class Issue158ExplainAccessMatchingTests
 
         dto.ConsentDescription.ShouldBeNull();
         JsonSerializer.Serialize(dto).ShouldNotContain(RoleB);
-    }
-
-    [Fact]
-    public async Task OtherTenantConsent_NeverUsed()
-    {
-        var own = UserGrant(30);
-        var dto = await Explain([Grant(GranteeType.User, 1, UserSid), Grant(GranteeType.Group, 1, GroupMember), own], Caller(roles: [RoleA]));
-
-        dto.ConsentDescription.ShouldBeNull();
-        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo(Limits));
     }
 
     [Fact]

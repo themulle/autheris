@@ -64,6 +64,45 @@ public sealed class RowFilterChannelParityTests : IClassFixture<RowFilterChannel
         ids.ShouldBe(_fixture.ExpectedIds, ignoreOrder: true, customMessage: $"channel '{channel}'");
     }
 
+    /// <summary>
+    /// Issue #1851 (tenant removal): the automatic tenant-column filter is gone, the per-table row filter of the caller stays enforced
+    /// on every data channel. The caller sends no tenant header and the table has no tenant column. Change events (GraphQL
+    /// subscriptions, CDC webhooks) cannot be produced by this fixture's source; their enforcer is covered by
+    /// <c>RowLevelSecurityAfterTenantRemovalTests.RowLevelSecurity_PerTableRowFilter_StillEnforcedAfterTenantRemoval_Cdc</c> (unit).
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("websql")]
+    [InlineData("trino")]
+    [InlineData("sql-endpoint")]
+    [InlineData("odata")]
+    [InlineData("graphql")]
+    [InlineData("graphql-tree")]
+    [InlineData("mcp-sample-rows")]
+    [InlineData("mcp-query-graphql")]
+    [InlineData("mcp-query-sql")]
+    [InlineData("mcp-query-dataset")]
+    [InlineData("rest")]
+    [InlineData("arrow-export")]
+    [InlineData("olap")]
+    [InlineData("async-job")]
+    [InlineData("bulk-stream")]
+    public async Task RowLevelSecurity_PerTableRowFilter_StillEnforcedAfterTenantRemoval(string channel)
+    {
+        using (var probe = _fixture.Client())
+        {
+            probe.DefaultRequestHeaders.Contains("X-Tenant-ID").ShouldBeFalse();
+        }
+
+        // The filter is restrictive: rows of delivered cranes and the row without a client exist and must never be returned.
+        _fixture.ExpectedIds.Count.ShouldBeGreaterThan(0);
+        _fixture.ExpectedIds.Count.ShouldBeLessThan(Fixture.Air1RowCount);
+
+        var ids = await ChannelMatrix.Channels[channel](_fixture);
+
+        ids.ShouldBe(_fixture.ExpectedIds, ignoreOrder: true, customMessage: $"channel '{channel}' must apply the per-table row filter");
+    }
+
     [Fact]
     public async Task GraphQl_E2E_SQLite_Air1_ReturnsSameRowsAsODataAndWebSql_UnderTwoSeconds()
     {
@@ -96,8 +135,104 @@ public sealed class RowFilterChannelParityTests : IClassFixture<RowFilterChannel
                 ["mcp-sample-rows"] = McpSampleRowsAsync,
                 ["mcp-query-graphql"] = McpQueryGraphQlAsync,
                 ["arrow-export"] = ArrowExportAsync,
-                ["olap"] = OlapAsync
+                ["olap"] = OlapAsync,
+                ["rest"] = RestAsync,
+                ["mcp-query-sql"] = McpQuerySqlAsync,
+                ["mcp-query-dataset"] = McpQueryDatasetAsync,
+                ["async-job"] = AsyncJobAsync,
+                ["bulk-stream"] = BulkStreamAsync
             };
+
+        private static async Task<IReadOnlySet<long>> RestAsync(Fixture f)
+        {
+            var r = await f.Client().GetAsync("/api/v1/data/default/main/air1?select=id&limit=100");
+            using var doc = await JsonOrFailAsync(r);
+            doc.RootElement.GetProperty("hasMore").GetBoolean().ShouldBeFalse(doc.RootElement.ToString());
+            return IdsOf(doc.RootElement.GetProperty("data"), columns: null);
+        }
+
+        private static async Task<IReadOnlySet<long>> McpQuerySqlAsync(Fixture f)
+        {
+            await using var mcp = await McpTestClient.ConnectAsync(f.Client());
+            var (isError, payload) = await McpTestClient.CallJsonAsync(mcp, "query_sql", new { sql = "SELECT id FROM default.main.air1" });
+            isError.ShouldBeFalse(payload.ToString());
+            JsonElement? columns = payload.TryGetProperty("columns", out var c) ? c : null;
+            return IdsOf(payload.GetProperty("rows"), columns);
+        }
+
+        private static async Task<IReadOnlySet<long>> McpQueryDatasetAsync(Fixture f)
+        {
+            await using var mcp = await McpTestClient.ConnectAsync(f.Client());
+            var (isError, payload) = await McpTestClient.CallJsonAsync(mcp, "query_dataset", new { dataset = "default.main.air1", select = new[] { "id" }, limit = 100 });
+            isError.ShouldBeFalse(payload.ToString());
+            payload.GetProperty("hasMore").GetBoolean().ShouldBeFalse(payload.ToString());
+            return IdsOf(payload.GetProperty("data"), columns: null);
+        }
+
+        /// <summary>Async query job: submit, wait for completion, then fetch the result file (a JSON array of row objects).</summary>
+        private static async Task<IReadOnlySet<long>> AsyncJobAsync(Fixture f)
+        {
+            var client = f.Client();
+            var submit = await client.PostAsJsonAsync("/api/v1/jobs/query", new { query = "SELECT id FROM default.main.air1", format = "json" });
+            var submitBody = await submit.Content.ReadAsStringAsync();
+            submit.StatusCode.ShouldBe(HttpStatusCode.Accepted, submitBody);
+            string jobId;
+            using (var accepted = JsonDocument.Parse(submitBody))
+            {
+                jobId = accepted.RootElement.GetProperty("id").GetString()!;
+            }
+
+            for (var attempt = 0; attempt < 120; attempt++)
+            {
+                var status = await client.GetAsync($"/api/v1/jobs/{jobId}");
+                var statusBody = await status.Content.ReadAsStringAsync();
+                status.StatusCode.ShouldBe(HttpStatusCode.OK, statusBody);
+                using var statusJson = JsonDocument.Parse(statusBody);
+                var state = statusJson.RootElement.GetProperty("state").ToString();
+                if (state is "COMPLETED")
+                {
+                    var result = await client.GetAsync($"/api/v1/jobs/{jobId}/result");
+                    using var rows = await JsonOrFailAsync(result);
+                    return IdsOf(rows.RootElement, columns: null);
+                }
+
+                if (state is "FAILED" or "CANCELLED")
+                {
+                    throw new ShouldAssertException($"the async job ended in state {state}: {statusBody}");
+                }
+
+                await Task.Delay(250);
+            }
+
+            throw new ShouldAssertException("the async job did not complete in time");
+        }
+
+        /// <summary>Governed bulk keyset stream (NDJSON): one row object per line; the trailing <c>_meta</c> line is not a row.</summary>
+        private static async Task<IReadOnlySet<long>> BulkStreamAsync(Fixture f)
+        {
+            var r = await f.Client().PostAsJsonAsync("/api/v1/data/default/main/air1/stream", new { select = new[] { "id" }, includeMetadata = true });
+            var body = await r.Content.ReadAsStringAsync();
+            if (r.StatusCode != HttpStatusCode.OK)
+            {
+                throw new ShouldAssertException($"HTTP {(int)r.StatusCode}: {body}");
+            }
+
+            var ids = new HashSet<long>();
+            foreach (var line in body.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                using var doc = JsonDocument.Parse(line);
+                if (doc.RootElement.TryGetProperty("_meta", out var meta))
+                {
+                    meta.GetProperty("hasMore").GetBoolean().ShouldBeFalse(line);
+                    continue;
+                }
+
+                var value = doc.RootElement.GetProperty("id");
+                ids.Add(value.ValueKind == JsonValueKind.String ? long.Parse(value.GetString()!, System.Globalization.CultureInfo.InvariantCulture) : value.GetInt64());
+            }
+
+            return ids;
+        }
 
         private static async Task<IReadOnlySet<long>> WebSqlAsync(Fixture f)
         {
@@ -308,6 +443,9 @@ public sealed class RowFilterChannelParityTests : IClassFixture<RowFilterChannel
         private readonly string _workDir = Path.Combine(Path.GetTempPath(), "autheris-parity-" + Guid.NewGuid().ToString("N"));
         private WebApplicationFactory<Program>? _factory;
 
+        /// <summary>Rows of the air1 table before any filter (see <see cref="SeedData"/>).</summary>
+        public const int Air1RowCount = 13;
+
         public IReadOnlySet<long> ExpectedIds { get; private set; } = new HashSet<long>();
 
         public async Task InitializeAsync()
@@ -371,7 +509,6 @@ public sealed class RowFilterChannelParityTests : IClassFixture<RowFilterChannel
             client.DefaultRequestHeaders.Add("X-Test-User-Sid", CallerSid);
             client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
             client.DefaultRequestHeaders.Add("X-Test-Group-Sids", ReadersGroupSid);
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
             foreach (var (name, value) in ExtraHeaders)
             {
                 client.DefaultRequestHeaders.Add(name, value);
@@ -444,20 +581,23 @@ WHERE EXISTS (SELECT 1 FROM client c JOIN crane k ON k.serial_number = c.crane_s
             using var scope = _factory!.Services.CreateScope();
             var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
 
-            async Task<TableMetadata> RegisterAsync(TableIdentifier id, params (string Name, string Type)[] columns)
+            async Task<TableMetadata> RegisterAsync(TableIdentifier id, string? primaryKey, params (string Name, string Type)[] columns)
             {
                 await repo.UpsertTableMetadataAsync(new TableMetadata
                 {
                     Table = new Table { Id = Guid.NewGuid(), DisplayName = id.TableName, TableName = id.TableName, SchemaName = id.Schema, SourceType = "PostgreSql", SourceName = "default" },
                     Identifier = id,
+                    PrimaryKeyColumns = primaryKey is null ? Array.Empty<string>() : new[] { primaryKey },
+                    ReplaceKeyDefinition = primaryKey is not null,
                     Columns = columns.Select(c => new TableColumn { ColumnName = c.Name, DataType = c.Type }).ToList()
                 });
                 return (await repo.GetTableMetadataAsync(id))!;
             }
 
-            var air1 = await RegisterAsync(Air1, ("id", "integer"), ("client_id", "integer"), ("value", "real"));
-            var client = await RegisterAsync(ClientTable, ("client_id", "integer"), ("crane_serial_number", "varchar"));
-            await RegisterAsync(Crane, ("serial_number", "varchar"), ("is_delivered", "integer"));
+            // air1 declares its primary key: the governed bulk keyset stream serves only keyed tables.
+            var air1 = await RegisterAsync(Air1, "id", ("id", "integer"), ("client_id", "integer"), ("value", "real"));
+            var client = await RegisterAsync(ClientTable, null, ("client_id", "integer"), ("crane_serial_number", "varchar"));
+            await RegisterAsync(Crane, null, ("serial_number", "varchar"), ("is_delivered", "integer"));
 
             if (UseVirtualFilters)
             {

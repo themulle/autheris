@@ -206,7 +206,7 @@ public sealed partial class SecretFourEyesApprovalTests
         // Without an owner group IT is an eligible approver of ordinary grants; for secret data only owner members and Data Governance decide.
         var h = new Harness(ProtectionClass.Secret);
 
-        var ex = await Should.ThrowAsync<ConsentDecisionException>(() => h.Engine.DecideAsync(h.Approve(Actor("user:it-1", "TenantAdmin"))));
+        var ex = await Should.ThrowAsync<ConsentDecisionException>(() => h.Engine.DecideAsync(h.Approve(Actor("user:it-1", "GatewayAdmin"))));
 
         ex.StatusCode.ShouldBe(403);
         h.Store.Current.Status.ShouldBe("PENDING");
@@ -324,7 +324,7 @@ public sealed partial class SecretFourEyesApprovalTests
 
         var forFirst = await inbox.GetInboxAsync(Dg("user:dg-1"), null, 50);
         var forOther = await inbox.GetInboxAsync(Dg("user:dg-2"), null, 50);
-        var forIt = await inbox.GetInboxAsync(Actor("user:it-1", "TenantAdmin"), null, 50);
+        var forIt = await inbox.GetInboxAsync(Actor("user:it-1", "GatewayAdmin"), null, 50);
 
         forFirst.Items.ShouldBeEmpty();
         forOther.Items.ShouldHaveSingleItem().Request.Status.ShouldBe(SecretFourEyesRule.PendingSecondApproval);
@@ -355,7 +355,7 @@ public sealed partial class SecretFourEyesApprovalTests
 
     private static SecurityPrincipalContext Actor(string sid, string role, IEnumerable<Sid>? groups = null, IEnumerable<Claim>? extraClaims = null)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id"), new(ClaimTypes.Role, role) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.Role, role) };
         claims.AddRange(extraClaims ?? []);
         return new SecurityPrincipalContext
         {

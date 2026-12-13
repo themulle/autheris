@@ -51,7 +51,7 @@ public class PostgreSqlGovernanceRepository : GovernanceRepository
         public static string Enqueue => GovernanceRepository.WebhookOutboxPostgreSql.Enqueue;
         public static string FencedUpdate(string setClause) => GovernanceRepository.WebhookOutboxPostgreSql.FencedUpdate(setClause);
         public static string DeferSubscription => GovernanceRepository.WebhookOutboxPostgreSql.DeferSubscription;
-        public static string ListDeadLetters(WebhookOwnerScope scope) => GovernanceRepository.WebhookOutboxPostgreSql.ListDeadLetters(scope);
+        public static string ListDeadLetters => GovernanceRepository.WebhookOutboxPostgreSql.ListDeadLetters;
         public static string CountPending => GovernanceRepository.WebhookOutboxPostgreSql.CountPending;
         public static string Purge => GovernanceRepository.WebhookOutboxPostgreSql.Purge;
     }
@@ -105,7 +105,7 @@ public class SqlServerGovernanceRepository : GovernanceRepository
         public static string Enqueue => GovernanceRepository.WebhookOutboxSqlServer.Enqueue;
         public static string FencedUpdate(string setClause) => GovernanceRepository.WebhookOutboxSqlServer.FencedUpdate(setClause);
         public static string DeferSubscription => GovernanceRepository.WebhookOutboxSqlServer.DeferSubscription;
-        public static string ListDeadLetters(WebhookOwnerScope scope) => GovernanceRepository.WebhookOutboxSqlServer.ListDeadLetters(scope);
+        public static string ListDeadLetters => GovernanceRepository.WebhookOutboxSqlServer.ListDeadLetters;
         public static string CountPending => GovernanceRepository.WebhookOutboxSqlServer.CountPending;
         public static string Purge => GovernanceRepository.WebhookOutboxSqlServer.Purge;
     }

@@ -29,7 +29,6 @@ public sealed class CdcSubscriptionGovernorClusterTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id"),
             new("exp", DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds().ToString())
         };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
@@ -39,13 +38,15 @@ public sealed class CdcSubscriptionGovernorClusterTests
     private static (CdcSubscriptionGovernor Governor, IAuditLogRepository Audit, ITableAccessResolver Resolver) CreateGovernor(
         IDistributedClusterStateProvider clusterState,
         int maxPerSubject = 2,
-        int maxPerTenant = 3)
+        int maxTotal = 3)
     {
         var options = Options.Create(new GatewayOptions
         {
             GraphQL = new GraphQLOptions
             {
-                MaxSubscriptionsPerSubject = maxPerSubject            }
+                MaxSubscriptionsPerSubject = maxPerSubject,
+                MaxSubscriptions = maxTotal
+            }
         });
 
         var resolver = Substitute.For<ITableAccessResolver>();
@@ -64,10 +65,10 @@ public sealed class CdcSubscriptionGovernorClusterTests
     }
 
     [Fact]
-    public async Task Cluster_OneSubjectAtLimit_OtherSubjectOfSameTenantAdmitted()
+    public async Task Cluster_OneSubjectAtLimit_OtherSubjectAdmitted()
     {
         var clusterState = new InMemoryClusterStateProvider();
-        var (governor, audit, resolver) = CreateGovernor(clusterState, maxPerSubject: 2, maxPerTenant: 10);
+        var (governor, audit, resolver) = CreateGovernor(clusterState, maxPerSubject: 2, maxTotal: 10);
 
         var user1 = CreateUser("S-1-USER1");
         var user2 = CreateUser("S-1-USER2");
@@ -83,16 +84,16 @@ public sealed class CdcSubscriptionGovernorClusterTests
             governor.AdmitAsync(user1, "cdc_orders", table, resolver, audit, CancellationToken.None, transportGate: Gate));
         ex.Errors[0].Code.ShouldBe("TOO_MANY_REQUESTS");
 
-        // User 2 from the SAME tenant is admitted
+        // User 2 is admitted
         await using var l3 = await governor.AdmitAsync(user2, "cdc_orders", table, resolver, audit, CancellationToken.None, transportGate: Gate);
         l3.ShouldNotBeNull();
     }
 
     [Fact]
-    public async Task Cluster_TenantCapExceeded_Denied()
+    public async Task Cluster_GlobalCapExceeded_Denied()
     {
         var clusterState = new InMemoryClusterStateProvider();
-        var (governor, audit, resolver) = CreateGovernor(clusterState, maxPerSubject: 5, maxPerTenant: 3);
+        var (governor, audit, resolver) = CreateGovernor(clusterState, maxPerSubject: 5, maxTotal: 3);
 
         var table = new TableIdentifier("default", "public", "orders");
 
@@ -100,7 +101,7 @@ public sealed class CdcSubscriptionGovernorClusterTests
         await using var l2 = await governor.AdmitAsync(CreateUser("S-1-U2"), "cdc_orders", table, resolver, audit, CancellationToken.None, transportGate: Gate);
         await using var l3 = await governor.AdmitAsync(CreateUser("S-1-U3"), "cdc_orders", table, resolver, audit, CancellationToken.None, transportGate: Gate);
 
-        // Fourth across tenant exceeds MaxSubscriptionsPerTenant (3)
+        // Fourth subscription exceeds MaxSubscriptions (3)
         var ex = await Should.ThrowAsync<GraphQLException>(() =>
             governor.AdmitAsync(CreateUser("S-1-U4"), "cdc_orders", table, resolver, audit, CancellationToken.None, transportGate: Gate));
         ex.Errors[0].Code.ShouldBe("TOO_MANY_REQUESTS");
@@ -115,11 +116,11 @@ public sealed class CdcSubscriptionGovernorClusterTests
         clusterState.TryAcquireSlotAsync(Arg.Is<string>(k => k.Contains("S-1-USER")), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<bool?>(true));
 
-        // Slot 2 (tenant cap) fails
+        // Slot 2 (global cap) fails
         clusterState.TryAcquireSlotAsync(Arg.Is<string>(k => !k.Contains("S-1-USER")), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<bool?>(false));
 
-        var (governor, audit, resolver) = CreateGovernor(clusterState, maxPerSubject: 5, maxPerTenant: 5);
+        var (governor, audit, resolver) = CreateGovernor(clusterState, maxPerSubject: 5, maxTotal: 5);
         var table = new TableIdentifier("default", "public", "orders");
 
         var ex = await Should.ThrowAsync<GraphQLException>(() =>
@@ -138,7 +139,7 @@ public sealed class CdcSubscriptionGovernorClusterTests
     {
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
         var clusterState = new InMemoryClusterStateProvider(time);
-        const string setKey = "cdc:subs:tenant-test";
+        const string setKey = "cdc:subs:v2";
 
         // Crashed instance acquired a slot with a very short TTL (50 ms)
         var acquired = await clusterState.TryAcquireSlotAsync(setKey, "crashed-guid", 1, TimeSpan.FromMilliseconds(50));

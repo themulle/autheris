@@ -95,9 +95,7 @@ public sealed class LineageModuleTests
         services.AddLogging();
         services.AddSingleton(graphStore);
         services.AddSingleton<IHostEnvironment>(new StubHostEnvironment(Environments.Production));
-        services.AddSingleton(Options.Create(new GatewayOptions
-        {
-        }));
+        services.AddSingleton(Options.Create(new GatewayOptions()));
 
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -174,7 +172,7 @@ public sealed class LineageModuleTests
                     services.AddAuthentication(HeaderTestAuthHandler.SchemeName)
                         .AddScheme<AuthenticationSchemeOptions, HeaderTestAuthHandler>(HeaderTestAuthHandler.SchemeName, _ => { });
                     services.AddAuthorization(o =>
-                        o.AddPolicy(LineageEndpoints.GovernanceAdminPolicy, p => p.RequireRole("GovernanceAdmin", "ClusterAdmin")));
+                        o.AddPolicy(LineageEndpoints.GovernanceAdminPolicy, p => p.RequireRole("GovernanceAdmin", "GatewayAdmin")));
                     services.AddSingleton(lineageClient);
                     services.AddRequestContext();
                     services.AddAuditWriterOver(auditRepo);
@@ -279,7 +277,6 @@ public sealed class LineageModuleTests
                 OpenLineageApiKey = "kv://openlineage-api-key"
             }),
             logger,
-            Options.Create(new GatewayOptions()),
             new StubHostEnvironment(Environments.Production),
             secretProvider: new StubKeyVaultSecretProvider(secretKey));
 
@@ -288,7 +285,7 @@ public sealed class LineageModuleTests
             DateTimeOffset.UtcNow,
             "https://github.com/themulle/gql/autheris",
             "https://openlineage.io/spec/1-0-2/OpenLineage.json",
-            new { @namespace = "tenant-a", name = "sync" },
+            new { @namespace = "default", name = "sync" },
             [],
             []));
 
@@ -466,8 +463,7 @@ public sealed class LineageModuleTests
 
             var identity = new ClaimsIdentity([
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LINEAGE-TEST"),
-                new Claim(ClaimTypes.Role, roleHeader.ToString()),
-                new Claim("tenant_id", "tenant-alpha")
+                new Claim(ClaimTypes.Role, roleHeader.ToString())
             ], SchemeName);
 
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));

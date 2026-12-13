@@ -25,7 +25,7 @@ public sealed class CatalogDiscoveryPipelineGuardTests
     {
         var tables = Wp0.Tables(engineOutput);
         var consents = Wp0.Consents();
-        var options = Wp0.Options([]);
+        var options = Wp0.Options();
         // The real service with the engine-output seam: the shape step inside the service is what these tests guard.
         var visibility = CatalogVisibilityTestFactory.Create(
             tables, consents, options, engineOutput: (_, _, _) => Task.FromResult<IReadOnlyList<TableMetadata>>(engineOutput));
@@ -34,7 +34,7 @@ public sealed class CatalogDiscoveryPipelineGuardTests
     }
 
     private static RequestContext Subject() => Wp0.Context(Wp0.User("S-USER"));
-    private static RequestContext ClusterAdmin() => Wp0.Context(Wp0.User("S-ADMIN", ["ClusterAdmin"]));
+    private static RequestContext GatewayAdmin() => Wp0.Context(Wp0.User("S-ADMIN", ["GatewayAdmin"]));
 
     [Fact]
     public async Task List_Detail_Search_NonAdminRowWithoutRecognisedView_DoesNotExist()
@@ -54,6 +54,6 @@ public sealed class CatalogDiscoveryPipelineGuardTests
     {
         var service = Service(Row("unmarked_t", CatalogView.Unmarked));
 
-        (await service.ListDatasetsAsync(ClusterAdmin())).Select(d => d.Table).ShouldBe(["unmarked_t"]);
+        (await service.ListDatasetsAsync(GatewayAdmin())).Select(d => d.Table).ShouldBe(["unmarked_t"]);
     }
 }

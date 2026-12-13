@@ -33,7 +33,7 @@ public sealed class NoLegacyErrorBodiesPart3Tests
         var ctx = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim("sub", "S-1-5-21-77"), new Claim("tenant_id", "home")], "Bearer"))
+                [new Claim("sub", "S-1-5-21-77")], "Bearer"))
         };
         ctx.Connection.RemoteIpAddress = IPAddress.Parse("10.1.2.3");
         ctx.Response.Body = new MemoryStream();
@@ -139,20 +139,5 @@ public sealed class NoLegacyErrorBodiesPart3Tests
         r.Body.GetProperty("code").GetString().ShouldBe("PAYLOAD_TOO_LARGE");
         r.Body.GetProperty("detail").GetString()!.ShouldNotContain("\n");
         r.Body.TryGetProperty("error", out _).ShouldBeFalse();
-    }
-
-    [Theory]
-    [InlineData(StatusCodes.Status400BadRequest, "INVALID_TENANT_ID")]
-    public async Task TenantRegistryAdmin_Invalid_Id_Is_A_Governed_Problem_Without_Echo(int status, string code)
-    {
-        var registry = Substitute.For<ITenantRegistry>();
-        var ctx = Authenticated();
-        ctx.User = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("sub", "S-1-5-21-ADMIN1"), new Claim("tenant_id", "home"), new Claim(ClaimTypes.Role, "ClusterAdmin")], "Bearer"));
-
-        var result = await TenantRegistryAdminEndpoints.ResolveCollisionAsync(
-null, ctx, registry, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()), default);
-
-        ShouldBeGovernedProblem(await Execute(result), status, code);
     }
 }

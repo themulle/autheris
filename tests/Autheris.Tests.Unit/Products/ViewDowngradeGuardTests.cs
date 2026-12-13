@@ -64,7 +64,6 @@ public sealed class ViewDowngradeGuardTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -111,7 +110,7 @@ public sealed class ViewDowngradeGuardTests
     public async Task It_refused()
     {
         var (guard, _, audit, product) = Build();
-        var itCaller = Caller(ItSid, "TenantAdmin");
+        var itCaller = Caller(ItSid, "GatewayAdmin");
 
         var ex = await Should.ThrowAsync<ProductException>(() => guard.GuardAndAuditAsync(
             itCaller,

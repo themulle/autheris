@@ -81,7 +81,9 @@ public sealed partial class ProtectionSnapshotProviderTests
         var notifier = new LocalChangeNotifier();
         var tableId = Guid.NewGuid();
         var tableIdent = new TableIdentifier("fin", "dbo", "ledger");
-        var metaRepo = new FakeTableMetadataRepository(MakeTable(tableId, tableIdent, ["amount"]));
+        var coldTableId = Guid.NewGuid();
+        var coldIdent = new TableIdentifier("fin", "dbo", "journal");
+        var metaRepo = new FakeTableMetadataRepository(MakeTable(tableId, tableIdent, ["amount"]), MakeTable(coldTableId, coldIdent, ["amount"]));
         var domainRepo = new FakeGovernanceDomainRepository(notifier, time);
         domainRepo.SetContainer(tableId, new ContainerDefaults(
             new ContainerRef(ContainerKind.Domain, Guid.NewGuid()),
@@ -105,7 +107,7 @@ public sealed partial class ProtectionSnapshotProviderTests
             notifier,
             time);
 
-        // Warm cache for TenantA, fail closed when epoch store errors past poll window.
+        // Warm cache, fail closed when epoch store errors past poll window.
         (await sut.GetAsync(tableIdent)).TableClass.ShouldBe(ProtectionClass.Internal);
         time.Advance(TimeSpan.FromSeconds(3));
         domainRepo.EpochFailure = new InvalidOperationException("epoch db unreachable");
@@ -114,21 +116,19 @@ public sealed partial class ProtectionSnapshotProviderTests
 
         // Cold read failure on domain repository propagates instead of defaulting to Open/Public.
         domainRepo.DomainFailure = new InvalidOperationException("protection db failure");
-        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(tableIdent).AsTask());
+        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(coldIdent).AsTask());
         domainRepo.DomainFailure = null;
 
         // Metadata repository failure propagates cleanly.
         metaRepo.Failure = new InvalidOperationException("catalog table read failure");
-        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(tableIdent).AsTask());
+        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(coldIdent).AsTask());
         metaRepo.Failure = null;
 
         // Catalog version failure propagates cleanly.
         catalogVersion.Failure = new InvalidOperationException("catalog version unreachable");
-        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(tableIdent).AsTask());
+        await Should.ThrowAsync<InvalidOperationException>(() => sut.GetAsync(coldIdent).AsTask());
 
-        // Invalid TenantId and invalid TableIdentifier fail closed.
-        await Should.ThrowAsync<ArgumentException>(() => sut.GetAsync(tableIdent).AsTask());
-        await Should.ThrowAsync<ArgumentException>(() => sut.GetAsync(tableIdent).AsTask());
+        // An invalid TableIdentifier fails closed.
         await Should.ThrowAsync<ArgumentException>(() => sut.GetAsync(new TableIdentifier("", "dbo", "ledger")).AsTask());
     }
 
@@ -354,9 +354,9 @@ public sealed partial class ProtectionSnapshotProviderTests
     private sealed class FakeGovernanceDomainRepository(IGovernanceChangeNotifier notifier, TimeProvider time)
         : IGovernanceDomainRepository, IGovernanceEpochStore
     {
-        private readonly ConcurrentDictionary<(string Tenant, Guid TableId), ContainerDefaults> _containers = new();
-        private readonly ConcurrentDictionary<(string Tenant, Guid TableId), (ObjectProtection? Table, Dictionary<string, ObjectProtection> Columns)> _protection = new();
-        private readonly ConcurrentDictionary<string, long> _epochs = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<Guid, ContainerDefaults> _containers = new();
+        private readonly ConcurrentDictionary<Guid, (ObjectProtection? Table, Dictionary<string, ObjectProtection> Columns)> _protection = new();
+        private long _epoch;
 
         public Exception? EpochFailure { get; set; }
         public Exception? DomainFailure { get; set; }
@@ -368,10 +368,10 @@ public sealed partial class ProtectionSnapshotProviderTests
         public Task<long> GetEpochAsync(CancellationToken ct = default) =>
             EpochFailure is { } ex
                 ? Task.FromException<long>(ex)
-                : Task.FromResult(_epochs.GetValueOrDefault(tenant.Value, 0L));
+                : Task.FromResult(Interlocked.Read(ref _epoch));
 
         public Task<long> BumpEpochAsync(CancellationToken ct = default) =>
-            Task.FromResult(_epochs.AddOrUpdate(tenant.Value, 1, static (_, e) => e + 1));
+            Task.FromResult(Interlocked.Increment(ref _epoch));
 
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
             Guid tableId,

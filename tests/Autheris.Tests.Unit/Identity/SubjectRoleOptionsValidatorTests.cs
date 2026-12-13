@@ -23,8 +23,8 @@ public sealed class SubjectRoleOptionsValidatorTests
             UserKeyClaim = "sub",
             GroupSource = RealmGroupSource.Resolver,
             ResolverChain = ["subject-roles"],
-            AllowedGatewayRoles = ["TenantAdmin", "GovernanceAdmin"],
-            SubjectRoles = entries.Length > 0 ? [.. entries] : [Entry("system:serviceaccount:data:dbt", "TenantAdmin")]
+            AllowedGatewayRoles = ["Consumer", "GovernanceAdmin"],
+            SubjectRoles = entries.Length > 0 ? [.. entries] : [Entry("system:serviceaccount:data:dbt", "Consumer")]
         };
         tweak?.Invoke(realm);
         return new IdentityRealmsOptions { Realms = new(StringComparer.OrdinalIgnoreCase) { ["workload"] = realm } };
@@ -40,7 +40,7 @@ public sealed class SubjectRoleOptionsValidatorTests
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public void Startup_EmptySubject_Fails(string subject) => Fails(Options(null, Entry(subject, "TenantAdmin"))).ShouldBeTrue();
+    public void Startup_EmptySubject_Fails(string subject) => Fails(Options(null, Entry(subject, "Consumer"))).ShouldBeTrue();
 
     [Theory]
     [InlineData("*")]
@@ -51,18 +51,18 @@ public sealed class SubjectRoleOptionsValidatorTests
     [InlineData("a^b")]
     [InlineData("a$b")]
     [InlineData("a|b")]
-    public void Startup_WildcardCharacters_Fails(string subject) => Fails(Options(null, Entry(subject, "TenantAdmin"))).ShouldBeTrue();
+    public void Startup_WildcardCharacters_Fails(string subject) => Fails(Options(null, Entry(subject, "Consumer"))).ShouldBeTrue();
 
     [Fact]
     public void Startup_PaddedOrControlSubject_Fails()
     {
-        Fails(Options(null, Entry(" a", "TenantAdmin"))).ShouldBeTrue();
-        Fails(Options(null, Entry("a\nb", "TenantAdmin"))).ShouldBeTrue();
+        Fails(Options(null, Entry(" a", "Consumer"))).ShouldBeTrue();
+        Fails(Options(null, Entry("a\nb", "Consumer"))).ShouldBeTrue();
     }
 
     [Fact]
     public void Startup_DuplicateSubject_Fails() =>
-        Fails(Options(null, Entry("a:b", "TenantAdmin"), Entry("a:b", "GovernanceAdmin"))).ShouldBeTrue();
+        Fails(Options(null, Entry("a:b", "Consumer"), Entry("a:b", "GovernanceAdmin"))).ShouldBeTrue();
 
     [Fact]
     public void Startup_UnknownRole_Fails() => Fails(Options(null, Entry("a:b", "Wizard"))).ShouldBeTrue();
@@ -81,10 +81,10 @@ public sealed class SubjectRoleOptionsValidatorTests
     [Fact]
     public void Startup_LimitsExceeded_Fails()
     {
-        var many = Enumerable.Range(0, 33).Select(i => Entry($"s:{i}", "TenantAdmin")).ToArray();
+        var many = Enumerable.Range(0, 33).Select(i => Entry($"s:{i}", "Consumer")).ToArray();
         Fails(Options(null, many)).ShouldBeTrue();
-        Fails(Options(null, Entry("a:b", [.. Enumerable.Repeat("TenantAdmin", 9)]))).ShouldBeTrue();
-        Fails(Options(null, Entry(new string('x', 257), "TenantAdmin"))).ShouldBeTrue();
+        Fails(Options(null, Entry("a:b", [.. Enumerable.Repeat("Consumer", 9)]))).ShouldBeTrue();
+        Fails(Options(null, Entry(new string('x', 257), "Consumer"))).ShouldBeTrue();
     }
 
     [Fact]
@@ -99,41 +99,32 @@ public sealed class SubjectRoleOptionsValidatorTests
         Fails(Options(r => r.ResolverChain = ["scim-store"])).ShouldBeTrue();
 
     [Fact]
-    public void Startup_NonFixedTenantBinding_Fails()
-    {
-        Fails(Options(r => r.FixedTenantId = null)).ShouldBeTrue();
-        Fails(Options(r =>
-        {
-        })).ShouldBeTrue();
-    }
-
-    [Fact]
     public void Startup_NonResolverGroupSource_Fails() => Fails(Options(r => r.GroupSource = RealmGroupSource.Token)).ShouldBeTrue();
 
     [Fact]
-    public void Startup_ClusterAdminWithoutOptInFlag_Fails() =>
-        Fails(Options(r => r.AllowedGatewayRoles = ["ClusterAdmin"], Entry("a:b", "ClusterAdmin"))).ShouldBeTrue();
+    public void Startup_GatewayAdminWithoutOptInFlag_Fails() =>
+        Fails(Options(r => r.AllowedGatewayRoles = ["GatewayAdmin"], Entry("a:b", "GatewayAdmin"))).ShouldBeTrue();
 
     [Fact]
-    public void Startup_ClusterAdminWithoutCeilingEntry_Fails() =>
-        Fails(Options(r => r.AllowPrivilegedSubjectRoles = true, Entry("a:b", "ClusterAdmin"))).ShouldBeTrue();
+    public void Startup_GatewayAdminWithoutCeilingEntry_Fails() =>
+        Fails(Options(r => r.AllowPrivilegedSubjectRoles = true, Entry("a:b", "GatewayAdmin"))).ShouldBeTrue();
 
     [Fact]
-    public void Startup_ClusterAdminWithoutAudiences_Fails() =>
+    public void Startup_GatewayAdminWithoutAudiences_Fails() =>
         Fails(Options(r =>
         {
-            r.AllowedGatewayRoles = ["ClusterAdmin"];
+            r.AllowedGatewayRoles = ["GatewayAdmin"];
             r.AllowPrivilegedSubjectRoles = true;
             r.Audiences = [];
-        }, Entry("a:b", "ClusterAdmin"))).ShouldBeTrue();
+        }, Entry("a:b", "GatewayAdmin"))).ShouldBeTrue();
 
     [Fact]
-    public void Startup_ClusterAdminWithFlagAndFixedTenant_Succeeds() =>
+    public void Startup_GatewayAdminWithFlag_Succeeds() =>
         Fails(Options(r =>
         {
-            r.AllowedGatewayRoles = ["ClusterAdmin"];
+            r.AllowedGatewayRoles = ["GatewayAdmin"];
             r.AllowPrivilegedSubjectRoles = true;
-        }, Entry("a:b", "ClusterAdmin"))).ShouldBeFalse();
+        }, Entry("a:b", "GatewayAdmin"))).ShouldBeFalse();
 
     [Fact]
     public void Startup_PrivilegedFlagWithoutMapping_Fails() =>

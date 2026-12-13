@@ -97,7 +97,7 @@ public abstract class CacheCoherenceClusterTests : IAsyncLifetime
         var salary = storedMeta.Columns.Single(c => c.ColumnName == "salary");
         var columnWrite = await Store.Services.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>().ApplyAsync(
             new Autheris.Application.Governance.Classification.ColumnClassificationWrite(
-salary.Id.ToString(), ClassificationSource.Admin, Actor.Value, null, [], [],
+                ClassificationScopes.Local, salary.Id.ToString(), ClassificationSource.Admin, Actor.Value, null, [], [],
                 new Autheris.Application.Governance.Classification.ProtectionEdit(ProtectionClass.Secret, "PII_SALARY"),
                 OwnSourceRemovalsOnly: false, DryRun: false, DateTimeOffset.UtcNow));
         columnWrite.Outcome.ShouldBe(Autheris.Application.Governance.Classification.ColumnWriteOutcome.Applied);
@@ -126,11 +126,6 @@ salary.Id.ToString(), ClassificationSource.Admin, Actor.Value, null, [], [],
         observed2.ShouldNotBeNull();
         observed2.TableClass.ShouldBe(ProtectionClass.Secret);
         observed2.Columns["salary"].ShouldBe(new ColumnProtection(ProtectionClass.Secret, "PII_SALARY"));
-
-        // Other tenants remain isolated and unassigned (fail closed).
-        var tenantBSnap = await sp2.GetAsync(tableIdent);
-        tenantBSnap.TableClass.ShouldBe(ProtectionClass.Confidential);
-        tenantBSnap.Visibility.ShouldBe(CatalogVisibilityMode.OnRequest);
     }
 }
 

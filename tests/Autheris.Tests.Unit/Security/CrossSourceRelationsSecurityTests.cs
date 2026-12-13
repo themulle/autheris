@@ -37,8 +37,7 @@ public sealed class CrossSourceRelationsSecurityTests
         {
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.NameIdentifier, sid),
-            new Claim("sub", sid),
-            new Claim("tenant_id")
+            new Claim("sub", sid)
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
@@ -310,9 +309,9 @@ public sealed class CrossSourceRelationsSecurityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task T_SEC_DATA75_04_TenancyAndPrincipalIsolation_PreservedAcrossBoundary()
+    public async Task T_SEC_DATA75_04_PrincipalIsolation_PreservedAcrossBoundary()
     {
-        // SEC-DATA75-04: Cross source child execution receives caller's tenant and principal without elevation
+        // SEC-DATA75-04: Cross source child execution receives the caller's principal without elevation
         var ordersMeta = CreateOrdersMetadata();
         var customersMeta = CreateCustomersMetadata();
 

@@ -23,7 +23,7 @@ using static Autheris.Tests.Unit.Mcp.ScopeLevelTestKit;
 
 /// <summary>
 /// Issue #127: <c>describe_dataset</c> value profiles and synthetic samples follow the column level the data path resolves for
-/// the caller's token scopes (base rule plus scope rules, Deny-effect consents, tenant, failure modes).
+/// the caller's token scopes (base rule plus scope rules, Deny-effect consents, failure modes).
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class McpDatasetCatalogScopeLevelTests
@@ -139,10 +139,7 @@ public sealed class McpDatasetCatalogScopeLevelTests
         await Should.ThrowAsync<OperationCanceledException>(() => DescribeAsync(catalog, WithScopes()));
     }
 
-
-    // ST-6: a consent of another tenant never grants.
-
-    // ST-9: only canonical ClusterAdmin and GovernanceAdmin are treated as admin.
+    // ST-9: only canonical GatewayAdmin and GovernanceAdmin are treated as admin.
 
     // The raw column meta accepted_values is never emitted in describe_dataset; descriptive keys stay.
     [Fact]
@@ -264,7 +261,7 @@ public sealed class McpDatasetCatalogScopeLevelTests
         services.AddSingleton(Substitute.For<IGatewayExecutionService>());
         services.AddSingleton(Substitute.For<IAuditLogRepository>());
         services.AddSingleton<IConsentResolutionService>(spy);
-        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new GatewayOptions { Catalog = new Autheris.Domain.Options.DataCatalogOptions { SharedTables = [table.Identifier.ToString()] } }));
+        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new GatewayOptions()));
         services.AddScoped<Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService, Autheris.Application.Catalog.Services.CatalogVisibilityService>();
         services.AddScoped<IMcpDatasetCatalog, McpDatasetCatalog>();
         services.AddScoped<IQueryAnalysisService, QueryAnalysisService>();
@@ -355,26 +352,15 @@ public sealed class McpDatasetCatalogScopeLevelTests
     }
 
     [Fact]
-    public async Task Describe_ForeignTenantAllowConsent_DoesNotGrant()
-    {
-        var table = CreateTable();
-        var catalog = CreateCatalog(table, [Allow(), Allow()]);
-
-        var description = await DescribeAsync(catalog, WithScopes());
-        description.Columns.ShouldAllBe(c => c.ValueProfile == null);
-        Json(description).ShouldNotContain("SENTINEL_");
-    }
-
-    [Fact]
-    public async Task Describe_Admin_ForwardAuthClusterAdminRole_IsNotAdmin()
+    public async Task Describe_Admin_ForwardAuthGatewayAdminRole_IsNotAdmin()
     {
         var table = CreateTable();
         var catalog = CreateCatalog(table, [Allow(), DenyEffect(Rule("grade", ColumnAccessLevel.Deny))],
-            gatewayOptions: Autheris.Tests.Unit.Catalog.Wp0.Options("sales.public.orders"));
+            gatewayOptions: Autheris.Tests.Unit.Catalog.Wp0.Options());
 
-        var forwardAuth = Principal(authenticationType: "ForwardAuth", roles: ["ClusterAdmin"]);
+        var forwardAuth = Principal(authenticationType: "ForwardAuth", roles: ["GatewayAdmin"]);
         Grade(await DescribeAsync(catalog, forwardAuth))?.ValueProfile.ShouldBeNull();
-        ShouldShowNoValues(await DescribeAsync(catalog, Principal(roles: ["ClusterAdmin"])));
+        ShouldShowNoValues(await DescribeAsync(catalog, Principal(roles: ["GatewayAdmin"])));
         ShouldShowNoValues(await DescribeAsync(catalog, Principal(roles: ["GovernanceAdmin"])));
     }
 }

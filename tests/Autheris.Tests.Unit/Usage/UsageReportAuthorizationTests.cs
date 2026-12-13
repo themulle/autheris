@@ -55,7 +55,7 @@ public sealed class UsageReportAuthorizationTests
         AssertPolicy(endpoints, "/api/v1/me/usage", GatewayPolicies.AuthenticatedCaller);
         AssertPolicy(endpoints, "/api/v1/usage/users", GatewayPolicies.UsageAdmin);
         AssertPolicy(endpoints, "/api/v1/usage/groups", GatewayPolicies.UsageAdmin);
-        AssertPolicy(endpoints, "/api/v1/usage/tenant", GatewayPolicies.UsageAdmin);
+        AssertPolicy(endpoints, "/api/v1/usage/summary", GatewayPolicies.UsageAdmin);
         AssertPolicy(endpoints, "/api/v1/usage/tables/{datasetId}", GatewayPolicies.AuthenticatedCaller);
         AssertPolicy(endpoints, "/api/v1/usage/sources", GatewayPolicies.UsageAdmin);
         AssertPolicy(endpoints, "/api/v1/usage/applications", GatewayPolicies.UsageAdmin);
@@ -92,14 +92,14 @@ public sealed class UsageReportAuthorizationTests
         harness.Repo.NextCursorToReturn = "store-position-1";
 
         // Page 1 as Alice on /usage/users hands out a signed cursor that is not the store position.
-        var first = harness.CreateHttpContext("TenantAdmin", AliceSid.Value, query: [("limit", "1")]);
+        var first = harness.CreateHttpContext("GatewayAdmin", AliceSid.Value, query: [("limit", "1")]);
         var (firstStatus, firstBody) = await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(
             first, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), first);
         firstStatus.ShouldBe(StatusCodes.Status200OK);
         harness.Repo.LastLimitSeen.ShouldBe(1);
         using var firstDoc = JsonDocument.Parse(firstBody);
         var cursor = firstDoc.RootElement.GetProperty("nextCursor").GetString()!;
-        cursor.ShouldStartWith("l1.");
+        cursor.ShouldStartWith("l2.");
         cursor.ShouldNotContain("store-position-1");
         firstDoc.RootElement.TryGetProperty("truncated", out _).ShouldBeFalse();
 
@@ -116,16 +116,15 @@ public sealed class UsageReportAuthorizationTests
 
         // The same caller, route and filters resume at the store position.
         harness.Repo.NextCursorToReturn = null;
-        (await ReplayAsync("TenantAdmin", AliceSid.Value, "users")).Status.ShouldBe(StatusCodes.Status200OK);
+        (await ReplayAsync("GatewayAdmin", AliceSid.Value, "users")).Status.ShouldBe(StatusCodes.Status200OK);
         harness.Repo.LastCursorSeen.ShouldBe("store-position-1");
 
-        // Other caller, other route, other filter and other tenant are all one uniform 400.
+        // Other caller, other route and other filter are all one uniform 400.
         var replays = new[]
         {
-            await ReplayAsync("TenantAdmin", BobSid.Value, "users"),
-            await ReplayAsync("TenantAdmin", AliceSid.Value, "sources"),
-            await ReplayAsync("TenantAdmin", AliceSid.Value, "users", ("dataSource", "pg-other")),
-            await ReplayAsync("TenantAdmin", AliceSid.Value, "users"),
+            await ReplayAsync("GatewayAdmin", BobSid.Value, "users"),
+            await ReplayAsync("GatewayAdmin", AliceSid.Value, "sources"),
+            await ReplayAsync("GatewayAdmin", AliceSid.Value, "users", ("dataSource", "pg-other")),
         };
         foreach (var (status, body) in replays)
         {
@@ -147,14 +146,14 @@ public sealed class UsageReportAuthorizationTests
             [("limit", "0")], [("limit", "201")], [("limit", "abc")], [("pageSize", "5")], [("offset", "5")],
         })
         {
-            var ctx = harness.CreateHttpContext("TenantAdmin", AliceSid.Value, query: query);
+            var ctx = harness.CreateHttpContext("GatewayAdmin", AliceSid.Value, query: query);
             var (status, body) = await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(
                 ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), ctx);
             status.ShouldBe(StatusCodes.Status400BadRequest);
             body.ShouldContain("INVALID_QUERY");
         }
 
-        var okCtx = harness.CreateHttpContext("TenantAdmin", AliceSid.Value, query: [("limit", "200")]);
+        var okCtx = harness.CreateHttpContext("GatewayAdmin", AliceSid.Value, query: [("limit", "200")]);
         (await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(
             okCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), okCtx)).Status.ShouldBe(StatusCodes.Status200OK);
         harness.Repo.LastLimitSeen.ShouldBe(200);
@@ -165,35 +164,13 @@ public sealed class UsageReportAuthorizationTests
     {
         var consumer = BuildPrincipal("Consumer", AliceSid.Value);
         var govAdmin = BuildPrincipal("GovernanceAdmin", AliceSid.Value);
-        var tenantAdmin = BuildPrincipal("TenantAdmin", AliceSid.Value);
-        var clusterAdmin = BuildPrincipal("ClusterAdmin", AliceSid.Value);
+        var gatewayAdmin = BuildPrincipal("GatewayAdmin", AliceSid.Value);
 
         GatewayPolicies.HasAnyRole(consumer, GatewayPolicies.UsageAdminRoles).ShouldBeFalse();
         GatewayPolicies.HasAnyRole(govAdmin, GatewayPolicies.UsageAdminRoles).ShouldBeFalse();
-        GatewayPolicies.HasAnyRole(tenantAdmin, GatewayPolicies.UsageAdminRoles).ShouldBeTrue();
-        GatewayPolicies.HasRole(clusterAdmin, Autheris.Domain.Security.GatewayRole.GatewayAdmin).ShouldBeTrue();
-        Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(clusterAdmin).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Cross_tenant_query_forbidden_for_non_cluster_admin()
-    {
-        var harness = new ReportHarness();
-        var ctx = harness.CreateHttpContext("TenantAdmin", AliceSid.Value);
-        ctx.Request.Headers["X-Tenant-ID"] = "tenant-b";
-
-        Should.Throw<CrossTenantHeaderException>(() => SecurityContextFactory.CreateFromHttpContext(ctx));
-    }
-
-    [Fact]
-    public async Task ClusterAdmin_WithoutHeader_AdminReport_Is400()
-    {
-        var harness = new ReportHarness();
-        var ctx = harness.CreateHttpContext("ClusterAdmin", AliceSid.Value);
-
-        var res = await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None);
-
-        (await ExecuteAsync(res, ctx)).Status.ShouldBe(StatusCodes.Status400BadRequest);
+        GatewayPolicies.HasAnyRole(gatewayAdmin, GatewayPolicies.UsageAdminRoles).ShouldBeTrue();
+        GatewayPolicies.HasRole(gatewayAdmin, Autheris.Domain.Security.GatewayRole.GatewayAdmin).ShouldBeTrue();
+        Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(gatewayAdmin).ShouldBeTrue();
     }
 
     [Theory]
@@ -207,7 +184,7 @@ public sealed class UsageReportAuthorizationTests
         // SEC-1625-23
         var harness = new ReportHarness();
         harness.Repo.Rows.Add(MakeRow(Today, "pg-main", tableId: "default.sales.orders", allowCount: 5, queries: 5));
-        var ctx = WithTenantHeader(harness.CreateHttpContext("ClusterAdmin", AliceSid.Value));
+        var ctx = WithSecurityContext(harness.CreateHttpContext("GatewayAdmin", AliceSid.Value));
 
         var res = await UsageEndpoints.HandleTableReportAsync(datasetId, ctx, harness.Service, harness.Options, null, null, null, null, null, null, CancellationToken.None);
 
@@ -216,27 +193,19 @@ public sealed class UsageReportAuthorizationTests
         body.ShouldNotContain("sales");
     }
 
-    private static DefaultHttpContext WithTenantHeader(DefaultHttpContext ctx)
+    private static DefaultHttpContext WithSecurityContext(DefaultHttpContext ctx)
     {
         ctx.Items[SecurityPrincipalContext.ItemKey] = SecurityContextFactory.CreateFromHttpContext(ctx);
         return ctx;
     }
 
     [Fact]
-    public async Task Cluster_admin_requires_explicit_tenant_and_can_read_any_tenant()
+    public async Task Gateway_admin_reads_the_user_report()
     {
         var harness = new ReportHarness();
         harness.Repo.Rows.Add(MakeRow(Today, "pg-main", userKey: BobSid.Value, allowCount: 4, queries: 4));
 
-        var missingUsersCtx = harness.CreateHttpContext("ClusterAdmin", AliceSid.Value);
-        (await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(missingUsersCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), missingUsersCtx))
-            .Status.ShouldBe(StatusCodes.Status400BadRequest);
-
-        var missingEraseCtx = harness.CreateHttpContext("ClusterAdmin", AliceSid.Value);
-        (await ExecuteAsync(await UsageEndpoints.HandleEraseUserAsync(BobSid.Value, missingEraseCtx, harness.Service, CancellationToken.None), missingEraseCtx))
-            .Status.ShouldBe(StatusCodes.Status400BadRequest);
-
-        var okCtx = WithTenantHeader(harness.CreateHttpContext("ClusterAdmin", AliceSid.Value));
+        var okCtx = WithSecurityContext(harness.CreateHttpContext("GatewayAdmin", AliceSid.Value));
         var (status, body) = await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(okCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), okCtx);
         status.ShouldBe(StatusCodes.Status200OK);
         using var doc = JsonDocument.Parse(body);
@@ -354,7 +323,6 @@ public sealed class UsageReportAuthorizationTests
         {
             new(ClaimTypes.PrimarySid, sid),
             new("sub", sid),
-            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         if (groupSids is { Count: > 0 })

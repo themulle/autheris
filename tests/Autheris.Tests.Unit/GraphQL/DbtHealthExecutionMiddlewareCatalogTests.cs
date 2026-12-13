@@ -205,11 +205,11 @@ public class DbtHealthExecutionMiddlewareCatalogTests
     [Trait("Category", "Security")]
     public async Task DbtHealthMiddleware_UnmappedCatalogModelGuessedKey_ReturnsTableInQuarantine()
     {
-        // No manifest mapping: the circuit breaker stores the model's health under (tenant, "default", model).
+        // No manifest mapping: the circuit breaker stores the model's health under ("default", "default", model).
         var principal = Caller();
         var json = await ExecuteAsync(
             "{ salesOrders { id } }",
-            QuarantinedOnly(new TableIdentifier("default", "orders")),
+            QuarantinedOnly(new TableIdentifier("default", "default", "orders")),
             AllowingResolver(principal),
             principal);
 
@@ -222,9 +222,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
     {
         // A model "status" is quarantined under its fallback key; selecting the column "status" of a healthy table reads no such model.
         var principal = Caller();
-        var circuitBreaker = QuarantinedOnly(
-            new TableIdentifier("default", "status"),
-            new TableIdentifier("default", "default", "status"));
+        var circuitBreaker = QuarantinedOnly(new TableIdentifier("default", "default", "status"));
 
         var json = await ExecuteAsync("{ customers { id status } salesOrders { status } }", circuitBreaker, AllowingResolver(principal), principal);
 
@@ -240,7 +238,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
         var principal = Caller();
         var json = await ExecuteAsync(
             "mutation { customers(table: \"orders\") }",
-            QuarantinedOnly(new TableIdentifier("default", "orders")),
+            QuarantinedOnly(new TableIdentifier("default", "default", "orders")),
             AllowingResolver(principal),
             principal);
 
@@ -272,8 +270,8 @@ public class DbtHealthExecutionMiddlewareCatalogTests
             new Dictionary<string, IReadOnlyList<string>>());
         var principal = Caller();
         var circuitBreaker = QuarantinedOnly(
-            new TableIdentifier("default", "orders"),
-            new TableIdentifier("default", "salesOrders"));
+            new TableIdentifier("default", "default", "orders"),
+            new TableIdentifier("default", "default", "salesOrders"));
 
         var json = await ExecuteAsync("{ salesOrders { id } }", circuitBreaker, AllowingResolver(principal), principal, targetMap);
 

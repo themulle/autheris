@@ -43,7 +43,7 @@ public sealed class SystemRevocationConsentEventTests
     private static readonly DateTimeOffset Now = new(2026, 11, 26, 9, 0, 0, TimeSpan.Zero);
 
     private static readonly string[] ThinGrantPayloadProperties =
-        ["tenantId", "requestId", "grantId", "objectId", "status", "version", "workflowMode", "occurredAt", "links"];
+        ["requestId", "grantId", "objectId", "status", "version", "workflowMode", "occurredAt", "links"];
 
     public static TheoryData<string> Dialects() => DialectKit.Names();
 
@@ -68,7 +68,7 @@ public sealed class SystemRevocationConsentEventTests
             nameof(IConsentRepository.GetActiveGrantsForSubjectsAsync) => Task.FromResult<IReadOnlyList<Consent>>([data, unmask]),
             nameof(IConsentRepository.RevokeSystemConsentByIdAsync) =>
                 repo.RevokeSystemConsentByIdAsync(
-(Guid)args[1]!, (Sid)args[2]!, (string)args[3]!, (SystemRevocationKind)args[4]!, (Guid?)args[5], (CancellationToken)args[6]!),
+                    (Guid)args![0]!, (Sid)args[1]!, (string)args[2]!, (SystemRevocationKind)args[3]!, (Guid?)args[4], (CancellationToken)args[5]!),
             _ => NullFake.UseDefault
         });
         var sut = new GrantRevocationService(
@@ -82,7 +82,6 @@ public sealed class SystemRevocationConsentEventTests
         events.Count.ShouldBe(2);
         events.Select(e => Bound(e, "@subjectId")).ShouldBe([data.Id.ToString("D"), unmask.Id.ToString("D")]);
         events.ShouldAllBe(e => (string?)Bound(e, "@type") == ConsentEventTypes.GrantRevoked && e.TransactionSet);
-        events.ShouldAllBe(e => true);
 
         var routed = ReadThinGrantPayload(events[0]);
         routed.Status.ShouldBe("REVOKED");
@@ -114,9 +113,6 @@ public sealed class SystemRevocationConsentEventTests
 
         conn.EnqueueReader(RevokeTargetRow(isRevoked: true, requestId: null));
         (await repo.RevokeSystemConsentByIdAsync(Guid.NewGuid(), actor, "already revoked")).ShouldBeFalse();
-
-        conn.EnqueueReader(RevokeTargetRow(isRevoked: false, requestId: null));
-        (await repo.RevokeSystemConsentByIdAsync(Guid.NewGuid(), actor, "other tenant")).ShouldBeFalse();
 
         conn.EnqueueReader(RevokeTargetRow(isRevoked: false, requestId: null));
         conn.NonQueryResult = 0;
@@ -200,7 +196,6 @@ public sealed class SystemRevocationConsentEventTests
         var appended = EventInserts(run.Conn).ShouldHaveSingleItem();
         Bound(appended, "@type").ShouldBe(ConsentEventTypes.GrantRenewed);
         Bound(appended, "@subjectId").ShouldBe(run.Harness.CreatedConsents.Single().Id.ToString("D"));
-        Bound(appended, "@tenant").ShouldBe();
         EventInserts(run.Conn).ShouldNotContain(e => (string?)Bound(e, "@type") == ConsentEventTypes.GrantRevoked);
         run.Harness.RevocationKinds.ShouldBe([SystemRevocationKind.Renewal]);
         run.Conn.Commands.Count(c => c.CommandText.Contains("INSERT INTO CONSENT_EVENT_DELIVERIES", StringComparison.Ordinal)).ShouldBeGreaterThanOrEqualTo(1);
@@ -217,7 +212,7 @@ public sealed class SystemRevocationConsentEventTests
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         root.EnumerateObject().Select(p => p.Name).Order().ShouldBe(
-            new[] { "tenantId", "requestId", "grantId", "objectId", "status", "version", "workflowMode", "occurredAt", "links", "previousGrantId" }.Order());
+            new[] { "requestId", "grantId", "objectId", "status", "version", "workflowMode", "occurredAt", "links", "previousGrantId" }.Order());
         root.GetProperty("status").GetString().ShouldBe("ACTIVE");
         root.GetProperty("version").GetInt32().ShouldBe(1);
         root.GetProperty("grantId").GetGuid().ShouldBe(run.Harness.CreatedConsents.Single().Id);
@@ -232,22 +227,18 @@ public sealed class SystemRevocationConsentEventTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public async Task Renewal_routes_grant_renewed_only_to_the_origin_request_system_and_stored_tenant(string dialect)
+    public async Task Renewal_routes_grant_renewed_only_to_the_origin_request_system(string dialect)
     {
         var run = await RunSuccessfulRenewalAsync(dialect);
 
         var routing = run.Conn.Commands.Where(c => c.CommandText.Contains("LEFT JOIN CONSENT_REQUESTS", StringComparison.Ordinal)).ToList();
         var read = routing.ShouldHaveSingleItem();
-        read.CommandText.ShouldContain("c.tenant_id = @tenant");
-        read.CommandText.ShouldContain("r.tenant_id = c.tenant_id");
-        Bound(read, "@tenant").ShouldBe();
         Bound(read, "@id").ShouldBe(run.Old.Id.ToString("D"));
 
         var deliveries = run.Conn.Commands.Where(c =>
             c.CommandText.Contains("INSERT INTO CONSENT_EVENT_DELIVERIES", StringComparison.Ordinal) && c.Parameters.Any(p => p.Name == "@externalSystemId")).ToList();
         deliveries.ShouldHaveSingleItem();
         Bound(deliveries[0], "@externalSystemId").ShouldBe(run.System.ToString("D"));
-        Bound(EventInserts(run.Conn).Single(), "@tenant").ShouldBe();
     }
 
     [Theory]
@@ -335,17 +326,11 @@ public sealed class SystemRevocationConsentEventTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public async Task Renewal_with_a_renewed_id_of_another_tenant_or_unknown_throws_and_appends_no_event(string dialect)
+    public async Task Renewal_with_an_unknown_renewed_id_throws_and_appends_no_event(string dialect)
     {
         var conn = DialectKit.Of(dialect).NewConnection();
         await using var repo = CreateRepo(dialect, conn, []);
         var actor = new Sid("user:dg");
-
-        // The renewed grant belongs to another tenant.
-        conn.EnqueueReader(RevokeTargetRow(isRevoked: false, requestId: null));
-        conn.EnqueueReader(RevokeTargetRow(isRevoked: false, requestId: null));
-        var otherTenant = await Should.ThrowAsync<InvalidOperationException>(() =>
-            repo.RevokeSystemConsentByIdAsync(Guid.NewGuid(), actor, "Renewed by approver.", SystemRevocationKind.Renewal, Guid.NewGuid()));
 
         // The renewed grant does not exist.
         conn.EnqueueReader(RevokeTargetRow(isRevoked: false, requestId: null));
@@ -353,7 +338,6 @@ public sealed class SystemRevocationConsentEventTests
         var unknown = await Should.ThrowAsync<InvalidOperationException>(() =>
             repo.RevokeSystemConsentByIdAsync(Guid.NewGuid(), actor, "Renewed by approver.", SystemRevocationKind.Renewal, Guid.NewGuid()));
 
-        otherTenant.Message.ShouldNotContain("tenant-other");
         unknown.Message.ShouldNotContain("Renewed by approver");
         conn.Commands.ShouldNotContain(c =>
             c.CommandText.TrimStart().StartsWith("UPDATE CONSENTS", StringComparison.Ordinal)
@@ -501,8 +485,6 @@ public sealed class SystemRevocationConsentEventTests
 
         var updates = conn.Commands.Where(c => c.CommandText.TrimStart().StartsWith("UPDATE CONSENTS", StringComparison.Ordinal)).ToList();
         updates.Count.ShouldBe(2, dialect);
-        updates.ShouldAllBe(u => u.CommandText.Contains("tenant_id", StringComparison.Ordinal), dialect);
-        updates.ShouldAllBe(u => u.Parameters.Any(p => true), dialect);
     }
 
     [Theory]
@@ -653,7 +635,6 @@ public sealed class SystemRevocationConsentEventTests
         var root = doc.RootElement;
         root.EnumerateObject().Select(p => p.Name).ShouldBeSubsetOf(ThinGrantPayloadProperties);
         root.GetProperty("grantId").GetGuid().ToString("D").ShouldBe((string?)Bound(insert, "@subjectId"));
-        root.GetProperty("tenantId").GetString().ShouldBe();
         root.GetProperty("version").GetInt32().ShouldBe(1);
         Guid? requestId = root.TryGetProperty("requestId", out var r) ? r.GetGuid() : null;
         return (root.GetProperty("status").GetString()!, root.GetProperty("workflowMode").GetString()!, requestId);
@@ -674,7 +655,7 @@ public sealed class SystemRevocationConsentEventTests
     private static DataTable RevokeTargetRow(bool isRevoked, Guid? requestId)
     {
         var table = new DataTable();
-        foreach (var column in new[] { "source_name", "schema_name", "table_name", "tenant_id", "grantee_type", "grantee_sid" })
+        foreach (var column in new[] { "source_name", "schema_name", "table_name", "grantee_type", "grantee_sid" })
         {
             table.Columns.Add(column, typeof(string));
         }
@@ -686,7 +667,7 @@ public sealed class SystemRevocationConsentEventTests
         }
 
         table.Rows.Add(
-            "sales", "dbo", "orders", tenant, "USER", Leaver.Value, isRevoked ? 1 : 0, "CONSENT_REQUEST",
+            "sales", "dbo", "orders", "USER", Leaver.Value, isRevoked ? 1 : 0, "CONSENT_REQUEST",
             requestId?.ToString("D") ?? (object)DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value,
             Guid.NewGuid().ToString("D"), "ALLOW", DBNull.Value, DBNull.Value);
         return table;
@@ -697,7 +678,7 @@ public sealed class SystemRevocationConsentEventTests
         var table = new DataTable();
         foreach (var column in new[]
                  {
-                     "source_name", "schema_name", "table_name", "tenant_id", "table_id", "effect", "grantee_type", "grantee_sid", "grant_source",
+                     "source_name", "schema_name", "table_name", "table_id", "effect", "grantee_type", "grantee_sid", "grant_source",
                      "profile_assignment_id", "valid_from", "valid_to"
                  })
         {
@@ -705,7 +686,7 @@ public sealed class SystemRevocationConsentEventTests
         }
 
         table.Rows.Add(
-            "sales", "dbo", "orders", Tenant.Value, Guid.NewGuid().ToString("D"), "ALLOW", "USER", Leaver.Value, "CONSENT_REQUEST",
+            "sales", "dbo", "orders", Guid.NewGuid().ToString("D"), "ALLOW", "USER", Leaver.Value, "CONSENT_REQUEST",
             DBNull.Value, DBNull.Value, DBNull.Value);
         return table;
     }

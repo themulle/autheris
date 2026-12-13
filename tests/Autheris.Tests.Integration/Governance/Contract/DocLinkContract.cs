@@ -27,46 +27,39 @@ public abstract class DocLinkContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: link reads return only the links of the addressed source or target.
         if (!Store.IsAvailable) return;
-        await Links.ReplaceForSourceAsync(Source(), [Table("orders")], "S-1");
-        await Links.ReplaceForSourceAsync(Source(), [Table("orders")], "S-2");
-        (await Links.ListForSourceAsync(Source())).Should().BeEmpty();
-    }
+        await Links.ReplaceForSourceAsync(Source("d1"), [Table("orders")], "S-1");
+        await Links.ReplaceForSourceAsync(Source("d2"), [Table("invoices")], "S-2");
 
-    [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
-    public async Task Links_TenantScoped()
-    {
-        if (!Store.IsAvailable) return;
-        var official = new DocLinkSource(DocLinkSourceKind.Document, "app-o", DocCategory.Guide, "o1", null);
-        await Links.ReplaceForSourceAsync(official, [Table("orders")], "S-1");
-        await Links.ReplaceForSourceAsync(official, [Table("invoices")], "S-2");
-
-        (await Links.ListForSourceAsync(official)).Select(l => l.Target.Name).Should().Equal("orders");
-        (await Links.DeleteForSourceAsync(official)).Should().Be(1);
-        (await Links.ListForSourceAsync(official)).Should().ContainSingle();
+        (await Links.ListForSourceAsync(Source("d1"))).Select(l => l.Target.Name).Should().Equal("orders");
+        (await Links.ListForTargetsAsync([Table("invoices")])).Should().ContainSingle().Which.Source.DocId.Should().Be("d2");
+        (await Links.ListForSourceAsync(Source("d3"))).Should().BeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: replacing or deleting the links of another source leaves the stored links untouched.
         if (!Store.IsAvailable) return;
-        var source = Source();
+        var source = Source("d1");
         await Links.ReplaceForSourceAsync(source, [Table("orders")], "S-1");
-        await Links.ReplaceForSourceAsync(source, [Table("other")], "S-2");
-        await Links.DeleteForSourceAsync(source);
+        await Links.ReplaceForSourceAsync(Source("d2"), [Table("other")], "S-2");
+        (await Links.DeleteForSourceAsync(Source("d2"))).Should().Be(1);
 
-        (await Links.ListForSourceAsync(source)).Should().ContainSingle();
+        (await Links.ListForSourceAsync(source)).Should().ContainSingle().Which.Target.Name.Should().Be("orders");
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a blank actor is refused instead.
         if (!Store.IsAvailable) return;
-        var act = () => Links.ReplaceForSourceAsync(Source(), [Table("orders")], "S-1");
+        var act = () => Links.ReplaceForSourceAsync(Source(), [Table("orders")], " ");
         await act.Should().ThrowAsync<ArgumentException>();
+        (await Links.ListForSourceAsync(Source())).Should().BeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -134,10 +127,10 @@ public abstract class DocLinkContract : GovernanceContractBase
         var source = Source("d-link");
         await Links.ReplaceForSourceAsync(source, [Table("orders")], "S-1");
 
-        (await Docs.SetDiscoveryHiddenAsync(new DocKey("app-a", DocCategory.Guide, "d-link"), true, T0.AddMinutes(1))).Should().Be(false);
-        (await Docs.GetAsync(new DocKey("app-a", DocCategory.Guide, "d-link")))!.DiscoveryHidden.Should().BeTrue();
+        (await Docs.SetDiscoveryHiddenAsync(doc.Key, true, T0.AddMinutes(1))).Should().Be(false);
+        (await Docs.GetAsync(doc.Key))!.DiscoveryHidden.Should().BeTrue();
 
-        (await Docs.DeleteAsync(new DocKey("app-a", DocCategory.Guide, "d-link"), null, T0.AddMinutes(2))).Status.Should().Be(DocWriteStatus.Deleted);
+        (await Docs.DeleteAsync(doc.Key, null, T0.AddMinutes(2))).Status.Should().Be(DocWriteStatus.Deleted);
         (await Links.ListForSourceAsync(source)).Should().BeEmpty();
     }
 }

@@ -252,12 +252,11 @@ revokedId, (Sid)args[2]!, (string)args[3]!, (SystemRevocationKind)args[4]!, (Gui
         DecidedAt = record.DecidedAt
     };
 
-    public static SecurityPrincipalContext Actor(string sid, string role = "TenantAdmin", IEnumerable<string>? groups = null, bool servicePrincipal = false)
+    public static SecurityPrincipalContext Actor(string sid, string role = "GatewayAdmin", IEnumerable<string>? groups = null, bool servicePrincipal = false)
     {
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         if (servicePrincipal)

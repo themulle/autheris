@@ -63,7 +63,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
         }
-        return new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth"));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
     // =========================================================================
@@ -338,7 +338,6 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
 
         (await authz.AuthorizeAsync(govAdmin, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeTrue();
         (await authz.AuthorizeAsync(clusterAdmin, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeTrue();
-        (await authz.AuthorizeAsync(clusterAdmin, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeTrue();
         (await authz.AuthorizeAsync(clusterAdmin, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeFalse();
     }
 
@@ -348,8 +347,8 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("roles", "SecurityAuditor")], "Bearer"));
 
         GatewayPolicies.HasAnyRole(principal, GatewayPolicies.AuditReadRoles).ShouldBeTrue();
-        GatewayPolicies.HasAnyRole(principal, GatewayPolicies.ClusterAdminRoles).ShouldBeFalse();
-        GatewayPolicies.HasAnyRole(null, GatewayPolicies.ClusterAdminRoles).ShouldBeFalse();
+        GatewayPolicies.HasAnyRole(principal, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
+        GatewayPolicies.HasAnyRole(null, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
     }
 
     // =========================================================================
@@ -401,15 +400,16 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
     }
 
     // =========================================================================
-    // H-07: Persistent connections do not occupy slots, limited per SID / tenant
+    // H-07: Persistent connections do not occupy slots, limited per SID
     // =========================================================================
 
     [Fact]
-    public void H07_PersistentConnectionLimiter_EnforcesPerPrincipalAndPerTenantLimits()
+    public void H07_PersistentConnectionLimiter_EnforcesPerPrincipalLimits()
     {
         var limiter = new PersistentConnectionLimiter(new ResourceGroupsOptions
         {
-            MaxPersistentConnectionsPerPrincipal = 2        });
+            MaxPersistentConnectionsPerPrincipal = 2
+        });
 
         var a1 = limiter.TryAcquire("sid:A");
         var a2 = limiter.TryAcquire("sid:A");
@@ -421,13 +421,6 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
 
         var b1 = limiter.TryAcquire("sid:B");
         b1.ShouldNotBeNull();
-
-        // Negative: tenant limit (3) reached for a fresh principal
-        limiter.TryAcquire("sid:C").ShouldBeNull();
-
-        // Other tenants are unaffected
-        using var other = limiter.TryAcquire("sid:C");
-        other.ShouldNotBeNull();
 
         // Releasing frees the slot again
         a1!.Dispose();
@@ -487,7 +480,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
         var limiter = new PersistentConnectionLimiter(options.Value.ResourceGroups);
 
-        // An already open SSE stream of the same principal/tenant
+        // An already open SSE stream of the same principal
         using var openStream = limiter.TryAcquire("sid:S-1-5-21-SSE");
         openStream.ShouldNotBeNull();
 
@@ -502,7 +495,6 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Method = "GET"; httpContext.Request.Path = "/mcp/sse";
         httpContext.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(new Autheris.Api.Endpoints.IngressTransportMetadata(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Mcp)), "mcp-sse"));
-        httpContext.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-a");
         httpContext.User = User("S-1-5-21-SSE");
         httpContext.Response.Body = new MemoryStream();
 
@@ -510,13 +502,6 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
 
         nextInvoked.ShouldBeFalse();
         httpContext.Response.StatusCode.ShouldBe(StatusCodes.Status429TooManyRequests);
-    }
-
-    [Fact]
-    public void H07_ResolveTenantKey_UsesTenantIdObjectFromItems()
-    {
-        var httpContext = new DefaultHttpContext();
-        httpContext.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-a");
     }
 
     [Fact]

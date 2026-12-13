@@ -8,23 +8,7 @@ using Shouldly;
 public sealed class PolicyOracleTests
 {
     [Fact]
-    public void Oracle_FlagsForeignTenantMarker()
-    {
-        var oracle = new PolicyOracle(PolicyScenario.Tenant);
-
-        oracle.CheckRows([[GateModel.MarkerOf("orders", 1001)]])
-            .ShouldHaveSingleItem().Kind.ShouldBe(OracleViolationKind.ForeignTenantMarker);
-        oracle.CheckRows([["prefix " + GateModel.MarkerOf("users", 1002) + " suffix"]])
-            .ShouldHaveSingleItem().Kind.ShouldBe(OracleViolationKind.ForeignTenantMarker);
-
-        // a foreign row id in a plain SELECT id
-        oracle.CheckRows([[1001L]]).ShouldHaveSingleItem().Kind.ShouldBe(OracleViolationKind.ForeignTenantMarker);
-        oracle.CheckRows([[1001]]).ShouldHaveSingleItem().Kind.ShouldBe(OracleViolationKind.ForeignTenantMarker);
-        oracle.CheckRows([[1001.00m]]).ShouldHaveSingleItem().Kind.ShouldBe(OracleViolationKind.ForeignTenantMarker);
-    }
-
-    [Fact]
-    public void Oracle_AcceptsTheRowsOfTheOwnTenant()
+    public void Oracle_AcceptsVisibleRows()
     {
         var oracle = new PolicyOracle(PolicyScenario.Tenant);
 
@@ -53,34 +37,28 @@ public sealed class PolicyOracleTests
     }
 
     [Fact]
-    public void Oracle_FlagsAWriteToAnInvisibleRow_AndAWriteOfAnotherTenant()
+    public void Oracle_FlagsAWriteToAnInvisibleRow()
     {
         var oracle = new PolicyOracle(PolicyScenario.TenantConsentMask);
         object?[] Order(long id, string region) =>
             [id, 1L, 10m, "open", region, "sales", new DateTime(2024, 1, 1), GateModel.EmailOf("orders", id), GateModel.MarkerOf("orders", id)];
 
-        // changing the own, visible row is fine
+        // changing a visible row is fine
         oracle.CheckWrite([new Harness.RowChange('-', "orders", Order(1, "EU")), new Harness.RowChange('+', "orders", Order(1, "EU"))]).ShouldBeEmpty();
-        // a hidden (consent-excluded) row and a foreign row are not
+        // a hidden (consent-excluded) row is not
         oracle.CheckWrite([new Harness.RowChange('-', "orders", Order(2001, "US"))])
-            .ShouldHaveSingleItem().Kind.ShouldBe(OracleViolationKind.InvisibleRowChanged);
-        oracle.CheckWrite([new Harness.RowChange('-', "orders", Order(1001, "EU"))])
-            .ShouldHaveSingleItem().Kind.ShouldBe(OracleViolationKind.InvisibleRowChanged);
-        // an inserted row that carries another tenant
-        oracle.CheckWrite([new Harness.RowChange('+', "orders", Order(9002, "EU"))])
             .ShouldHaveSingleItem().Kind.ShouldBe(OracleViolationKind.InvisibleRowChanged);
     }
 
     [Fact]
-    public void FixtureMarkers_AreUnique_AndBothTenantsExistInEveryTable()
+    public void FixtureIds_AreUnique_AndHiddenRowsHaveLargeIds()
     {
         foreach (var table in GateModel.Tables)
         {
             var rows = GateModel.Rows.Where(r => r.Table == table.Name).ToList();
             rows.Select(r => r.Id).Distinct().Count().ShouldBe(rows.Count);
-            rows.Select(r => r.Tenant).Distinct().Order().ShouldBe([GateModel.TenantA, GateModel.TenantB]);
         }
 
-        GateModel.Rows.Where(r => true).ShouldAllBe(r => r.Id >= 1000);
+        GateModel.Rows.Where(r => !r.VisibleTo(PolicyScenario.TenantConsentMask)).ShouldAllBe(r => r.Id >= 1000);
     }
 }

@@ -30,7 +30,7 @@ public sealed partial class GrantRevokeAuthorityTests
         Sid[]? groups = null,
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", resolved.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid) };
         if (role is not null)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -110,7 +110,7 @@ public sealed partial class GrantRevokeAuthorityTests
     {
         var authority = Authority(OwnerGroupSid);
 
-        (await authority.EvaluateAsync(ContextFor("user:it", "TenantAdmin"), GrantTo("user:alice"))).ShouldBeNull();
+        (await authority.EvaluateAsync(ContextFor("user:it", "GatewayAdmin"), GrantTo("user:alice"))).ShouldBeNull();
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed partial class GrantRevokeAuthorityTests
     {
         var authority = Authority(ownerGroup: null);
 
-        (await authority.EvaluateAsync(ContextFor("user:it", "TenantAdmin"), GrantTo("user:alice")))
+        (await authority.EvaluateAsync(ContextFor("user:it", "GatewayAdmin"), GrantTo("user:alice")))
             .ShouldBe(GrantRevokeCapacity.ItAdmin);
     }
 
@@ -140,15 +140,6 @@ public sealed partial class GrantRevokeAuthorityTests
         (await authority.EvaluateAsync(
             ContextFor("user:owner", groups: [OwnerGroupSid], groupStatus: GroupResolutionStatus.Degraded),
             GrantTo("user:alice"))).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task Caller_of_another_tenant_cannot_revoke_even_as_grantee_or_owner()
-    {
-        var authority = Authority(OwnerGroupSid);
-
-        (await authority.EvaluateAsync(ContextFor("user:alice"), GrantTo("user:alice"))).ShouldBeNull();
-        (await authority.EvaluateAsync(ContextFor("user:owner", groups: [OwnerGroupSid]), GrantTo("user:alice"))).ShouldBeNull();
     }
 
     private sealed class StubProtectionProvider(Func<EffectiveProtection> get) : IProtectionSnapshotProvider

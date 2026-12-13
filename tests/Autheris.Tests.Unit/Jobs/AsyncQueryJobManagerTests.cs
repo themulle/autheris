@@ -58,8 +58,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, userSid),
-            new Claim("sub", userSid),
-            new Claim("tenant_id")
+            new Claim("sub", userSid)
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
@@ -89,7 +88,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
     }
 
     [Fact]
-    public async Task GetJob_ZeroIdor_DifferentTenantOrUser_ReturnsNull()
+    public async Task GetJob_ZeroIdor_DifferentUser_ReturnsNull()
     {
         // Arrange
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment);
@@ -97,11 +96,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         var request = new AsyncQueryJobRequest("SELECT 1");
         var descriptor = await manager.SubmitJobAsync(request, user);
 
-        // Act & Assert 1: Cross-tenant access returns null (404)
-        var crossTenant = await manager.GetJobAsync(descriptor.JobId, "alice");
-        crossTenant.ShouldBeNull();
-
-        // Act & Assert 2: Different user within same tenant returns null (404)
+        // Act & Assert: a different user gets null (404)
         var crossUser = await manager.GetJobAsync(descriptor.JobId, "mallory");
         crossUser.ShouldBeNull();
     }
@@ -305,7 +300,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
     }
 
     [Fact]
-    public async Task GetJob_ForeignOwnerOrTenant_RecordsDenyAuditWithoutLeakingOwner()
+    public async Task GetJob_ForeignOwner_RecordsDenyAuditWithoutLeakingOwner()
     {
         var recorded = new List<AuditLogEntry>();
         _auditLogRepo.RecordAuditEventAsync(Arg.Do<AuditLogEntry>(recorded.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
@@ -322,11 +317,6 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         deny.TargetTable.ShouldBe($"job:{descriptor.JobId}");
         deny.ActorSid.Value.ShouldBe("mallory");
         deny.DetailsJson.ShouldNotContain("alice");
-
-        recorded.Clear();
-        (await manager.GetJobAsync(descriptor.JobId, "alice")).ShouldBeNull();
-        var crossTenant = recorded.ShouldHaveSingleItem();
-        crossTenant.DetailsJson.ShouldNotContain("tenant-a");
     }
 
     [Fact]
@@ -349,8 +339,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         new(new ClaimsIdentity(new[]
         {
             new Claim(ClaimTypes.PrimarySid, primarySid),
-            new Claim("sub", sub),
-            new Claim("tenant_id")
+            new Claim("sub", sub)
         }, "TestAuth"));
 
     [Fact]
@@ -385,7 +374,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
     public async Task SubmitJob_PrincipalWithoutIdentity_IsRejected()
     {
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment);
-        var anonymous = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("tenant_id", "tenant-a") }, "TestAuth"));
+        var anonymous = new ClaimsPrincipal(new ClaimsIdentity(Array.Empty<Claim>(), "TestAuth"));
 
         var ex = await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewaySecurityException>(() =>
             manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), anonymous));

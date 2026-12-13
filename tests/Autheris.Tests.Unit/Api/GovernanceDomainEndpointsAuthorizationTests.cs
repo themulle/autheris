@@ -41,7 +41,6 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -168,7 +167,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             Columns = [new TableColumn { ColumnName = "email" }]
         });
 
-        var itHttp = HttpFor(ItSid.Value, "TenantAdmin", ifMatch: "\"1\"");
+        var itHttp = HttpFor(ItSid.Value, "GatewayAdmin", ifMatch: "\"1\"");
         (await GovernanceDomainEndpoints.CreateDomainAsync(itHttp, new GovernanceDomainEndpoints.CreateDomainRequest("Finance"), service, CancellationToken.None) as IStatusCodeHttpResult)
             ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         (await GovernanceDomainEndpoints.AssignOwnerGroupAsync(itHttp, domainId, new GovernanceDomainEndpoints.AssignOwnerGroupRequest(OwnerGroupSid.Value), service, CancellationToken.None) as IStatusCodeHttpResult)

@@ -42,7 +42,7 @@ public sealed class GovernanceWriteInvalidatorTests
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 24, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task InvalidateTablesAsync_BumpsTableEpoch_LogsTableKey_InvokesMetadata_AndNotifiesTenantCaches()
+    public async Task InvalidateTablesAsync_BumpsTableEpoch_LogsTableKey_InvokesMetadata_AndInvalidatesCaches()
     {
         var bus = new InProcessChannelEventBus();
         using var epochs = new EpochValidationService(eventBus: bus);
@@ -54,7 +54,6 @@ public sealed class GovernanceWriteInvalidatorTests
 
         var genBefore = epochs.InvalidationGeneration!.Value;
         await invalidator.InvalidateTablesAsync(
-            new TenantId("acme"),
             [table],
             metadataInvalidator: key => invalidatedMetadata.Add(key));
 
@@ -64,8 +63,8 @@ public sealed class GovernanceWriteInvalidatorTests
         logSet.ShouldContain("lake.sales.orders");
         (await epochs.GetCurrentEpochAsync(table)).ShouldBeGreaterThan(1L);
         notifier.Events.Count.ShouldBe(1);
-        notifier.Events[0].IsFullInvalidation.ShouldBeFalse();
-        cacheTarget.Tenants.ShouldBe(["acme"]);
+        notifier.Events[0].IsFullInvalidation.ShouldBeTrue();
+        cacheTarget.AllInvalidations.ShouldBe(1);
     }
 
     [Fact]
@@ -76,9 +75,9 @@ public sealed class GovernanceWriteInvalidatorTests
         var notifier = new RecordingChangeNotifier();
         var cacheTarget = new RecordingCacheInvalidator();
         var profileInvalidations = new List<string>();
-        using var sub = bus.Subscribe<string>(AccessProfileCache.InvalidationChannel, tenant =>
+        using var sub = bus.Subscribe<string>(AccessProfileCache.InvalidationChannel, payload =>
         {
-            profileInvalidations.Add(tenant);
+            profileInvalidations.Add(payload);
             return Task.CompletedTask;
         });
 
@@ -86,17 +85,16 @@ public sealed class GovernanceWriteInvalidatorTests
         var genBefore = epochs.InvalidationGeneration!.Value;
 
         await invalidator.InvalidateWideAsync(
-            new TenantId("acme"),
             catalogVersion: new CatalogVersion(2, 5),
             governanceEpoch: 17,
             invalidateAccessProfiles: true);
 
         epochs.InvalidationGeneration!.Value.ShouldBeGreaterThan(genBefore);
         epochs.GetInvalidatedSince(genBefore).ShouldBeNull("InvalidateAllTables forces full cache rebuild.");
-        profileInvalidations.ShouldBe(["acme"]);
+        profileInvalidations.ShouldBe([string.Empty]);
         notifier.Events.Count.ShouldBe(1);
         notifier.Events[0].Epoch.ShouldBe(17);
-        cacheTarget.Tenants.ShouldBe(["acme"]);
+        cacheTarget.AllInvalidations.ShouldBe(1);
     }
 
     [Fact]
@@ -104,7 +102,6 @@ public sealed class GovernanceWriteInvalidatorTests
     {
         var bus = new InProcessChannelEventBus();
         var notifier = new RedisGovernanceChangeChannel();
-        var tenant = new TenantId("acme");
         var loads = 0;
         var repo = NullFake.Create<IAccessProfileRepository>((m, _) =>
         {
@@ -120,31 +117,14 @@ public sealed class GovernanceWriteInvalidatorTests
         using var memoryCache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 10_000 });
         using var profileCache = new AccessProfileCache(repo, clusterState: null, memoryCache, eventBus: bus, changeNotifier: notifier);
 
-        await profileCache.GetProfilesAsync(tenant, "S-1-5-21-1-1-1-1001");
+        await profileCache.GetProfilesAsync("S-1-5-21-1-1-1-1001");
         loads.ShouldBe(1);
 
         var invalidator = new GovernanceWriteInvalidator(changeNotifier: notifier, cacheInvalidators: () => [profileCache], eventBus: bus);
-        await invalidator.InvalidateWideAsync(tenant, invalidateAccessProfiles: true);
+        await invalidator.InvalidateWideAsync(invalidateAccessProfiles: true);
 
-        await profileCache.GetProfilesAsync(tenant, "S-1-5-21-1-1-1-1001");
+        await profileCache.GetProfilesAsync("S-1-5-21-1-1-1-1001");
         loads.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task InvalidateTablesAsync_WithReservedPlatformTenant_BroadcastsFullInvalidationInsteadOfThrowing()
-    {
-        var notifier = new RecordingChangeNotifier();
-        var cacheTarget = new RecordingCacheInvalidator();
-        var channel = new RedisGovernanceChangeChannel();
-        var invalidator = new GovernanceWriteInvalidator(changeNotifier: notifier, cacheInvalidators: () => [cacheTarget]);
-
-        await invalidator.InvalidateTablesAsync(
-            [new TableIdentifier("lake", "sales", "orders")]);
-
-        notifier.Events.Count.ShouldBe(1);
-        notifier.Events[0].IsFullInvalidation.ShouldBeTrue();
-        cacheTarget.AllInvalidations.ShouldBe(1);
-        await channel.NotifyAsync(notifier.Events[0]);
     }
 
     [Fact]
@@ -155,21 +135,20 @@ public sealed class GovernanceWriteInvalidatorTests
         var version = new CatalogVersion(1, 1);
         var versions = new FixedCatalogVersionProvider(() => version);
         using var cache = new CatalogAccessViewCache(null, epochs, versions, null);
-        var tenant = new TenantId("acme");
 
-        var stampBefore = await cache.ReadStampAsync(tenant, CancellationToken.None);
+        var stampBefore = await cache.ReadStampAsync(CancellationToken.None);
         stampBefore.ShouldNotBeNull();
         var entry = new AccessViewEntry(
             ReadGrantCandidates.Empty,
             System.Collections.Frozen.FrozenDictionary<TableIdentifier, bool>.Empty,
             stampBefore!,
             DateTimeOffset.UtcNow.AddMinutes(5));
-        (await cache.TrySetAsync("k", tenant, entry, CancellationToken.None)).ShouldBeTrue();
+        (await cache.TrySetAsync("k", entry, CancellationToken.None)).ShouldBeTrue();
 
         var invalidator = new GovernanceWriteInvalidator(epochs, eventBus: bus);
-        await invalidator.InvalidateWideAsync(tenant);
+        await invalidator.InvalidateWideAsync();
 
-        var stampAfter = await cache.ReadStampAsync(tenant, CancellationToken.None);
+        var stampAfter = await cache.ReadStampAsync(CancellationToken.None);
         stampAfter.ShouldNotBeNull();
         cache.TryGet("k", stampAfter!).ShouldBeNull();
     }
@@ -179,7 +158,6 @@ public sealed class GovernanceWriteInvalidatorTests
     {
         var recording = new RecordingWriteInvalidator();
         var table = new TableIdentifier("lake", "sales", "orders");
-        var tenant = new TenantId("acme");
         var approver = new Sid("S-1-5-21-1000-1000-1000-500");
         var tableReq = new ConsentRequest
         {
@@ -258,7 +236,6 @@ public sealed class GovernanceWriteInvalidatorTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, approver.Value),
-            new Claim("tenant_id"),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
         var caller = new SecurityPrincipalContext
@@ -267,7 +244,6 @@ public sealed class GovernanceWriteInvalidatorTests
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             Roles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             Principal = principal
         };
@@ -275,8 +251,8 @@ public sealed class GovernanceWriteInvalidatorTests
         await engine.DecideAsync(new PermissionDecisionCommand(tableReq.Id, 1, caller, true, FixedNow.AddDays(7), "Approved"));
         await engine.DecideAsync(new PermissionDecisionCommand(profileReq.Id, 1, caller, true, FixedNow.AddDays(7), "Approved"));
 
-        recording.TableCalls.ShouldBe([(tenant, table)]);
-        recording.WideCalls.ShouldBe([(tenant, true)]);
+        recording.TableCalls.ShouldBe([table]);
+        recording.WideCalls.ShouldBe([true]);
     }
 
     [Fact]
@@ -301,7 +277,7 @@ public sealed class GovernanceWriteInvalidatorTests
         var observed = new List<GovernanceChangeEvent>();
         using var sub = notifier.Subscribe(observed.Add);
 
-        await invalidator.InvalidateWideAsync(new TenantId("acme"), governanceEpoch: 9);
+        await invalidator.InvalidateWideAsync(governanceEpoch: 9);
 
         observed.Count.ShouldBe(1);
         observed[0].Epoch.ShouldBe(9);
@@ -320,7 +296,6 @@ public sealed class GovernanceWriteInvalidatorTests
 
     private sealed class RecordingCacheInvalidator : IGovernanceCacheInvalidator
     {
-        public List<string> Tenants { get; } = [];
         public int AllInvalidations { get; private set; }
         public void InvalidateAll() => AllInvalidations++;
     }
@@ -332,7 +307,7 @@ public sealed class GovernanceWriteInvalidatorTests
 
         public Task InvalidateTablesAsync(IEnumerable<TableIdentifier> tables, CatalogVersion? catalogVersion = null, Action<string>? metadataInvalidator = null, CancellationToken ct = default)
         {
-            TableCalls.AddRange(tables.Select(t => t));
+            TableCalls.AddRange(tables);
             return Task.CompletedTask;
         }
 

@@ -33,7 +33,6 @@ public sealed class JwtSocketTokenValidatorTests
         var realm = new IdentityRealm(
             "test-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(),
             groupSource: groupSource);
         return new Autheris.Tests.Unit.Security.FakeIdentityRealmRegistry(realm);
     }
@@ -89,7 +88,6 @@ public sealed class JwtSocketTokenValidatorTests
             [
                 new Claim(ClaimTypes.NameIdentifier, sub),
                 new Claim("sub", sub),
-                new Claim("tenant_id", "tenant-test"),
                 .. extra
             ]),
             Issuer = issuer,
@@ -110,7 +108,6 @@ public sealed class JwtSocketTokenValidatorTests
         isValid.ShouldBeTrue();
         principal.ShouldNotBeNull();
         principal.FindFirst("sub")?.Value.ShouldBe("user-alice");
-        principal.FindFirst("tenant_id")?.Value.ShouldBe("tenant-test");
     }
 
     [Fact]

@@ -13,16 +13,16 @@ using Xunit;
 
 /// <summary>
 /// WP-SC-01 / SEC-SC-01 on a real engine: the indexed consent query returns exactly the former in-memory filter result
-/// (case-insensitive SIDs, alias consents, validity, revocation, tenant). Every test seeds its own table, so tests do not interfere.
+/// (case-insensitive SIDs, alias consents, validity, revocation). Every test seeds its own table, so tests do not interfere.
 /// </summary>
 public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
 {
-
-    private static Autheris.Domain.Security.ConsentRevocationAuthority TenantAuthority(string sid) =>
+    private static Autheris.Domain.Security.ConsentRevocationAuthority TokenAuthority(string sid) =>
         Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, sid)            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, sid)
+            ], "test")));
 
     protected IGovernanceRepository Repo { get; private set; } = null!;
 
@@ -88,7 +88,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
             });
             if (revoke)
             {
-                await Repo.RevokeConsentAsync(c.Id, new Sid(sid!), "test", TenantAuthority(sid!));
+                await Repo.RevokeConsentAsync(c.Id, new Sid(sid!), "test", TokenAuthority(sid!));
                 revoked.Add(c.Id);
             }
 
@@ -140,18 +140,15 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
         var seed = await SeedAsync();
         var sids = subjects.Select(s => new Sid(s)).ToArray();
 
-        foreach (var tenant in new[] { TenantA, TenantB })
-        {
-            var actual = (await Repo.GetActiveConsentsForSubjectsAsync(sids, seed.Table, seed.Now))
-                .Select(c => c.Id)
-                .ToHashSet();
-            actual.ShouldBe(Oracle(seed, subjects), ignoreOrder: true, customMessage: $"tenant={tenant.Value}");
-        }
+        var actual = (await Repo.GetActiveConsentsForSubjectsAsync(sids, seed.Table, seed.Now))
+            .Select(c => c.Id)
+            .ToHashSet();
+        actual.ShouldBe(Oracle(seed, subjects), ignoreOrder: true);
     }
 
     /// <summary>
     /// Issue #1043: the batch read returns, for every requested table (in any spelling), exactly the consents of the per-table read:
-    /// subjects, validity, not-yet-valid denies, revocation, tenant and table matching are unchanged. Unknown tables map to no consents.
+    /// subjects, validity, not-yet-valid denies, revocation and table matching are unchanged. Unknown tables map to no consents.
     /// </summary>
     [Theory]
     [MemberData(nameof(SubjectCases))]
@@ -163,32 +160,29 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
         var upper = new TableIdentifier(seed.Table.Domain.ToUpperInvariant(), seed.Table.Schema.ToUpperInvariant(), seed.Table.TableName.ToUpperInvariant());
         var unknown = new TableIdentifier("Sales", "Crm", "Missing_" + Guid.NewGuid().ToString("N")[..8]);
 
-        foreach (var tenant in new[] { TenantA, TenantB })
+        var batch = await Repo.GetActiveConsentsForSubjectsBatchAsync(sids, [upper, seed.Other, unknown], seed.Now);
+
+        foreach (var table in new[] { upper, seed.Other, unknown })
         {
-            var batch = await Repo.GetActiveConsentsForSubjectsBatchAsync(sids, [upper, seed.Other, unknown], seed.Now);
+            var single = (await Repo.GetActiveConsentsForSubjectsAsync(sids, table, seed.Now)).ToList();
+            batch.ShouldContainKey(table);
+            var fromBatch = batch[table];
+            fromBatch.Select(static c => c.Id).ShouldBe(single.Select(static c => c.Id), ignoreOrder: true, customMessage: $"table={table}");
+            fromBatch.ShouldAllBe(c => c.TableIdentifier.Equals(table));
 
-            foreach (var table in new[] { upper, seed.Other, unknown })
+            // Hydrated like the per-table read.
+            foreach (var consent in fromBatch)
             {
-                var single = (await Repo.GetActiveConsentsForSubjectsAsync(sids, table, seed.Now)).ToList();
-                batch.ShouldContainKey(table);
-                var fromBatch = batch[table];
-                fromBatch.Select(static c => c.Id).ShouldBe(single.Select(static c => c.Id), ignoreOrder: true, customMessage: $"table={table} tenant={tenant.Value}");
-                fromBatch.ShouldAllBe(c => c.TableIdentifier.Equals(table));
-
-                // Hydrated like the per-table read.
-                foreach (var consent in fromBatch)
-                {
-                    var twin = single.Single(c => c.Id == consent.Id);
-                    consent.ColumnRules.Count.ShouldBe(twin.ColumnRules.Count);
-                    consent.RowFilters.Count.ShouldBe(twin.RowFilters.Count);
-                    consent.Effect.ShouldBe(twin.Effect);
-                    consent.ValidFrom.ShouldBe(twin.ValidFrom);
-                    consent.ValidTo.ShouldBe(twin.ValidTo);
-                }
+                var twin = single.Single(c => c.Id == consent.Id);
+                consent.ColumnRules.Count.ShouldBe(twin.ColumnRules.Count);
+                consent.RowFilters.Count.ShouldBe(twin.RowFilters.Count);
+                consent.Effect.ShouldBe(twin.Effect);
+                consent.ValidFrom.ShouldBe(twin.ValidFrom);
+                consent.ValidTo.ShouldBe(twin.ValidTo);
             }
-
-            batch[upper].Select(static c => c.Id).ToHashSet().ShouldBe(Oracle(seed, subjects), ignoreOrder: true);
         }
+
+        batch[upper].Select(static c => c.Id).ToHashSet().ShouldBe(Oracle(seed, subjects), ignoreOrder: true);
     }
 
     [Fact]
@@ -242,7 +236,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
         var old = seed.Consents.First(c => c.GranteeSid?.Value == "S-1-5-21-Alice" && c.Effect == ConsentEffect.Allow && c.ValidFrom < seed.Now && c.ValidTo > seed.Now);
         var before = await Repo.GetTableEpochAsync(seed.Table);
 
-        await Repo.ReplaceConsentsAsync([old.Id], [NewConsent(seed, GranteeType.User, "S-1-5-21-Dave"), NewConsent(seed, GranteeType.User, "S-1-5-21-Erin")], alice, "apply", TenantAuthority(alice.Value));
+        await Repo.ReplaceConsentsAsync([old.Id], [NewConsent(seed, GranteeType.User, "S-1-5-21-Dave"), NewConsent(seed, GranteeType.User, "S-1-5-21-Erin")], alice, "apply", TokenAuthority(alice.Value));
 
         (await Repo.GetConsentByIdAsync(old.Id))!.IsRevoked.ShouldBeTrue();
         (await Repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Dave"), new Sid("S-1-5-21-Erin")], seed.Table, seed.Now)).Count.ShouldBe(2);
@@ -291,7 +285,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
             GranteeSid = new Sid("S-1-5-21-Frank"), ValidFrom = seed.Now.AddDays(-1), ValidTo = seed.Now.AddDays(3)
         };
 
-        await Should.ThrowAsync<Exception>(() => Repo.ReplaceConsentsAsync([old.Id], [clash], new Sid("S-1-5-21-Alice"), "apply", TenantAuthority("S-1-5-21-Alice")));
+        await Should.ThrowAsync<Exception>(() => Repo.ReplaceConsentsAsync([old.Id], [clash], new Sid("S-1-5-21-Alice"), "apply", TokenAuthority("S-1-5-21-Alice")));
 
         (await Repo.GetConsentByIdAsync(old.Id))!.IsRevoked.ShouldBeFalse();
         (await Repo.GetTableEpochAsync(seed.Table)).ShouldBe(before);
@@ -304,8 +298,8 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
         if (!Available) return;
         var seed = await SeedAsync();
         var old = seed.Consents.First(c => c.GranteeSid?.Value == "S-1-5-21-Alice" && c.Effect == ConsentEffect.Allow && c.ValidFrom < seed.Now && c.ValidTo > seed.Now);
-        var stranger = TenantAuthority("S-1-5-21-STRANGER");
-        var aliceAuth = TenantAuthority("S-1-5-21-Alice");
+        var stranger = TokenAuthority("S-1-5-21-STRANGER");
+        var aliceAuth = TokenAuthority("S-1-5-21-Alice");
 
         await Should.ThrowAsync<Autheris.Domain.Exceptions.ConsentRevocationForbiddenException>(() =>
             Repo.ReplaceConsentsAsync([old.Id], [NewConsent(seed, GranteeType.User, "S-1-5-21-Gina")], new Sid("S-1-5-21-STRANGER"), "x", stranger));
@@ -369,7 +363,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SEC_SC_16_ConsentPage_WalksTheTenantOnce_FiltersAndFailsClosedWithoutTenant()
+    public async Task SEC_SC_16_ConsentPage_WalksTheTableOnce_AndFilters()
     {
         if (!Available) return;
         var seed = await SeedAsync();
@@ -392,7 +386,6 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
         (await Repo.GetConsentPageAsync(query with { PageSize = 500, IncludeInactive = false, Grantee = "s-1-5-21-alice" }))
             .Items.ShouldAllBe(c => c.GranteeSid != null && c.GranteeSid.Value.Value.Equals("S-1-5-21-Alice", StringComparison.OrdinalIgnoreCase));
         (await Repo.GetConsentPageAsync(query with { GranteeType = GranteeType.Group, PageSize = 500 })).Items.ShouldAllBe(c => c.GranteeType == GranteeType.Group);
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetConsentPageAsync(new Autheris.Application.Governance.Paging.ConsentPageQuery()));
     }
 
     [Fact]

@@ -35,7 +35,6 @@ public sealed class SyntheticSamplesRouteAuthorizationTests : IClassFixture<Synt
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
-            builder.UseSetting("Gateway:Tenancy:DefaultTenantId");
             builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
             builder.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("SyntheticSamplesRouteAuthorizationTests"));
         }
@@ -63,7 +62,7 @@ public sealed class SyntheticSamplesRouteAuthorizationTests : IClassFixture<Synt
     [Fact]
     public async Task DiscoveryArtifactPut_NonUploader_IsForbidden()
     {
-        // The dataset must exist in the caller's tenant scope: an unknown or out-of-scope dataset answers 404 for everybody.
+        // The dataset must exist: an unknown dataset answers 404 for everybody.
         using (var scope = _factory.Services.CreateScope())
         {
             var repo = scope.ServiceProvider.GetRequiredService<Autheris.Application.Common.Interfaces.IGovernanceRepository>();
@@ -79,7 +78,6 @@ public sealed class SyntheticSamplesRouteAuthorizationTests : IClassFixture<Synt
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-USER");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Consumer");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Autheris.Tests.Common.TestTenants.Default.Value);
 
         using var content = new StringContent("""{"schemaVersion":1,"samples":[],"statistics":{}}""", System.Text.Encoding.UTF8, "application/json");
         var response = await client.PutAsync("/api/v1/catalog/datasets/sales.public.orders/discovery-artifacts", content);
@@ -95,7 +93,6 @@ public sealed class SyntheticSamplesRouteAuthorizationTests : IClassFixture<Synt
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
 
         var response = await client.GetAsync(route);
 

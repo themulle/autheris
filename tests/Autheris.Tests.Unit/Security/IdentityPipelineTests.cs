@@ -29,7 +29,6 @@ public sealed class IdentityPipelineTests
         var realm = new IdentityRealm(
             "test-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(),
             groupSource: source);
         registry.GetDefaultRealm().Returns(realm);
         registry.GetRealm("test-realm").Returns(realm);
@@ -161,7 +160,7 @@ public sealed class IdentityPipelineTests
     [Fact]
     public void Principal_without_pipeline_marker_is_degraded()
     {
-        var principal = Raw("Bearer", IdentityClaimIssuers.CreateGroupSidClaim(GroupSid), new Claim("tenant_id", "tenant-a"));
+        var principal = Raw("Bearer", IdentityClaimIssuers.CreateGroupSidClaim(GroupSid));
         var context = new DefaultHttpContext { User = principal };
 
         var securityContext = SecurityContextFactory.CreateFromHttpContext(context);
@@ -175,7 +174,7 @@ public sealed class IdentityPipelineTests
     public async Task Multiple_identities_are_collapsed_to_one_pipeline_identity()
     {
         var pipeline = TestIdentityPipeline.Create(Registry());
-        var raw = Raw("Bearer", new Claim("tenant_id", "tenant-a"));
+        var raw = Raw("Bearer");
         raw.AddIdentity(new ClaimsIdentity([new Claim("groups", GroupSid), new Claim(ClaimTypes.GroupSid, GroupSid, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline)], "Other"));
 
         var result = await pipeline.ProcessAsync(raw, "Bearer", null, CancellationToken.None);
@@ -218,7 +217,6 @@ public sealed class IdentityPipelineTests
         var scimRealm = new IdentityRealm(
             "scim-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(),
             groupSource: RealmGroupSource.Token);
         registry.GetRealm("scim-realm").Returns(scimRealm);
         var pipeline = TestIdentityPipeline.Create(registry);
@@ -239,7 +237,6 @@ public sealed class IdentityPipelineTests
         var other = new IdentityRealm(
             "scim-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(),
             groupSource: RealmGroupSource.Token);
         registry.GetRealm("scim-realm").Returns(other);
         var pipeline = TestIdentityPipeline.Create(registry);

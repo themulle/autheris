@@ -83,8 +83,7 @@ internal sealed class SqlCompileParityHarness
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, sid),
-            new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id")
+            new(ClaimTypes.PrimarySid, sid)
         };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
         return Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth")));

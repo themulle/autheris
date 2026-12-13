@@ -49,7 +49,7 @@ internal static class DeputyTestSupport
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete,
         bool withRealm = true)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", resolved.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid) };
         if (withRealm)
         {
             claims.Add(new Claim("autheris:realm", Realm));
@@ -116,13 +116,13 @@ internal static class DeputyTestSupport
         return NullFake.Create<IIdentityStoreRepository>((m, args) => m.Name switch
         {
             nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync) => Task.FromResult(new EffectiveScimGroupsResult(
-                ownerMembers.Contains((string)args![2]!)
+                ownerMembers.Contains((string)args![1]!)
                     ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { group }
                     : new HashSet<string>(StringComparer.OrdinalIgnoreCase),
                 MaxDepthExceeded: false)),
-            nameof(IScimProvisioningStore.IsSubjectLockedAsync) => Task.FromResult(locked.Contains((string)args![2]!)),
-            nameof(IScimUserStore.GetUserAsync) => Task.FromResult(Find(p => p.UserKey == (string)args![2]!)),
-            nameof(IScimUserStore.GetUserByObjectSidAsync) => Task.FromResult(Find(p => p.ObjectSid == (string)args![2]!)),
+            nameof(IScimProvisioningStore.IsSubjectLockedAsync) => Task.FromResult(locked.Contains((string)args![1]!)),
+            nameof(IScimUserStore.GetUserAsync) => Task.FromResult(Find(p => p.UserKey == (string)args![1]!)),
+            nameof(IScimUserStore.GetUserByObjectSidAsync) => Task.FromResult(Find(p => p.ObjectSid == (string)args![1]!)),
             nameof(IScimUserStore.GetUserByEntraObjectIdAsync) => Task.FromResult<ScimUser?>(null),
             nameof(IScimUserStore.GetUserByUpnAsync) => Task.FromResult<ScimUser?>(null),
             _ => NullFake.UseDefault
@@ -131,7 +131,7 @@ internal static class DeputyTestSupport
 
     public static IGovernanceDomainRepository DomainRepository(Sid? ownerGroup = null) =>
         NullFake.Create<IGovernanceDomainRepository>((m, args) =>
-            m.Name == nameof(IGovernanceDomainRepository.GetAsync) && (Guid)args[1]! == DomainId
+            m.Name == nameof(IGovernanceDomainRepository.GetAsync) && (Guid)args![0]! == DomainId
                 ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(
                     DomainId, "Sales", null, null, ownerGroup ?? OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1,
                     DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
@@ -157,7 +157,6 @@ internal sealed class InMemoryDeputyRelationRepository : IDeputyRelationReposito
             keys is null || values.Any(v => v is not null && keys.Contains(v));
 
         var rows = Rows
-            .Where(r => true)
             .Where(r => filter.Source is null || r.Source == filter.Source)
             .Where(r => In(filter.DeputyKeys, r.DeputyKey, r.DeputyAltKey))
             .Where(r => In(filter.PrincipalKeys, r.PrincipalKey, r.PrincipalAltKey))

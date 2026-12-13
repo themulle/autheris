@@ -27,9 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<CatalogFacetsSecurityIntegrationTests.HostFixture>
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
-    private const string TenantOrigin = "tenant-origin";
     private static readonly TableIdentifier HiddenBase = new("dom_hidden_base", "ledger", "entries_hidden");
     private static readonly TableIdentifier OrdersA = new("dom_a", "main", "orders_facets");
     private static readonly TableIdentifier InvoicesB = new("dom_b", "main", "invoices_facets");
@@ -60,7 +57,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
     }
 
     [Fact]
-    public async Task Facets_ForeignTenantObjectsNeverCounted()
+    public async Task Facets_UnconsentedObjectsNeverCounted()
     {
         await SeedAsync();
         var client = Client("S-FACET-A");
@@ -131,7 +128,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         var client = _fixture.RateLimitedFactory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-FACET-LIMIT");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", TenantA);
         client.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
 
         var statuses = new List<HttpStatusCode>();
@@ -289,7 +285,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         if (scopes is not null)
         {
             client.DefaultRequestHeaders.Add("X-Test-Scope", scopes);
@@ -318,7 +313,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogFacetsSecurity"));
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));
                 b.ConfigureServices(services => services.AddTransient<IClaimsTransformation, ReadOnlyTestClaimsTransformation>());
             });
 
@@ -333,7 +327,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
                 b.UseSetting("Gateway:Catalog:Discovery:RequestsPerMinute", "1");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogFacetsRateLimit"));
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));
             });
         }
 

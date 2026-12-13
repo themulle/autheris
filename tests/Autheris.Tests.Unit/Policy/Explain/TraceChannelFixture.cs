@@ -78,7 +78,7 @@ internal sealed class TraceChannelFixture
         [
             new TableColumn { ColumnName = "id", DataType = "int" },
             new TableColumn { ColumnName = "region", DataType = "varchar" },
-            new TableColumn { ColumnName = "tenant_id", DataType = "varchar" },
+            new TableColumn { ColumnName = "country", DataType = "varchar" },
             new TableColumn { ColumnName = "ssn", DataType = "varchar" }
         ]
     };
@@ -96,7 +96,7 @@ internal sealed class TraceChannelFixture
             {
                 ["id"] = ColumnAccessLevel.Clear,
                 ["region"] = ColumnAccessLevel.Clear,
-                ["tenant_id"] = ColumnAccessLevel.Clear,
+                ["country"] = ColumnAccessLevel.Clear,
                 ["ssn"] = ColumnAccessLevel.Mask
             },
             rowFilterSql: "region = 'EU'",
@@ -106,7 +106,7 @@ internal sealed class TraceChannelFixture
             Reasons = [new DecisionReason(DecisionStep.Narrowing, TraceReasonCodes.RowFilter, "RowFilter", "rf-1", "region")]
         };
         return withVirtualFilter
-            ? decision with { MandatoryRowPredicateSql = "tenant_id = 'tenant-a'", RowFilterSqlBeforeVirtualFilters = "region = 'EU'" }
+            ? decision with { MandatoryRowPredicateSql = "country = 'DE'", RowFilterSqlBeforeVirtualFilters = "region = 'EU'" }
             : decision;
     }
 
@@ -117,7 +117,6 @@ internal sealed class TraceChannelFixture
             Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), Arg.Any<IReadOnlySet<Sid>?>(), Arg.Any<IReadOnlySet<string>?>()).Returns(Decision);
         return new EffectiveAccessExplanationService(
             Tables, Consents, resolution, Owners,
-            Options.Create(new GatewayOptions { }),
             traceBuilder: builder,
             audienceResolver: withResolver ? Resolver : null);
     }

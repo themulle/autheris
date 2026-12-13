@@ -74,35 +74,6 @@ public sealed class ExternalCatalogContainerVisibilityTests
     }
 
     [Fact]
-    public async Task GetChanges_CrossTenantOwnerTable_IsExcludedForAllCallers()
-    {
-        await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("catalog-sync-admin", enabled: true);
-
-        var tenantATable = harness.AddTable("pg", "orders", hidden: false);
-        var tenantBTable = harness.AddTable("pg", "foreign_orders", hidden: false);
-        await harness.ChangeStore.ApplyVersionChangesAsync(
-            [
-                new CatalogVersionUpsert(tenantATable.Identifier.ToString(), "sha-a", Removed: false),
-                new CatalogVersionUpsert(tenantBTable.Identifier.ToString(), "sha-b", Removed: false)
-            ],
-            ExternalCatalogTestHarness.FixedNow);
-
-        var appAdmin = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "catalog-sync-admin",
-            ExternalApiPermissions.CatalogRead,
-            ExternalApiPermissions.CatalogReadAdmin);
-
-        var feed = await harness.GetChangesAsync(appAdmin, since: 0);
-        feed.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        var ids = feed.ReadJson().GetProperty("items").EnumerateArray()
-            .Select(c => c.GetProperty("objectId").GetString())
-            .ToList();
-        ids.ShouldContain(tenantATable.Identifier.ToString());
-        ids.ShouldNotContain(tenantBTable.Identifier.ToString());
-    }
-
-    [Fact]
     public async Task GetObject_AppOnly_EnforcesContainerVisibility_AndGrants()
     {
         using var h = new ContainerHarness();
@@ -216,7 +187,6 @@ public sealed class ExternalCatalogContainerVisibilityTests
         {
             new("idtyp", "app"),
             new("azp", clientId),
-            new("tenant_id"),
             new(ClaimTypes.PrimarySid, sid),
             new(ClaimTypes.NameIdentifier, sid),
             GroupResolutionClaims.CreateMarker(),

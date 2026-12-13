@@ -42,8 +42,8 @@ public sealed class WebSqlResultCacheIntegrationTests : IClassFixture<WebSqlResu
         public HostFixture()
         {
             _dbPath = PostgresDataSource.Create("rc", """
-                CREATE TABLE rc_items (id TEXT, name TEXT, secret TEXT, tenant_id TEXT);
-                INSERT INTO rc_items VALUES ('1','Ada','s-1','tenant_rc'),('2','Bob','s-2','tenant_rc'),('3','Eve','s-3','tenant_other');
+                CREATE TABLE rc_items (id TEXT, name TEXT, secret TEXT, region TEXT);
+                INSERT INTO rc_items VALUES ('1','Ada','s-1','eu'),('2','Bob','s-2','eu'),('3','Eve','s-3','us');
                 """, "public");
         }
 
@@ -76,7 +76,7 @@ public sealed class WebSqlResultCacheIntegrationTests : IClassFixture<WebSqlResu
 
     private async Task RegisterAsync(Dictionary<string, MaskingRule>? masking = null, params string[] columns)
     {
-        var names = columns.Length == 0 ? new[] { "id", "name", "secret", "tenant_id" } : columns;
+        var names = columns.Length == 0 ? new[] { "id", "name", "secret", "region" } : columns;
         using var scope = _factory.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<ITableMetadataRepository>();
         await repo.UpsertTableMetadataAsync(new TableMetadata
@@ -93,7 +93,6 @@ public sealed class WebSqlResultCacheIntegrationTests : IClassFixture<WebSqlResu
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
         var response = await client.PostAsJsonAsync("/api/v1/sql", new { sql, resultCache, parameters });
         return (response, await response.Content.ReadAsStringAsync());
     }
@@ -167,7 +166,7 @@ public sealed class WebSqlResultCacheIntegrationTests : IClassFixture<WebSqlResu
         await PostUntilHitAsync(SidA);
 
         // The catalog column list is not an access control in this host, so the fresh governed answer is the reference.
-        await RegisterAsync(null, "id", "secret", "tenant_id");
+        await RegisterAsync(null, "id", "secret", "region");
         var (freshResponse, freshBody) = await PostAsync(SidA, Sql, "bypass");
         var (cachedResponse, cachedBody) = await PostAsync(SidA);
 

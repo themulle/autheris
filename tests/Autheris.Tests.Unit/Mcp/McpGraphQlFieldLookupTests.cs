@@ -137,7 +137,6 @@ public sealed class McpGraphQlFieldLookupTests
             consentRepo,
             resolution,
             ownershipRepository: null,
-            Options.Create(new GatewayOptions()),
             traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 
         IDiscoveryService? discovery = null;

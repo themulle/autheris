@@ -32,7 +32,7 @@ public sealed class UsageReportAuditTests
     public async Task Report_read_records_fail_closed_audit_entry_and_sets_no_store()
     {
         var harness = new AuditHarness();
-        var ctx = harness.CreateHttpContext("TenantAdmin", AdminSid.Value);
+        var ctx = harness.CreateHttpContext("GatewayAdmin", AdminSid.Value);
 
         var res = await UsageEndpoints.HandleSimpleAdminReportAsync(
             ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None);
@@ -49,7 +49,7 @@ public sealed class UsageReportAuditTests
     {
         var harness = new AuditHarness();
         harness.Audit.FailRequired = true;
-        var ctx = harness.CreateHttpContext("TenantAdmin", AdminSid.Value);
+        var ctx = harness.CreateHttpContext("GatewayAdmin", AdminSid.Value);
 
         var res = await UsageEndpoints.HandleSimpleAdminReportAsync(
             ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None);
@@ -80,7 +80,7 @@ public sealed class UsageReportAuditTests
     {
         var harness = new AuditHarness();
         harness.Audit.FailRequired = true;
-        var failCtx = harness.CreateHttpContext("TenantAdmin", AdminSid.Value);
+        var failCtx = harness.CreateHttpContext("GatewayAdmin", AdminSid.Value);
 
         var failRes = await UsageEndpoints.HandleEraseUserAsync(TargetSid.Value, failCtx, harness.Service, CancellationToken.None);
         var (failStatus, _) = await ExecuteAsync(failRes, failCtx);
@@ -88,7 +88,7 @@ public sealed class UsageReportAuditTests
         harness.Repo.ErasedKeys.ShouldBeEmpty();
 
         harness.Audit.FailRequired = false;
-        var okCtx = harness.CreateHttpContext("TenantAdmin", AdminSid.Value);
+        var okCtx = harness.CreateHttpContext("GatewayAdmin", AdminSid.Value);
         var okRes = await UsageEndpoints.HandleEraseUserAsync(TargetSid.Value, okCtx, harness.Service, CancellationToken.None);
         var (okStatus, _) = await ExecuteAsync(okRes, okCtx);
         okStatus.ShouldBe(StatusCodes.Status200OK);
@@ -125,7 +125,6 @@ public sealed class UsageReportAuditTests
             {
                 new(ClaimTypes.PrimarySid, sid),
                 new("sub", sid),
-                new("tenant_id"),
                 new(ClaimTypes.Role, role)
             };
             var ctx = new DefaultHttpContext

@@ -31,7 +31,8 @@ public sealed class GovernancePolicyFactoryTests
     private static readonly RowPolicyFactory RowPolicies = new(Renderer);
     private readonly FastSqlEngine _engine = new();
 
-    private static TableCatalogEntry Entry(TableIdentity id, string tenantType = "TEXT") => new(id, "tenant_id", 1);
+    private static TableCatalogEntry Entry(TableIdentity id) => new(id, ImmutableArray.Create(
+        new CatalogColumn("id", "INTEGER"), new CatalogColumn("region", "TEXT"), new CatalogColumn("email", "TEXT")), 1);
 
     private static ITableCatalog Catalog(params TableCatalogEntry[] entries) => new InMemoryTableCatalog(entries, "main");
 
@@ -43,17 +44,15 @@ public sealed class GovernancePolicyFactoryTests
             .Returns(new ValueTask<ITableCatalog>(catalog));
         var tables = Substitute.For<ITableMetadataRepository>();
         tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
-            .Returns(call => Task.FromResult(metadata is null ? DependentMetadata(call.Arg<TableIdentifier>(), withTenant: true) : metadata(call.Arg<TableIdentifier>())));
+            .Returns(call => Task.FromResult(metadata is null ? DependentMetadata(call.Arg<TableIdentifier>()) : metadata(call.Arg<TableIdentifier>())));
         return new GovernancePolicyFactory(provider, tables, Microsoft.Extensions.Options.Options.Create(options ?? new GatewayOptions()));
     }
 
-    private static TableMetadata DependentMetadata(TableIdentifier id, bool withTenant, bool active = true, string sourceName = "ds") => new()
+    private static TableMetadata DependentMetadata(TableIdentifier id, bool active = true, string sourceName = "ds") => new()
     {
         Table = new Table { SourceName = sourceName, SchemaName = id.Schema, TableName = id.TableName, IsActive = active },
         Identifier = id,
-        Columns = withTenant
-            ? [new TableColumn { ColumnName = "id" }, new TableColumn { ColumnName = "tenant_id" }]
-            : [new TableColumn { ColumnName = "id" }]
+        Columns = [new TableColumn { ColumnName = "id" }]
     };
 
     private static IRowPolicy RegionPolicy(string region = "EU", TargetSqlDialect dialect = TargetSqlDialect.PostgreSql)
@@ -221,26 +220,6 @@ public sealed class GovernancePolicyFactoryTests
     }
 
     [Fact]
-    public async Task TenantBinding_UsesCatalogTenantColumnType()
-    {
-        var factory = Factory(Catalog(Entry(Orders, tenantType: "INTEGER")), out _);
-        var policy = await factory.CreateAsync(
-            Input(new Dictionary<TableIdentity, TableAccessDecision> { [Orders] = Allowed(OrdersId, RegionPolicy()) }), CancellationToken.None);
-
-        policy.Catalog.Resolve(Orders.ToQualifiedName())!.Columns.Single(c => c.Name == "tenant_id").DataType.ShouldBe("INTEGER");
-    }
-
-    [Fact]
-    public async Task TenantBinding_BindsTheTenantAsParameter()
-    {
-        var request = await AssembleAsync(new Dictionary<TableIdentity, TableAccessDecision> { [Orders] = Allowed(OrdersId, RegionPolicy()) });
-
-        var compiled = _engine.Compile("SELECT id FROM orders".AsMemory(), request, CancellationToken.None);
-        compiled.Parameters.Select(p => p.Value).ShouldContain("acme");
-        compiled.Sql.ShouldNotContain("acme");
-    }
-
-    [Fact]
     public async Task Catalog_IsRequestedForEveryDecisionTable()
     {
         var factory = Factory(Catalog(Entry(Orders), Entry(Invoices)), out var provider);
@@ -354,51 +333,32 @@ public sealed class GovernancePolicyFactoryTests
 
     // ---- M-A1: dependent (policy-subquery) tables are governed like primary tables ---------------------------------------------
 
-    private static GatewayOptions RequireTenant(params string[] exempt) => new()
+    private async Task<GovernancePolicy> AssembleDependentAsync(bool active = true)
     {
-        DataSources = new SqlDataSourceOptions { }
-    };
-
-    private async Task<GovernancePolicy> AssembleDependentAsync(GatewayOptions options, bool withTenant, bool active = true)
-    {
-        var factory = Factory(Catalog(Entry(Orders), Entry(Invoices)), out _, options,
-            id => id.TableName == "invoices" ? DependentMetadata(id, withTenant, active) : DependentMetadata(id, true));
+        var factory = Factory(Catalog(Entry(Orders), Entry(Invoices)), out _, null,
+            id => id.TableName == "invoices" ? DependentMetadata(id, active) : DependentMetadata(id));
         return await factory.CreateAsync(
             Input(new Dictionary<TableIdentity, TableAccessDecision> { [Orders] = Allowed(OrdersId, CorrelatedPolicy()) }), CancellationToken.None);
     }
 
     [Fact]
-    public async Task DependentTable_WithoutTenantColumn_RequireTenantColumn_DeniesTheTableOfThePolicy()
+    public async Task DependentTable_ActiveRecord_IsAllowed()
     {
-        var policy = await AssembleDependentAsync(RequireTenant(), withTenant: false);
-        policy.Catalog.Resolve(Orders.ToQualifiedName()).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task DependentTable_WithoutTenantColumn_Exempt_IsAllowed()
-    {
-        var policy = await AssembleDependentAsync(RequireTenant("main.invoices"), withTenant: false);
-        policy.Catalog.Resolve(Orders.ToQualifiedName()).ShouldNotBeNull();
-    }
-
-    [Fact]
-    public async Task DependentTable_WithoutTenantColumn_RequirementOff_Unchanged()
-    {
-        var policy = await AssembleDependentAsync(new GatewayOptions(), withTenant: false);
+        var policy = await AssembleDependentAsync();
         policy.Catalog.Resolve(Orders.ToQualifiedName()).ShouldNotBeNull();
     }
 
     [Fact]
     public async Task DependentTable_Inactive_DeniesTheTableOfThePolicy()
     {
-        var policy = await AssembleDependentAsync(new GatewayOptions(), withTenant: true, active: false);
+        var policy = await AssembleDependentAsync(active: false);
         policy.Catalog.Resolve(Orders.ToQualifiedName()).ShouldBeNull();
     }
 
     [Fact]
     public async Task DependentTable_WithoutGovernanceRecord_DeniesTheTableOfThePolicy()
     {
-        var factory = Factory(Catalog(Entry(Orders), Entry(Invoices)), out _, null, id => id.TableName == "invoices" ? null : DependentMetadata(id, true));
+        var factory = Factory(Catalog(Entry(Orders), Entry(Invoices)), out _, null, id => id.TableName == "invoices" ? null : DependentMetadata(id));
         var policy = await factory.CreateAsync(
             Input(new Dictionary<TableIdentity, TableAccessDecision> { [Orders] = Allowed(OrdersId, CorrelatedPolicy()) }), CancellationToken.None);
         policy.Catalog.Resolve(Orders.ToQualifiedName()).ShouldBeNull();
@@ -406,18 +366,18 @@ public sealed class GovernancePolicyFactoryTests
 
     // ---- L-1: the governance record that the catalog provider can admit decides, not the first homonymous one ---------------------
 
-    private static TableMetadata HomonymMetadata(TableIdentifier id, bool admittedRecordWithTenant, bool admittedRecordActive)
+    private static TableMetadata HomonymMetadata(TableIdentifier id, bool admittedRecordActive)
     {
         // The provider only admits a record whose data source is the one of the statement ("ds"); the homonym of the other domain is
-        // active and has a tenant column, i.e. it would pass every check if it were the one that was looked at.
+        // active, i.e. it would pass every check if it were the one that was looked at.
         var admitted = string.Equals(id.Domain, "ds", StringComparison.OrdinalIgnoreCase);
-        return DependentMetadata(id, admitted ? admittedRecordWithTenant : true, admitted ? admittedRecordActive : true, admitted ? "ds" : "elsewhere");
+        return DependentMetadata(id, admitted ? admittedRecordActive : true, admitted ? "ds" : "elsewhere");
     }
 
-    private async Task<GovernancePolicy> AssembleHomonymAsync(GatewayOptions options, bool admittedWithTenant, bool admittedActive)
+    private async Task<GovernancePolicy> AssembleHomonymAsync(bool admittedActive)
     {
-        var factory = Factory(Catalog(Entry(Orders), Entry(Invoices)), out _, options,
-            id => id.TableName == "invoices" ? HomonymMetadata(id, admittedWithTenant, admittedActive) : DependentMetadata(id, true));
+        var factory = Factory(Catalog(Entry(Orders), Entry(Invoices)), out _, null,
+            id => id.TableName == "invoices" ? HomonymMetadata(id, admittedActive) : DependentMetadata(id));
         return await factory.CreateAsync(
             Input(new Dictionary<TableIdentity, TableAccessDecision> { [Orders] = Allowed(OrdersId, CorrelatedPolicy("elsewhere")) }), CancellationToken.None);
     }
@@ -425,21 +385,14 @@ public sealed class GovernancePolicyFactoryTests
     [Fact]
     public async Task DependentTable_HomonymInAnotherDomain_InactiveAdmittedRecord_DeniesTheTableOfThePolicy()
     {
-        var policy = await AssembleHomonymAsync(new GatewayOptions(), admittedWithTenant: true, admittedActive: false);
-        policy.Catalog.Resolve(Orders.ToQualifiedName()).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task DependentTable_HomonymInAnotherDomain_TenantlessAdmittedRecord_RequireTenantColumn_DeniesTheTableOfThePolicy()
-    {
-        var policy = await AssembleHomonymAsync(RequireTenant(), admittedWithTenant: false, admittedActive: true);
+        var policy = await AssembleHomonymAsync(admittedActive: false);
         policy.Catalog.Resolve(Orders.ToQualifiedName()).ShouldBeNull();
     }
 
     [Fact]
     public async Task DependentTable_HomonymInAnotherDomain_UsableAdmittedRecord_IsAllowed()
     {
-        var policy = await AssembleHomonymAsync(RequireTenant(), admittedWithTenant: true, admittedActive: true);
+        var policy = await AssembleHomonymAsync(admittedActive: true);
         policy.Catalog.Resolve(Orders.ToQualifiedName()).ShouldNotBeNull();
     }
 
@@ -464,7 +417,7 @@ public sealed class GovernancePolicyFactoryTests
             {
                 Table = new Table { SourceType = "PostgreSql", SourceName = isDefault ? "elsewhere" : "ds", SchemaName = id.Schema, TableName = id.TableName, IsActive = true },
                 Identifier = id,
-                Columns = [new TableColumn { ColumnName = "id" }, new TableColumn { ColumnName = "tenant_id" }]
+                Columns = [new TableColumn { ColumnName = "id" }]
             });
         });
         var gateway = new GatewayOptions
@@ -493,7 +446,7 @@ public sealed class GovernancePolicyFactoryTests
     {
         // The legacy "default" domain still works: the record of the data source is found under it, and only under it.
         var factory = Factory(Catalog(Entry(Orders), Entry(Invoices)), out var provider, metadata: id =>
-            string.Equals(id.Domain, "default", StringComparison.OrdinalIgnoreCase) || id.TableName == "orders" ? DependentMetadata(id, true) : null);
+            string.Equals(id.Domain, "default", StringComparison.OrdinalIgnoreCase) || id.TableName == "orders" ? DependentMetadata(id) : null);
         var decisions = new Dictionary<TableIdentity, TableAccessDecision> { [Orders] = Allowed(OrdersId, CorrelatedPolicy()) };
 
         var policy = await factory.CreateAsync(Input(decisions), CancellationToken.None);

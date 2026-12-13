@@ -178,7 +178,7 @@ public sealed class Batch4AdvisoriesSecurityTests
 
         var meta = Wp0.Table("iceberg_src", "orders", columns: ["id"]) with
         {
-            Identifier = new TableIdentifier("sales", "orders")
+            Identifier = new TableIdentifier("iceberg_src", "sales", "orders")
         };
         var metaRepo = new InMemoryTableMetadataRepository(meta);
 
@@ -196,7 +196,7 @@ public sealed class Batch4AdvisoriesSecurityTests
 
         var user = Wp0.User("user-1");
         await Should.ThrowAsync<TransportNotAllowedException>(() =>
-            service.LoadTableAsync("sales", "orders", user).AsTask());
+            service.LoadTableAsync("iceberg_src", "sales", "orders", user).AsTask());
 
         // Verify endpoint mapping produces 403 TransportNotAllowed
         var http = new DefaultHttpContext();
@@ -211,14 +211,14 @@ public sealed class Batch4AdvisoriesSecurityTests
 
         var meta = Wp0.Table("cdc_src", "orders", columns: ["id"]) with
         {
-            Identifier = new TableIdentifier("public", "orders")
+            Identifier = new TableIdentifier("cdc_src", "public", "orders")
         };
         var accessResolver = new StubTableAccessResolver((_, _) =>
             new ResolvedTableAccess(meta, TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true), new Sid("user-1"), Wp0.User("user-1")));
 
         var governor = new CdcSubscriptionGovernor(Options.Create(new GatewayOptions()), NullLogger<CdcSubscriptionGovernor>.Instance);
         var user = Wp0.User("user-1");
-        var tableId = new TableIdentifier("public", "orders");
+        var tableId = new TableIdentifier("cdc_src", "public", "orders");
 
         await Should.ThrowAsync<TransportNotAllowedException>(() =>
             governor.AdmitAsync(user, "cdc_orders", tableId, accessResolver, new InMemoryAuditLogRepository(), CancellationToken.None, transportGate: gate));
@@ -231,7 +231,7 @@ public sealed class Batch4AdvisoriesSecurityTests
 
         var meta = Wp0.Table("cdc_src", "orders", columns: ["id"]) with
         {
-            Identifier = new TableIdentifier("sales", "orders")
+            Identifier = new TableIdentifier("cdc_src", "sales", "orders")
         };
         var metaRepo = new InMemoryTableMetadataRepository(meta);
 

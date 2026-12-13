@@ -56,8 +56,8 @@ public sealed class DialectAdmissionTests
     [Fact]
     public void Admission_OracleOnlyWithF5Evidence()
     {
-        // SEC-X1-03: Oracle is admitted only because WP-F5 / M-10 (Oracle on the real gateway path) exists and covers tenant isolation,
-        // pool reuse across tenants, the hostile session and the masks. If the evidence is removed, Oracle must be excluded again.
+        // SEC-X1-03: Oracle is admitted only because WP-F5 / M-10 (Oracle on the real gateway path) exists and covers exact comparison
+        // under a hostile database default, pool reuse, the hostile session and the masks. If the evidence is removed, Oracle must be excluded again.
         SqlDialectMapper.IsExecutable(DatabaseDialect.Oracle).ShouldBeTrue();
 
         string evidence = Path.Combine(RepoRoot(), "tests", "Autheris.Tests.Integration", "OracleGatewayPathTests.cs");
@@ -65,7 +65,7 @@ public sealed class DialectAdmissionTests
         string text = File.ReadAllText(evidence);
         foreach (var required in new[]
                  {
-                     "Tenants_AreIsolated_UnderAHostileDatabaseDefault", "PoolReuse_AcrossTenants_NeverLeaksSessionStateOrRows",
+                     "ExactComparison_HoldsUnderAHostileDatabaseDefault", "PoolReuse_NeverLeaksSessionStateOrRows",
                      "PooledSession_AfterADirtyRental_IsPinnedAgain_BeforeAnyStatement", "Masks_AreAppliedInTheDatabase_AndTheRawValueNeverLeavesIt",
                      "HostServices_AreTheRealGatewayImplementations_AndCommandsBindByName"
                  })
@@ -90,7 +90,6 @@ public sealed class DialectAdmissionTests
         foreach (var required in new[]
                  {
                      "SameCaller_SameRowsMasksAndColumnDenials_OnAllTransports",
-                     "Tenant_isolation_holds_under_case_insensitive_collation",
                      "ConsentDenied_SameDenialShape_OnAllTransports",
                      "RowLimit_AppliedPerTransportChannel",
                      "Write_statement_rejected_on_Trino_and_Mcp"

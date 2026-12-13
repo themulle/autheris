@@ -28,7 +28,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// Endpoint-level behaviour of the decider routes: inbox, container grant overview, grant revoke tenant binding and the
+/// Endpoint-level behaviour of the decider routes: inbox, container grant overview, grant revoke capacity and the
 /// catalog grant revoke route (W3-11, SEC-1009-04, SEC-1009-36, SEC-1009-43).
 /// </summary>
 [Trait("Category", "Security")]
@@ -54,7 +54,7 @@ public sealed class DecisionEndpointTests
         Sid[]? groups = null,
         bool app = false)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", resolved.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid) };
         if (role is not null)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -94,7 +94,7 @@ public sealed class DecisionEndpointTests
     {
         var domains = NullFake.Create<IGovernanceDomainRepository>((m, args) =>
             m.Name == nameof(IGovernanceDomainRepository.GetAsync)
-                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain((Guid)args![1]!, "Sales", null, null, OwnerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
+                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain((Guid)args![0]!, "Sales", null, null, OwnerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
                 : NullFake.UseDefault);
         var protection = new StubProtection();
         var caps = new GovernanceCapabilities(domainRepository: domains);
@@ -204,25 +204,6 @@ public sealed class DecisionEndpointTests
     }
 
     [Fact]
-    public async Task Cluster_admin_cannot_revoke_a_grant_of_another_tenant()
-    {
-        var grant = Grant();
-        var repo = new RevokeRecordingConsentRepository(grant);
-        var audit = new InMemoryAuditWriter();
-        var (ctx, _) = Caller("user:root", "ClusterAdmin");
-
-        var result = await ConsentApiEndpoints.RevokeGrantAsync(
-            grant.Id, new RevokeConsentGrantBody("cleanup of stale access"), ctx, repo.Proxy,
-            NullFake.Create<IConsentApprovalRepository>(), NullFake.Create<IConsentWorkflowConfigRepository>(),
-            revokeAuthority: Authority().Authority, auditWriter: audit);
-        var (status, _) = await ExecuteAsync(ctx, result);
-
-        status.ShouldBe(StatusCodes.Status404NotFound);
-        repo.Revocations.ShouldBeEmpty();
-        audit.Entries.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task Owner_revoke_passes_the_verified_capacity_to_the_repository()
     {
         var grant = Grant();
@@ -309,15 +290,8 @@ public sealed class DecisionEndpointTests
     }
 
     [Fact]
-    public async Task Catalog_grant_revoke_of_another_tenant_or_by_an_application_is_404()
+    public async Task Catalog_grant_revoke_by_an_application_is_404()
     {
-        var foreign = new CatalogGrantStore(CatalogGrant());
-        var (dgCtx, _) = Caller("user:dg", "GovernanceAdmin");
-        var (status, _) = await ExecuteAsync(dgCtx, await ConsentApiEndpoints.RevokeCatalogGrantAsync(
-            foreign.Grant.Id, new RevokeConsentGrantBody("cross tenant attempt"), dgCtx, foreign.Proxy, Authority().Authority, new InMemoryAuditWriter(), foreign.Writer));
-        status.ShouldBe(StatusCodes.Status404NotFound);
-        foreign.Revoked.ShouldBeEmpty();
-
         var local = new CatalogGrantStore(CatalogGrant());
         var (appCtx, _) = Caller("app:client-1", app: true);
         var (appStatus, _) = await ExecuteAsync(appCtx, await ConsentApiEndpoints.RevokeCatalogGrantAsync(
@@ -379,7 +353,7 @@ public sealed class DecisionEndpointTests
             {
                 if (m.Name == nameof(ICatalogVisibilityGrantRepository.GetByIdAsync))
                 {
-                    return Task.FromResult<CatalogVisibilityGrant?>((Guid)args[1]! == grant.Id ? grant : null);
+                    return Task.FromResult<CatalogVisibilityGrant?>((Guid)args![0]! == grant.Id ? grant : null);
                 }
 
                 return NullFake.UseDefault;
@@ -403,8 +377,8 @@ public sealed class DecisionEndpointTests
                     return Task.FromException<bool>(new InvalidOperationException("audit write failed"));
                 }
 
-                Revoked.Add((Guid)args![1]!);
-                CommittedAudit.Add((AuditLogEntry)args[5]!);
+                Revoked.Add((Guid)args![0]!);
+                CommittedAudit.Add((AuditLogEntry)args[4]!);
                 return Task.FromResult(true);
             });
         }

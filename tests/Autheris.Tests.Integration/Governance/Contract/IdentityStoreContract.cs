@@ -12,7 +12,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
 /// Contract suite for <c>IIdentityStoreRepository</c> (SCIM users, groups, memberships, nesting, locks and realm sync state) across PostgreSQL and
-/// SQL Server engines. Every row is keyed by tenant and realm first; deprovisioning steps bump the realm deprovision epoch.
+/// SQL Server engines. Every row is keyed by realm first; deprovisioning steps bump the realm deprovision epoch.
 /// </summary>
 public abstract class IdentityStoreContract : GovernanceContractBase
 {
@@ -46,48 +46,52 @@ public abstract class IdentityStoreContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: every identity read is scoped by realm, so another realm sees none of the rows.
         if (!Store.IsAvailable) return;
         var (user, group) = await UserInGroupAsync();
         await Repo.AddLockAsync(new ScimLock(Realm, user, "reason", "SCIM_DELETE", Now));
         await Repo.AddGroupNestingEdgeAsync(Realm, group, Id("child"));
         await Repo.UpsertRealmSyncStateAsync(Realm, Now, Now);
+        const string otherRealm = "realm-other";
 
-        (await Repo.GetUserAsync(Realm, user)).ShouldBeNull();
-        (await Repo.GetUserByExternalIdAsync(Realm, "ext-" + user)).ShouldBeNull();
-        (await Repo.ListUsersAsync(Realm)).ShouldBeEmpty();
-        (await Repo.GetGroupAsync(Realm, group)).ShouldBeNull();
-        (await Repo.ListGroupsAsync(Realm)).ShouldBeEmpty();
-        (await Repo.GetGroupMembersAsync(Realm, group)).ShouldBeEmpty();
-        (await Repo.GetGroupMembershipsForUserAsync(Realm, user)).ShouldBeEmpty();
-        (await Repo.ListGroupNestingEdgesAsync(Realm)).ShouldBeEmpty();
-        (await Repo.IsSubjectLockedAsync(Realm, user)).ShouldBeFalse();
-        (await Repo.GetLocksAsync(Realm)).ShouldBeEmpty();
-        (await Repo.CountLocksSinceAsync(Realm, ["SCIM_DELETE"], Now.AddHours(-1), 10)).Count.ShouldBe(0);
-        (await Repo.GetRealmSyncStateAsync(Realm)).ShouldBeNull();
-        (await Repo.GetUserAsync("realm-other", user)).ShouldBeNull();
+        (await Repo.GetUserAsync(Realm, user)).ShouldNotBeNull();
+        (await Repo.GetUserAsync(otherRealm, user)).ShouldBeNull();
+        (await Repo.GetUserByExternalIdAsync(otherRealm, "ext-" + user)).ShouldBeNull();
+        (await Repo.ListUsersAsync(otherRealm)).ShouldBeEmpty();
+        (await Repo.GetGroupAsync(otherRealm, group)).ShouldBeNull();
+        (await Repo.ListGroupsAsync(otherRealm)).ShouldBeEmpty();
+        (await Repo.GetGroupMembersAsync(otherRealm, group)).ShouldBeEmpty();
+        (await Repo.GetGroupMembershipsForUserAsync(otherRealm, user)).ShouldBeEmpty();
+        (await Repo.ListGroupNestingEdgesAsync(otherRealm)).ShouldBeEmpty();
+        (await Repo.IsSubjectLockedAsync(otherRealm, user)).ShouldBeFalse();
+        (await Repo.GetLocksAsync(otherRealm)).ShouldBeEmpty();
+        (await Repo.CountLocksSinceAsync(otherRealm, ["SCIM_DELETE"], Now.AddHours(-1), 10)).Count.ShouldBe(0);
+        (await Repo.GetRealmSyncStateAsync(otherRealm)).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: writes addressing another realm leave the rows of this realm untouched.
         if (!Store.IsAvailable) return;
         var key = Id("u");
         var groupKey = Id("g");
-        foreach (var tenant in new[] { Store.TenantA, Store.TenantB })
+        const string otherRealm = "realm-other";
+        foreach (var realm in new[] { Realm, otherRealm })
         {
-            await Repo.UpsertUserAsync(User(key), Realm);
-            await Repo.UpsertGroupAsync(Group(groupKey), Realm);
-            await Repo.AddGroupMemberAsync(Realm, groupKey, key);
-            await Repo.AddLockAsync(new ScimLock(Realm, key, "reason", "SCIM_DELETE", Now));
+            await Repo.UpsertUserAsync(User(key), realm);
+            await Repo.UpsertGroupAsync(Group(groupKey), realm);
+            await Repo.AddGroupMemberAsync(realm, groupKey, key);
+            await Repo.AddLockAsync(new ScimLock(realm, key, "reason", "SCIM_DELETE", Now));
         }
 
-        await Repo.DeactivateUserAsync(Realm, key);
-        await Repo.RemoveLockAsync(Realm, key);
-        await Repo.RemoveGroupMemberAsync(Realm, groupKey, key);
-        (await Repo.DeleteGroupAsync(Realm, groupKey)).ShouldBeEmpty();
-        await Repo.DeleteUserAsync(Realm, key);
-        await Repo.IncrementRealmDeprovisionEpochAsync(Realm);
+        await Repo.DeactivateUserAsync(otherRealm, key);
+        await Repo.RemoveLockAsync(otherRealm, key);
+        await Repo.RemoveGroupMemberAsync(otherRealm, groupKey, key);
+        (await Repo.DeleteGroupAsync(otherRealm, groupKey)).ShouldBeEmpty();
+        await Repo.DeleteUserAsync(otherRealm, key);
+        await Repo.IncrementRealmDeprovisionEpochAsync(otherRealm);
 
         var kept = (await Repo.GetUserAsync(Realm, key)).ShouldNotBeNull();
         kept.Active.ShouldBeTrue();
@@ -95,35 +99,22 @@ public abstract class IdentityStoreContract : GovernanceContractBase
         (await Repo.GetGroupMembersAsync(Realm, groupKey)).ShouldBe([key]);
         (await Repo.IsSubjectLockedAsync(Realm, key)).ShouldBeTrue();
         (await EpochAsync()).ShouldBe(0);
-        (await Repo.GetUserAsync(Realm, key)).ShouldBeNull();
+        (await Repo.GetUserAsync(otherRealm, key)).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing user or group is refused instead.
         if (!Store.IsAvailable) return;
-        var key = Id("u");
 
-        Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetUserAsync(Realm, key));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertUserAsync(User(key), Realm));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeactivateUserAsync(Realm, key));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteUserAsync(Realm, key));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListUsersAsync(Realm));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetGroupAsync(Realm, key));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertGroupAsync(Group(key), Realm));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteGroupAsync(Realm, key));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.AddGroupMemberAsync(Realm, key, key));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.AddLockAsync(new ScimLock(Realm, key, "reason", "SCIM_DELETE", Now)));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.IsSubjectLockedAsync(Realm, key));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetLocksAsync(Realm));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetRealmSyncStateAsync(Realm));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.IncrementRealmDeprovisionEpochAsync(Realm));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateUserAsync(Realm, null!));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.UpdateUserAsync(Realm, null!));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateGroupAsync(Realm, null!));
 
         (await Repo.ListUsersAsync(Realm)).ShouldBeEmpty();
         (await Repo.ListGroupsAsync(Realm)).ShouldBeEmpty();
-        (await Repo.GetLocksAsync(Realm)).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -181,8 +172,7 @@ public abstract class IdentityStoreContract : GovernanceContractBase
         (await Repo.ListUsersAsync(Realm)).ShouldHaveSingleItem().Id.ShouldBe(first);
         (await Repo.ListGroupsAsync(Realm)).ShouldHaveSingleItem().Id.ShouldBe(firstGroup);
 
-        // The key is scoped by tenant and realm, and re-creating the same user key updates in place.
-        await Repo.CreateUserAsync(Realm, User(second, "shared-ext"));
+        // The key is scoped by realm, and re-creating the same user key updates in place.
         await Repo.CreateUserAsync("realm-2", User(second, "shared-ext"));
         await Repo.CreateUserAsync(Realm, User(first, "shared-ext"));
         (await Repo.ListUsersAsync(Realm)).ShouldHaveSingleItem().Id.ShouldBe(first);
@@ -326,7 +316,6 @@ public abstract class IdentityStoreContract : GovernanceContractBase
         await Repo.AddLockAsync(new ScimLock(realm, "old", "r", "SCIM_DELETE", now.AddMinutes(-90)));
         await Repo.AddLockAsync(new ScimLock(realm, "admin", "r", "admin-sid", now.AddMinutes(-5)));
         await Repo.AddLockAsync(new ScimLock(other, "x", "r", "SCIM_DELETE", now.AddMinutes(-5)));
-        await Repo.AddLockAsync(new ScimLock(realm, "y", "r", "SCIM_DELETE", now.AddMinutes(-5)));
         // a repeat on an already-locked user is one row, still counted once
         await Repo.AddLockAsync(new ScimLock(realm, "a", "r", "SCIM_DELETE", now.AddMinutes(-29)));
 
@@ -428,7 +417,6 @@ public abstract class IdentityStoreContract : GovernanceContractBase
         (await EpochAsync()).ShouldBe(3);
         await Repo.DeleteUserAsync(Realm, user);
         (await EpochAsync()).ShouldBe(4);
-        (await EpochAsync()).ShouldBe(0);
     }
 }
 

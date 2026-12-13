@@ -4,7 +4,6 @@ using Autheris.Tests.Unit.Identity.Attributes;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -60,7 +59,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         {
             UserSid = new Sid(sid),
             GroupSids = new HashSet<Sid>(),
-            Roles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
+            Roles = new HashSet<string>(roles),
             AuthenticationScheme = "Test"
         };
         context.Response.Body = new MemoryStream();
@@ -146,27 +145,17 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task OverrideTenantOfAClusterAdmin_IsTheRequestTenant()
-    {
-        // The request tenant (the claim tenant, or the X-Tenant-ID tenant of a canonical ClusterAdmin) is resolved before the handler runs.
-        var cluster = Context("alice", ClaimsBody(), roles: ["ClusterAdmin", "GovernanceAdmin"]);
-        (await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", cluster, _service), cluster)).Status.ShouldBe(StatusCodes.Status200OK);
-    }
-
-    [Fact]
-    public async Task List_IsLimitedToTheTenant_AndCarriesNoValues()
+    public async Task List_CarriesNoValues()
     {
         var put = Context("alice", ClaimsBody(), roles: "GovernanceAdmin");
         await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", put, _service), put);
-        var other = Context("alice", ClaimsBody(), roles: ["ClusterAdmin", "GovernanceAdmin"]);
-        await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", other, _service), other);
 
         var list = Context("auditor", roles: "SecurityAuditor");
         var (status, body) = await Run(await CallerAttributeAdminEndpoints.ListAsync(list, _service), list);
         status.ShouldBe(StatusCodes.Status200OK);
         var attributes = JsonDocument.Parse(body).RootElement.GetProperty("items");
         attributes.GetArrayLength().ShouldBe(1);
-        attributes[0].GetProperty("tenant").GetString().ShouldBe();
+        attributes[0].TryGetProperty("tenant", out _).ShouldBeFalse();
 
         var denied = Context("nobody", roles: "Consumer");
         (await Run(await CallerAttributeAdminEndpoints.ListAsync(denied, _service), denied)).Status.ShouldBe(StatusCodes.Status403Forbidden);

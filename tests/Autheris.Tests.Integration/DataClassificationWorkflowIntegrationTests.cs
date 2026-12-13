@@ -27,8 +27,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
     // HTTP responses carry the UPPER_SNAKE enum wire format (issue #1627), so the reader uses the gateway converter
     private static readonly JsonSerializerOptions WireJson = Autheris.Api.Serialization.ApiJson.Apply(new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
-    // The tenant comes from the request (X-Tenant-ID for a ClusterAdmin); a tenantId body member is refused (#1781), so the
-    // context is sent without its unset TenantId.
+    // The context is sent without its unset optional members.
     private static readonly JsonSerializerOptions OmitNulls = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
@@ -60,8 +59,6 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
 
-        // The proposal routes act on the request tenant, so a ClusterAdmin (an ADMIN SID without roles) names it (#1816); it is the default tenant.
-        client.DefaultRequestHeaders.Add("X-Tenant-ID", DefaultTestTenant.Value);
         if (userSid.HasValue)
         {
             client.DefaultRequestHeaders.Add("X-Test-User-Sid", userSid.Value.Value);

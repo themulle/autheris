@@ -18,7 +18,7 @@ using static Autheris.Tests.Unit.Databricks.Provisioning.UcProvisioningScenario;
 
 /// <summary>
 /// Issue #1122: the provisioning field of grants and the administrators' status endpoint. Grants on other sources keep no field;
-/// other tenants and pattern grants are unsupported; the status shows counts only and only to the provisioning tenant's admins.
+/// pattern grants are unsupported; the status shows counts only and only to governance administrators.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class ProvisioningEndpointsTests
@@ -31,17 +31,15 @@ public sealed class ProvisioningEndpointsTests
     {
         var provisioned = Grant(Now);
         var pending = Grant(Now);
-        var otherSource = new Consent { TableIdentifier = new TableIdentifier("pg", "sales", "orders")};
-        var otherTenant = new Consent { TableIdentifier = TableId()};
-        var pattern = new Consent { ObjectPattern = Source + ".sales.*", DataSource = Source};
+        var otherSource = new Consent { TableIdentifier = new TableIdentifier("pg", "sales", "orders") };
+        var pattern = new Consent { ObjectPattern = Source + ".sales.*", DataSource = Source };
         _store.Feedback[provisioned.Id] = new UcGrantFeedback(provisioned.Id, Source, UcGrantState.Provisioned, null, Now, Now);
 
-        var result = await ProvisioningEndpoints.LookupAsync([provisioned, pending, otherSource, otherTenant, pattern], Options(), _store, IndividualGrantLimits.Unbounded, CancellationToken.None);
+        var result = await ProvisioningEndpoints.LookupAsync([provisioned, pending, otherSource, pattern], Options(), _store, IndividualGrantLimits.Unbounded, CancellationToken.None);
 
         result[provisioned.Id].ShouldBe(new GrantProvisioningDto("databricks:dbx", "PROVISIONED", null, Now));
         result[pending.Id].State.ShouldBe("PENDING");
         result.ContainsKey(otherSource.Id).ShouldBeFalse();
-        result[otherTenant.Id].ReasonCode.ShouldBe(UcReasonCodes.TenantNotProvisioned);
         result[pattern.Id].ReasonCode.ShouldBe(UcReasonCodes.PatternGrant);
     }
 
@@ -55,7 +53,7 @@ public sealed class ProvisioningEndpointsTests
     }
 
     [Fact]
-    public async Task Status_shows_counts_to_the_provisioning_tenant_admin()
+    public async Task Status_shows_counts_to_the_governance_admin()
     {
         _store.Ledger[(Source, new UcPrivilegeKey(UcSecurableType.Table, "main.sales.orders", GroupOid, "SELECT"))] = new UcLedgerEntry
         {
@@ -74,10 +72,9 @@ public sealed class ProvisioningEndpointsTests
     }
 
     [Theory]
-    [InlineData("GovernanceAdmin", Source, StatusCodes.Status404NotFound)]
     [InlineData("GovernanceAdmin", "unknown", StatusCodes.Status404NotFound)]
     [InlineData("Reader", Source, StatusCodes.Status403Forbidden)]
-    public async Task Status_is_hidden_from_other_tenants_unknown_sources_and_non_admins(string role, string source, int expected)
+    public async Task Status_is_hidden_from_unknown_sources_and_non_admins(string role, string source, int expected)
     {
         var (status, _) = await ExecuteAsync(await ProvisioningEndpoints.GetStatusAsync(source, Context(role), Monitor(), _store, CancellationToken.None));
 
@@ -96,7 +93,6 @@ public sealed class ProvisioningEndpointsTests
             User = principal,
             Response = { Body = new MemoryStream() }
         };
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }

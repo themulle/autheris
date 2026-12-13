@@ -230,12 +230,12 @@ Realm,
 
     private sealed class InMemoryIdentityStore : IIdentityStoreRepository
     {
-        public Dictionary<(string Tenant, string Realm, string Id), ScimUser> Users { get; } = [];
-        public Dictionary<(string Tenant, string Realm, string Id), ScimGroup> Groups { get; } = [];
-        public HashSet<(string Tenant, string Realm, string GroupId, string UserKey)> UserMemberships { get; } = [];
-        public HashSet<(string Tenant, string Realm, string ParentGroupId, string ChildGroupId)> NestingEdges { get; } = [];
-        public Dictionary<(string Tenant, string Realm), ScimRealmSyncState> SyncStates { get; } = [];
-        public Dictionary<(string Tenant, string Realm, string UserKey), ScimLock> Locks { get; } = [];
+        public Dictionary<(string Realm, string Id), ScimUser> Users { get; } = [];
+        public Dictionary<(string Realm, string Id), ScimGroup> Groups { get; } = [];
+        public HashSet<(string Realm, string GroupId, string UserKey)> UserMemberships { get; } = [];
+        public HashSet<(string Realm, string ParentGroupId, string ChildGroupId)> NestingEdges { get; } = [];
+        public Dictionary<string, ScimRealmSyncState> SyncStates { get; } = [];
+        public Dictionary<(string Realm, string UserKey), ScimLock> Locks { get; } = [];
 
         public Task<ScimUser?> GetUserAsync(string realmId, string userKey, CancellationToken ct = default) =>
             Task.FromResult(Users.GetValueOrDefault((realmId, userKey)));

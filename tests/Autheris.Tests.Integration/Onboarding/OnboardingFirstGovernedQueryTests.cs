@@ -82,7 +82,6 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", TestTenants.DefaultId);
         return client;
     }
 

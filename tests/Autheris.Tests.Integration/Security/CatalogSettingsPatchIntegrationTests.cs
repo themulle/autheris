@@ -32,7 +32,6 @@ public sealed class CatalogSettingsPatchIntegrationTests : IClassFixture<Catalog
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-PATCH-ADMIN");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
         return client;
     }
 
@@ -106,7 +105,6 @@ public sealed class CatalogSettingsPatchIntegrationTests : IClassFixture<Catalog
         {
             Factory = Root.WithWebHostBuilder(b =>
             {
-                b.UseSetting("Gateway:Tenancy:DefaultTenantId");
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 b.UseSetting("Gateway:Cluster:Secret", "integration-catalog-settings-patch-secret-0123456789abcdef");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");

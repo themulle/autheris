@@ -2,7 +2,6 @@ namespace Autheris.Tests.Unit.Policy.Explain;
 
 using System.Collections.Generic;
 using System.Linq;
-using System.Security;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Analytics;
@@ -43,34 +42,6 @@ public sealed class StatementPhaseTraceContributorTests
         Identifier = TraceFixtures.Orders,
         Columns = columns.Select(c => new TableColumn { ColumnName = c }).ToList()
     };
-
-    [Fact]
-    public async Task TenantColumn_ExecutableTableWithTenantColumn_Reports()
-    {
-        var entry = await Run(Meta(columns: ["id", "tenant_id"]));
-
-        entry.ShouldNotBeNull();
-        entry.Mechanism.ShouldBe();
-        entry.Summary.ShouldBe(DecisionTraceSummaries.TenantColumn);
-    }
-
-    [Fact]
-    public async Task TenantColumn_NonSqlTable_ReturnsNull() =>
-        (await Run(Meta(DataSourceType.HttpDeclarative, columns: ["id", "tenant_id"]))).ShouldBeNull();
-
-    [Fact]
-    public async Task TenantColumn_RequiredButMissing_ThrowsUnavailable()
-    {
-        await Should.ThrowAsync<SecurityException>(() => Run(Meta(columns: ["id"])));
-
-        var contributors = TraceFixtures.FullSet().Cast<IDecisionTraceContributor>().Where(c => false)
-            .Append(Tenant(require: true));
-        var context = TraceFixtures.Context(DecisionTraceAudience.Administrator, table: Meta(columns: ["id"]));
-
-        var ex = await Should.ThrowAsync<DecisionTraceUnavailableException>(
-            () => TraceFixtures.Builder(contributors).BuildAsync(context, CancellationToken.None).AsTask());
-        ex.Message.ShouldBe(DecisionTraceUnavailableException.FixedMessage);
-    }
 
     [Fact]
     public async Task RequiredFilterColumns_Declared_ListsColumnsFromCatalog()
@@ -138,7 +109,7 @@ public sealed class StatementPhaseTraceContributorTests
     {
         IDecisionTraceContributor[] all =
         [
-new RequiredFilterColumnsTraceContributor(), new FederatedVirtualFilterTraceContributor(), new MinimumGroupSizeTraceContributor()
+            new RequiredFilterColumnsTraceContributor(), new FederatedVirtualFilterTraceContributor(), new MinimumGroupSizeTraceContributor()
         ];
 
         foreach (var contributor in all)

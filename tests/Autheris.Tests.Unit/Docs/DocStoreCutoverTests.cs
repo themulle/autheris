@@ -162,15 +162,6 @@ public sealed class DocStoreCutoverTests
     private static ClaimsPrincipal Principal(params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-USER"), new("sub", "S-1-5-21-USER") };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
-
-        if (roles.Contains("ClusterAdmin", StringComparer.OrdinalIgnoreCase))
-        {
-            claims.Add(new Claim("autheris_admin", "true"));
-        }
-
         foreach (var role in roles)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -184,71 +175,68 @@ public sealed class DocStoreCutoverTests
     {
         var (sp, routes, _, _, store) = BuildRestHarness(new DocsOptions { MaxDocumentBytes = 256 });
         await using var _ = sp;
-        await store.CreateAsync(new DocWriter("S-ADMIN"), new DepositDocRequest("payments", DocCategory.Runbook, "Official", "# Official", DocId: "official-doc"));
+        await store.CreateAsync(new DocWriter(true, "S-ADMIN"), new DepositDocRequest("payments", DocCategory.Runbook, "Official", "# Official", DocId: "official-doc"));
 
-        var tenantUser = Principal("GovernanceAdmin");
+        var governanceAdmin = Principal("GovernanceAdmin");
         const string route = "/api/v1/docs/apps/{appId}/documents/{category}/{docId}";
 
         var created = await InvokeEndpointAsync(sp, routes, "PUT", route,
             new() { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "t-doc" },
-            tenantUser, """{"title":"Runbook","content":"# Step 1"}""");
+            governanceAdmin, """{"title":"Runbook","content":"# Step 1"}""");
         created.Status.ShouldBe(StatusCodes.Status201Created, $"Body was: {created.Body}");
         created.ETag.ShouldBe("\"1\"");
 
         var duplicate = await InvokeEndpointAsync(sp, routes, "PUT", route,
             new() { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "t-doc" },
-            tenantUser, """{"title":"Runbook","content":"# Duplicate"}""");
+            governanceAdmin, """{"title":"Runbook","content":"# Duplicate"}""");
         duplicate.Status.ShouldBe(StatusCodes.Status409Conflict);
         duplicate.Body.ShouldContain("DOC_EXISTS");
 
         var reserved = await InvokeEndpointAsync(sp, routes, "PUT", route,
             new() { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "official-doc" },
-            tenantUser, """{"title":"Shadow","content":"# Shadow"}""");
+            governanceAdmin, """{"title":"Shadow","content":"# Shadow"}""");
         reserved.Status.ShouldBe(StatusCodes.Status409Conflict);
         reserved.Body.ShouldContain("DOC_ID_RESERVED");
 
         var replaced = await InvokeEndpointAsync(sp, routes, "PUT", route,
             new() { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "t-doc" },
-            tenantUser, """{"title":"Runbook","content":"# Step 2"}""", ifMatch: "\"1\"");
+            governanceAdmin, """{"title":"Runbook","content":"# Step 2"}""", ifMatch: "\"1\"");
         replaced.Status.ShouldBe(StatusCodes.Status200OK);
         replaced.ETag.ShouldBe("\"2\"");
 
         var stale = await InvokeEndpointAsync(sp, routes, "PUT", route,
             new() { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "t-doc" },
-            tenantUser, """{"title":"Runbook","content":"# Stale"}""", ifMatch: "\"1\"");
+            governanceAdmin, """{"title":"Runbook","content":"# Stale"}""", ifMatch: "\"1\"");
         stale.Status.ShouldBe(StatusCodes.Status412PreconditionFailed);
         stale.Body.ShouldContain("PRECONDITION_FAILED");
 
         var missing = await InvokeEndpointAsync(sp, routes, "PUT", route,
             new() { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "missing" },
-            tenantUser, """{"title":"Runbook","content":"# Missing"}""", ifMatch: "\"1\"");
+            governanceAdmin, """{"title":"Runbook","content":"# Missing"}""", ifMatch: "\"1\"");
         missing.Status.ShouldBe(StatusCodes.Status404NotFound);
 
         var tooLarge = await InvokeEndpointAsync(sp, routes, "PUT", route,
             new() { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "big" },
-            tenantUser, JsonSerializer.Serialize(new { title = "Big", content = new string('x', 500) }));
+            governanceAdmin, JsonSerializer.Serialize(new { title = "Big", content = new string('x', 500) }));
         tooLarge.Status.ShouldBe(StatusCodes.Status413PayloadTooLarge);
         tooLarge.Body.ShouldContain("DOC_TOO_LARGE");
     }
 
     [Fact]
-    public async Task RestDelete_Returns204ForOwner_AndIdentical404ForMissingOrCrossTenant()
+    public async Task RestDelete_Returns204ForAnExistingDocument_And404ForAMissingOne()
     {
         var (sp, routes, _, search, store) = BuildRestHarness();
         await using var _ = sp;
-        await store.CreateAsync(new DocWriter("S-A"), new DepositDocRequest("payments", DocCategory.Runbook, "Mine", "# SecretTokenA", DocId: "mine"));
+        await store.CreateAsync(new DocWriter(false, "S-A"), new DepositDocRequest("payments", DocCategory.Runbook, "Mine", "# SecretTokenA", DocId: "mine"));
 
         const string route = "/api/v1/docs/apps/{appId}/documents/{category}/{docId}";
         var rv = new Dictionary<string, string> { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "mine" };
 
-        var crossTenant = await InvokeEndpointAsync(sp, routes, "DELETE", route, rv, Principal("GovernanceAdmin"));
         var absent = await InvokeEndpointAsync(sp, routes, "DELETE", route,
             new() { ["appId"] = "payments", ["category"] = "Runbook", ["docId"] = "never-existed" },
             Principal("GovernanceAdmin"));
 
-        crossTenant.Status.ShouldBe(StatusCodes.Status404NotFound);
         absent.Status.ShouldBe(StatusCodes.Status404NotFound);
-        crossTenant.Body.ShouldBe(absent.Body);
 
         var ownedDelete = await InvokeEndpointAsync(sp, routes, "DELETE", route, rv, Principal("GovernanceAdmin"));
         ownedDelete.Status.ShouldBe(StatusCodes.Status204NoContent);
@@ -256,36 +244,22 @@ public sealed class DocStoreCutoverTests
     }
 
     [Fact]
-    public async Task RestPurgeTenantAndSync_RequireCanonicalClusterAdmin_AndPurgeOnlyTargetTenant()
+    public async Task RestSync_RequiresGatewayAdmin_AndReloadsTheIndex()
     {
-        var (sp, routes, repo, search, store) = BuildRestHarness();
+        var (sp, routes, _, search, store) = BuildRestHarness();
         await using var _ = sp;
-        await store.CreateAsync(new DocWriter("S-A"), new DepositDocRequest("app", DocCategory.Guide, "A", "# AlphaPurge", DocId: "a"));
-        await store.CreateAsync(new DocWriter("S-B"), new DepositDocRequest("app", DocCategory.Guide, "B", "# BetaKeep", DocId: "b"));
+        await store.CreateAsync(new DocWriter(false, "S-B"), new DepositDocRequest("app", DocCategory.Guide, "B", "# BetaKeep", DocId: "b"));
 
         var spoofedAdmin = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-SPOOF"),
-            new Claim("tenant_id", "tenant-b"),
-            new Claim(ClaimTypes.Role, "ClusterAdmin")
+            new Claim(ClaimTypes.Role, "GatewayAdmin")
         ], GatewayAdminPolicy.ForwardAuthScheme));
-
-        var deniedPurge = await InvokeEndpointAsync(sp, routes, "DELETE", "/api/v1/docs/tenants/{tenantId}",
-            new() { ["tenantId"] = "tenant-a" }, spoofedAdmin);
-        deniedPurge.Status.ShouldBe(StatusCodes.Status403Forbidden);
 
         var deniedSync = await InvokeEndpointAsync(sp, routes, "POST", "/api/v1/docs/sync", new(), spoofedAdmin);
         deniedSync.Status.ShouldBe(StatusCodes.Status403Forbidden);
 
-        var canonical = Principal("ClusterAdmin");
-        var purged = await InvokeEndpointAsync(sp, routes, "DELETE", "/api/v1/docs/tenants/{tenantId}",
-            new() { ["tenantId"] = "tenant-a" }, canonical);
-        purged.Status.ShouldBe(StatusCodes.Status200OK);
-        purged.Body.ShouldContain("\"deletedCount\":1");
-        (await repo.GetAsync(new DocKey("app", DocCategory.Guide, "b"))).ShouldNotBeNull();
-        (await search.SearchAsync("AlphaPurge", DocAccessScope.ForTenant())).ShouldBeEmpty();
-
-        var synced = await InvokeEndpointAsync(sp, routes, "POST", "/api/v1/docs/sync", new(), canonical);
+        var synced = await InvokeEndpointAsync(sp, routes, "POST", "/api/v1/docs/sync", new(), Principal("GatewayAdmin"));
         synced.Status.ShouldBe(StatusCodes.Status200OK);
         (await search.SearchAsync("BetaKeep", DocAccessScope.ForTenant())).Count.ShouldBe(1);
     }
@@ -310,7 +284,7 @@ public sealed class DocStoreCutoverTests
         notReadyJson.ShouldContain("NOT_AVAILABLE");
 
         await repo.CreateAsync(new DocRecord(
-"payments", DocCategory.Runbook, "initial", "Initial Doc", "# InitialMarker", "sha", 14, [], null, "S-1", 1, clock.GetUtcNow()),
+            "payments", DocCategory.Runbook, "initial", "Initial Doc", "# InitialMarker", "sha", 14, [], null, "S-1", 1, clock.GetUtcNow()) { IsUserContent = false },
             new DocQuota(100, 1024 * 1024));
 
         (await refresh.RunRefreshTickAsync()).ShouldBeTrue();
@@ -320,14 +294,14 @@ public sealed class DocStoreCutoverTests
         // Incremental watermark update + soft-delete propagation
         clock.Advance(TimeSpan.FromMinutes(1));
         await repo.CreateAsync(new DocRecord(
-"payments", DocCategory.Runbook, "delta", "Delta", "# DeltaMarker", "sha", 12, [], null, "S-1", 1, clock.GetUtcNow()),
+            "payments", DocCategory.Runbook, "delta", "Delta", "# DeltaMarker", "sha", 12, [], null, "S-1", 1, clock.GetUtcNow()),
             new DocQuota(100, 1024 * 1024));
         (await refresh.RunRefreshTickAsync()).ShouldBeTrue();
         repo.ReadWatermarks.Last().ShouldBe(clock.GetUtcNow() - TimeSpan.FromMinutes(1) - TimeSpan.FromSeconds(5));
         (await search.SearchAsync("DeltaMarker", DocAccessScope.ForTenant())).Count.ShouldBe(1);
 
         clock.Advance(TimeSpan.FromSeconds(30));
-        await repo.DeleteAsync(new DocKey("payments", DocCategory.Runbook, "delta"), null, clock.GetUtcNow());
+        await repo.DeleteAsync(new DocKey(true, "payments", DocCategory.Runbook, "delta"), null, clock.GetUtcNow());
         (await refresh.RunRefreshTickAsync()).ShouldBeTrue();
         (await search.SearchAsync("DeltaMarker", DocAccessScope.ForTenant())).ShouldBeEmpty();
 

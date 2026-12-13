@@ -142,7 +142,7 @@ public class PipelineAndInfrastructureSecurityTests
 
         var principal = global::Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
             new ClaimsPrincipal(new ClaimsIdentity(new[]
-            { DefaultTenantCaller.Claim,
+            {
                 new Claim("objectSid", "S-1-5-21-USER-1")
             }, "TestAuth")));
 
@@ -205,7 +205,7 @@ public class PipelineAndInfrastructureSecurityTests
 
         var principal = global::Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
             new ClaimsPrincipal(new ClaimsIdentity(new[]
-            { DefaultTenantCaller.Claim,
+            {
                 new Claim("objectSid", "S-1-5-21-AUDIT-TEST")
             }, "TestAuth")));
 

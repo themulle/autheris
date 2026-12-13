@@ -29,7 +29,7 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
     private readonly WebSqlStatementManager _manager;
     private static readonly Sid TestOwner = new("user-abc");
     private static readonly ClaimsPrincipal TestUser = new(new ClaimsIdentity(new[]
-    { DefaultTenantCaller.Claim,
+    {
         new Claim(ClaimTypes.PrimarySid, "user-abc"),
         new Claim(ClaimTypes.Name, "Alice")
     }, "TestAuth"));
@@ -128,7 +128,7 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
     }
 
     [Fact]
-    public async Task GetStatusOrWaitAsync_WrongTenantOrUser_ThrowsSecurityException()
+    public async Task GetStatusOrWaitAsync_WrongUser_ThrowsSecurityException()
     {
         // Arrange
         var request = new GovernedSqlQueryRequest("SELECT 1");
@@ -138,7 +138,7 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
         var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromMilliseconds(10));
 
         var attacker = new ClaimsPrincipal(new ClaimsIdentity(new[]
-        { DefaultTenantCaller.Claim,
+        {
             new Claim(ClaimTypes.PrimarySid, "attacker-sid")
         }, "TestAuth"));
         var attackerOwner = new Sid("attacker-sid");
@@ -146,8 +146,6 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
         // Act & Assert
         await Should.ThrowAsync<SecurityException>(() =>
             _manager.GetStatusOrWaitAsync(status.StatementId, attacker, attackerOwner, TimeSpan.FromSeconds(1)));
-        await Should.ThrowAsync<SecurityException>(() =>
-            _manager.GetStatusOrWaitAsync(status.StatementId, TestUser, TestOwner, TimeSpan.FromSeconds(1)));
     }
 
     [Fact]

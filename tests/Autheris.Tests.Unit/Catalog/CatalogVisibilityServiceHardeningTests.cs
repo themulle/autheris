@@ -24,7 +24,7 @@ public sealed class CatalogVisibilityServiceHardeningTests
 {
     private static GatewayOptions Opts() => new()
     {
-        Catalog = new DataCatalogOptions { SharedTables = [] }
+        Catalog = new DataCatalogOptions()
     };
 
     private static TableMetadata[] Rows(int count) =>
@@ -85,23 +85,6 @@ public sealed class CatalogVisibilityServiceHardeningTests
         var visible = await service.FilterVisibleAsync(Caller(Wp0.User("S-USER")), [ok.Identifier, inactive.Identifier, boom.Identifier]);
 
         visible.ShouldBe([ok.Identifier]);
-    }
-
-    // ------------------------------------------------------------------------------------------------------------------------------
-    // Review 2: an invalid tenant claim never escapes as an exception
-    // ------------------------------------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public async Task InvalidTenantClaim_ClusterAdmin_AllThreeMethods_Empty_NoThrow()
-    {
-        var rows = Rows(2);
-        var service = CatalogVisibilityTestFactory.Create(Wp0.Tables(rows), ConsentsFor(rows), Opts());
-        var admin = Wp0.User("S-ADMIN", ["ClusterAdmin"]);
-        var caller = new CatalogCaller(admin, CatalogChannel.Mcp);
-
-        (await service.GetVisibleAsync(caller)).Tables.ShouldBeEmpty();
-        (await service.FindVisibleAsync(caller, rows[0].Identifier)).ShouldBeNull();
-        (await service.FilterVisibleAsync(caller, [rows[0].Identifier])).ShouldBeEmpty();
     }
 
     // ------------------------------------------------------------------------------------------------------------------------------

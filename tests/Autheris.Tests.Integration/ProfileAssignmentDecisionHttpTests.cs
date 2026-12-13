@@ -44,7 +44,6 @@ public sealed class ProfileAssignmentDecisionHttpTests : IClassFixture<ProfileAs
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         return client;
     }
 
@@ -65,23 +64,6 @@ public sealed class ProfileAssignmentDecisionHttpTests : IClassFixture<ProfileAs
     }
 
     private static string Route(string profileId, Guid id) => $"/api/v1/governance/access-profiles/{profileId}/assignments/{id}/decision";
-
-    [RequiresContainerRuntimeFact]
-    public async Task Decide_Route_TwoTenants_ForeignAssignmentId_Is404_NoStateChange()
-    {
-        var (profileId, id) = await SeedPendingAsync();
-        using var foreign = Client("S-1-5-21-foreign-admin");
-
-        using var approve = await foreign.PostAsJsonAsync(Route(profileId, id), new { action = "APPROVE" });
-        using var reject = await foreign.PostAsJsonAsync(Route(profileId, id), new { action = "REJECT" });
-
-        ((int)approve.StatusCode).ShouldBe(404);
-        ((int)reject.StatusCode).ShouldBe(404);
-        ProblemBodyNormalizer.WithoutRequestIdentity(await approve.Content.ReadAsStringAsync()).ShouldBe(ProblemBodyNormalizer.WithoutRequestIdentity(await reject.Content.ReadAsStringAsync()));
-        using var scope = _factory.Services.CreateScope();
-        var stored = (await scope.ServiceProvider.GetRequiredService<IAccessProfileRepository>().GetProfileAsync(profileId))!;
-        stored.Assignments.Single().Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
-    }
 
     [RequiresContainerRuntimeFact]
     public async Task Decide_ConcurrentApproveReject_Http_OneAuditRecord()

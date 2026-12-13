@@ -22,7 +22,6 @@ public sealed class RoleResolverDegradedTests
     private static readonly IdentityRealm Realm = new(
         "customer-b2b",
         IdentityRealmKind.Customer,
-        new TenantBindingSpecification(),
         RealmGroupSource.Resolver,
         RealmProvisioningMode.Scim,
         issuers: ["https://customer.auth.com"],
@@ -107,7 +106,7 @@ public sealed class RoleResolverDegradedTests
 
         resolution.IsDegraded.ShouldBeFalse();
         resolution.Groups.ShouldBeEmpty();
-        await _cache.Received(1).SetAsync("customer-b2b", "role:ttenant-42:user-1", resolution, Arg.Any<CancellationToken>());
+        await _cache.Received(1).SetAsync("customer-b2b", "role:user-1", resolution, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -116,7 +115,6 @@ public sealed class RoleResolverDegradedTests
         var entraRealm = new IdentityRealm(
             "entra-workforce",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(),
             RealmGroupSource.Token,
             RealmProvisioningMode.Scim,
             issuers: ["https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0"]);
@@ -151,7 +149,6 @@ public sealed class RoleResolverDegradedTests
         }
 
         provider.ConsecutiveFailures.ShouldBe(0);
-        provider.GetConsecutiveFailures().ShouldBe(0);
         provider.IsCircuitBreakerOpen.ShouldBeFalse();
 
         // Next non-cancelled call still proceeds normally and is not blocked by an open breaker.
@@ -180,76 +177,7 @@ public sealed class RoleResolverDegradedTests
 
         var result = await task;
         result.Failed.ShouldBeTrue();
-        provider.GetConsecutiveFailures().ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task GraphCircuitBreaker_IsPartitionedPerTenant()
-    {
-        var entraRealmA = new IdentityRealm(
-            "entra-a",
-            IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(),
-            RealmGroupSource.Token,
-            RealmProvisioningMode.Scim,
-            issuers: ["https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0"]);
-        var entraRealmB = new IdentityRealm(
-            "entra-b",
-            IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(),
-            RealmGroupSource.Token,
-            RealmProvisioningMode.Scim,
-            issuers: ["https://login.microsoftonline.com/22222222-2222-2222-2222-222222222222/v2.0"]);
-
-        var identityA = new ResolvedIdentity(
-            "user-a",
-            "a@c.com",
-            "User A",
-            "a@c.com",
-            "entra-a",
-            [
-                new Claim("iss", "https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0"),
-                new Claim("tid", "11111111-1111-1111-1111-111111111111")
-            ]);
-        var identityB = new ResolvedIdentity(
-            "user-b",
-            "b@c.com",
-            "User B",
-            "b@c.com",
-            "entra-b",
-            [
-                new Claim("iss", "https://login.microsoftonline.com/22222222-2222-2222-2222-222222222222/v2.0"),
-                new Claim("tid", "22222222-2222-2222-2222-222222222222")
-            ]);
-
-        var userACalls = 0;
-        var adapter = new StubGraphClientAdapter((userKey, _) =>
-        {
-            if (userKey == "user-a")
-            {
-                userACalls++;
-                throw new InvalidOperationException("tenant-a graph error");
-            }
-
-            return Task.FromResult<IReadOnlyList<string>>(["S-1-5-21-1-2-3-5001"]);
-        });
-
-        var provider = new GraphRoleProvider(adapter, failureThreshold: 2, circuitBreakDuration: TimeSpan.FromMinutes(1));
-
-        (await provider.GetRolesAsync(identityA, entraRealmA)).Failed.ShouldBeTrue();
-        (await provider.GetRolesAsync(identityA, entraRealmA)).Failed.ShouldBeTrue();
-        provider.GetConsecutiveFailures().ShouldBe(2);
-        provider.GetConsecutiveFailures().ShouldBe(0);
-
-        // Tenant B still resolves normally through the same singleton provider.
-        var resultB = await provider.GetRolesAsync(identityB, entraRealmB);
-        resultB.Failed.ShouldBeFalse();
-        resultB.Groups.ShouldContain("S-1-5-21-1-2-3-5001");
-
-        // Tenant A's circuit remains open and skips the adapter call.
-        var resultAWhenOpen = await provider.GetRolesAsync(identityA, entraRealmA);
-        resultAWhenOpen.Failed.ShouldBeTrue();
-        userACalls.ShouldBe(2);
+        provider.ConsecutiveFailures.ShouldBe(1);
     }
 
     private sealed class StubGraphClientAdapter(Func<string, CancellationToken, Task<IReadOnlyList<string>>> onTransitiveMemberOf) : IGraphClientAdapter

@@ -97,7 +97,7 @@ public sealed class OpenLineageClientTests
         EventTime: new DateTimeOffset(2026, 11, 14, 10, 0, 0, TimeSpan.Zero),
         Producer: "https://github.com/themulle/gql/autheris",
         SchemaUrl: "https://openlineage.io/spec/1-0-2/OpenLineage.json",
-        Job: new { @namespace = "tenant-a", name = "sync-job" },
+        Job: new { @namespace = "default", name = "sync-job" },
         Inputs: [new OpenLineageDataset("finance", "dbo.invoices")],
         Outputs: [new OpenLineageDataset("bi", "dashboard.sales")]);
 
@@ -115,16 +115,11 @@ public sealed class OpenLineageClientTests
             OpenLineageEndpoint = endpoint!,
             OpenLineageApiKey = apiKey
         });
-        var gatewayOptions = Options.Create(new GatewayOptions
-        {
-        });
-
         return new OpenLineageClient(
             new HttpClient(handler ?? new CapturingHttpHandler()),
             graphStore ?? new StubGraphStore(new LineageNode("finance.dbo.invoices", "dbo.invoices", LineageNodeType.Table, [])),
             options,
             logger ?? new RecordingLogger<OpenLineageClient>(),
-            gatewayOptions,
             environment,
             secretProvider: secretProvider);
     }

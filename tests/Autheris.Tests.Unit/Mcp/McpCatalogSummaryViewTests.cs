@@ -30,8 +30,7 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class McpCatalogSummaryViewTests
 {
-    private const string SharedId = "sales.dbo.shared_t";
-    private static readonly string[] SharedList = [SharedId];
+    private const string TableId = "sales.dbo.shared_t";
 
     private static TableMetadata Tier(string name, params string[] tags)
     {
@@ -43,10 +42,7 @@ public sealed class McpCatalogSummaryViewTests
         };
     }
 
-    private static GatewayOptions Opts(params string[] shared) => new()
-    {
-        Catalog = new DataCatalogOptions { SharedTables = shared.Length == 0 ? SharedList : shared }
-    };
+    private static GatewayOptions Opts() => new();
 
     private static McpDatasetCatalog Catalog(GatewayOptions options, IEnumerable<TableMetadata> tables, IContainerOwnership? owners = null, params Consent[] consents)
     {
@@ -63,31 +59,18 @@ public sealed class McpCatalogSummaryViewTests
 
     private static ClaimsPrincipal Subject() => Wp0.User("S-USER");
 
-    // --- Summary allow-list ---
-
-
-
-
-
-
     // --- G1 / F-C11 / F-C12 ---
 
     [Theory]
-    [InlineData("global")]
-    [InlineData("tenant")]
-    [InlineData("unrestricted")]
+    [InlineData("gateway")]
+    [InlineData("governance")]
     public async Task AdminRow_UnmarkedView_GetsFullDescription(string admin)
     {
-        var (mode, principal) = admin switch
-        {
-            "global" => Wp0.User("root", ["ClusterAdmin"]),
-            "tenant" => Wp0.User("gov", ["GovernanceAdmin"]),
-            _ => Wp0.User("gov", ["GovernanceAdmin"])
-        };
+        var principal = admin == "gateway" ? Wp0.User("root", ["GatewayAdmin"]) : Wp0.User("gov", ["GovernanceAdmin"]);
         // The persisted tier is Summary, but an administrator view is never narrowed (accepted behaviour, pinned).
-        var catalog = Catalog(Opts(mode), [Tier("shared_t")], consents: Wp0.Allow(new TableIdentifier("sales", "dbo", "shared_t"), "x"));
+        var catalog = Catalog(Opts(), [Tier("shared_t")], consents: Wp0.Allow(new TableIdentifier("sales", "dbo", "shared_t"), "x"));
 
-        var d = await catalog.DescribeDatasetAsync(principal, SharedId);
+        var d = await catalog.DescribeDatasetAsync(principal, TableId);
 
         d.View.ShouldBeNull();
         d.Columns.Count.ShouldBe(3);
@@ -97,7 +80,6 @@ public sealed class McpCatalogSummaryViewTests
 
     [Theory]
     [InlineData("subject")]
-    [InlineData("claimless")]
     [InlineData("none")]
     public async Task NonAdminRow_Unmarked_TreatedAsNotFound(string caller)
     {
@@ -105,13 +87,12 @@ public sealed class McpCatalogSummaryViewTests
         var principal = caller switch
         {
             "subject" => Subject(),
-            "claimless" => Wp0.User("S-USER"),
             _ => new ClaimsPrincipal(new ClaimsIdentity())
         };
         var catalog = Catalog(Opts(), [Tier("shared_t")]);
 
         (await catalog.ListDatasetsAsync(principal)).Datasets.ShouldBeEmpty();
-        await Should.ThrowAsync<TableNotFoundException>(() => catalog.DescribeDatasetAsync(principal, SharedId));
+        await Should.ThrowAsync<TableNotFoundException>(() => catalog.DescribeDatasetAsync(principal, TableId));
     }
 
     [Fact]
@@ -125,34 +106,15 @@ public sealed class McpCatalogSummaryViewTests
     }
 
     [Fact]
-    public async Task Claimless_GovernanceAdmin_Multi_NeverFullOutput()
+    public async Task Shaping_IsAdmin_ComesFromSameResolverAsListFilter()
     {
-        var claimless = Wp0.User("gov", ["GovernanceAdmin"]);
-        var catalog = Catalog(Opts(), [Tier("shared_t"), Tier("other_t")]);
-
-        // No tier for a claim-less caller in Multi, no administrator view: nothing at all.
-        (await catalog.ListDatasetsAsync(claimless)).Datasets.ShouldBeEmpty();
-        await Should.ThrowAsync<TableNotFoundException>(() => catalog.DescribeDatasetAsync(claimless, SharedId));
-    }
-
-    [Theory]
-    public async Task Shaping_IsAdmin_ComesFromSameResolverAsListFilter(bool expectFull)
-    {
-        // The same principal (claim-less GovernanceAdmin) is Claimless in Multi and Unrestricted in Single; list and shaping agree.
+        // A GovernanceAdmin is an administrator for both the list filter and the output shaping; list and shaping agree.
         var principal = Wp0.User("gov", ["GovernanceAdmin"]);
-        var catalog = Catalog(Opts(mode), [Tier("shared_t")]);
+        var catalog = Catalog(Opts(), [Tier("shared_t")]);
 
         var list = await catalog.ListDatasetsAsync(principal);
 
-        if (expectFull)
-        {
-            list.Datasets.Single().ColumnCount.ShouldBe(3);
-            (await catalog.DescribeDatasetAsync(principal, SharedId)).View.ShouldBeNull();
-        }
-        else
-        {
-            list.Datasets.ShouldBeEmpty();
-        }
+        list.Datasets.Single().ColumnCount.ShouldBe(3);
+        (await catalog.DescribeDatasetAsync(principal, TableId)).View.ShouldBeNull();
     }
-
 }

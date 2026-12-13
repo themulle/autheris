@@ -35,7 +35,7 @@ public sealed class IdentityPipelineSubjectRoleTests
     private static IdentityPipeline Pipeline(IdentityRealm realm, IRoleResolver resolver, IAuditWriter? audit, FakeIdentityRealmRegistry? registry = null)
     {
         return new IdentityPipeline(
-            registry ?? new FakeIdentityRealmRegistry(realm), new FakeGroupResolver(), resolver, null, null,
+            registry ?? new FakeIdentityRealmRegistry(realm), new FakeGroupResolver(), resolver, null,
             Options.Create(new GatewayOptions()), null, null, audit);
     }
 
@@ -47,14 +47,14 @@ public sealed class IdentityPipelineSubjectRoleTests
     private static RecordingAuditWriter Audit(List<AuditLogEntry>? sink = null) => new(sink);
 
     [Fact]
-    public async Task Mapped_ClusterAdmin_IsCanonicalClusterAdmin()
+    public async Task Mapped_GatewayAdmin_IsGatewayAdmin()
     {
         var realm = SubjectRoleMappingTests.Realm();
 
         var principal = await Run(Pipeline(realm, Resolver(), Audit()), SubjectRoleMappingTests.Token());
 
         principal.Identity!.IsAuthenticated.ShouldBeTrue();
-        Roles(principal).ShouldContain("ClusterAdmin");
+        Roles(principal).ShouldContain("GatewayAdmin");
         GatewayAdminPolicy.IsGatewayAdmin(principal).ShouldBeTrue();
     }
 
@@ -89,23 +89,8 @@ public sealed class IdentityPipelineSubjectRoleTests
 
         var roles = Roles(principal);
         roles.ShouldContain("ProviderRole");
-        roles.ShouldContain("TenantAdmin");
+        roles.ShouldContain("GatewayAdmin");
         roles.ShouldContain("TokenRole");
-    }
-
-    [Fact]
-    public async Task Mapped_Identity_UsesRealmFixedTenant_IgnoresTokenTenantClaim()
-    {
-        var realm = SubjectRoleMappingTests.Realm();
-        var token = SubjectRoleMappingTests.Token(extra: new Claim("tenant_id", "tenant-b"));
-
-        var principal = await Run(Pipeline(realm, Resolver(), Audit()), token);
-
-        principal.FindAll("tenant_id").Select(c => c.Value).ShouldNotContain("tenant-b");
-        if (principal.Identity!.IsAuthenticated)
-        {
-            principal.FindAll("tenant_id").Select(c => c.Value).ShouldAllBe(v => v == "tenant-a");
-        }
     }
 
     [Fact]
@@ -166,7 +151,7 @@ public sealed class IdentityPipelineSubjectRoleTests
         entry.ActorSid.Value.ShouldNotBeNullOrWhiteSpace();
         entry.DetailsJson.ShouldContain("workload");
         entry.DetailsJson.ShouldContain(SubjectRoleMappingTests.Subject);
-        entry.DetailsJson.ShouldContain("ClusterAdmin");
+        entry.DetailsJson.ShouldContain("GatewayAdmin");
         entry.DetailsJson.ShouldNotContain("jti-secret-value");
         entry.DetailsJson.ShouldNotContain("token-secret-value");
         AuditPolicyTable.For(AuditEventTypes.WorkloadRoleMappingApplied).ShouldBe(AuditFailurePolicy.FailClosed);

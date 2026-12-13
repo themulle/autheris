@@ -98,8 +98,7 @@ internal static class ScopeLevelTestKit
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, UserSid),
-            new("tenant_id")
+            new(ClaimTypes.PrimarySid, UserSid)
         };
 
         if (scopeClaimType != null && scopes != null)
@@ -144,13 +143,12 @@ internal static class ScopeLevelTestKit
     {
         var tableRepo = MetadataRepository(table);
         var consentRepo = ConsentRepository(consents);
-        var effectiveOptions = gatewayOptions ?? new GatewayOptions { Catalog = new Autheris.Domain.Options.DataCatalogOptions { SharedTables = [table.Identifier.ToString()] } };
+        var effectiveOptions = gatewayOptions ?? new GatewayOptions();
         return new McpDatasetCatalog(
             tableRepo,
             consentRepo,
             Substitute.For<IGatewayExecutionService>(),
             auditLogRepository: auditLogRepository ?? Substitute.For<IAuditLogRepository>(),
-            // Persisted tiers (issue #111) apply on shared tables in Multi mode: the table under test is shared so tier fixtures stay meaningful.
             options: Options.Create(effectiveOptions),
             consentResolution: resolver,
             logger: logger,

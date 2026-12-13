@@ -34,26 +34,26 @@ public sealed class ConsentCacheInvalidationScopeTests
     public async Task InvalidateAll_KeepsUnrelatedSharedCacheEntries()
     {
         using var shared = new MemoryCache(new MemoryCacheOptions());
-        shared.Set("odata:csdl:tenant-a", "document");
+        shared.Set("odata:csdl", "document");
         using var cache = new ConsentCacheService(shared, new CountingEpochService(), new InProcessChannelEventBus());
 
         await cache.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
         cache.InvalidateAll();
 
         (await cache.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();
-        shared.TryGetValue("odata:csdl:tenant-a", out _).ShouldBeTrue("consent invalidation must not clear entries it does not own");
+        shared.TryGetValue("odata:csdl", out _).ShouldBeTrue("consent invalidation must not clear entries it does not own");
 
         await cache.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
         await cache.ClearL1CacheAsync();
 
         (await cache.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();
-        shared.TryGetValue("odata:csdl:tenant-a", out _).ShouldBeTrue();
+        shared.TryGetValue("odata:csdl", out _).ShouldBeTrue();
         shared.Count.ShouldBe(1);
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task InvalidateTenant_MakesNoEpochBumps_AndRejectsL1AndL2()
+    public async Task InvalidateAll_MakesNoEpochBumps_AndRejectsL1AndL2()
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var redis = new FakeRedisState();
@@ -63,17 +63,12 @@ public sealed class ConsentCacheInvalidationScopeTests
         using var peer = Issue1097CacheInvalidationSecurityTests.CreateRedisConsentCache(mux, epochs, clock);
 
         await node.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
-        await node.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
 
         node.InvalidateAll();
-        node.InvalidateAll();
-        await node.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
-        node.InvalidateAll();
 
-        epochs.Invalidations.ShouldBe(0, "tenant and full invalidation move generations, not the epochs of every tracked table");
+        epochs.Invalidations.ShouldBe(0, "invalidation moves the generation, not the epochs of every tracked table");
         (await node.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();
         (await peer.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();
-        (await peer.GetCachedDecisionAsync(User, Orders)).ShouldNotBeNull("another tenant's decision stays valid");
     }
 
     [Fact]
@@ -91,8 +86,8 @@ public sealed class ConsentCacheInvalidationScopeTests
         await node.SetCachedDecisionAsync(User, Orders, Allowed(), TimeSpan.FromMinutes(10));
         await notifier.NotifyAsync(new GovernanceChangeEvent(1, null, clock.GetUtcNow()));
 
-        // Every InvalidateTenant run increments the tenant's cluster generation once.
-        redis.HashValue("t1097:consent:gen").ShouldBe(1);
+        // Every InvalidateAll run increments the cluster generation once.
+        redis.HashValue("t1097:consent:v2:gen", "*").ShouldBe(1);
         (await node.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();
     }
 

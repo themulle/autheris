@@ -13,7 +13,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
 /// Contract suite for <c>ICloudEventSubscriptionStore</c> (outbound CloudEvent webhook subscriptions) across PostgreSQL and SQL Server engines.
-/// Every read and write is tenant scoped; a duplicate id never overwrites a row (even across tenants) and the per-tenant quota is enforced under parallel registration.
+/// A duplicate id never overwrites a row and the subscription quota is enforced under parallel registration.
 /// </summary>
 public abstract class CloudEventSubscriptionContract : GovernanceContractBase
 {
@@ -52,7 +52,7 @@ public abstract class CloudEventSubscriptionContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task Register_BeyondQuota_Throws_AndOtherTenantsAreUnaffected()
+    public async Task Register_BeyondQuota_Throws()
     {
         if (!Store.IsAvailable) return;
         for (var i = 0; i < Quota; i++)
@@ -61,7 +61,6 @@ public abstract class CloudEventSubscriptionContract : GovernanceContractBase
         }
 
         await Should.ThrowAsync<InvalidOperationException>(async () => await RegisterAsync(Sub("overflow")));
-        await RegisterAsync(Sub("b0"));
 
         (await Subscriptions.ListSubscriptionsAsync()).Count.ShouldBe(Quota);
     }
@@ -91,7 +90,7 @@ public abstract class CloudEventSubscriptionContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task GetSubscriptions_FiltersByTableOperationEnabledAndTenant()
+    public async Task GetSubscriptions_FiltersByTableOperationAndEnabled()
     {
         if (!Store.IsAvailable) return;
         await RegisterAsync(Sub("all", filter: "*"));
@@ -99,7 +98,6 @@ public abstract class CloudEventSubscriptionContract : GovernanceContractBase
         await RegisterAsync(Sub("qualified", filter: "sales.public.orders"));
         await RegisterAsync(Sub("other", filter: "invoices"));
         await RegisterAsync(Sub("off", filter: "*", enabled: false));
-        await RegisterAsync(Sub("foreign", "*"));
         var table = new TableIdentifier("sales", "public", "orders");
 
         var insert = await Subscriptions.GetSubscriptionsAsync(table, CdcOperation.Insert);
@@ -129,8 +127,8 @@ public abstract class CloudEventSubscriptionContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         await RegisterAsync(Sub("good"));
         await Store.ExecuteNonQueryAsync(
-            "INSERT INTO CLOUDEVENT_SUBSCRIPTIONS (id, tenant_id, target_url, filter_table, filter_operations, is_enabled, created_ms) VALUES (@id, @tenant, @url, @filter, @ops, @enabled, @created)",
-            ("@id", "bad"), "@tenant", ("@url", "https://e.test"), ("@filter", "*"), ("@ops", "{not json"), ("@enabled", true), ("@created", 1L));
+            "INSERT INTO CLOUDEVENT_SUBSCRIPTIONS (id, target_url, filter_table, filter_operations, is_enabled, created_ms) VALUES (@id, @url, @filter, @ops, @enabled, @created)",
+            ("@id", "bad"), ("@url", "https://e.test"), ("@filter", "*"), ("@ops", "{not json"), ("@enabled", true), ("@created", 1L));
 
         var list = await Subscriptions.ListSubscriptionsAsync();
 
@@ -141,14 +139,13 @@ public abstract class CloudEventSubscriptionContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: reads return only the rows their key and filter address.
         if (!Store.IsAvailable) return;
-        await RegisterAsync(Sub("a1"));
+        await RegisterAsync(Sub("a1", filter: "invoices"));
         await RegisterAsync(Sub("a2", enabled: false));
-        await RegisterAsync(Sub("b1"));
 
-        (await Subscriptions.GetSubscriptionAsync("a1")).ShouldBeNull();
+        (await Subscriptions.GetSubscriptionAsync("unknown")).ShouldBeNull();
         (await Subscriptions.ListSubscriptionsAsync()).Select(x => x.Id).ShouldBe(["a1", "a2"], ignoreOrder: true);
-        (await Subscriptions.ListSubscriptionsAsync()).ShouldBeEmpty();
         (await Subscriptions.GetSubscriptionsAsync("orders", CdcOperation.Insert)).ShouldBeEmpty();
     }
 
@@ -156,10 +153,11 @@ public abstract class CloudEventSubscriptionContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: a removal addressing another id leaves the stored row untouched.
         if (!Store.IsAvailable) return;
         await RegisterAsync(Sub("s1"));
 
-        (await Subscriptions.RemoveSubscriptionAsync("s1")).ShouldBeFalse();
+        (await Subscriptions.RemoveSubscriptionAsync("s2")).ShouldBeFalse();
         (await Subscriptions.GetSubscriptionAsync("s1")).ShouldNotBeNull();
         (await Subscriptions.RemoveSubscriptionAsync("s1")).ShouldBeTrue();
         (await Subscriptions.RemoveSubscriptionAsync("s1")).ShouldBeFalse();
@@ -169,13 +167,13 @@ public abstract class CloudEventSubscriptionContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a blank subscription id is refused instead.
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(async () => await RegisterAsync(Sub("x")));
-        await Should.ThrowAsync<ArgumentException>(async () => await Subscriptions.GetSubscriptionAsync("x"));
-        await Should.ThrowAsync<ArgumentException>(async () => await Subscriptions.ListSubscriptionsAsync());
-        await Should.ThrowAsync<ArgumentException>(async () => await Subscriptions.RemoveSubscriptionAsync("x"));
-        await Should.ThrowAsync<ArgumentException>(async () => await Subscriptions.GetSubscriptionsAsync("orders", CdcOperation.Insert));
+        await Should.ThrowAsync<ArgumentException>(async () => await RegisterAsync(Sub(" ")));
+        await Should.ThrowAsync<ArgumentException>(async () => await Subscriptions.GetSubscriptionAsync(" "));
+        await Should.ThrowAsync<ArgumentException>(async () => await Subscriptions.RemoveSubscriptionAsync(" "));
+        (await Subscriptions.ListSubscriptionsAsync()).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -198,10 +196,8 @@ public abstract class CloudEventSubscriptionContract : GovernanceContractBase
         await RegisterAsync(Sub("same"));
 
         await Should.ThrowAsync<InvalidOperationException>(async () => await RegisterAsync(Sub("same") with { TargetUrl = "https://evil.test/" }));
-        await Should.ThrowAsync<InvalidOperationException>(async () => await RegisterAsync(Sub("same") with { TargetUrl = "https://evil.test/" }));
 
         (await Subscriptions.GetSubscriptionAsync("same"))!.TargetUrl.ShouldBe("https://example.test/hook?token=abc");
-        (await Subscriptions.GetSubscriptionAsync("same")).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]

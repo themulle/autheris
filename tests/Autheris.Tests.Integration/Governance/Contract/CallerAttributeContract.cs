@@ -29,28 +29,31 @@ public abstract class CallerAttributeContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: the snapshot holds exactly the saved definitions, once each.
         if (!Store.IsAvailable) return;
-        await Repo.SaveDefinitionAsync(Definition(), "alice", Now);
-        await Repo.SaveDefinitionAsync(Definition(), "alice", Now);
+        await Repo.SaveDefinitionAsync(Definition("cost_center"), "alice", Now);
+        await Repo.SaveDefinitionAsync(Definition("region"), "alice", Now);
 
         var snapshot = await Repo.LoadCallerAttributeSnapshotAsync();
 
-        snapshot.Attributes.Select(a => a.Definition.Tenant.Value).Order().ShouldBe([]);
+        snapshot.Attributes.Select(a => a.Definition.Name).Order().ShouldBe(["cost_center", "region"]);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: a delete addressing another name leaves the stored definition and service set untouched.
         if (!Store.IsAvailable) return;
         var def = Definition();
         await Repo.SaveDefinitionAsync(def, "alice", Now);
         var app = "AAAAAAAA-0000-0000-0000-000000000001";
         await Repo.SaveServiceSetAsync(app, "cost_center", ["100"], "alice", Now);
 
-        (await Repo.DeleteDefinitionAsync(def.Name)).ShouldBe(CallerAttributeChangeResult.NotFound);
+        (await Repo.DeleteDefinitionAsync("unknown_attr")).ShouldBe(CallerAttributeChangeResult.NotFound);
 
         var snapshot = await Repo.LoadCallerAttributeSnapshotAsync();
+        snapshot.Attributes.Select(a => a.Definition.Name).ShouldBe([def.Name]);
         snapshot.ServiceSets.Single().Set.Values.ShouldBe(["100"]);
     }
 
@@ -58,11 +61,10 @@ public abstract class CallerAttributeContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing definition is refused instead.
         if (!Store.IsAvailable) return;
 
-        Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteDefinitionAsync("cost_center"));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.SaveServiceSetAsync("AAAAAAAA-0000-0000-0000-000000000001", "cost_center", ["1"], "alice", Now));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.SaveDefinitionAsync(null!, "alice", Now));
         (await Repo.LoadCallerAttributeSnapshotAsync()).Attributes.ShouldBeEmpty();
     }
 

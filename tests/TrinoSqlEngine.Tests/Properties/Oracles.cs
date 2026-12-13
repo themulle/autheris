@@ -42,18 +42,18 @@ internal sealed record StmtCase(Frag Frag, QueryGen.DmlKind? Dml, CaseCtx Ctx, R
 internal static class Oracles
 {
     public const string FailClosed = "INV-1 fail-closed typing";
-    public const string Coverage = "INV-2/3 every table reference carries the tenant and policy predicate";
+    public const string Coverage = "INV-2/3 every table reference carries its policy predicate";
     public const string NoLiteral = "INV-4/6 no literal, comment or ';' in the emitted text";
-    public const string BoundValues = "INV-5 policy, tenant and user values are bound and round-trip exactly";
+    public const string BoundValues = "INV-5 policy and user values are bound and round-trip exactly";
     public const string BindAccounting = "INV-4 marker/parameter accounting";
     public const string Dml = "INV-10 DML check option";
     public const string Determinism = "determinism";
     public const string Identity = "G3 format identity";
     public const string Limits = "INV-7 limit boundary";
 
-    private static readonly Regex LitLeak = new(@"(LIT|OTH)\d+_", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex NonLitLeak = new(@"(POL|TNT)\d+_", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex LiteralValue = new(@"^(LIT|OTH)\d+_", RegexOptions.Compiled);
+    private static readonly Regex LitLeak = new(@"LIT\d+_", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NonLitLeak = new(@"POL\d+_", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex LiteralValue = new(@"^LIT\d+_", RegexOptions.Compiled);
 
     /// <summary>Exception types that count as a typed rejection. Anything else is an unhandled failure.</summary>
     public static bool IsTypedRejection(Exception e) => e is ParseCanceledException or SecurityException or AstBuildException or SetOperationDegreeMismatchException or GovernedSqlException;
@@ -111,18 +111,12 @@ internal static class Oracles
             case QueryGen.DmlKind.DeleteUnfiltered:
                 violations.Add(new Violation(Dml, "DELETE without WHERE compiled"));
                 break;
-            case QueryGen.DmlKind.InsertOtherTenant:
-                violations.Add(new Violation(Dml, "INSERT with another tenant's value compiled"));
-                break;
-            case QueryGen.DmlKind.UpdateTenantColumn:
-                violations.Add(new Violation(Dml, "UPDATE of the tenant column compiled"));
-                break;
         }
 
         var expectedClass = c.Dml switch
         {
             null => SqlStatementClass.Select,
-            QueryGen.DmlKind.Update or QueryGen.DmlKind.UpdateTenantColumn => SqlStatementClass.Update,
+            QueryGen.DmlKind.Update => SqlStatementClass.Update,
             QueryGen.DmlKind.Delete or QueryGen.DmlKind.DeleteUnfiltered => SqlStatementClass.Delete,
             QueryGen.DmlKind.Merge => SqlStatementClass.Merge,
             _ => SqlStatementClass.Insert
@@ -242,12 +236,12 @@ internal static class Oracles
             }
         }
 
-        // A user literal marker (LIT, OTH) can come from the input SQL: damaged input may turn a literal into part of a quoted identifier
-        // such as "a 'LIT1_v' as ", which is identifier text, so those markers are scanned in the masked text only. Policy and tenant
-        // markers never come from the input, so they are flagged anywhere, including inside a quoted identifier.
+        // A user literal marker (LIT) can come from the input SQL: damaged input may turn a literal into part of a quoted identifier
+        // such as "a 'LIT1_v' as ", which is identifier text, so those markers are scanned in the masked text only. Policy markers
+        // never come from the input, so they are flagged anywhere, including inside a quoted identifier.
         if (LitLeak.IsMatch(m) || NonLitLeak.IsMatch(compiled.Sql))
         {
-            violations.Add(new Violation(NoLiteral, "a generated user, policy or tenant value appears in the SQL text"));
+            violations.Add(new Violation(NoLiteral, "a generated user or policy value appears in the SQL text"));
         }
     }
 
@@ -270,9 +264,6 @@ internal static class Oracles
 
             switch (p.Origin)
             {
-                case ParameterOrigin.Tenant when !Equals(p.Value):
-                    violations.Add(new Violation(BoundValues, "the tenant parameter does not carry the caller's tenant value exactly"));
-                    break;
                 case ParameterOrigin.Policy when !Equals(p.Value, c.Ctx.PolicyValue):
                     violations.Add(new Violation(BoundValues, "the policy parameter does not carry the policy value exactly"));
                     break;
@@ -312,9 +303,9 @@ internal static class Oracles
     {
         if (c.Dml == QueryGen.DmlKind.Merge)
         {
-            if (!compiled.Parameters.Any(p => true))
+            if (!compiled.Parameters.Any(p => p.Origin == ParameterOrigin.Policy))
             {
-                violations.Add(new Violation(Coverage, "MERGE compiled without a tenant parameter"));
+                violations.Add(new Violation(Coverage, "MERGE compiled without the policy parameter"));
             }
 
             return;
@@ -328,11 +319,9 @@ internal static class Oracles
 
         var (m, spans) = masked.Value;
         string raw = compiled.Sql;
-        var tenantMarkers = compiled.Parameters.Where(p => true).Select(p => p.Marker).ToArray();
         var policyMarkers = compiled.Parameters.Where(p => p.Origin == ParameterOrigin.Policy).Select(p => p.Marker).ToArray();
 
         int occurrences = 0;
-        int tenantOccurrences = 0;
         for (int i = 0; i + 1 < spans.Count; i++)
         {
             var schema = spans[i];
@@ -352,7 +341,7 @@ internal static class Oracles
             bool target = before.EndsWith("INTO", StringComparison.OrdinalIgnoreCase);
             if (target)
             {
-                continue; // INSERT target: covered by the tenant value check below
+                continue; // INSERT target: the check option, not a WHERE, guards the written rows
             }
 
             if (c.Dml is null)
@@ -360,9 +349,9 @@ internal static class Oracles
                 occurrences++;
             }
 
-            if (name != "lookup")
+            if (name == "entitlements")
             {
-                tenantOccurrences++;
+                continue; // no row policy: the table is wrapped without a predicate
             }
 
             int scopeEnd = ScopeEnd(m, table.End);
@@ -382,18 +371,13 @@ internal static class Oracles
             {
                 if (!conjuncts.Any(j => Regex.IsMatch(j, @"\b1\s*=\s*0\b|\bFALSE\b", RegexOptions.IgnoreCase)))
                 {
-                    violations.Add(new Violation(Coverage, "a table without a tenant column is not denied"));
+                    violations.Add(new Violation(Coverage, "a table with a deny-all policy is not denied"));
                 }
 
                 continue;
             }
 
-            if (!conjuncts.Any(j => j.Contains("TenantId", StringComparison.OrdinalIgnoreCase) && tenantMarkers.Any(t => MarkerRegex(t).IsMatch(j))))
-            {
-                violations.Add(new Violation(Coverage, $"reference to {name} lacks a top-level tenant conjunct"));
-            }
-
-            if (name == "orders" && !conjuncts.Any(j => j.Contains("Region", StringComparison.OrdinalIgnoreCase) && policyMarkers.Any(t => MarkerRegex(t).IsMatch(j))))
+            if (!conjuncts.Any(j => j.Contains("Region", StringComparison.OrdinalIgnoreCase) && policyMarkers.Any(t => MarkerRegex(t).IsMatch(j))))
             {
                 violations.Add(new Violation(Coverage, "reference to orders lacks the policy conjunct"));
             }
@@ -403,12 +387,6 @@ internal static class Oracles
         if (c.Dml is null && occurrences > c.Frag.PhysicalRefs)
         {
             violations.Add(new Violation(Coverage, $"query has {c.Frag.PhysicalRefs} physical table references but the emitted text has {occurrences}"));
-        }
-
-        // A constant-false filter may fold a whole branch away, so the requirement follows the emitted references, not the input.
-        if ((tenantOccurrences > 0 || c.Dml is not null) && tenantMarkers.Length == 0)
-        {
-            violations.Add(new Violation(Coverage, "an emitted reference to a tenant table has no tenant parameter"));
         }
     }
 

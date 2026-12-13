@@ -40,30 +40,27 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
         public HostFixture()
         {
             _dbPath = PostgresDataSource.Create("ks", """
-                CREATE TABLE ks_items (id INTEGER PRIMARY KEY, name TEXT, tenant_id TEXT);
-                INSERT INTO ks_items SELECT g, 'n' || (100 - g), 'tenant_ks' FROM generate_series(1, 75) g;
+                CREATE TABLE ks_items (id INTEGER PRIMARY KEY, name TEXT, label TEXT);
+                INSERT INTO ks_items SELECT g, 'n' || (100 - g), 'ks' FROM generate_series(1, 75) g;
 
-                CREATE TABLE ks_comp (region TEXT, day DATE, tenant_id TEXT, PRIMARY KEY (region, day));
-                INSERT INTO ks_comp SELECT 'r' || r, DATE '2024-01-01' + d, 'tenant_ks'
+                CREATE TABLE ks_comp (region TEXT, day DATE, label TEXT, PRIMARY KEY (region, day));
+                INSERT INTO ks_comp SELECT 'r' || r, DATE '2024-01-01' + d, 'ks'
                   FROM generate_series(1, 4) r, generate_series(0, 19) d;
 
-                CREATE TABLE ks_uuid (id UUID PRIMARY KEY, tenant_id TEXT);
-                INSERT INTO ks_uuid SELECT ('00000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'tenant_ks' FROM generate_series(1, 75) g;
+                CREATE TABLE ks_uuid (id UUID PRIMARY KEY, label TEXT);
+                INSERT INTO ks_uuid SELECT ('00000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'ks' FROM generate_series(1, 75) g;
 
-                CREATE TABLE ks_ts (ts TIMESTAMP PRIMARY KEY, n INTEGER, tenant_id TEXT);
-                INSERT INTO ks_ts SELECT TIMESTAMP '2024-01-01 00:00:00' + (g * INTERVAL '1 second'), g, 'tenant_ks' FROM generate_series(1, 75) g;
+                CREATE TABLE ks_ts (ts TIMESTAMP PRIMARY KEY, n INTEGER, label TEXT);
+                INSERT INTO ks_ts SELECT TIMESTAMP '2024-01-01 00:00:00' + (g * INTERVAL '1 second'), g, 'ks' FROM generate_series(1, 75) g;
 
-                CREATE TABLE ks_mixed (id INTEGER PRIMARY KEY, tenant_id TEXT);
-                INSERT INTO ks_mixed SELECT g, CASE WHEN g % 3 = 0 THEN 'tenant_ks_other' ELSE 'tenant_ks' END FROM generate_series(1, 90) g;
+                CREATE TABLE ks_masked (id TEXT PRIMARY KEY, label TEXT);
+                INSERT INTO ks_masked SELECT lpad(g::text, 3, '0'), 'ks' FROM generate_series(1, 75) g;
 
-                CREATE TABLE ks_masked (id TEXT PRIMARY KEY, tenant_id TEXT);
-                INSERT INTO ks_masked SELECT lpad(g::text, 3, '0'), 'tenant_ks' FROM generate_series(1, 75) g;
+                CREATE TABLE ks_live (id INTEGER PRIMARY KEY, label TEXT);
+                INSERT INTO ks_live SELECT g * 2, 'ks' FROM generate_series(1, 75) g;
 
-                CREATE TABLE ks_live (id INTEGER PRIMARY KEY, tenant_id TEXT);
-                INSERT INTO ks_live SELECT g * 2, 'tenant_ks' FROM generate_series(1, 75) g;
-
-                CREATE TABLE ks_cache (id INTEGER PRIMARY KEY, tenant_id TEXT);
-                INSERT INTO ks_cache SELECT g, 'tenant_ks' FROM generate_series(1, 75) g;
+                CREATE TABLE ks_cache (id INTEGER PRIMARY KEY, label TEXT);
+                INSERT INTO ks_cache SELECT g, 'ks' FROM generate_series(1, 75) g;
                 """, "public");
         }
 
@@ -167,17 +164,16 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
 
     /// <summary>Registers ks_items, the only table with a name column (the non-key ORDER BY test needs it).</summary>
     private Task RegisterItemsAsync() =>
-        RegisterAsync("ks_items", ["id"], [new("id", "integer"), new("name", "varchar"), new("tenant_id", "varchar")]);
+        RegisterAsync("ks_items", ["id"], [new("id", "integer"), new("name", "varchar"), new("label", "varchar")]);
 
-    /// <summary>Registers a table that has exactly the columns id and tenant_id; a registered column the table lacks is denied by the policy.</summary>
+    /// <summary>Registers a table that has exactly the columns id and label; a registered column the table lacks is denied by the policy.</summary>
     private Task RegisterIdTableAsync(string table) =>
-        RegisterAsync(table, ["id"], [new("id", "integer"), new("tenant_id", "varchar")]);
+        RegisterAsync(table, ["id"], [new("id", "integer"), new("label", "varchar")]);
 
     private async Task<PageResult> PostAsync(string sid, string sql, string? next = null, string resultCache = "bypass")
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         object body = next is null
             ? new { sql, page = new { size = PageSize }, resultCache }
             : new { sql, next, resultCache };
@@ -226,7 +222,7 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
     [Fact]
     public async Task CompositeKey_MixedDirections_TextAndDateKeys()
     {
-        await RegisterAsync("ks_comp", ["region", "day"], [new("region", "varchar"), new("day", "date"), new("tenant_id", "varchar")]);
+        await RegisterAsync("ks_comp", ["region", "day"], [new("region", "varchar"), new("day", "date"), new("label", "varchar")]);
 
         var pages = await ReadAllPagesAsync("S-1-5-21-KS-COMP", "SELECT region, day FROM ks_comp ORDER BY region DESC, day ASC");
 
@@ -258,8 +254,8 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
     [Fact]
     public async Task UuidAndTimestampKeys_PostgreSql()
     {
-        await RegisterAsync("ks_uuid", ["id"], [new("id", "uuid"), new("tenant_id", "varchar")]);
-        await RegisterAsync("ks_ts", ["ts"], [new("ts", "timestamp"), new("n", "integer"), new("tenant_id", "varchar")]);
+        await RegisterAsync("ks_uuid", ["id"], [new("id", "uuid"), new("label", "varchar")]);
+        await RegisterAsync("ks_ts", ["ts"], [new("ts", "timestamp"), new("n", "integer"), new("label", "varchar")]);
 
         var uuidPages = await ReadAllPagesAsync("S-1-5-21-KS-UUID", "SELECT id FROM ks_uuid ORDER BY id");
         var uuids = uuidPages.SelectMany(p => p.FirstColumn()).ToList();
@@ -289,7 +285,7 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
                 inserted = true;
                 await using var conn = new NpgsqlConnection(_factory.ConnectionString);
                 await conn.OpenAsync();
-                await using var cmd = new NpgsqlCommand("INSERT INTO ks_live VALUES (1, 'tenant_ks'), (3, 'tenant_ks'), (5, 'tenant_ks')", conn);
+                await using var cmd = new NpgsqlCommand("INSERT INTO ks_live VALUES (1, 'ks'), (3, 'ks'), (5, 'ks')", conn);
                 await cmd.ExecuteNonQueryAsync();
             }
         });
@@ -298,20 +294,6 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
         ids.Distinct().Count().ShouldBe(ids.Count, "no duplicates");
         ids.ShouldBe(ids.Order().ToList());
         Enumerable.Range(1, 75).Select(g => g * 2).Where(v => v > ids[PageSize * 3 - 1]).ShouldBeSubsetOf(ids);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task RowFilterAppliesOnEveryPage()
-    {
-        await RegisterIdTableAsync("ks_mixed");
-
-        var pages = await ReadAllPagesAsync("S-1-5-21-KS-MIXED", "SELECT id FROM ks_mixed ORDER BY id");
-
-        var ids = pages.SelectMany(p => p.FirstColumn()).Select(int.Parse).ToList();
-        ids.Count.ShouldBe(60);
-        ids.ShouldBe(Enumerable.Range(1, 90).Where(g => g % 3 != 0).ToList());
-        pages.Count.ShouldBeGreaterThan(4, "the read crosses the offset limit");
     }
 
     [Fact]
@@ -350,7 +332,7 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
     [Trait("Category", "Security")]
     public async Task MaskedPkAtContinuation_TokenRejected()
     {
-        Column[] columns = [new("id", "varchar"), new("tenant_id", "varchar")];
+        Column[] columns = [new("id", "varchar"), new("label", "varchar")];
         await RegisterAsync("ks_masked", ["id"], columns);
         const string sql = "SELECT id FROM ks_masked ORDER BY id";
 

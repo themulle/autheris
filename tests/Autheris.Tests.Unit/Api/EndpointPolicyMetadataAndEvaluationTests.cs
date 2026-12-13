@@ -160,7 +160,7 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
     public void ProductEndpoints_AttachExpectedNamedPolicies_AndNoBareRequireAuthorization()
     {
         var endpoints = MapAndGetEndpoints(b => b.MapProductEndpoints());
-        endpoints.Count.ShouldBe(12);
+        endpoints.Count.ShouldBe(13);
         AssertAllProtectedRoutesHaveNamedPolicy(endpoints);
 
         const string prefix = "/api/v1/products";
@@ -175,7 +175,8 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{productId}}/explain", GatewayPolicies.ProductAccess);
         AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{productId}}/usage", GatewayPolicies.ProductAccess);
         AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/sync/apply", GatewayPolicies.ProductSync);
-        AssertAnonymousWebhook(endpoints, "POST", $"{prefix}/sync/webhook/{{tenant}}");
+        AssertAnonymousWebhook(endpoints, "POST", $"{prefix}/sync/webhook");
+        AssertAnonymousWebhook(endpoints, "POST", $"{prefix}/sync/webhook/{{domain}}");
     }
 
     [Fact]
@@ -284,23 +285,23 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
 
     [Theory]
     [InlineData(GatewayPolicies.CallerAttributeRead, new[] { "GovernanceAdmin", "SecurityAuditor", "FilterAdmin", "CallerAttributeApprover" }, "Consumer")]
-    [InlineData(GatewayPolicies.CallerAttributeApprove, new[] { "GovernanceAdmin", "CallerAttributeApprover" }, "ClusterAdmin")]
-    [InlineData(GatewayPolicies.CallerAttributeSimulate, new[] { "GovernanceAdmin", "FilterAdmin" }, "ClusterAdmin")]
+    [InlineData(GatewayPolicies.CallerAttributeApprove, new[] { "GovernanceAdmin", "CallerAttributeApprover" }, "GatewayAdmin")]
+    [InlineData(GatewayPolicies.CallerAttributeSimulate, new[] { "GovernanceAdmin", "FilterAdmin" }, "GatewayAdmin")]
     [InlineData(GatewayPolicies.VirtualFilterRead, new[] { "FilterAdmin", "FilterSync", "GovernanceAdmin", "SecurityAuditor" }, "Consumer")]
-    [InlineData(GatewayPolicies.VirtualFilterWrite, new[] { "FilterAdmin", "GovernanceAdmin" }, "ClusterAdmin")]
-    [InlineData(GatewayPolicies.VirtualFilterApprove, new[] { "GovernanceAdmin" }, "ClusterAdmin")]
-    [InlineData(GatewayPolicies.FilterAdmin, new[] { "FilterAdmin" }, "ClusterAdmin")]
-    [InlineData(GatewayPolicies.VirtualFilterSyncPlan, new[] { "FilterSync", "FilterAdmin" }, "ClusterAdmin")]
+    [InlineData(GatewayPolicies.VirtualFilterWrite, new[] { "FilterAdmin", "GovernanceAdmin" }, "GatewayAdmin")]
+    [InlineData(GatewayPolicies.VirtualFilterApprove, new[] { "GovernanceAdmin" }, "GatewayAdmin")]
+    [InlineData(GatewayPolicies.FilterAdmin, new[] { "FilterAdmin" }, "GatewayAdmin")]
+    [InlineData(GatewayPolicies.VirtualFilterSyncPlan, new[] { "FilterSync", "FilterAdmin" }, "GatewayAdmin")]
     [InlineData(GatewayPolicies.EffectiveFilterInspect, new[] { "FilterAdmin", "GovernanceAdmin", "SecurityAuditor" }, "Consumer")]
-    [InlineData(GatewayPolicies.ProductSync, new[] { "DataProductSync" }, "ClusterAdmin")]
-    [InlineData(GatewayPolicies.DeputySync, new[] { "DeputySync", "GovernanceAdmin" }, "ClusterAdmin")]
-    [InlineData(GatewayPolicies.OpenApiPublish, new[] { "GovernanceAdmin", "SchemaPublisher", "TenantAdmin" }, "Consumer")]
-    [InlineData(GatewayPolicies.ProfileAdmin, new[] { "GovernanceAdmin" }, "TenantAdmin")]
-    [InlineData(GatewayPolicies.ProfileRead, new[] { "TenantAdmin", "GovernanceAdmin", "SecurityAuditor" }, "Consumer")]
+    [InlineData(GatewayPolicies.ProductSync, new[] { "DataProductSync" }, "GatewayAdmin")]
+    [InlineData(GatewayPolicies.DeputySync, new[] { "DeputySync", "GovernanceAdmin" }, "GatewayAdmin")]
+    [InlineData(GatewayPolicies.OpenApiPublish, new[] { "GovernanceAdmin", "SchemaPublisher", "GatewayAdmin" }, "Consumer")]
+    [InlineData(GatewayPolicies.ProfileAdmin, new[] { "GovernanceAdmin" }, "GatewayAdmin")]
+    [InlineData(GatewayPolicies.ProfileRead, new[] { "GatewayAdmin", "GovernanceAdmin", "SecurityAuditor" }, "Consumer")]
     [InlineData(GatewayPolicies.AuditRead, new[] { "GovernanceAdmin", "SecurityAuditor" }, "Consumer")]
-    [InlineData(GatewayPolicies.SunsettingRead, new[] { "GovernanceAdmin", "SchemaPublisher", "TenantAdmin" }, "SecurityAuditor")]
-    [InlineData(GatewayPolicies.SunsettingEvaluate, new[] { "GovernanceAdmin", "SchemaPublisher", "Consumer", "TenantAdmin" }, "FilterSync")]
-    [InlineData(GatewayPolicies.ComplianceCertificateRead, new[] { "GovernanceAdmin", "TenantAdmin", "SecurityAuditor" }, "Consumer")]
+    [InlineData(GatewayPolicies.SunsettingRead, new[] { "GovernanceAdmin", "SchemaPublisher", "GatewayAdmin" }, "SecurityAuditor")]
+    [InlineData(GatewayPolicies.SunsettingEvaluate, new[] { "GovernanceAdmin", "SchemaPublisher", "Consumer", "GatewayAdmin" }, "FilterSync")]
+    [InlineData(GatewayPolicies.ComplianceCertificateRead, new[] { "GovernanceAdmin", "GatewayAdmin", "SecurityAuditor" }, "Consumer")]
     public async Task RoleBasedPolicies_EvaluateAllowedAndDeniedRoles_WithAndWithoutHttpContext(
         string policyName,
         string[] allowedRoles,
@@ -330,10 +331,10 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         var noSidUser = Principal(sid: null, roles: allowedRoles[0]);
         (await authz.AuthorizeAsync(noSidUser, new DefaultHttpContext { User = noSidUser }, policyName)).Succeeded.ShouldBeFalse();
 
-        // RV-03: ForwardAuth ClusterAdmin must never satisfy ClusterAdmin-authorized policies.
-        var forgedClusterAdmin = Principal(scheme: GatewayAdminPolicy.ForwardAuthScheme, roles: "ClusterAdmin");
-        (await authz.AuthorizeAsync(forgedClusterAdmin, new DefaultHttpContext { User = forgedClusterAdmin }, policyName)).Succeeded.ShouldBeFalse();
-        (await authz.AuthorizeAsync(forgedClusterAdmin, null, policyName)).Succeeded.ShouldBeFalse();
+        // RV-03: a ForwardAuth GatewayAdmin must never satisfy GatewayAdmin-authorized policies.
+        var forgedGatewayAdmin = Principal(scheme: GatewayAdminPolicy.ForwardAuthScheme, roles: "GatewayAdmin");
+        (await authz.AuthorizeAsync(forgedGatewayAdmin, new DefaultHttpContext { User = forgedGatewayAdmin }, policyName)).Succeeded.ShouldBeFalse();
+        (await authz.AuthorizeAsync(forgedGatewayAdmin, null, policyName)).Succeeded.ShouldBeFalse();
     }
 
     [Fact]
@@ -393,49 +394,35 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         (await authz.AuthorizeAsync(syncAndProductAdmin, null, GatewayPolicies.ProductAccess)).Succeeded.ShouldBeTrue();
         (await authz.AuthorizeAsync(syncAndProductAdmin, new DefaultHttpContext { User = syncAndProductAdmin }, GatewayPolicies.ProductAccess)).Succeeded.ShouldBeTrue();
 
-        var syncAndClusterAdmin = Principal(roles: ["DataProductSync", "ClusterAdmin"]);
-        (await authz.AuthorizeAsync(syncAndClusterAdmin, new DefaultHttpContext { User = syncAndClusterAdmin }, GatewayPolicies.ProductAccess)).Succeeded.ShouldBeTrue();
+        var syncAndGatewayAdmin = Principal(roles: ["DataProductSync", "GatewayAdmin"]);
+        (await authz.AuthorizeAsync(syncAndGatewayAdmin, new DefaultHttpContext { User = syncAndGatewayAdmin }, GatewayPolicies.ProductAccess)).Succeeded.ShouldBeTrue();
 
-        var syncAndForgedClusterAdmin = Principal(scheme: GatewayAdminPolicy.ForwardAuthScheme, roles: ["DataProductSync", "ClusterAdmin"]);
-        (await authz.AuthorizeAsync(syncAndForgedClusterAdmin, new DefaultHttpContext { User = syncAndForgedClusterAdmin }, GatewayPolicies.ProductAccess)).Succeeded.ShouldBeFalse();
+        var syncAndForgedGatewayAdmin = Principal(scheme: GatewayAdminPolicy.ForwardAuthScheme, roles: ["DataProductSync", "GatewayAdmin"]);
+        (await authz.AuthorizeAsync(syncAndForgedGatewayAdmin, new DefaultHttpContext { User = syncAndForgedGatewayAdmin }, GatewayPolicies.ProductAccess)).Succeeded.ShouldBeFalse();
     }
 
     [Fact]
-    public async Task SqlEndpointRegister_RequiresCanonicalWritableClusterAdmin()
+    public async Task SqlEndpointRegister_RequiresWritableGatewayAdmin()
     {
         await using var provider = BuildAuthorizationProvider();
         var authz = provider.GetRequiredService<IAuthorizationService>();
-        GatewayPolicies.ClusterAdminRoles.ShouldBeEmpty();
-        GatewayPolicies.TryGetPolicyRoles(GatewayPolicies.SqlEndpointRegister, out _).ShouldBeFalse();
+        GatewayPolicies.TryGetPolicyRoles(GatewayPolicies.SqlEndpointRegister, out var roles).ShouldBeTrue();
+        roles.ShouldBe(["GatewayAdmin"]);
 
-        var canonical = Principal(roles: "ClusterAdmin");
+        var canonical = Principal(roles: "GatewayAdmin");
         (await authz.AuthorizeAsync(canonical, null, GatewayPolicies.SqlEndpointRegister)).Succeeded.ShouldBeTrue();
 
-        var readOnlyAdmin = Principal(readOnly: true, roles: "ClusterAdmin");
+        var alias = Principal(roles: "ClusterAdmin");
+        (await authz.AuthorizeAsync(alias, null, GatewayPolicies.SqlEndpointRegister)).Succeeded.ShouldBeTrue();
+
+        var readOnlyAdmin = Principal(readOnly: true, roles: "GatewayAdmin");
         (await authz.AuthorizeAsync(readOnlyAdmin, null, GatewayPolicies.SqlEndpointRegister)).Succeeded.ShouldBeFalse();
 
-        var forwardAuthAdmin = Principal(scheme: GatewayAdminPolicy.ForwardAuthScheme, roles: "ClusterAdmin");
+        var forwardAuthAdmin = Principal(scheme: GatewayAdminPolicy.ForwardAuthScheme, roles: "GatewayAdmin");
         (await authz.AuthorizeAsync(forwardAuthAdmin, null, GatewayPolicies.SqlEndpointRegister)).Succeeded.ShouldBeFalse();
 
         var govAdmin = Principal(roles: "GovernanceAdmin");
         (await authz.AuthorizeAsync(govAdmin, null, GatewayPolicies.SqlEndpointRegister)).Succeeded.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task AuthorizationPolicies_WithInvalidTenantHeader_FailClosedInsteadOfThrowing()
-    {
-        await using var provider = BuildAuthorizationProvider();
-        var authz = provider.GetRequiredService<IAuthorizationService>();
-        var clusterAdmin = Principal(roles: "ClusterAdmin");
-
-        foreach (var invalidTenant in new[] { "_platform", "bad!tenant" })
-        {
-            var httpContext = new DefaultHttpContext { User = clusterAdmin };
-            httpContext.Request.Headers[SecurityContextFactory.TenantHeaderName] = invalidTenant;
-
-            (await authz.AuthorizeAsync(clusterAdmin, httpContext, GatewayPolicies.VirtualFilterWrite)).Succeeded.ShouldBeFalse();
-            (await authz.AuthorizeAsync(clusterAdmin, httpContext, GatewayPolicies.ProductAccess)).Succeeded.ShouldBeFalse();
-        }
     }
 
     private sealed class ServiceRecognizingProvider(IServiceProvider inner) : IServiceProvider, IServiceProviderIsService

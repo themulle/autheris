@@ -45,7 +45,7 @@ public sealed class DatabricksSourceCostCollectorTests
         });
 
         using var http = new HttpClient(handler);
-        var creds = new FakeCredentialProvider((_, delegation) => $"token-for-{delegation?.TenantId?.Value}");
+        var creds = new FakeCredentialProvider((_, _) => "collector-token");
         var collector = new DatabricksSourceCostCollector(http, CreateOptions(), creds);
 
         var samples = await collector.CollectAsync(
@@ -60,7 +60,7 @@ public sealed class DatabricksSourceCostCollectorTests
         requests[0].Uri.Query.ShouldContain("include_metrics=true");
         requests[0].Uri.Query.ShouldContain("filter_by.statement_ids=01ef1234-5678-9abc-def0-123456789abc");
         requests[0].Uri.Query.ShouldContain("filter_by.statement_ids=01ef2222-5678-9abc-def0-123456789abc");
-        requests[0].Auth.ShouldBe("Bearer token-for-t1");
+        requests[0].Auth.ShouldBe("Bearer collector-token");
 
         samples.Count.ShouldBe(2);
         samples[0].SourceQueryId.ShouldBe("01ef1234-5678-9abc-def0-123456789abc");
@@ -165,7 +165,10 @@ public sealed class DatabricksSourceCostCollectorTests
                         WarehouseId = "wh-1",
                         Auth = new DatabricksAuthOptions
                         {
-                            Mode = DatabricksAuthMode.OAuthM2M                        }
+                            Mode = DatabricksAuthMode.OAuthM2M,
+                            ClientId = "c1",
+                            ClientSecretRef = "env:S1"
+                        }
                     }
                 }
             }

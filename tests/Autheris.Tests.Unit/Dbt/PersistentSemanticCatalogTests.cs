@@ -14,16 +14,15 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>#112 T-3.3 / T-3.5 / A1-3: the persistent, tenant-explicit semantic catalog.</summary>
+/// <summary>#112 T-3.3 / T-3.5 / A1-3: the persistent semantic catalog.</summary>
 public sealed class PersistentSemanticCatalogTests
 {
-
     private static PersistentSemanticCatalog Create(
         FakeSemanticManifestStore store,
         int cacheSeconds = 30,
         TimeProvider? time = null,
         ILogger<PersistentSemanticCatalog>? logger = null) =>
-        new(store, Options.Create(new SemanticOptions { ManifestCacheSeconds = cacheSeconds }), SemanticCatalogTestKit.Mode(mode), logger, time);
+        new(store, Options.Create(new SemanticOptions { ManifestCacheSeconds = cacheSeconds }), SemanticCatalogTestKit.Mode(), logger, time);
 
     [Fact]
     public async Task Restart_NewInstanceOverSameStore_ReturnsMetricsAndVersion()
@@ -123,100 +122,16 @@ public sealed class PersistentSemanticCatalogTests
     }
 
     [Fact]
-    public async Task Replace_ReImportWithoutMetricRemovesIt_AndVersionIsPerTenant()
+    public async Task Replace_ReImportWithoutMetricRemovesIt()
     {
         var store = new FakeSemanticManifestStore();
         var catalog = Create(store, cacheSeconds: 0);
         await catalog.RegisterManifestAsync(SemanticCatalogTestKit.Manifest("a1", "m1", "m2"));
-        await catalog.RegisterManifestAsync(SemanticCatalogTestKit.Manifest("b1", "m1"));
 
         await catalog.RegisterManifestAsync(SemanticCatalogTestKit.Manifest("a2", "m2"));
 
         (await catalog.GetMetricAsync("m1")).ShouldBeNull();
         (await catalog.GetMetricAsync("m2")).ShouldNotBeNull();
         (await catalog.GetManifestVersionAsync()).ShouldBe("a2");
-        (await catalog.GetManifestVersionAsync()).ShouldBe("b1");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task ManifestVersion_TenantA_Import_DoesNotChangeTenantBVersion()
-    {
-        var store = new FakeSemanticManifestStore();
-        var catalog = Create(store, cacheSeconds: 0);
-        await catalog.RegisterManifestAsync(SemanticCatalogTestKit.Manifest("b1", "m1"));
-
-        await catalog.RegisterManifestAsync(SemanticCatalogTestKit.Manifest("a-99", "m1"));
-
-        (await catalog.GetManifestVersionAsync()).ShouldBe("b1");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task SemanticStore_MultiMode_TenantB_SeesNothingOfA()
-    {
-        var catalog = Create(new FakeSemanticManifestStore());
-        await catalog.RegisterManifestAsync(SemanticCatalogTestKit.Manifest("a1", "m1"));
-
-        (await catalog.GetMetricAsync("m1")).ShouldBeNull();
-        (await catalog.ListMetricsAsync(null)).ShouldBeEmpty();
-        (await catalog.ListSemanticModelsAsync()).ShouldBeEmpty();
-        (await catalog.GetSemanticModelAsync("orders")).ShouldBeNull();
-        (await catalog.GetManifestVersionAsync()).ShouldBe("1.0");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task SemanticStore_DefaultTenant_TenantsAreIsolated_DefaultTenantIncluded()
-    {
-        var store = new FakeSemanticManifestStore();
-        var catalog = Create(store);
-
-        await catalog.RegisterManifestAsync(SemanticCatalogTestKit.Manifest("v1", "m1"));
-
-        store.Peek().ShouldNotBeNull();
-        (await catalog.GetMetricAsync("m1")).ShouldNotBeNull();
-        (await catalog.GetMetricAsync("m1")).ShouldBeNull();
-        (await catalog.GetMetricAsync("m1")).ShouldBeNull();
-        await catalog.RegisterManifestAsync(SemanticCatalogTestKit.Manifest("v2", "m2"));
-        store.Peek().ShouldNotBeNull();
-        (await catalog.GetMetricAsync("m2")).ShouldBeNull();
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [Trait("Category", "Security")]
-    public async Task SemanticStore_UnsetOrUnknownMode_UnsetTenantIsRejected()
-    {
-        var catalog = Create(new FakeSemanticManifestStore(), mode);
-
-        await Should.ThrowAsync<GatewayForbiddenException>(() =>
-            catalog.RegisterManifestAsync(SemanticCatalogTestKit.Manifest("v1", "m1")));
-        (await catalog.GetMetricAsync("m1")).ShouldBeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task SemanticStore_NoDefaultTenant_UnsetTenantIsRejected()
-    {
-        var options = Options.Create(new GatewayOptions { });
-        var catalog = new PersistentSemanticCatalog(new FakeSemanticManifestStore(), Options.Create(new SemanticOptions()), options);
-
-        await Should.ThrowAsync<GatewayForbiddenException>(() =>
-            catalog.RegisterManifestAsync(SemanticCatalogTestKit.Manifest("v1", "m1")));
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task SemanticStore_MultiMode_UnsetTenant_Rejected()
-    {
-        var store = new FakeSemanticManifestStore();
-        store.Put(new StoredSemanticManifest("v1", new string('a', 64), 1, 0, 1, "{}", "x", DateTimeOffset.UtcNow));
-        var catalog = Create(store);
-
-        (await catalog.ListMetricsAsync(null)).ShouldBeEmpty();
-        await Should.ThrowAsync<GatewayForbiddenException>(() =>
-            catalog.RegisterManifestAsync(SemanticCatalogTestKit.Manifest("v1", "m1")));
-        store.GetCount.ShouldBe(0); // a rejected tenant never reaches the store
     }
 }

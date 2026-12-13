@@ -103,8 +103,7 @@ public sealed partial class ProcedureProductCatalogTests
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id")
+            new(ClaimTypes.PrimarySid, sid.Value)
         };
         foreach (var role in roles)
         {

@@ -54,8 +54,9 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                 var updatedAt = raw.UpdatedAt == default ? now : raw.UpdatedAt;
                 var doc = raw with { UpdatedAt = updatedAt, DeletedAt = null };
 
+                if (doc.IsUserContent)
                 {
-                    var officialKey = new Key(doc.AppId, doc.Category, doc.DocId);
+                    var officialKey = new Key(false, doc.AppId, doc.Category, doc.DocId);
                     if (_rows.TryGetValue(officialKey, out var official) && !official.IsDeleted)
                     {
                         Restore(snapshot);
@@ -63,7 +64,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                     }
                 }
 
-                var key = new Key(doc.AppId, doc.Category, doc.DocId);
+                var key = Key.Of(doc.Key);
                 long nextVersion = 1;
                 if (_rows.TryGetValue(key, out var existing))
                 {
@@ -76,10 +77,11 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                     nextVersion = existing.Version + 1;
                 }
 
+                if (doc.IsUserContent)
                 {
                     var usage = ComputeUsage();
-                    if (usage.DocCount + 1 > quota.MaxDocumentsPerTenant ||
-                        usage.TotalBytes + doc.ByteCount > quota.MaxBytesPerTenant)
+                    if (usage.DocCount + 1 > quota.MaxDocuments ||
+                        usage.TotalBytes + doc.ByteCount > quota.MaxBytes)
                     {
                         Restore(snapshot);
                         return Task.FromResult(new DocWriteOutcome(DocWriteStatus.QuotaExceeded));
@@ -112,10 +114,10 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                     return Task.FromResult(new DocWriteOutcome(DocWriteStatus.QuotaExceeded));
                 }
 
-                var key = new Key(raw.AppId, raw.Category, raw.DocId);
+                var key = new Key(false, raw.AppId, raw.Category, raw.DocId);
                 var version = _rows.TryGetValue(key, out var existing) ? existing.Version + 1 : 1;
                 var updatedAt = raw.UpdatedAt == default ? _timeProvider.GetUtcNow() : raw.UpdatedAt;
-                last = raw with { Version = version, UpdatedAt = updatedAt, DeletedAt = null };
+                last = raw with { IsUserContent = false, Version = version, UpdatedAt = updatedAt, DeletedAt = null };
                 _rows[key] = last;
                 written++;
             }
@@ -128,7 +130,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
     {
         lock (_gate)
         {
-            var key = new Key(record.AppId, record.Category, record.DocId);
+            var key = Key.Of(record.Key);
             if (!_rows.TryGetValue(key, out var existing) || existing.IsDeleted)
             {
                 return Task.FromResult(new DocWriteOutcome(DocWriteStatus.NotFound));
@@ -139,10 +141,11 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                 return Task.FromResult(new DocWriteOutcome(DocWriteStatus.VersionMismatch));
             }
 
+            if (record.IsUserContent)
             {
                 var usage = ComputeUsage();
                 var deltaBytes = (long)record.ByteCount - existing.ByteCount;
-                if (usage.TotalBytes + deltaBytes > quota.MaxBytesPerTenant)
+                if (usage.TotalBytes + deltaBytes > quota.MaxBytes)
                 {
                     return Task.FromResult(new DocWriteOutcome(DocWriteStatus.QuotaExceeded));
                 }
@@ -164,7 +167,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
     {
         lock (_gate)
         {
-            var dictKey = new Key(key.AppId, key.Category, key.DocId);
+            var dictKey = Key.Of(key);
             if (!_rows.TryGetValue(dictKey, out var existing) || existing.IsDeleted)
             {
                 return Task.FromResult(new DocWriteOutcome(DocWriteStatus.NotFound));
@@ -177,7 +180,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
 
             var at = deletedAt == default ? _timeProvider.GetUtcNow() : deletedAt;
             _rows[dictKey] = existing with { Version = existing.Version + 1, UpdatedAt = at, DeletedAt = at };
-            Links?.RemoveForDeletedDocument(key with { });
+            Links?.RemoveForDeletedDocument(key);
             return Task.FromResult(new DocWriteOutcome(DocWriteStatus.Deleted));
         }
     }
@@ -186,7 +189,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
     {
         lock (_gate)
         {
-            var dictKey = new Key(key.AppId, key.Category, key.DocId);
+            var dictKey = Key.Of(key);
             if (!_rows.TryGetValue(dictKey, out var existing) || existing.IsDeleted)
             {
                 return Task.FromResult<bool?>(null);
@@ -197,25 +200,11 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
         }
     }
 
-    public Task<int> PurgeTenantAsync(CancellationToken ct = default)
-    {
-        Links?.RemoveForTenant();
-        lock (_gate)
-        {
-            var toRemove = _rows.Keys.Where(k => true).ToList();
-            foreach (var k in toRemove)
-            {
-                _rows.Remove(k);
-            }
-            return Task.FromResult(toRemove.Count);
-        }
-    }
-
     public Task<DocRecord?> GetAsync(DocKey key, CancellationToken ct = default)
     {
         lock (_gate)
         {
-            var dictKey = new Key(key.AppId, key.Category, key.DocId);
+            var dictKey = Key.Of(key);
             return Task.FromResult(_rows.TryGetValue(dictKey, out var row) && !row.IsDeleted ? row : null);
         }
     }
@@ -263,7 +252,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
 
     private (int DocCount, long TotalBytes) ComputeUsage()
     {
-        var active = _rows.Values.Where(r => !r.IsDeleted).ToList();
+        var active = _rows.Values.Where(r => r.IsUserContent && !r.IsDeleted).ToList();
         return (active.Count, active.Sum(r => (long)r.ByteCount));
     }
 
@@ -276,20 +265,20 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
         }
     }
 
-    private static string? NormalizeTenant() =>
-        string.IsNullOrWhiteSpace() ? null : tenantId.Trim();
-
-    private readonly record struct Key(string AppId, DocCategory Category, string DocId)
+    private readonly record struct Key(bool IsUserContent, string AppId, DocCategory Category, string DocId)
     {
+        public static Key Of(DocKey key) => new(key.IsUserContent, key.AppId, key.Category, key.DocId);
+
         public string AppKey => AppId.ToLowerInvariant();
         public string DocKey => DocId.ToLowerInvariant();
 
         public bool Equals(Key other) =>
+            IsUserContent == other.IsUserContent &&
             string.Equals(AppKey, other.AppKey, StringComparison.Ordinal) &&
             Category == other.Category &&
             string.Equals(DocKey, other.DocKey, StringComparison.Ordinal);
 
         public override int GetHashCode() =>
-            HashCode.Combine(AppKey, Category, DocKey);
+            HashCode.Combine(IsUserContent, AppKey, Category, DocKey);
     }
 }

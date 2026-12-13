@@ -30,7 +30,6 @@ public sealed class GovernanceDomainServiceTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -147,7 +146,7 @@ public sealed class GovernanceDomainServiceTests
             Columns = [new TableColumn { ColumnName = "email" }]
         });
 
-        var itCaller = MakeCaller(new Sid("S-1-5-21-999"), "TenantAdmin");
+        var itCaller = MakeCaller(new Sid("S-1-5-21-999"), "GatewayAdmin");
         var itResult = await service.SetTableProtectionAsync(TableCallers.Manual(itCaller), tableIdRef.ToString(), ProtectionClass.Internal, null);
         itResult.Status.ShouldBe(DomainServiceStatus.Forbidden);
 
@@ -158,13 +157,12 @@ public sealed class GovernanceDomainServiceTests
     }
 
     [Fact]
-    public async Task AssignTablesAsync_Missing_or_foreign_tableIds_Returns_NotFound()
+    public async Task AssignTablesAsync_Missing_tableIds_Returns_NotFound()
     {
         var (service, domains, tables) = Build();
         var gov = MakeCaller(GovSid, "GovernanceAdmin");
         var domainId = Guid.NewGuid();
         var existingId = Guid.NewGuid();
-        var foreignId = Guid.NewGuid();
         var missingId = Guid.NewGuid();
 
         domains.GetAsync(domainId, Arg.Any<CancellationToken>())
@@ -175,19 +173,10 @@ public sealed class GovernanceDomainServiceTests
             Identifier = new TableIdentifier("crm", "public", "customers"),
             Table = new Table { Id = existingId, SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true }
         });
-        tables.Add(new TableMetadata
-        {
-            Identifier = new TableIdentifier("erp", "public", "foreign_tbl"),
-            Table = new Table { Id = foreignId, SourceName = "erp", SchemaName = "public", TableName = "foreign_tbl", IsActive = true }
-        });
 
         var missingRes = await service.AssignTablesAsync(gov, domainId, [existingId, missingId]);
         missingRes.Status.ShouldBe(DomainServiceStatus.NotFound);
         missingRes.ErrorCode.ShouldBe("RESOURCE_NOT_FOUND");
-
-        var foreignRes = await service.AssignTablesAsync(gov, domainId, [existingId, foreignId]);
-        foreignRes.Status.ShouldBe(DomainServiceStatus.NotFound);
-        foreignRes.ErrorCode.ShouldBe("RESOURCE_NOT_FOUND");
 
         await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default!, default, default);
     }

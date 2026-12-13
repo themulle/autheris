@@ -44,7 +44,7 @@ public sealed class TableAccessPolicyArch1Tests
 
     private static ClaimsPrincipal User(params Claim[] extra)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-USER"), new("tenant_id") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-USER") };
         claims.AddRange(extra);
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         return extra.Any(c => c.Type is Autheris.Domain.Identity.GroupResolutionClaims.StatusClaimType or Autheris.Domain.Identity.GroupResolutionClaims.MarkerClaimType)

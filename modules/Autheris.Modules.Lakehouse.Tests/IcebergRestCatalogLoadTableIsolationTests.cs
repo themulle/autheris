@@ -28,30 +28,27 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class IcebergRestCatalogLoadTableIsolationTests
 {
-    private static ClaimsPrincipal Analyst(string tenant = "tenant-1") =>
+    private static ClaimsPrincipal Analyst() =>
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1-2-3-1001"),
             new Claim(ClaimTypes.Name, "analyst@corp.test"),
-            new Claim("tenant_id", tenant),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         ], "Bearer"));
 
     private static TableMetadata LakehouseTable(
-        string tenant = "tenant-1",
+        string catalog = "lake-1",
         string schema = "raw",
         string name = "orders",
-        string location = "s3://prod-raw-bucket/tenant-1/raw/orders",
-        string? ownerTenantId = null,
-        string? tenantColumnName = null,
+        string location = "s3://prod-raw-bucket/lake-1/raw/orders",
         params string[] columns) =>
         new()
         {
-            Identifier = new TableIdentifier(tenant, schema, name),
+            Identifier = new TableIdentifier(catalog, schema, name),
             Table = new Table
             {
-                SourceName = tenant,
+                SourceName = catalog,
                 SchemaName = schema,
                 TableName = name,
                 DataSourceType = DataSourceType.LakehouseIceberg,
@@ -82,7 +79,7 @@ public sealed class IcebergRestCatalogLoadTableIsolationTests
         var metadata = new IcebergTableMetadata(
             TableUuid: "uuid-1",
             FormatVersion: 2,
-            Location: "s3://prod-raw-bucket/tenant-1/raw/orders",
+            Location: "s3://prod-raw-bucket/lake-1/raw/orders",
             LastSequenceNumber: 3,
             LastUpdatedMs: 1700000000000,
             CurrentSnapshotId: 901,
@@ -103,21 +100,21 @@ public sealed class IcebergRestCatalogLoadTableIsolationTests
                 new IcebergSnapshot(
                     901,
                     1700000000000,
-                    "s3://prod-raw-bucket/tenant-1/raw/orders/metadata/snap-901-manifest.avro",
+                    "s3://prod-raw-bucket/lake-1/raw/orders/metadata/snap-901-manifest.avro",
                     new Dictionary<string, string> { ["added-records"] = "500", ["secret_col_stats"] = "leaked" })
             ]);
 
         var table = LakehouseTable(columns: ["id", "amount"]);
-        var service = CreateService(metadata, "s3://prod-raw-bucket/tenant-1/raw/orders/metadata/v3.metadata.json", catalogTables: table);
+        var service = CreateService(metadata, "s3://prod-raw-bucket/lake-1/raw/orders/metadata/v3.metadata.json", catalogTables: table);
 
-        var response = await service.LoadTableAsync("tenant-1", "raw", "orders", Analyst());
+        var response = await service.LoadTableAsync("lake-1", "raw", "orders", Analyst());
 
-        response.MetadataLocation.ShouldBe("lakehouse/tenant-1/raw/orders/metadata/v3.metadata.json");
+        response.MetadataLocation.ShouldBe("lakehouse/lake-1/raw/orders/metadata/v3.metadata.json");
         response.MetadataLocation.ShouldNotContain("s3://");
         response.MetadataLocation.ShouldNotContain("prod-raw-bucket");
 
         response.Metadata.ShouldNotBeNull();
-        response.Metadata!.Location.ShouldBe("lakehouse/tenant-1/raw/orders");
+        response.Metadata!.Location.ShouldBe("lakehouse/lake-1/raw/orders");
         response.Metadata.CurrentSchema.Fields.Select(f => f.Name).ShouldBe(["id", "amount"]);
         response.Metadata.PartitionSpec.Fields.Select(pf => pf.Name).ShouldBe(["id"]);
         response.Metadata.PartitionSpec.Fields.Count.ShouldBe(1);
@@ -127,33 +124,7 @@ public sealed class IcebergRestCatalogLoadTableIsolationTests
     }
 
     [Fact]
-    public async Task LoadTable_WhenTableHasTenantColumnInCatalogOrMetadata_DeniesAccessAndAudits()
-    {
-        var metadataNoTenant = new IcebergTableMetadata(
-            "uuid-1", 2, "s3://lake/tenant-1/raw/orders", 1, 0, 1,
-            new IcebergSchema(0, [new IcebergField(1, "id", "string")]),
-            new IcebergPartitionSpec(0, []),
-            []);
-
-        var audit = new RecordingAuditRepo();
-        var explicitTenantColTable = LakehouseTable(tenantColumnName: "org_id", columns: ["id", "org_id"]);
-        var svcExplicit = CreateService(metadataNoTenant, "s3://lake/tenant-1/raw/orders/metadata/v1.metadata.json", auditRepo: audit, catalogTables: explicitTenantColTable);
-
-        await Should.ThrowAsync<SecurityException>(() => svcExplicit.LoadTableAsync("tenant-1", "raw", "orders", Analyst()).AsTask());
-        audit.Entries.ShouldContain(e => e.EventType == "Iceberg.LoadTable" && e.Decision == "DENY");
-
-        var metadataWithTenantField = metadataNoTenant with
-        {
-            CurrentSchema = new IcebergSchema(0, [new IcebergField(1, "id", "string"), new IcebergField(2, "tenant_id", "string")])
-        };
-        var catalogWithoutTenantCol = LakehouseTable(columns: ["id"]);
-        var svcLoadedTenantCol = CreateService(metadataWithTenantField, "s3://lake/tenant-1/raw/orders/metadata/v1.metadata.json", catalogTables: catalogWithoutTenantCol);
-
-        await Should.ThrowAsync<SecurityException>(() => svcLoadedTenantCol.LoadTableAsync("tenant-1", "raw", "orders", Analyst()).AsTask());
-    }
-
-    [Fact]
-    public async Task LoadTable_WhenSharedPhysicalLocationOrSharedTablesConfigured_DeniesAccess()
+    public async Task LoadTable_WhenPhysicalLocationIsShared_DeniesAccess()
     {
         var metadata = new IcebergTableMetadata(
             "uuid-shared", 2, "s3://shared-lake/orders", 1, 0, 1,
@@ -161,34 +132,11 @@ public sealed class IcebergRestCatalogLoadTableIsolationTests
             new IcebergPartitionSpec(0, []),
             []);
 
-        var tableTenant1 = LakehouseTable(tenant: "tenant-1", location: "s3://shared-lake/orders", columns: ["id"]);
-        var tableTenant2 = LakehouseTable(tenant: "tenant-2", location: "s3://shared-lake/orders/sub", columns: ["id"]);
+        var table1 = LakehouseTable(catalog: "lake-1", location: "s3://shared-lake/orders", columns: ["id"]);
+        var table2 = LakehouseTable(catalog: "lake-2", location: "s3://shared-lake/orders/sub", columns: ["id"]);
 
-        var svcSharedRepo = CreateService(metadata, "s3://shared-lake/orders/metadata/v1.metadata.json", catalogTables: [tableTenant1, tableTenant2]);
-        await Should.ThrowAsync<SecurityException>(() => svcSharedRepo.LoadTableAsync("tenant-1", "raw", "orders", Analyst()).AsTask());
-
-        var sharedTableOpts = new GatewayOptions
-        {
-            Lakehouse = new LakehouseOptions { Enabled = true },
-            Catalog = new DataCatalogOptions { SharedTables = ["raw.orders"] }
-        };
-        var svcSharedList = CreateService(metadata, "s3://shared-lake/orders/metadata/v1.metadata.json", options: sharedTableOpts, catalogTables: tableTenant1);
-        await Should.ThrowAsync<SecurityException>(() => svcSharedList.LoadTableAsync("tenant-1", "raw", "orders", Analyst()).AsTask());
-    }
-
-    [Fact]
-    public async Task LoadTable_WhenForeignOwnerTenant_DeniesAccess()
-    {
-        var metadata = new IcebergTableMetadata(
-            "uuid-foreign", 2, "s3://lake/tenant-1/raw/orders", 1, 0, 1,
-            new IcebergSchema(0, [new IcebergField(1, "id", "string")]),
-            new IcebergPartitionSpec(0, []),
-            []);
-
-        var foreignOwned = LakehouseTable(tenant: "tenant-1", ownerTenantId: "tenant-2", columns: ["id"]);
-        var service = CreateService(metadata, "s3://lake/tenant-1/raw/orders/metadata/v1.metadata.json", catalogTables: foreignOwned);
-
-        await Should.ThrowAsync<SecurityException>(() => service.LoadTableAsync("tenant-1", "raw", "orders", Analyst()).AsTask());
+        var service = CreateService(metadata, "s3://shared-lake/orders/metadata/v1.metadata.json", catalogTables: [table1, table2]);
+        await Should.ThrowAsync<SecurityException>(() => service.LoadTableAsync("lake-1", "raw", "orders", Analyst()).AsTask());
     }
 
     private sealed class FakeMetadataReader(string resolvedLocation, IcebergTableMetadata loadedMetadata) : IIcebergMetadataReader

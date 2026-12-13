@@ -117,7 +117,6 @@ public sealed class ProfileAssignmentDecisionEndpointTests
             context.Request.ContentType = "application/json";
             context.Response.Body = new MemoryStream();
             context.Features.Set(new AuditContext());
-            context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
             var security = SecurityPrincipalContext.FromPrincipal(principal);
             context.Items[SecurityPrincipalContext.ItemKey] = groups is null
                 ? security
@@ -135,9 +134,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         }
     }
 
-    private static ClaimsPrincipal Caller(string sid, params string[] roles) => CallerIn(sid, roles);
-
-    private static ClaimsPrincipal CallerIn(string sid, params string[] roles) => new(new ClaimsIdentity(
+    private static ClaimsPrincipal Caller(string sid, params string[] roles) => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             GroupResolutionClaims.CreateMarker(),
@@ -163,7 +160,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
     {
         var f = new Fixture();
         await f.SeedAsync();
-        var context = f.Context(Caller(Approver, "TenantAdmin"), """{"action":"approve"}""");
+        var context = f.Context(Caller(Approver, "GatewayAdmin"), """{"action":"approve"}""");
 
         (await RunAsync(f, context)).Status.ShouldBe(StatusCodes.Status403Forbidden);
         Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
@@ -174,7 +171,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
     {
         var f = new Fixture();
         await f.SeedAsync();
-        var context = f.Context(Caller(Approver, "TenantAdmin"), new string('x', 20 * 1024));
+        var context = f.Context(Caller(Approver, "GatewayAdmin"), new string('x', 20 * 1024));
 
         (await RunAsync(f, context)).Status.ShouldBe(StatusCodes.Status403Forbidden);
     }
@@ -364,18 +361,16 @@ public sealed class ProfileAssignmentDecisionEndpointTests
     }
 
     [Fact]
-    public async Task Decide_UnknownForeignTenantForeignProfileId_ByteIdenticalNotFound()
+    public async Task Decide_UnknownOrForeignProfileId_ByteIdenticalNotFound()
     {
         var f = new Fixture();
         await f.SeedAsync();
 
         var unknownId = await RunAsync(f, f.Context(Admin(), RejectBody), Guid.NewGuid());
         var foreignProfile = await RunAsync(f, f.Context(Admin(), RejectBody), profile: "other-profile");
-        var foreignTenant = await RunAsync(f, f.Context(CallerIn(Approver, "GovernanceAdmin"), RejectBody));
 
         unknownId.Status.ShouldBe(StatusCodes.Status404NotFound);
         foreignProfile.ShouldBe(unknownId);
-        foreignTenant.ShouldBe(unknownId);
         Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
     }
 
@@ -480,7 +475,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
 
         var cases = new List<(Fixture Fx, HttpContext Ctx, Guid? Id)>
         {
-            (f, f.Context(Caller(Approver, "TenantAdmin"), RejectBody), null),          // 403
+            (f, f.Context(Caller(Approver, "GatewayAdmin"), RejectBody), null),          // 403
             (f, f.Context(Admin(), RejectBody), Guid.NewGuid()),                        // 404
             (f, f.Context(Admin(), RejectBody), null),                                  // 409
             (f, f.Context(Admin(), """{"action":"nope"}"""), null),                     // 400
@@ -566,7 +561,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
 
         var cases = new List<(Fixture Fx, DefaultHttpContext Ctx, Guid? Id, int Expected)>
         {
-            (decided, decided.Context(Caller(Approver, "TenantAdmin"), RejectBody), null, 403),
+            (decided, decided.Context(Caller(Approver, "GatewayAdmin"), RejectBody), null, 403),
             (decided, decided.Context(Admin(), RejectBody), Guid.NewGuid(), 404),
             (decided, decided.Context(Admin(), RejectBody), null, 409),
             (decided, decided.Context(Admin(), """{"action":"nope"}"""), null, 400),
@@ -723,7 +718,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
 
     [Theory]
     [InlineData("GovernanceAdmin", true)]
-    [InlineData("TenantAdmin", false)]
+    [InlineData("GatewayAdmin", false)]
     [InlineData("SecurityAuditor", false)]
     public async Task GetProfile_RejectDetails_OnlyForGovernanceAdmin(string role, bool visible)
     {
@@ -749,7 +744,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         var f = new Fixture();
         await f.SeedAsync();
         await f.Repo.DecideAssignmentAsync(ProfileId, f.AssignmentId, false, "S-1-5-21-REJECTER", "private-reason", ProfileDecisionAudit.Entry());
-        var context = f.Context(Caller(Approver, "TenantAdmin"), "");
+        var context = f.Context(Caller(Approver, "GatewayAdmin"), "");
 
         var result = await GovernanceEndpoints.GetProfilesAsync(context, f.Repo, CancellationToken.None);
         await result.ExecuteAsync(context);

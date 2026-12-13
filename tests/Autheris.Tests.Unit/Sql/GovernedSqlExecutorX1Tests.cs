@@ -66,7 +66,7 @@ public sealed class GovernedSqlExecutorX1Tests
             [
                 new TableColumn { ColumnName = "id", DataType = "int" },
                 new TableColumn { ColumnName = "amount", DataType = "decimal" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+                new TableColumn { ColumnName = "region", DataType = "varchar" }
             ]
         };
     }
@@ -221,7 +221,7 @@ public sealed class GovernedSqlExecutorX1Tests
     [InlineData("Oracle", "Oracle", false)]
     public async Task WebSqlDml_RunsThroughCheckedExecutor_InSessionTransaction(string provider, string sourceType, bool sessionGivesTransaction)
     {
-        var compiled = await CompileAsync(sourceType, "INSERT INTO orders (id, amount, tenant_id) VALUES (1, 10, 'tenant_a')");
+        var compiled = await CompileAsync(sourceType, "INSERT INTO orders (id, amount, region) VALUES (1, 10, 'west')");
         var h = CreateHarness(provider, () => sourceType == "Oracle" ? new FakeBindByNameCommand() : new FakeDbCommand(), sessionGivesTransaction);
 
         await ExecuteAsync(h, compiled, dml: Dml());
@@ -233,7 +233,7 @@ public sealed class GovernedSqlExecutorX1Tests
         var command = h.Connection.Commands.ShouldHaveSingleItem();
         command.Transaction.ShouldBeSameAs(tx);
         command.CommandText.ShouldBe(compiled.Sql);                   // the compiled text is the only text that reaches the command
-        command.BoundValues.ShouldContain();
+        command.BoundValues.ShouldContain("west");                    // the literal is bound, never inlined
         if (command is FakeBindByNameCommand oracle)
         {
             oracle.BindByName.ShouldBeTrue();
@@ -252,7 +252,8 @@ public sealed class GovernedSqlExecutorX1Tests
         bool written = false;
 
         await Should.ThrowAsync<Autheris.Application.Sql.WebSqlTableDeniedException>(() => service.ExecuteGovernedQueryAsync(
-            new GovernedSqlQueryRequest("UPDATE orders SET amount = 1 WHERE id = 1", Transport: SqlTransports.WebSql), Writer(),             (_, _) => { written = true; return Task.CompletedTask; }));
+            new GovernedSqlQueryRequest("UPDATE orders SET amount = 1 WHERE id = 1", Transport: SqlTransports.WebSql), Writer(),
+            (_, _) => { written = true; return Task.CompletedTask; }));
 
         written.ShouldBeFalse();
         connectionFactory.ReceivedCalls().ShouldBeEmpty();
@@ -400,7 +401,7 @@ public sealed class GovernedSqlExecutorX1Tests
     public async Task ProviderError_Sanitized_OriginalLoggedOnly()
     {
         var compiled = await CompileAsync("SqlServer", "SELECT id FROM orders");
-        const string Secret = "duplicate key value (tenant-secret-42)";
+        const string Secret = "duplicate key value (row-secret-42)";
         var h = CreateHarness("SqlServer", () => new FakeDbCommand { OnExecuteReader = (_, _) => throw new FakeDbException(Secret) });
 
         var ex = await Should.ThrowAsync<GovernedSqlException>(() => ExecuteAsync(h, compiled));
@@ -505,7 +506,7 @@ public sealed class GovernedSqlExecutorX1Tests
     public async Task ErrorAudit_HasCodeNotMessage()
     {
         var compiled = await CompileAsync("SqlServer", "SELECT id FROM orders");
-        const string Secret = "key (tenant-secret-42) already exists";
+        const string Secret = "key (row-secret-42) already exists";
         var h = CreateHarness("SqlServer", () => new FakeDbCommand { OnExecuteReader = (_, _) => throw new FakeDbException(Secret) });
 
         await Should.ThrowAsync<GovernedSqlException>(() => ExecuteAsync(h, compiled));
@@ -513,7 +514,7 @@ public sealed class GovernedSqlExecutorX1Tests
         var error = h.Audit.Single(e => e.EventType == "QUERY_EXECUTION_ERROR");
         error.DetailsJson.ShouldContain("SQL_PROVIDER_ERROR");         // stable code
         error.DetailsJson.ShouldContain(nameof(FakeDbException));      // exception type
-        error.DetailsJson.ShouldNotContain("tenant-secret-42");        // never ex.Message
+        error.DetailsJson.ShouldNotContain("row-secret-42");        // never ex.Message
         error.DetailsJson.ShouldNotContain("\"error\"");
     }
 
@@ -584,7 +585,6 @@ public sealed class GovernedSqlExecutorX1Tests
         digest.ShouldBe(CompiledSqlDigest.Compute(CompiledSqlAuditDigester.DeriveKey(CompiledSqlAuditDigester.DeriveAuditKeyFromMaster(master)), compiled));
         digest.Length.ShouldBe(64);
         entry.DetailsJson.ShouldNotContain("7700123456");
-        entry.DetailsJson.ShouldNotContain(Tenant + "'");              // no value of the statement is part of the record
         root.TryGetProperty("compiledSql", out _).ShouldBeFalse();     // Audit:StoreCompiledSql defaults to false
         root.TryGetProperty("securedSql", out _).ShouldBeFalse();
     }
@@ -598,8 +598,7 @@ public sealed class GovernedSqlExecutorX1Tests
         await ExecuteAsync(h, compiled);
 
         using var json = System.Text.Json.JsonDocument.Parse(h.Audit.Single(e => e.EventType == "WEBSQL_QUERY").DetailsJson);
-        json.RootElement.GetProperty("compiledSql").GetString().ShouldBe(compiled.Sql);
-        json.RootElement.GetProperty("compiledSql").GetString()!.ShouldNotContain();   // markers only: no values by construction
+        json.RootElement.GetProperty("compiledSql").GetString().ShouldBe(compiled.Sql);   // markers only: no values by construction
     }
 
     [Fact]
@@ -706,7 +705,6 @@ public sealed class GovernedSqlExecutorX1Tests
         var compiled = await service.CompileAsync("SELECT id FROM orders LIMIT 5", user);
         var allowed = await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id FROM orders LIMIT 5"), user);
         allowed.Rows.ShouldHaveSingleItem()["query"].ShouldBe(compiled.Sql);
-        allowed.Rows[0]["query"]!.ToString()!.ShouldNotContain();
 
         // a denied statement never reaches the synthetic reader: the compile (and the governance before it) comes first
         bool written = false;

@@ -322,7 +322,8 @@ tool.Name, TransportNotAllowedException.Code,
                 // SR-M-08: an app-only session (no user SID) carries no group SIDs, and stale/degraded group snapshots carry none.
                 GroupSids: groupsFresh ? (sessionContext.GroupSids ?? []).Select(g => new Sid(g)).ToArray() : [],
                 Roles: roles,
-                IsGovernanceAdmin: isGovAdmin),
+                IsGovernanceAdmin: isGovAdmin,
+                IsGatewayAdmin: isGatewayAdmin),
             sessionContext.SessionId);
         requestContext = requestContext with { User = userPrincipal };
 

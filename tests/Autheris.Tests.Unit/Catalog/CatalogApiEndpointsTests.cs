@@ -26,8 +26,7 @@ public sealed class CatalogApiEndpointsTests
         var context = new DefaultHttpContext();
         var claims = new List<Claim>
         {
-            new(ClaimTypes.NameIdentifier, user),
-            new("tenant_id")
+            new(ClaimTypes.NameIdentifier, user)
         };
         if (roles != null)
         {

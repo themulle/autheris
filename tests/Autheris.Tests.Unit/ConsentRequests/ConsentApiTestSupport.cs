@@ -162,7 +162,7 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
     }
 
     public Guid RegisterExternalSystem(
-string clientId, bool enabled, ExternalWorkflowSystemRole role = ExternalWorkflowSystemRole.Workflow) =>
+        string clientId, bool enabled, ExternalWorkflowSystemRole role = ExternalWorkflowSystemRole.Workflow) =>
         Store.RegisterExternalSystem(clientId, enabled, role);
 
     public ConsentRequest SeedExternalRequest(Guid externalSystemId, string externalRef) =>
@@ -190,7 +190,7 @@ string clientId, bool enabled, ExternalWorkflowSystemRole role = ExternalWorkflo
         string[]? scopes = null,
         string[]? groupSids = null)
     {
-        var claims = new List<Claim> { new("tenant_id") };
+        var claims = new List<Claim>();
         if (mode == "app")
         {
             claims.Add(new Claim("idtyp", "app"));
@@ -632,14 +632,16 @@ internal sealed class TestEndpointRouteBuilder(IServiceProvider serviceProvider)
 
 internal sealed class RecordingDenialRecorder : IConsentDecisionDenialRecorder
 {
-    public List<(string Reason, string TenantId)> Denials { get; } = new();
+    public List<RecordedDenial> Denials { get; } = new();
     public int Count => Denials.Count;
 
     public Task RecordAsync(ClaimsPrincipal? principal, string reasonClass, CancellationToken ct = default)
     {
-        Denials.Add(reasonClass);
+        Denials.Add(new RecordedDenial(reasonClass));
         return Task.CompletedTask;
     }
+
+    internal sealed record RecordedDenial(string Reason);
 }
 
 internal sealed class InMemoryTestIdempotencyStore : IIdempotencyStore

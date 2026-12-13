@@ -54,8 +54,8 @@ public sealed class CallerAttributeSimulationServiceTests : IDisposable
     private static CallerAttributeSimulationRequest Request(bool reveal = false, string? reason = null, string attribute = "cost_center") =>
         new(SubjectKeyKind.EntraObjectId, UserOid, null, null, [attribute], reveal, reason);
 
-    private static Task<IReadOnlyList<CallerAttributeSimulationItem>> Run(CallerAttributeSimulationService s, CallerAttributeSimulationRequest r, string admin = "admin-1", bool inspector = false, bool cross = false) =>
-        s.SimulateAsync(r, admin, inspector, cross);
+    private static Task<IReadOnlyList<CallerAttributeSimulationItem>> Run(CallerAttributeSimulationService s, CallerAttributeSimulationRequest r, string admin = "admin-1", bool inspector = false) =>
+        s.SimulateAsync(r, admin, inspector);
 
     [Fact]
     public async Task ST_129_16_DefaultOutput_HasNoClearValues_ButCountAndHashes()
@@ -69,14 +69,12 @@ public sealed class CallerAttributeSimulationServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Hashes_AreStable_AndDifferPerTenant()
+    public async Task Hashes_AreStable()
     {
         var service = Service();
         var a1 = (await Run(service, Request())).Single().ValueHashes![0];
         var a2 = (await Run(service, Request())).Single().ValueHashes![0];
-        var other = (await service.SimulateAsync(Request(), "admin-1", false, false)).Single().ValueHashes![0];
         a1.ShouldBe(a2);
-        a1.ShouldNotBe(other);
     }
 
     [Fact]
@@ -103,14 +101,6 @@ public sealed class CallerAttributeSimulationServiceTests : IDisposable
         _entries.ShouldAllBe(e => !e.DetailsJson.Contains(Secret) && !e.DetailsJson.Contains("second") && !e.DetailsJson.Contains(UserOid));
         _entries[1].DetailsJson.ShouldContain("support case 1");
         _entries[0].DetailsJson.ShouldContain("\"count\":2");
-    }
-
-    [Fact]
-    public async Task ST_129_16_ASubjectOfAnotherTenant_IsRefused_UnlessClusterWide()
-    {
-        var service = Service();
-        (await Should.ThrowAsync<CallerAttributeSimulationException>(() => Run(service, Request()))).Code.ShouldBe("TenantMismatch");
-        (await Run(service, Request(), cross: true)).Single().Outcome.ShouldBe(CallerAttributeOutcome.Resolved);   // a cluster administrator may
     }
 
     [Fact]

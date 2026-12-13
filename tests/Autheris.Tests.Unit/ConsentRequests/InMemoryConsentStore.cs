@@ -145,7 +145,7 @@ internal sealed class InMemoryConsentStore(
     public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default)
     {
         var sys = Systems.FirstOrDefault(s => s.IsActiveWorkflow);
-        return Task.FromResult<ConsentWorkflowRoute?>(sys is null ? null : new ConsentWorkflowRoute("*", ConsentWorkflowMode.External, sys.Id, 90, 30, false, "admin", clock.GetUtcNow()));
+        return Task.FromResult<ConsentWorkflowRoute?>(sys is null ? null : new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, sys.Id, 90, 30, false, "admin", clock.GetUtcNow()));
     }
 
     public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>
@@ -321,13 +321,13 @@ internal sealed class InMemoryConsentStore(
 
     public Task<ConsentEventFeedPage> ReadFeedAsync(long sinceSeq, int pageSize, Guid? externalSystemId = null, DateTimeOffset? retentionCutoff = null, CancellationToken ct = default)
     {
-        var tenantEvents = Events.Where(e => true).OrderBy(e => e.Seq).ToList();
-        if (tenantEvents.Count > 0 && sinceSeq < tenantEvents[0].Seq - 1)
+        var events = Events.OrderBy(e => e.Seq).ToList();
+        if (events.Count > 0 && sinceSeq < events[0].Seq - 1)
         {
             return Task.FromResult(new ConsentEventFeedPage(Array.Empty<ConsentEventRecord>(), sinceSeq, CursorExpired: true));
         }
 
-        var page = tenantEvents
+        var page = events
             .Where(e => e.Seq > sinceSeq)
             .Where(e => externalSystemId is not { } wanted || !_eventSystems.TryGetValue(e.Id, out var owner) || owner == wanted)
             .Take(pageSize)
@@ -343,12 +343,12 @@ internal sealed class InMemoryConsentStore(
     }
 
     public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<GrantRecord>>(GrantRecords.Where(r => true).OrderBy(r => r.Seq).ToList());
+        Task.FromResult<IReadOnlyList<GrantRecord>>(GrantRecords.OrderBy(r => r.Seq).ToList());
 
     public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) =>
         Task.FromResult<TableMetadata?>(table.Equals(_ordersTable.Identifier) ? _ordersTable : table.Equals(_hiddenTable.Identifier) ? _hiddenTable : null);
 
-    public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (true)).ToList());
+    public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid).ToList());
     public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Array.Empty<ConsentRequest>());
     public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotImplementedException();
     public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
@@ -391,7 +391,7 @@ internal sealed class InMemoryConsentStore(
         var seq = GrantRecords.Count + 1L;
         var prevHash = GrantRecords.Count == 0 ? GrantRecordChain.GenesisHash : GrantRecords[^1].RecordHash;
         var unsigned = new GrantRecord(
-seq, Guid.NewGuid(), type, consent.Id, consent.ConsentRequestId,
+            seq, Guid.NewGuid(), type, consent.Id, consent.ConsentRequestId,
             consent.GrantSource, consent.ProfileAssignmentId, consent.GranteeType.ToString(),
             consent.GranteeSid?.Value ?? string.Empty, consent.TableIdentifier.ToString(),
             "{\"allow\":true}", consent.ValidFrom, consent.ValidTo, actor, "{}", clock.GetUtcNow(), clock.GetUtcNow(), prevHash);

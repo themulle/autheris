@@ -79,8 +79,7 @@ public sealed class ParquetOutputNegotiationTests
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, "S-1-5-21-PARQUET-USER"),
-            new("tenant_id")
+            new(ClaimTypes.PrimarySid, "S-1-5-21-PARQUET-USER")
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
     }

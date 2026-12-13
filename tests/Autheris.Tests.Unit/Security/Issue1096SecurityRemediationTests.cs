@@ -476,24 +476,6 @@ public sealed class Issue1096SecurityRemediationTests
     }
 
     [Fact]
-    public async Task ApproverEligibility_Enforces_TenantMatch_On_IsOwnerMember_Branch()
-    {
-        var domainId = Guid.NewGuid();
-        var caps = new AlwaysOwnerCapabilities();
-        var eligibility = new ApproverEligibility(caps);
-        var set = new ApproverSet(
-            ConsentRequestKind.Data,
-            new ContainerRef(ContainerKind.Domain, domainId),
-            new Sid(OwnerGroupA),
-            OwnerGroupAssigned: true,
-            GovernanceEligible: false,
-            ItAdminEligible: false);
-        var crossTenantDecider = CompleteContext("user:owner", groups: [new Sid(OwnerGroupA)]);
-
-        (await eligibility.EvaluateAsync(crossTenantDecider, set)).ShouldBeNull();
-    }
-
-    [Fact]
     public async Task PermissionRequestEngine_Unmask_Allows_Active_DataGrant_And_FailsClosed_On_DegradedGroups()
     {
         var domainId = Guid.NewGuid();
@@ -643,7 +625,6 @@ public sealed class Issue1096SecurityRemediationTests
         var claims = new List<Claim>
         {
             IdentityClaimIssuers.CreatePrimarySidClaim(sid),
-            new("tenant_id"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(groupStatus),
             GroupResolutionClaims.CreateExpiresAt(Now.AddHours(1))
@@ -706,15 +687,6 @@ public sealed class Issue1096SecurityRemediationTests
         public bool IsGovernance(ClaimsPrincipal? principal) => principal?.IsInRole("GovernanceAdmin") == true;
         public bool IsItAdmin(ClaimsPrincipal? principal) => false;
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) => ValueTask.FromResult(false);
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) => ValueTask.FromResult(false);
-        public bool CanEditPolicy(ClaimsPrincipal? principal) => false;
-    }
-
-    private sealed class AlwaysOwnerCapabilities : IGovernanceCapabilities
-    {
-        public bool IsGovernance(ClaimsPrincipal? principal) => false;
-        public bool IsItAdmin(ClaimsPrincipal? principal) => false;
-        public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) => ValueTask.FromResult(true);
         public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) => ValueTask.FromResult(false);
         public bool CanEditPolicy(ClaimsPrincipal? principal) => false;
     }

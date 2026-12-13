@@ -50,7 +50,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
     [Theory]
     [InlineData("APPROVE")]
     [InlineData("REJECT")]
-    public async Task ClassificationTransition_FailsClosed_WhenCapabilitiesCallerTenantMissingOrDenied(string action)
+    public async Task ClassificationTransition_FailsClosed_WhenCapabilitiesOrCallerMissingOrDenied(string action)
     {
         var store = new InMemoryClassificationProposalStore();
         var cap = new GovernanceCapabilities();
@@ -81,22 +81,14 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         noCallerRes.Success.ShouldBeFalse();
         noCallerRes.ErrorCode.ShouldBe("CLASSIFY_FORBIDDEN");
 
-        // 3. Missing TenantId fails closed even without a proposal store.
-        var smNoStore = new ClassificationWorkflowStateMachine(options, NullLogger<ClassificationWorkflowStateMachine>.Instance, capabilities: cap);
-        var tenantlessProposal = proposal with { };
-        var noTenantRes = await smNoStore.TransitionAsync(tenantlessProposal, new TableClassificationApprovalRequest(
-            tenantlessProposal.ProposalId, OrdersId, new Sid("user:gov"), "DATA_GOVERNANCE_REVIEWER", action, [], Caller: AdminPrincipal("user:gov", "GovernanceAdmin")));
-        noTenantRes.Success.ShouldBeFalse();
-        noTenantRes.ErrorCode.ShouldBe("CLASSIFY_FORBIDDEN");
-
-        // 4. Unauthorized caller (Consumer / TenantAdmin) fails closed for both APPROVE and REJECT.
+        // 3. Unauthorized caller (the TenantAdmin alias of GatewayAdmin) fails closed for both APPROVE and REJECT.
         var unauthorizedRes = await smWithCaps.TransitionAsync(proposal, new TableClassificationApprovalRequest(
             proposal.ProposalId, OrdersId, new Sid("user:it"), "DATA_GOVERNANCE_REVIEWER", action, [], Caller: AdminPrincipal("user:it", "TenantAdmin")));
         unauthorizedRes.Success.ShouldBeFalse();
         unauthorizedRes.ErrorCode.ShouldBe("CLASSIFY_FORBIDDEN");
         (await store.GetProposalByIdAsync(proposal.ProposalId))!.Status.ShouldBe("PENDING_OWNER_REVIEW");
 
-        // 5. Authorized GovernanceAdmin succeeds for REJECT as well as APPROVE.
+        // 4. Authorized GovernanceAdmin succeeds for REJECT as well as APPROVE.
         var authorizedRes = await smWithCaps.TransitionAsync(proposal, new TableClassificationApprovalRequest(
             proposal.ProposalId, OrdersId, new Sid("user:gov"), "DATA_GOVERNANCE_REVIEWER", action, [], Caller: AdminPrincipal("user:gov", "GovernanceAdmin")));
         authorizedRes.Success.ShouldBeTrue(authorizedRes.Message);
@@ -524,8 +516,8 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
 
     private sealed class InMemoryClassProtectionDomainRepo : IGovernanceDomainRepository, IGovernanceEpochStore
     {
-        private readonly Dictionary<(string Tenant, Guid TableId), ObjectProtection> _tableProt = [];
-        private readonly Dictionary<(string Tenant, Guid TableId, string Col), ObjectProtection> _colProt = [];
+        private readonly Dictionary<Guid, ObjectProtection> _tableProt = [];
+        private readonly Dictionary<(Guid TableId, string Col), ObjectProtection> _colProt = [];
         private long _epoch = 1;
 
         public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(_epoch);

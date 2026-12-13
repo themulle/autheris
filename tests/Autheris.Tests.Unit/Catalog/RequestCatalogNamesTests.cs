@@ -4,50 +4,36 @@ using Autheris.Api.Endpoints;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Products;
 using Autheris.Domain.Common;
-using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Http;
 using Shouldly;
 using Xunit;
 
-/// <summary>Issue #1762: REST routes resolve short names with the server-resolved request tenant only.</summary>
+/// <summary>Issue #1762: REST routes resolve short names with the one strict parser.</summary>
 [Trait("Category", "Security")]
 public sealed class RequestCatalogNamesTests
 {
-    private static HttpContext Request()
-    {
-        var context = new DefaultHttpContext();
-        {
-            context.Items[SecurityPrincipalContext.TenantIdItemKey] = t;
-        }
-
-        return context;
-    }
+    private static HttpContext Request() => new DefaultHttpContext();
 
     [Fact]
-    public void Route_short_names_resolve_in_the_request_tenant()
+    public void Route_short_names_resolve_to_the_catalog_identity()
     {
-        RequestCatalogNames.TryParseRoute(Request(), "semantic.orders_kpis", out var modelA).ShouldBeTrue();
-        RequestCatalogNames.TryParseRoute(Request(), "semantic.orders_kpis", out var modelB).ShouldBeTrue();
-        RequestCatalogNames.TryParseRoute(Request(), "products.sales.orders", out var productA).ShouldBeTrue();
+        RequestCatalogNames.TryParseRoute(Request(), "semantic.orders_kpis", out var model).ShouldBeTrue();
+        RequestCatalogNames.TryParseRoute(Request(), "products.sales.orders", out var product).ShouldBeTrue();
 
-        modelA.ShouldBe(SemanticVirtualTables.IdentifierFor("orders_kpis"));
-        modelB.ShouldBe(SemanticVirtualTables.IdentifierFor("orders_kpis"));
-        productA.ShouldBe(ProductSource.ObjectOf("sales", "orders"));
+        model.ShouldBe(SemanticVirtualTables.IdentifierFor("orders_kpis"));
+        product.ShouldBe(ProductSource.ObjectOf("sales", "orders"));
         RequestCatalogNames.Expand(Request(), new TableIdentifier("products", "sales", "orders"))
             .ShouldBe(ProductSource.ObjectOf("sales", "orders"));
     }
 
     [Fact]
-    public void Ordinary_route_names_and_unresolved_tenant_stay_unchanged()
+    public void Ordinary_route_names_stay_unchanged()
     {
-        var shortProduct = new TableIdentifier("products", "sales", "orders");
+        var ordinaryId = new TableIdentifier("sales", "dbo", "orders");
 
         RequestCatalogNames.TryParseRoute(Request(), "sales.dbo.orders", out var ordinary).ShouldBeTrue();
-        ordinary.ShouldBe(new TableIdentifier("sales", "dbo", "orders"));
-        RequestCatalogNames.Expand(Request(), shortProduct).ShouldBe(shortProduct);
-        RequestCatalogNames.TryParseRoute(Request(), "products.sales.orders", out var unresolved).ShouldBeTrue();
-        unresolved.ShouldBe(shortProduct);
-        RequestCatalogNames.TryParseRoute(Request(), "semantic.orders_kpis", out _).ShouldBeFalse();
+        ordinary.ShouldBe(ordinaryId);
+        RequestCatalogNames.Expand(Request(), ordinaryId).ShouldBe(ordinaryId);
     }
 
     [Theory]

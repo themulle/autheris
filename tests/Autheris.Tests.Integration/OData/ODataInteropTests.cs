@@ -47,7 +47,6 @@ public sealed class ODataInteropTests : IClassFixture<ODataInteropTests.Fixture>
             var dbPath = _dbPath;
             Factory = _root.WithWebHostBuilder(builder =>
             {
-                builder.UseSetting("Gateway:Tenancy:DefaultTenantId");
                 builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 builder.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "5000");
                 builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
@@ -140,7 +139,6 @@ public sealed class ODataInteropTests : IClassFixture<ODataInteropTests.Fixture>
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", AnalystSid.Value);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
         return client;
     }

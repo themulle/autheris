@@ -251,7 +251,7 @@ public sealed class UsageGrantSecurityTests
         snap.GrantSeries.Keys.ShouldNotContain(k => k.GrantId == spoofedHeaderGrant);
         snap.GrantSeries.Keys.ShouldNotContain(k => k.GrantId == spoofedQueryGrant);
         snap.GrantSeries.Keys.ShouldNotContain(k => k.GrantId == spoofedBodyGrant);
-        snap.GrantRefs.Keys.ShouldNotContain(k => k.GrantId.StartsWith("spoofed-", StringComparison.Ordinal));
+        snap.GrantRefs.Keys.ShouldNotContain(k => k.StartsWith("spoofed-", StringComparison.Ordinal));
     }
 
     [Fact]

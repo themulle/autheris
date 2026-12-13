@@ -211,13 +211,12 @@ public sealed class UcProvisioningReconcilerTests
     }
 
     [Fact]
-    public async Task Ended_consent_of_a_former_tenant_reads_revoke_pending_until_its_privileges_are_gone()
+    public async Task Ended_consent_reads_revoke_pending_until_its_privileges_are_gone()
     {
         var consent = Grant(Now);
         _store.Consents.Add(consent);
         await RunAsync();
         _store.Consents.Remove(consent);
-        _options.CurrentValue = Options();
         _client.FailUpdates = UcErrorCodes.Unavailable;
 
         await RunAsync();
@@ -490,26 +489,6 @@ public sealed class UcProvisioningReconcilerTests
     }
 
     [Fact]
-    public async Task Consents_of_other_tenants_or_sources_are_never_provisioned()
-    {
-        _store.Consents.Add(new Consent
-        {
-            TableIdentifier = TableId(),
-            Effect = ConsentEffect.Allow,
-            GranteeType = GranteeType.Group,
-            GranteeSid = new Autheris.Domain.Common.Sid(GroupOid),
-            ValidFrom = Now.AddDays(-1),
-            ValidTo = Now.AddDays(1)
-        });
-
-        await RunAsync();
-
-        _client.Calls.ShouldBeEmpty();
-        _store.Ledger.ShouldBeEmpty();
-        _store.Feedback.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task Renamed_group_whose_consent_ends_is_revoked_under_its_current_name()
     {
         var consent = Grant(Now);
@@ -623,25 +602,6 @@ public sealed class UcProvisioningReconcilerTests
         _client.Calls.ShouldNotContain(c => c.StartsWith("patch:", StringComparison.Ordinal));
         _store.Ledger.Count.ShouldBe(2);
         _store.FeedbackOf(replacement).ReasonCode.ShouldBe(UcErrorCodes.RateLimited);
-    }
-
-    [Fact]
-    public async Task Feedback_of_a_former_provisioning_tenant_is_retired_once_its_privileges_are_gone()
-    {
-        var consent = Grant(Now);
-        _store.Consents.Add(consent);
-        await RunAsync();
-        _store.FeedbackOf(consent).State.ShouldBe(UcGrantState.Provisioned);
-
-        // The data source now provisions another tenant: acme's privileges are revoked and its feedback retired.
-        _options.CurrentValue = Options();
-        await RunAsync();
-
-        _client.Holds(UcSecurableType.Table, Table, "analysts", UcPrivileges.Select).ShouldBeFalse();
-        _store.Ledger.ShouldBeEmpty();
-        _store.FeedbackOf(consent).State.ShouldBe(UcGrantState.Unsupported);
-        _store.FeedbackOf(consent).ReasonCode.ShouldBe(UcReasonCodes.TenantNotProvisioned);
-        _store.Events.ShouldContain(e => e.ConsentId == consent.Id && !e.Provisioned);
     }
 
     [Fact]

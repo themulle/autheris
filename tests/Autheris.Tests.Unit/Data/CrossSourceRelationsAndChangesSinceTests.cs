@@ -24,15 +24,13 @@ using Xunit;
 
 public sealed class CrossSourceRelationsAndChangesSinceTests
 {
-
     private static ClaimsPrincipal CreatePrincipal(string sid = "S-1-5-21-1001")
     {
         var claims = new[]
         {
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.NameIdentifier, sid),
-            new Claim("sub", sid),
-            new Claim("tenant_id")
+            new Claim("sub", sid)
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
@@ -57,8 +55,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
             [
                 new TableColumn { ColumnName = "order_id", DataType = "int" },
                 new TableColumn { ColumnName = "customer_id", DataType = "int" },
-                new TableColumn { ColumnName = "total_amount", DataType = "decimal" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+                new TableColumn { ColumnName = "total_amount", DataType = "decimal" }
             ]
         };
     }
@@ -85,8 +82,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
                 new TableColumn { ColumnName = "id", DataType = "int" },
                 new TableColumn { ColumnName = "name", DataType = "varchar" },
                 new TableColumn { ColumnName = "email", DataType = "varchar" },
-                new TableColumn { ColumnName = "region", DataType = "varchar" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+                new TableColumn { ColumnName = "region", DataType = "varchar" }
             ],
             ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
             {
@@ -135,9 +131,9 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         var rowReader = new InMemoryCrossSourceRowReader();
         rowReader.SeedTable(customersMeta.Identifier,
         [
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice GmbH", ["email"] = "alice@example.de", ["region"] = "EU", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 20, ["name"] = "Bob Corp", ["email"] = "bob@example.us", ["region"] = "US", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 30, ["name"] = "Clara AG", ["email"] = "clara@example.de", ["region"] = "EU", ["tenant_id"] = "tenant-a" }
+            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice GmbH", ["email"] = "alice@example.de", ["region"] = "EU" },
+            new Dictionary<string, object?> { ["id"] = 20, ["name"] = "Bob Corp", ["email"] = "bob@example.us", ["region"] = "US" },
+            new Dictionary<string, object?> { ["id"] = 30, ["name"] = "Clara AG", ["email"] = "clara@example.de", ["region"] = "EU" }
         ]);
 
         var auditRepo = new FakeAuditLogRepository();
@@ -313,9 +309,9 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         var rowReader = new InMemoryCrossSourceRowReader();
         rowReader.SeedTable(customersMeta.Identifier,
         [
-            new Dictionary<string, object?> { ["id"] = 1, ["region"] = "EU", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 2, ["region"] = "EU", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 3, ["region"] = "EU", ["tenant_id"] = "tenant-a" }
+            new Dictionary<string, object?> { ["id"] = 1, ["region"] = "EU" },
+            new Dictionary<string, object?> { ["id"] = 2, ["region"] = "EU" },
+            new Dictionary<string, object?> { ["id"] = 3, ["region"] = "EU" }
         ]);
 
         var resolver = new CrossSourceRelationResolver(
@@ -468,7 +464,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
                 new Dictionary<string, object?> { ["id"] = 2 },
                 CdcOperation.Update,
                 ChangeVersion: 12L,
-                PreImage: new Dictionary<string, object?> { ["id"] = 2, ["region"] = "EU", ["tenant_id"] = "tenant-a" }));
+                PreImage: new Dictionary<string, object?> { ["id"] = 2, ["region"] = "EU" }));
 
         versionStore.RecordChange(
             customersKnownOnly.Identifier,
@@ -476,7 +472,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
                 new Dictionary<string, object?> { ["id"] = 3 },
                 CdcOperation.Delete,
                 ChangeVersion: 13L,
-                PreImage: new Dictionary<string, object?> { ["id"] = 3, ["region"] = "EU", ["tenant_id"] = "tenant-a" }));
+                PreImage: new Dictionary<string, object?> { ["id"] = 3, ["region"] = "EU" }));
 
         versionStore.RecordChange(
             customersKnownOnly.Identifier,
@@ -488,8 +484,8 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
 
         versionStore.SetCurrentRows(customersKnownOnly.Identifier,
         [
-            new Dictionary<string, object?> { ["id"] = 1, ["name"] = "New EU Customer", ["email"] = "new@eu.example", ["region"] = "EU", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 2, ["name"] = "Moved To US", ["email"] = "moved@us.example", ["region"] = "US", ["tenant_id"] = "tenant-a" }
+            new Dictionary<string, object?> { ["id"] = 1, ["name"] = "New EU Customer", ["email"] = "new@eu.example", ["region"] = "EU" },
+            new Dictionary<string, object?> { ["id"] = 2, ["name"] = "Moved To US", ["email"] = "moved@us.example", ["region"] = "US" }
         ]);
 
         var knownKeys = new List<IReadOnlyDictionary<string, object?>>
@@ -631,9 +627,9 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         var rowReader = new InMemoryCrossSourceRowReader();
         rowReader.SeedTable(customers.Identifier,
         [
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice EU", ["region"] = "EU", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice US", ["region"] = "US", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice NullRegion", ["region"] = null, ["tenant_id"] = "tenant-a" }
+            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice EU", ["region"] = "EU" },
+            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice US", ["region"] = "US" },
+            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice NullRegion", ["region"] = null }
         ]);
 
         var resolver = new CrossSourceRelationResolver(
@@ -708,9 +704,9 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
     public async Task ResolveRelation_ChildWithVirtualFilter_Forbidden()
     {
         // VF-02: a Virtual Filter is a subquery; the in-memory evaluation cannot enforce it, so the child read is refused.
-        var (resolver, relation, customers, pdp) = CreateTenantedResolver(
+        var (resolver, relation, customers, pdp) = CreateCustomerResolver(
         [
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice", ["tenant_id"] = "tenant-a" }
+            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice" }
         ]);
         pdp.SetDecision(customers.Identifier, TableAccessDecision.Allowed(
             customers.Identifier,
@@ -723,32 +719,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         await act.Should().ThrowAsync<GatewayForbiddenException>();
     }
 
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task ResolveRelation_ChildRowWithNullOrOtherTenant_Dropped()
-    {
-        // VF-03: a row without a tenant value (NULL) or with another tenant never attaches.
-        var (resolver, relation, _, _) = CreateTenantedResolver(
-        [
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "NullTenant", ["tenant_id"] = null },
-            new Dictionary<string, object?> { ["id"] = 20, ["name"] = "CaseTenant", ["tenant_id"] = "TENANT-A" },
-            new Dictionary<string, object?> { ["id"] = 30, ["name"] = "Own", ["tenant_id"] = "tenant-a" }
-        ]);
-        var parentRows = new List<IReadOnlyDictionary<string, object?>>
-        {
-            new Dictionary<string, object?> { ["customer_id"] = 10 },
-            new Dictionary<string, object?> { ["customer_id"] = 20 },
-            new Dictionary<string, object?> { ["customer_id"] = 30 }
-        };
-
-        var result = await resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal()));
-
-        result.ManyToOneByParentIndex[0].Should().BeNull();
-        result.ManyToOneByParentIndex[1].Should().BeNull();
-        result.ManyToOneByParentIndex[2]!["name"].Should().Be("Own");
-    }
-
-    private static (CrossSourceRelationResolver Resolver, TableRelation Relation, TableMetadata Customers, FakePolicyDecisionPoint Pdp) CreateTenantedResolver(
+    private static (CrossSourceRelationResolver Resolver, TableRelation Relation, TableMetadata Customers, FakePolicyDecisionPoint Pdp) CreateCustomerResolver(
         IEnumerable<IReadOnlyDictionary<string, object?>> customerRows)
     {
         var orders = CreateOrdersTable();

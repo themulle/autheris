@@ -107,7 +107,6 @@ public sealed class McpTokenBudgetShorteningEndToEndTests : IClassFixture<McpTok
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         return client;
     }
 
@@ -228,7 +227,7 @@ public sealed class McpTokenBudgetShorteningEndToEndTests : IClassFixture<McpTok
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task McpQuerySql_ShortenedCursor_OtherUserOrTenant_IsInvalidParams()
+    public async Task McpQuerySql_ShortenedCursor_OtherUser_IsInvalidParams()
     {
         await SeedRowsAsync();
         const string sql = "SELECT id, note FROM default.main.mcp_budget_rows ORDER BY id";
@@ -236,12 +235,9 @@ public sealed class McpTokenBudgetShorteningEndToEndTests : IClassFixture<McpTok
         var cursor = first.GetProperty("next").GetString();
 
         var (otherUserError, otherUser, _) = await CallAsync(Client("S-1-MCP-BUDGET-OTHER"), "query_sql", new { sql = sql, next = cursor });
-        var (otherTenantError, otherTenant, _) = await CallAsync(Client(), "query_sql", new { sql = sql, next = cursor });
 
         otherUserError.ShouldBeTrue();
-        otherTenantError.ShouldBeTrue();
         otherUser.ToString().ShouldNotContain("nnnn");
-        otherTenant.ToString().ShouldNotContain("nnnn");
     }
 
     [Fact]

@@ -44,7 +44,7 @@ public sealed class CatalogVisibilityServiceTests
     private static GatewayOptions Opts() =>
         new()
         {
-            Catalog = new DataCatalogOptions { SharedTables = [] }
+            Catalog = new DataCatalogOptions()
         };
 
     private static CatalogVisibilityService Svc(
@@ -64,16 +64,14 @@ public sealed class CatalogVisibilityServiceTests
         yield return ["unauthenticated"];
         yield return ["name-only-no-sid"];
         yield return ["anonymous-mcp-sid"];
-        yield return ["invalid-tenant-claim"];
     }
 
     private static ClaimsPrincipal? DeniedPrincipal(string kind) => kind switch
     {
         "null" => null,
         "unauthenticated" => new ClaimsPrincipal(new ClaimsIdentity()),
-        "name-only-no-sid" => new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "alice"), new Claim("tenant_id", "tenant-a")], "Bearer")),
-        "anonymous-mcp-sid" => Wp0.User("ANONYMOUS_MCP_CLIENT"),
-        _ => Wp0.User("S-USER")
+        "name-only-no-sid" => new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "alice")], "Bearer")),
+        _ => Wp0.User("ANONYMOUS_MCP_CLIENT")
     };
 
     [Theory]
@@ -85,7 +83,7 @@ public sealed class CatalogVisibilityServiceTests
         var consents = Wp0.Consents(Wp0.Allow(T1, "S-USER", "id"));
         var service = Svc(tables, consents);
         var denied = DeniedPrincipal(kind);
-        var caller = kind == "invalid-tenant-claim" ? new CatalogCaller(denied, CatalogChannel.Rest) : Caller(denied);
+        var caller = Caller(denied);
 
         (await service.GetVisibleAsync(caller)).Tables.ShouldBeEmpty();
         (await service.FindVisibleAsync(caller, T1)).ShouldBeNull();
@@ -97,19 +95,14 @@ public sealed class CatalogVisibilityServiceTests
     }
 
     [Theory]
-    [InlineData("global", "ClusterAdmin")]
-    [InlineData("tenant", "GovernanceAdmin")]
+    [InlineData("global", "GatewayAdmin")]
+    [InlineData("catalog-owner", "GovernanceAdmin")]
     [InlineData("subject", "")]
-    [InlineData("single-unrestricted", "GovernanceAdmin")]
     [Trait("Category", "Security")]
     public async Task NameOnlyPrincipal_NoSid_Empty_AllClasses_NoRepositoryCall(string label, string role)
     {
         _ = label;
         var claims = new List<Claim> { new(ClaimTypes.Name, "alice") };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
-
         if (role.Length > 0)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -118,8 +111,7 @@ public sealed class CatalogVisibilityServiceTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         var tables = Wp0.Tables(Row(T1));
         var consents = Wp0.Consents();
-        var mode = false ? TenancyShape.Single : TenancyShape.Multi;
-        var service = Svc(tables, consents, Opts(mode));
+        var service = Svc(tables, consents);
 
         CallerScopeResolver.Resolve(principal).ShouldBe(CallerScope.None);
         (await service.GetVisibleAsync(Caller(principal))).Tables.ShouldBeEmpty();
@@ -140,7 +132,7 @@ public sealed class CatalogVisibilityServiceTests
     {
         var sidValue = claimType == "cert-prefix" ? "cert:ab12cd" : "S-REAL";
         var type = claimType == "cert-prefix" ? ClaimTypes.PrimarySid : claimType;
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(type, sidValue), new Claim("tenant_id", "tenant-a")], "Bearer"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(type, sidValue)], "Bearer"));
         var row = Row(T1);
         var consents = Wp0.Consents(Wp0.Allow(T1, principal.GetUserSid()!.Value.Value, "id"));
 
@@ -218,7 +210,7 @@ public sealed class CatalogVisibilityServiceTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Memo_KeyedBySidTenantContractSurface_NotReferenceOnly_ReplacedPrincipalReEvaluates()
+    public async Task Memo_KeyedBySidContractSurface_NotReferenceOnly_ReplacedPrincipalReEvaluates()
     {
         var rows = new[] { Row(T1), Row(T2) };
         var consents = Wp0.Consents(Wp0.Allow(T1, "S-A", "id"), Wp0.Allow(T2, "S-B", "id"));
@@ -230,11 +222,9 @@ public sealed class CatalogVisibilityServiceTests
         a.Tables.Select(t => t.Identifier).ShouldBe([T1]);
         b.Tables.Select(t => t.Identifier).ShouldBe([T2]);
 
-        // same SID, new principal object -> same key; different tenant claim -> different key; contract -> different key
+        // same SID, new principal object -> same key; contract -> different key
         var a2 = await service.GetVisibleAsync(Caller(Subject("S-A")));
         a2.ShouldBeSameAs(a);
-        var otherTenant = await service.GetVisibleAsync(Caller(Wp0.User("S-A")));
-        otherTenant.Tables.ShouldBeEmpty();
         var contract = new SchemaContractDefinition("c1", allowedTables: ["sales.dbo.nothing"]);
         var withContract = await service.GetVisibleAsync(Caller(Subject("S-A")), contract);
         withContract.ShouldNotBeSameAs(a);
@@ -275,7 +265,7 @@ public sealed class CatalogVisibilityServiceTests
 
 
     [Theory]
-    [InlineData("ClusterAdmin", true)]
+    [InlineData("GatewayAdmin", true)]
     [InlineData("GovernanceAdmin", true)]
     [InlineData("", false)]
     [Trait("Category", "Security")]
@@ -294,22 +284,7 @@ public sealed class CatalogVisibilityServiceTests
     }
 
     [Fact]
-    [Trait("Category", "Security")]
-    public async Task Multi_Mode_NoTenantClaim_HasNoCatalogStanding()
-    {
-        var rows = new[] { Row(T1), Row(T2) };
-        var consents = Wp0.Consents(Wp0.Allow(T1, "S-GOV", "id"));
-        var claimless = Wp0.User("S-GOV", ["GovernanceAdmin"]);
-
-        var set = await Svc(Wp0.Tables(rows), consents, options: Opts()).GetVisibleAsync(Caller(claimless));
-
-        set.Scope.ShouldBe(CallerScope.None);
-        set.IsAdminView.ShouldBeFalse();
-        set.Tables.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Single_Mode_GovernanceAdminWithoutTenant_CatalogOwner_SeesWholeCatalog()
+    public async Task GovernanceAdmin_CatalogOwner_SeesWholeCatalog()
     {
         var rows = new[] { Row(T1), Row(T2) };
         var admin = Wp0.User("S-GOV", ["GovernanceAdmin"]);

@@ -15,7 +15,6 @@ public sealed class GatewayRoleImplicationMatrixTests
     private static readonly GatewayRole[] CanonicalRoles =
     [
         GatewayRole.GatewayAdmin,
-        GatewayRole.GatewayAdmin,
         GatewayRole.GovernanceAdmin,
         GatewayRole.SecurityAuditor,
         GatewayRole.SchemaPublisher,
@@ -45,14 +44,10 @@ public sealed class GatewayRoleImplicationMatrixTests
 
         return granted switch
         {
-            GatewayRole.GatewayAdmin => required is GatewayRole.GatewayAdmin
-                or GatewayRole.SecurityAuditor
+            GatewayRole.GatewayAdmin => required is GatewayRole.SecurityAuditor
                 or GatewayRole.SchemaPublisher
                 or GatewayRole.Consumer
                 or GatewayRole.CatalogArtifactUploader,
-            GatewayRole.GatewayAdmin => required is GatewayRole.SecurityAuditor
-                or GatewayRole.SchemaPublisher
-                or GatewayRole.Consumer,
             GatewayRole.GovernanceAdmin => required is GatewayRole.SecurityAuditor
                 or GatewayRole.SchemaPublisher
                 or GatewayRole.Consumer,
@@ -107,7 +102,6 @@ public sealed class GatewayRoleImplicationMatrixTests
         GatewayRole[] impliedByClusterAdmin =
         [
             GatewayRole.GatewayAdmin,
-            GatewayRole.GatewayAdmin,
             GatewayRole.SecurityAuditor,
             GatewayRole.SchemaPublisher,
             GatewayRole.Consumer,
@@ -123,7 +117,7 @@ public sealed class GatewayRoleImplicationMatrixTests
         {
             UserSid = new Sid("S-1-5-21-CLUSTER-ADMIN"),
             GroupSids = new HashSet<Sid>(),
-            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ClusterAdmin" },
             AuthenticationScheme = "Bearer",
         };
 

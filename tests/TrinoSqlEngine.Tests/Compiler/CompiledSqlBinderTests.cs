@@ -35,7 +35,7 @@ public class CompiledSqlBinderTests
     {
         using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
         var compiled = Compiled("SELECT 1",
-            Param(0, "acme", SqlParameterType.String, "__t"),
+            Param(0, "acme", SqlParameterType.String, ParameterOrigin.Policy, "__pol_t"),
             Param(1, 42, SqlParameterType.Int32, ParameterOrigin.QueryLiteral),
             Param(2, 12.50m, SqlParameterType.Decimal, ParameterOrigin.QueryLiteral));
 
@@ -73,15 +73,15 @@ public class CompiledSqlBinderTests
     [Fact]
     public void Bind_ClientNamedValue_CannotAliasInternalParameter()
     {
-        // SEC-ADG-19: a client key such as "@p0" or "__autheris_tenant" never reaches a tenant/policy slot.
+        // SEC-ADG-19: a client key such as "@p0" or "__pol_region" never reaches a policy slot.
         using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
         var compiled = Compiled("SELECT 1",
-            Param(0, "acme", SqlParameterType.String, "__autheris_tenant"),
+            Param(0, "acme", SqlParameterType.String, ParameterOrigin.Policy, "__pol_region"),
             Param(1, null, SqlParameterType.String, ParameterOrigin.ClientNamed, "foo"));
 
         _binder.Bind(cmd, compiled, new Dictionary<string, object?>
         {
-            ["@p0"] = "evil", ["p0"] = "evil", ["__autheris_tenant"] = "evil", ["foo"] = "bar"
+            ["@p0"] = "evil", ["p0"] = "evil", ["__pol_region"] = "evil", ["foo"] = "bar"
         });
 
         Assert.Equal("acme", cmd.Parameters[0].Value);
@@ -103,7 +103,7 @@ public class CompiledSqlBinderTests
         _ => null
     };
 
-    /// <summary>Compiles a statement with a row filter, a tenant guard and a column mask around the caller parameter <paramref name="callerName"/>.</summary>
+    /// <summary>Compiles a statement with a row filter and a column mask around the caller parameter <paramref name="callerName"/>.</summary>
     private static CompiledSql CompileWithInternalSlots(TargetSqlDialect dialect, string callerName = "p0")
     {
         var h = new ClientListHarness();
@@ -203,7 +203,7 @@ public class CompiledSqlBinderTests
     {
         using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
         var compiled = Compiled("SELECT 1",
-            Param(0, "acme", SqlParameterType.String, "__autheris_tenant"),
+            Param(0, "acme", SqlParameterType.String, ParameterOrigin.Policy, "__pol_owner"),
             Param(1, "EU", SqlParameterType.String, ParameterOrigin.Policy, "__pol_region"),
             Param(2, null, SqlParameterType.String, ParameterOrigin.ClientNamed, "P0"));
 
@@ -220,12 +220,6 @@ public class CompiledSqlBinderTests
     [Trait("Category", "Security")]
     public void ClientParameterNamedP0_DoesNotSatisfyRowFilterBind_PerDialect(TargetSqlDialect dialect) =>
         AssertCallerValueOnlyInItsOwnSlot(dialect, ParameterOrigin.Policy);
-
-    [Theory]
-    [MemberData(nameof(InternalSlotDialects))]
-    [Trait("Category", "Security")]
-    public void ClientParameterNamedP0_DoesNotAlterTenantBind_PerDialect(TargetSqlDialect dialect) =>
-        AssertCallerValueOnlyInItsOwnSlot(dialect);
 
     [Theory]
     [MemberData(nameof(InternalSlotDialects))]
@@ -291,7 +285,7 @@ public class CompiledSqlBinderTests
 
         // Only unrelated keys (including the marker spellings of the internal slots) are supplied.
         using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
-        var client = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["p1"] = "x", ["p2"] = "y", ["__autheris_tenant"] = "z" };
+        var client = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["p1"] = "x", ["p2"] = "y", ["__pol_region"] = "z" };
         Assert.ThrowsAny<System.Security.SecurityException>(() => binder.Bind(cmd, compiled, client));
     }
 
@@ -432,7 +426,7 @@ public class CompiledSqlBinderTests
         {
             create.CommandText =
                 "CREATE SCHEMA dbo; CREATE TABLE dbo.\"Orders\" (\"Id\" INTEGER, \"TenantId\" VARCHAR, \"Region\" VARCHAR, \"Status\" VARCHAR, \"Amount\" DECIMAL(18,2), \"Email\" VARCHAR);" +
-                "INSERT INTO dbo.\"Orders\" VALUES (1,'acme','EU','b',10.0,'a'),(2,'acme','EU','c',30.0,'b'),(3,'acme','EU','a',20.0,'c'),(4,'acme','US','d',5.0,'d'),(5,'other','EU','z',99.0,'e');";
+                "INSERT INTO dbo.\"Orders\" VALUES (1,'acme','EU','b',10.0,'a'),(2,'acme','EU','c',30.0,'b'),(3,'acme','EU','a',20.0,'c'),(4,'acme','US','d',5.0,'d');";
             await create.ExecuteNonQueryAsync();
         }
 
@@ -452,7 +446,6 @@ public class CompiledSqlBinderTests
             }
         }
 
-        // the tenant predicate is injected whatever the filter: the other tenant's row 5 never appears
         Assert.Equal(expected.Length == 0 ? [] : expected.Split(',').Select(long.Parse).ToArray(), ids);
     }
 
@@ -470,7 +463,7 @@ public class CompiledSqlBinderTests
         {
             create.CommandText =
                 "CREATE SCHEMA dbo; CREATE TABLE dbo.\"Orders\" (\"Id\" INTEGER, \"TenantId\" VARCHAR, \"Region\" VARCHAR, \"Status\" VARCHAR, \"Amount\" DECIMAL(18,2), \"Email\" VARCHAR);" +
-                "INSERT INTO dbo.\"Orders\" VALUES (1,'acme','EU','b',10.0,'a'),(2,'acme','EU','c',30.0,'b'),(3,'acme','AU','a',20.0,'c'),(4,'acme','US','d',5.0,'d'),(5,'other','AA','z',1.0,'e');";
+                "INSERT INTO dbo.\"Orders\" VALUES (1,'acme','EU','b',10.0,'a'),(2,'acme','EU','c',30.0,'b'),(3,'acme','AU','a',20.0,'c'),(4,'acme','US','d',5.0,'d');";
             await create.ExecuteNonQueryAsync();
         }
 
@@ -491,7 +484,6 @@ public class CompiledSqlBinderTests
             }
         }
 
-        // the other tenant's row 5 never appears, whatever the sort key
         Assert.Equal(expected.Split(',').Select(long.Parse).ToArray(), ids);
     }
 

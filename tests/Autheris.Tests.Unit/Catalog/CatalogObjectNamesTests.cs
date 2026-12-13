@@ -8,7 +8,6 @@ using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Products;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Domain.Options;
 using Autheris.Tests.Common;
 using Autheris.Tests.Unit.TestSupport;
 using Shouldly;
@@ -16,28 +15,24 @@ using Xunit;
 
 /// <summary>
 /// Issue #1762: short names of data products (<c>products.&lt;schema&gt;.&lt;name&gt;</c>) and semantic models (<c>semantic.&lt;model&gt;</c>).
-/// The tenant hash is added from the server-resolved tenant only, a foreign hash is never translated, the mapping never reaches a real
-/// table, and no emitted name carries a hash.
+/// The domain hash is added by the server only, a foreign hash is never translated, the mapping never reaches a real table, and no emitted
+/// name carries a hash.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class CatalogObjectNamesTests
 {
+    private static readonly string ForeignSchema = SemanticVirtualTables.SchemaOf("foreign-domain");
 
     [Fact]
-    public void Short_product_name_resolves_per_tenant()
+    public void Short_product_name_resolves_to_the_domain_product()
     {
         var shortName = new TableIdentifier("products", "sales", "orders");
 
-        var a = CatalogObjectNames.Expand(shortName);
-        var b = CatalogObjectNames.Expand(shortName);
-
-        a.ShouldBe(ProductSource.ObjectOf("sales", "orders"));
-        b.ShouldBe(ProductSource.ObjectOf("sales", "orders"));
-        a.ShouldNotBe(b);
+        CatalogObjectNames.Expand(shortName).ShouldBe(ProductSource.ObjectOf("sales", "orders"));
     }
 
     [Fact]
-    public void Short_semantic_name_and_bare_model_name_resolve_per_tenant()
+    public void Short_semantic_name_and_bare_model_name_resolve_to_the_domain_model()
     {
         CatalogObjectNames.TryParse("semantic.orders_kpis", allowBareModelName: false, out var a).ShouldBeTrue();
         CatalogObjectNames.TryParse("orders_kpis", allowBareModelName: true, out var b).ShouldBeTrue();
@@ -48,7 +43,7 @@ public sealed class CatalogObjectNamesTests
     }
 
     [Fact]
-    public void Strict_parse_accepts_short_names_and_the_own_tenant_full_form()
+    public void Strict_parse_accepts_short_names_and_the_own_full_form()
     {
         var ownModel = SemanticVirtualTables.IdentifierFor("orders_kpis");
         var ownProduct = ProductSource.ObjectOf("sales", "orders");
@@ -71,7 +66,7 @@ public sealed class CatalogObjectNamesTests
     [Fact]
     public void Strict_parse_leaves_a_foreign_hash_unknown()
     {
-        var foreignModel = SemanticVirtualTables.IdentifierFor("orders_kpis");
+        var foreignModel = new TableIdentifier(SemanticVirtualTables.Domain, ForeignSchema, "orders_kpis");
 
         CatalogObjectNames.TryParseStrict(foreignModel.ToString(), allowBareModelName: true, out var parsed).ShouldBeTrue();
 
@@ -99,17 +94,16 @@ public sealed class CatalogObjectNamesTests
     }
 
     [Fact]
-    public void Strict_parse_resolves_no_short_semantic_name_without_a_tenant()
+    public void Strict_parse_refuses_a_bare_model_name_unless_allowed()
     {
-        CatalogObjectNames.TryParseStrict("semantic.orders_kpis", allowBareModelName: true, out _).ShouldBeFalse();
         CatalogObjectNames.TryParseStrict("orders_kpis", allowBareModelName: false, out _).ShouldBeFalse();
     }
 
     [Fact]
     public void Foreign_hash_full_form_is_not_translated()
     {
-        var foreignProduct = ProductSource.ObjectOf("sales", "orders");
-        var foreignModel = SemanticVirtualTables.IdentifierFor("orders_kpis");
+        var foreignProduct = new TableIdentifier(ProductSource.Name, ForeignSchema, "sales__orders");
+        var foreignModel = new TableIdentifier(SemanticVirtualTables.Domain, ForeignSchema, "orders_kpis");
 
         CatalogObjectNames.Expand(foreignProduct).ShouldBe(foreignProduct);
         CatalogObjectNames.TryParse(foreignModel.ToString(), allowBareModelName: true, out var parsed).ShouldBeTrue();
@@ -162,17 +156,7 @@ public sealed class CatalogObjectNamesTests
     }
 
     [Fact]
-    public void Unresolved_tenant_resolves_no_short_name()
-    {
-        var shortName = new TableIdentifier("products", "sales", "orders");
-
-        CatalogObjectNames.Expand(shortName).ShouldBe(shortName);
-        CatalogObjectNames.TryParse("semantic.orders_kpis", allowBareModelName: true, out _).ShouldBeFalse();
-        CatalogObjectNames.TryParse("orders_kpis", allowBareModelName: true, out _).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Short_name_never_contains_tenant_hash()
+    public void Short_name_never_contains_the_domain_hash()
     {
         var product = ProductSource.ObjectOf("sales", "orders");
         var model = SemanticVirtualTables.IdentifierFor("orders_kpis");
@@ -198,61 +182,47 @@ public sealed class CatalogObjectNamesTests
     }
 
     [Fact]
-    public async Task Catalog_lookup_resolves_short_product_name_in_own_tenant_only()
+    public async Task Catalog_lookup_resolves_short_product_name()
     {
-        var productA = Product();
-        var productB = Product();
-        var consents = Wp0.Consents(
-            Wp0.Allow(productA.Identifier, "S-USER", "id"),
-            Wp0.Allow(productB.Identifier, "S-USER-B", "id"));
-        var service = CatalogVisibilityTestFactory.Create(Wp0.Tables(productA, productB), consents, Options());
+        var product = Product(ProductSource.ObjectOf("sales", "orders"));
+        var consents = Wp0.Consents(Wp0.Allow(product.Identifier, "S-USER", "id"));
+        var service = CatalogVisibilityTestFactory.Create(Wp0.Tables(product), consents, Wp0.Options());
         var shortName = new TableIdentifier("products", "sales", "orders");
 
-        var a = await service.FindVisibleAsync(new CatalogCaller(Wp0.User("S-USER"), CatalogChannel.Mcp), shortName);
-        var b = await service.FindVisibleAsync(new CatalogCaller(Wp0.User("S-USER-B"), CatalogChannel.Mcp), shortName);
+        var row = await service.FindVisibleAsync(new CatalogCaller(Wp0.User("S-USER"), CatalogChannel.Mcp), shortName);
 
-        a!.Value.Table.Identifier.ShouldBe(productA.Identifier);
-        b!.Value.Table.Identifier.ShouldBe(productB.Identifier);
+        row!.Value.Table.Identifier.ShouldBe(product.Identifier);
     }
 
     [Fact]
     public async Task Foreign_hash_answers_like_unknown_in_catalog_lookup()
     {
-        var productA = Product();
-        var productB = Product();
-        var consents = Wp0.Consents(Wp0.Allow(productA.Identifier, "S-USER", "id"));
-        var service = CatalogVisibilityTestFactory.Create(Wp0.Tables(productA, productB), consents, Options());
+        var own = Product(ProductSource.ObjectOf("sales", "orders"));
+        var foreign = Product(new TableIdentifier(ProductSource.Name, ForeignSchema, "sales__orders"));
+        var consents = Wp0.Consents(Wp0.Allow(own.Identifier, "S-USER", "id"));
+        var service = CatalogVisibilityTestFactory.Create(Wp0.Tables(own, foreign), consents, Wp0.Options());
         var caller = new CatalogCaller(Wp0.User("S-USER"), CatalogChannel.Mcp);
 
-        var foreign = await service.FindVisibleAsync(caller, productB.Identifier);
-        var unknown = await service.FindVisibleAsync(caller, ProductSource.ObjectOf("sales", "missing"));
+        var foreignRow = await service.FindVisibleAsync(caller, foreign.Identifier);
+        var unknown = await service.FindVisibleAsync(caller, new TableIdentifier(ProductSource.Name, ForeignSchema, "sales__missing"));
         var unknownShort = await service.FindVisibleAsync(caller, new TableIdentifier("products", "sales", "missing"));
 
-        foreign.ShouldBeNull();
+        foreignRow.ShouldBeNull();
         unknown.ShouldBeNull();
         unknownShort.ShouldBeNull();
     }
 
-    private static GatewayOptions Options() => new()
+    private static TableMetadata Product(TableIdentifier id) => new()
     {
-        Catalog = new DataCatalogOptions { SharedTables = [] }
-    };
-
-    private static TableMetadata Product()
-    {
-        var id = ProductSource.ObjectOf("sales", "orders");
-        return new TableMetadata
+        Identifier = id,
+        Table = new Table
         {
-            Identifier = id,
-            Table = new Table
-            {
-                SourceName = id.Domain,
-                SchemaName = id.Schema,
-                TableName = id.TableName,
-                DataSourceType = DataSourceType.Sql,
-                IsActive = true
-            },
-            Columns = [new TableColumn { ColumnName = "id", DataType = "varchar" }]
-        };
-    }
+            SourceName = id.Domain,
+            SchemaName = id.Schema,
+            TableName = id.TableName,
+            DataSourceType = DataSourceType.Sql,
+            IsActive = true
+        },
+        Columns = [new TableColumn { ColumnName = "id", DataType = "varchar" }]
+    };
 }

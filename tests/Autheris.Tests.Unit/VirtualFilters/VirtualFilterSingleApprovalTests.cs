@@ -117,7 +117,7 @@ public sealed class VirtualFilterSingleApprovalTests
         {
             UserSid = sid,
             GroupSids = new HashSet<Sid>(),
-            Roles = role is "ClusterAdmin" or "GovernanceAdmin" ? new HashSet<string>() : new HashSet<string>([role]),
+            Roles = new HashSet<string>([role]),
             AuthenticationScheme = "Test",
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete
         };
@@ -220,7 +220,7 @@ public sealed class VirtualFilterSingleApprovalTests
         var service = CreateService(repo, new InMemoryOwnershipRepo());
 
         var sqlBody = new { source = "lwetem_prod", sql = SqlPolicy().Sql };
-        foreach (var forbiddenRole in new[] { "FilterAdmin", "ClusterAdmin", "Consumer" })
+        foreach (var forbiddenRole in new[] { "FilterAdmin", "GatewayAdmin", "Consumer" })
         {
             var ctx = HttpCtx(new Sid("S-1-5-21-CALLER"), forbiddenRole, sqlBody);
             var res = await VirtualFilterEndpoints.PutFilterAsync("active_cranes_sql", ctx, service);
@@ -233,23 +233,6 @@ public sealed class VirtualFilterSingleApprovalTests
         await govRes.ExecuteAsync(govCtx);
         govCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         (await repo.LoadSnapshotAsync()).Filters.Single().Status.ShouldBe(FilterApprovalStatus.Active);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task LegacyTenantBodyOrQuery_IsNotHonoured()
-    {
-        // SEC-1625-01: a body tenant (even from ClusterAdmin) selects nothing; the filter lands in the request tenant.
-        var repo = new InMemoryFilterRepo();
-        var service = CreateService(repo, new InMemoryOwnershipRepo());
-
-        var body = new { source = "lwetem_prod", sql = SqlPolicy().Sql };
-        var ctx = HttpCtx(GovAuthor, "GovernanceAdmin", body);
-        ctx.Request.QueryString = new QueryString("?tenant=tenant_other");
-        var res = await VirtualFilterEndpoints.PutFilterAsync("active_cranes_sql", ctx, service);
-        await res.ExecuteAsync(ctx);
-
-        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
     }
 
     [Fact]
@@ -273,24 +256,6 @@ public sealed class VirtualFilterSingleApprovalTests
 
         await service.SaveFilterAsync(SqlPolicy(), GovAuthorActor);
         (await CreateResolver(repo, owners).ResolveAsync(OrdersQuery)).IsDenied.ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void Referenced_tables_own_policies_apply()
-    {
-        // A referenced table keeps its own tenant policy: when it is tenanted the definition must compare it with the reserved tenant value.
-        IReadOnlyList<TableMetadata> catalog =
-        [
-            CatalogTable("conf", "client", "client_id", "tenant_id"),
-            OrdersTable()
-        ];
-        var filter = SqlPolicy("from conf.client client where client.client_id = target.client_id");
-
-        Should.Throw<ArgumentException>(() => SqlFilterCompiler.Validate(filter, catalog));
-        SqlFilterCompiler.Validate(
-            SqlPolicy("from conf.client client where client.tenant_id = '{{tenant}}' and client.client_id = target.client_id"), catalog)
-            .SqlTargetColumns.ShouldContain("client_id");
     }
 
     [Theory]
@@ -421,7 +386,7 @@ public sealed class VirtualFilterSingleApprovalTests
         Bindings = [new FilterBinding { FilterName = "active_cranes_sql" }]
     };
 
-    private static IGovernanceCapabilities DataGovernanceOfTenant()
+    private static IGovernanceCapabilities DataGovernance()
     {
         var governance = NSubstitute.Substitute.For<IGovernanceCapabilities>();
         NSubstitute.SubstituteExtensions.Returns(governance.IsGovernance(NSubstitute.Arg.Any<System.Security.Claims.ClaimsPrincipal?>()), true);
@@ -448,7 +413,7 @@ public sealed class VirtualFilterSingleApprovalTests
         await Should.ThrowAsync<UnauthorizedAccessException>(() => service.SaveProfileAsync(profile, FilterAdminActor));
         (await repo.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
 
-        // A GovernanceAdmin role alone (without the tenant-bound capacity established by the caller) is not enough either.
+        // A GovernanceAdmin role alone (without the governance capacity established by the caller) is not enough either.
         var roleOnly = GovAuthorActor with { IsDataGovernance = false };
         await Should.ThrowAsync<UnauthorizedAccessException>(() => service.SaveProfileAsync(profile, roleOnly));
 
@@ -467,11 +432,11 @@ public sealed class VirtualFilterSingleApprovalTests
         var repo = new InMemoryFilterRepo();
         var service = CreateService(repo, new InMemoryOwnershipRepo());
         await service.SaveFilterAsync(SqlPolicy("from conf.client client where client.client_id = target.client_id"), GovAuthorActor);
-        var governance = DataGovernanceOfTenant();
+        var governance = DataGovernance();
         var body = ProfileBody("S-1-5-21-OTHER");
 
         // FilterAdmin (and IT) never reach the profile write.
-        foreach (var role in new[] { "FilterAdmin", "ClusterAdmin" })
+        foreach (var role in new[] { "FilterAdmin", "GatewayAdmin" })
         {
             var put = HttpCtx(new Sid("S-1-5-21-CALLER"), role, body, governance);
             await (await VirtualFilterEndpoints.PutProfileAsync("declarative", put, service)).ExecuteAsync(put);
@@ -507,7 +472,7 @@ public sealed class VirtualFilterSingleApprovalTests
         var service = CreateService(repo, new InMemoryOwnershipRepo());
         await service.SaveFilterAsync(SqlPolicy("from conf.client client where client.client_id = target.client_id"), GovAuthorActor);
 
-        var ctx = HttpCtx(GovAuthor, "GovernanceAdmin", ProfileBody(GovAuthor.Value, uncovered: "skip"), DataGovernanceOfTenant());
+        var ctx = HttpCtx(GovAuthor, "GovernanceAdmin", ProfileBody(GovAuthor.Value, uncovered: "skip"), DataGovernance());
         await (await VirtualFilterEndpoints.PutProfileAsync("own_profile", ctx, service)).ExecuteAsync(ctx);
 
         ctx.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
@@ -716,11 +681,11 @@ public sealed class VirtualFilterSingleApprovalTests
                 _profiles.RemoveAll(x => x.Name == p.Name);
                 _profiles.Add(p);
             }
-            foreach (var (tenant, name) in changes.DeleteProfiles)
+            foreach (var name in changes.DeleteProfiles)
             {
                 _profiles.RemoveAll(x => x.Name == name);
             }
-            foreach (var (tenant, name) in changes.DeleteFilters)
+            foreach (var name in changes.DeleteFilters)
             {
                 _filters.RemoveAll(x => x.Name == name);
             }

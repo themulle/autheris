@@ -24,8 +24,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture<CatalogObjectsCursorSecurityIntegrationTests.HostFixture>
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
     private readonly HostFixture _fixture;
 
     public CatalogObjectsCursorSecurityIntegrationTests(HostFixture fixture) => _fixture = fixture;
@@ -132,34 +130,6 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
                 }
             }
 
-            var tenantBId = new TableIdentifier("dom_b_cursor", "main", "tenant_b_only");
-            await repo.UpsertTableMetadataAsync(new TableMetadata
-            {
-                Table = new Table
-                {
-                    Id = Guid.NewGuid(),
-                    DisplayName = tenantBId.TableName,
-                    TableName = tenantBId.TableName,
-                    SchemaName = tenantBId.Schema,
-                    SourceType = "PostgreSql",
-                    SourceName = tenantBId.Domain
-                },
-                Identifier = tenantBId,
-                Columns = new List<TableColumn> { new() { ColumnName = "id", DataType = "integer" } }
-            });
-            var metaB = await repo.GetTableMetadataAsync(tenantBId);
-            await repo.CreateConsentAsync(new Consent
-            {
-                TableId = metaB!.Table.Id,
-                TableIdentifier = tenantBId,
-                Effect = ConsentEffect.Allow,
-                GranteeType = GranteeType.User,
-                GranteeSid = new Sid("S-ALICE"),
-                ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
-                ValidTo = DateTimeOffset.UtcNow.AddDays(1),
-                ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
-            });
-
             _fixture.Seeded = true;
         }
         finally
@@ -173,7 +143,6 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         if (scopes is not null)
         {
             client.DefaultRequestHeaders.Add("X-Test-Scope", scopes);
@@ -195,25 +164,6 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
 
         var bob = Client("S-BOB");
         var replay = await bob.GetAsync($"/api/v1/catalog/objects?limit=4&cursor={Uri.EscapeDataString(cursor!)}");
-        replay.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        var body = await replay.Content.ReadAsStringAsync();
-        body.ShouldContain("INVALID_CURSOR");
-        body.ShouldNotContain(cursor!);
-    }
-
-    [Fact]
-    public async Task Cursor_ReplayAcrossTenants_Is400()
-    {
-        await SeedAsync();
-        var aliceTenantA = Client("S-ALICE");
-        var page1 = await aliceTenantA.GetAsync("/api/v1/catalog/objects?limit=4");
-        page1.StatusCode.ShouldBe(HttpStatusCode.OK);
-        using var doc1 = JsonDocument.Parse(await page1.Content.ReadAsStringAsync());
-        var cursor = doc1.RootElement.GetProperty("nextCursor").GetString();
-        cursor.ShouldNotBeNullOrWhiteSpace();
-
-        var aliceTenantB = Client("S-ALICE");
-        var replay = await aliceTenantB.GetAsync($"/api/v1/catalog/objects?limit=4&cursor={Uri.EscapeDataString(cursor!)}");
         replay.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await replay.Content.ReadAsStringAsync();
         body.ShouldContain("INVALID_CURSOR");
@@ -322,11 +272,9 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
         {
             Factory = Root.WithWebHostBuilder(b =>
             {
-                b.UseSetting("Gateway:Tenancy:DefaultTenantId", TenantA);
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 // the fixture sources must be enabled, a source that is not enabled is hidden from every listing (issue #1640)
                 b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_cursor");
-                b.UseSetting("Gateway:DataSources:Allowlist:1", "dom_b_cursor");
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:Cluster:Secret", "integration-catalog-cursor-secret-key-0123456789abcdef");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");

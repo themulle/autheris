@@ -59,7 +59,6 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
     {
         var client = _fixture.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", userSid);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", TestTenants.Default.Value);
         if (!string.IsNullOrWhiteSpace(roles))
         {
             client.DefaultRequestHeaders.Add("X-Test-Roles", roles);

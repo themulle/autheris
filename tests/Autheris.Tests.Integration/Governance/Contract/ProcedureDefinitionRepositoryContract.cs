@@ -12,7 +12,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
 /// Contract suite for <c>IProcedureDefinitionRepository</c> across PostgreSQL and SQL Server engines (issue #1364):
-/// tenant isolation, idempotent upsert, deactivation visibility, ordering, and schema step 0055 persistence round-trip.
+/// key isolation, idempotent upsert, deactivation visibility, ordering, and schema step 0055 persistence round-trip.
 /// </summary>
 public abstract class ProcedureDefinitionRepositoryContract : GovernanceContractBase
 {
@@ -42,24 +42,26 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
     [RequiresContainerRuntimeFact]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: a read returns only the declaration of its name.
         if (!Store.IsAvailable) return;
 
         var name = "proc_" + Guid.NewGuid().ToString("N")[..8];
         await Repo.UpsertAsync(NewDefinition(name));
 
         (await Repo.GetAsync(name)).ShouldNotBeNull();
-        (await Repo.GetAsync(name)).ShouldBeNull();
+        (await Repo.GetAsync(name + "_other")).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: deactivating another product leaves the stored declaration untouched.
         if (!Store.IsAvailable) return;
 
         var name = "proc_" + Guid.NewGuid().ToString("N")[..8];
         await Repo.UpsertAsync(NewDefinition(name, commitSha: "aaaa111"));
 
-        await Repo.DeactivateByProductAsync("sales", name, "bbbb222", Now.AddMinutes(1));
+        await Repo.DeactivateByProductAsync("sales", name + "_other", "bbbb222", Now.AddMinutes(1));
 
         var intact = await Repo.GetAsync(name);
         intact.ShouldNotBeNull();
@@ -70,12 +72,11 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
     [RequiresContainerRuntimeFact]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing declaration or a blank name is refused instead.
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync("orders_proc"));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(NewDefinition("orders_proc")));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeactivateByProductAsync("sales", "orders_proc", "abcdef1", Now));
-        Should.Throw<ArgumentException>(() => new TenantId("invalid tenant!"));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(null!));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync("   "));
     }
 
     [RequiresContainerRuntimeFact]
@@ -105,12 +106,11 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
     {
         if (!Store.IsAvailable) return;
 
-        // Primary key (tenant_id, name) is per tenant: two tenants may store independent declarations for the same endpoint name.
+        // The primary key is the name: a second upsert of the same name updates the stored declaration instead of raising a key violation.
         var name = "proc_" + Guid.NewGuid().ToString("N")[..8];
         await Repo.UpsertAsync(NewDefinition(name, commitSha: "aaaa111"));
         await Repo.UpsertAsync(NewDefinition(name, commitSha: "bbbb222"));
 
-        (await Repo.GetAsync(name))!.CommitSha.ShouldBe("aaaa111");
         (await Repo.GetAsync(name))!.CommitSha.ShouldBe("bbbb222");
     }
 
@@ -126,7 +126,7 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
         await Repo.UpsertAsync(NewDefinition(a));
 
         var listed = (await Repo.ListActiveAsync())
-            .Where(d => (d.Name == a || d.Name == b))
+            .Where(d => d.Name == a || d.Name == b)
             .Select(d => d.Name)
             .ToArray();
         listed.ShouldBe([a, b]);

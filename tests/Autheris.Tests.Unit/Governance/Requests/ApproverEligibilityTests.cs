@@ -36,7 +36,6 @@ public sealed class ApproverEligibilityTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -58,7 +57,7 @@ public sealed class ApproverEligibilityTests
         var eligibility = new ApproverEligibility(caps);
         var set = new ApproverSet(ConsentRequestKind.Data, new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroupSid, OwnerGroupAssigned: true, GovernanceEligible: false, ItAdminEligible: false);
 
-        var itContext = ContextFor("user:it-admin", "TenantAdmin");
+        var itContext = ContextFor("user:it-admin", "GatewayAdmin");
         eligibility.Evaluate(itContext, set).ShouldBeNull();
         (await eligibility.EvaluateAsync(itContext, set)).ShouldBeNull();
     }
@@ -70,7 +69,7 @@ public sealed class ApproverEligibilityTests
         var eligibility = new ApproverEligibility(caps);
         var set = new ApproverSet(ConsentRequestKind.Catalog, new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroupSid, OwnerGroupAssigned: true, GovernanceEligible: true, ItAdminEligible: true);
 
-        var itContext = ContextFor("user:it-admin", "TenantAdmin");
+        var itContext = ContextFor("user:it-admin", "GatewayAdmin");
         eligibility.Evaluate(itContext, set).ShouldBe(ApproverCapacity.ItAdmin);
         (await eligibility.EvaluateAsync(itContext, set)).ShouldBe(ApproverCapacity.ItAdmin);
     }

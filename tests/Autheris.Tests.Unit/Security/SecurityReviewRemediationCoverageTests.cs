@@ -37,62 +37,6 @@ namespace Autheris.Tests.Unit.Security;
 public sealed class SecurityReviewRemediationCoverageTests
 {
     // =========================================================================
-    // SQL-1 (High): UPDATE/DELETE with custom tenant column
-    // =========================================================================
-
-    // The RlsListener variants of these tests (SQL_1_RlsListener_*) tested the removed string rewriter; the typed compiler path is the
-    // only path now. Custom tenant columns come from the catalog entry (TableCatalogEntry.TenantColumn), the expected tenant from the
-    // request's TenantBinding. Same properties: a tenant column assignment, a wrong tenant and a missing tenant column are rejected.
-
-    private static TestCompileEnv CustomTenantEnv() => new TestCompileEnv(TargetSqlDialect.PostgreSql, "public")
-        .Table("accounts", "TenantId", "id:INTEGER", "balance:INTEGER", "TenantId")
-        .Table("organizations", "org_id", "id:INTEGER", "name", "org_id")
-        .Table("orders", "order_tenant", "id:INTEGER", "total:INTEGER", "order_tenant");
-
-    private const StatementPermissions Dml = StatementPermissions.Insert | StatementPermissions.Update | StatementPermissions.Delete;
-
-    [Fact]
-    public void SQL_1_Compile_BlocksUpdate_OnCustomTenantColumn()
-    {
-        var env = CustomTenantEnv();
-
-        Should.Throw<SecurityException>(() => env.Compile("UPDATE accounts SET balance = 100, \"TenantId\" = 'hacked' WHERE id = 1", statements: Dml));
-        Should.Throw<SecurityException>(() => env.Compile("UPDATE organizations SET name = 'New Corp', org_id = 'rogue_tenant' WHERE id = 42", statements: Dml));
-    }
-
-    [Fact]
-    public void SQL_1_Compile_BlocksInsert_WithCheckOption_OnCustomTenantColumn()
-    {
-        var env = CustomTenantEnv();
-
-        Should.Throw<SecurityException>(() => env.Compile(
-            "INSERT INTO accounts (id, balance, \"TenantId\") VALUES (1, 100, 'tenant-hacked')", statements: Dml));
-        Should.Throw<SecurityException>(() => env.Compile("INSERT INTO accounts (id, balance) VALUES (1, 100)", statements: Dml));
-        Should.Throw<SecurityException>(() => env.Compile(
-            "INSERT INTO organizations (id, name, org_id) VALUES (42, 'Rogue', 'rogue_tenant')", statements: Dml));
-        Should.Throw<SecurityException>(() => env.Compile("INSERT INTO organizations (id, name) VALUES (42, 'Rogue')", statements: Dml));
-    }
-
-    [Fact]
-    public void SQL_1_MultiTableDml_BlocksModification_OnCustomTenantColumn()
-    {
-        var env = CustomTenantEnv();
-
-        Should.Throw<SecurityException>(() => env.Compile("UPDATE accounts SET balance = 50, \"TenantId\" = 'hacked' WHERE id = 10", statements: Dml));
-        Should.Throw<SecurityException>(() => env.Compile("UPDATE orders SET total = 200, order_tenant = 'hacked' WHERE id = 20", statements: Dml));
-    }
-
-    [Fact]
-    public void SQL_1_ValidDml_WithoutTenantColumnModification_Succeeds()
-    {
-        var env = CustomTenantEnv();
-
-        env.Compile("UPDATE accounts SET balance = 500 WHERE id = 1", statements: Dml).Sql.ShouldNotBeNullOrWhiteSpace();
-        env.Compile("INSERT INTO accounts (id, balance, \"TenantId\") VALUES (1, 500, 'tenant-safe')", statements: Dml)
-            .Sql.ShouldNotBeNullOrWhiteSpace();
-    }
-
-    // =========================================================================
     // POL-2 (Medium): four-eyes approval, aligned with the owner decision on #1121 (issue #1132): only grants on secret data
     // =========================================================================
 
@@ -107,26 +51,6 @@ public sealed class SecurityReviewRemediationCoverageTests
     [InlineData(ProtectionClass.Public, ConsentRequestKind.Data, false)]
     public void POL_2_FourEyes_OnlyForGrantsOnSecretData(ProtectionClass maxClass, ConsentRequestKind kind, bool expectedFourEyes) =>
         Autheris.Application.Governance.Requests.SecretFourEyesRule.Applies(kind, maxClass).ShouldBe(expectedFourEyes);
-
-    // =========================================================================
-    // POL-4 (Medium): Tenant-scoped HMAC pseudonymization differences between tenants
-    // =========================================================================
-
-    [Fact]
-    public void POL_4_TenantScopedHmacRule_ProducesDifferentKeyIds_AndRejectsCrossTenantReuse()
-    {
-        var baseRule = new MaskingRule
-        {
-            Id = Guid.NewGuid(),
-            RuleType = "HMAC_SHA256",
-            HmacKeyId = "master_key"
-        };
-        idempotentRule.HmacKeyId.ShouldBe("master_key|tenant:tenant-alpha");
-
-        // Reject cross-tenant correlation attempt
-        Should.Throw<InvalidOperationException>(() =>
-            MaskingRule.CreateTenantScopedHmacRule());
-    }
 
     // =========================================================================
     // POL-3 (High): Column snapshot on consent activation & later column is Deny

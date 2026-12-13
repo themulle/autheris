@@ -36,9 +36,9 @@ public sealed class TableCacheRefreshEnginesTests
         catalog.Upsert(new TableCacheEntryMetadata(
             table, TableCacheStorageTier.DuckDbDisk, "/path", "view", 1, DateTimeOffset.UtcNow, null, 10, 1000, 100, true, null, ["id", "name"], null, TableCacheOfflinePolicy.FailClosed, ["id"]));
 
-        var evtInsert = new CdcStreamEventRecord(streamId, 101, 1, CdcStreamEventKind.Change, CdcOperation.Insert, null, new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow);
-        var evtUpdate = new CdcStreamEventRecord(streamId, 102, 2, CdcStreamEventKind.Change, CdcOperation.Update, null, new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow);
-        var evtDelete = new CdcStreamEventRecord(streamId, 103, 3, CdcStreamEventKind.Change, CdcOperation.Delete, null, new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow);
+        var evtInsert = new CdcStreamEventRecord(streamId, 101, 1, CdcStreamEventKind.Change, CdcOperation.Insert, new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow);
+        var evtUpdate = new CdcStreamEventRecord(streamId, 102, 2, CdcStreamEventKind.Change, CdcOperation.Update, new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow);
+        var evtDelete = new CdcStreamEventRecord(streamId, 103, 3, CdcStreamEventKind.Change, CdcOperation.Delete, new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow);
 
         crypto.UnprotectEventAsync(evtInsert, Arg.Any<CancellationToken>()).Returns(_ =>
             CdcPayloadCodec.EncodeChange(new CdcChangePayload(
@@ -101,7 +101,7 @@ public sealed class TableCacheRefreshEnginesTests
 
         var events = new List<CdcStreamEventRecord>
         {
-            new(streamId, 101, 1, CdcStreamEventKind.Gap, null, null, new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow)
+            new(streamId, 101, 1, CdcStreamEventKind.Gap, null, new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow)
         };
 
         streamStore.ReadAsync(streamId, 101, Arg.Any<int>(), Arg.Any<CancellationToken>())

@@ -29,11 +29,6 @@ public sealed class GovernanceCapabilitiesTests
             new(ClaimTypes.PrimarySid, "S-1-5-21-TEST-USER")
         };
 
-        if (!string.IsNullOrWhiteSpace())
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
-
         foreach (var role in roles)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -49,7 +44,6 @@ public sealed class GovernanceCapabilitiesTests
 
     private static SecurityPrincipalContext MakeContext(
         ClaimsPrincipal principal,
-        bool tenantSelectedByHeader = false,
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete) =>
         SecurityPrincipalContext.FromPrincipal(principal) with
         {
@@ -57,75 +51,43 @@ public sealed class GovernanceCapabilitiesTests
         };
 
     [Fact]
-    public async Task Tenant_scoped_role_only_for_its_tenant()
+    public async Task Unprefixed_roles_apply_and_prefixed_roles_grant_nothing()
     {
         var capabilities = new GovernanceCapabilities();
 
-        // Tenant-bound GovernanceAdmin (unprefixed with matching tenant claim)
-        var govA = MakePrincipal(roles: "GovernanceAdmin");
-        capabilities.IsGovernance(govA).ShouldBeTrue();
-        capabilities.IsGovernance(govA).ShouldBeFalse();
-        capabilities.CanEditPolicy(govA).ShouldBeTrue();
-        capabilities.CanEditPolicy(govA).ShouldBeFalse();
-        (await capabilities.CanClassifyAsync(MakeContext(govA), DomainContainer, CancellationToken.None)).ShouldBeTrue();
-        (await capabilities.CanClassifyAsync(MakeContext(govA), DomainContainer, CancellationToken.None)).ShouldBeFalse();
+        // Unprefixed GovernanceAdmin
+        var gov = MakePrincipal(roles: "GovernanceAdmin");
+        capabilities.IsGovernance(gov).ShouldBeTrue();
+        capabilities.CanEditPolicy(gov).ShouldBeTrue();
+        (await capabilities.CanClassifyAsync(MakeContext(gov), DomainContainer, CancellationToken.None)).ShouldBeTrue();
 
-        // Explicitly prefixed tenant-a:GovernanceAdmin without tenant claim
-        var prefixedGovA = MakePrincipal(roles: "tenant-a:GovernanceAdmin");
-        capabilities.IsGovernance(prefixedGovA).ShouldBeTrue();
-        capabilities.IsGovernance(prefixedGovA).ShouldBeFalse();
-
-        // Unprefixed GovernanceAdmin without any tenant claim has no tenant scope and must fail closed
-        var untetheredGov = MakePrincipal(roles: "GovernanceAdmin");
-        capabilities.IsGovernance(untetheredGov).ShouldBeFalse();
-        capabilities.IsGovernance(untetheredGov).ShouldBeFalse();
+        // A prefixed tenant-a:GovernanceAdmin grants nothing
+        var prefixedGov = MakePrincipal(roles: "tenant-a:GovernanceAdmin");
+        capabilities.IsGovernance(prefixedGov).ShouldBeFalse();
 
         // Wildcard *:GovernanceAdmin is always rejected
         var wildcardGov = MakePrincipal(roles: "*:GovernanceAdmin");
         capabilities.IsGovernance(wildcardGov).ShouldBeFalse();
 
-        // TenantAdmin is IT admin only for its own tenant, never GovernanceAdmin
-        var itA = MakePrincipal(roles: "tenant-a:TenantAdmin");
-        capabilities.IsItAdmin(itA).ShouldBeTrue();
-        capabilities.IsItAdmin(itA).ShouldBeFalse();
-        capabilities.IsGovernance(itA).ShouldBeFalse();
+        // A prefixed tenant-a:TenantAdmin grants nothing
+        var prefixedIt = MakePrincipal(roles: "tenant-a:TenantAdmin");
+        capabilities.IsItAdmin(prefixedIt).ShouldBeFalse();
+        capabilities.IsGovernance(prefixedIt).ShouldBeFalse();
 
-        // ForwardAuth without explicit realm-allowed permission cannot escalate to GovernanceAdmin or TenantAdmin
+        // ForwardAuth without explicit realm-allowed permission cannot escalate to GovernanceAdmin or GatewayAdmin
         var forwardUnpermitted = MakePrincipal(
             scheme: GatewayAdminPolicy.ForwardAuthScheme,
             roles: ["GovernanceAdmin", "TenantAdmin", "ClusterAdmin"]);
         capabilities.IsGovernance(forwardUnpermitted).ShouldBeFalse();
         capabilities.IsItAdmin(forwardUnpermitted).ShouldBeFalse();
 
-        // ForwardAuth with explicit realm-allowed GovernanceAdmin succeeds for its tenant, while ClusterAdmin still fails
+        // ForwardAuth with explicit realm-allowed GovernanceAdmin succeeds, while GatewayAdmin still fails
         var forwardPermitted = MakePrincipal(
             scheme: GatewayAdminPolicy.ForwardAuthScheme,
             allowedGatewayRoles: [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin],
             roles: ["GovernanceAdmin", "ClusterAdmin"]);
         capabilities.IsGovernance(forwardPermitted).ShouldBeTrue();
-        capabilities.IsGovernance(forwardPermitted).ShouldBeFalse();
         capabilities.IsItAdmin(forwardPermitted).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task Tenant_taken_from_object_not_header()
-    {
-        var capabilities = new GovernanceCapabilities();
-
-        // Caller is GovernanceAdmin in tenant-a, while header/context overrides ResolvedTenant to tenant-b
-        var govA = MakePrincipal(roles: "GovernanceAdmin");
-        var headerOverriddenCtx = MakeContext(govA, tenantSelectedByHeader: true);
-
-        // Authorizing against objectTenant=tenant-b must fail even though ResolvedTenant (header) is tenant-b
-        (await capabilities.CanClassifyAsync(headerOverriddenCtx, DomainContainer, CancellationToken.None)).ShouldBeFalse();
-
-        // Authorizing against objectTenant=tenant-a succeeds because objectTenant matches caller's governance tenant
-        (await capabilities.CanClassifyAsync(headerOverriddenCtx, DomainContainer, CancellationToken.None)).ShouldBeTrue();
-
-        // Caller is GovernanceAdmin in tenant-b, while context ResolvedTenant is tenant-a
-        var govB = MakePrincipal(roles: "GovernanceAdmin");
-        var spoofedCtx = MakeContext(govB, tenantSelectedByHeader: true);
-        (await capabilities.CanClassifyAsync(spoofedCtx, DomainContainer, CancellationToken.None)).ShouldBeFalse();
     }
 
     [Fact]
@@ -133,18 +95,17 @@ public sealed class GovernanceCapabilitiesTests
     {
         var capabilities = new GovernanceCapabilities();
 
-        // TenantAdmin is IT admin, never governance/classifier/policy editor
-        var tenantAdmin = MakePrincipal(roles: "TenantAdmin");
-        var tenantAdminCtx = MakeContext(tenantAdmin);
-        capabilities.IsItAdmin(tenantAdmin).ShouldBeTrue();
-        capabilities.IsGovernance(tenantAdmin).ShouldBeFalse();
-        capabilities.CanEditPolicy(tenantAdmin).ShouldBeFalse();
-        (await capabilities.CanClassifyAsync(tenantAdminCtx, DomainContainer, CancellationToken.None)).ShouldBeFalse();
+        // The TenantAdmin alias of GatewayAdmin is IT admin, never governance/classifier/policy editor
+        var tenantAdminAlias = MakePrincipal(roles: "TenantAdmin");
+        var tenantAdminAliasCtx = MakeContext(tenantAdminAlias);
+        capabilities.IsItAdmin(tenantAdminAlias).ShouldBeTrue();
+        capabilities.IsGovernance(tenantAdminAlias).ShouldBeFalse();
+        capabilities.CanEditPolicy(tenantAdminAlias).ShouldBeFalse();
+        (await capabilities.CanClassifyAsync(tenantAdminAliasCtx, DomainContainer, CancellationToken.None)).ShouldBeFalse();
 
-        // Canonical ClusterAdmin is IT admin across tenants, NEVER governance/classifier/policy editor
+        // The ClusterAdmin alias of GatewayAdmin is IT admin, NEVER governance/classifier/policy editor
         var clusterAdmin = MakePrincipal(roles: "ClusterAdmin");
         var clusterAdminCtx = MakeContext(clusterAdmin);
-        capabilities.IsItAdmin(clusterAdmin).ShouldBeTrue();
         capabilities.IsItAdmin(clusterAdmin).ShouldBeTrue();
         capabilities.IsGovernance(clusterAdmin).ShouldBeFalse();
         capabilities.CanEditPolicy(clusterAdmin).ShouldBeFalse();

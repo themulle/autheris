@@ -30,7 +30,7 @@ using Xunit;
 
 /// <summary>
 /// M-8 (SEC-ADG-01, WP-X1): the engine's value-free template cache is consulted by every governed compile. A cache hit rebinds the
-/// values of the current request and revalidates the table dependencies; it never serves another principal's, tenant's or catalog
+/// values of the current request and revalidates the table dependencies; it never serves another principal's or catalog
 /// version's compilation. All tests share one engine instance, so each compile can hit what the previous one inserted.
 /// </summary>
 [Trait("Category", "Security")]
@@ -144,24 +144,6 @@ public sealed class GovernedPipelineCachePoisoningTests
     }
 
     [Fact]
-    public async Task CachePoisoning_TenantCaseVariants_AreBoundExactly()
-    {
-        var table = Orders("id", "tenant_id");
-        var service = CreateService(() => table);
-        const string Sql = "SELECT id FROM orders";
-
-        var lower = await service.CompileAsync(Sql, User("S-A"));
-        var upper = await service.CompileAsync(Sql, User("S-A"));
-        var lowerAgain = await service.CompileAsync(Sql, User("S-A"));
-
-        _engine.CompileCache.Stats.Misses.ShouldBe(1);
-        _engine.CompileCache.Stats.Hits.ShouldBe(2);                  // the variants share one template; the tenant is bound per request
-        lower.ValuesOf().ShouldBe(["acme"]);
-        upper.ValuesOf().ShouldBe(["ACME"]);   // 'ACME' never receives the cached 'acme'
-        lowerAgain.ValuesOf().ShouldBe(["acme"]);
-    }
-
-    [Fact]
     public async Task CachePoisoning_CatalogVersionChange_IsNotServedFromTheOldTemplate()
     {
         var current = Orders("id", "tenant_id");
@@ -217,7 +199,8 @@ public sealed class GovernedPipelineCachePoisoningTests
         writer.StatementClass.ShouldBe(SqlStatementClass.Delete);
 
         var policy = await new GovernancePolicyFactory(new StubCatalogProvider(table), Substitute.For<Autheris.Application.Common.Interfaces.ITableMetadataRepository>(), Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions())).CreateAsync(
-            new GovernedPolicyInput("default",                 new Dictionary<TableIdentity, TableAccessDecision>
+            new GovernedPolicyInput("default",
+                new Dictionary<TableIdentity, TableAccessDecision>
                 {
                     [new TableIdentity("public", "orders")] = TableAccessDecision.Allowed(OrdersId, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true)
                 },
@@ -247,7 +230,8 @@ public sealed class GovernedPipelineCachePoisoningTests
         long hits = _engine.CompileCache.Stats.Hits;
 
         var policyWithoutWrite = await new GovernancePolicyFactory(new StubCatalogProvider(table), new Autheris.Application.Governance.Services.NullTableMetadataRepository(), Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions())).CreateAsync(
-            new GovernedPolicyInput("default",                 new Dictionary<TableIdentity, TableAccessDecision>
+            new GovernedPolicyInput("default",
+                new Dictionary<TableIdentity, TableAccessDecision>
                 {
                     [new TableIdentity("public", "orders")] = TableAccessDecision.Allowed(OrdersId, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true)
                 },

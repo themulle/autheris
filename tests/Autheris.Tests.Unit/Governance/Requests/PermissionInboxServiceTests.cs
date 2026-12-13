@@ -35,7 +35,7 @@ public sealed partial class PermissionInboxServiceTests
         Sid[]? groups = null,
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid) };
         if (role is not null)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -101,7 +101,7 @@ public sealed partial class PermissionInboxServiceTests
                 if (m.Name == nameof(IGovernanceDomainRepository.GetAsync))
                 {
                     DomainLookups++;
-                    var id = (Guid)args![1]!;
+                    var id = (Guid)args![0]!;
                     var owner = id == HrDomain ? HrOwners : SalesOwners;
                     return Task.FromResult<GovernanceDomain?>(new GovernanceDomain(id, "Domain", null, null, owner, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
                 }
@@ -142,7 +142,7 @@ public sealed partial class PermissionInboxServiceTests
 
                 RequestPageQueries++;
                 var query = (ConsentRequestPageQuery)args![0]!;
-                IEnumerable<ConsentRequest> rows = ordered.Where(r => true);
+                IEnumerable<ConsentRequest> rows = ordered;
                 if (ConsentRequestCursor.TryDecode(query.Cursor, out var at, out var afterId))
                 {
                     rows = rows.Where(r =>
@@ -277,7 +277,7 @@ public sealed partial class PermissionInboxServiceTests
             ContextFor("user:owner", groups: [SalesOwners]),
             ContextFor("user:dg", "GovernanceAdmin"),
             ContextFor("user:mallory"),
-            ContextFor("user:it", "TenantAdmin"),
+            ContextFor("user:it", "GatewayAdmin"),
             ContextFor("user:owner", groups: [SalesOwners], groupStatus: GroupResolutionStatus.Degraded)
         };
 
@@ -300,7 +300,7 @@ public sealed partial class PermissionInboxServiceTests
         (await service.GetContainerGrantsAsync(ContextFor("user:owner", groups: [SalesOwners]), container, null, 50, false)).ShouldNotBeNull();
         (await service.GetContainerGrantsAsync(ContextFor("user:dg", "GovernanceAdmin"), container, null, 50, false)).ShouldNotBeNull();
         (await service.GetContainerGrantsAsync(ContextFor("user:mallory"), container, null, 50, false)).ShouldBeNull();
-        (await service.GetContainerGrantsAsync(ContextFor("user:it", "TenantAdmin"), container, null, 50, false)).ShouldBeNull();
+        (await service.GetContainerGrantsAsync(ContextFor("user:it", "GatewayAdmin"), container, null, 50, false)).ShouldBeNull();
         (await service.GetContainerGrantsAsync(ContextFor("user:owner", groups: [SalesOwners]), new ContainerRef(ContainerKind.DataProduct, SalesDomain), null, 50, false)).ShouldBeNull();
 
         queries.Count.ShouldBe(2);

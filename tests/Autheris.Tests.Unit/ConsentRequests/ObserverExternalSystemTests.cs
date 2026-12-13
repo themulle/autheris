@@ -17,8 +17,6 @@ namespace Autheris.Tests.Unit.ConsentRequests;
 /// </summary>
 public class ObserverExternalSystemTests
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
     private static readonly DateTimeOffset Now = new(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
 
     private static ExternalWorkflowSystem System(
@@ -30,7 +28,7 @@ public class ObserverExternalSystemTests
 
     private static ClaimsPrincipal AppPrincipal(params string[] roles)
     {
-        var claims = new List<Claim> { new("idtyp", "app"), new("azp", "client-cockpit"), new("tenant_id", TenantA) };
+        var claims = new List<Claim> { new("idtyp", "app"), new("azp", "client-cockpit") };
         foreach (var role in roles)
         {
             claims.Add(new Claim("roles", role));
@@ -160,27 +158,13 @@ public class ObserverExternalSystemTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void Authorized_observer_reads_any_request_of_its_tenant()
+    public void Authorized_observer_reads_any_request()
     {
         var observer = System(ExternalWorkflowSystemRole.Observer);
-        ConsentApiEndpoints.CanReadRequest(Request(), null, observer, true, false, false, isAuthorizedObserver: true)
+        ConsentApiEndpoints.CanReadRequest(Request(), null, observer, true, false, isAuthorizedObserver: true)
             .ShouldBeTrue();
-        ConsentApiEndpoints.CanReadRequest(Request(externalSystemId: Guid.NewGuid()), null, observer, true, false, false,
+        ConsentApiEndpoints.CanReadRequest(Request(externalSystemId: Guid.NewGuid()), null, observer, true, false,
             isAuthorizedObserver: true).ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void Observer_never_reads_another_tenants_request()
-    {
-        var observer = System(ExternalWorkflowSystemRole.Observer);
-        ConsentApiEndpoints.CanReadRequest(Request(), null, observer, true, false, false, isAuthorizedObserver: true)
-            .ShouldBeFalse();
-
-        // Even a caller tenant that matches the request is refused when the observer system belongs to another tenant.
-        var foreignObserver = System(ExternalWorkflowSystemRole.Observer);
-        ConsentApiEndpoints.CanReadRequest(Request(), null, foreignObserver, true, false, false, isAuthorizedObserver: true)
-            .ShouldBeFalse();
     }
 
     [Fact]
@@ -188,7 +172,7 @@ public class ObserverExternalSystemTests
     public void Observer_without_authorization_reads_nothing()
     {
         var observer = System(ExternalWorkflowSystemRole.Observer);
-        ConsentApiEndpoints.CanReadRequest(Request(), null, observer, true, false, false).ShouldBeFalse();
+        ConsentApiEndpoints.CanReadRequest(Request(), null, observer, true, false).ShouldBeFalse();
     }
 
     [Fact]
@@ -196,12 +180,12 @@ public class ObserverExternalSystemTests
     public void Workflow_system_still_reads_only_its_own_requests()
     {
         var workflow = System(ExternalWorkflowSystemRole.Workflow);
-        ConsentApiEndpoints.CanReadRequest(Request(externalSystemId: workflow.Id), null, workflow, true, false, false)
+        ConsentApiEndpoints.CanReadRequest(Request(externalSystemId: workflow.Id), null, workflow, true, false)
             .ShouldBeTrue();
-        ConsentApiEndpoints.CanReadRequest(Request(), null, workflow, true, false, false).ShouldBeFalse();
+        ConsentApiEndpoints.CanReadRequest(Request(), null, workflow, true, false).ShouldBeFalse();
 
         // The observer flag never widens a workflow system's reads.
-        ConsentApiEndpoints.CanReadRequest(Request(), null, workflow, true, false, false, isAuthorizedObserver: true)
+        ConsentApiEndpoints.CanReadRequest(Request(), null, workflow, true, false, isAuthorizedObserver: true)
             .ShouldBeFalse();
     }
 
@@ -210,9 +194,9 @@ public class ObserverExternalSystemTests
     public void System_with_unknown_role_reads_nothing()
     {
         var unknown = System(ExternalWorkflowSystemRole.Unknown);
-        ConsentApiEndpoints.CanReadRequest(Request(externalSystemId: unknown.Id), null, unknown, true, false, false)
+        ConsentApiEndpoints.CanReadRequest(Request(externalSystemId: unknown.Id), null, unknown, true, false)
             .ShouldBeFalse();
-        ConsentApiEndpoints.CanReadRequest(Request(), null, unknown, true, false, false, isAuthorizedObserver: true)
+        ConsentApiEndpoints.CanReadRequest(Request(), null, unknown, true, false, isAuthorizedObserver: true)
             .ShouldBeFalse();
     }
 

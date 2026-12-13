@@ -55,7 +55,7 @@ bool enabled = true, string? secret = Secret, string clientId = ClientId) =>
     };
 
     private static ConsentWorkflowRouteResolution Route(Guid? systemId = null) =>
-        new(ConsentWorkflowMode.External, systemId ?? SystemId, 60, 30, true);
+        new(ConsentWorkflowMode.External, systemId ?? SystemId, 60, 30, true, WorkflowRouteScopeKind.Global);
 
     private static ClaimsPrincipal Caller(string clientId = ClientId) =>
         new(new ClaimsIdentity([new Claim("azp", clientId)], "OAuth"));
@@ -103,14 +103,13 @@ bool enabled = true, string? secret = Secret, string clientId = ClientId) =>
     }
 
     [Fact]
-    public async Task Disabled_missing_or_foreign_tenant_system_is_refused()
+    public async Task Disabled_or_missing_system_is_refused()
     {
         var request = Request();
         var envelope = Signed(request);
 
         (await FailsAsync(Guard(), envelope, request, Route(), System(enabled: false))).ErrorCode.ShouldBe(ConsentDecisionErrorCodes.ExternalSystemNotAuthorized);
         (await FailsAsync(Guard(), envelope, request, Route(), null)).ErrorCode.ShouldBe(ConsentDecisionErrorCodes.ExternalSystemNotAuthorized);
-        (await FailsAsync(Guard(), envelope, request, Route(), System())).ErrorCode.ShouldBe(ConsentDecisionErrorCodes.ExternalSystemNotAuthorized);
     }
 
     [Fact]

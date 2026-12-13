@@ -34,7 +34,7 @@ public sealed record ParityProduct(string Schema, string Name, string TenantSche
 
     public string ObjectName => $"{ProductSource.Name}.{TenantSchema}.{Table}";
 
-    /// <summary>The tenant-neutral root query field a client of the product's tenant sends (#1776).</summary>
+    /// <summary>The short root query field a client sends (#1776).</summary>
     public string GraphQlField => $"{ProductSource.Name}_{Schema}_{Name}";
 
     /// <summary>The root query field of the product in the shared GraphQL schema (its catalog identity; never a client name).</summary>
@@ -52,9 +52,6 @@ public sealed record ParityProduct(string Schema, string Name, string TenantSche
 /// </summary>
 public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHost
 {
-    /// <summary>Tenant of the test-auth client (<see cref="ParityHostSettings.CreateClient"/>).</summary>
-    public const string TenantName = "tenant_parity";
-
     /// <summary>Identity of the test-auth client; every product grant names it.</summary>
     public const string ReaderSid = "S-1-5-PARITY";
 
@@ -218,12 +215,12 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     }
 
     public HttpClient CreateClient() =>
-        ParityHostSettings.CreateClient(_factory ?? throw new InvalidOperationException("Host not started."), tenant: TenantName);
+        ParityHostSettings.CreateClient(_factory ?? throw new InvalidOperationException("Host not started."));
 
     internal IServiceProvider Services => (_factory ?? throw new InvalidOperationException("Host not started.")).Services;
 
     private ParityProduct Describe(string name) =>
-        new(ProductSchema, name);
+        new(ProductSchema, name, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema());
 
     private WebApplicationFactory<Program> NewHost(string pgConnectionString) => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
     {

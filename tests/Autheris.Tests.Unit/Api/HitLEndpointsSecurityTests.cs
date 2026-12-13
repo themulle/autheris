@@ -20,7 +20,6 @@ public sealed class HitLEndpointsSecurityTests
     {
         var ctx = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME")], "test"));
-        ctx.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         ctx.Items[Autheris.Domain.Security.SecurityPrincipalContext.ItemKey] = new Autheris.Domain.Security.SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ME"),

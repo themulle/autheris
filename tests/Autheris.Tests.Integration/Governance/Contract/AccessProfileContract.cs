@@ -24,13 +24,15 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: reads return only the rows their key addresses.
         if (!Store.IsAvailable) return;
-        var p = await NewProfileAsync(MaskingPolicyMode.Strict, legacyUsers: ["tenant-iso-user"]);
+        var p = await NewProfileAsync(MaskingPolicyMode.Strict);
+        var group = Id("grp");
+        await Repo.AssignProfileAsync(p.ProfileId, Group(group));
 
-        (await Repo.GetProfileAsync(p.ProfileId)).ShouldBeNull();
-        (await Repo.GetAllProfilesAsync()).ShouldBeEmpty();
-        (await Repo.GetProfilesForSubjectAsync("tenant-iso-user")).ShouldBeEmpty();
-        (await Repo.GetProfilesForSubjectsAsync(["tenant-iso-user"], [], [])).ShouldBeEmpty();
+        (await Repo.GetProfileAsync(Id("missing"))).ShouldBeNull();
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [Id("other-grp")], [])).ShouldNotContain(p.ProfileId);
+        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [])).ShouldContain(p.ProfileId);
         (await Repo.GetProfileAsync(p.ProfileId)).ShouldNotBeNull();
     }
 
@@ -38,13 +40,14 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: writes addressing another key leave the stored rows untouched.
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Default);
         var group = Id("grp");
         await Repo.AssignProfileAsync(p.ProfileId, Group(group));
 
-        (await Repo.DeleteProfileAsync(p.ProfileId)).ShouldBeFalse();
-        (await Repo.RemoveAssignmentAsync(p.ProfileId, AccessProfileSubjectType.Group, group)).ShouldBeFalse();
+        (await Repo.DeleteProfileAsync(Id("missing"))).ShouldBeFalse();
+        (await Repo.RemoveAssignmentAsync(p.ProfileId, AccessProfileSubjectType.Group, Id("other-grp"))).ShouldBeFalse();
 
         var read = (await Repo.GetProfileAsync(p.ProfileId))!;
         read.Assignments.Select(a => a.Subject).ShouldBe([group]);
@@ -55,12 +58,11 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a blank profile key is refused instead.
         if (!Store.IsAvailable) return;
 
-        Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetProfileAsync("p"));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAllProfilesAsync());
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetProfilesForSubjectsAsync(["u"], [], []));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteProfileAsync(" "));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.DecideAssignmentAsync(" ", Guid.NewGuid(), true, "admin2", null, ProfileDecisionAudit.Entry()));
     }
 
     [RequiresContainerRuntimeFact]
@@ -217,9 +219,7 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         read.ShouldNotBeNull();
         read.Name.ShouldBe(p.Name);
         read.Assignments.Select(a => a.Subject).ShouldBe(["alice", "bob"], ignoreOrder: true);
-        (await Repo.GetProfileAsync(p.ProfileId)).ShouldBeNull();
         (await Repo.GetAllProfilesAsync()).Select(x => x.ProfileId).ShouldContain(p.ProfileId);
-        (await Repo.GetAllProfilesAsync()).Select(x => x.ProfileId).ShouldNotContain(p.ProfileId);
     }
 
     [RequiresContainerRuntimeFact]
@@ -257,13 +257,12 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task SubjectMatch_IsCaseInsensitive_AndTenantScoped()
+    public async Task SubjectMatch_IsCaseInsensitive()
     {
         if (!Store.IsAvailable) return;
         var p = await NewProfileAsync(MaskingPolicyMode.Default, legacyUsers: ["S-1-5-21-Alice"]);
 
         (await Repo.GetProfilesForSubjectAsync("s-1-5-21-ALICE")).Select(x => x.ProfileId).ShouldContain(p.ProfileId);
-        (await Repo.GetProfilesForSubjectAsync("S-1-5-21-Alice")).ShouldBeEmpty();
         (await Repo.GetProfilesForSubjectAsync("S-1-5-21-Nobody")).ShouldBeEmpty();
     }
 
@@ -322,12 +321,11 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
         var role = Id("role");
         await Repo.AssignProfileAsync(p.ProfileId, Group(group));
         await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => Repo.AssignProfileAsync(
-p.ProfileId, new AccessProfileAssignment { Subject = role, SubjectType = AccessProfileSubjectType.Role, CreatedBy = "admin1" }));
+            p.ProfileId, new AccessProfileAssignment { Subject = role, SubjectType = AccessProfileSubjectType.Role, CreatedBy = "admin1" }));
 
         Ids(await Repo.GetProfilesForSubjectsAsync([], [group.ToUpperInvariant()], [])).ShouldContain(p.ProfileId);
         Ids(await Repo.GetProfilesForSubjectsAsync([], [], [role])).ShouldNotContain(p.ProfileId);
         Ids(await Repo.GetProfilesForSubjectsAsync([group, role], [], [])).ShouldNotContain(p.ProfileId);
-        Ids(await Repo.GetProfilesForSubjectsAsync([], [group], [role])).ShouldNotContain(p.ProfileId);
         (await Repo.GetProfilesForSubjectsAsync([], [], [])).ShouldBeEmpty();
     }
 
@@ -413,19 +411,6 @@ p.ProfileId, new AccessProfileAssignment { Subject = role, SubjectType = AccessP
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task Decide_ForeignTenantId_NotFound()
-    {
-        if (!Store.IsAvailable) return;
-        var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
-        var pending = await Repo.AssignProfileAsync(p.ProfileId, Group(Id("grp"), "admin1"));
-
-        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.DecideAssignmentAsync(p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry()));
-        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.DecideAssignmentAsync(p.ProfileId, Guid.NewGuid(), true, "admin2", null, ProfileDecisionAudit.Entry()));
-        (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.Single().Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
-    }
-
-    [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
     public async Task ListPending_ReturnsOnlyPendingUnmasked()
     {
         if (!Store.IsAvailable) return;
@@ -441,17 +426,6 @@ p.ProfileId, new AccessProfileAssignment { Subject = role, SubjectType = AccessP
         page.Items.Select(i => i.Assignment.Id).ShouldContain(open.Id);
         page.Items.Select(i => i.Assignment.Id).ShouldNotContain(decided.Id);
         page.Items.ShouldAllBe(i => i.Assignment.Status == AccessProfileAssignmentStatus.Pending && i.Profile.MaskingMode == MaskingPolicyMode.Unmasked);
-    }
-
-    [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
-    public async Task ListPending_NeverReturnsOtherTenant()
-    {
-        if (!Store.IsAvailable) return;
-        var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
-        var pending = await Repo.AssignProfileAsync(p.ProfileId, Group(Id("grp"), "admin1"));
-
-        (await Repo.ListPendingAssignmentsAsync(500)).Items.Select(i => i.Assignment.Id).ShouldNotContain(pending.Id);
     }
 
     [RequiresContainerRuntimeFact]

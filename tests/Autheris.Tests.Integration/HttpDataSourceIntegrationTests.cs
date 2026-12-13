@@ -79,7 +79,6 @@ public sealed class HttpDataSourceIntegrationTests : IClassFixture<HttpDataSourc
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseSetting("Gateway:Tenancy:DefaultTenantId");
             builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
             // the seeded table domains and their logical sources must all be enabled (issue #1640)
             builder.UseSetting("Gateway:DataSources:Allowlist:0", "crm");

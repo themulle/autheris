@@ -18,6 +18,7 @@ public sealed class AuthPluginRoleEscalationTests
         {
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
+            ExistingRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };

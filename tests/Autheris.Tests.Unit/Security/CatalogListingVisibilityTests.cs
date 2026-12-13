@@ -24,17 +24,18 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// Befund 3.4 / Wunsch 9: the Iceberg REST catalog and Arrow Flight SQL listed every table of the caller's tenant without
+/// Befund 3.4 / Wunsch 9: the Iceberg REST catalog and Arrow Flight SQL listed every table of the catalog without
 /// looking at consents. They now apply the same catalog visibility as the GraphQL <c>catalog</c> field and MCP:
-/// a table is listed only with an active Allow consent; GovernanceAdmin and ClusterAdmin see everything.
+/// a table is listed only with an active Allow consent; GovernanceAdmin and GatewayAdmin see everything.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class CatalogListingVisibilityTests
 {
+    private const string Catalog = "lake";
     private const string AnalystSid = "S-1-5-21-ANALYST";
 
-    private static readonly TableIdentifier OrdersId = new("raw", "orders");
-    private static readonly TableIdentifier SalariesId = new("hr", "salaries");
+    private static readonly TableIdentifier OrdersId = new(Catalog, "raw", "orders");
+    private static readonly TableIdentifier SalariesId = new(Catalog, "hr", "salaries");
 
     private static TableMetadata Lakehouse(TableIdentifier id) => new()
     {
@@ -44,7 +45,7 @@ public sealed class CatalogListingVisibilityTests
     };
 
     private static ClaimsPrincipal User(params string[] roles) => new(new ClaimsIdentity(
-        new[] { new Claim(ClaimTypes.PrimarySid, AnalystSid), new Claim("tenant_id") }
+        new[] { new Claim(ClaimTypes.PrimarySid, AnalystSid) }
             .Concat(roles.Select(r => new Claim(ClaimTypes.Role, r))),
         "Bearer"));
 
@@ -98,9 +99,9 @@ public sealed class CatalogListingVisibilityTests
     {
         var service = Iceberg(Consents(AllowOrders()));
 
-        (await service.ListNamespacesAsync(User())).ShouldBe(["raw"]);
-        (await service.ListTablesAsync("raw", User())).ShouldBe(["orders"]);
-        (await service.ListTablesAsync("hr", User())).ShouldBeEmpty();
+        (await service.ListNamespacesAsync(Catalog, User())).ShouldBe(["raw"]);
+        (await service.ListTablesAsync(Catalog, "raw", User())).ShouldBe(["orders"]);
+        (await service.ListTablesAsync(Catalog, "hr", User())).ShouldBeEmpty();
     }
 
     [Fact]
@@ -108,7 +109,7 @@ public sealed class CatalogListingVisibilityTests
     {
         var service = Iceberg(Consents());
 
-        (await service.ListNamespacesAsync(User())).ShouldBeEmpty();
+        (await service.ListNamespacesAsync(Catalog, User())).ShouldBeEmpty();
     }
 
     [Fact]
@@ -116,7 +117,7 @@ public sealed class CatalogListingVisibilityTests
     {
         var service = Iceberg(null);
 
-        (await service.ListTablesAsync("raw", User())).ShouldBeEmpty();
+        (await service.ListTablesAsync(Catalog, "raw", User())).ShouldBeEmpty();
     }
 
     [Fact]
@@ -125,7 +126,7 @@ public sealed class CatalogListingVisibilityTests
         var service = Iceberg(Consents());
 
         var ex = await Should.ThrowAsync<SecurityException>(() =>
-            service.LoadTableAsync("raw", "does_not_exist", User()).AsTask());
+            service.LoadTableAsync(Catalog, "raw", "does_not_exist", User()).AsTask());
 
         ex.Message.ShouldBe("Access to table 'raw.does_not_exist' denied by policy.");
     }

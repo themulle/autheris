@@ -8,7 +8,7 @@ using Xunit;
 
 /// <summary>
 /// Issue #1122: startup validation of the provisioning section. The provisioning principal is a dedicated OAuth M2M service
-/// principal (never PAT, OBO or a query principal), one tenant is named, and only schemas of the data source catalog are allowed.
+/// principal (never PAT, OBO or a query principal) and only schemas of the data source catalog are allowed.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class DatabricksProvisioningOptionsValidationTests
@@ -44,7 +44,6 @@ public sealed class DatabricksProvisioningOptionsValidationTests
     [Theory]
     [InlineData("sp-id")]
     [InlineData("SP-ID")]
-    [InlineData("tenant-sp")]
     public void Provisioning_principal_equal_to_a_query_principal_is_rejected(string clientId)
     {
         var options = Options(Provisioning(auth: new DatabricksAuthOptions { ClientId = clientId, ClientSecretRef = "kv://prov" }));
@@ -84,30 +83,6 @@ public sealed class DatabricksProvisioningOptionsValidationTests
 
         var withPat = new DatabricksAuthOptions { ClientId = "prov-sp", ClientSecretRef = "kv://prov", PatRef = "kv://pat" };
         Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(Options(Provisioning(auth: withPat))));
-    }
-
-    [Fact]
-    public void Additional_principals_in_the_provisioning_auth_are_rejected()
-    {
-        var withTenants = new DatabricksAuthOptions
-        {
-            ClientId = "prov-sp",
-            ClientSecretRef = "kv://prov"        };
-        Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(Options(Provisioning(auth: withTenants))));
-
-        var withFallback = new DatabricksAuthOptions { ClientId = "prov-sp", ClientSecretRef = "kv://prov", FallbackToGlobalPrincipal = true };
-        Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(Options(Provisioning(auth: withFallback))));
-    }
-
-    [Theory]
-    [InlineData()]
-    [InlineData()]
-    [InlineData()]
-    [InlineData()]
-    public void Missing_or_invalid_tenant_is_rejected()
-    {
-        Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(Options(Provisioning())))
-            .Message.ShouldContain("Tenant");
     }
 
     [Theory]
@@ -209,11 +184,7 @@ public sealed class DatabricksProvisioningOptionsValidationTests
     public static TheoryData<DatabricksAuthOptions> PatQueryAuth => new()
     {
         new DatabricksAuthOptions { Mode = DatabricksAuthMode.Pat, PatRef = "kv://pat" },
-        new DatabricksAuthOptions { ClientId = "q-sp", ClientSecretRef = "kv://q", PatRef = "kv://pat" },
-        new DatabricksAuthOptions
-        {
-            ClientId = "q-sp",
-            ClientSecretRef = "kv://q"        }
+        new DatabricksAuthOptions { ClientId = "q-sp", ClientSecretRef = "kv://q", PatRef = "kv://pat" }
     };
 
     [Theory]
@@ -331,8 +302,7 @@ public sealed class DatabricksProvisioningOptionsValidationTests
                         {
                             Mode = DatabricksAuthMode.OAuthM2M,
                             ClientId = "sp-id",
-                            ClientSecretRef = "kv://dbx-sp-secret",
-                            FallbackToGlobalPrincipal = true
+                            ClientSecretRef = "kv://dbx-sp-secret"
                         },
                         Provisioning = provisioning
                     }

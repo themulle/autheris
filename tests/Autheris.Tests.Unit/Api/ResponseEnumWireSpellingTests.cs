@@ -82,7 +82,7 @@ public sealed class ResponseEnumWireSpellingTests
         await service.RegisterRuleAsync(new FieldSunsettingRule(
             Guid.NewGuid(), "Users", "legacy_phone", start, start.AddDays(10), "phone_e164", "E.164", TimeSpan.FromDays(2), 0, 0, 426));
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-WIRE"), new Claim("tenant_id", "acme"), new Claim(ClaimTypes.Role, "acme:GovernanceAdmin")],
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-WIRE"), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
             "Bearer"));
         var context = new DefaultHttpContext
         {
@@ -90,7 +90,6 @@ public sealed class ResponseEnumWireSpellingTests
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
         };
         context.Response.Body = new MemoryStream();
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("acme");
         context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
 
         var result = await GovernanceEndpoints.EvaluateSunsettingAsync(

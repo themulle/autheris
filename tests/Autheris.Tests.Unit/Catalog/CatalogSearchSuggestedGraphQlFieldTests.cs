@@ -32,7 +32,7 @@ public sealed class CatalogSearchSuggestedGraphQlFieldTests
     private readonly ICatalogSearchEngine _engine = Substitute.For<ICatalogSearchEngine>();
     private readonly GatewayOptions _options = new()
     {
-        Catalog = new DataCatalogOptions { SharedTables = ["fleet-ops.raw_v2.gps_position", "fleet-ops.lake.gps_position_files"] }
+        Catalog = new DataCatalogOptions()
     };
 
     public CatalogSearchSuggestedGraphQlFieldTests()

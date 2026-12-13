@@ -73,7 +73,7 @@ public sealed class GraphQlProcedureExistenceOracleSecurityTests
             Mode: ProcedureMode.Read,
             DataSource: "hrdb",
             Parameters: [new ProcedureParameter("year", "int", typeof(int), IsRequired: true)],
-            ContextBindings: [new ProcedureContextBinding(ProcedureContextKey.TenantId, "TenantId")],
+            ContextBindings: [],
             RlsMode: ProcedureRlsMode.SessionContext,
             ResultTable: "hr.employees",
             ClearedResultColumns: ["department", "headcount"],

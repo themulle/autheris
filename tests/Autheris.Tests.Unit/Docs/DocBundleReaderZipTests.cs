@@ -43,7 +43,7 @@ public sealed class DocBundleReaderZipTests
     private static ParsedDocBundle Read(byte[] zip)
     {
         using var stream = new MemoryStream(zip);
-        return DocBundleReader.Read(new DocWriter("S-1"), "restore-app", stream, new DocsOptions(), NullLogger.Instance);
+        return DocBundleReader.Read(new DocWriter(false, "S-1"), "restore-app", stream, new DocsOptions(), NullLogger.Instance);
     }
 
     [Fact]

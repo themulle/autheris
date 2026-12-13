@@ -151,15 +151,4 @@ public sealed class TypedAccessDecisionTests
         residual.MandatoryRowPredicateSql.ShouldBeNull();
         residual.RequireTypedRowPolicy().IsAllowed.ShouldBeTrue();
     }
-
-    [Fact]
-    public void TenantPredicate_IsBoundParameter()
-    {
-        var factory = new RowPolicyFactory(Renderer);
-
-        var text = policy.Project();
-        text.Sql.ShouldContain("tenant_id");
-        text.Sql.ShouldNotContain("acme");
-        text.Parameters.Values.ShouldContain("acme");
-    }
 }

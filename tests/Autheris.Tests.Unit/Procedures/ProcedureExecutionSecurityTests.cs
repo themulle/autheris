@@ -142,7 +142,7 @@ public partial class ProcedureExecutionSecurityTests
     {
         var claims = new List<Claim> { new(claimType, value) };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
-        return Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "test")));
+        return Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "test")));
     }
 
     private static ClaimsPrincipal Anonymous() => new(new ClaimsIdentity());
@@ -564,9 +564,9 @@ public partial class ProcedureExecutionSecurityTests
     }
 
     [Theory]
-    [InlineData("primary", "S-1-5-21-1001", "tenant-a|s-1-5-21-1001|sales.orders")]
-    [InlineData("sub", "user-sub-7", "tenant-a|user-sub-7|sales.orders")]
-    [InlineData("anonymous", "", "tenant-a|anonymous|sales.orders")]
+    [InlineData("primary", "S-1-5-21-1001", "s-1-5-21-1001|sales.orders")]
+    [InlineData("sub", "user-sub-7", "user-sub-7|sales.orders")]
+    [InlineData("anonymous", "", "anonymous|sales.orders")]
     [Trait("Category", "Security")]
     public async Task T_PROC152_07_Lease_KeyEqualsSqlPathKey_PrimarySidThenSubThenAnonymous(string kind, string value, string expectedKey)
     {
@@ -595,7 +595,7 @@ public partial class ProcedureExecutionSecurityTests
         var user = Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001"), new Claim("sub", "other")], "test")));
         await Run(e, user: user);
-        e.Gate.Calls.Single().Key.ShouldBe("tenant-a|s-1-5-21-1001|sales.orders");
+        e.Gate.Calls.Single().Key.ShouldBe("s-1-5-21-1001|sales.orders");
     }
 
     [Fact]

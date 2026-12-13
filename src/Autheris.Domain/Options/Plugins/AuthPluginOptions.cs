@@ -32,6 +32,8 @@ public sealed class AuthPluginOptions
     /// <summary>Role names that authentication plugins are never permitted to grant.</summary>
     public List<string> ProhibitedRoles { get; init; } =
     [
+        "GatewayAdmin",
+        "PlatformAdmin",
         "ClusterAdmin",
         "GovernanceAdmin",
         "TenantAdmin"

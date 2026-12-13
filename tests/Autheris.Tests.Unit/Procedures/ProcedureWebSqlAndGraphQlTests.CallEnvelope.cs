@@ -33,8 +33,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("sub", sid),
-            new("tid")
+            new("sub", sid)
         };
         return PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth")));
     }
@@ -485,7 +484,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
             var facts = doc.RootElement.GetProperty("datasetFacts");
             facts.GetProperty("truncated").GetBoolean().ShouldBeFalse();
             var entry = facts.GetProperty("tables")[0];
-            // #1762: the fact names the product by its short name, never with the tenant schema.
+            // #1762: the fact names the product by its short name, never with the internal product schema.
             entry.GetProperty("dataset").GetString().ShouldBe(
                 Autheris.Application.Catalog.CatalogObjectNames.ShortName(productObjectId).ToLowerInvariant());
             entry.GetProperty("tags").EnumerateArray().Select(t => t.GetString()).ShouldBe(["reviewed", "finance"]);

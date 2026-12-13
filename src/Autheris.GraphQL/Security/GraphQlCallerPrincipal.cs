@@ -101,7 +101,8 @@ public static class GraphQlCallerPrincipal
             userSid,
             groupSids,
             roles,
-            isGovernanceAdmin);
+            isGovernanceAdmin,
+            IsGatewayAdmin: GatewayAdminPolicy.IsGatewayAdmin(principal));
     }
 
     public static void SetMcpSessionState(

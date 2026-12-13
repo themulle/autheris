@@ -64,7 +64,6 @@ public sealed class RequiredConstructorCompositionTests
     {
         var ctor = typeof(ODataHandler).GetConstructors(BindingFlags.Public | BindingFlags.Instance).ShouldHaveSingleItem();
         using var memoryCache = new MemoryCache(new MemoryCacheOptions());
-        var tenantResolver = new TenantResolver(() => new TenancyOptions(), null, NullLogger<TenantResolver>.Instance);
         object[] ValidArgs() =>
         [
             new InMemoryTableMetadataRepository(),
@@ -73,14 +72,13 @@ public sealed class RequiredConstructorCompositionTests
             new TestHostEnvironment(Environments.Production),
             memoryCache,
             StaticCatalogVersionProvider.Instance,
-            tenantResolver,
             PermissiveDataSourceOptionsResolver.Instance,
             new IngressTransportContext(),
             DenyAllODataQueryPolicyEnforcer.Instance
         ];
 
         var parameters = ctor.GetParameters();
-        parameters.Length.ShouldBe(10);
+        parameters.Length.ShouldBe(9);
 
         for (var i = 0; i < parameters.Length; i++)
         {

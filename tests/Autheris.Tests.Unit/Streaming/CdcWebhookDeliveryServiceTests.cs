@@ -62,7 +62,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         public Task<int> PurgeAsync(DateTimeOffset deliveredBefore, DateTimeOffset deadBefore, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
-    /// <summary>Mimics the real enforcer's contract: tenant claim must match, a configurable deny set, and masks forbidden columns.</summary>
+    /// <summary>Mimics the real enforcer's contract: a configurable deny set, and masks forbidden columns.</summary>
     private sealed class FakeEnforcer : IStreamRlsPolicyEnforcer
     {
         public bool Deny { get; set; }
@@ -182,7 +182,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
     }
 
     private static CdcEvent Event(
-string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = null) =>
+        string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = null) =>
         new(eventId, Orders, CdcOperation.Insert, null,
             after ?? new Dictionary<string, object?> { ["id"] = 7, ["name"] = "visible", ["ssn"] = "123-45-6789" }, Now);
 
@@ -261,7 +261,7 @@ string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = 
     }
 
     [Fact]
-    public async Task Service_EvaluatesAsCreatorSnapshot_WithTenantFromSubscription()
+    public async Task Service_EvaluatesAsCreatorSnapshot()
     {
         var f = new Fixture();
         await f.AddSubscription(sid: "S-1-5-21-CREATOR");
@@ -270,7 +270,6 @@ string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = 
 
         var principal = f.Enforcer.Principals.ShouldHaveSingleItem();
         principal.GetUserSid()!.Value.Value.ShouldBe("S-1-5-21-CREATOR");
-        principal.FindFirst("tenant_id")!.Value.ShouldBe("tenant-a");
     }
 
     [Fact]
@@ -288,34 +287,7 @@ string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = 
     }
 
     [Fact]
-    public async Task Service_DoesNotDeliver_CrossTenantEvent()
-    {
-        var f = new Fixture();
-        await f.AddSubscription();
-
-        await f.Create().ProcessEventAsync(Event(), default);
-
-        f.Outbox.Rows.ShouldBeEmpty();
-        f.Enforcer.Principals.ShouldBeEmpty(); // not even evaluated: the tenant-scoped lookup finds nothing
-    }
-
-    [Fact]
-    public async Task Service_DoesNotDeliver_WhenStoreReturnsForeignTenantSubscription()
-    {
-        var f = new Fixture();
-        var foreign = await f.AddSubscription();
-        var store = Substitute.For<ICloudEventSubscriptionStore>();
-        store.ListSubscriptionsAsync(Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>([foreign]));
-        f.Store = store;
-
-        await f.Create().ProcessEventAsync(Event(), default);
-
-        f.Outbox.Rows.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Service_SubscriptionCache_IsKeyedByTenant()
+    public async Task Service_EnqueuesOneRowPerMatchingSubscription()
     {
         var f = new Fixture();
         await f.AddSubscription(id: "a");
@@ -323,9 +295,8 @@ string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = 
         var service = f.Create();
 
         await service.ProcessEventAsync(Event(eventId: "e1"), default);
-        await service.ProcessEventAsync(Event(eventId: "e2"), default);
 
-        f.Outbox.Rows.Select(r => r.SubscriptionId).ShouldBe([("a", "tenant-a"), ("b", "tenant-b")], ignoreOrder: true);
+        f.Outbox.Rows.Select(r => r.SubscriptionId).ShouldBe(["a", "b"], ignoreOrder: true);
     }
 
     [Fact]
@@ -342,21 +313,6 @@ string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = 
         f.Time.Advance(TimeSpan.FromSeconds(6));
         await service.ProcessEventAsync(Event(eventId: "e2"), default);
         f.Outbox.Rows.ShouldHaveSingleItem();
-    }
-
-    [Theory]
-    [InlineData()]
-    [InlineData()]
-    [InlineData()]
-    public async Task Service_UntenantedEvent_IsNeverFannedOut()
-    {
-        var f = new Fixture();
-        await f.AddSubscription();
-
-        await f.Create().ProcessEventAsync(Event() with { }, default);
-
-        f.Outbox.Rows.ShouldBeEmpty();
-        f.Enforcer.Principals.ShouldBeEmpty();
     }
 
     [Fact]
@@ -556,21 +512,6 @@ string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = 
 
             yield break;
         }
-    }
-
-    [Fact]
-    public async Task Service_TenantComparison_IsOrdinal_NoCaseFolding()
-    {
-        var f = new Fixture();
-        var sub = await f.AddSubscription();
-        var store = Substitute.For<ICloudEventSubscriptionStore>();
-        store.ListSubscriptionsAsync(Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>([sub]));
-        f.Store = store;
-
-        await f.Create().ProcessEventAsync(Event(), default);
-
-        f.Outbox.Rows.ShouldBeEmpty();
     }
 
     [Fact]

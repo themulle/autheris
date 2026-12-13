@@ -25,7 +25,6 @@ using Xunit;
 /// <summary>Golden queries from dbt <c>meta.golden_queries</c>: validation, sanitising, caps, replacement per dataset and zero-value diagnostics.</summary>
 public sealed class GoldenQueryMetaImportTests
 {
-    private const string TenantA = "tenant-a";
     private static readonly TableIdentifier OrdersId = new("warehouse", "dbo", "orders");
     private static readonly Guid OrdersTableId = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
@@ -256,17 +255,6 @@ public sealed class GoldenQueryMetaImportTests
     }
 
     [Fact]
-    [Trait("Category", "Security")]
-    public async Task Entries_are_stored_under_the_table_owner_tenant()
-    {
-        var fixture = new Fixture();
-
-        await fixture.SyncAsync(Manifest([Entry("Open orders", "{ orders { id } }")]));
-
-        fixture.Store.Tenants.ShouldBe([TenantA]);
-    }
-
-    [Fact]
     public async Task Without_repository_nothing_is_stored_and_sync_succeeds()
     {
         var fixture = new Fixture(withStore: false);
@@ -274,110 +262,6 @@ public sealed class GoldenQueryMetaImportTests
         var result = await fixture.SyncAsync(Manifest([Entry("Open orders", "{ orders { id } }")]));
 
         result.Success.ShouldBeTrue();
-        fixture.Store.ReplaceCalls.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task Tables_without_golden_queries_and_no_default_tenant_emit_zero_tenant_unresolved_warnings()
-    {
-        var fixture = new Fixture();
-        fixture.Tables.Seed(new TableMetadata
-        {
-            Identifier = new TableIdentifier("warehouse", "dbo", "customers"),
-            Table = new Table
-            {
-                Id = Guid.Parse("22222222-2222-2222-2222-222222222222"),
-                SourceName = "warehouse",
-                SchemaName = "dbo",
-                TableName = "customers",
-                SourceType = "PostgreSql",
-                IsActive = true
-            },
-            Columns = [new TableColumn { ColumnName = "id", DataType = "int" }],
-            PrimaryKeyColumns = ["id"]        });
-
-        var manifest = """
-        {
-          "metadata": { "dbt_version": "1.8.0" },
-          "nodes": {
-            "model.proj.orders": {
-              "name": "orders", "database": "warehouse", "schema": "dbo", "description": "orders",
-              "config": { "materialized": "table", "meta": {} },
-              "columns": {
-                "id": { "name": "id", "data_type": "int", "meta": {}, "tags": [] }
-              },
-              "depends_on": { "nodes": [] }
-            },
-            "model.proj.customers": {
-              "name": "customers", "database": "warehouse", "schema": "dbo", "description": "customers",
-              "config": { "materialized": "table" },
-              "columns": {
-                "id": { "name": "id", "data_type": "int", "meta": {}, "tags": [] }
-              },
-              "depends_on": { "nodes": [] }
-            }
-          }
-        }
-        """;
-
-        var result = await fixture.SyncAsync(manifest);
-
-        result.Success.ShouldBeTrue();
-        result.Warnings.ShouldNotContain(w => w.Contains("TENANT_UNRESOLVED", StringComparison.Ordinal));
-        fixture.Logger.Messages.ShouldNotContain(m => m.Contains("TENANT_UNRESOLVED", StringComparison.Ordinal));
-        fixture.Store.ReplaceCalls.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task Explicit_golden_queries_without_resolved_tenant_emit_tenant_unresolved_warning()
-    {
-        var fixture = new Fixture();
-        fixture.Tables.Seed(new TableMetadata
-        {
-            Identifier = new TableIdentifier("warehouse", "dbo", "customers"),
-            Table = new Table
-            {
-                Id = Guid.Parse("22222222-2222-2222-2222-222222222222"),
-                SourceName = "warehouse",
-                SchemaName = "dbo",
-                TableName = "customers",
-                SourceType = "PostgreSql",
-                IsActive = true
-            },
-            Columns = [new TableColumn { ColumnName = "id", DataType = "int" }],
-            PrimaryKeyColumns = ["id"]        });
-
-        // customers omits meta.golden_queries -> skipped silently; orders explicitly declares golden_queries -> warns once for orders.
-        var manifest = """
-        {
-          "metadata": { "dbt_version": "1.8.0" },
-          "nodes": {
-            "model.proj.orders": {
-              "name": "orders", "database": "warehouse", "schema": "dbo", "description": "orders",
-              "config": { "materialized": "table", "meta": { "golden_queries": [ { "title": "Open", "query": "{ orders { id } }" } ] } },
-              "columns": {
-                "id": { "name": "id", "data_type": "int", "meta": {}, "tags": [] }
-              },
-              "depends_on": { "nodes": [] }
-            },
-            "model.proj.customers": {
-              "name": "customers", "database": "warehouse", "schema": "dbo", "description": "customers",
-              "config": { "materialized": "table", "meta": {} },
-              "columns": {
-                "id": { "name": "id", "data_type": "int", "meta": {}, "tags": [] }
-              },
-              "depends_on": { "nodes": [] }
-            }
-          }
-        }
-        """;
-
-        var result = await fixture.SyncAsync(manifest);
-
-        var unresolvedWarnings = result.Warnings.Where(w => w.Contains("TENANT_UNRESOLVED", StringComparison.Ordinal)).ToList();
-        unresolvedWarnings.Count.ShouldBe(1);
-        unresolvedWarnings[0].ShouldContain("orders");
-        fixture.Logger.Messages.Count(m => m.Contains("TENANT_UNRESOLVED", StringComparison.Ordinal)).ShouldBe(1);
         fixture.Store.ReplaceCalls.ShouldBe(0);
     }
 
@@ -457,7 +341,8 @@ public sealed class GoldenQueryMetaImportTests
                     SourceType = "PostgreSql",
                     IsActive = true
                 },
-                Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "amount", DataType = "int" }]            });
+                Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "amount", DataType = "int" }]
+            });
             Service = new DbtMetadataIngestionService(
                 new InMemoryProposalRepo(), Tables, new InMemoryLineageStore(),
                 epochRepository: null, gatewayOptions: null, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
@@ -484,11 +369,10 @@ public sealed class GoldenQueryMetaImportTests
 
     internal sealed class FakeGoldenQueryRepository : IGoldenQueryRepository
     {
-        private readonly ConcurrentDictionary<(string Tenant, string TableId, GoldenQuerySource Source), IReadOnlyList<GoldenQueryStoreEntry>> _sets = new();
+        private readonly ConcurrentDictionary<(string TableId, GoldenQuerySource Source), IReadOnlyList<GoldenQueryStoreEntry>> _sets = new();
         private int _replaceCalls;
 
         public int ReplaceCalls => _replaceCalls;
-        public IReadOnlyList<string> Tenants => _sets.Keys.Select(k => k.Tenant).Distinct().ToList();
 
         public IReadOnlyList<GoldenQueryStoreEntry> Stored(string tableId) =>
             _sets.TryGetValue((tableId, GoldenQuerySource.Dbt), out var set) ? set : [];
@@ -503,7 +387,6 @@ public sealed class GoldenQueryMetaImportTests
         public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(CancellationToken ct = default)
         {
             IReadOnlyList<GoldenQueryStoreRecord> rows = _sets
-                .Where(kv => true)
                 .SelectMany(kv => kv.Value.Select(e => new GoldenQueryStoreRecord(
                     Guid.NewGuid().ToString(), kv.Key.TableId, OrdersId.Domain, OrdersId.Schema, OrdersId.TableName, kv.Key.Source,
                     e.SourceKey, e.Title, e.Description, e.QueryText, e.VariablesJson, e.ComputeContentHash(), DateTimeOffset.UtcNow)))

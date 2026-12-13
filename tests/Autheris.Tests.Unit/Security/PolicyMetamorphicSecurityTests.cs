@@ -46,16 +46,16 @@ public sealed class PolicyMetamorphicSecurityTests
         var expectedRight = FunctionalRight.DataExport;
 
         var mapping = new FunctionalRightMapping(
-TestRealm, groupName, expectedRight,
+            TestRealm, groupName, expectedRight,
             ApprovedBy: "approver", ApprovedAt: DateTimeOffset.UtcNow,
             RecertClass: "Standard", CreatedBy: "admin",
             CreatedAt: DateTimeOffset.UtcNow);
 
         repository.GetApprovedMappingsForGroupsAndRolesAsync(
-TestRealm, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            TestRealm, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var input = callInfo.ArgAt<IReadOnlyCollection<string>>(2);
+                var input = callInfo.ArgAt<IReadOnlyCollection<string>>(1);
                 return Task.FromResult<IReadOnlyList<FunctionalRightMapping>>(input.Contains(groupName) ? [mapping] : []);
             });
 
@@ -82,7 +82,7 @@ TestRealm, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
         var sut = new FunctionalRightMapper(repository, Substitute.For<IIdentityRealmRegistry>());
         repository.GetApprovedMappingsForGroupsAndRolesAsync(TestRealm, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => Task.FromResult<IReadOnlyList<FunctionalRightMapping>>(
-                callInfo.ArgAt<IReadOnlyCollection<string>>(2).Count == 0 ? [] : throw new InvalidOperationException("raw claim reached the mapper")));
+                callInfo.ArgAt<IReadOnlyCollection<string>>(1).Count == 0 ? [] : throw new InvalidOperationException("raw claim reached the mapper")));
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.PrimarySid, "user-iso"), new Claim(claimType, "S-1-5-21-1-2-3-1100"), new Claim(ClaimTypes.GroupSid, "S-1-5-21-1-2-3-1100")], "TestAuth"));
@@ -97,7 +97,7 @@ TestRealm, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
     public async Task M_RIGHT_02_CustomerRealmCeilingInvariance_AdminRights_AlwaysFilteredFailClosed(IdentityRealmKind customerKind)
     {
         // Axiom: For any customer realm, even if the database contains approved mappings for
-        // TenantAdmin, ClusterAdmin, GovernanceAdmin or Privileged rights, GetRightsForCallerAsync
+        // GatewayAdmin, GovernanceAdmin or Privileged rights, GetRightsForCallerAsync
         // must strictly filter them out fail-closed.
         var repository = Substitute.For<IFunctionalRightRepository>();
         var realmRegistry = Substitute.For<IIdentityRealmRegistry>();
@@ -106,7 +106,6 @@ TestRealm, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
         // The realm allows the Consumer role, so the standard mapping is within its role bounds (a mapping never exceeds them).
         var customerRealm = new IdentityRealm(
             "ext-customer", customerKind,
-            new TenantBindingSpecification(),
             RealmGroupSource.Resolver, RealmProvisioningMode.None,
             issuers: ["https://customer.auth.com"],
             allowedGatewayRoles: new HashSet<Autheris.Domain.Security.GatewayRole> { Autheris.Domain.Security.GatewayRole.Consumer });
@@ -115,25 +114,20 @@ TestRealm, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
 
         // Poisoned database mappings attempt to give a customer group admin rights
         var adminMapping = new FunctionalRightMapping(
-"ext-customer", "S-1-5-21-1-2-3-1100",             ApprovedBy: "rogue-admin", ApprovedAt: DateTimeOffset.UtcNow,
-            RecertClass: "Privileged", CreatedBy: "rogue-admin",
-            CreatedAt: DateTimeOffset.UtcNow);
-
-        var clusterMapping = new FunctionalRightMapping(
-"ext-customer", "S-1-5-21-1-2-3-1100", FunctionalRight.ClusterAdmin,
+            "ext-customer", "S-1-5-21-1-2-3-1100", FunctionalRight.GatewayAdmin,
             ApprovedBy: "rogue-admin", ApprovedAt: DateTimeOffset.UtcNow,
             RecertClass: "Privileged", CreatedBy: "rogue-admin",
             CreatedAt: DateTimeOffset.UtcNow);
 
         var standardMapping = new FunctionalRightMapping(
-"ext-customer", "S-1-5-21-1-2-3-1100", FunctionalRight.Consumer,
+            "ext-customer", "S-1-5-21-1-2-3-1100", FunctionalRight.Consumer,
             ApprovedBy: "admin", ApprovedAt: DateTimeOffset.UtcNow,
             RecertClass: "Standard", CreatedBy: "admin",
             CreatedAt: DateTimeOffset.UtcNow);
 
         repository.GetApprovedMappingsForGroupsAndRolesAsync(
-"ext-customer", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<FunctionalRightMapping>>([adminMapping, clusterMapping, standardMapping]));
+            "ext-customer", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<FunctionalRightMapping>>([adminMapping, standardMapping]));
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.PrimarySid, "cust-user"), Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim("S-1-5-21-1-2-3-1100")], "TestAuth"));
@@ -144,8 +138,7 @@ TestRealm, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
         rights.ShouldContain(FunctionalRight.Consumer);
 
         // Metamorphic Security Invariance: Administrative rights MUST NEVER leak into customer realms
-        rights.ShouldNotContain();
-        rights.ShouldNotContain(FunctionalRight.ClusterAdmin);
+        rights.ShouldNotContain(FunctionalRight.GatewayAdmin);
         rights.ShouldNotContain(FunctionalRight.GovernanceAdmin);
         rights.ShouldNotContain(FunctionalRight.GovernanceApprove);
     }

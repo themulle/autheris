@@ -39,123 +39,15 @@ public sealed class Issue1091IdentityRemediationTests
     private static readonly string EntraOidA = Guid.Parse("11111111-1111-1111-1111-111111111111").ToString("D");
 
     [Fact]
-    public async Task RoleResolver_Cache_Isolates_Tenants_Sharing_Realm_NonScim_And_Scim()
-    {
-        foreach (var provisioning in new[] { RealmProvisioningMode.Jit, RealmProvisioningMode.Scim })
-        {
-            var providerCalls = 0;
-            var provider = new StubRoleProvider("oidc", (id, _) =>
-            {
-                providerCalls++;
-                var group = true ? $"realm:{SharedRealmId}:grp-a" : $"realm:{SharedRealmId}:grp-b";
-                return Task.FromResult(new ProviderRoleResult(
-                    new HashSet<string>(StringComparer.OrdinalIgnoreCase) { group },
-                    new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                    new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)));
-            });
-
-            var syncStore = new StubScimProvisioningStore(epoch: 2);
-            using var cache = new RoleResolverCache();
-            var resolver = new RoleResolver(
-                [provider],
-                cache,
-                options: Options.Create(new GatewayOptions()),
-                scimProvisioningStore: syncStore);
-            var realm = CreateRealm(SharedRealmId, IdentityRealmKind.GenericOidc, provisioning: provisioning);
-
-            var resA1 = await resolver.ResolveAsync(CreateIdentity("alice", SharedRealmId), realm);
-            var resB1 = await resolver.ResolveAsync(CreateIdentity("alice", SharedRealmId), realm);
-            var resA2 = await resolver.ResolveAsync(CreateIdentity("alice", SharedRealmId), realm);
-
-            providerCalls.ShouldBe(2);
-            resA1.Groups.ShouldBe([$"realm:{SharedRealmId}:grp-a"]);
-            resB1.Groups.ShouldBe([$"realm:{SharedRealmId}:grp-b"]);
-            resA2.Groups.ShouldBe([$"realm:{SharedRealmId}:grp-a"]);
-        }
-    }
-
-    [Fact]
-    public async Task GroupSidResolver_ScimSupplement_Cache_Isolates_Tenants_Sharing_Realm()
-    {
-        var entraRealm = CreateRealm(
-            "entra-shared",
-            IdentityRealmKind.EntraWorkforce,
-            groupSource: RealmGroupSource.Token,
-            provisioning: RealmProvisioningMode.Scim,
-            issuers: ["https://login.microsoftonline.com/22222222-2222-2222-2222-222222222222/v2.0"]);
-
-        var correlator = new StubScimCorrelator("scim-shared-alice");
-        var groupStore = new StubScimGroupStore(tenant => new HashSet<string>(
-            tenant == TenantA ? [WindowsAdSidA] : [WindowsAdSidB],
-            StringComparer.OrdinalIgnoreCase));
-        var syncStore = new StubScimProvisioningStore(epoch: 1, lastContactAt: DateTimeOffset.UtcNow);
-        using var roleCache = new RoleResolverCache();
-
-        var sut = new GroupSidResolver(
-            roleResolver: null,
-            providers: [],
-            options: Options.Create(new GatewayOptions()),
-            scimCorrelator: correlator,
-            scimGroupStore: groupStore,
-            scimProvisioningStore: syncStore,
-            roleCache: roleCache);
-
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim("sub", "alice"),
-            new Claim("iss", entraRealm.Issuers[0]),
-            new Claim("tid", "22222222-2222-2222-2222-222222222222")
-        ], "Entra"));
-
-        var resA = await sut.ResolveAsync(principal, entraRealm, "Bearer", CancellationToken.None);
-        var resB = await sut.ResolveAsync(principal, entraRealm, "Bearer", CancellationToken.None);
-
-        resA.Status.ShouldBe(GroupResolutionStatus.Complete);
-        resB.Status.ShouldBe(GroupResolutionStatus.Complete);
-        resA.GroupSids.Select(s => s.Value).ShouldBe([WindowsAdSidA]);
-        resB.GroupSids.Select(s => s.Value).ShouldBe([WindowsAdSidB]);
-        groupStore.GetEffectiveCalls.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task RoleResolverCache_InvalidateTenant_And_GovernanceEvents_Evict_Only_Target_Tenant()
-    {
-        var notifier = new TestGovernanceChangeNotifier();
-        using var cache = new RoleResolverCache(changeNotifier: notifier);
-
-        var resA = ResolutionWith("realm:r:a");
-        var resB = ResolutionWith("realm:r:b");
-
-        await cache.SetAsync(SharedRealmId, $"role:te3:alice", resA);
-        await cache.SetAsync(SharedRealmId, $"role:te3:alice", resB);
-        await cache.SetAsync(SharedRealmId, $"scim:te1:scim-alice", resA);
-        await cache.SetAsync(SharedRealmId, $"scim:te1:scim-alice", resB);
-
-        await notifier.EmitAsync(new GovernanceChangeEvent(1, null, DateTimeOffset.UtcNow, SubjectKey: "alice", RealmId: SharedRealmId));
-        (await cache.GetAsync(SharedRealmId, $"role:te3:alice")).ShouldBeNull();
-        (await cache.GetAsync(SharedRealmId, $"role:te3:alice")).ShouldNotBeNull();
-
-        await notifier.EmitAsync(new GovernanceChangeEvent(2, null, DateTimeOffset.UtcNow, GroupId: "grp-1"));
-        (await cache.GetAsync(SharedRealmId, $"scim:te1:scim-alice")).ShouldBeNull();
-        (await cache.GetAsync(SharedRealmId, $"scim:te1:scim-alice")).ShouldNotBeNull();
-
-        await cache.SetAsync(SharedRealmId, $"role:talice", resA);
-        cache.InvalidateAll();
-        (await cache.GetAsync(SharedRealmId, $"role:talice")).ShouldBeNull();
-        (await cache.GetAsync(SharedRealmId, $"role:te3:alice")).ShouldNotBeNull();
-    }
-
-    [Fact]
     public async Task RoleResolverCache_Handles_MaxKeyLengths_And_LiteralEpochPrefixUserKeys()
     {
         using var cache = new RoleResolverCache();
-        var maxTenant = new string('a', 64);
         var maxUserKey = new string('u', 256);
         var overUserKey = new string('u', 257);
-        var validScoped = $"scim:t{maxTenant}:e9999999999999999999:{maxUserKey}";
-        var overScoped = $"role:t{overUserKey}";
+        var validScoped = $"scim:e9999999999999999999:{maxUserKey}";
+        var overScoped = $"role:{overUserKey}";
         var literalEpochUserKey = "e0:literal-user";
-        var literalCacheKey = $"role:t{literalEpochUserKey}";
+        var literalCacheKey = $"role:{literalEpochUserKey}";
 
         var sample = ResolutionWith("realm:r:ok");
         await cache.SetAsync(SharedRealmId, validScoped, sample);
@@ -168,30 +60,6 @@ public sealed class Issue1091IdentityRemediationTests
 
         cache.Invalidate(SharedRealmId, literalEpochUserKey);
         (await cache.GetAsync(SharedRealmId, literalCacheKey)).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task RoleResolver_DefaultEmptyTenant_DoesNotShare_L1_Cache_Entries()
-    {
-        var calls = 0;
-        var provider = new StubRoleProvider("oidc", (_, _) =>
-        {
-            calls++;
-            return Task.FromResult(new ProviderRoleResult(
-                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { $"realm:{SharedRealmId}:g{calls}" },
-                new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)));
-        });
-
-        using var cache = new RoleResolverCache();
-        var resolver = new RoleResolver([provider], cache, options: Options.Create(new GatewayOptions()));
-        var realm = CreateRealm(SharedRealmId, IdentityRealmKind.GenericOidc);
-
-        var r1 = await resolver.ResolveAsync(CreateIdentity("alice", default, SharedRealmId), realm);
-        var r2 = await resolver.ResolveAsync(CreateIdentity("alice", default, SharedRealmId), realm);
-
-        calls.ShouldBe(2);
-        r1.Groups.ShouldNotBe(r2.Groups);
     }
 
     [Theory]
@@ -413,88 +281,12 @@ public sealed class Issue1091IdentityRemediationTests
             Task.FromResult<IReadOnlyList<string>>([]);
     }
 
-    private sealed class StubScimCorrelator(string scimUserKey) : IScimIdentityCorrelator
-    {
-        public ValueTask<CorrelationResult> CorrelateAsync(ClaimsPrincipal normalized, IdentityRealm realm, CancellationToken ct = default) =>
-            ValueTask.FromResult(new CorrelationResult(CorrelationStatus.Matched, scimUserKey, "sub"));
-    }
-
-    private sealed class StubScimProvisioningStore(long epoch, DateTimeOffset? lastContactAt = null) : IScimProvisioningStore
-    {
-        public Task AddLockAsync(ScimLock lockEntry, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<bool> IsSubjectLockedAsync(string realmId, string userKey, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<IReadOnlyList<ScimLock>> GetLocksAsync(string realmId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ScimLock>>([]);
-        public Task<ScimLockWindow> CountLocksSinceAsync(string realmId, IReadOnlyList<string> sources, DateTimeOffset sinceUtc, int cap, CancellationToken ct = default) =>
-            Task.FromResult(new ScimLockWindow(0, null));
-        public Task RemoveLockAsync(string realmId, string userKey, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<ScimRealmSyncState?> GetRealmSyncStateAsync(string realmId, CancellationToken ct = default) =>
-            Task.FromResult<ScimRealmSyncState?>(new ScimRealmSyncState(realmId, lastContactAt ?? DateTimeOffset.UtcNow, null, epoch));
-        public Task UpsertRealmSyncStateAsync(string realmId, DateTimeOffset lastContactAt1, DateTimeOffset? lastWriteAt, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<long> IncrementRealmDeprovisionEpochAsync(string realmId, CancellationToken ct = default) => Task.FromResult(epoch + 1);
-    }
-
-    private sealed class StubScimGroupStore(Func<IReadOnlySet<string>> sidsByTenant) : IScimGroupStore
-    {
-        public int GetEffectiveCalls { get; private set; }
-        public Task<ScimGroup?> GetGroupAsync(string realmId, string groupId, CancellationToken ct = default) => Task.FromResult<ScimGroup?>(null);
-        public Task<ScimGroup?> GetGroupByExternalIdAsync(string realmId, string externalId, CancellationToken ct = default) => Task.FromResult<ScimGroup?>(null);
-        public Task<ScimGroup?> GetGroupByObjectSidAsync(string realmId, string objectSid, CancellationToken ct = default) => Task.FromResult<ScimGroup?>(null);
-        public Task<EffectiveScimGroupsResult> GetEffectiveGroupSidsForUserAsync(string realmId, string userKey, int maxDepth = 32, CancellationToken ct = default)
-        {
-            GetEffectiveCalls++;
-            return Task.FromResult(new EffectiveScimGroupsResult(sidsByTenant(), false));
-        }
-        public Task UpsertGroupAsync(ScimGroup group, string realmId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task CreateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default) => Task.CompletedTask;
-        public Task UpdateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<string>> DeleteGroupAsync(string realmId, string groupId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<string>>([]);
-        public Task<IReadOnlyList<ScimGroup>> ListGroupsAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ScimGroup>>([]);
-        public Task AddGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default) => Task.CompletedTask;
-        public Task RemoveGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<string>> GetGroupMembershipsForUserAsync(string realmId, string userKey, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<string>>([]);
-        public Task<IReadOnlyList<string>> GetGroupMembersAsync(string realmId, string groupId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<string>>([]);
-        public Task AddGroupNestingEdgeAsync(string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task RemoveGroupNestingEdgeAsync(string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<string>> GetChildGroupIdsAsync(string realmId, string parentGroupId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<string>>([]);
-        public Task<IReadOnlyList<ScimGroupNestingEdge>> ListGroupNestingEdgesAsync(string realmId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ScimGroupNestingEdge>>([]);
-    }
-
-    private sealed class TestGovernanceChangeNotifier : IGovernanceChangeNotifier
-    {
-        private readonly List<Action<GovernanceChangeEvent>> _handlers = [];
-
-        public Task NotifyAsync(GovernanceChangeEvent change, CancellationToken ct = default) => EmitAsync(change);
-
-        public Task EmitAsync(GovernanceChangeEvent change)
-        {
-            foreach (var h in _handlers)
-            {
-                h(change);
-            }
-
-            return Task.CompletedTask;
-        }
-
-        public IDisposable Subscribe(Action<GovernanceChangeEvent> handler)
-        {
-            _handlers.Add(handler);
-            return new Subscription(_handlers, handler);
-        }
-
-        private sealed class Subscription(List<Action<GovernanceChangeEvent>> handlers, Action<GovernanceChangeEvent> handler) : IDisposable
-        {
-            public void Dispose() => handlers.Remove(handler);
-        }
-    }
-
     private sealed class StubAccessPolicySettingsProvider(IReadOnlyList<string> employeeGroupSids) : IAccessPolicySettingsProvider
     {
         public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default)
         {
             var opts = new AccessPolicyOptions();
-            {
-                opts.Internal.EmployeeGroupSids.AddRange(employeeGroupSids);
-            }
+            opts.Internal.EmployeeGroupSids.AddRange(employeeGroupSids);
 
             return Task.FromResult(AccessPolicy.FromDeploymentDefaults(opts));
         }

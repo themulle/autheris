@@ -93,7 +93,7 @@ public sealed class ForwardAuthHardeningTests
     [Trait("SecurityCondition", "SEC-AUTH-05d")]
     public async Task Prefixed_role_for_other_tenant_is_discarded()
     {
-        var forward = new ForwardAuthOptions { Enabled = true, TrustedProxies = ["10.0.0.1"], TrustUpstreamTenant = true, AllowedTenantIds = ["t1", "t2"], AllowedRoles = ["Analyst"] };
+        var forward = new ForwardAuthOptions { Enabled = true, TrustedProxies = ["10.0.0.1"], AllowedRoles = ["Analyst"] };
 
         var (result, _) = await RunAsync(forward, h =>
         {

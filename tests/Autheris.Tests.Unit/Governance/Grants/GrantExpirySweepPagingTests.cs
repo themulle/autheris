@@ -16,7 +16,7 @@ using Xunit;
 
 /// <summary>
 /// The reminder and timeout sweeps page through all candidates (keyset, bounded per sweep, resumed on the next sweep), so rows
-/// that are not due yet never starve due rows of the same or another tenant.
+/// that are not due yet never starve due rows behind them.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class GrantExpirySweepPagingTests
@@ -85,13 +85,13 @@ public sealed class GrantExpirySweepPagingTests
     public async Task Timeout_sweep_reaches_a_due_request_behind_a_full_page_of_long_timeout_requests()
     {
         var store = new PagingStore();
-        // Tenant A: 600 old requests on a 365-day route, none due.
+        // Table A: 600 old requests on a 365-day route, none due.
         for (var i = 0; i < 600; i++)
         {
             store.Requests.Add(Request(TableA, Now.AddDays(-100).AddMinutes(i)));
         }
 
-        // Tenant B: one newer request on a 30-day route, due.
+        // Table B: one newer request on a 30-day route, due.
         var due = Request(TableB, Now.AddDays(-31));
         var fresh = Request(TableB, Now.AddDays(-29));
         store.Requests.Add(due);
@@ -116,12 +116,12 @@ public sealed class GrantExpirySweepPagingTests
     }
 
     private static GrantExpiryHostedService Service(PagingStore store) =>
-        new(store, new PerTenantRouter(), NullLogger<GrantExpiryHostedService>.Instance, timeProvider: new FakeTimeProvider(Now));
+        new(store, new PerTableRouter(), NullLogger<GrantExpiryHostedService>.Instance, timeProvider: new FakeTimeProvider(Now));
 
     private static Consent Grant(DateTimeOffset validTo, int stage) => new()
     {
         Id = Guid.NewGuid(),
-        TableIdentifier = true ? TableA : TableB,
+        TableIdentifier = TableA,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("S-1-5-21-1001"),
         ValidFrom = validTo.AddDays(-365),
@@ -142,11 +142,11 @@ public sealed class GrantExpirySweepPagingTests
         RequestedValidTo = Now.AddDays(30)
     };
 
-    private sealed class PerTenantRouter : IConsentWorkflowRouter
+    private sealed class PerTableRouter : IConsentWorkflowRouter
     {
         public Task<ConsentWorkflowRouteResolution> ResolveForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(new ConsentWorkflowRouteResolution(
-                ConsentWorkflowMode.Internal, null, 60, true ? 365 : 30, true));
+                ConsentWorkflowMode.Internal, null, 60, table == TableA ? 365 : 30, true, WorkflowRouteScopeKind.Global));
 
         public Task<ConsentWorkflowRouteResolution> ResolveForTablesAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
             ResolveForTableAsync(tables[0], ct);

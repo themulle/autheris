@@ -35,70 +35,74 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: a route of a domain scope never resolves for a table outside that domain, and the event feed of a
+        // workflow system never carries events routed to another system.
         if (!Store.IsAvailable) return;
 
-        var routeA = new ConsentWorkflowRoute(
-"*", ConsentWorkflowMode.Internal,
+        var globalRoute = new ConsentWorkflowRoute(
+            WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal,
             null, 30, 14, true, "admin-a", FixedNow);
-        var routeB = new ConsentWorkflowRoute(
-"*", ConsentWorkflowMode.Internal,
+        var otherDomainRoute = new ConsentWorkflowRoute(
+            WorkflowRouteScopeKind.Domain, "finance", ConsentWorkflowMode.Internal,
             null, 60, 21, true, "admin-b", FixedNow);
-        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(routeA, null);
-        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(routeB, null);
+        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(globalRoute, null);
+        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(otherDomainRoute, null);
 
-        var routesA = await Store.ConsentWorkflowAdmin.ListWorkflowRoutesAsync();
+        var routes = await Store.ConsentWorkflowAdmin.ListWorkflowRoutesAsync();
+        routes.Select(r => r.ScopeKind).Should().BeEquivalentTo([WorkflowRouteScopeKind.Global, WorkflowRouteScopeKind.Domain]);
 
-        var resolvedB = await Store.ConsentWorkflowConfig.ResolveWorkflowRouteAsync(TableOrders);
-        resolvedB.Should().NotBeNull();
-        resolvedB!.MaxDurationDays.Should().Be(60);
+        var resolved = await Store.ConsentWorkflowConfig.ResolveWorkflowRouteAsync(TableOrders);
+        resolved.Should().NotBeNull();
+        resolved!.MaxDurationDays.Should().Be(30);
 
-        await Store.ConsentEventOutbox.AppendAsync(new ConsentEventWrite(
-Guid.NewGuid(), ConsentEventTypes.RequestCreated, "req-a", "{}", FixedNow, null));
-        await Store.ConsentEventOutbox.AppendAsync(new ConsentEventWrite(
-Guid.NewGuid(), ConsentEventTypes.RequestCreated, "req-b", "{}", FixedNow, null));
+        var systemA = NewSystem("workflow-reads-a", ExternalWorkflowSystemRole.Workflow);
+        var systemB = NewSystem("workflow-reads-b", ExternalWorkflowSystemRole.Workflow);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(systemA, null);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(systemB, null);
+        await AppendAsync("req-a", systemA.Id);
+        await AppendAsync("req-b", systemB.Id);
 
-        var feedA = await Store.ConsentEventOutbox.ReadFeedAsync(0, 50);
-        feedA.Events.Should().NotBeEmpty();
-        feedA.Events.Should().OnlyContain(e => true);
+        var feedA = await Store.ConsentEventOutbox.ReadFeedAsync(0, 50, systemA.Id);
+        feedA.Events.Select(e => e.SubjectId).Should().BeEquivalentTo(["req-a"]);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: deleting a route of another scope leaves the stored route and system untouched.
         if (!Store.IsAvailable) return;
 
         var systemId = Guid.NewGuid();
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(new ExternalWorkflowSystem(
             systemId, "ServiceNow-A", "client-a",
             "https://workflow-a.example.com/hook", "protected-a", true, "admin-a", FixedNow, null), null);
+        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
+            WorkflowRouteScopeKind.Domain, "sales", ConsentWorkflowMode.External,
+            systemId, 30, 14, true, "admin-a", FixedNow), null);
 
-        var hijackAttempt = () => Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(new ExternalWorkflowSystem(
-            systemId, "Hijacked", "client-b",
-            "https://workflow-b.example.com/hook", "protected-b", true, "admin-b", FixedNow, null), null);
-        await hijackAttempt.Should().ThrowAsync<UnauthorizedAccessException>();
+        (await Store.ConsentWorkflowAdmin.DeleteWorkflowRouteAsync(WorkflowRouteScopeKind.Domain, "finance")).Should().BeFalse();
 
+        (await Store.ConsentWorkflowAdmin.GetWorkflowRouteAsync(WorkflowRouteScopeKind.Domain, "sales"))!.ExternalSystemId.Should().Be(systemId);
         var storedA = await Store.ConsentWorkflowConfig.GetExternalWorkflowSystemAsync(systemId);
         storedA.Should().NotBeNull();
         storedA!.Name.Should().Be("ServiceNow-A");
-        (await Store.ConsentWorkflowConfig.GetExternalWorkflowSystemAsync(systemId)).Should().BeNull();
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing route or system is refused instead.
         if (!Store.IsAvailable) return;
 
-        var listMissing = () => Store.ConsentWorkflowAdmin.ListWorkflowRoutesAsync();
-        await listMissing.Should().ThrowAsync<ArgumentException>();
+        var routeMissing = () => Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(null!, null);
+        await routeMissing.Should().ThrowAsync<ArgumentException>();
 
-        var feedMissing = () => Store.ConsentEventOutbox.ReadFeedAsync(0, 10);
-        await feedMissing.Should().ThrowAsync<ArgumentException>();
+        var systemMissing = () => Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(null!, null);
+        await systemMissing.Should().ThrowAsync<ArgumentException>();
 
-        var appendMissing = () => Store.ConsentEventOutbox.AppendAsync(new ConsentEventWrite(
-Guid.NewGuid(), ConsentEventTypes.RequestCreated, "sub-1", "{}", FixedNow, null));
-        await appendMissing.Should().ThrowAsync<Autheris.Domain.Exceptions.StoredTenantIntegrityException>();
+        (await Store.ConsentWorkflowAdmin.ListWorkflowRoutesAsync()).Should().BeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -107,7 +111,7 @@ Guid.NewGuid(), ConsentEventTypes.RequestCreated, "sub-1", "{}", FixedNow, null)
         if (!Store.IsAvailable) return;
 
         var route = new ConsentWorkflowRoute(
-WorkflowRouteScopeKind.Domain, "sales", ConsentWorkflowMode.Internal,
+            WorkflowRouteScopeKind.Domain, "sales", ConsentWorkflowMode.Internal,
             null, 45, 14, true, "admin-a", FixedNow);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route, null);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route with { MaxDurationDays = 30 }, null);
@@ -129,9 +133,11 @@ WorkflowRouteScopeKind.Domain, "sales", ConsentWorkflowMode.Internal,
             "https://owner-a.example.com/hook", "secret-a", true, "admin-a", FixedNow, null);
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(original, null);
 
-        var crossTenant = () => Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(
-            original with { Name = "Conflicting-Tenant" }, null);
-        await crossTenant.Should().ThrowAsync<UnauthorizedAccessException>();
+        // A create (expected version 0) over an existing system is a conflict and never overwrites the stored row.
+        var conflictingCreate = () => Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(
+            original with { Name = "Conflicting-Create" }, 0);
+        await conflictingCreate.Should().ThrowAsync<Autheris.Application.Common.ResourcePreconditionFailedException>();
+        (await Store.ConsentWorkflowConfig.GetExternalWorkflowSystemAsync(systemId))!.Name.Should().Be("Sys-Owner-A");
 
         var remaining = await Store.GrantExpiry.GetGrantsWithPendingReminderAsync(FixedNow, FixedNow.AddDays(30), 10);
         remaining.Should().NotBeNull();
@@ -177,16 +183,16 @@ WorkflowRouteScopeKind.Domain, "sales", ConsentWorkflowMode.Internal,
         if (!Store.IsAvailable) return;
 
         var route = new ConsentWorkflowRoute(
-WorkflowRouteScopeKind.Domain, "owner-soft-delete", ConsentWorkflowMode.Internal,
+            WorkflowRouteScopeKind.Domain, "owner-soft-delete", ConsentWorkflowMode.Internal,
             null, 30, 14, true, "admin-a", FixedNow);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route, null);
 
         var deleted = await Store.ConsentWorkflowAdmin.DeleteWorkflowRouteAsync(
-WorkflowRouteScopeKind.Domain, "owner-soft-delete");
+            WorkflowRouteScopeKind.Domain, "owner-soft-delete");
         deleted.Should().BeTrue();
 
         var afterDelete = await Store.ConsentWorkflowAdmin.GetWorkflowRouteAsync(
-WorkflowRouteScopeKind.Domain, "owner-soft-delete");
+            WorkflowRouteScopeKind.Domain, "owner-soft-delete");
         afterDelete.Should().BeNull();
     }
 
@@ -196,12 +202,12 @@ WorkflowRouteScopeKind.Domain, "owner-soft-delete");
 
     private Task<long> AppendAsync(string subject, Guid? routedSystem) =>
         Store.ConsentEventOutbox.AppendAsync(new ConsentEventWrite(
-Guid.NewGuid(), ConsentEventTypes.RequestCreated, subject, "{}", FixedNow, routedSystem));
+            Guid.NewGuid(), ConsentEventTypes.RequestCreated, subject, "{}", FixedNow, routedSystem));
 
-    /// <summary>A 500-row feed read over a backlog above 200 events excludes other systems and tenants; the checkpoint is the highest seq.</summary>
+    /// <summary>A 500-row feed read over a backlog above 200 events excludes other systems; the checkpoint is the highest seq.</summary>
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task Feed_page_above_200_events_excludes_other_systems_and_tenants()
+    public async Task Feed_page_above_200_events_excludes_other_systems()
     {
         if (!Store.IsAvailable) return;
 
@@ -244,27 +250,25 @@ Guid.NewGuid(), ConsentEventTypes.RequestCreated, subject, "{}", FixedNow, route
     }
 
     /// <summary>
-    /// Issue #1161: every enabled observer of the event's tenant gets a delivery, for unrouted and routed events alike; the routed
-    /// workflow system keeps receiving only its own events; observers of another tenant and disabled observers receive nothing.
+    /// Issue #1161: every enabled observer gets a delivery, for unrouted and routed events alike; the routed workflow system keeps
+    /// receiving only its own events; disabled observers receive nothing.
     /// </summary>
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task Observers_receive_every_event_of_their_tenant_only()
+    public async Task Observers_receive_every_event_and_workflows_only_their_own()
     {
         if (!Store.IsAvailable) return;
 
         var observerA = NewSystem("observer-a", ExternalWorkflowSystemRole.Observer);
         var disabledObserverA = NewSystem("observer-a-off", ExternalWorkflowSystemRole.Observer, enabled: false);
         var workflowA = NewSystem("workflow-a", ExternalWorkflowSystemRole.Workflow);
-        var observerB = NewSystem("observer-b", ExternalWorkflowSystemRole.Observer);
-        foreach (var system in new[] { observerA, disabledObserverA, workflowA, observerB })
+        foreach (var system in new[] { observerA, disabledObserverA, workflowA })
         {
             await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(system, null);
         }
 
         await AppendAsync("internal-request", null);
         await AppendAsync("routed-request", workflowA.Id);
-        await AppendAsync("other-tenant-request", null);
 
         var observerFeed = await Store.ConsentEventOutbox.ReadFeedAsync(0, 50, observerA.Id);
         observerFeed.Events.Select(e => e.SubjectId).Should().BeEquivalentTo(["internal-request", "routed-request"]);
@@ -273,9 +277,6 @@ Guid.NewGuid(), ConsentEventTypes.RequestCreated, subject, "{}", FixedNow, route
         workflowFeed.Events.Select(e => e.SubjectId).Should().BeEquivalentTo(["routed-request"]);
 
         (await Store.ConsentEventOutbox.ReadFeedAsync(0, 50, disabledObserverA.Id)).Events.Should().BeEmpty();
-        (await Store.ConsentEventOutbox.ReadFeedAsync(0, 50, observerB.Id)).Events.Should().BeEmpty();
-        (await Store.ConsentEventOutbox.ReadFeedAsync(0, 50, observerB.Id)).Events
-            .Select(e => e.SubjectId).Should().BeEquivalentTo(["other-tenant-request"]);
     }
 
     /// <summary>
@@ -309,7 +310,7 @@ Guid.NewGuid(), ConsentEventTypes.RequestCreated, subject, "{}", FixedNow, route
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(referenced, null);
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(free, null);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
-"*", ConsentWorkflowMode.External, referenced.Id, 30, 14, true, "admin",
+            WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, referenced.Id, 30, 14, true, "admin",
             FixedNow), null);
 
         var switchReferenced = () => Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(
@@ -341,18 +342,18 @@ Guid.NewGuid(), ConsentEventTypes.RequestCreated, subject, "{}", FixedNow, route
         var requestId = await SeedPendingRequestAsync("observer_target");
 
         var rerouteToObserver = () => Store.ConsentWorkflowAdmin.RerouteOpenRequestsAsync(
-null, null, ConsentWorkflowMode.External, observer.Id, "admin", FixedNow);
+            null, null, ConsentWorkflowMode.External, observer.Id, "admin", FixedNow);
         (await rerouteToObserver.Should().ThrowAsync<ConsentDecisionException>()).Which.StatusCode.Should().Be(409);
         (await Store.ConsentApprovals.GetConsentRequestAsync(requestId))!.ExternalSystemId.Should().BeNull();
 
         var routeToObserver = () => Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
-"*", ConsentWorkflowMode.External, observer.Id, 30, 14, true, "admin",
+            WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, observer.Id, 30, 14, true, "admin",
             FixedNow), null);
         (await routeToObserver.Should().ThrowAsync<ConsentDecisionException>()).Which.StatusCode.Should().Be(409);
-        (await Store.ConsentWorkflowAdmin.GetWorkflowRouteAsync("*")).Should().BeNull();
+        (await Store.ConsentWorkflowAdmin.GetWorkflowRouteAsync(WorkflowRouteScopeKind.Global, "*")).Should().BeNull();
 
         var rerouted = await Store.ConsentWorkflowAdmin.RerouteOpenRequestsAsync(
-null, null, ConsentWorkflowMode.External, workflow.Id, "admin", FixedNow);
+            null, null, ConsentWorkflowMode.External, workflow.Id, "admin", FixedNow);
         rerouted.ReroutedRequestIds.Should().Contain(requestId);
 
         var switchPending = () => Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(
@@ -395,12 +396,12 @@ null, null, ConsentWorkflowMode.External, workflow.Id, "admin", FixedNow);
     }
 
     /// <summary>
-    /// Issue #1161: a system that stops being an observer loses the tenant-wide feed it received as an observer and receives no
+    /// Issue #1161: a system that stops being an observer loses the domain-wide feed it received as an observer and receives no
     /// further fan-out.
     /// </summary>
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task Leaving_the_observer_role_drops_the_tenant_wide_deliveries()
+    public async Task Leaving_the_observer_role_drops_the_domain_wide_deliveries()
     {
         if (!Store.IsAvailable) return;
 
@@ -425,7 +426,7 @@ null, null, ConsentWorkflowMode.External, workflow.Id, "admin", FixedNow);
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
 
         var (disabled, _) = await Store.ConsentWorkflowAdmin.DisableExternalWorkflowSystemAsync(
-observer.Id, "admin", FixedNow);
+            observer.Id, "admin", FixedNow);
 
         disabled!.Role.Should().Be(ExternalWorkflowSystemRole.Observer);
         disabled.Enabled.Should().BeFalse();
@@ -622,10 +623,8 @@ observer.Id, "admin", FixedNow);
 
         var observer = NewSystem("observer-renewal", ExternalWorkflowSystemRole.Observer);
         var workflow = NewSystem("workflow-renewal", ExternalWorkflowSystemRole.Workflow);
-        var otherTenantObserver = NewSystem("observer-renewal-b", ExternalWorkflowSystemRole.Observer);
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(workflow, null);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(otherTenantObserver, null);
         var actor = new Sid("S-1-5-21-ADMIN-1173");
         var grantee = new Sid("S-1-5-21-1000-1000-1000-1173");
 
@@ -657,9 +656,6 @@ observer.Id, "admin", FixedNow);
         var revoked = (await Store.ConsentEventOutbox.ReadFeedAsync(0, 50, observer.Id)).Events
             .Where(e => e.Type == ConsentEventTypes.GrantRevoked).Should().ContainSingle().Which;
         revoked.SubjectId.Should().Be(renewed.Id.ToString("D"));
-
-        (await Store.ConsentEventOutbox.ReadFeedAsync(0, 50, otherTenantObserver.Id)).Events
-            .Where(e => e.Type == ConsentEventTypes.GrantRenewed || e.Type == ConsentEventTypes.GrantRevoked).Should().BeEmpty();
     }
 
     /// <summary>
@@ -700,31 +696,6 @@ observer.Id, "admin", FixedNow);
         var routedFeed = (await Store.ConsentEventOutbox.ReadFeedAsync(0, 50, workflow.Id)).Events
             .Where(e => e.Type == ConsentEventTypes.GrantRevoked).Should().ContainSingle().Which;
         routedFeed.SubjectId.Should().Be(routed.Id.ToString("D"));
-    }
-
-    /// <summary>
-    /// Issue #1173: the check that a renewal was announced is tenant-scoped: a grant.renewed of another tenant for the same subject id
-    /// does not make the compensation emit grant.revoked.
-    /// </summary>
-    [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
-    public async Task Renewal_rollback_check_is_tenant_scoped_a_grant_renewed_of_another_tenant_does_not_announce()
-    {
-        if (!Store.IsAvailable) return;
-
-        var observer = NewSystem("observer-rollback-scope", ExternalWorkflowSystemRole.Observer);
-        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
-        var origin = await SeedRoutedOriginAsync("orders_scope_", null);
-        var grant = await CreateGrantAsync(new Sid("S-1-5-21-1000-1000-1000-1175"), origin.Table, origin.TableId, null);
-
-        await Store.ConsentEventOutbox.AppendAsync(new ConsentEventWrite(
-Guid.NewGuid(), ConsentEventTypes.GrantRenewed, grant.Id.ToString("D"), "{}", FixedNow, null));
-
-        (await Store.Consents.RevokeSystemConsentByIdAsync(
-grant.Id, new Sid("S-1-5-21-ADMIN-1173"), "RenewalRollback", SystemRevocationKind.RenewalRollback)).Should().BeTrue();
-
-        (await Store.ConsentEventOutbox.ReadFeedAsync(0, 50, observer.Id)).Events
-            .Should().NotContain(e => e.Type == ConsentEventTypes.GrantRevoked);
     }
 
     private async Task<(Guid RequestId, TableIdentifier Table, Guid TableId)> SeedRoutedOriginAsync(string prefix, Guid? externalSystemId)
@@ -769,7 +740,8 @@ grant.Id, new Sid("S-1-5-21-ADMIN-1173"), "RenewalRollback", SystemRevocationKin
             RequestedValidTo = FixedNow.AddDays(14),
             Status = externalSystemId is null ? "PENDING" : "PENDING_EXTERNAL_APPROVAL",
             WorkflowMode = externalSystemId is null ? ConsentWorkflowMode.Internal : ConsentWorkflowMode.External,
-            ExternalSystemId = externalSystemId        });
+            ExternalSystemId = externalSystemId
+        });
         return request.Id;
     }
 }

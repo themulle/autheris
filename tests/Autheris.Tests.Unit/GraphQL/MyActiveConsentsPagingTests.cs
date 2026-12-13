@@ -18,7 +18,7 @@ namespace Autheris.Tests.Unit.GraphQL;
 
 /// <summary>
 /// <c>myActiveConsents</c> pages through the grant list service: store-side bounded keyset pages and signed cursors bound to the
-/// tenant, the caller, the GraphQL route and the table filter.
+/// caller, the GraphQL route and the table filter.
 /// </summary>
 public sealed class MyActiveConsentsPagingTests
 {
@@ -131,16 +131,13 @@ public sealed class MyActiveConsentsPagingTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Cursor_of_other_caller_or_tenant_is_INVALID_CURSOR()
+    public async Task Cursor_of_other_caller_is_INVALID_CURSOR()
     {
         var h = HarnessWith(2);
         var otherCaller = ValidCursor(h, MyActiveConsentsHarness.Binding("S-1-5-21-OTHER"));
 
-        foreach (var cursor in new[] { otherCaller, otherTenant })
-        {
-            var ex = await FailureAsync(() => h.RunAsync(after: cursor));
-            ex.Errors.ShouldHaveSingleItem().Code.ShouldBe("INVALID_CURSOR");
-        }
+        var ex = await FailureAsync(() => h.RunAsync(after: otherCaller));
+        ex.Errors.ShouldHaveSingleItem().Code.ShouldBe("INVALID_CURSOR");
 
         h.Grants.Queries.ShouldBeEmpty();
     }
@@ -204,14 +201,10 @@ public sealed class MyActiveConsentsPagingTests
 
         var missing = await FailureAsync(() => h.RunAsync(table: GrantListHarness.Missing.ToString()));
         var hidden = await FailureAsync(() => h.RunAsync(table: GrantListHarness.HiddenTable.ToString()));
-        var foreign = await FailureAsync(() => h.RunAsync(table: GrantListHarness.ForeignTenantTable.ToString()));
 
-        foreach (var ex in new[] { hidden, foreign })
-        {
-            ex.Errors[0].Code.ShouldBe(missing.Errors[0].Code);
-            ex.Errors[0].Message.ShouldBe(missing.Errors[0].Message);
-            (ex.Errors[0].Extensions?.Count ?? 0).ShouldBe(missing.Errors[0].Extensions?.Count ?? 0);
-        }
+        hidden.Errors[0].Code.ShouldBe(missing.Errors[0].Code);
+        hidden.Errors[0].Message.ShouldBe(missing.Errors[0].Message);
+        (hidden.Errors[0].Extensions?.Count ?? 0).ShouldBe(missing.Errors[0].Extensions?.Count ?? 0);
 
         h.Grants.Queries.ShouldBeEmpty();
     }
@@ -257,11 +250,8 @@ public sealed class MyActiveConsentsPagingTests
         var h = HarnessWith(2);
 
         var anonymous = await FailureAsync(() => h.RunAsync(new ClaimsPrincipal(new ClaimsIdentity())));
-        var noTenant = await FailureAsync(() => h.RunAsync(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, MyActiveConsentsHarness.UserSid)], "TestAuth"))));
 
         anonymous.Errors.ShouldHaveSingleItem().Code.ShouldBe("UNAUTHORIZED");
-        noTenant.Errors.ShouldHaveSingleItem().Code.ShouldBe("UNAUTHORIZED");
         h.Grants.Queries.ShouldBeEmpty();
     }
 
@@ -314,7 +304,7 @@ public sealed class MyActiveConsentsPagingTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Session_principal_override_uses_override_tenant_and_sid()
+    public async Task Session_principal_override_uses_override_sid()
     {
         var h = HarnessWith(2);
         var overridePrincipal = MyActiveConsentsHarness.Principal("S-1-5-21-OVR");
@@ -338,7 +328,7 @@ public sealed class MyActiveConsentsPagingTests
     public async Task Admin_and_service_principal_roles_still_get_subject_set_only()
     {
         var h = HarnessWith(1);
-        var admin = MyActiveConsentsHarness.Principal(groups: ["S-1-5-21-9000-0001"], roles: ["GovernanceAdmin", "TenantAdmin"]);
+        var admin = MyActiveConsentsHarness.Principal(groups: ["S-1-5-21-9000-0001"], roles: ["GovernanceAdmin", "GatewayAdmin"]);
         var servicePrincipal = MyActiveConsentsHarness.Principal(
             groups: ["S-1-5-21-9000-0001"],
             roles: ["Consent.Read.All"],

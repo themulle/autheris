@@ -143,7 +143,7 @@ public sealed class DbtSyncDryRunContractValidationTests
     private static DefaultHttpContext Context(string role, string query)
     {
         var claims = new List<Claim> { new(ClaimTypes.Name, "u-" + role), new(ClaimTypes.Role, role), new(ClaimTypes.PrimarySid, "S-1-5-21-" + role) };
-        var ctx = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims.Append(new Claim("tenant_id")), "TestAuth")) };
+        var ctx = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth")) };
         ctx.RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider();
         ctx.Response.Body = new MemoryStream();
         ctx.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{}"));
@@ -154,32 +154,18 @@ public sealed class DbtSyncDryRunContractValidationTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task DryRun_never_writes_and_uses_caller_tenant_metadata_only()
+    public async Task DryRun_never_writes_and_reports_the_breaking_change()
     {
         var (service, proposals) = Create();
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(SampleDbtManifestJson));
 
-        // The caller's own tenant: the dropped column is reported, nothing is written.
-        using (var own = new MemoryStream(Encoding.UTF8.GetBytes(SampleDbtManifestJson)))
-        {
-            var result = await service.IngestManifestStreamAsync(own, CallerOf(), dryRun: true);
+        var result = await service.IngestManifestStreamAsync(stream, CallerOf(), dryRun: true);
 
-            result.Success.ShouldBeTrue();
-            var validation = result.ContractValidation.ShouldNotBeNull();
-            validation.IsCompatible.ShouldBeFalse();
-            validation.BreakingChanges.Single().ColumnName.ShouldBe("phone_number");
-            proposals.Proposals.ShouldBeEmpty();
-        }
-
-        // Another tenant's caller: the models are rejected, so their catalog metadata is never read or reported.
-        using (var foreign = new MemoryStream(Encoding.UTF8.GetBytes(SampleDbtManifestJson)))
-        {
-            var result = await service.IngestManifestStreamAsync(foreign, CallerOf(), dryRun: true);
-
-            var validation = result.ContractValidation.ShouldNotBeNull();
-            validation.ValidatedModelsCount.ShouldBe(0);
-            validation.BreakingChanges.ShouldBeEmpty();
-            validation.Warnings.ShouldBeEmpty();
-        }
+        result.Success.ShouldBeTrue();
+        var validation = result.ContractValidation.ShouldNotBeNull();
+        validation.IsCompatible.ShouldBeFalse();
+        validation.BreakingChanges.Single().ColumnName.ShouldBe("phone_number");
+        proposals.Proposals.ShouldBeEmpty();
     }
 
     [Fact]

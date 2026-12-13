@@ -36,8 +36,7 @@ public sealed class ClassificationLevelMappingTests
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id")
+            new(ClaimTypes.PrimarySid, sid.Value)
         };
         foreach (var role in roles)
         {
@@ -200,7 +199,7 @@ public sealed class ClassificationLevelMappingTests
                 "DATA_GOVERNANCE_REVIEWER",
                 "APPROVE",
                 [],
-                Caller: PrincipalFor(ItSid, "TenantAdmin")));
+                Caller: PrincipalFor(ItSid, "GatewayAdmin")));
         byIt.Success.ShouldBeFalse();
         byIt.ErrorCode.ShouldBe("CLASSIFY_FORBIDDEN");
         columnStore.TableWrites.ShouldBeEmpty();

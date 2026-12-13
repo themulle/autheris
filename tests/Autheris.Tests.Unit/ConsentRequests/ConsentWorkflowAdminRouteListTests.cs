@@ -32,7 +32,7 @@ public sealed class ConsentWorkflowAdminRouteListTests
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),
             GroupSids = new HashSet<Sid>(),
-            Roles = new HashSet<string>(),
+            Roles = new HashSet<string>(["GovernanceAdmin"]),
             AuthenticationScheme = "Test"
         };
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-ADMIN")], "test"));
@@ -46,28 +46,6 @@ public sealed class ConsentWorkflowAdminRouteListTests
         await result.ExecuteAsync(ctx);
         ctx.Response.Body.Position = 0;
         return (ctx.Response.StatusCode, await new StreamReader(ctx.Response.Body).ReadToEndAsync());
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task List_UsesCallerTenantOnly_IgnoresTenantQuery()
-    {
-        // SEC-1626-3
-        var repo = Substitute.For<IConsentWorkflowAdminRepository>();
-        repo.ListWorkflowRoutesAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>([Route("sales")]));
-        repo.ListWorkflowRoutesAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>([Route("secret")]));
-        var ctx = Http("?tenant=tenant-b&tenantId=tenant-b");
-
-        var (status, body) = await RunAsync(await ConsentWorkflowAdminEndpoints.ListRoutesAsync(ctx, repo, CancellationToken.None), ctx);
-
-        status.ShouldBe(200);
-        body.ShouldContain("sales");
-        body.ShouldNotContain("secret");
-        await repo.Received(1).ListWorkflowRoutesAsync(Arg.Any<CancellationToken>());
-        await repo.DidNotReceive().ListWorkflowRoutesAsync(Arg.Any<CancellationToken>());
-        var listRoute = routes.Single(e => e.RoutePattern.RawText == "/api/v1/admin/consent/routes");
     }
 
     [Fact]
@@ -111,9 +89,9 @@ public sealed class ConsentWorkflowAdminRouteListTests
         public Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(ConsentWorkflowRoute route, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(
-Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) => throw new NotSupportedException();
+            Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRerouteResult> RerouteOpenRequestsAsync(
-Guid? fromSystemId, ConsentWorkflowMode? fromMode, ConsentWorkflowMode targetMode, Guid? targetSystemId,
+            Guid? fromSystemId, ConsentWorkflowMode? fromMode, ConsentWorkflowMode targetMode, Guid? targetSystemId,
             string actorSid, DateTimeOffset occurredAt, IReadOnlyList<Guid>? requestIds = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 

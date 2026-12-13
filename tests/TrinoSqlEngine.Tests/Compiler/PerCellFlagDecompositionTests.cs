@@ -19,7 +19,6 @@ public class PerCellFlagDecompositionTests
     private static readonly TableCatalogEntry Entry = new(
         OrdersId,
         ImmutableArray.Create(new CatalogColumn("id", "int"), new CatalogColumn("region", "varchar(32)"), new CatalogColumn("owner", "varchar(32)")),
-        null,
         1L);
 
     private static SelectStatement Select(string sql) => (SelectStatement)CompilerTestHelpers.Build(sql);

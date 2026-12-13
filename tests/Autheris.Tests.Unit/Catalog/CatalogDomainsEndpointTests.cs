@@ -53,7 +53,7 @@ public sealed class CatalogDomainsEndpointTests
             CatalogCaller caller,
             Autheris.Application.Governance.Contracts.SchemaContractDefinition? contract = null,
             CancellationToken ct = default)
-            => ValueTask.FromResult(new CatalogVisibleSet(permittedTables, isAdminView: false, allTables));
+            => ValueTask.FromResult(new CatalogVisibleSet(permittedTables, CallerScope.CatalogOwner, isAdminView: false, allTables));
 
         public ValueTask<CatalogVisibleRow?> FindVisibleAsync(CatalogCaller caller, TableIdentifier table, CancellationToken ct = default)
             => ValueTask.FromResult<CatalogVisibleRow?>(null);

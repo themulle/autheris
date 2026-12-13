@@ -10,7 +10,7 @@ namespace Autheris.Tests.Integration.Governance;
 
 /// <summary>
 /// WP-SC-01 / SEC-SC-01: the indexed consent query returns exactly what the former in-memory subject filter returned
-/// (case-insensitive SIDs, role and alias consents, validity, revocation, tenant). The oracle below is the former C# filter
+/// (case-insensitive SIDs, role and alias consents, validity, revocation). The oracle below is the former C# filter
 /// applied to every seeded consent.
 /// </summary>
 [Trait("Category", "Security")]
@@ -61,12 +61,13 @@ public sealed class ConsentQueryEquivalenceTests : IDisposable
                 var auth = sid is null
                     ? Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(
                         new System.Security.Claims.ClaimsPrincipal(
-                            new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "ClusterAdmin")], "test")))
+                            new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GatewayAdmin")], "test")))
                     : Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(
                         new System.Security.Claims.ClaimsPrincipal(
                             new System.Security.Claims.ClaimsIdentity(
                             [
-                                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, sid)                            ], "test")));
+                                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, sid)
+                            ], "test")));
                 await _repo.RevokeConsentAsync(c.Id, new Sid(sid ?? "S-1-5-21-SYSTEM"), "test", auth);
             }
 
@@ -84,7 +85,6 @@ public sealed class ConsentQueryEquivalenceTests : IDisposable
         await Add(_tableId, _table, GranteeType.User, "S-1-5-21-Alice", ConsentEffect.Allow, 2, 10); // future allow
         await Add(_tableId, _table, GranteeType.User, "S-1-5-21-Alice", ConsentEffect.Allow, -10, -1); // expired
         await Add(_tableId, _table, GranteeType.User, "S-1-5-21-Carol", ConsentEffect.Allow, -1, 10, revoke: true);
-        await Add(_tableId, _table, GranteeType.User, "S-1-5-21-Alice", ConsentEffect.Allow, -1, 10); // other tenant
         await Add(_otherId, _other, GranteeType.User, "S-1-5-21-Alice", ConsentEffect.Allow, -1, 10); // other table
     }
 
@@ -92,7 +92,7 @@ public sealed class ConsentQueryEquivalenceTests : IDisposable
     {
         var set = subjects.Select(s => new Sid(s)).ToHashSet();
         return all
-            .Where(c => c.TableId == tableId && (true))
+            .Where(c => c.TableId == tableId)
             .Where(c => Now < c.ValidTo)
             .Where(c => !(Now < c.ValidFrom && c.Effect != ConsentEffect.Deny))
             .Where(c => c.GranteeSid != null && set.Contains(c.GranteeSid.Value))
@@ -114,19 +114,16 @@ public sealed class ConsentQueryEquivalenceTests : IDisposable
 
     [Theory]
     [MemberData(nameof(SubjectCases))]
-    public async Task SubjectQuery_EqualsFormerFilter_ForEveryCaseAndTenant(string[] subjects)
+    public async Task SubjectQuery_EqualsFormerFilter_ForEveryCase(string[] subjects)
     {
         await SeedAsync();
         var sids = subjects.Select(s => new Sid(s)).ToArray();
 
-        foreach (var tenant in new[] { TenantA, TenantB })
-        {
-            var actual = (await _repo.GetActiveConsentsForSubjectsAsync(sids, _table, Now))
-                .Select(c => c.Id)
-                .ToHashSet();
-            var expected = OracleForTable(_seeded.Where(c => !IsRevoked(c)), _tableId, subjects);
-            actual.ShouldBe(expected, ignoreOrder: true, customMessage: $"tenant={tenant.Value}");
-        }
+        var actual = (await _repo.GetActiveConsentsForSubjectsAsync(sids, _table, Now))
+            .Select(c => c.Id)
+            .ToHashSet();
+        var expected = OracleForTable(_seeded.Where(c => !IsRevoked(c)), _tableId, subjects);
+        actual.ShouldBe(expected, ignoreOrder: true);
     }
 
     private bool IsRevoked(Consent c) => c.GranteeSid?.Value == "S-1-5-21-Carol";

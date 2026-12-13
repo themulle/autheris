@@ -214,7 +214,7 @@ public sealed class AuditRedactionChokepointTests
             {
                 keyset = "page-1",
                 primarykey = "id",
-                key_columns = new[] { "tenant_id", "id" },
+                key_columns = new[] { "region", "id" },
                 idempotency_key_hash = "sha256:abc",
                 idempotency_key = "raw-idem-secret",
                 keyset_extra = "extra-key-secret"
@@ -226,7 +226,7 @@ public sealed class AuditRedactionChokepointTests
         var root = doc.RootElement;
         root.GetProperty("keyset").GetString().ShouldBe("page-1");
         root.GetProperty("primarykey").GetString().ShouldBe("id");
-        root.GetProperty("key_columns")[0].GetString().ShouldBe("tenant_id");
+        root.GetProperty("key_columns")[0].GetString().ShouldBe("region");
         root.GetProperty("idempotency_key_hash").GetString().ShouldBe("sha256:abc");
         root.GetProperty("idempotency_key").GetString().ShouldBe("[REDACTED]");
         root.GetProperty("keyset_extra").GetString().ShouldBe("[REDACTED]");
@@ -361,10 +361,10 @@ public sealed class AuditRedactionChokepointTests
                 var rows = store.Snapshot().Select(r => new object?[]
                 {
                     r.Id, r.OccurredAt, r.EventType, r.ActorSid, r.TargetTable, r.TargetColumn,
-                    r.Decision, r.TraceId, r.DetailsJson, r.PrevHash, r.EntryHash, r.Seq, r.TenantId
+                    r.Decision, r.TraceId, r.DetailsJson, r.PrevHash, r.EntryHash, r.Seq
                 }).ToArray();
                 return new FakeReader(
-                    ["id", "occurred_at", "event_type", "actor_sid", "target_table", "target_column", "decision", "trace_id", "details_json", "prev_hash", "entry_hash", "seq", "tenant_id"],
+                    ["id", "occurred_at", "event_type", "actor_sid", "target_table", "target_column", "decision", "trace_id", "details_json", "prev_hash", "entry_hash", "seq"],
                     rows);
             }
             return new FakeReader([], []);

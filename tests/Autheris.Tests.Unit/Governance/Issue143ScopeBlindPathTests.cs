@@ -44,7 +44,7 @@ public sealed class Issue143ScopeBlindPathTests
 
     // ---------------------------------------------------------------- Iceberg (T-GOV143-02)
 
-    private static readonly TableIdentifier IcebergId = new("tenant-1", "raw", "orders");
+    private static readonly TableIdentifier IcebergId = new("lake-1", "raw", "orders");
 
     private static ClaimsPrincipal Analyst(string? scp = null)
     {
@@ -64,7 +64,7 @@ public sealed class Issue143ScopeBlindPathTests
         var meta = new TableMetadata
         { ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor(sensitive ? new[] { "ssn" } : Array.Empty<string>()),
             Identifier = IcebergId,
-            Table = new Table { SourceName = "tenant-1", SchemaName = "raw", TableName = "orders", DataSourceType = DataSourceType.LakehouseIceberg },
+            Table = new Table { SourceName = "lake-1", SchemaName = "raw", TableName = "orders", DataSourceType = DataSourceType.LakehouseIceberg },
             Columns = [new TableColumn { ColumnName = "ssn" }]
         };
         var metadataRepo = Substitute.For<ITableMetadataRepository>();
@@ -117,7 +117,7 @@ public sealed class Issue143ScopeBlindPathTests
     }
 
     private static Task LoadAsync(IcebergRestCatalogFederationService service, ClaimsPrincipal principal) =>
-        service.LoadTableAsync("tenant-1", "raw", "orders", principal).AsTask();
+        service.LoadTableAsync("lake-1", "raw", "orders", principal).AsTask();
 
     [Fact]
     public async Task IcebergTable_RestrictedToken_SensitiveMasked()
@@ -142,7 +142,7 @@ public sealed class Issue143ScopeBlindPathTests
         var service = IcebergWith(seen, sensitive: true);
 
         await Should.ThrowAsync<SecurityException>(() => LoadAsync(service, Analyst(Restricted)));
-        await Should.ThrowAsync<SecurityException>(() => service.VendCredentialAsync("tenant-1", "raw", "orders", Analyst(Restricted)).AsTask());
+        await Should.ThrowAsync<SecurityException>(() => service.VendCredentialAsync("lake-1", "raw", "orders", Analyst(Restricted)).AsTask());
         // A prefixed foreign-resource scope is restricted too (restrictive direction).
         await Should.ThrowAsync<SecurityException>(() => LoadAsync(service, Analyst("api://app/Agent.Read")));
 
@@ -202,19 +202,19 @@ public sealed class Issue143ScopeBlindPathTests
             cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
                 .Returns(ci =>
                 {
-                    var hash = ci.ArgAt<string?>(3);
+                    var hash = ci.ArgAt<string?>(2);
                     ReadHashes.Add(hash);
                     return Task.FromResult(hash != null && store.TryGetValue(hash, out var hit) ? hit : null);
                 });
             cache.SetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<TableAccessDecision>(), Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<ConsentCacheLoadSnapshot?>(), Arg.Any<CancellationToken>())
                 .Returns(ci =>
                 {
-                    var hash = ci.ArgAt<string?>(5);
+                    var hash = ci.ArgAt<string?>(4);
                     WrittenHashes.Add(hash);
-                    Written.Add(ci.ArgAt<TableAccessDecision>(3));
+                    Written.Add(ci.ArgAt<TableAccessDecision>(2));
                     if (hash != null)
                     {
-                        store[hash] = ci.ArgAt<TableAccessDecision>(3);
+                        store[hash] = ci.ArgAt<TableAccessDecision>(2);
                     }
 
                     return Task.CompletedTask;
@@ -227,7 +227,7 @@ public sealed class Issue143ScopeBlindPathTests
 
         public ClaimsPrincipal Subscriber(string? scp, DateTimeOffset? expires = null)
         {
-            var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid), new("tenant_id") };
+            var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid) };
             if (scp != null)
             {
                 claims.Add(new Claim("scp", scp));
@@ -396,7 +396,7 @@ public sealed class Issue143ScopeBlindPathTests
         missCache.SetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<TableAccessDecision>(), Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<ConsentCacheLoadSnapshot?>(), Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                writes.Add(ci.ArgAt<TableAccessDecision>(3));
+                writes.Add(ci.ArgAt<TableAccessDecision>(2));
                 return Task.CompletedTask;
             });
         var miss = await Policy(BaseClear(), cache: missCache).DecideAsync(Query(null), CancellationToken.None);

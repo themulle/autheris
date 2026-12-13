@@ -29,8 +29,7 @@ using Xunit;
 
 /// <summary>
 /// The subject lock lookup derives the lock key the same way the key is stored (the realm's canonical user key), whatever claim
-/// mapping the authentication handler applied, and deprovisioning revokes tokens only within the initiating tenant unless a
-/// canonical ClusterAdmin initiated it. Principals are produced by the JwtBearer token handler with its default inbound claim
+/// mapping the authentication handler applied, and deprovisioning revokes the subject's tokens. Principals are produced by the JwtBearer token handler with its default inbound claim
 /// mapping, the shape the HTTP channel sees for Entra ID and AD FS bearer tokens.
 /// </summary>
 [Trait("Category", "Security")]
@@ -163,52 +162,19 @@ public sealed class SubjectKeyResolutionSecurityTests
     // ---- Deprovisioning revocation scope ----
 
     [Fact]
-    public async Task Tenant_deprovisioning_revokes_tokens_of_its_own_tenant_only()
+    public async Task Admin_deprovisioning_revokes_the_subject()
     {
         var revocation = new InMemoryTokenRevocationService();
-        var issuedBefore = DateTimeOffset.UtcNow.AddMinutes(-5);
-        var tenantAUser = await EntraBearerPrincipalAsync(issuedBefore);
-        var tenantBUser = await EntraBearerPrincipalAsync(issuedBefore);
-        var tenantBUserWithoutIssueTime = BasicPrincipal(ObjectId);
-        var clusterAdmin = ClusterAdminPrincipal(ObjectId);
-
-        await Service(revocation).DeprovisionAndLockSubjectAsync(EntraRealm, ObjectId, "left", "scim-client");
-
-        (await revocation.IsRevokedAsync(tenantAUser)).ShouldBeTrue();
-        (await revocation.IsRevokedAsync(tenantBUser)).ShouldBeFalse();
-        (await revocation.IsRevokedAsync(tenantBUserWithoutIssueTime)).ShouldBeFalse();
-        (await revocation.IsRevokedAsync(clusterAdmin)).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task Tenant_administrator_deprovisioning_never_revokes_another_tenant_or_a_cluster_admin()
-    {
-        var revocation = new InMemoryTokenRevocationService();
-        var clusterAdmin = ClusterAdminPrincipal(WindowsSid);
-        var tenantBUser = BasicPrincipal(WindowsSid);
+        var user = await EntraBearerPrincipalAsync(DateTimeOffset.UtcNow.AddMinutes(-5));
         IIdentityDeprovisioningService service = Service(revocation);
 
-        await service.DeprovisionAsync("any-realm", WindowsSid, "admin", new Sid("S-1-5-21-ADMIN"), initiatorIsClusterAdmin: false);
+        await service.DeprovisionAsync(EntraRealm, ObjectId, "admin", new Sid("S-1-5-21-ROOT"));
 
-        (await revocation.IsRevokedAsync(clusterAdmin)).ShouldBeFalse();
-        (await revocation.IsRevokedAsync(tenantBUser)).ShouldBeFalse();
-        (await revocation.IsRevokedAsync(BasicPrincipal(WindowsSid))).ShouldBeTrue();
+        (await revocation.IsRevokedAsync(user)).ShouldBeTrue();
     }
 
     [Fact]
-    public async Task Cluster_admin_deprovisioning_revokes_the_subject_in_every_tenant()
-    {
-        var revocation = new InMemoryTokenRevocationService();
-        var tenantBUser = await EntraBearerPrincipalAsync(DateTimeOffset.UtcNow.AddMinutes(-5));
-        IIdentityDeprovisioningService service = Service(revocation);
-
-        await service.DeprovisionAsync(EntraRealm, ObjectId, "admin", new Sid("S-1-5-21-ROOT"), initiatorIsClusterAdmin: true);
-
-        (await revocation.IsRevokedAsync(tenantBUser)).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task Tenant_scoped_revocation_matches_the_realm_qualified_pipeline_sid()
+    public async Task Subject_revocation_matches_the_realm_qualified_pipeline_sid()
     {
         var revocation = new InMemoryTokenRevocationService();
         // A principal that only carries the pipeline SID (no raw subject claims) is still covered by the realm-qualified key.
@@ -281,7 +247,6 @@ public sealed class SubjectKeyResolutionSecurityTests
             {
                 identity.AddClaim(new Claim("autheris:realm", EntraRealm));
                 identity.AddClaim(IdentityClaimIssuers.CreatePrimarySidClaim($"{EntraRealm}|{ObjectId}"));
-                identity.AddClaim(new Claim("tenant_id"));
             });
 
     private static Task<ClaimsPrincipal> AdfsBearerPrincipalAsync() =>
@@ -292,14 +257,7 @@ public sealed class SubjectKeyResolutionSecurityTests
             {
                 identity.AddClaim(new Claim("autheris:realm", AdfsRealm));
                 identity.AddClaim(IdentityClaimIssuers.CreatePrimarySidClaim(WindowsSid));
-                identity.AddClaim(new Claim("tenant_id"));
             });
-
-    private static ClaimsPrincipal BasicPrincipal(string sid) => new(new ClaimsIdentity(
-        [IdentityClaimIssuers.CreatePrimarySidClaim(sid)], "Basic"));
-
-    private static ClaimsPrincipal ClusterAdminPrincipal(string sid) => new(new ClaimsIdentity(
-        [IdentityClaimIssuers.CreatePrimarySidClaim(sid), new Claim("oid", sid), new Claim(ClaimTypes.Role, "ClusterAdmin")], "Negotiate"));
 
     /// <summary>The socket validator does not map inbound claims; the pipeline stamps the realm-qualified SID.</summary>
     private static ClaimsPrincipal SocketPrincipal() => new(new ClaimsIdentity(

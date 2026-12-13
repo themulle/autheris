@@ -17,23 +17,22 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     /// <summary>Created by <see cref="AstCompilerSqlServerFixture"/> together with the other tables.</summary>
     internal const string SerialsDdl = """
 
-        CREATE TABLE dbo.Serials (Id int NOT NULL PRIMARY KEY, TenantId nvarchar(64) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL, Serial nvarchar(40) NOT NULL);
+        CREATE TABLE dbo.Serials (Id int NOT NULL PRIMARY KEY, Serial nvarchar(40) NOT NULL);
         INSERT dbo.Serials VALUES
-            (1, N'acme', N'KR-1234'), (2, N'acme', N'KR-9999'), (3, N'acme', N'abc[a-z]def'), (4, N'acme', N'abcxdef'),
-            (5, N'acme', N'12%off'), (6, N'other', N'X12'), (7, N'acme', N'back\slash');
+            (1, N'KR-1234'), (2, N'KR-9999'), (3, N'abc[a-z]def'), (4, N'abcxdef'),
+            (5, N'12%off'), (7, N'back\slash');
         """;
 
     private static readonly TableCatalogEntry SerialsEntry = new(
         new TableIdentity("dbo", "Serials"),
-        ImmutableArray.Create(new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Serial", "nvarchar(40)")),
-        "TenantId",
+        ImmutableArray.Create(new CatalogColumn("Id", "int"), new CatalogColumn("Serial", "nvarchar(40)")),
         1);
 
     private Task<List<object?[]>> RunSerialsAsync(string sql, string value) =>
         RunAsync(sql, new Dictionary<string, object?> { ["p"] = value });
 
     [Fact]
-    public async Task SqlServer_LikeParameter_ContainsValue_ReturnsTheTenantsMatchingRows()
+    public async Task SqlServer_LikeParameter_ContainsValue_ReturnsTheMatchingRows()
     {
         if (!_db.IsAvailable) return;
 
@@ -71,15 +70,6 @@ public sealed partial class AstCompilerSqlServerExecutionTests
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT COUNT(*) FROM dbo.Serials";
-        ((int)(await cmd.ExecuteScalarAsync())!).ShouldBe(7);
-    }
-
-    [Fact]
-    public async Task SqlServer_LikeParameter_OtherTenantRowsNeverMatch()
-    {
-        if (!_db.IsAvailable) return;
-
-        Ids(await RunAsync("SELECT id FROM serials WHERE serial LIKE __param_p", new Dictionary<string, object?> { ["p"] = "%12%" }))
-            .ShouldBe(new List<int> { 6 });
+        ((int)(await cmd.ExecuteScalarAsync())!).ShouldBe(6);
     }
 }

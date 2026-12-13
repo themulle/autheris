@@ -62,18 +62,13 @@ public sealed class McpAccessHintTests
     }
 
     private static ClaimsPrincipal Admin() => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", "tenant-a"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "MCP"));
-
-    private static GatewayOptions WithShared(GatewayOptions o) => new()
-    {
-        Mcp = o.Mcp, WebSql = o.WebSql, DuckDbOlap = o.DuckDbOlap, Catalog = new DataCatalogOptions { SharedTables = ["sales.public.orders"] }
-    };
+        [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "MCP"));
 
     /// <summary>Every hint surface as one text per surface, for the given options.</summary>
     private static async Task<Dictionary<string, string>> SurfacesAsync(GatewayOptions o, IReadPathSwitches? switches = null)
     {
         var sw = switches ?? ReadPathSwitches.From(o);
-        var catalog = Catalog(WithShared(o), sw);
+        var catalog = Catalog(o, sw);
         var list = await catalog.ListDatasetsAsync(Admin(), null, null);
         var description = await catalog.DescribeDatasetAsync(Admin(), "sales.public.orders");
         return new Dictionary<string, string>
@@ -161,10 +156,10 @@ public sealed class McpAccessHintTests
     public async Task SEC_53_09_Hints_do_not_depend_on_request_or_principal()
     {
         var o = Opts();
-        var catalog = Catalog(WithShared(o));
+        var catalog = Catalog(o);
         var a = await catalog.ListDatasetsAsync(Admin(), null, null);
         var other = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-OTHER"), new Claim("tenant_id", "tenant-b"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "MCP"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-OTHER"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "MCP"));
         var b = await catalog.ListDatasetsAsync(other, null, null);
         b.Guidance.ShouldBe(a.Guidance);
         JsonSerializer.Serialize(b.Endpoints).ShouldBe(JsonSerializer.Serialize(a.Endpoints));
@@ -215,7 +210,7 @@ public sealed class McpAccessHintTests
     public async Task SEC_53_10_Null_switches_fail_closed()
     {
         var o = Opts();
-        var catalog = Catalog(WithShared(o), new NullSwitches());
+        var catalog = Catalog(o, new NullSwitches());
         var list = await catalog.ListDatasetsAsync(Admin(), null, null);
         list.Guidance.ShouldBeNull();
     }

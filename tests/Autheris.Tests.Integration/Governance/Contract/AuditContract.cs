@@ -35,51 +35,53 @@ public abstract class AuditContract : GovernanceContractBase
             ActorSid = actor ?? ActorA,
             TargetTable = targetTable,
             Decision = "ALLOW",
-            DetailsJson = "{\"contract\":true}"        };
+            DetailsJson = "{\"contract\":true}"
+        };
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: filtered reads return only the rows their filter addresses.
         if (!Store.IsAvailable) return;
 
-        var entryA = NewAuditEntry(ActorA, "sales.dbo.tenant_a");
-        var entryB = NewAuditEntry(ActorB, "sales.dbo.tenant_b");
+        var entryA = NewAuditEntry(ActorA, "sales.dbo.filtered_a");
+        var entryB = NewAuditEntry(ActorB, "sales.dbo.filtered_b");
         await Store.AuditLogs.RecordAuditEventAsync(entryA);
         await Store.AuditLogs.RecordAuditEventAsync(entryB);
 
-        var recentA = await Store.AuditLogs.GetAuditLogEntriesAsync(limit: 50);
-        recentA.Select(e => e.Id).Should().Contain(entryA.Id).And.NotContain(entryB.Id);
-        recentA.Should().OnlyContain(e => true);
+        var recent = await Store.AuditLogs.GetAuditLogEntriesAsync(limit: 50);
+        recent.Select(e => e.Id).Should().Contain(entryA.Id).And.Contain(entryB.Id);
 
         var queriedA = await Store.AuditLogs.QueryAuditLogsAsync(
-            targetTable: "sales.dbo.tenant_a",
+            targetTable: "sales.dbo.filtered_a",
             actorSid: ActorA,
             limit: 50);
         queriedA.Select(e => e.Id).Should().ContainSingle().Which.Should().Be(entryA.Id);
 
-        var crossQuery = await Store.AuditLogs.QueryAuditLogsAsync(
-            targetTable: "sales.dbo.tenant_b",
+        var mismatchedQuery = await Store.AuditLogs.QueryAuditLogsAsync(
+            targetTable: "sales.dbo.filtered_b",
+            actorSid: ActorA,
             limit: 50);
-        crossQuery.Should().BeEmpty();
+        mismatchedQuery.Should().BeEmpty();
 
-        var pageA = await Store.AuditLogs.QueryAuditLogPageAsync(new AuditLogPageQuery());
+        var pageA = await Store.AuditLogs.QueryAuditLogPageAsync(new AuditLogPageQuery(TargetTable: "sales.dbo.filtered_a"));
         pageA.Items.Select(e => e.Id).Should().Contain(entryA.Id).And.NotContain(entryB.Id);
-        pageA.Items.Should().OnlyContain(e => true);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: audit rows stay immutable, so no write can rebind or remove a stored row.
         if (!Store.IsAvailable) return;
 
         var entryA = NewAuditEntry(ActorA, "sales.dbo.immutable");
         await Store.AuditLogs.RecordAuditEventAsync(entryA);
 
         var hijackAct = () => Store.ExecuteNonQueryAsync(
-            "UPDATE AUDIT_LOG_ENTRIES SET tenant_id = @tenantB WHERE id = @id",
-            "@tenantB",
+            "UPDATE AUDIT_LOG_ENTRIES SET actor_sid = @actor WHERE id = @id",
+            ("@actor", ActorB.Value),
             ("@id", entryA.Id.ToString()));
         await hijackAct.Should().ThrowAsync<Exception>();
 
@@ -88,20 +90,18 @@ public abstract class AuditContract : GovernanceContractBase
             ("@id", entryA.Id.ToString()));
         await deleteAct.Should().ThrowAsync<Exception>();
 
-        var entriesB = await Store.AuditLogs.GetAuditLogEntriesAsync(limit: 50);
-        entriesB.Select(e => e.Id).Should().NotContain(entryA.Id);
+        var entries = await Store.AuditLogs.QueryAuditLogsAsync(targetTable: "sales.dbo.immutable", limit: 50);
+        entries.Should().ContainSingle(e => e.Id == entryA.Id).Which.ActorSid.Should().Be(ActorA);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing batch is refused instead.
         if (!Store.IsAvailable) return;
 
-        var missingSingleAct = () => Store.AuditLogs.RecordAuditEventAsync(NewAuditEntry());
-        await missingSingleAct.Should().ThrowAsync<ArgumentException>();
-
-        var missingBatchAct = () => Store.AuditLogs.RecordAuditEventsAsync([NewAuditEntry(), NewAuditEntry()]);
+        var missingBatchAct = () => Store.AuditLogs.RecordAuditEventsAsync(null!);
         await missingBatchAct.Should().ThrowAsync<ArgumentException>();
     }
 
@@ -167,7 +167,7 @@ public abstract class AuditContract : GovernanceContractBase
             expectedIds.Add(e.Id);
         }
 
-        await Store.AuditLogs.RecordAuditEventAsync(NewAuditEntry(ActorB, "sales.dbo.paged", occurredAt: baseTime.AddSeconds(10)));
+        await Store.AuditLogs.RecordAuditEventAsync(NewAuditEntry(ActorB, "sales.dbo.paged_other", occurredAt: baseTime.AddSeconds(10)));
 
         var collected = new List<AuditLogEntry>();
         long? beforeSeq = null;

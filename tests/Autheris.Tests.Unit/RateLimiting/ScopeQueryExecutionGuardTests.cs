@@ -54,8 +54,7 @@ public sealed class ScopeQueryExecutionGuardTests
             new(ClaimTypes.PrimarySid, userSid),
             new(ClaimTypes.NameIdentifier, userSid),
             new("objectSid", userSid),
-            new(ClaimTypes.Name, userSid),
-            new("tenant_id")
+            new(ClaimTypes.Name, userSid)
         };
 
         if (!string.IsNullOrWhiteSpace(scp))

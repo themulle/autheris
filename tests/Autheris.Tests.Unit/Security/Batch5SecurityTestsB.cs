@@ -269,106 +269,6 @@ public sealed class Batch5SecurityTestsB : IDisposable
     }
 
     // =========================================================================
-    // 3. GHSA-jfrx-2mgc-pfh5
-    // =========================================================================
-
-    [Fact]
-    public async Task Ghsa_jfrx_pfh5_regression()
-    {
-        await Case_jfrx_pfh5_1();
-        await Case_jfrx_pfh5_2();
-    }
-
-    private async Task Case_jfrx_pfh5_1()
-    {
-        var client = Substitute.For<IOpenMetadataClient>();
-        var consentRepo = new InMemoryConsentRepository();
-        var epochRepo = new InMemoryPolicyEpochRepository();
-
-        var tableId = new TableIdentifier("sales", "public", "orders");
-        var existingTable = new TableMetadata
-        {
-            Identifier = tableId,
-            Table = new Table { TableName = "orders", SourceType = "PostgreSQL" }
-        };
-        var metadataRepo = new InMemoryTableMetadataRepository(existingTable);
-
-        // OpenMetadata table whose identity resolves to tenant-b (via DefaultTenantId: tenant-b)
-        var omTable = new OpenMetadataTable
-        {
-            Id = Guid.NewGuid(),
-            Name = "orders",
-            FullyQualifiedName = "sales.public.orders",
-            Service = new OpenMetadataEntityReference { Name = "sales" },
-            DatabaseSchema = new OpenMetadataEntityReference { Name = "public" },
-            Columns = [new OpenMetadataColumn { Name = "id", DataType = "INT" }]
-        };
-        client.GetTablesAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns([omTable]);
-
-        var options = Options.Create(new GatewayOptions
-        {
-            OpenMetadata = new OpenMetadataOptions
-            {
-                Enabled = true            }
-        });
-
-        var syncService = new OpenMetadataSyncService(
-            client, metadataRepo, consentRepo, epochRepo, options, NullLogger<OpenMetadataSyncService>.Instance);
-
-        var result = await syncService.SyncPermissionsAsync(dryRun: false);
-
-        result.SyncedTables.ShouldBe(0);
-        result.InvalidationTables.ShouldNotContain(tableId);
-        result.Warnings.ShouldContain(w =>
-            w.Contains("Cross-tenant overwrite prevented") &&
-            w.Contains("tenant-a") &&
-            w.Contains("tenant-b"));
-        metadataRepo.UpsertCalls.ShouldBe(0);
-    }
-
-    private async Task Case_jfrx_pfh5_2()
-    {
-        var client = Substitute.For<IDataCatalogClient>();
-        client.ProviderType.Returns(DataCatalogProviderType.OpenMetadata);
-
-        var tableId = new TableIdentifier("finance", "dbo", "invoices");
-        var tableAsset = new CatalogTableAsset
-        {
-            Identifier = tableId,
-            CustomProperties = new Dictionary<string, string> { ["tenant_id"] = "tenant-b" }
-        };
-        client.GetTablesAsync(null, Arg.Any<CancellationToken>()).Returns([tableAsset]);
-
-        var existingMeta = new TableMetadata
-        {
-            Identifier = tableId,
-            Table = new Table { TableName = "invoices", IsActive = true }
-        };
-        var metadataRepo = new InMemoryTableMetadataRepository(existingMeta);
-
-        var epochService = new FakeEpochValidationService();
-        var options = Options.Create(new GatewayOptions());
-
-        var syncService = new DataCatalogSyncService(
-            client,
-            metadataRepo,
-            epochService,
-            options,
-            new InMemoryAuditWriter(),
-            NullLogger<DataCatalogSyncService>.Instance);
-
-        var result = await syncService.SyncCatalogAsync(dryRun: false);
-
-        result.SyncedTablesCount.ShouldBe(0);
-        result.AffectedTables.ShouldNotContain(tableId);
-        result.Warnings.ShouldContain(w =>
-            w.Contains("Cross-tenant overwrite prevented") &&
-            w.Contains("tenant-a") &&
-            w.Contains("tenant-b"));
-        metadataRepo.UpsertCalls.ShouldBe(0);
-    }
-
-    // =========================================================================
     // 4. GHSA-547h-29x4-m4ch
     // =========================================================================
 
@@ -501,7 +401,6 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var realm = new IdentityRealm(
             "realm-entra",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(),
             groupSource: RealmGroupSource.Resolver,
             allowedClientIds: ["authorized-client-1", "authorized-client-2"]);
 
@@ -593,8 +492,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var realmRegistry = Substitute.For<IIdentityRealmRegistry>();
         var nonDefaultRealm = new IdentityRealm(
             "corp-realm",
-            IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification());
+            IdentityRealmKind.EntraWorkforce);
         realmRegistry.GetAllRealms().Returns([nonDefaultRealm]);
 
         var identityStore = Substitute.For<IIdentityStoreRepository>();
@@ -663,8 +561,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var restrictedPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-RESTRICTED"),
-                new Claim(ClaimTypes.Role, "TenantAdmin"),
-                new Claim("tenant_id", "tenant-a"),
+                new Claim(ClaimTypes.Role, "GatewayAdmin"),
                 new Claim("scp", "restricted-analytics")
             ],
             "TestAuth"));

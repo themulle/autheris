@@ -8,7 +8,6 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Errors;
-using Autheris.Tests.Unit.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +21,19 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WriteSafetyRouteMetadataTests
 {
+    private static List<RouteEndpoint> MapAll() =>
+        MapRoutes(app =>
+        {
+            app.MapGovernanceEndpoints();
+            app.MapGovernanceClassificationEndpoints();
+            app.MapHitLEndpoints();
+            app.MapGovernancePlanEndpoints();
+            app.MapProductEndpoints();
+            app.MapClassificationAdminEndpoints();
+            app.MapConsentWorkflowAdminEndpoints();
+            app.MapUsageEndpoints();
+            return app.MapConsentApiEndpoints();
+        });
 
     [Theory]
     [InlineData("/api/v1/governance/access-profiles/{id}/assignments/{assignmentId:guid}/decision")]
@@ -32,6 +44,7 @@ public sealed class WriteSafetyRouteMetadataTests
     [InlineData("/api/v1/governance/plans/{planId}/apply")]
     public void Decision_routes_carry_idempotency_key_filter(string pattern)
     {
+        var endpoint = Find("POST", pattern);
 
         endpoint.Metadata.GetMetadata<IdempotencyKeyMetadata>().ShouldNotBeNull();
         endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>().ShouldNotBeNull("replay still runs after the route policy");
@@ -49,6 +62,7 @@ public sealed class WriteSafetyRouteMetadataTests
     [InlineData("POST", "/api/v1/usage/tariffs/{dataSource}/versions")]
     public void If_match_targets_carry_the_marker(string method, string pattern)
     {
+        var endpoint = Find(method, pattern);
 
         endpoint.Metadata.GetMetadata<IfMatchMetadata>().ShouldNotBeNull();
     }
@@ -83,5 +97,36 @@ public sealed class WriteSafetyRouteMetadataTests
         expected.ShouldNotBeNull();
         Autheris.Application.Common.EntityTagMatch.Matches(expected, "1").ShouldBeFalse();
         Autheris.Application.Common.EntityTagMatch.Matches(expected, null).ShouldBeFalse();
+    }
+
+    private static RouteEndpoint Find(string method, string pattern) =>
+        MapAll().Single(e => string.Equals(e.RoutePattern.RawText, pattern, StringComparison.Ordinal)
+            && (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains(method) ?? false));
+
+    private static List<RouteEndpoint> MapRoutes(Func<IEndpointRouteBuilder, IEndpointRouteBuilder> map)
+    {
+        var builder = new RouteRecorder(new AnyServiceProvider(new ServiceCollection().AddLogging().BuildServiceProvider()));
+        map(builder);
+        return builder.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
+    }
+
+    private sealed class RouteRecorder(IServiceProvider sp) : IEndpointRouteBuilder
+    {
+        public IServiceProvider ServiceProvider => sp;
+
+        public ICollection<EndpointDataSource> DataSources { get; } = [];
+
+        public Microsoft.AspNetCore.Builder.IApplicationBuilder CreateApplicationBuilder() => throw new NotSupportedException();
+    }
+
+    /// <summary>Treats every non-primitive handler parameter as a service, so endpoints can be built without a body inference failure.</summary>
+    private sealed class AnyServiceProvider(IServiceProvider inner) : IServiceProvider, IServiceProviderIsService
+    {
+        public object? GetService(Type serviceType) =>
+            serviceType == typeof(IServiceProviderIsService) ? this : inner.GetService(serviceType);
+
+        public bool IsService(Type serviceType) => true;
+
+        public bool IsKeyedService(Type serviceType, object? serviceKey) => true;
     }
 }

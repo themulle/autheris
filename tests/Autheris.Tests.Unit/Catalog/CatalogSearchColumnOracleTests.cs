@@ -41,13 +41,13 @@ public sealed class CatalogSearchColumnOracleTests
     }
 
     private static async Task<(Autheris.Application.Catalog.Services.CatalogDiscoveryService Service, RequestContext Context)> ArrangeAsync(
-string sid, params Consent[] consents)
+        bool admin, string sid, params Consent[] consents)
     {
         var tables = new[] { Customers, Orders };
         var engine = new CatalogSearchEngine(new LocalDeterministicEmbeddingGenerator(), Microsoft.Extensions.Options.Options.Create(new CatalogSearchOptions()), NullLogger<CatalogSearchEngine>.Instance);
         await engine.RebuildIndexAsync(tables);
-        var service = Wp0.Service(Wp0.Tables(tables), Wp0.Consents(consents), Wp0.Options(mode), engine);
-        var user = Wp0.User(sid, true ? ["GovernanceAdmin"] : null);
+        var service = Wp0.Service(Wp0.Tables(tables), Wp0.Consents(consents), Wp0.Options(), engine);
+        var user = Wp0.User(sid, admin ? ["GovernanceAdmin"] : null);
         return (service, Wp0.Context(user));
     }
 
@@ -66,7 +66,7 @@ string sid, params Consent[] consents)
     [InlineData(CatalogSearchMode.KeywordBm25)]
     public async Task Search_QueryWithVisibleAndHiddenTerm_LeaksNoTraceOfTheHiddenColumn(CatalogSearchMode mode)
     {
-        var (service, context) = await ArrangeAsync(Sid, RestrictedConsents());
+        var (service, context) = await ArrangeAsync(admin: false, Sid, RestrictedConsents());
 
         var hits = await service.SearchCatalogDetailedAsync(new CatalogSearchQuery("master ssn_hash", Mode: mode, Limit: 10), context);
 
@@ -83,7 +83,7 @@ string sid, params Consent[] consents)
     [InlineData(CatalogSearchMode.SemanticVector)]
     public async Task Search_QueryMatchingOnlyAHiddenColumn_DropsTheHit(CatalogSearchMode mode)
     {
-        var (service, context) = await ArrangeAsync(Sid, RestrictedConsents());
+        var (service, context) = await ArrangeAsync(admin: false, Sid, RestrictedConsents());
 
         var hits = await service.SearchCatalogDetailedAsync(new CatalogSearchQuery("ssn_hash", Mode: mode, Limit: 10), context);
 
@@ -94,7 +94,7 @@ string sid, params Consent[] consents)
     [Fact]
     public async Task Search_SameHiddenColumnQuery_IsStillFoundForAnUnrestrictedAdministrator()
     {
-        var (service, context) = await ArrangeAsync("S-ADMIN");
+        var (service, context) = await ArrangeAsync(admin: true, "S-ADMIN");
 
         var hits = await service.SearchCatalogDetailedAsync(new CatalogSearchQuery("ssn_hash", Mode: CatalogSearchMode.KeywordBm25, Limit: 10), context);
 
@@ -105,7 +105,7 @@ string sid, params Consent[] consents)
     [Fact]
     public async Task Search_RelevantColumns_ComeOnlyFromTheCallersVisibleColumns()
     {
-        var (service, context) = await ArrangeAsync(Sid, RestrictedConsents());
+        var (service, context) = await ArrangeAsync(admin: false, Sid, RestrictedConsents());
 
         var hits = await service.SearchCatalogDetailedAsync(new CatalogSearchQuery("customers name", Mode: CatalogSearchMode.KeywordBm25, Limit: 10), context);
 
@@ -117,7 +117,7 @@ string sid, params Consent[] consents)
     [Fact]
     public async Task Search_RelatedJoinPaths_AreKeptOnlyOverVisibleColumns()
     {
-        var (service, context) = await ArrangeAsync(Sid, RestrictedConsents());
+        var (service, context) = await ArrangeAsync(admin: false, Sid, RestrictedConsents());
 
         var hits = await service.SearchCatalogDetailedAsync(
             new CatalogSearchQuery("order headers", Mode: CatalogSearchMode.KeywordBm25, Limit: 10, ExpandRelations: true), context);
@@ -133,7 +133,7 @@ string sid, params Consent[] consents)
     [Fact]
     public async Task Search_HitForATableWithoutConsent_NeverAppears_AndIndexDescriptionComesFromTheFilteredRow()
     {
-        var (service, context) = await ArrangeAsync(Sid, Wp0.Allow(Customers.Identifier, Sid));
+        var (service, context) = await ArrangeAsync(admin: false, Sid, Wp0.Allow(Customers.Identifier, Sid));
 
         var hits = await service.SearchCatalogDetailedAsync(new CatalogSearchQuery("order headers customer", Mode: CatalogSearchMode.KeywordBm25, Limit: 10), context);
 

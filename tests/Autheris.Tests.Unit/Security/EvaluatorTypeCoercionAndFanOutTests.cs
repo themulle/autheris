@@ -17,7 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Xunit;
 
-/// <summary>Review M-9 (nested unpaginated list cost), E-5 (mandatory tenant column), E-6 (no coercion / LIKE wildcards in evaluators).</summary>
+/// <summary>Review M-9 (nested unpaginated list cost), E-6 (no coercion / LIKE wildcards in evaluators).</summary>
 [Trait("Category", "Security")]
 public sealed class EvaluatorTypeCoercionAndFanOutTests
 {
@@ -95,21 +95,6 @@ public sealed class EvaluatorTypeCoercionAndFanOutTests
     }
 
     // ---------------------------------------------------------------- E-6 vector filters
-
-    // ---------------------------------------------------------------- E-5 mandatory tenant column
-
-    [Fact]
-    public void RequireTenantColumn_TableWithoutColumn_IsRefused()
-    {
-        var meta = Meta(("id", "int"));
-
-        Should.Throw<SecurityException>(() => TableMetadata.RequireTenantColumnOrThrow(meta, true, null));
-    }
-
-    [Fact]
-    public void RequireTenantColumn_ExemptTableAndTenantTable_Pass()
-    {
-    }
 
     // ---------------------------------------------------------------- M-9
 

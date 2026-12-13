@@ -54,7 +54,6 @@ public sealed class ODataWriteRejectionTests : IClassFixture<ODataWriteRejection
 
             Factory = _root.WithWebHostBuilder(builder =>
             {
-                builder.UseSetting("Gateway:Tenancy:DefaultTenantId");
                 builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 builder.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "5000");
                 builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
@@ -139,8 +138,7 @@ public sealed class ODataWriteRejectionTests : IClassFixture<ODataWriteRejection
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", WriterSid.Value);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
-        client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin,GovernanceAdmin,Reader");
+        client.DefaultRequestHeaders.Add("X-Test-Roles", "GatewayAdmin,GovernanceAdmin,Reader");
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         return client;
     }

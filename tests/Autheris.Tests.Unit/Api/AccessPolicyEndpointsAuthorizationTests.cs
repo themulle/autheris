@@ -43,8 +43,7 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, "S-1-5-21-TEST"),
-            new("tenant_id")
+            new(ClaimTypes.PrimarySid, "S-1-5-21-TEST")
         };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -55,8 +54,8 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
     {
         var capabilities = new GovernanceCapabilities();
         var provider = new StubPolicyProvider();
-        var itPrincipal = MakePrincipal("TenantAdmin");
-        var clusterPrincipal = MakePrincipal("ClusterAdmin");
+        var itPrincipal = MakePrincipal("GatewayAdmin");
+        var aliasPrincipal = MakePrincipal("ClusterAdmin");
 
         var getIt = await AccessPolicyEndpoints.GetPolicyAsync(
             HttpFor(itPrincipal),
@@ -67,19 +66,19 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
 
         var putIt = await AccessPolicyEndpoints.UpdatePolicyAsync(
             HttpFor(itPrincipal, "\"0\""),
-            new AccessPolicyEndpoints.TenantAccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
+            new AccessPolicyEndpoints.AccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
             capabilities,
             provider,
             CancellationToken.None);
         (putIt as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
-        var putCluster = await AccessPolicyEndpoints.UpdatePolicyAsync(
-            HttpFor(clusterPrincipal, "\"0\""),
-            new AccessPolicyEndpoints.TenantAccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
+        var putAlias = await AccessPolicyEndpoints.UpdatePolicyAsync(
+            HttpFor(aliasPrincipal, "\"0\""),
+            new AccessPolicyEndpoints.AccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
             capabilities,
             provider,
             CancellationToken.None);
-        (putCluster as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        (putAlias as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
         provider.UpdateCalls.ShouldBe(0);
     }
@@ -106,7 +105,7 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
 
         var missingIfMatch = await AccessPolicyEndpoints.UpdatePolicyAsync(
             HttpFor(govPrincipal),
-            new AccessPolicyEndpoints.TenantAccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
+            new AccessPolicyEndpoints.AccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
             capabilities,
             provider,
             CancellationToken.None);
@@ -115,7 +114,7 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
         var putHttp = HttpFor(govPrincipal, "\"0\"");
         var putResult = await AccessPolicyEndpoints.UpdatePolicyAsync(
             putHttp,
-            new AccessPolicyEndpoints.TenantAccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
+            new AccessPolicyEndpoints.AccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
             capabilities,
             provider,
             CancellationToken.None);
@@ -166,7 +165,7 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
         var putHttp = HttpFor(govPrincipal, "\"0\"");
         var putResult = await AccessPolicyEndpoints.UpdatePolicyAsync(
             putHttp,
-            new AccessPolicyEndpoints.TenantAccessPolicyUpdateRequest(NotificationWebhookUrl: secretUrl),
+            new AccessPolicyEndpoints.AccessPolicyUpdateRequest(NotificationWebhookUrl: secretUrl),
             capabilities,
             provider,
             CancellationToken.None);

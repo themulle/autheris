@@ -275,8 +275,7 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new(ClaimTypes.Name, sid),
-            new("tenant_id")
+            new(ClaimTypes.Name, sid)
         };
         if (scopes.Length > 0)
         {
@@ -605,7 +604,7 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
         public Task<HitLApprovalResult> ApproveAsync(string ticketId) =>
             _approvalService.ApproveStepUpRequestAsync(
                 ticketId,
-                new HitLApproverContext(ApproverSid, [ApproverSid], IsCrossTenantAdmin: false));
+                new HitLApproverContext(ApproverSid, [ApproverSid]));
 
         public Task<MetricQueryResult> QueryAsync(MetricQueryRequest request, string? ticketId = null)
         {

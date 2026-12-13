@@ -194,7 +194,6 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
             new(ClaimTypes.PrimarySid, userSid.Value),
             new("oid", Guid.NewGuid().ToString("D")),
             IdentityClaimIssuers.CreateGroupSidClaim(groupSid.Value),
-            new("tenant_id"),
             new("scp", "Apps.Read")
         };
         if (includeRealmKind)
@@ -303,7 +302,6 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
                 _consents,
                 new ConsentResolutionService(),
                 new FakeDiscoveryOwnershipRepository(),
-                opts,
                 timeProvider: Time,
                 decisionPoint: Pdp,
                 catalogVisibility: Visibility,

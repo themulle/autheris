@@ -55,10 +55,16 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>()
     };
 
+    private static readonly Sid CallerSid = new("S-1-5-21-DAVID");
+
+    private static readonly ClaimsPrincipal Caller =
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, CallerSid.Value)], "Test"));
+
     private static ResolvedTableAccess Allowed(TableMetadata metadata) => new(
         metadata,
         TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-        new Sid("S-1-5-21-DAVID"));
+        CallerSid,
+        Caller);
 
     private static Fixture Create(string connectionString, Action<Dictionary<TableIdentifier, ResolvedTableAccess>>? configure = null)
     {
@@ -234,11 +240,13 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
             a[Orders] = new ResolvedTableAccess(
                 orders,
                 TypedTreeRowPolicy.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), orderFilter),
-                new Sid("S-1-5-21-DAVID"));
+                CallerSid,
+                Caller);
             a[Lines] = new ResolvedTableAccess(
                 lines,
                 TypedTreeRowPolicy.Allowed(Lines, new Dictionary<string, ColumnAccessLevel>(), lineFilter),
-                new Sid("S-1-5-21-DAVID"));
+                CallerSid,
+                Caller);
         });
 
     [RequiresContainerRuntimeFact]
@@ -353,7 +361,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         public required RecordingAuditLogRepository Audit { get; init; }
         public required CountingNpgsqlFactory Factory { get; init; }
 
-        public Task<JsonDocument> ExecuteAsync(ClaimsPrincipal? principal, TreeQueryNode root) =>
-            Service.ExecuteAsync(principal, root, null, Guid.NewGuid().ToString("N"), CancellationToken.None);
+        public Task<JsonDocument> ExecuteAsync(TreeQueryNode root) =>
+            Service.ExecuteAsync(Caller, root, null, Guid.NewGuid().ToString("N"), CancellationToken.None);
     }
 }

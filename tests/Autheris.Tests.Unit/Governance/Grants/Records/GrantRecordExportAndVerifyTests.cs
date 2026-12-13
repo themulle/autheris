@@ -87,24 +87,6 @@ public sealed class GrantRecordExportAndVerifyTests
                 }
             })
         });
-        auditRepo.Add(new AuditLogEntry
-        {
-            Id = Guid.NewGuid(),
-            OccurredAt = BaseTime.AddHours(4),
-            EventType = "DATA_READ",
-            ActorSid = new Sid("S-1-5-21-user3"),
-            TargetTable = "analytics.sales.orders",
-            Decision = "ALLOW",
-            TraceId = "trace-other-tenant",
-            DetailsJson = JsonSerializer.Serialize(new
-            {
-                grants = new[]
-                {
-                    new { grantId = grantAId.ToString("D"), grantValidFrom = BaseTime, grantValidUntil = BaseTime.AddDays(30) }
-                }
-            })
-        });
-
         var bundle = await service.ExportForGrantAsync(grantAId);
 
         bundle.ShouldNotBeNull();
@@ -170,7 +152,7 @@ public sealed class GrantRecordExportAndVerifyTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task VerifyAsync_FailsClosedOnTamperedPayload_Hash_Signature_UnknownKey_AndCrossTenant()
+    public async Task VerifyAsync_FailsClosedOnTamperedPayload_Hash_Signature_AndUnknownKey()
     {
         var signer = EcdsaGrantRecordSigner.CreateEphemeral("key-v1");
         var store = new InMemoryGrantRecordStore();
@@ -207,22 +189,16 @@ public sealed class GrantRecordExportAndVerifyTests
             new GrantRecordVerifyRequest(GrantId: consentId, Records: [issued with { KeyId = "unknown-key-id" }]));
         unknownKey!.IsValid.ShouldBeFalse();
         unknownKey.FailureReason.ShouldBe("Invalid grant record signature.");
-
-        var crossTenantBundle = await service.VerifyAsync(
-            new GrantRecordVerifyRequest(GrantId: consentId, Records: [issued]));
-        crossTenantBundle!.IsValid.ShouldBeFalse();
-        crossTenantBundle.FailureReason.ShouldBe("Grant record tenant mismatch.");
     }
 
     [Theory]
     [InlineData("SecurityAuditor")]
     [InlineData("GovernanceAdmin")]
-    [InlineData("TenantAdmin")]
-    [InlineData("ClusterAdmin")]
+    [InlineData("GatewayAdmin")]
     [Trait("Category", "Security")]
     public async Task Endpoints_AllowAuthorizedRoles_AndReturnBundleAndVerification(string role)
     {
-        var (service, consentId, _) = await SeedTwoTenantServiceAsync();
+        var (service, consentId) = await SeedServiceAsync();
         var ctx = CreateHttpContext(role);
 
         var exportResult = await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(consentId, ctx, service);
@@ -248,44 +224,31 @@ public sealed class GrantRecordExportAndVerifyTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Endpoints_EnforceTenantScoping_DenyUnauthorizedRoles_AndHideCrossTenantExistence()
+    public async Task Endpoints_DenyUnauthorizedRoles_AndAnswerUnknownGrantWithNotFound()
     {
-        var (service, tenantAGrantId, tenantBGrantId) = await SeedTwoTenantServiceAsync();
+        var (service, grantId) = await SeedServiceAsync();
 
         // Unauthenticated caller -> 401
         var unauthCtx = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         unauthCtx.Response.Body = new MemoryStream();
-        await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(tenantAGrantId, unauthCtx, service)).ExecuteAsync(unauthCtx);
+        await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(grantId, unauthCtx, service)).ExecuteAsync(unauthCtx);
         unauthCtx.Response.StatusCode.ShouldBe(StatusCodes.Status401Unauthorized);
 
         // Unauthorized role -> 403
         var lowPrivCtx = CreateHttpContext("DataConsumer");
-        await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(tenantAGrantId, lowPrivCtx, service)).ExecuteAsync(lowPrivCtx);
+        await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(grantId, lowPrivCtx, service)).ExecuteAsync(lowPrivCtx);
         lowPrivCtx.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
-        // Non-ClusterAdmin sending a foreign tenant header never reaches the handler (the factory refuses it; the middleware answers 403)
-        var crossTenantCtx = CreateHttpContext("TenantAdmin");
-        Should.Throw<Autheris.Api.Security.CrossTenantHeaderException>(() => Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(crossTenantCtx));
-
-        // Non-ClusterAdmin requesting cross-tenant grantId on own tenant -> 404 GRANT_NOT_FOUND (no existence oracle)
-        var oracleCtx = CreateHttpContext("SecurityAuditor");
-        await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(tenantBGrantId, oracleCtx, service)).ExecuteAsync(oracleCtx);
-        oracleCtx.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
-        oracleCtx.Response.Body.Position = 0;
-        using (var notFoundDoc = await JsonDocument.ParseAsync(oracleCtx.Response.Body))
-        {
-            notFoundDoc.RootElement.GetProperty("code").GetString().ShouldBe(ConsentDecisionErrorCodes.GrantNotFound);
-        }
-
-        // ClusterAdmin selecting the tenant through the header -> 200 OK
-        var clusterCtx = CreateHttpContext("ClusterAdmin");
-        clusterCtx.Items[Autheris.Domain.Security.SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(clusterCtx);
-        await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(
-            tenantBGrantId, clusterCtx, service)).ExecuteAsync(clusterCtx);
-        clusterCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        // Unknown grantId -> 404 GRANT_NOT_FOUND
+        var notFoundCtx = CreateHttpContext("SecurityAuditor");
+        await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(Guid.NewGuid(), notFoundCtx, service)).ExecuteAsync(notFoundCtx);
+        notFoundCtx.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
+        notFoundCtx.Response.Body.Position = 0;
+        using var notFoundDoc = await JsonDocument.ParseAsync(notFoundCtx.Response.Body);
+        notFoundDoc.RootElement.GetProperty("code").GetString().ShouldBe(ConsentDecisionErrorCodes.GrantNotFound);
     }
 
-    private static async Task<(GrantRecordExportService Service, Guid TenantAGrantId, Guid TenantBGrantId)> SeedTwoTenantServiceAsync()
+    private static async Task<(GrantRecordExportService Service, Guid GrantId)> SeedServiceAsync()
     {
         var signer = EcdsaGrantRecordSigner.CreateEphemeral("key-v1");
         var store = new InMemoryGrantRecordStore();
@@ -297,16 +260,16 @@ public sealed class GrantRecordExportAndVerifyTests
         await writer.GrantAsync(tx, BuildConsent(grantA, BaseTime, BaseTime.AddDays(30)), BuildInput("S-1-5-21-1", "approved", BaseTime));
         await writer.GrantAsync(tx, BuildConsent(grantB, BaseTime, BaseTime.AddDays(30)), BuildInput("S-1-5-21-2", "approved", BaseTime));
         var service = new GrantRecordExportService(store, signer, new GrantChainVerifier(store, signer), new InMemoryAuditLogRepository());
-        return (service, grantA, grantB);
+        return (service, grantA);
     }
 
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     [Fact]
     [Trait("Category", "Security")]
-    public void BodyTenantId_IsRejectedOrIgnored()
+    public void LegacyBodyTenantId_IsRejectedAsUnknownMember()
     {
-        // SEC-1625-12: the verify body carries no tenant; a sent tenantId is rejected, never used as a selector.
+        // SEC-1625-12: the verify body has no tenant member; a legacy tenantId is rejected as an unknown member.
         Should.Throw<JsonException>(() => JsonSerializer.Deserialize<GrantRecordVerifyRequest>(
             """{"grantId":null,"tenantId":"tenant-b"}""", WebJson));
     }
@@ -395,28 +358,22 @@ public sealed class GrantRecordExportAndVerifyTests
 
     private sealed class InMemoryGrantRecordStore : IGrantRecordStore
     {
-        private readonly Dictionary<string, List<GrantRecord>> _chains = new(StringComparer.Ordinal);
+        private readonly List<GrantRecord> _chain = [];
 
         public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, CancellationToken ct = default)
         {
-            if (!_chains.TryGetValue(tenantId, out var list) || list.Count == 0)
+            if (_chain.Count == 0)
             {
                 return Task.FromResult((0L, GrantRecordChain.GenesisHash));
             }
 
-            var last = list[^1];
+            var last = _chain[^1];
             return Task.FromResult((last.Seq, last.RecordHash));
         }
 
         public Task AppendRecordAndAdvanceHeadAsync(DbTransaction transaction, GrantRecord record, CancellationToken ct = default)
         {
-            if (!_chains.TryGetValue(record.TenantId, out var list))
-            {
-                list = [];
-                _chains[record.TenantId] = list;
-            }
-
-            list.Add(record);
+            _chain.Add(record);
             return Task.CompletedTask;
         }
 
@@ -427,8 +384,7 @@ public sealed class GrantRecordExportAndVerifyTests
             Task.CompletedTask;
 
         public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GrantRecord>>(
-                _chains.TryGetValue(tenantId, out var list) ? [.. list.OrderBy(r => r.Seq)] : []);
+            Task.FromResult<IReadOnlyList<GrantRecord>>([.. _chain.OrderBy(r => r.Seq)]);
     }
 
     private sealed class InMemoryAuditLogRepository : IAuditLogRepository

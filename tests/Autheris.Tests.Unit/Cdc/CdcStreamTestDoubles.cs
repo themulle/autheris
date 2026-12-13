@@ -280,7 +280,7 @@ internal sealed class FaultInjectingStreamStore(ICdcStreamStore inner) : ICdcStr
     public Task<int> DiscardUnreadableAsync(CdcStreamId id, IReadOnlyCollection<string> unreadableDekIds, CancellationToken ct = default) => inner.DiscardUnreadableAsync(id, unreadableDekIds, ct);
 }
 
-/// <summary>Test crypto: AES-256-GCM with a fixed key and the offset/tenant bound into the AAD; HMAC fingerprints per stream.</summary>
+/// <summary>Test crypto: AES-256-GCM with a fixed key and the offset bound into the AAD; HMAC fingerprints per stream.</summary>
 internal sealed class TestCdcCrypto : ICdcStreamCrypto
 {
     private static readonly byte[] Key = SHA256.HashData(Encoding.UTF8.GetBytes("test-cdc-kek"));
@@ -288,7 +288,7 @@ internal sealed class TestCdcCrypto : ICdcStreamCrypto
     public bool KeysUnavailable { get; set; }
 
     public ValueTask<CdcProtectedBlob> ProtectEventAsync(CdcStreamId id, long offset, CdcStreamEventKind kind, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default) =>
-        ValueTask.FromResult(Seal($"evt|{id.Value}|{offset}|{kind}|{scope}", plaintext.Span));
+        ValueTask.FromResult(Seal($"evt|{id.Value}|{offset}|{kind}", plaintext.Span));
 
     public ValueTask<byte[]> UnprotectEventAsync(CdcStreamEventRecord record, CancellationToken ct = default) =>
         ValueTask.FromResult(Open($"evt|{record.StreamId.Value}|{record.Offset}|{record.Kind}", record.Payload));

@@ -4,13 +4,12 @@ using Autheris.Tests.Common;
 using System.Linq;
 using System.Security.Claims;
 using Autheris.Application.Catalog.Services;
-using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>T-W0-4 (class matrix), T-W0-12, T-W0-13: the one canonical caller-class resolver and the tenancy option.</summary>
+/// <summary>T-W0-4 (class matrix), T-W0-12, T-W0-13: the one canonical caller-class resolver.</summary>
 [Trait("Category", "Security")]
 public sealed class CallerScopeResolverTests
 {
@@ -19,73 +18,45 @@ public sealed class CallerScopeResolverTests
     {
         CallerScopeResolver.Resolve(null).ShouldBe(CallerScope.None);
         CallerScopeResolver.Resolve(new ClaimsPrincipal(new ClaimsIdentity())).ShouldBe(CallerScope.None);
-        CallerScopeResolver.Resolve(Wp0.User("u", ["ClusterAdmin"], authType: "")).ShouldBe(CallerScope.None);
-        var noSid = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "ClusterAdmin")], "Bearer"));
+        CallerScopeResolver.Resolve(Wp0.User("u", ["GatewayAdmin"], authType: "")).ShouldBe(CallerScope.None);
+        var noSid = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "GatewayAdmin")], "Bearer"));
         CallerScopeResolver.Resolve(noSid).ShouldBe(CallerScope.None);
     }
 
-    [Fact]
-    [Trait("Category", "Security")]
-    public void DT_SC_02_Resolve_ClusterAdmin_With_Invalid_Tenant_Claim_IsNone_ClusterAdmin_Without_Claim_IsGlobal()
-    {
-        CallerScopeResolver.Resolve(Wp0.User("root", ["ClusterAdmin"])).ShouldBe(CallerScope.None);
-        CallerScopeResolver.Resolve(Wp0.User("root", ["ClusterAdmin"])).ShouldBe(CallerScope.None);
-        CallerScopeResolver.Resolve(Wp0.User("root", ["ClusterAdmin"])).ShouldBe(CallerScope.Global);
-    }
-
     [Theory]
-    public void Resolve_CanonicalClusterAdmin_IsGlobalInBothModes()
-        => CallerScopeResolver.Resolve(Wp0.User("root", ["ClusterAdmin"])).ShouldBe(CallerScope.Global);
-
-    [Theory]
-    [InlineData("tenant:ClusterAdmin")]
     [InlineData("GatewayAdmin")]
+    [InlineData("ClusterAdmin")]
+    [InlineData("TenantAdmin")]
     [InlineData("PlatformAdmin")]
-    public void Resolve_TenantScopedAdminAliases_AreNotGlobal(string role)
+    public void Resolve_GatewayAdminAndAliases_IsGlobal(string role)
+        => CallerScopeResolver.Resolve(Wp0.User("root", [role])).ShouldBe(CallerScope.Global);
+
+    [Theory]
+    [InlineData("x:GatewayAdmin")]
+    [InlineData("x:ClusterAdmin")]
+    [InlineData("*:GatewayAdmin")]
+    public void Resolve_PrefixedAdminRoles_GrantNothing(string role)
         => CallerScopeResolver.Resolve(Wp0.User("u", [role])).ShouldBe(CallerScope.Subject);
 
     [Fact]
-    public void Resolve_ForwardAuthIdentityClaimingClusterAdmin_IsNotGlobal()
-        => CallerScopeResolver.Resolve(Wp0.User("u", ["ClusterAdmin"], authType: "ForwardAuth"))
+    public void Resolve_ForwardAuthIdentityClaimingGatewayAdmin_IsNotGlobal()
+        => CallerScopeResolver.Resolve(Wp0.User("u", ["GatewayAdmin"], authType: "ForwardAuth"))
             .ShouldBe(CallerScope.Subject);
 
     [Fact]
-    public void Resolve_Multi_GovernanceAdminWithTenantClaim_IsTenant()
-        => CallerScopeResolver.Resolve(Wp0.User("a", ["GovernanceAdmin"])).ShouldBe();
-
-    [Fact]
-    public void Resolve_Multi_PrincipalWithoutTenantClaim_IsNoneEvenWithGovernanceAdmin()
-    {
-        CallerScopeResolver.Resolve(Wp0.User("a", ["GovernanceAdmin"])).ShouldBe(CallerScope.None);
-        CallerScopeResolver.Resolve(Wp0.User("a")).ShouldBe(CallerScope.None);
-    }
-
-    [Fact]
-    public void Resolve_Multi_PlainUserWithTenantClaim_IsSubject()
-        => CallerScopeResolver.Resolve(Wp0.User("a")).ShouldBe(CallerScope.Subject);
-
-    [Fact]
-    public void Resolve_Single_GovernanceAdminWithoutClaim_IsCatalogOwner()
+    public void Resolve_GovernanceAdmin_IsCatalogOwner()
         => CallerScopeResolver.Resolve(Wp0.User("a", ["GovernanceAdmin"])).ShouldBe(CallerScope.CatalogOwner);
 
     [Fact]
-    public void Resolve_Single_GovernanceAdminWithRealTenantClaim_IsTenantNotCatalogOwner()
-        => CallerScopeResolver.Resolve(Wp0.User("a", ["GovernanceAdmin"])).ShouldBe();
-
-    [Fact]
-    public void Resolve_Single_PlainUser_IsSubject()
+    public void Resolve_PlainUser_IsSubject()
         => CallerScopeResolver.Resolve(Wp0.User("a")).ShouldBe(CallerScope.Subject);
-
-    [Theory]
-    public void Resolve_InvalidTenantClaim_IsNoneNeverWider()
-        => CallerScopeResolver.Resolve(Wp0.User("a", ["GovernanceAdmin"])).ShouldBe(CallerScope.None);
 
     [Fact]
     public void Resolve_IgnoresRoleStringsOutsideThePrincipal()
     {
-        // A RequestContext.Roles list or CallerSecurityContext.IsClusterAdmin never reaches the resolver: only the principal counts.
+        // A RequestContext.Roles list or CallerSecurityContext flag never reaches the resolver: only the principal counts.
         var plain = Wp0.User("a");
-        var context = new Autheris.Domain.Model.RequestContext(new Autheris.Domain.Common.Sid("a"), ["ClusterAdmin", "GovernanceAdmin"], null, plain);
+        var context = new Autheris.Domain.Model.RequestContext(new Autheris.Domain.Common.Sid("a"), ["GatewayAdmin", "GovernanceAdmin"], null, plain);
         CallerScopeResolver.Resolve(context.User).ShouldBe(CallerScope.Subject);
     }
 
@@ -101,24 +72,10 @@ public sealed class CallerScopeResolverTests
         CallerScopeDiagnostics.ReportIfClaimlessAdmin(logger, admin, CallerScope.None, now);
         CallerScopeDiagnostics.ReportIfClaimlessAdmin(logger, admin, CallerScope.None, now + 10);
         CallerScopeDiagnostics.ReportIfClaimlessAdmin(logger, plain, CallerScope.None, now);
-        CallerScopeDiagnostics.ReportIfClaimlessAdmin(logger, admin, now);
         logger.ReceivedCalls().Count(c => c.GetMethodInfo().Name == "Log").ShouldBe(1);
 
         // After the window the same principal is reported again.
         CallerScopeDiagnostics.ReportIfClaimlessAdmin(logger, admin, CallerScope.None, now + System.TimeSpan.FromMinutes(11).Ticks);
         logger.ReceivedCalls().Count(c => c.GetMethodInfo().Name == "Log").ShouldBe(2);
-    }
-
-    [Fact]
-    public void Resolve_SupportsTenantPrefixedGovernanceAdmin_AndRejectsWildcardOrCrossTenant()
-    {
-        CallerScopeResolver.Resolve(Wp0.User("a", ["tenant-a:GovernanceAdmin"]))
-            .ShouldBe();
-        CallerScopeResolver.Resolve(Wp0.User("a", ["tenant-b:GovernanceAdmin"]))
-            .ShouldBe(CallerScope.Subject);
-        CallerScopeResolver.Resolve(Wp0.User("a", ["*:GovernanceAdmin"]))
-            .ShouldBe(CallerScope.Subject);
-        CallerScopeResolver.Resolve(Wp0.User("a", []))
-            .ShouldBe(CallerScope.CatalogOwner);
     }
 }

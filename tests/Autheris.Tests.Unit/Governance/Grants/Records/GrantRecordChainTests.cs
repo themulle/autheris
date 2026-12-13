@@ -293,15 +293,15 @@ public sealed class GrantRecordChainTests
     {
         public List<GrantRecord> Records { get; } = [];
         public Dictionary<Guid, long> ConsentGrantSeqs { get; } = [];
-        private readonly Dictionary<string, (long LastSeq, string LastHash)> _heads = new(StringComparer.Ordinal);
+        private (long LastSeq, string LastHash) _head = (0L, GrantRecordChain.GenesisHash);
 
         public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, CancellationToken ct = default) =>
-            Task.FromResult(_heads.TryGetValue(tenantId, out var head) ? head : (0L, GrantRecordChain.GenesisHash));
+            Task.FromResult(_head);
 
         public Task AppendRecordAndAdvanceHeadAsync(DbTransaction transaction, GrantRecord record, CancellationToken ct = default)
         {
             Records.Add(record);
-            _heads[record.TenantId] = (record.Seq, record.RecordHash);
+            _head = (record.Seq, record.RecordHash);
             return Task.CompletedTask;
         }
 
@@ -312,7 +312,7 @@ public sealed class GrantRecordChainTests
         }
 
         public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GrantRecord>>(Records.Where(r => true).OrderBy(r => r.Seq).ToList());
+            Task.FromResult<IReadOnlyList<GrantRecord>>(Records.OrderBy(r => r.Seq).ToList());
     }
 
     private sealed class ThrowingGrantSigner : IGrantRecordSigner

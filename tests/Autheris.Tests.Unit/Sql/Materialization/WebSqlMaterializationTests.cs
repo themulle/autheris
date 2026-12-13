@@ -289,23 +289,6 @@ public sealed class WebSqlMaterializationTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task CrossTenantHandleReuse_ReturnsIndistinguishable410Unavailable()
-    {
-        var (service, _, _, _, _, _) = CreateHarness();
-        var userA = Caller("S-1-5-21-1001");
-        var userB = Caller("S-1-5-21-1001");
-
-        var created = await service.MaterializeAsync(
-            new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
-            userA);
-
-        var ex = await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() =>
-            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, userB));
-        ex.Reason.ShouldBe(WebSqlMaterializationExpiredReasons.Unavailable);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task TamperedHandle_Returns410Unavailable()
     {
         var (service, _, _, _, _, _) = CreateHarness();
@@ -436,14 +419,13 @@ public sealed class WebSqlMaterializationTests
 
     private sealed class FakeGovernanceEpochStore : IGovernanceEpochStore
     {
-        private readonly Dictionary<string, long> _epochs = new(StringComparer.Ordinal);
-        public void Bump() => _epochs[tenant.Value] = _epochs.GetValueOrDefault(tenant.Value, 1) + 1;
-        public Task<long> GetEpochAsync(CancellationToken ct = default) =>
-            Task.FromResult(_epochs.GetValueOrDefault(tenantId.Value, 1));
+        private long _epoch = 1;
+        public void Bump() => _epoch++;
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(_epoch);
         public Task<long> BumpEpochAsync(CancellationToken ct = default)
         {
             Bump();
-            return Task.FromResult(_epochs[tenantId.Value]);
+            return Task.FromResult(_epoch);
         }
     }
 

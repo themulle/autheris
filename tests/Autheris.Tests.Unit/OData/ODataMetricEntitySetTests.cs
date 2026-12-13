@@ -31,7 +31,8 @@ using Xunit;
 public sealed class ODataMetricEntitySetTests
 {
     private const string Root = "https://gateway.example/odata/v4";
-    private static readonly TableIdentifier Orders = new("public", "orders");
+    private const string Domain = "analytics";
+    private static readonly TableIdentifier Orders = new(Domain, "public", "orders");
 
     private static TableMetadata OrdersTable(TableIdentifier? id = null) => new()
     {
@@ -107,10 +108,11 @@ public sealed class ODataMetricEntitySetTests
         Func<TableMetadata, TableAccessDecision>? decide = null,
         DbtSemanticManifest? manifest = null,
         ChannelRowLimitOptions? limits = null,
+        string domain = Domain,
         Func<ClaimsPrincipal, TableMetadata, TableAccessDecision>? decideFor = null,
         params TableMetadata[] extraTables)
     {
-        var repo = new InMemoryTableMetadataRepository(OrdersTable(new TableIdentifier("public", "orders")));
+        var repo = new InMemoryTableMetadataRepository(OrdersTable(new TableIdentifier(domain, "public", "orders")));
         foreach (var extra in extraTables)
         {
             repo.Add(extra);
@@ -138,7 +140,6 @@ public sealed class ODataMetricEntitySetTests
         {
             SemanticCatalog = catalog,
             MetricQueryService = metrics,
-            SemanticCatalogScope = SemanticCatalogScope.Instance,
             RowLimits = limits ?? new ChannelRowLimitOptions()
         };
         return new Fixture(handler, metrics, execution);
@@ -194,16 +195,6 @@ public sealed class ODataMetricEntitySetTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Metadata_MetricOfAnotherTenant_IsAbsent()
-    {
-        var f = await CreateAsync();
-
-        (await f.Handler.GetMetadataCsdlAsync(Caller())).ShouldNotContain("metric__");
-        (await f.Handler.ResolveMetricEntitySetAsync(Caller(), "metric__revenue")).ShouldBeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task Metadata_HiddenDimensionColumn_IsNotExposed()
     {
         var f = await CreateAsync(decide: meta => DenyColumn(meta, "secret"));
@@ -221,9 +212,12 @@ public sealed class ODataMetricEntitySetTests
     [Trait("Category", "Security")]
     public async Task Metadata_TableWithSameName_WinsOverMetric()
     {
-        var shadow = OrdersTable(new TableIdentifier("_x", "revenue"));
+        // Domain "metric" holds a table whose entity name is "metric__x_revenue", the set name of the metric "x_revenue": the table keeps
+        // the name and the metric set is left out (listing and resolution agree).
+        const string domain = "metric";
+        var shadow = OrdersTable(new TableIdentifier(domain, "_x", "revenue"));
         ODataEntityNames.BaseName(shadow.Identifier).ShouldBe("metric__x_revenue");
-        var f = await CreateAsync(manifest: Manifest("x_revenue", $"public.orders"), extraTables: shadow);
+        var f = await CreateAsync(manifest: Manifest("x_revenue", $"{domain}.public.orders"), domain: domain, extraTables: shadow);
 
         var csdl = await f.Handler.GetMetadataCsdlAsync(Caller());
 
@@ -271,7 +265,7 @@ public sealed class ODataMetricEntitySetTests
     [Trait("Category", "Security")]
     public async Task Metadata_MetricFilterJoiningHiddenTable_IsAbsent()
     {
-        var customers = new TableIdentifier("public", "customers");
+        var customers = new TableIdentifier(Domain, "public", "customers");
         var customersTable = new TableMetadata
         {
             Identifier = customers,
@@ -515,7 +509,7 @@ public sealed class ODataMetricEntitySetTests
         ODataMetricEntitySets.EntitySetNameOf(metric).ShouldBe(expected);
     }
 
-    private static readonly TableIdentifier Customers = new("public", "customers");
+    private static readonly TableIdentifier Customers = new(Domain, "public", "customers");
 
     private static TableMetadata CustomersTable() => new()
     {

@@ -48,8 +48,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id")
+            new(ClaimTypes.PrimarySid, sid)
         };
         foreach (var role in roles)
         {
@@ -210,87 +209,25 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
     }
 
     // ------------------------------------------------------------------
-    // Finding #2: Tenant ownership guard in Declarative Apply & MCP Plan
+    // Finding #2: Inactive table guard in Declarative Apply
     // ------------------------------------------------------------------
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DeclarativeApply_ForeignTenantAndInactiveTable_BehaveIdenticallyToMissing_NoConsentsWritten(bool dryRun)
+    public async Task DeclarativeApply_InactiveTable_BehavesIdenticallyToMissing_NoConsentsWritten(bool dryRun)
     {
         var manifest = new DeclarativeConsentManifest(
             "1.0",
             [new DeclarativeConsentPolicy("sales", "dbo", "orders", "User", "user:bob", "Allow", [new DeclarativeColumnRule("id", "Clear")], Description: "Allow clear read on id column", ValidUntil: DateTimeOffset.UtcNow.AddDays(30))]);
         var caller = AdminPrincipal("user:gov", "GovernanceAdmin");
 
-        var (missingResult, missingConsents) = await RunDeclarativeApplyAsync([], caller, manifest, dryRun);
-        var (foreignResult, foreignConsents) = await RunDeclarativeApplyAsync([OrdersTable()], caller, manifest, dryRun);
+        var (missingResult, _) = await RunDeclarativeApplyAsync([], caller, manifest, dryRun);
         var (inactiveResult, inactiveConsents) = await RunDeclarativeApplyAsync([OrdersTable(isActive: false)], caller, manifest, dryRun);
-
-        foreignResult.Applied.ShouldBe(0);
-        foreignResult.Details.ShouldBe(missingResult.Details);
-        foreignConsents.ShouldBeEmpty();
 
         inactiveResult.Applied.ShouldBe(0);
         inactiveResult.Details.ShouldBe(missingResult.Details);
         inactiveConsents.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AccessPlanning_PlanAccess_And_ApplyAccess_RejectForeignTenantIdenticallyToMissing()
-    {
-        var foreignTables = new InMemoryTableMetadataRepository(OrdersTable());
-        var emptyTables = new InMemoryTableMetadataRepository();
-        var missingPlanSvc = CreateAccessPlanningService(emptyTables, new TrackingWritableConsentRepo());
-        var foreignPlanSvc = CreateAccessPlanningService(foreignTables, new TrackingWritableConsentRepo());
-
-        var req = new AdminPlanAccessRequest(
-            OrdersId.ToString(),
-            [new PrincipalAccessGrant("user:bob", new Dictionary<string, string> { ["id"] = "Clear" }, ValidUntil: Now.AddDays(30))],
-            "Grant access");
-
-        var missingOutcome = await CaptureOutcomeAsync(() => missingPlanSvc.PlanAccessAsync(req, "user:admin"));
-        var foreignOutcome = await CaptureOutcomeAsync(() => foreignPlanSvc.PlanAccessAsync(req, "user:admin"));
-        foreignOutcome.ExceptionType.ShouldBe(missingOutcome.ExceptionType);
-        foreignOutcome.ExceptionMessage.ShouldBe(missingOutcome.ExceptionMessage);
-        if (missingOutcome.Result is not null && foreignOutcome.Result is not null)
-        {
-            foreignOutcome.Result.Warnings.ShouldBe(missingOutcome.Result.Warnings);
-            foreignOutcome.Result.Diffs.ShouldBe(missingOutcome.Result.Diffs);
-        }
-
-        // Also test TOCTOU ownership transfer between Plan and Apply vs table removed before Apply.
-        var tableA = OrdersTable();
-        var mutableForeignTables = new InMemoryTableMetadataRepository(tableA);
-        var writableForeignConsents = new TrackingWritableConsentRepo();
-        var totp = new TotpVerificationService();
-        var secrets = new InMemoryTotpSecretStore();
-        var enrollment = totp.GenerateEnrollment("user:admin", "admin@test.local");
-        await secrets.SetSecretAsync("user:admin", enrollment.SecretBase32);
-
-        var foreignApplySvc = CreateAccessPlanningService(mutableForeignTables, writableForeignConsents, totp, secrets);
-        var planF = await foreignApplySvc.PlanAccessAsync(req, "user:admin");
-        var confirmedF = await foreignApplySvc.ConfirmPlanAsync(planF.PlanId, totp.GenerateTotpCode(enrollment.SecretBase32), "user:admin");
-        confirmedF.ConfirmationToken.ShouldNotBeNullOrWhiteSpace();
-        mutableForeignTables.Add(tableA with { });
-        var foreignApplyOutcome = await CaptureOutcomeAsync(() =>
-            foreignApplySvc.ApplyAccessAsync(new AdminApplyAccessRequest(planF.PlanId, confirmedF.ConfirmationToken!), "user:admin"));
-
-        var mutableMissingTables = new InMemoryTableMetadataRepository(tableA);
-        var writableMissingConsents = new TrackingWritableConsentRepo();
-        var missingTotp = new TotpVerificationService();
-        var missingSecrets = new InMemoryTotpSecretStore();
-        await missingSecrets.SetSecretAsync("user:admin", enrollment.SecretBase32);
-        var missingApplySvc = CreateAccessPlanningService(mutableMissingTables, writableMissingConsents, missingTotp, missingSecrets);
-        var planM = await missingApplySvc.PlanAccessAsync(req, "user:admin");
-        var confirmedM = await missingApplySvc.ConfirmPlanAsync(planM.PlanId, missingTotp.GenerateTotpCode(enrollment.SecretBase32), "user:admin");
-        mutableMissingTables.Add(tableA with { Table = tableA.Table with { IsActive = false } });
-        var missingApplyOutcome = await CaptureOutcomeAsync(() =>
-            missingApplySvc.ApplyAccessAsync(new AdminApplyAccessRequest(planM.PlanId, confirmedM.ConfirmationToken!), "user:admin"));
-
-        writableForeignConsents.ReplacedBatches.ShouldBeEmpty();
-        foreignApplyOutcome.ExceptionType.ShouldBe(missingApplyOutcome.ExceptionType);
-        foreignApplyOutcome.ExceptionMessage.ShouldBe(missingApplyOutcome.ExceptionMessage);
     }
 
     // ------------------------------------------------------------------
@@ -596,37 +533,6 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         var svc = new DeclarativeConsentApplyService(tables, consents, audit, grantPolicy: new GrantPolicy());
         var res = await svc.ApplyManifestAsync(caller, manifest, dryRun: dryRun);
         return (res, consents.ReplacedBatches);
-    }
-
-    private sealed record CapturedOutcome<T>(T? Result, string? ExceptionType, string? ExceptionMessage);
-
-    private static async Task<CapturedOutcome<T>> CaptureOutcomeAsync<T>(Func<Task<T>> action) where T : class
-    {
-        try
-        {
-            return new CapturedOutcome<T>(await action(), null, null);
-        }
-        catch (Exception ex)
-        {
-            return new CapturedOutcome<T>(null, ex.GetType().FullName, ex.Message);
-        }
-    }
-
-    private static AccessPlanningService CreateAccessPlanningService(
-        ITableMetadataRepository tables,
-        TrackingWritableConsentRepo consents,
-        TotpVerificationService? totp = null,
-        InMemoryTotpSecretStore? secrets = null)
-    {
-        var clock = new FakeTimeProvider(Now);
-        return new AccessPlanningService(
-            new InMemoryAuditWriter(),
-            tableMetadataRepository: tables,
-            consentRepository: consents,
-            totpVerificationService: totp,
-            totpSecretStore: secrets,
-            timeProvider: clock,
-            accessPlanStore: new InMemoryAccessPlanStore(clock));
     }
 
     private sealed class DeterministicTotpService : ITotpVerificationService

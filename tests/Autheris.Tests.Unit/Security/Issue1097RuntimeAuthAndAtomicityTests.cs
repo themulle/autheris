@@ -280,7 +280,7 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Subscription_CdcAll_SingleTenantAndGlobalInvalidation_TerminatesRevokedAdminAndKeepsValidAdminAlive()
+    public async Task Subscription_CdcAll_GlobalInvalidation_TerminatesRevokedAdminAndKeepsValidAdminAlive()
     {
         var epochStore = new FixedGovernanceEpochStore(1);
         var epochProvider = new GovernanceEpochProvider(epochStore);
@@ -340,7 +340,7 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             new Claim("exp", DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds().ToString())
         ], "Bearer"));
 
-        // 1. Valid admin stays connected after a tenant epoch advance.
+        // 1. Valid admin stays connected after an epoch advance.
         var keepAliveChannel = new ControlledCdcChannel();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await using var validEnum = new Subscription()
@@ -359,7 +359,7 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         (await validEnum.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeTrue("valid GovernanceAdmin cdc_all must stay connected across single-table epoch bumps");
         await validEnum.DisposeAsync();
 
-        // 2. When stream access is revoked and global invalidation fires (changedTenant == ""), cdc_all must terminate promptly.
+        // 2. When stream access is revoked and global invalidation fires, cdc_all must terminate promptly.
         var revokeChannel = new ControlledCdcChannel();
         using var revokeCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await using var revokedEnum = new Subscription()
@@ -374,7 +374,7 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         epochStore.Bump();
         epochProvider.InvalidateAll();
 
-        (await nextTask.WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeFalse("global InvalidateAll() must trigger revalidation and close revoked SingleTenant cdc_all");
+        (await nextTask.WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeFalse("global InvalidateAll() must trigger revalidation and close the revoked cdc_all");
     }
 
     [Fact]
@@ -502,7 +502,6 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id"),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete),
             new(Autheris.Domain.Identity.GroupResolutionClaims.ExpiresAtClaimType, T0.AddHours(1).ToString("O"))

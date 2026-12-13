@@ -64,7 +64,6 @@ public sealed class SqlEndpointDmlGetGuardTests
         {
             new(ClaimTypes.PrimarySid, "S-1-5-21-USER-1"),
             new("sub", "user-1"),
-            new("tenant_id"),
             new("scp", "Sql.Write")
         };
         if (role != null)

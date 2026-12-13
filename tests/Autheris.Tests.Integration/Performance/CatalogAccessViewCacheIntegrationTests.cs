@@ -153,7 +153,6 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", UserSid);
         client.DefaultRequestHeaders.Add("X-Test-Group-Sids", GroupSid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
         client.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
         return client;
     }
@@ -175,7 +174,6 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
                 b.UseSetting("Gateway:Catalog:Discovery:RequestsPerMinute", "100000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogAccessViewCache"));
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));
             });
         }
 

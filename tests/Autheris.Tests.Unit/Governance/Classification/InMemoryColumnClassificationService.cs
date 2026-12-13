@@ -112,7 +112,7 @@ internal sealed class InMemoryColumnClassificationService : IColumnClassificatio
 
                 _rows.Add(new ColumnClassification
                 {
-                    Scope = caller.Scope == Application.Policy.Classification.ClassificationAdminScope.Global ? ClassificationScopes.Global : target.Tenant.Value!,
+                    Scope = caller.Scope == Application.Policy.Classification.ClassificationAdminScope.Global ? ClassificationScopes.Global : ClassificationScopes.Local,
                     TableColumnId = columnId,
                     Code = code,
                     Source = caller.Source,

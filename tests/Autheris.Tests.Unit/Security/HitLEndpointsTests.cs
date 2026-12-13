@@ -69,7 +69,6 @@ public class HitLEndpointsTests
             new("oid", userSid),
             new(ClaimTypes.Role, role),
             new("roles", role),
-            new("tenant_id"),
             new(ClaimTypes.Email, $"{userSid}@example.com")
         };
         var identity = new ClaimsIdentity(claims, "TestAuth");

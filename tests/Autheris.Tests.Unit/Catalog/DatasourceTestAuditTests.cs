@@ -7,7 +7,6 @@ using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Persistence;
@@ -48,21 +47,17 @@ public sealed class DatasourceTestAuditTests
     private static ClaimsPrincipal User()
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "admin") };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
-
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
     }
 
-    private DatasourceTestingService CreateService(string? owner = null)
+    private DatasourceTestingService CreateService()
     {
         var table = new Table { SourceName = Source, SchemaName = "dbo", TableName = "orders", DataSourceType = DataSourceType.Sql };
         _metadataRepo.StubAllTables(new[]
         {
             new TableMetadata { Identifier = new TableIdentifier(Source, "dbo", "orders"), Table = table, Columns = [], PrimaryKeyColumns = []}
         });
-        var gateway = new GatewayOptions { DataSources = new SqlDataSourceOptions()};
+        var gateway = new GatewayOptions { DataSources = new SqlDataSourceOptions() };
         gateway.DataSources.Connections[Source] = new DataSourceConnectionOptions { Provider = "SqlServer", ConnectionString = "Server=db.example.test,1433;Database=x;" };
         return new DatasourceTestingService(
             _metadataRepo, Substitute.For<IHttpClientFactory>(), _writer, null, null, null,
@@ -104,39 +99,5 @@ public sealed class DatasourceTestAuditTests
             .Returns(Task.FromException(new AuditUnavailableException("down")));
 
         await Should.ThrowAsync<AuditUnavailableException>(() => CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User()));
-    }
-
-    [Fact]
-    public async Task Probe_without_valid_tenant_claim_is_refused_in_multi_tenant_mode()
-    {
-        await Should.ThrowAsync<TenantUnresolvedException>(() => CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User()));
-
-        _events.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Probe_with_invalid_tenant_claim_is_refused_even_with_a_default_tenant()
-    {
-        await Should.ThrowAsync<TenantClaimInvalidException>(() => CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User()));
-
-        _events.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Probe_without_tenant_claim_is_audited_under_default_tenant()
-    {
-        await CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User());
-
-        _entries.ShouldNotBeEmpty();
-        _entries.ShouldAllBe(e => true);
-    }
-
-    [Fact]
-    public async Task Probe_unauthorized_datasource_writes_no_audit_row()
-    {
-        await Should.ThrowAsync<KeyNotFoundException>(() =>
-            CreateService(owner: "tenant-b").TestDatasourceAsync(Source, new DatasourceTestRequest(), User()));
-
-        _events.ShouldBeEmpty();
     }
 }

@@ -216,7 +216,7 @@ public sealed class AuthPluginSecurityTests
 
         var httpContext = new DefaultHttpContext { RequestServices = sp };
         httpContext.Response.Body = new MemoryStream();
-        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user-1"), new Claim("tid", "tenant-1")], "Bearer"));
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user-1")], "Bearer"));
 
         var middleware = new SecurityContextResolutionMiddleware(_ => Task.CompletedTask);
         await middleware.InvokeAsync(httpContext);
@@ -306,7 +306,7 @@ public sealed class AuthPluginSecurityTests
 
         var httpContext = new DefaultHttpContext { RequestServices = sp };
         httpContext.Response.Body = new MemoryStream();
-        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user-1"), new Claim("tid", "tenant-1")], "Bearer"));
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user-1")], "Bearer"));
 
         var middleware = new SecurityContextResolutionMiddleware(_ => Task.CompletedTask);
         var middlewareTask = middleware.InvokeAsync(httpContext);
@@ -356,6 +356,7 @@ public sealed class AuthPluginSecurityTests
         {
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
+            ExistingRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };
@@ -401,6 +402,7 @@ public sealed class AuthPluginSecurityTests
         {
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
+            ExistingRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };
@@ -428,6 +430,7 @@ public sealed class AuthPluginSecurityTests
         {
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
+            ExistingRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };
@@ -464,6 +467,7 @@ public sealed class AuthPluginSecurityTests
         {
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
+            ExistingRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };
@@ -494,6 +498,7 @@ public sealed class AuthPluginSecurityTests
         {
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
+            ExistingRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };

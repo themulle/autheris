@@ -25,7 +25,7 @@ using Microsoft.Extensions.Primitives;
 using Shouldly;
 using Xunit;
 
-/// <summary><c>GET /api/v1/jobs</c>: the caller's own jobs of the request tenant only, strict state filter, caller-bound cursor.</summary>
+/// <summary><c>GET /api/v1/jobs</c>: the caller's own jobs only, strict state filter, caller-bound cursor.</summary>
 public sealed class AsyncJobListEndpointTests : IDisposable
 {
     private const string Me = "S-1-5-21-1000-1000-1000-1001";
@@ -64,7 +64,6 @@ public sealed class AsyncJobListEndpointTests : IDisposable
         var services = new ServiceCollection().AddLogging().AddGatewayHttpJson().AddSingleton<IListCursorCodec>(Codec).BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid)], "test"));
-        ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         var values = new Dictionary<string, StringValues>(StringComparer.Ordinal);
         foreach (var group in query.GroupBy(q => q.Key, StringComparer.Ordinal))
         {
@@ -90,11 +89,10 @@ public sealed class AsyncJobListEndpointTests : IDisposable
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task OnlyOwnJobs_ForeignTenantOrOwnerNeverListed()
+    public async Task OnlyOwnJobs_ForeignOwnerNeverListed()
     {
         Seed("mine-old", Me, AsyncJobState.Completed, 1);
         Seed("mine-new", Me, AsyncJobState.Running, 5);
-        Seed("other-tenant", Me, AsyncJobState.Running, 3);
         Seed("other-owner", Other, AsyncJobState.Running, 4);
 
         var (status, body) = await ListAsync(Ctx());
@@ -181,7 +179,7 @@ public sealed class AsyncJobListEndpointTests : IDisposable
 
         var ctx = Ctx();
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("oid", ServicePrincipal.ToUpperInvariant()), new Claim("azp", "client-app"), new Claim("tenant_id", "t1")], "test"));
+            [new Claim("oid", ServicePrincipal.ToUpperInvariant()), new Claim("azp", "client-app")], "test"));
 
         var (status, body) = await ListAsync(ctx);
 

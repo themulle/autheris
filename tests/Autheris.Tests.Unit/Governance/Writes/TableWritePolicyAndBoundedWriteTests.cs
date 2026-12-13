@@ -45,7 +45,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
     private const string AliceSid = "S-1-5-21-ALICE";
     private const string FinanceGroupSid = "S-1-5-21-GRP-FINANCE";
 
-    private static TableMetadata BuildParamsMetadata(bool withTenantColumn = true) => new()
+    private static TableMetadata BuildParamsMetadata() => new()
     {
         Identifier = ParamsTable,
         Table = new Table
@@ -65,8 +65,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             new TableColumn { ColumnName = "department_id", DataType = "varchar(64)" },
             new TableColumn { ColumnName = "owner_group_sid", DataType = "varchar(64)" },
             new TableColumn { ColumnName = "param_value", DataType = "varchar(256)" },
-            new TableColumn { ColumnName = "updated_by_sid", DataType = "varchar(64)" },
-            new TableColumn { ColumnName = "tenant_id", DataType = "varchar(64)" }
+            new TableColumn { ColumnName = "updated_by_sid", DataType = "varchar(64)" }
         ]
     };
 
@@ -76,7 +75,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         TableId: ParamsTableId,
         Mode: TableWriteMode.BoundedSingleTable,
         AllowedOperations: [WriteOperation.Insert, WriteOperation.Update, WriteOperation.Delete],
-        WritableColumns: ["param_id", "department_id", "owner_group_sid", "param_value", "updated_by_sid", "tenant_id"],
+        WritableColumns: ["param_id", "department_id", "owner_group_sid", "param_value", "updated_by_sid"],
         RequirePrimaryKeyPredicate: true,
         RequireRowFilter: requireRowFilter,
         MaxRowsPerStatement: 10,
@@ -93,8 +92,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id")
+            new(ClaimTypes.PrimarySid, sid)
         };
         if (!string.IsNullOrEmpty(groupSid))
         {
@@ -166,7 +164,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
                 RowScope: WriteRowScope.OwnRows,
                 WritableColumns: new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
-                    "param_id", "department_id", "owner_group_sid", "param_value", "tenant_id"
+                    "param_id", "department_id", "owner_group_sid", "param_value"
                 },
                 MaxRowsPerStatement: 10,
                 GrantIds: ["grant-1"],
@@ -299,15 +297,14 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             new("department_id", "FINANCE"),
             new("owner_group_sid", FinanceGroupSid),
             new("param_id", "p-42"),
-            new("param_value", "0.19"),
-            new("tenant_id")
+            new("param_value", "0.19")
         };
-        var protectedCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "param_id", "department_id", "tenant_id" };
+        var protectedCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "param_id", "department_id" };
 
         // Databricks Delta MERGE INTO
         var dbxRls = BuildDepartmentSelectRls("FINANCE", TargetSqlDialect.Databricks).Predicate;
         var dbx = BoundedWriteSqlBuilder.BuildUpsert(
-            TargetSqlDialect.Databricks, meta, row, ["param_id"], protectedCols, "tenant_id", dbxRls);
+            TargetSqlDialect.Databricks, meta, row, ["param_id"], protectedCols, dbxRls);
         dbx.Sql.ShouldContain("MERGE INTO `prod`.`main`.`report_params` AS `t`");
         dbx.Sql.ShouldContain("WHEN MATCHED AND (");
         dbx.Sql.ShouldContain("`t`.`department_id`");
@@ -320,7 +317,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         // PostgreSQL INSERT ... ON CONFLICT DO UPDATE ... WHERE <SELECT RLS>
         var pgRls = BuildAdGroupSelectRls(TargetSqlDialect.PostgreSql, FinanceGroupSid).Predicate;
         var pg = BoundedWriteSqlBuilder.BuildUpsert(
-            TargetSqlDialect.PostgreSql, meta, row, ["param_id"], protectedCols, "tenant_id", pgRls);
+            TargetSqlDialect.PostgreSql, meta, row, ["param_id"], protectedCols, pgRls);
         pg.Sql.ShouldContain("INSERT INTO");
         pg.Sql.ShouldContain("ON CONFLICT (\"param_id\") DO UPDATE SET");
         pg.Sql.ShouldContain("WHERE");
@@ -331,7 +328,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         // SQL Server MERGE INTO ... WITH (HOLDLOCK)
         var mssqlRls = BuildDepartmentSelectRls("FINANCE", TargetSqlDialect.SqlServer).Predicate;
         var mssql = BoundedWriteSqlBuilder.BuildUpsert(
-            TargetSqlDialect.SqlServer, meta, row, ["param_id"], protectedCols, "tenant_id", mssqlRls);
+            TargetSqlDialect.SqlServer, meta, row, ["param_id"], protectedCols, mssqlRls);
         mssql.Sql.ShouldContain("MERGE INTO [prod].[main].[report_params] WITH (HOLDLOCK) AS [t]");
         mssql.Sql.ShouldContain("WHEN MATCHED AND (");
         mssql.Sql.ShouldEndWith(";");
@@ -423,7 +420,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             service.UpsertRowAsync(degradedUser, ParamsTable, okRow, "idem-degraded"));
         degradedFail.Code.ShouldBe("ACCESS_DENIED");
 
-        // 7. UpdateByPk and DeleteByPk include PK + tenant + SELECT RLS predicate in WHERE
+        // 7. UpdateByPk and DeleteByPk include PK + SELECT RLS predicate in WHERE
         var updRes = await service.UpdateRowByPkAsync(
             alice, ParamsTable,
             new Dictionary<string, object?> { ["param_id"] = "tax_rate" },
@@ -658,13 +655,13 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
 
     private sealed class InMemoryTableWritePolicyRepository : ITableWritePolicyRepository
     {
-        private readonly ConcurrentDictionary<(string Tenant, Guid TableId), TableWritePolicy> _store = new();
+        private readonly ConcurrentDictionary<Guid, TableWritePolicy> _store = new();
 
         public Task<TableWritePolicy?> GetAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult(_store.TryGetValue(tableId, out var p) ? p : null);
 
         public Task<IReadOnlyList<TableWritePolicy>> ListAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TableWritePolicy>>(_store.Values.Where(v => true).ToList());
+            Task.FromResult<IReadOnlyList<TableWritePolicy>>(_store.Values.ToList());
 
         public Task<TableWritePolicy> UpsertAsync(TableWritePolicy policy, CancellationToken ct = default)
         {

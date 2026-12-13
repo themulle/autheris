@@ -168,7 +168,6 @@ public sealed class CatalogCallerMigrationBatch3Tests
         var consents = new InMemoryExternalConsentRepository();
         var owners = new PerUserOwnershipRepository();
         var changeStore = new InMemoryCatalogChangeStore();
-        changeStore.ExtraTenantIds.Add(TenantA.Value);
         var gatewayOptions = Options.Create(new GatewayOptions { });
         var indexer = new CatalogChangeIndexerHostedService(
             repo,

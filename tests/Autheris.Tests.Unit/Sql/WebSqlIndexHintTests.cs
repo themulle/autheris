@@ -215,12 +215,10 @@ public sealed class WebSqlIndexHintTests
         });
 
         var context = new DefaultHttpContext();
-        context.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-1");
         context.User = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "user-1"),
-            new Claim("sub", "user-1"),
-            new Claim("tenant_id", "tenant-1")
+            new Claim("sub", "user-1")
         ], "TestAuth"));
         context.Request.ContentType = "application/json";
         var requestBody = JsonSerializer.Serialize(new WebSqlEndpoints.WebSqlRequestDto(sql, null, "crm"));

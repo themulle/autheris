@@ -360,7 +360,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             Task.FromResult<Autheris.Application.Governance.Grants.Records.GrantChainVerificationResult?>(null);
 
         public Task<Autheris.Application.Governance.Grants.Records.GrantProofEvaluationResult> EvaluateProofAsync(
-string? granteeRef = null, string? tableRef = null, string? scopeHash = null, DateTimeOffset? atTime = null, System.Threading.CancellationToken ct = default) =>
+            string? granteeRef = null, string? tableRef = null, string? scopeHash = null, DateTimeOffset? atTime = null, System.Threading.CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 

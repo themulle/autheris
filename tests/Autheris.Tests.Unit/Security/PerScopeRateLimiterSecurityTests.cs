@@ -38,8 +38,7 @@ public sealed class PerScopeRateLimiterSecurityTests
     {
         var claims = new List<Claim>
         {
-            new("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier", userSid),
-            new("http://schemas.microsoft.com/identity/claims/tenantid")
+            new("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier", userSid)
         };
 
         if (!string.IsNullOrWhiteSpace(clientId))
@@ -176,7 +175,7 @@ public sealed class PerScopeRateLimiterSecurityTests
         var ctxNoScope = await resolver.ResolveAsync(noScopePrincipal, apiKey: null, clientIp: null);
 
         ctxNoScope.Tier.ShouldBe(ClientTier.Standard);
-        ctxNoScope.SubjectId.ShouldBe("user:tenant-x:usr-noscope:app-1");
+        ctxNoScope.SubjectId.ShouldBe("user:usr-noscope:app-1");
         ctxNoScope.ResolvedScope.ShouldBeNull();
 
         // Case B: Token with unmapped scopes
@@ -184,7 +183,7 @@ public sealed class PerScopeRateLimiterSecurityTests
         var ctxUnmapped = await resolver.ResolveAsync(unmappedPrincipal, apiKey: null, clientIp: null);
 
         ctxUnmapped.Tier.ShouldBe(ClientTier.Standard);
-        ctxUnmapped.SubjectId.ShouldBe("user:tenant-x:usr-unmapped:app-1:default");
+        ctxUnmapped.SubjectId.ShouldBe("user:usr-unmapped:app-1:default");
         ctxUnmapped.ResolvedScope.ShouldBe("default");
 
         // Case C: Unrecognized tier string fails closed to Standard

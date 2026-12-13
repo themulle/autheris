@@ -123,28 +123,13 @@ public sealed partial class GovernedSqlRejectionAuditTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Issue1710_TableWithoutTenantColumn_NotExempt_IsAuditedAsTenantColumnMissing()
-    {
-        var (error, _, details) = await RejectAsync(
-            "INSERT INTO controlling.iud_write_test (id, value, updated_at) VALUES (1, @v, NULL)",
-            Writer(),
-            table: PlainTable(),
-            dataSources: new SqlDataSourceOptions { },
-            writeRules: [new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "value", "updated_at"], WriteRowScope.AllRows)]);
-
-        error.ShouldBeAssignableTo<WebSqlPolicyException>().Code.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyViolation);
-        details.GetProperty("denyCode").GetString().ShouldBe(DmlDenyCodes.TenantColumnMissing);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task Issue1710_TableCataloguedUnderTheDbtDatabase_IsAuditedAsSourceMismatch()
     {
         var (error, _, details) = await RejectAsync(
             "INSERT INTO controlling.iud_write_test (id, value, updated_at) VALUES (1, @v, NULL)",
             Writer(),
             table: PlainTable(sourceName: "lwe_dap_dev"),
-            dataSources: new SqlDataSourceOptions { },
+            dataSources: new SqlDataSourceOptions(),
             writeRules: [new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "value", "updated_at"], WriteRowScope.AllRows)]);
 
         error.ShouldBeOfType<WebSqlTableDeniedException>();
@@ -170,11 +155,11 @@ public sealed partial class GovernedSqlRejectionAuditTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Issue1710_ExemptTable_IsNotRefusedForItsTenantColumn()
+    public async Task Issue1710_PlainTableWithAWriteGrant_IsNotRefused()
     {
         var (service, audit) = CreateService(
             tableOverride: PlainTable(),
-            dataSources: new SqlDataSourceOptions { },
+            dataSources: new SqlDataSourceOptions(),
             writeRules: [new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "value", "updated_at"], WriteRowScope.AllRows)]);
 
         await service.ExecuteQueryBufferedAsync(

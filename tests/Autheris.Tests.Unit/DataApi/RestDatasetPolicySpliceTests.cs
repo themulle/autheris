@@ -41,7 +41,6 @@ using static Autheris.Tests.Unit.VirtualFilters.Federation.FederatedVfPipelineHa
 /// </summary>
 public sealed class RestDatasetPolicySpliceTests
 {
-    private const string TenantValue = "tenant_a";
     private static readonly TableIdentifier Customers = new("default", "dbo", "customers");
 
     private static ClaimsPrincipal Alice(params Claim[] extra)
@@ -50,7 +49,6 @@ public sealed class RestDatasetPolicySpliceTests
         {
             new(ClaimTypes.PrimarySid, "S-1-5-21-REST-ALICE"),
             new(ClaimTypes.Role, "analyst"),
-            new("tenant_id", TenantValue),
             new("purpose", "marketing")
         };
         claims.AddRange(extra);
@@ -369,59 +367,6 @@ public sealed class RestDatasetPolicySpliceTests
         seen.ShouldNotBeNull();
         seen.Sql.ShouldNotContain("[");
         envelope.Data.Select(r => r["id"]?.ToString()).OrderBy(x => x).ShouldBe(["1", "3"]);
-    }
-
-    [Fact]
-    public async Task RestDataset_TenantBRowsAbsent_OnEveryBranch()
-    {
-        // Cross-source branch: the consent filter keeps tenant A rows of an HTTP table that returns both tenants.
-        var table = HttpTable("crm_api", "public", "customers", "id", "tenant_id");
-        var pipeline = FederatedServiceHarness.Build(
-            [
-                (table, new StubTableConnector("crm_api",
-                [
-                    Row(("id", "1"), ("tenant_id", FederatedVfPipelineHarness.TenantValue)),
-                    Row(("id", "2"), ("tenant_id", "tenant_b")),
-                    Row(("id", "3"), ("tenant_id", FederatedVfPipelineHarness.TenantValue))
-                ]))
-            ],
-            FederatedServiceHarness.Consents(FederatedServiceHarness.Allow(
-                table.Identifier,
-                new ConsentRowFilter { ColumnName = "tenant_id", Operator = "EQ", ValueType = "string", ValueJson = "\"" + FederatedVfPipelineHarness.TenantValue + "\"" })));
-        var crossRows = await pipeline.Service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT \"id\", \"tenant_id\" FROM crm_api.public.customers ORDER BY \"id\" LIMIT 11", Transport: "WebSql"),
-            User(FederatedServiceHarness.AliceSid));
-        crossRows.Rows.Select(r => r["tenant_id"]?.ToString()).ShouldAllBe(t => t == FederatedVfPipelineHarness.TenantValue);
-        crossRows.Rows.Count.ShouldBe(2);
-
-        // Single-source branch: the rewriter injects the tenant predicate (tenant column required) into the emitted SQL.
-        var baseMeta = CustomersMeta();
-        var meta = baseMeta with { Columns = [.. baseMeta.Columns, new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }] };
-        var fx = new Fixture();
-        fx.Metadata.GetTableMetadataAsync(Customers, Arg.Any<CancellationToken>()).Returns(meta);
-        fx.Pdp.DecideAsync(Arg.Is<AccessRequest>(r => r.Object == meta), Arg.Any<CancellationToken>())
-            .Returns(SqlServerPolicyDecision());
-        await fx.Service().ExecuteQueryAsync(
-            new DatasetQueryRequest(Customers, SelectColumns: ["id"], Limit: 10), new RequestContext(Alice()));
-        var emitted = fx.Captured.ShouldHaveSingleItem().Sql;
-
-        var (repo, resolution, _) = Recorders(AllowConsent());
-        var tableRepo = new InMemoryTableMetadataRepository(meta);
-        Microsoft.Extensions.Hosting.IHostEnvironment env = new TestHostEnvironment("Development");
-        var options = new GatewayOptions
-        {
-            WebSql = new WebSqlOptions { Enabled = true, DefaultMaxRows = 100, MaxAllowedRows = 500 },
-            DataSources = new SqlDataSourceOptions { }
-        };
-        var service = global::Autheris.Tests.Unit.TestDoubles.GovernedSqlExecutionServiceFactory.Create(
-            Options.Create(options), global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, executionGuard: GovernedTestSupport.Guard, consentResolution: resolution, tableRepository: tableRepo, policyFactory: global::Autheris.Tests.Unit.GovernedTestSupport.PolicyFactory(tableRepo), typedPolicies: global::Autheris.Tests.Unit.GovernedTestSupport.TypedPolicies(),
-            connectionFactory: null, clientIpResolver: null, environment: env, logger: NullLogger<GovernedSqlExecutionService>.Instance,
-            consentRepository: repo, secretProvider: null);
-        var rewritten = await service.CompileAsync(emitted, Alice());
-
-        rewritten.ShouldBindTenant();
-        rewritten.Sql.ShouldNotContain("tenant_b");
-        rewritten.ValuesOf().ShouldNotContain("tenant_b");
     }
 
     [Theory]

@@ -39,6 +39,8 @@ public sealed class Issue1110DatabricksTreeCompilerTests
     private static readonly TableIdentifier Tags = new("lake", "main", "tags");
     private static readonly PolicyPredicateRenderer Renderer = new();
 
+    private static ClaimsPrincipal Caller() => new(new ClaimsIdentity([new Claim("objectSid", "S-1-5-21-1")], "TestAuth"));
+
     private static TableMetadata AuthorsMeta() => new()
     {
         Identifier = Authors,
@@ -105,9 +107,9 @@ public sealed class Issue1110DatabricksTreeCompilerTests
 
         return new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Authors] = new(AuthorsMeta(), AllowDecision(Authors, authorsAccess, authorsPolicy), false ? null : "tenant_id"),
-            [Articles] = new(ArticlesMeta(), AllowDecision(Articles, articlesAccess, articlesPolicy), false ? null : "tenant_id"),
-            [Tags] = new(TagsMeta(), AllowDecision(Tags, tagsAccess, null), false ? null : "tenant_id")
+            [Authors] = new(AuthorsMeta(), AllowDecision(Authors, authorsAccess, authorsPolicy)),
+            [Articles] = new(ArticlesMeta(), AllowDecision(Articles, articlesAccess, articlesPolicy)),
+            [Tags] = new(TagsMeta(), AllowDecision(Tags, tagsAccess, null))
         };
     }
 
@@ -235,16 +237,6 @@ public sealed class Issue1110DatabricksTreeCompilerTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void BC_1110_01_Databricks_TenantFilter_UsesBinaryCast()
-    {
-        var compiled = TreeSqlCompiler.Compile(new TreeQueryNode(Authors, ["id"]) { Limit = 5 }, CreateAccess(), DatabaseDialect.Databricks);
-
-        compiled.Sql.ShouldContain("CAST(`autheris_target`.`tenant_id` AS BINARY) = CAST(:gq0 AS BINARY)");
-        compiled.Parameters[":gq0"].ShouldBe("AcMe");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public void BC_1110_02_Databricks_MasksBindStringReplacementsAndCastNull()
     {
         var compiled = TreeSqlCompiler.Compile(
@@ -270,8 +262,8 @@ public sealed class Issue1110DatabricksTreeCompilerTests
 
         var compiled = TreeSqlCompiler.Compile(tree, CreateAccess(), DatabaseDialect.Databricks);
 
-        compiled.Sql.ShouldContain("LIKE :gq1 ESCAPE '\\\\'");
-        compiled.Parameters[":gq1"].ShouldBe("%a\\%b\\_c\\\\d%");
+        compiled.Sql.ShouldContain("LIKE :gq0 ESCAPE '\\\\'");
+        compiled.Parameters[":gq0"].ShouldBe("%a\\%b\\_c\\\\d%");
     }
 
     [Fact]
@@ -292,8 +284,8 @@ public sealed class Issue1110DatabricksTreeCompilerTests
         };
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Articles] = new(meta, AllowDecision(Articles, new Dictionary<string, ColumnAccessLevel>(), p1), "tenant_id"),
-            [arts2] = new(meta2, AllowDecision(arts2, new Dictionary<string, ColumnAccessLevel>(), p2), "tenant_id")
+            [Articles] = new(meta, AllowDecision(Articles, new Dictionary<string, ColumnAccessLevel>(), p1)),
+            [arts2] = new(meta2, AllowDecision(arts2, new Dictionary<string, ColumnAccessLevel>(), p2))
         };
         var twoTableTree = new TreeQueryNode(Articles, ["id"])
         {
@@ -313,8 +305,8 @@ public sealed class Issue1110DatabricksTreeCompilerTests
         // 2. Secured source with :pN markers compiles cleanly and rejects undeclared :evil tokens
         var provider = Substitute.For<IGovernedCatalogProvider>();
         var catalog = new InMemoryTableCatalog([
-            new TableCatalogEntry(new TableIdentity("main", "orders"), [new CatalogColumn("id", "INT"), new CatalogColumn("tenant_id", "STRING")], 1),
-            new TableCatalogEntry(new TableIdentity("main", "consents"), [new CatalogColumn("order_id", "INT"), new CatalogColumn("tenant_id", "STRING")], 1)
+            new TableCatalogEntry(new TableIdentity("main", "orders"), [new CatalogColumn("id", "INT"), new CatalogColumn("tenant_id", "STRING")], Version: 1),
+            new TableCatalogEntry(new TableIdentity("main", "consents"), [new CatalogColumn("order_id", "INT"), new CatalogColumn("tenant_id", "STRING")], Version: 1)
         ], "main");
         provider.GetCatalogAsync(Arg.Any<GovernedDataSource>(), Arg.Any<IReadOnlyCollection<TableIdentifier>>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<ITableCatalog>(catalog));
@@ -345,7 +337,7 @@ public sealed class Issue1110DatabricksTreeCompilerTests
                 existsWhere, null, null), null, null)), existsNamer.Values),
             TargetSqlDialect.Databricks,
             Renderer);
-        var resolved = new ResolvedTableAccess(ordersMeta, AllowDecision(ordersId, new Dictionary<string, ColumnAccessLevel>(), existsPolicy), new Sid("S-1-5-21-1"));
+        var resolved = new ResolvedTableAccess(ordersMeta, AllowDecision(ordersId, new Dictionary<string, ColumnAccessLevel>(), existsPolicy), new Sid("S-1-5-21-1"), Caller());
 
         var secured = await builder.BuildAsync(resolved, "shop", DatabaseDialect.Databricks, CancellationToken.None);
         secured.Dialect.ShouldBe(TargetSqlDialect.Databricks);
@@ -389,7 +381,7 @@ public sealed class Issue1110DatabricksTreeCompilerTests
         };
         var resolver = Substitute.For<ITableAccessResolver>();
         resolver.ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal?>(), tableId, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())
-            .Returns(new ResolvedTableAccess(meta, TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true), new Sid("S-1-5-21-1")));
+            .Returns(new ResolvedTableAccess(meta, TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true), new Sid("S-1-5-21-1"), Caller()));
 
         var connection = new DatabricksDbConnection(DatabricksTestSupport.Client(handler, dbxOptions), connOpts.Databricks!, "dbx");
         await connection.OpenAsync();
@@ -398,6 +390,7 @@ public sealed class Issue1110DatabricksTreeCompilerTests
 
         var service = new GovernedTreeQueryService(resolver, factory, Substitute.For<IAuditLogRepository>(), Substitute.For<IColumnMaskingProvider>(), Options.Create(dbxOptions));
         using var doc = await service.ExecuteAsync(
+            Caller(),
             new TreeQueryNode(tableId, ["id"]) { Limit = 5, Where = new TreeComparison("id", TreeFilterOperator.Gt, 2) },
             null,
             "op-dbx-1");
@@ -412,6 +405,6 @@ public sealed class Issue1110DatabricksTreeCompilerTests
         var brokenOptions = DatabricksTestSupport.Options();
         brokenOptions.DataSources.Connections["dbx"] = new DataSourceConnectionOptions { Provider = "databricks" };
         var brokenService = new GovernedTreeQueryService(resolver, factory, Substitute.For<IAuditLogRepository>(), Substitute.For<IColumnMaskingProvider>(), Options.Create(brokenOptions));
-        await Should.ThrowAsync<GatewayForbiddenException>(() => brokenService.ExecuteAsync(new TreeQueryNode(tableId, ["id"]) { Limit = 5 }, null, "op-dbx-2"));
+        await Should.ThrowAsync<GatewayForbiddenException>(() => brokenService.ExecuteAsync(Caller(), new TreeQueryNode(tableId, ["id"]) { Limit = 5 }, null, "op-dbx-2"));
     }
 }

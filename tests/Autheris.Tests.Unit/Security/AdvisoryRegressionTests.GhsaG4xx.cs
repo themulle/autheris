@@ -68,7 +68,6 @@ public sealed partial class AdvisoryRegressionTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tid"),
             new("scp", "data.access.review")
         };
         if (upn is not null) claims.Add(new Claim(ClaimTypes.Upn, upn));

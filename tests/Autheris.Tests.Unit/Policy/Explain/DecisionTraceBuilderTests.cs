@@ -16,14 +16,14 @@ public sealed class DecisionTraceBuilderTests
     public async Task Build_OrdersEntriesByEnforcementOrder_WhenThreeMechanismsOverlap()
     {
         var set = TraceFixtures.FullSet(m =>
-            m is DecisionTraceMechanism.CostQuota or DecisionTraceMechanism.RowFilter or DecisionTraceMechanism.TenantColumn
+            m is DecisionTraceMechanism.CostQuota or DecisionTraceMechanism.RowFilter or DecisionTraceMechanism.ColumnMasking
                 ? FakeTraceContributor.DefaultEntry(m)
                 : null);
         set.Reverse();
 
         var trace = await TraceFixtures.Builder(set).BuildAsync(TraceFixtures.Context(DecisionTraceAudience.Administrator), CancellationToken.None);
 
-        trace.Select(e => e.Mechanism).ShouldBe([DecisionTraceMechanism.RowFilter, DecisionTraceMechanism.CostQuota]);
+        trace.Select(e => e.Mechanism).ShouldBe([DecisionTraceMechanism.RowFilter, DecisionTraceMechanism.ColumnMasking, DecisionTraceMechanism.CostQuota]);
         trace.Select(e => e.Order).ShouldBe([1, 2, 3]);
     }
 

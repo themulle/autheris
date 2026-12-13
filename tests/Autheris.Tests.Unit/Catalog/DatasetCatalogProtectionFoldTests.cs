@@ -38,6 +38,7 @@ public sealed class DatasetCatalogProtectionFoldTests
     private readonly ITableMetadataRepository _tables;
     private readonly List<string> _tableCalls = [];
     private Func<DatasetSettingsWrite, DatasetProtectionPart, Task<DatasetSettingsProtectionResult>>? _combined;
+    private ObjectProtection? _tableProtection;
     private readonly IContainerOwnership _owners = NullFake.Create<IContainerOwnership>((m, _) =>
         m.Name == nameof(IContainerOwnership.IsAuthorizedApproverForTableAsync) ? Task.FromResult(true) : NullFake.UseDefault);
     private readonly InMemoryAuditWriter _audit = new();
@@ -85,7 +86,7 @@ public sealed class DatasetCatalogProtectionFoldTests
                 nameof(ITableMetadataRepository.GetActiveTableIdentifierAsync) =>
                     Task.FromResult(((TableIdentifier)args![0]!).Equals(Orders) ? Orders : (TableIdentifier?)null),
                 nameof(ITableMetadataRepository.GetTableProtectionAsync) =>
-                    Task.FromResult(_protectionByTenant.TryGetValue((TenantId)args![0]!, out var row) ? row : null),
+                    Task.FromResult(_tableProtection),
                 nameof(ITableMetadataRepository.GetTableMetadataAsync) => Task.FromResult<TableMetadata?>(metadata),
                 nameof(ITableMetadataRepository.GetDatasetSettingsAsync) =>
                     Task.FromResult(_store.Read((TableIdentifier)args![0]!, (bool)args[1]!)),
@@ -99,7 +100,7 @@ public sealed class DatasetCatalogProtectionFoldTests
 
         _service = new DatasetCatalogAdminService(
             _tables, _owners, _audit,
-            new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { }),
+            new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions()),
             new FakeTimeProvider(T0),
             capabilities: caps,
             protection: protection);
@@ -267,17 +268,16 @@ public sealed class DatasetCatalogProtectionFoldTests
     }
 
     [Fact]
-    public async Task EntityTag_And_Response_Use_Only_The_Callers_Tenant_Protection_Row()
+    public async Task EntityTag_And_Response_Follow_The_Table_Protection_Row()
     {
         var (principal, _) = Caller("S-1-5-21-1001-30", ownerGroup: true);
 
         var initial = await _service.GetAsync(principal, "sales.dbo.orders", default);
-        var afterOtherTenant = await _service.GetAsync(principal, "sales.dbo.orders", default);
-        var afterOwnTenant = await _service.GetAsync(principal, "sales.dbo.orders", default);
+        _tableProtection = new ObjectProtection(ProtectionClass.Internal, null, "OWNER");
+        var afterWrite = await _service.GetAsync(principal, "sales.dbo.orders", default);
 
-        afterOtherTenant.ETag.ShouldBe(initial.ETag, "another tenant's protection must not change this tenant's tag");
-        afterOtherTenant.Snapshot!.Protection.ShouldBeNull();
-        afterOwnTenant.ETag.ShouldNotBe(initial.ETag);
-        afterOwnTenant.Snapshot!.Protection!.Class.ShouldBe(ProtectionClass.Internal);
+        initial.Snapshot!.Protection.ShouldBeNull();
+        afterWrite.ETag.ShouldNotBe(initial.ETag);
+        afterWrite.Snapshot!.Protection!.Class.ShouldBe(ProtectionClass.Internal);
     }
 }

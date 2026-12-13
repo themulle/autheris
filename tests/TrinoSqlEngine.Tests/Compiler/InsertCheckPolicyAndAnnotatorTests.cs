@@ -224,7 +224,7 @@ public class InsertCheckPolicyAndAnnotatorTests
     private static readonly TableCatalogEntry Entry = new(
         new TableIdentity("dbo", "Orders"),
         ImmutableArray.Create(new CatalogColumn("Region", "nvarchar(20)"), new CatalogColumn("Id", "int")),
-        null, 1);
+        1);
 
     private static PolicyParameterExpression P(string name, string? columnType = null) => new(name, SqlParameterType.String, ColumnType: columnType);
 

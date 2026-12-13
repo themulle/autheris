@@ -24,9 +24,6 @@ public sealed class GatewayRoleEvaluatorTests
         params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-EVAL") };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
 
         foreach (var role in roles)
         {
@@ -49,20 +46,14 @@ public sealed class GatewayRoleEvaluatorTests
         // t:GovernanceAdmin and t:ClusterAdmin are never returned by GetEffectiveRoles.
         var prefixedAdmins = MakePrincipal(roles: ["tenant-a:GovernanceAdmin", "tenant-a:ClusterAdmin"]);
         evaluator.GetEffectiveRoles(prefixedAdmins).ShouldBeEmpty();
-        evaluator.GetEffectiveRoles(prefixedAdmins).ShouldBeEmpty();
 
         // Unprefixed DataProduct* and wildcard *:DataProduct* never confer product roles.
         var invalidProducts = MakePrincipal(roles: ["DataProductAdmin", "DataProductSync", "*:DataProductAdmin", "*:DataProductSync"]);
         evaluator.GetEffectiveRoles(invalidProducts).ShouldBeEmpty();
-        evaluator.GetEffectiveRoles(invalidProducts).ShouldBeEmpty();
 
-        // Tenant-prefixed TenantAdmin and DataProduct* resolve only for the matching explicit tenantId.
-        var tenantScoped = MakePrincipal(roles: ["tenant-a:TenantAdmin", "tenant-a:DataProductAdmin", "tenant-a:DataProductSync"]);
-        evaluator.GetEffectiveRoles(tenantScoped).ShouldBeEmpty();
-        evaluator.GetEffectiveRoles(tenantScoped).ShouldBeEmpty();
-        evaluator.GetEffectiveRoles(tenantScoped).ShouldBe(
-            [GatewayRole.GatewayAdmin, GatewayRole.DataProductAdmin, GatewayRole.DataProductSync],
-            ignoreOrder: true);
+        // Prefixed TenantAdmin and DataProduct* grant nothing.
+        var prefixed = MakePrincipal(roles: ["tenant-a:TenantAdmin", "tenant-a:DataProductAdmin", "tenant-a:DataProductSync"]);
+        evaluator.GetEffectiveRoles(prefixed).ShouldBeEmpty();
     }
 
     [Fact]
@@ -86,31 +77,18 @@ public sealed class GatewayRoleEvaluatorTests
     }
 
     [Fact]
-    public void HasTenantBoundRole_FailsClosedOnInvalidOrForeignTenant_AndAllowsMatchingPrefixOrClaim()
+    public void HasTenantBoundRole_MatchesOnlyUnprefixedRoles_AndFailsClosed()
     {
-        var evaluator = new GatewayRoleEvaluator();
+        // An unprefixed role matches; a prefixed value next to it is ignored.
+        var unprefixed = MakePrincipal(roles: ["GovernanceAdmin", "tenant-b:GovernanceAdmin"]);
+        GatewayRoleEvaluator.HasTenantBoundRole(unprefixed, nameof(GatewayRole.GovernanceAdmin)).ShouldBeTrue();
 
-        // Invalid tenant claim fails closed even with GovernanceAdmin or matching prefix.
-        var invalidClaim = MakePrincipal(roles: ["GovernanceAdmin", "tenant-a:GovernanceAdmin"]);
-        GatewayRoleEvaluator.HasTenantBoundRole(invalidClaim, nameof(GatewayRole.GovernanceAdmin)).ShouldBeFalse();
-        GatewayRoleEvaluator.HasTenantBoundRole(invalidClaim, nameof(GatewayRole.GovernanceAdmin)).ShouldBeFalse();
+        // Prefixed values grant nothing.
+        var prefixedOnly = MakePrincipal(roles: "tenant-a:GovernanceAdmin");
+        GatewayRoleEvaluator.HasTenantBoundRole(prefixedOnly, nameof(GatewayRole.GovernanceAdmin)).ShouldBeFalse();
 
-        // Foreign tenant mismatch fails closed.
-        var foreignClaim = MakePrincipal(roles: ["GovernanceAdmin", "tenant-b:GovernanceAdmin"]);
-        GatewayRoleEvaluator.HasTenantBoundRole(foreignClaim, nameof(GatewayRole.GovernanceAdmin)).ShouldBeFalse();
-        GatewayRoleEvaluator.HasTenantBoundRole(foreignClaim, nameof(GatewayRole.GovernanceAdmin)).ShouldBeTrue();
-        GatewayRoleEvaluator.HasTenantBoundRole(foreignClaim, nameof(GatewayRole.GovernanceAdmin)).ShouldBeTrue();
-
-        // Matching t:Role works when claim matches or claim is absent and explicit tenant matches.
-        var prefixedClaim = MakePrincipal(roles: "tenant-a:GovernanceAdmin");
-        GatewayRoleEvaluator.HasTenantBoundRole(prefixedClaim, nameof(GatewayRole.GovernanceAdmin)).ShouldBeTrue();
-        GatewayRoleEvaluator.HasTenantBoundRole(prefixedClaim, nameof(GatewayRole.GovernanceAdmin)).ShouldBeTrue();
-        GatewayRoleEvaluator.HasTenantBoundRole(prefixedClaim, nameof(GatewayRole.GovernanceAdmin)).ShouldBeFalse();
-
-        var prefixedNoClaim = MakePrincipal(roles: "tenant-a:TenantAdmin");
-        GatewayRoleEvaluator.HasTenantBoundRole(prefixedNoClaim, nameof(GatewayRole.GatewayAdmin)).ShouldBeTrue();
-        GatewayRoleEvaluator.HasTenantBoundRole(prefixedNoClaim, nameof(GatewayRole.GatewayAdmin)).ShouldBeFalse();
-        GatewayRoleEvaluator.HasTenantBoundRole(prefixedNoClaim, nameof(GatewayRole.GatewayAdmin)).ShouldBeFalse();
+        var prefixedAdmin = MakePrincipal(roles: "tenant-a:TenantAdmin");
+        GatewayRoleEvaluator.HasTenantBoundRole(prefixedAdmin, nameof(GatewayRole.GatewayAdmin)).ShouldBeFalse();
 
         // Wildcard *:Role never matches HasTenantBoundRole.
         var wildcard = MakePrincipal(roles: "*:GovernanceAdmin");
@@ -122,8 +100,6 @@ public sealed class GatewayRoleEvaluatorTests
 
         var disallowed = MakePrincipal(allowedGatewayRoles: [GatewayRole.Consumer], roles: "GovernanceAdmin");
         GatewayRoleEvaluator.HasTenantBoundRole(disallowed, nameof(GatewayRole.GovernanceAdmin)).ShouldBeFalse();
-
-        _ = evaluator;
     }
 
 #if AUTHERIS_TEST_AUTH
@@ -140,8 +116,7 @@ public sealed class GatewayRoleEvaluatorTests
         var raw = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-TEST-ADMIN"),
-            new Claim(ClaimTypes.Role, "GovernanceAdmin"),
-            new Claim("tenant_id", "warehouse")
+            new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], TestAuthHandler.SchemeName));
 
         var processed = await pipeline.ProcessAsync(raw, TestAuthHandler.SchemeName, null, CancellationToken.None);
@@ -149,12 +124,11 @@ public sealed class GatewayRoleEvaluatorTests
 
         evaluator.HasRole(processed, GatewayRole.GovernanceAdmin).ShouldBeTrue();
         GatewayPolicies.HasRole(processed, GatewayRole.GovernanceAdmin).ShouldBeTrue();
-        GatewayPolicies.HasRole(processed, GatewayRole.GovernanceAdmin).ShouldBeFalse();
     }
 #endif
 
     [Fact]
-    public void GetEffectiveRoles_And_HasExactRole_RejectWildcards_AndValidateTenantClaims()
+    public void GetEffectiveRoles_And_HasExactRole_RejectWildcardsAndPrefixedRoles()
     {
         var evaluator = new GatewayRoleEvaluator();
 
@@ -165,54 +139,33 @@ public sealed class GatewayRoleEvaluatorTests
         evaluator.HasExactRole(wildcard, nameof(GatewayRole.Consumer)).ShouldBeFalse();
         evaluator.HasExactRole(wildcard, nameof(GatewayRole.GatewayAdmin)).ShouldBeFalse();
 
-        // Invalid tenant claim fails closed in GetEffectiveRoles and HasExactRole, even with ClusterAdmin or matching prefix.
-        var invalidClaim = MakePrincipal(roles: ["ClusterAdmin", "tenant-a:Consumer", "Consumer"]);
-        evaluator.GetEffectiveRoles(invalidClaim).ShouldBeEmpty();
-        evaluator.HasRole(invalidClaim, GatewayRole.GatewayAdmin).ShouldBeFalse();
-        evaluator.HasExactRole(invalidClaim, nameof(GatewayRole.GatewayAdmin)).ShouldBeFalse();
-        evaluator.HasExactRole(invalidClaim, nameof(GatewayRole.Consumer)).ShouldBeFalse();
+        // Prefixed roles grant nothing.
+        var prefixed = MakePrincipal(roles: ["tenant-b:Consumer", "tenant-b:TenantAdmin"]);
+        evaluator.GetEffectiveRoles(prefixed).ShouldBeEmpty();
+        evaluator.HasRole(prefixed, GatewayRole.Consumer).ShouldBeFalse();
+        evaluator.HasExactRole(prefixed, nameof(GatewayRole.Consumer)).ShouldBeFalse();
+        evaluator.HasExactRole(prefixed, nameof(GatewayRole.GatewayAdmin)).ShouldBeFalse();
 
-        // Cross-tenant tenant_id claim fails closed for non-ClusterAdmin roles in GetEffectiveRoles and HasExactRole.
-        var crossTenant = MakePrincipal(roles: ["Consumer", "tenant-b:Consumer", "tenant-b:TenantAdmin"]);
-        evaluator.GetEffectiveRoles(crossTenant).ShouldBeEmpty();
-        evaluator.HasRole(crossTenant, GatewayRole.Consumer).ShouldBeFalse();
-        evaluator.HasExactRole(crossTenant, nameof(GatewayRole.Consumer)).ShouldBeFalse();
-        evaluator.HasExactRole(crossTenant, nameof(GatewayRole.GatewayAdmin)).ShouldBeFalse();
-        evaluator.GetEffectiveRoles(crossTenant).ShouldBe([GatewayRole.Consumer]);
-
-        // Canonical ClusterAdmin remains cross-tenant for global ClusterAdmin, never for foreign tenant-scoped product roles.
-        var clusterCrossTenant = MakePrincipal(roles: ["ClusterAdmin", "tenant-b:DataProductAdmin"]);
-        evaluator.GetEffectiveRoles(clusterCrossTenant).ShouldBe([GatewayRole.GatewayAdmin]);
-        evaluator.HasRole(clusterCrossTenant, GatewayRole.Consumer).ShouldBeTrue();
-        evaluator.HasExactRole(clusterCrossTenant, nameof(GatewayRole.DataProductAdmin)).ShouldBeFalse();
+        // The ClusterAdmin alias yields GatewayAdmin, never a prefixed product role.
+        var clusterAdmin = MakePrincipal(roles: ["ClusterAdmin", "tenant-b:DataProductAdmin"]);
+        evaluator.GetEffectiveRoles(clusterAdmin).ShouldBe([GatewayRole.GatewayAdmin]);
+        evaluator.HasRole(clusterAdmin, GatewayRole.Consumer).ShouldBeTrue();
+        evaluator.HasExactRole(clusterAdmin, nameof(GatewayRole.DataProductAdmin)).ShouldBeFalse();
     }
 
     [Fact]
-    public void SecurityPrincipalContext_HasRole_SupportsTenantPrefixedGovernanceAdmin_WhileKeepingClusterAdminGlobalOnly()
+    public void SecurityPrincipalContext_HasRole_PrefixedRolesGrantNothing()
     {
-        var matching = new SecurityPrincipalContext
+        var prefixed = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-GOV"),
             GroupSids = new HashSet<Sid>(),
-            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tenant-a:GovernanceAdmin" },
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tenant-a:GovernanceAdmin", "*:GovernanceAdmin", "tenant-a:ClusterAdmin" },
             AuthenticationScheme = "Bearer"
         };
 
-        matching.HasRole(GatewayRole.GovernanceAdmin).ShouldBeTrue();
-        matching.HasRole(GatewayRole.SecurityAuditor).ShouldBeTrue();
-        matching.HasRole(GatewayRole.SchemaPublisher).ShouldBeTrue();
-        matching.HasRole(GatewayRole.Consumer).ShouldBeTrue();
-        matching.HasRole(GatewayRole.GatewayAdmin).ShouldBeFalse();
-        matching.HasRole(GatewayRole.GatewayAdmin).ShouldBeFalse();
-
-        var crossTenant = matching with
-        {
-            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tenant-b:GovernanceAdmin", "*:GovernanceAdmin", "tenant-a:ClusterAdmin" }
-        };
-        crossTenant.HasRole(GatewayRole.GovernanceAdmin).ShouldBeFalse();
-        crossTenant.HasRole(GatewayRole.GatewayAdmin).ShouldBeFalse();
-
-        var noTenant = matching with { };
-        noTenant.HasRole(GatewayRole.GovernanceAdmin).ShouldBeFalse();
+        prefixed.HasRole(GatewayRole.GovernanceAdmin).ShouldBeFalse();
+        prefixed.HasRole(GatewayRole.Consumer).ShouldBeFalse();
+        prefixed.HasRole(GatewayRole.GatewayAdmin).ShouldBeFalse();
     }
 }

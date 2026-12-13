@@ -30,7 +30,7 @@ public sealed class ConsentRevocationAuthorityTests
         new(new ClaimsIdentity(claims, authType, ClaimTypes.Name, ClaimTypes.Role));
 
     [Fact]
-    public void FromPrincipal_TenantPrefixedGovernanceAdmin_IsTenantBound()
+    public void FromPrincipal_PrefixedGovernanceAdmin_GrantsNothing()
     {
         var principal = PrincipalWith(claims:
         [
@@ -40,36 +40,27 @@ public sealed class ConsentRevocationAuthorityTests
 
         var authority = ConsentRevocationAuthority.FromPrincipal(principal);
 
-        authority.Scope.ShouldBe(ConsentRevocationScope.GovernanceAdmin);
-        authority.AllowsAdmin().ShouldBeTrue();
+        authority.Scope.ShouldBe(ConsentRevocationScope.GranteeOrApproverOnly);
         authority.AllowsAdmin().ShouldBeFalse();
     }
 
     [Fact]
-    public void FromPrincipal_CanonicalGovernanceAdmin_RequiresTenant()
+    public void FromPrincipal_CanonicalGovernanceAdmin_IsGovernanceAdmin()
     {
-        var withTenant = PrincipalWith(claims:
-        [
-            new Claim(ClaimTypes.PrimarySid, Actor.Value),
-            new Claim(ClaimTypes.Role, "GovernanceAdmin")        ]);
-        var bound = ConsentRevocationAuthority.FromPrincipal(withTenant);
-        bound.Scope.ShouldBe(ConsentRevocationScope.GovernanceAdmin);
-        bound.AllowsAdmin().ShouldBeTrue();
-        bound.AllowsAdmin().ShouldBeFalse();
-
-        var withoutTenant = PrincipalWith(claims:
+        var principal = PrincipalWith(claims:
         [
             new Claim(ClaimTypes.PrimarySid, Actor.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ]);
-        var unbound = ConsentRevocationAuthority.FromPrincipal(withoutTenant);
-        unbound.Scope.ShouldBe(ConsentRevocationScope.GranteeOrApproverOnly);
-        unbound.AllowsAdmin().ShouldBeFalse();
-        unbound.AllowsAdmin().ShouldBeFalse();
+
+        var authority = ConsentRevocationAuthority.FromPrincipal(principal);
+
+        authority.Scope.ShouldBe(ConsentRevocationScope.GovernanceAdmin);
+        authority.AllowsAdmin().ShouldBeTrue();
     }
 
     [Fact]
-    public void Authority_TenantBoundWithoutTenantClaim_MatchesNothing()
+    public void FromPrincipal_EmptyPrefixGovernanceAdmin_MatchesNothing()
     {
         var principal = PrincipalWith(claims:
         [
@@ -81,35 +72,33 @@ public sealed class ConsentRevocationAuthorityTests
 
         authority.Scope.ShouldBe(ConsentRevocationScope.GranteeOrApproverOnly);
         authority.AllowsAdmin().ShouldBeFalse();
-        authority.AllowsAdmin().ShouldBeFalse();
-        authority.AllowsAdmin().ShouldBeFalse();
     }
 
     [Fact]
-    public void FromPrincipal_CanonicalClusterAdmin_IsGlobal()
+    public void FromPrincipal_CanonicalGatewayAdmin_IsGlobal()
     {
         var principal = PrincipalWith(claims:
         [
             new Claim(ClaimTypes.PrimarySid, Actor.Value),
-            new Claim(ClaimTypes.Role, "ClusterAdmin")
+            new Claim(ClaimTypes.Role, "GatewayAdmin")
         ]);
 
         var authority = ConsentRevocationAuthority.FromPrincipal(principal);
 
         authority.Scope.ShouldBe(ConsentRevocationScope.GatewayAdmin);
         authority.AllowsAdmin().ShouldBeTrue();
-        authority.AllowsAdmin().ShouldBeTrue();
     }
 
     [Fact]
-    public void FromPrincipal_ForwardAuthClusterAdmin_IsDeniedGlobalScope()
+    public void FromPrincipal_ForwardAuthGatewayAdmin_IsDeniedGlobalScope()
     {
         var principal = PrincipalWith(
             authType: GatewayAdminPolicy.ForwardAuthScheme,
             claims:
             [
                 new Claim(ClaimTypes.PrimarySid, Actor.Value),
-                new Claim(ClaimTypes.Role, "ClusterAdmin")            ]);
+                new Claim(ClaimTypes.Role, "GatewayAdmin")
+            ]);
 
         var authority = ConsentRevocationAuthority.FromPrincipal(principal);
 
@@ -158,32 +147,6 @@ public sealed class ConsentRevocationAuthorityTests
     }
 
     [Fact]
-    public async Task Revoke_TokenGovernanceAdmin_OtherTenantConsent_ReturnsNotFound_AndDoesNotCheckApprover()
-    {
-        using var conn = DialectKit.PostgreSql.NewConnection();
-        await using var repo = CreateRepo(conn);
-        var consentId = Guid.NewGuid();
-        conn.EnqueueReader(RevokeTargetRows(("Sales", "Crm", "Orders", "User", Other.Value, 0)));
-
-        var principal = PrincipalWith(claims:
-        [
-            new Claim(ClaimTypes.PrimarySid, Actor.Value),
-            new Claim(ClaimTypes.Role, "GovernanceAdmin")        ]);
-
-        var foreignEx = await Should.ThrowAsync<KeyNotFoundException>(() =>
-            repo.RevokeConsentAsync(consentId, Actor, "revoke", ConsentRevocationAuthority.FromPrincipal(principal), CancellationToken.None));
-
-        conn.EnqueueReader(RevokeTargetRows());
-        var missingEx = await Should.ThrowAsync<KeyNotFoundException>(() =>
-            repo.RevokeConsentAsync(consentId, Actor, "revoke", ConsentRevocationAuthority.FromPrincipal(principal), CancellationToken.None));
-
-        foreignEx.Message.ShouldBe(missingEx.Message);
-        foreignEx.Message.ShouldBe($"Consent with ID '{consentId}' does not exist.");
-        conn.Commands.ShouldNotContain(c => c.CommandText.Contains("ROLE_MEMBERS", StringComparison.OrdinalIgnoreCase));
-        conn.Commands.ShouldNotContain(c => c.CommandText.Contains("UPDATE CONSENTS", StringComparison.OrdinalIgnoreCase));
-    }
-
-    [Fact]
     public async Task Replace_PartialDenial_RollsBackWholeManifest()
     {
         using var conn = DialectKit.PostgreSql.NewConnection();
@@ -191,11 +154,11 @@ public sealed class ConsentRevocationAuthorityTests
         await using var repo = CreateRepo(conn, recordedAudits);
         var ownedId = Guid.NewGuid();
         var deniedId = Guid.NewGuid();
-        // First revoke target: self-revokable in TenantA
+        // First revoke target: self-revokable
         conn.EnqueueReader(RevokeTargetRows(("Sales", "Crm", "Orders", "User", Actor.Value, 0)));
         // grant.revoked events are appended at the end of the transaction (the event lock is the last lock), so the denial of the
         // second target comes before any event metadata lookup
-        // Second revoke target: owned by someone else in TenantA; owner/delegate scalar checks both return 0
+        // Second revoke target: owned by someone else; owner/delegate scalar checks both return 0
         conn.EnqueueReader(RevokeTargetRows(("Sales", "Crm", "Secrets", "User", Other.Value, 0)));
 
         var newConsent = new Consent
@@ -210,11 +173,12 @@ public sealed class ConsentRevocationAuthorityTests
             CreatedBySid = Actor
         };
 
-        var actorInTenantA = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(claims:
+        var actorAuthority = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(claims:
         [
-            new Claim(ClaimTypes.PrimarySid, Actor.Value)        ]));
+            new Claim(ClaimTypes.PrimarySid, Actor.Value)
+        ]));
         var ex = await Should.ThrowAsync<ConsentRevocationForbiddenException>(() =>
-            repo.ReplaceConsentsAsync([ownedId, deniedId], [newConsent], Actor, "manifest", actorInTenantA));
+            repo.ReplaceConsentsAsync([ownedId, deniedId], [newConsent], Actor, "manifest", actorAuthority));
 
         ex.Message.ShouldNotContain(Actor.Value);
         ex.Message.ShouldNotContain("Secrets");
@@ -224,45 +188,35 @@ public sealed class ConsentRevocationAuthorityTests
     }
 
     [Fact]
-    public async Task FromPrincipal_NullOrUnauthenticatedOrTenantless_DeniesAllTenants()
+    public void FromPrincipal_NullOrUnauthenticatedOrRoleless_IsNotAdmin()
     {
         var fromNull = ConsentRevocationAuthority.FromPrincipal(null);
         fromNull.AllowsAdmin().ShouldBeFalse();
 
         var unauthenticated = ConsentRevocationAuthority.FromPrincipal(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, Actor.Value)])));
+            [new Claim(ClaimTypes.PrimarySid, Actor.Value), new Claim(ClaimTypes.Role, "GovernanceAdmin")])));
         unauthenticated.AllowsAdmin().ShouldBeFalse();
 
-        var tenantless = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(claims:
+        var roleless = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(claims:
         [
             new Claim(ClaimTypes.PrimarySid, Actor.Value),
             new Claim(ClaimTypes.Role, "Consumer")
         ]));
-        tenantless.AllowsAdmin().ShouldBeFalse();
-
-        using var conn = DialectKit.PostgreSql.NewConnection();
-        await using var repo = CreateRepo(conn);
-        var consentId = Guid.NewGuid();
-        conn.EnqueueReader(RevokeTargetRows(("Sales", "Crm", "Orders", "User", Actor.Value, 0)));
-
-        await Should.ThrowAsync<KeyNotFoundException>(() =>
-            repo.RevokeConsentAsync(consentId, Actor, "revoke", fromNull, CancellationToken.None));
-        conn.Commands.ShouldNotContain(c => c.CommandText.Contains("UPDATE CONSENTS", StringComparison.OrdinalIgnoreCase));
+        roleless.AllowsAdmin().ShouldBeFalse();
     }
 
-    private static DataTable RevokeTargetRows(params (string Source, string Schema, string Table, string TenantId, string GranteeType, string GranteeSid, int IsRevoked)[] entries)
+    private static DataTable RevokeTargetRows(params (string Source, string Schema, string Table, string GranteeType, string GranteeSid, int IsRevoked)[] entries)
     {
         var table = new DataTable();
         table.Columns.Add("source_name", typeof(string));
         table.Columns.Add("schema_name", typeof(string));
         table.Columns.Add("table_name", typeof(string));
-        table.Columns.Add("tenant_id", typeof(string));
         table.Columns.Add("grantee_type", typeof(string));
         table.Columns.Add("grantee_sid", typeof(string));
         table.Columns.Add("is_revoked", typeof(int));
         foreach (var e in entries)
         {
-            table.Rows.Add(e.Source, e.Schema, e.Table, e.TenantId, e.GranteeType, e.GranteeSid, e.IsRevoked);
+            table.Rows.Add(e.Source, e.Schema, e.Table, e.GranteeType, e.GranteeSid, e.IsRevoked);
         }
         return table;
     }

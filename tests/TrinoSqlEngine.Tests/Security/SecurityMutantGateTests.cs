@@ -81,7 +81,6 @@ public class SecurityMutantGateTests(ITestOutputHelper output)
         {
             SecurityControl.SessionPinReadBack,
             SecurityControl.ErrorMapperFixedMessage,
-            SecurityControl.TenantRegistryFailClosed,
             SecurityControl.CatalogLoadFailureDenies,
             // WP-SIMPL-45 D-45-4: unreachable while MERGE is rejected; its mutant is retired to SecurityMutants.Pending.
             // Remove this exemption when PendingMutant_IsActivated_WhenItsControlExists moves the MERGE mutants back to Active.
@@ -99,10 +98,10 @@ public class SecurityMutantGateTests(ITestOutputHelper output)
         string[] required =
         {
             // S14/6
-            "drop-cte-rls", "drop-set-operation-branch-rls", "skip-scalar-subquery", "unmask-wildcard-expansion", "allow-tenant-column-in-update",
+            "drop-cte-rls", "drop-set-operation-branch-rls", "skip-scalar-subquery", "unmask-wildcard-expansion",
             "accept-trivially-true-merge-on", "emit-string-literal-unbound", "bypass-in-list-limit",
             // M-3
-            "drop-policysubquery-tenant-predicate", "skip-coverage-verifier", "disable-bind-by-name", "drop-binary-tenant-template",
+            "skip-coverage-verifier", "disable-bind-by-name", "drop-binary-exact-template",
             "allow-policy-column-assignment-in-update", "accept-when-not-matched-by-source", "omit-policy-values-from-cache-rebind",
             "cte-case-insensitive-scope", "accept-dollar-brace-in-databricks-identifier", "skip-execution-stack-guard"
         };

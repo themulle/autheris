@@ -36,7 +36,7 @@ public sealed class CatalogBatchInvalidationTests
 
         results.Count.ShouldBe(tableCount);
         invalidator.TableCalls.Count.ShouldBe(1, "one invalidation (and one broadcast) per chunk, not per table");
-        invalidator.TableCalls[0].Tables.ShouldBe(batch.Select(t => t.Identifier), ignoreOrder: true);
+        invalidator.TableCalls[0].ShouldBe(batch.Select(t => t.Identifier), ignoreOrder: true);
     }
 
     private sealed class RecordingWriteInvalidator : IGovernanceWriteInvalidator

@@ -48,7 +48,7 @@ public sealed class ConsentBatchAndPatternSqlTests
         batchQuery.Sql.ShouldContain("LOWER(t.schema_name) IN (");
         batchQuery.Sql.ShouldContain("LOWER(t.source_name) IN (");
         batchQuery.Sql.ShouldContain("c.grantee_sid_norm IN (");
-        batchQuery.Params["@tenantId"].ShouldBe();
+        batchQuery.Sql.ShouldNotContain("tenant_id");
         batchQuery.Params.Values.ShouldContain("orders");
         batchQuery.Params.Values.ShouldContain("invoices");
         batchQuery.Params.Values.ShouldContain("dbo");
@@ -61,7 +61,7 @@ public sealed class ConsentBatchAndPatternSqlTests
         var patternQuery = recorded.ShouldHaveSingleItem();
         patternQuery.Sql.ShouldContain("c.grant_kind = 'DATA'");
         patternQuery.Sql.ShouldContain("c.object_pattern IS NOT NULL");
-        patternQuery.Sql.ShouldContain("c.tenant_id = @tenantId");
+        patternQuery.Sql.ShouldNotContain("tenant_id");
         patternQuery.Sql.ShouldContain("c.grantee_sid_norm IN (@s0)");
         patternQuery.Params["@s0"].ShouldBe(UserSid.Value.ToUpperInvariant());
 

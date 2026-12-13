@@ -83,9 +83,6 @@ public sealed class McpDatasetCatalogTests
 
     private readonly IGraphQlCatalogMap _graphQl = Substitute.For<IGraphQlCatalogMap>();
 
-    // A tenant-scoped GovernanceAdmin sees the tables of its tenant (consent-derived) plus the operator-listed shared tables.
-    private static GatewayOptions AdminView() => new() { Catalog = new DataCatalogOptions { SharedTables = ["sales.public.orders", "hr.public.payroll"] } };
-
     private McpDatasetCatalog Catalog(GatewayOptions? options = null) =>
         new(_metadata, _consents, _gateway, _golden, Options.Create(options ?? new GatewayOptions()), _graphQl,
             visibilityService: Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(_metadata.ServeSingleReadsFromCatalog(), _consents, options ?? new GatewayOptions()),
@@ -150,7 +147,7 @@ public sealed class McpDatasetCatalogTests
     {
         MapOrdersToGraphQl();
 
-        var result = await Catalog(AdminView()).DescribeDatasetAsync(User("GovernanceAdmin"), "sales.public.orders");
+        var result = await Catalog().DescribeDatasetAsync(User("GovernanceAdmin"), "sales.public.orders");
 
         result.GraphQl!.Relations.ShouldHaveSingleItem().ShouldBe(new McpGraphQlRelation("payroll_by_order", "hr.public.payroll", false));
     }
@@ -202,7 +199,7 @@ public sealed class McpDatasetCatalogTests
     public async Task Describe_RelationsOnly_EqualsRelationsOfFullBlock_ForAdmin()
     {
         MapOrdersRelation(["id"], ["id"]);
-        var catalog = Catalog(AdminView());
+        var catalog = Catalog();
         var admin = User("GovernanceAdmin");
 
         var only = await DescribeAsync(catalog, admin, "sales.public.orders", Narrow("relations"));
@@ -218,7 +215,7 @@ public sealed class McpDatasetCatalogTests
     {
         MapOrdersRelation(["id", "ghost"], ["id", "amount"]);
 
-        var result = await DescribeAsync(Catalog(AdminView()), User("GovernanceAdmin"), "sales.public.orders", Narrow("relations"));
+        var result = await DescribeAsync(Catalog(), User("GovernanceAdmin"), "sales.public.orders", Narrow("relations"));
 
         result.GraphQl!.Relations.ShouldHaveSingleItem().Columns.ShouldBeNull();
     }
@@ -228,7 +225,7 @@ public sealed class McpDatasetCatalogTests
     {
         MapOrdersWithSignatures(["id"], ["id"], "id");
 
-        var result = await DescribeAsync(Catalog(AdminView()), User("GovernanceAdmin"), "sales.public.orders", Narrow("relations"));
+        var result = await DescribeAsync(Catalog(), User("GovernanceAdmin"), "sales.public.orders", Narrow("relations"));
 
         var json = System.Text.Json.JsonSerializer.Serialize(result, McpResultJson.Options);
         using var doc = System.Text.Json.JsonDocument.Parse(json);
@@ -314,7 +311,7 @@ public sealed class McpDatasetCatalogTests
     {
         MapOrdersRelation(["id", "amount"], ["id", "amount"]);
 
-        var result = await Catalog(AdminView()).DescribeDatasetAsync(User("GovernanceAdmin"), "sales.public.orders");
+        var result = await Catalog().DescribeDatasetAsync(User("GovernanceAdmin"), "sales.public.orders");
 
         result.GraphQl!.Relations.ShouldHaveSingleItem().Columns.ShouldBe([new McpRelationColumnPair("id", "id"), new McpRelationColumnPair("amount", "amount")]);
     }
@@ -325,7 +322,7 @@ public sealed class McpDatasetCatalogTests
     {
         MapOrdersRelation(["id", "ghost"], ["id", "amount"]);
 
-        var result = await Catalog(AdminView()).DescribeDatasetAsync(User("GovernanceAdmin"), "sales.public.orders");
+        var result = await Catalog().DescribeDatasetAsync(User("GovernanceAdmin"), "sales.public.orders");
 
         var relation = result.GraphQl!.Relations.ShouldHaveSingleItem();
         relation.Dataset.ShouldBe("hr.public.payroll");
@@ -338,7 +335,7 @@ public sealed class McpDatasetCatalogTests
     {
         MapOrdersRelation(["id", "amount"], ["id", "salary"]);
 
-        var result = await Catalog(AdminView()).DescribeDatasetAsync(User("GovernanceAdmin"), "sales.public.orders");
+        var result = await Catalog().DescribeDatasetAsync(User("GovernanceAdmin"), "sales.public.orders");
 
         result.GraphQl!.Relations.ShouldHaveSingleItem().Columns.ShouldBeNull();
     }
@@ -413,13 +410,13 @@ public sealed class McpDatasetCatalogTests
     [Fact]
     public async Task ListDatasets_Admin_SeesTheWholeCatalog_AndSearchFilters()
     {
-        var all = await Catalog(AdminView()).ListDatasetsAsync(User("GovernanceAdmin"), search: null, domain: null);
+        var all = await Catalog().ListDatasetsAsync(User("GovernanceAdmin"), search: null, domain: null);
         all.Datasets.Select(d => d.Id).ShouldBe(["hr.public.payroll", "sales.public.orders"]);
 
-        var bySearch = await Catalog(AdminView()).ListDatasetsAsync(User("GovernanceAdmin"), search: "salar", domain: null);
+        var bySearch = await Catalog().ListDatasetsAsync(User("GovernanceAdmin"), search: "salar", domain: null);
         bySearch.Datasets.Select(d => d.Id).ShouldBe(["hr.public.payroll"]);
 
-        var byDomain = await Catalog(AdminView()).ListDatasetsAsync(User("GovernanceAdmin"), search: null, domain: "SALES");
+        var byDomain = await Catalog().ListDatasetsAsync(User("GovernanceAdmin"), search: null, domain: "SALES");
         byDomain.Datasets.Select(d => d.Id).ShouldBe(["sales.public.orders"]);
     }
 
@@ -473,7 +470,7 @@ public sealed class McpDatasetCatalogTests
     [Fact]
     public async Task DescribeDataset_UnknownBareModelName_IsNotFound()
     {
-        // #1762: one token names a semantic model of the caller's tenant; an unknown one is not found like any unknown dataset.
+        // #1762: one token names a semantic model of the governance domain; an unknown one is not found like any unknown dataset.
         await Should.ThrowAsync<TableNotFoundException>(() => Catalog().DescribeDatasetAsync(User(), "orders"));
     }
 
@@ -528,7 +525,7 @@ public sealed class McpDatasetCatalogTests
 
         _metadata.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([t1, t2, t3]));
 
-        var admin = User("ClusterAdmin");
+        var admin = User("GatewayAdmin");
         var resultPage1 = await Catalog().ListDatasetsAsync(admin, search: null, domain: null, offset: 0, limit: 2);
 
         resultPage1.Datasets.Count.ShouldBe(2);

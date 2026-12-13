@@ -212,17 +212,12 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
     }
 
     [Fact]
-    public async Task Sync_fails_closed_for_unknown_cross_tenant_unassigned_or_unavailable_domain()
+    public async Task Sync_fails_closed_for_unknown_unassigned_or_unavailable_domain()
     {
-        await _domains.SeedAsync(MakeDomain("sales-b", CatalogVisibilityMode.Open));
         await _domains.EnsureUnassignedAsync();
 
         var unknownByName = new ProductSyncFile("sales/orders_view.product.yaml", BaseViewYaml + "domain: missing-domain\n");
         (await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.PlanAsync(Request("abcdef1", unknownByName))))
-            .Reason.ShouldBe(ProductSyncReasons.DomainUnknown);
-
-        var foreignDomain = new ProductSyncFile("sales/orders_view.product.yaml", BaseViewYaml + "domain: sales-b\n");
-        (await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.PlanAsync(Request("abcdef2", foreignDomain))))
             .Reason.ShouldBe(ProductSyncReasons.DomainUnknown);
 
         var unknownByGuid = new ProductSyncFile("sales/orders_proc.proc.yaml", BaseProcYaml + $"domain: {Guid.NewGuid():D}\n");
@@ -531,7 +526,7 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         var approverResolver = new ApproverResolver(
             protectionSnapshotProvider: protectionProvider, domainRepository: _domains, productRepository: _products, metadataRepository: _tables);
         var route = await approverResolver.ResolveAsync(
-ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: RegularUser, granteeRef: RegularUser.Value);
+            ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: RegularUser, granteeRef: RegularUser.Value);
         route.Container.ShouldBe(new ContainerRef(ContainerKind.DataProduct, procProd.Id));
         route.OwnerGroupSid.ShouldBe(ProductOwner);
     }
@@ -540,7 +535,8 @@ ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: Regul
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, sid.Value)        ], "Bearer"));
+            new Claim(ClaimTypes.PrimarySid, sid.Value)
+        ], "Bearer"));
         principal.AddIdentity(new ClaimsIdentity(
             [GroupResolutionClaims.CreateMarker(), GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)],
             "Bearer"));
@@ -641,10 +637,6 @@ ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: Regul
             Task.FromResult<IReadOnlyList<TableMetadata>>(_tables.Values.ToList());
         public Task<IReadOnlyList<TableMetadata>> GetTablesByDataSourceAsync(string dataSource, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TableMetadata>>(_tables.Values.Where(t => t.Identifier.Domain == dataSource).ToList());
-        public Task<IReadOnlyList<TableMetadata>> GetTablesByTenantAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<TableMetadata>>(_tables.Values.ToList());
-        public Task<TableMetadata?> GetTableMetadataForTenantAsync(TableIdentifier identifier, CancellationToken cancellationToken = default) =>
-            GetTableMetadataAsync(identifier, cancellationToken);
         public Task<IReadOnlyList<TableMetadata>> GetTablesByIdsAsync(IReadOnlyCollection<TableIdentifier> identifiers, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TableMetadata>>(identifiers.Where(_tables.ContainsKey).Select(id => _tables[id]).ToList());
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken cancellationToken = default)
@@ -672,7 +664,7 @@ ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: Regul
 
     private sealed class InMemoryProcDefRepo : IProcedureDefinitionRepository
     {
-        private readonly Dictionary<(string Tenant, string Name), SyncedProcedureDefinition> _rows = [];
+        private readonly Dictionary<string, SyncedProcedureDefinition> _rows = [];
         public bool FailOnUpsert { get; set; }
 
         public Task<SyncedProcedureDefinition?> GetAsync(string name, CancellationToken ct = default) =>

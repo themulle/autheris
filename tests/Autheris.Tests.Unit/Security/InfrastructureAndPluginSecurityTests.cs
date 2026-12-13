@@ -366,9 +366,6 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
     private static ClaimsPrincipal User()
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-777") };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
     }
 
@@ -434,68 +431,21 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
     }
 
     [Fact]
-    public void M26_CallerCannotOverrideConfiguredTenantQueryParameter()
-    {
-        var (executor, _) = CreateHttpExecutor(_ => new HttpResponseMessage(HttpStatusCode.OK));
-        var descriptor = new HttpEndpointDescriptor
-        {
-            BaseUrl = "https://api.example.com",
-            PathTemplate = "/v1/customers"        };
-        var args = new Dictionary<string, object?>
-        {
-            ["customerTenant"] = "victim-tenant",
-            ["customerTenant[]"] = "victim-tenant",
-            ["CUSTOMERTENANT"] = "victim-tenant",
-            ["name"] = "Smith"
-        };
-
-        var url = executor.BuildUrl(descriptor, args);
-
-        url.ShouldContain("customerTenant=tenant-a");
-        url.ShouldContain("name=Smith");
-        url.ShouldNotContain("victim-tenant");
-    }
-
-    [Fact]
-    public void M26_MissingTenantClaim_FailsClosed()
-    {
-        var (executor, _) = CreateHttpExecutor(_ => new HttpResponseMessage(HttpStatusCode.OK));
-        var descriptor = new HttpEndpointDescriptor
-        {
-            BaseUrl = "https://api.example.com",
-            PathTemplate = "/v1/customers"        };
-
-        Should.Throw<SecurityException>(() => executor.BuildUrl(descriptor, new Dictionary<string, object?>()));
-    }
-
-    [Fact]
-    public async Task M26_TenantHeaderWithoutTenantClaim_FailsClosed()
-    {
-        var (executor, handler) = CreateHttpExecutor(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") });
-        var descriptor = new HttpEndpointDescriptor
-        {
-            BaseUrl = "https://api.example.com",
-            PathTemplate = "/v1/customers"        };
-
-        await Should.ThrowAsync<SecurityException>(() => executor.ExecuteAsync(HttpContext(descriptor, User())));
-        handler.Requests.ShouldBeEmpty();
-    }
-
-    [Fact]
     public void M26_ReservedNameInPathPlaceholder_IsRejected()
     {
         var (executor, _) = CreateHttpExecutor(_ => new HttpResponseMessage(HttpStatusCode.OK));
         var descriptor = new HttpEndpointDescriptor
         {
             BaseUrl = "https://api.example.com",
-            PathTemplate = "/tenants/{tenantId}/customers"        };
+            PathTemplate = "/tenants/{tenantId}/customers"
+        };
 
         Should.Throw<SecurityException>(() =>
             executor.BuildUrl(descriptor, new Dictionary<string, object?> { ["tenantId"] = "victim-tenant" }));
     }
 
     // =========================================================================
-    // M-28: MCP resources for anonymous principals / other tenants
+    // M-28: MCP resources for anonymous principals
     // =========================================================================
 
     private static (SemanticMcpCompiler Compiler, IConsentRepository Consents, TableIdentifier Table) CreateMcpCompiler()
@@ -520,7 +470,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
 
     private static ClaimsPrincipal McpPrincipal(string? sid, params string[] roles)
     {
-        var claims = new List<Claim> { new("tenant_id") };
+        var claims = new List<Claim>();
         if (sid != null)
         {
             claims.Add(new Claim(ClaimTypes.PrimarySid, sid));
@@ -537,20 +487,6 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("ANONYMOUS_MCP_CLIENT"))).ShouldBeEmpty();
         (await compiler.GetSemanticResourcesAsync(null, McpPrincipal(null))).ShouldBeEmpty();
         (await compiler.GetSemanticResourcesAsync(null, null)).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task M28_ConsentsOfOtherTenants_DoNotExposeResources()
-    {
-        var (compiler, consents, table) = CreateMcpCompiler();
-        consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<Consent>>(new List<Consent>
-            {
-                new() { TableIdentifier = table, Effect = ConsentEffect.Allow}
-            }));
-
-        (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("S-1-5-21-USER"))).ShouldBeEmpty();
-        (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("S-1-5-21-USER"))).ShouldNotBeEmpty();
     }
 
     [Fact]

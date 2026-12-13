@@ -22,7 +22,7 @@ public sealed partial class AuthPluginRoleEscalationGuard
     internal static readonly IReadOnlyList<string> DefaultProhibitedRoles =
     [
         // GatewayRole
-        "ClusterAdmin", "TenantAdmin", "GovernanceAdmin", "SecurityAuditor", "SchemaPublisher",
+        "GatewayAdmin", "PlatformAdmin", "ClusterAdmin", "TenantAdmin", "GovernanceAdmin", "SecurityAuditor", "SchemaPublisher",
         "FilterAdmin", "FilterSync", "CallerAttributeApprover", "CallerAttributeInspector",
         "CatalogArtifactUploader", "DataProductAdmin", "DataProductSync", "DeputySync", "ConsentReviewer",
 

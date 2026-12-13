@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Autheris.Tests.Unit.Governance;
 
-/// <summary>WP-SC-10 / SEC-SC-16: keyset cursors, tenant-bound paged audit and consent listings, clamped-grant report.</summary>
+/// <summary>WP-SC-10 / SEC-SC-16: keyset cursors, paged audit and consent listings, clamped-grant report.</summary>
 public sealed class PagingTests
 {
     // The read-time clamp exists only for operator-configured limits (no compiled-in ceilings); these tests exercise a 180/30 day profile,
@@ -123,14 +123,6 @@ public sealed class PagingTests
     }
 
     [Fact]
-    public async Task SEC_SC_16_ConsentPages_AreTenantBound()
-    {
-        var repo = new ConsentPages([C(1), C(2)]);
-
-        var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(), false, Now, Limits);
-    }
-
-    [Fact]
     public async Task SEC_SC_20_ClampedReport_ListsOnlyLegacyIndividualGrants_AndInactiveOnesAreHiddenByDefault()
     {
         var legacyActive = C(1, validFrom: Now.AddDays(-10), validTo: DateTimeOffset.MaxValue);           // clamped to From+180d, still active
@@ -192,7 +184,6 @@ public sealed class PagingTests
         }
 
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME")], "test"));
-        ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         return ctx;
     }
 
@@ -214,7 +205,7 @@ public sealed class PagingTests
     };
 
     [Fact]
-    public async Task SEC_SC_16_AuditPage_GovernanceAdmin_GetsTenantPage_WithNextCursor()
+    public async Task SEC_SC_16_AuditPage_GovernanceAdmin_GetsPage_WithNextCursor()
     {
         var repo = Substitute.For<IAuditLogRepository>();
         AuditLogPageQuery? seen = null;
@@ -227,7 +218,7 @@ public sealed class PagingTests
         var body = await Body(result);
         var next = System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("nextCursor").GetString();
         next.ShouldNotBeNull();
-        next.ShouldStartWith("l1.");
+        next.ShouldStartWith("l2.");
     }
 
     [Fact]
@@ -271,41 +262,23 @@ public sealed class PagingTests
     }
 
     [Fact]
-    public async Task SEC_SC_16_AuditPage_ForeignTenant_IsClusterAdminHeaderOnly()
-    {
-        var repo = Substitute.For<IAuditLogRepository>();
-        AuditLogPageQuery? seen = null;
-        repo.QueryAuditLogPageAsync(Arg.Do<AuditLogPageQuery>(q => seen = q), Arg.Any<CancellationToken>()).Returns(new AuditLogPage([], null));
-
-        // a tenant administrator can never select another tenant: the header is refused before any handler runs
-        var foreign = Ctx("GovernanceAdmin");
-        foreign.Request.Headers["X-Tenant-ID"] = "t2";
-        Should.Throw<Autheris.Api.Security.CrossTenantHeaderException>(() => Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(foreign));
-
-        var admin = Ctx("ClusterAdmin");
-        admin.Request.Headers["X-Tenant-ID"] = "t2";
-        admin.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(admin);
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(admin, repo, null, null, null, null)).ShouldBe(200);
-    }
-
-    [Fact]
     [Trait("Category", "Security")]
-    public async Task Platform_Audit_Visible_To_ClusterAdmin_Only()
+    public async Task Platform_Audit_Visible_To_GatewayAdmin_Only()
     {
         var repo = Substitute.For<IAuditLogRepository>();
         AuditLogPageQuery? seen = null;
         repo.QueryAuditLogPageAsync(Arg.Do<AuditLogPageQuery>(q => seen = q), Arg.Any<CancellationToken>()).Returns(new AuditLogPage([], null));
 
-        // a tenant administrator can never reach the platform bucket.
+        // a governance administrator can never reach the platform bucket.
         StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, "platform")).ShouldBe(403);
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
 
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "platform")).ShouldBe(200);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GatewayAdmin"), repo, null, null, null, "platform")).ShouldBe(200);
 
-        // any other scope value stays rejected, also for ClusterAdmin
+        // any other scope value stays rejected, also for GatewayAdmin
         repo.ClearReceivedCalls();
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "_platform")).ShouldBe(400);
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "PLATFORM")).ShouldBe(400);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GatewayAdmin"), repo, null, null, null, "_platform")).ShouldBe(400);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GatewayAdmin"), repo, null, null, null, "PLATFORM")).ShouldBe(400);
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
     }
 

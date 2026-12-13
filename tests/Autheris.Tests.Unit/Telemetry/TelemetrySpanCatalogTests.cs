@@ -28,6 +28,6 @@ public sealed class TelemetrySpanCatalogTests
     public void IsAllowed_RejectsUnknownSpan_UnlessBaseAttribute()
     {
         TelemetrySpanCatalog.IsAllowed("unknown.custom.span", "custom.tag").ShouldBeFalse();
-        TelemetrySpanCatalog.IsAllowed("unknown.custom.span").ShouldBeTrue();
+        TelemetrySpanCatalog.IsAllowed("unknown.custom.span", TelemetryAttributes.AutherisCorrelationId).ShouldBeTrue();
     }
 }

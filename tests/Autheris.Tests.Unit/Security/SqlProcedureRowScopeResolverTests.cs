@@ -59,7 +59,7 @@ public sealed class SqlProcedureRowScopeResolverTests
     [Fact]
     public async Task CatalogDialectDifferentFromConnection_IsRejected()
     {
-        var table = Table("crane", sourceType: "SqlServer", columns: ["serial_number", "tenant_id"]);
+        var table = Table("crane", sourceType: "SqlServer", columns: ["serial_number"]);
 
         await Should.ThrowAsync<InvalidOperationException>(() => Resolver().GetAllowedKeysAsync(
             Definition(), table, Decision(table, "[autheris_target].[is_delivered] IS NULL"), ["serial_number"], [["200"]], Caller, CancellationToken.None));
@@ -68,7 +68,7 @@ public sealed class SqlProcedureRowScopeResolverTests
     [Fact]
     public async Task MissingGovernedReadConnection_IsRejected()
     {
-        var table = Table("crane", columns: ["serial_number", "tenant_id"]);
+        var table = Table("crane", columns: ["serial_number"]);
 
         await Should.ThrowAsync<InvalidOperationException>(() => Resolver(connectionName: "procedures-login").GetAllowedKeysAsync(
             Definition(), table, Decision(table, null), ["serial_number"], [["200"]], Caller, CancellationToken.None));
@@ -78,11 +78,11 @@ public sealed class SqlProcedureRowScopeResolverTests
     {
         {
             DatabaseDialect.SqlServer,
-            "SELECT [serial_number] FROM (SELECT [serial_number], CASE WHEN [tenant_id] = @rs_tenant AND (f) THEN 1 ELSE 0 END AS [autheris_rs_ok] FROM [main].[crane] AS [autheris_target] WHERE (([serial_number] = @rs_0_0) OR ([serial_number] = @rs_1_0))) AS [autheris_rs] GROUP BY [serial_number] HAVING COUNT(*) = SUM([autheris_rs_ok])"
+            "SELECT [serial_number] FROM (SELECT [serial_number], CASE WHEN (f) THEN 1 ELSE 0 END AS [autheris_rs_ok] FROM [main].[crane] AS [autheris_target] WHERE (([serial_number] = @rs_0_0) OR ([serial_number] = @rs_1_0))) AS [autheris_rs] GROUP BY [serial_number] HAVING COUNT(*) = SUM([autheris_rs_ok])"
         },
         {
             DatabaseDialect.PostgreSql,
-            "SELECT \"serial_number\" FROM (SELECT \"serial_number\", CASE WHEN \"tenant_id\" = @rs_tenant AND (f) THEN 1 ELSE 0 END AS \"autheris_rs_ok\" FROM \"main\".\"crane\" AS \"autheris_target\" WHERE ((\"serial_number\" = @rs_0_0) OR (\"serial_number\" = @rs_1_0))) AS \"autheris_rs\" GROUP BY \"serial_number\" HAVING COUNT(*) = SUM(\"autheris_rs_ok\")"
+            "SELECT \"serial_number\" FROM (SELECT \"serial_number\", CASE WHEN (f) THEN 1 ELSE 0 END AS \"autheris_rs_ok\" FROM \"main\".\"crane\" AS \"autheris_target\" WHERE ((\"serial_number\" = @rs_0_0) OR (\"serial_number\" = @rs_1_0))) AS \"autheris_rs\" GROUP BY \"serial_number\" HAVING COUNT(*) = SUM(\"autheris_rs_ok\")"
         }
     };
 
@@ -90,7 +90,7 @@ public sealed class SqlProcedureRowScopeResolverTests
     [MemberData(nameof(QuotedKeyQueries))]
     public void KeyQuery_IsQuotedPerDialect(DatabaseDialect dialect, string expected)
     {
-        SqlProcedureRowScopeResolver.BuildKeyQuery(dialect, Table("crane"), ["serial_number"], "tenant_id", "f", 2).ShouldBe(expected);
+        SqlProcedureRowScopeResolver.BuildKeyQuery(dialect, Table("crane"), ["serial_number"], "f", 2).ShouldBe(expected);
     }
 
     [Theory]
@@ -101,7 +101,7 @@ public sealed class SqlProcedureRowScopeResolverTests
     public void BuildKeyQuery_KeyColumnNamedLikeReservedFlag_Throws(DatabaseDialect dialect, string keyColumn)
     {
         Should.Throw<InvalidOperationException>(() =>
-            SqlProcedureRowScopeResolver.BuildKeyQuery(dialect, Table("crane"), ["serial_number", keyColumn], "tenant_id", "f", 1));
+            SqlProcedureRowScopeResolver.BuildKeyQuery(dialect, Table("crane"), ["serial_number", keyColumn], "f", 1));
     }
 
     [Theory]
@@ -116,10 +116,10 @@ public sealed class SqlProcedureRowScopeResolverTests
             _ => "\"autheris_target\".\"region\" = 'DE'"
         };
 
-        string sql = SqlProcedureRowScopeResolver.BuildKeyQuery(dialect, Table("crane"), ["serial_number"], "tenant_id", filter, 1);
+        string sql = SqlProcedureRowScopeResolver.BuildKeyQuery(dialect, Table("crane"), ["serial_number"], filter, 1);
 
         string qFlag = dialect.QuoteIdentifier("autheris_rs_ok");
-        sql.ShouldContain($"CASE WHEN {dialect.QuoteIdentifier("tenant_id")} = @rs_tenant AND ({filter}) THEN 1 ELSE 0 END AS {qFlag}");
+        sql.ShouldContain($"CASE WHEN ({filter}) THEN 1 ELSE 0 END AS {qFlag}");
         sql.ShouldContain($"HAVING COUNT(*) = SUM({qFlag})");
     }
 

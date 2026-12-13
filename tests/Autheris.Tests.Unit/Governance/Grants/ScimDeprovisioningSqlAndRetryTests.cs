@@ -78,7 +78,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
             nameof(IConsentRepository.GetActiveGrantsForSubjectsAsync) =>
                 Task.FromResult<IReadOnlyList<Consent>>(revokedConsents.Contains(consent.Id) ? [] : [consent]),
             nameof(IConsentRepository.RevokeSystemConsentByIdAsync) =>
-                RecordBool(() => revokedConsents.Add((Guid)args![1]!)),
+                RecordBool(() => revokedConsents.Add((Guid)args![0]!)),
             _ => NullFake.UseDefault
         });
         var catalogRepo = NullFake.Create<ICatalogVisibilityGrantRepository>((m, args) => m.Name switch
@@ -88,7 +88,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
             "ListForDeprovisioningAsync" =>
                 Task.FromResult<IReadOnlyList<CatalogVisibilityGrant>>(revokedCatalog.Contains(catalog.Id) ? [] : [catalog]),
             nameof(ICatalogVisibilityGrantRepository.RevokeAsync) =>
-                RecordBool(() => revokedCatalog.Add((Guid)args![1]!)),
+                RecordBool(() => revokedCatalog.Add((Guid)args![0]!)),
             _ => NullFake.UseDefault
         });
         var approvals = CreateApprovalsFake([req], withdrawnReqs);
@@ -212,7 +212,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public async Task GetPendingRequestsForSubjectAsync_FiltersTenantAllPendingStatusesAndRequesterOrGrantee(string dialectName)
+    public async Task GetPendingRequestsForSubjectAsync_FiltersAllPendingStatusesAndRequesterOrGrantee(string dialectName)
     {
         var kit = DialectKit.Of(dialectName);
         using var conn = kit.NewConnection();
@@ -227,10 +227,8 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
 
         results.ShouldHaveSingleItem().Id.ShouldBe(userGranteeReqId);
         var select = conn.Commands.First(c => c.CommandText.Contains("FROM CONSENT_REQUESTS", StringComparison.Ordinal));
-        select.CommandText.ShouldContain("r.tenant_id = @tenantId");
         select.CommandText.ShouldContain("'PENDING_EXTERNAL_APPROVAL'");
         select.CommandText.ShouldContain("r.requested_grantee_ref = @sub");
-        select.Parameters.ShouldContain(p => p.Name == "@tenantId" && Equals(p.Value));
     }
 
     [Theory]
@@ -274,15 +272,15 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
             {
                 case nameof(IConsentRepository.GetActiveGrantsForSubjectsAsync):
                 {
-                    var cap = (int)args![3]!;
+                    var cap = (int)args![2]!;
                     page1Caps?.Add(cap);
                     var rows = grants.Where(g => !revoked.Contains(g.Id)).Take(cap > 0 ? cap : grants.Count).ToList();
                     return Task.FromResult<IReadOnlyList<Consent>>(rows);
                 }
                 case nameof(IConsentRepository.GetActiveGrantsForSubjectsAfterAsync):
                 {
-                    var afterId = (Guid?)args![3];
-                    var cap = (int)args[4]!;
+                    var afterId = (Guid?)args![2];
+                    var cap = (int)args[3]!;
                     afterIds?.Add(afterId);
                     var afterStr = ignoreAfterId ? null : afterId?.ToString("D");
                     var rows = grants
@@ -293,7 +291,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
                 }
                 case nameof(IConsentRepository.RevokeSystemConsentByIdAsync):
                 {
-                    var id = (Guid)args![1]!;
+                    var id = (Guid)args![0]!;
                     attempts[id] = attempts.GetValueOrDefault(id) + 1;
                     if (failId == id)
                     {
@@ -316,7 +314,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
                 case nameof(IConsentApprovalRepository.GetRequestsByRequesterSidAsync):
                 {
                     var reqSid = (Sid)args![0]!;
-                    var status = (string?)args[2];
+                    var status = (string?)args[1];
                     var rows = pending.Where(r =>
                         !withdrawn.Contains(r.Id) &&
                         r.RequesterSid == reqSid &&
@@ -383,7 +381,6 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         table.Columns.Add("source_name", typeof(string));
         table.Columns.Add("schema_name", typeof(string));
         table.Columns.Add("table_name", typeof(string));
-        table.Columns.Add("tenant_id", typeof(string));
         table.Columns.Add("grant_source", typeof(string));
         table.Columns.Add("grant_record_seq", typeof(long));
         table.Columns.Add("profile_assignment_id", typeof(string));
@@ -401,7 +398,6 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
             "sales",
             "dbo",
             "orders",
-            Tenant.Value,
             "DECLARATIVE",
             1L,
             DBNull.Value,
@@ -448,7 +444,6 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
     {
         var table = new DataTable();
         table.Columns.Add("id", typeof(string));
-        table.Columns.Add("tenant_id", typeof(string));
         table.Columns.Add("container_kind", typeof(string));
         table.Columns.Add("container_id", typeof(string));
         table.Columns.Add("grantee_type", typeof(string));
@@ -465,7 +460,6 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         table.Columns.Add("created_at", typeof(DateTimeOffset));
         table.Rows.Add(
             id.ToString("D"),
-            Tenant.Value,
             "DOMAIN",
             Guid.NewGuid().ToString("D"),
             "USER",

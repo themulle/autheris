@@ -38,7 +38,6 @@ public sealed class DomainTablesAndOwnershipTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -86,7 +85,7 @@ public sealed class DomainTablesAndOwnershipTests
 
         IReadOnlyList<Guid>? persisted = null;
         domains.When(d => d.AssignTablesAsync(domainId, Arg.Any<IReadOnlyList<Guid>>(), GovSid, Arg.Any<CancellationToken>()))
-            .Do(ci => persisted = ci.ArgAt<IReadOnlyList<Guid>>(2));
+            .Do(ci => persisted = ci.ArgAt<IReadOnlyList<Guid>>(1));
 
         var gov = MakeCaller(GovSid, "GovernanceAdmin");
         var res = await service.AssignTablesAsync(
@@ -102,18 +101,12 @@ public sealed class DomainTablesAndOwnershipTests
     }
 
     [Fact]
-    public async Task AssignTables_RejectsInvalidDatasetFormat_AndCrossTenantDatasets()
+    public async Task AssignTables_RejectsInvalidDatasetFormat_AndUnknownDatasets()
     {
-        var (service, domains, tables) = BuildDomainService();
+        var (service, domains, _) = BuildDomainService();
         var domainId = Guid.NewGuid();
         domains.GetAsync(domainId, Arg.Any<CancellationToken>())
             .Returns(new GovernanceDomain(domainId, "Demo", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 1, T0, T0));
-
-        tables.Add(new TableMetadata
-        {
-            Identifier = new TableIdentifier("other", "main", "secret"),
-            Table = new Table { Id = Guid.NewGuid(), SourceName = "other", SchemaName = "main", TableName = "secret", IsActive = true }
-        });
 
         var gov = MakeCaller(GovSid, "GovernanceAdmin");
 
@@ -122,9 +115,9 @@ public sealed class DomainTablesAndOwnershipTests
         bad.Status.ShouldBe(DomainServiceStatus.Invalid);
         bad.ErrorCode.ShouldBe("INVALID_TABLE");
 
-        // Foreign tenant dataset -> NotFound (404), fail-closed
-        var foreign = await service.AssignTablesAsync(gov, domainId, tableIds: null, datasets: ["other.main.secret"]);
-        foreign.Status.ShouldBe(DomainServiceStatus.NotFound);
+        // Unknown dataset -> NotFound (404), fail-closed
+        var unknown = await service.AssignTablesAsync(gov, domainId, tableIds: null, datasets: ["other.main.secret"]);
+        unknown.Status.ShouldBe(DomainServiceStatus.NotFound);
 
         // Neither tableIds nor datasets -> Invalid
         var neither = await service.AssignTablesAsync(gov, domainId, tableIds: null, datasets: null);
@@ -166,7 +159,7 @@ public sealed class DomainTablesAndOwnershipTests
     }
 
     [Fact]
-    public async Task ContainerOwnership_ResolvesDomainOwnerWithoutCatalogDefaultTenant_WhenCallerTenantSupplied()
+    public async Task ContainerOwnership_ResolvesDomainOwnerAndContact()
     {
         var tableId = Guid.NewGuid();
         var tableRef = new TableIdentifier("demo", "main", "auftraege");
@@ -192,15 +185,10 @@ public sealed class DomainTablesAndOwnershipTests
         domains.GetAsync(domainId, Arg.Any<CancellationToken>())
             .Returns(new GovernanceDomain(domainId, "Demo", null, "Paul Neumann", OwnerGroupSid, ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 1, T0, T0));
 
-        // No catalogOwnerTenant configured (null)
         var ownership = new ContainerOwnership(
             new InMemoryTableMetadataRepository(meta),
             domains);
 
-        // Without caller tenant, still fail-closed (empty)
-        (await ownership.GetDataOwnersForTableAsync(tableRef)).ShouldBeEmpty();
-
-        // With caller tenant T through the IContainerOwnership extension, domain owner and contact are resolved!
         IContainerOwnership asInterface = ownership;
         var single = await asInterface.GetDataOwnersForTableAsync(tableRef);
         single.Count.ShouldBe(1);
@@ -214,38 +202,5 @@ public sealed class DomainTablesAndOwnershipTests
         var batchByMeta = await asInterface.GetDataOwnersForTableMetadataAsync([meta]);
         batchByMeta[tableRef].Count.ShouldBe(1);
         batchByMeta[tableRef][0].DisplayName.ShouldBe("Paul Neumann");
-    }
-
-    [Fact]
-    public async Task ContainerOwnership_NeverLeaksExplicitOwnerTenantToDifferentCallerTenant()
-    {
-        var tableId = Guid.NewGuid();
-        var tableRef = new TableIdentifier("sales", "main", "orders");
-        var domainId = Guid.NewGuid();
-
-        var meta = new TableMetadata
-        {
-            Identifier = tableRef,
-            Table = new Table { Id = tableId, SourceName = "sales", SchemaName = "main", TableName = "orders", IsActive = true }
-        };
-
-        var domains = Substitute.For<IGovernanceDomainRepository>();
-        domains.GetContainersForTablesAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<Guid, ContainerDefaults>
-            {
-                [tableId] = new ContainerDefaults(
-                    new ContainerRef(ContainerKind.Domain, domainId),
-                    OwnerGroupSid,
-                    ProtectionClass.Internal,
-                    CatalogVisibilityMode.Open,
-                    IsValid: true)
-            });
-
-        var ownership = new ContainerOwnership(new InMemoryTableMetadataRepository(meta), domains);
-
-        // Caller from TenantB must NOT see TenantA's owner
-        (await ownership.GetDataOwnersForTableAsync(tableRef)).ShouldBeEmpty();
-        (await ownership.GetDataOwnersForTableMetadataAsync([meta]))[tableRef].ShouldBeEmpty();
-        (await ownership.GetDataOwnersForTableAsync(tableRef)).Count.ShouldBe(1);
     }
 }

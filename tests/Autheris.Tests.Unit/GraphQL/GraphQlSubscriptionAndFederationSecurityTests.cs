@@ -57,7 +57,6 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
             new(ClaimTypes.PrimarySid, sid),
             new(ClaimTypes.NameIdentifier, sid)
         };
-        claims.Add(new Claim("tenant_id"));
         if (clientId != null) claims.Add(new Claim("client_id", clientId));
         claims.AddRange(extra);
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
@@ -373,20 +372,6 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
     }
 
     [Fact]
-    public async Task M15_ConsentRevocationImpact_DefaultTenantConsent_IsNotVisibleToOtherTenant()
-    {
-        var table = new TableIdentifier("finance", "dbo", "salaries");
-        var consentId = Guid.NewGuid();
-        var consentRepo = new InMemoryConsentRepository(CreateConsent(consentId, table));
-        var sut = CreateLineageService(consentRepo, new InMemoryContainerOwnership(), new InMemoryAuditLogRepository(), new LineageGraphStore());
-
-        var caller = new CallerSecurityContext(new Sid("S-1-5-21-GOV"), [], ["GovernanceAdmin"], true);
-
-        await Should.ThrowAsync<KeyNotFoundException>(() =>
-            sut.CalculateConsentRevocationImpactAsync(consentId, caller));
-    }
-
-    [Fact]
     public async Task M15_ConsentRevocationImpact_TableOwner_IsAllowed()
     {
         var table = new TableIdentifier("finance", "dbo", "salaries");
@@ -425,7 +410,7 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
 
         var ctx = await resolver.ResolveAsync(principal, "random-unregistered-key", "203.0.113.7");
 
-        ctx.SubjectId.ShouldStartWith("user:tenant-a:S-1-5-21-USER-A");
+        ctx.SubjectId.ShouldStartWith("user:S-1-5-21-USER-A");
         ctx.SubjectId.ShouldNotStartWith("key_");
     }
 
@@ -440,18 +425,7 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
         var b = await resolver.ResolveAsync(bob, null, "10.0.0.1");
 
         a.SubjectId.ShouldNotBe(b.SubjectId);
-        a.SubjectId.ShouldBe("user:tenant-a:S-1-5-21-ALICE:shared-spa");
-    }
-
-    [Fact]
-    public async Task M16_SameSidInDifferentTenants_GetSeparateBuckets()
-    {
-        var resolver = new ClientTierResolver(NullLogger<ClientTierResolver>.Instance);
-
-        var a = await resolver.ResolveAsync(CreatePrincipal("S-1-5-21-SAME"), null, null);
-        var b = await resolver.ResolveAsync(CreatePrincipal("S-1-5-21-SAME"), null, null);
-
-        a.SubjectId.ShouldNotBe(b.SubjectId);
+        a.SubjectId.ShouldBe("user:S-1-5-21-ALICE:shared-spa");
     }
 
     [Fact]

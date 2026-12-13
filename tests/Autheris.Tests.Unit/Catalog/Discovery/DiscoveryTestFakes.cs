@@ -34,9 +34,6 @@ internal static class DiscoveryTestBuilder
         string authType = "Bearer")
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.NameIdentifier, sid) };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
 
         if (!string.IsNullOrWhiteSpace(scopes))
         {
@@ -235,7 +232,7 @@ internal sealed class FakeDiscoveryConsentRepository : IConsentRepository
             .Where(c => (c.IsPatternGrant || c.TableIdentifier == table) && IsSubjectConsent(c, sids, atTime))
             .ToList());
     }
-    /// <summary>Active consents of every subject; the subject reads return those granted to one of the requested SIDs (and tenant).</summary>
+    /// <summary>Active consents of every subject; the subject reads return those granted to one of the requested SIDs.</summary>
     public List<Consent> Active { get; } = [];
     public int AllActiveReads { get; private set; }
 

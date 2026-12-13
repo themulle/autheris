@@ -52,7 +52,6 @@ public sealed class SecretFourEyesManifestProblemTests
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(Body(tables)));
         context.Request.ContentType = "application/json";
         context.Response.Body = new MemoryStream();
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }
@@ -136,7 +135,7 @@ public sealed class SecretFourEyesManifestProblemTests
     public async Task Proposal_preview_and_submit_name_the_secret_policy(string query)
     {
         var (apply, proposals) = Services();
-        var context = Context(Principal("S-1-5-21-IT", "TenantAdmin"), query, "orders", "payroll");
+        var context = Context(Principal("S-1-5-21-IT", "GatewayAdmin"), query, "orders", "payroll");
 
         var (status, body) = await ExecuteAsync(await GovernanceEndpoints.ApplyOrProposeConsentManifestAsync(context, apply, proposals, CancellationToken.None), context);
 
@@ -149,7 +148,7 @@ public sealed class SecretFourEyesManifestProblemTests
     {
         _secretTables.Remove("ledger");
         var (apply, proposals) = Services();
-        var submit = Context(Principal("S-1-5-21-IT", "TenantAdmin"), string.Empty, "orders", "ledger");
+        var submit = Context(Principal("S-1-5-21-IT", "GatewayAdmin"), string.Empty, "orders", "ledger");
         (await ExecuteAsync(await GovernanceEndpoints.ApplyOrProposeConsentManifestAsync(submit, apply, proposals, CancellationToken.None), submit)).Status
             .ShouldBe(StatusCodes.Status202Accepted);
         var proposal = _proposals.All.ShouldHaveSingleItem();

@@ -22,14 +22,15 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: reads return only the mappings of the addressed realm and group.
         if (!Store.IsAvailable) return;
         var group = Group();
+        var otherGroup = Group();
         await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
 
         (await Repo.GetMappingsAsync(Realm)).ShouldHaveSingleItem().GroupOrRole.ShouldBe(group);
-        (await Repo.GetMappingsAsync(Realm)).ShouldBeEmpty();
-        (await Repo.GetMappingAsync(Realm, group, FunctionalRight.DataExport)).ShouldBeNull();
-        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, [group])).ShouldBeEmpty();
+        (await Repo.GetMappingAsync(Realm, otherGroup, FunctionalRight.DataExport)).ShouldBeNull();
+        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, [otherGroup])).ShouldBeEmpty();
         (await Repo.GetMappingsAsync("realm-other")).ShouldBeEmpty();
     }
 
@@ -37,34 +38,32 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: writes and deletes of another group's mapping leave the stored mapping untouched.
         if (!Store.IsAvailable) return;
         var group = Group();
+        var otherGroup = Group();
         await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver-a"));
-        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver-b"));
 
-        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "someone-else"));
-        await Repo.DeleteMappingAsync(Realm, group, FunctionalRight.DataExport);
+        await Repo.CreateMappingAsync(Mapping(otherGroup, FunctionalRight.DataExport, "someone-else"));
+        await Repo.DeleteMappingAsync(Realm, otherGroup, FunctionalRight.DataExport);
 
         var kept = (await Repo.GetMappingAsync(Realm, group, FunctionalRight.DataExport)).ShouldNotBeNull();
         kept.ApprovedBy.ShouldBe("approver-a");
-        (await Repo.GetMappingAsync(Realm, group, FunctionalRight.DataExport)).ShouldBeNull();
+        (await Repo.GetMappingAsync(Realm, otherGroup, FunctionalRight.DataExport)).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; reads of an unknown realm or group resolve to nothing (fail closed).
         if (!Store.IsAvailable) return;
         var group = Group();
+        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
 
-        Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
-        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver")));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetMappingsAsync(Realm));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetMappingAsync(Realm, group, FunctionalRight.DataExport));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetApprovedMappingsForGroupsAndRolesAsync(Realm, [group]));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteMappingAsync(Realm, group, FunctionalRight.DataExport));
-
-        (await Repo.GetMappingsAsync(Realm)).ShouldBeEmpty();
+        (await Repo.GetMappingsAsync("realm-unknown")).ShouldBeEmpty();
+        (await Repo.GetMappingAsync("realm-unknown", group, FunctionalRight.DataExport)).ShouldBeNull();
+        (await Repo.GetApprovedMappingsForGroupsAndRolesAsync("realm-unknown", [group])).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -91,17 +90,15 @@ public abstract class FunctionalRightContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var group = Group();
 
-        // The key (tenant, realm, group or role, right) is an upsert target: a repeated create never raises a unique violation, and the
-        // same group may hold different rights, the same right in another realm and the same key in another tenant.
+        // The key (realm, group or role, right) is an upsert target: a repeated create never raises a unique violation, and the
+        // same group may hold different rights and the same right in another realm.
         await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
         await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
         await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.McpUse, "approver"));
         await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver", realm: "realm-2"));
-        await Repo.CreateMappingAsync(Mapping(group, FunctionalRight.DataExport, "approver"));
 
         (await Repo.GetMappingsAsync(Realm)).Count.ShouldBe(2);
         (await Repo.GetMappingsAsync("realm-2")).Count.ShouldBe(1);
-        (await Repo.GetMappingsAsync(Realm)).Count.ShouldBe(1);
     }
 
     [RequiresContainerRuntimeFact]
@@ -260,7 +257,7 @@ public abstract class FunctionalRightContract : GovernanceContractBase
     private static string Group(string prefix = "grp") => prefix + "-" + Guid.NewGuid().ToString("N")[..8];
 
     private static FunctionalRightMapping Mapping(
-string groupOrRole, FunctionalRight right, string? approvedBy, string createdBy = "creator", string realm = Realm, DateTimeOffset? createdAt = null) =>
+        string groupOrRole, FunctionalRight right, string? approvedBy, string createdBy = "creator", string realm = Realm, DateTimeOffset? createdAt = null) =>
         new(realm, groupOrRole, right, approvedBy, approvedBy is null ? null : Now, "Standard", createdBy, createdAt ?? Now);
 }
 

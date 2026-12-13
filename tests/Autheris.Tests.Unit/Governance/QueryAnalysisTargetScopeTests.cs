@@ -56,8 +56,7 @@ public sealed class QueryAnalysisTargetScopeTests
             new(ClaimTypes.Name, sid),
             new("sid", sid),
             new(ClaimTypes.Role, role),
-            new("scp", scope),
-            DefaultTenantCaller.Claim
+            new("scp", scope)
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }

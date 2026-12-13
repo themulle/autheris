@@ -85,7 +85,7 @@ public class Issue175SecurityConditionsTests
             claims.Add(new Claim(ClaimTypes.Role, r));
             claims.Add(new Claim("roles", r));
         }
-        return new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "Bearer"));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
     }
 
     private static async Task<(bool Passed, int Status)> InvokeMiddlewareAsync(

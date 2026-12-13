@@ -38,7 +38,6 @@ public class ProcedureEndpointTests
             required: false
             description: Free text
         context:
-          tenant_id: TenantId
           user_sid: ActorSid
         result_table: sales.orders
         cleared_columns: [order_id]
@@ -64,7 +63,7 @@ public class ProcedureEndpointTests
         def.Parameters[0].IsRequired.ShouldBeTrue();
         def.Parameters[1].MaxLength.ShouldBe(40);
         def.Parameters[1].IsRequired.ShouldBeFalse();
-        def.ContextBindings.Count.ShouldBe(2);
+        def.ContextBindings.Count.ShouldBe(1);
     }
 
     [Theory]
@@ -89,7 +88,7 @@ public class ProcedureEndpointTests
     [InlineData("procedure: api.usp_X\nbogus: 1")]                                              // unknown key
     [InlineData("procedure: api.usp_X\nparameters:\n  - name: a\n    type: geography")]          // unsupported type
     [InlineData("procedure: api.usp_X\nparameters:\n  - name: a\n    type: int\n  - name: a\n    type: int")]  // duplicate
-    [InlineData("procedure: api.usp_X\nparameters:\n  - name: TenantId\n    type: int\ncontext:\n  tenant_id: TenantId")] // client may not set a context param
+    [InlineData("procedure: api.usp_X\nparameters:\n  - name: ActorSid\n    type: int\ncontext:\n  user_sid: ActorSid")] // client may not set a context param
     [InlineData("procedure: api.usp_X\napproval: four-eyes")]                                    // removed
     [InlineData("procedure: api.usp_X\nmode: destroy")]
     public void Parse_FailClosedOnUnsupportedInput(string yaml)
@@ -216,7 +215,7 @@ public class ProcedureEndpointTests
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-1001") };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
-        return Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "test")));
+        return Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "test")));
     }
 
     private static TableMetadata OrdersTable() => new()
@@ -355,7 +354,7 @@ public class ProcedureEndpointTests
     }
 
     [Fact]
-    public async Task Execute_PassesTenantAndUserOnlyThroughSecurityContext()
+    public async Task Execute_PassesUserOnlyThroughSecurityContext()
     {
         var f = Active();
         await f.Create().ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 7 }, User());
@@ -369,13 +368,13 @@ public class ProcedureEndpointTests
     }
 
     [Theory]
-    [InlineData("TenantId")]    // context-bound parameter must not be client controlled
-    [InlineData("tenant_id")]
+    [InlineData("ActorSid")]    // context-bound parameter must not be client controlled
+    [InlineData("user_sid")]
     [InlineData("whatever")]
     public async Task Execute_UnknownOrContextParameterFromClient_IsRejected(string name)
     {
         var f = Active();
-        var inputs = new Dictionary<string, object?> { ["customer_id"] = 7, [name] = "other-tenant" };
+        var inputs = new Dictionary<string, object?> { ["customer_id"] = 7, [name] = "S-1-5-21-OTHER" };
         await Should.ThrowAsync<ArgumentException>(() => f.Create().ExecuteAsync("get_orders", inputs, User()));
         await f.Invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
     }
@@ -582,7 +581,6 @@ public class ProcedureEndpointTests
             required: false
             description: Optional filter
         context:
-          tenant_id: tenant_id
           user_sid: actor_sid
         outputs:
           - timestamp
@@ -611,8 +609,7 @@ public class ProcedureEndpointTests
         def.Parameters[1].ClrType.ShouldBe(typeof(string));
         def.Parameters[1].MaxLength.ShouldBe(50);
         def.Parameters[1].IsRequired.ShouldBeFalse();
-        def.ContextBindings.Count.ShouldBe(2);
-        def.ContextBindings.ShouldContain(b => b.Key == ProcedureContextKey.TenantId && b.ParameterName == "tenant_id");
+        def.ContextBindings.Count.ShouldBe(1);
         def.ContextBindings.ShouldContain(b => b.Key == ProcedureContextKey.UserSid && b.ParameterName == "actor_sid");
         def.DeclaredOutputs.ShouldBe(["timestamp", "device_id", "temperature", "battery_level"]);
         def.ResultTable.ShouldBe("api.telemetry");
@@ -622,7 +619,7 @@ public class ProcedureEndpointTests
     [InlineData("procedure: ''")]                                                                        // empty procedure
     [InlineData("procedure: db.api.usp_X")]                                                              // 3-part name
     [InlineData("procedure: api.usp_X\nparameters:\n  - name: p\n    type: unknown_type")]                // unsupported type
-    [InlineData("procedure: api.usp_X\nparameters:\n  - name: tenant_id\n    type: int\ncontext:\n  tenant_id: tenant_id")] // collision
+    [InlineData("procedure: api.usp_X\nparameters:\n  - name: actor_sid\n    type: int\ncontext:\n  user_sid: actor_sid")] // collision
     public void ParseYaml_InvalidYaml_Throws(string yaml)
     {
         Should.Throw<FormatException>(() => ProcedureDefinitionParser.ParseYaml(yaml, "x", false, 30));
@@ -854,8 +851,8 @@ public class ProcedureEndpointTests
               - name: optional_flag
                 type: bit
                 required: false
-              - name: tenant_id
-                context: tenant_id
+              - name: actor_sid
+                context: user_sid
             outputs:
               - crane_id
               - speed
@@ -870,21 +867,21 @@ public class ProcedureEndpointTests
             CancellationToken.None);
 
         execCmd.CommandType.ShouldBe(System.Data.CommandType.Text);
-        execCmd.CommandText.ShouldBe("SELECT * FROM api.ufn_GetCraneTelemetry(@crane_id, DEFAULT, @tenant_id)");
+        execCmd.CommandText.ShouldBe("SELECT * FROM api.ufn_GetCraneTelemetry(@crane_id, DEFAULT, @actor_sid)");
     }
 
     [Theory]
-    [InlineData("procedure: api.usp_X\ncontext:\n  tenantid: tenant_id")]                                   // P-5 unknown context key
-    [InlineData("procedure: api.usp_X\ncontext:\n  tenant_id: \"t) UNION SELECT * FROM dbo.Secrets --\"")]  // P-4 injection
-    [InlineData("procedure: api.usp_X\ncontext:\n  tenant_id: \"a b\"")]  // P-4 invalid identifier
+    [InlineData("procedure: api.usp_X\ncontext:\n  usersid: actor_sid")]                                    // P-5 unknown context key
+    [InlineData("procedure: api.usp_X\ncontext:\n  user_sid: \"t) UNION SELECT * FROM dbo.Secrets --\"")]   // P-4 injection
+    [InlineData("procedure: api.usp_X\ncontext:\n  user_sid: \"a b\"")]  // P-4 invalid identifier
     [InlineData("procedure: api.usp_X\napproval: four-eyes")]                                                // P-5 unknown top-level key
     [InlineData("procedure: api.usp_X\nresult_table: \"x; DROP\"")]                                        // P-4 result table
     [InlineData("procedure: api.usp_X\noutputs:\n  - \"a,b\"")]                                           // P-4 output column
     [InlineData("procedure: api.usp_X\nmode: delete")]                                                       // unknown mode
     [InlineData("procedure: api.usp_X\ntimeout: abc")]                                                       // P-3 type error
     [InlineData("procedure: [api.usp_X")]                                                                     // P-3 syntax error
-    [InlineData("procedure: api.usp_X\ncontext:\n  tenant_id:")]                                            // P-3 null value
-    [InlineData("procedure: api.fn_X\nkind: tvf\ncontext:\n  tenant_id: tenant_id")]                       // P-2 positional context
+    [InlineData("procedure: api.usp_X\ncontext:\n  user_sid:")]                                             // P-3 null value
+    [InlineData("procedure: api.fn_X\nkind: tvf\ncontext:\n  user_sid: actor_sid")]                        // P-2 positional context
     [InlineData("procedure: api.usp_X\nparameters:\n  - name: a\n    type: int\n  - name: A\n    type: int")] // duplicate
     public void ParseYaml_UnsafeOrUnknownInput_ThrowsFormatException(string yaml)
     {
@@ -898,13 +895,13 @@ public class ProcedureEndpointTests
             procedure: api.fn_Telemetry
             kind: tvf
             parameters:
-              - name: tenant
-                context: tenant_id
+              - name: actor
+                context: user_sid
               - name: region
                 type: nvarchar(50)
             """;
         var def = TestProcedureYaml.Definition(sql, "telemetry", false, 30);
-        def.ArgumentOrder.ShouldBe(["tenant", "region"]);
+        def.ArgumentOrder.ShouldBe(["actor", "region"]);
     }
 
     [Fact]
@@ -917,8 +914,8 @@ public class ProcedureEndpointTests
             kind: tvf
             result_table: api.telemetry
             parameters:
-              - name: tenant_id
-                context: tenant_id
+              - name: actor_sid
+                context: user_sid
               - name: region
                 type: nvarchar(50)
             outputs:
@@ -928,8 +925,8 @@ public class ProcedureEndpointTests
 
         await invoker.ExecuteReadAsync(def, new Dictionary<string, object?> { ["region"] = "EU" }, new ProcedureSecurityContext("s-1", null), 10, CancellationToken.None);
 
-        // P-2: the client value must never land in the tenant argument.
-        execCmd.CommandText.ShouldBe("SELECT * FROM api.fn_Telemetry(@tenant_id, @region)");
+        // P-2: the client value must never land in the context argument.
+        execCmd.CommandText.ShouldBe("SELECT * FROM api.fn_Telemetry(@actor_sid, @region)");
     }
 
     private static (ProcedureInvoker Invoker, System.Data.Common.DbCommand ExecCmd) CreateSqlServerInvoker()
@@ -985,7 +982,7 @@ public class ProcedureEndpointTests
         var provider2 = new ProcedureConnectionProvider(Substitute.For<ISqlConnectionFactory>(), options);
         var def = TestProcedureYaml.Definition("procedure: api.usp_X\noutputs: [a]", "x", false, 30);
 
-        // P-6: no tenant context on these providers -> never run with rls: session-context.
+        // P-6: no session context on these providers -> never run with rls: session-context.
         Should.Throw<InvalidOperationException>(() => provider2.Resolve(def));
     }
 
@@ -1185,47 +1182,6 @@ public class ProcedureEndpointTests
         var ok = result.ShouldBeOfType<Ok<Dictionary<string, object>>>();
         var paths = (Dictionary<string, object>)ok.Value!["paths"];
         paths.ShouldContainKey("/api/v1/procedures/get_orders");
-    }
-
-    [Fact]
-    public async Task ProcedureInvoker_InvalidTenantIdentity_ThrowsGatewayForbiddenException()
-    {
-        var connFactory = new SpySqlConnectionFactory();
-
-        var options = Options.Create(new GatewayOptions
-        {
-            DataSources = new SqlDataSourceOptions
-            {
-                Connections = new Dictionary<string, DataSourceConnectionOptions>
-                {
-                    ["mssql_ds"] = new() { ConnectionString = "Data Source=mssql;", Provider = "SqlServer" }
-                }
-            },
-            SqlEndpoints = new SqlEndpointsOptions
-            {
-                Procedures = new ProcedureEndpointsOptions { Enabled = true, ConnectionName = "mssql_ds" }
-            }
-        });
-
-        var provider = new ProcedureConnectionProvider(connFactory, options);
-        var invoker = new ProcedureInvoker(provider, options);
-
-        const string yaml = """
-            name: get_orders
-            procedure: api.usp_GetOrders
-            kind: procedure
-            rls: session_context
-            parameters: []
-            outputs: []
-            """;
-        var def = ProcedureDefinitionParser.ParseYaml(yaml, "mssql_ds", allowRlsNone: false, maxTimeoutSeconds: 30);
-
-        // Security context with invalid characters for TenantId (e.g., spaces or semicolons)
-        var security = new ProcedureSecurityContext("S-1-5-21-ALICE", "AUDIT");
-
-        var ex = await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewayForbiddenException>(() =>
-            invoker.ExecuteReadAsync(def, new Dictionary<string, object?>(), security, 10, CancellationToken.None));
-        ex.Message.ShouldBe("Invalid tenant identity.");
     }
 
     private sealed class StubFilterSnapshotProvider(Autheris.Application.VirtualFilters.VirtualFilterSnapshot snapshot)

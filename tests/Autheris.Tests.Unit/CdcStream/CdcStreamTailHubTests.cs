@@ -59,7 +59,7 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
         var payload = new CdcChangePayload(
             new Dictionary<string, object?> { ["Id"] = (int)offset }, null, new Dictionary<string, object?> { ["Amount"] = amount }, false, false);
         var blob = await _crypto.ProtectEventAsync(Id, offset, CdcStreamEventKind.Change, CdcPayloadCodec.EncodeChange(payload));
-        var rec = new CdcStreamEventRecord(Id, offset, offset, CdcStreamEventKind.Change, CdcOperation.Insert, null, blob, _time.GetUtcNow());
+        var rec = new CdcStreamEventRecord(Id, offset, offset, CdcStreamEventKind.Change, CdcOperation.Insert, blob, _time.GetUtcNow());
         _store.Add(rec);
         return rec;
     }
@@ -312,7 +312,7 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
         var next = e.MoveNextAsync().AsTask();
         var blob = await _crypto.ProtectEventAsync(Id, 1, CdcStreamEventKind.WatermarkExpired,
             CdcPayloadCodec.EncodeControl(new CdcControlPayload("watermark_expired", 1, 5, 9)));
-        _store.Add(new CdcStreamEventRecord(Id, 1, 9, CdcStreamEventKind.WatermarkExpired, null, null, blob, _time.GetUtcNow()));
+        _store.Add(new CdcStreamEventRecord(Id, 1, 9, CdcStreamEventKind.WatermarkExpired, null, blob, _time.GetUtcNow()));
         await _signal.NotifyAdvancedAsync(Id, 1);
         (await next.WaitAsync(Guard)).ShouldBeTrue();
         e.Current.Change.ShouldBeNull();
@@ -345,7 +345,7 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
         // Tamper the stored ciphertext at offset 2 so AES-GCM authentication fails permanently.
         var tamperedData = (byte[])validBlob.Data.Clone();
         tamperedData[^1] ^= 0xFF;
-        _store.Add(new CdcStreamEventRecord(Id, 2, 2, CdcStreamEventKind.Change, CdcOperation.Insert, null,
+        _store.Add(new CdcStreamEventRecord(Id, 2, 2, CdcStreamEventKind.Change, CdcOperation.Insert,
             new CdcProtectedBlob(validBlob.DekId, tamperedData), _time.GetUtcNow()));
         await AppendAsync(3, "three");
         await _signal.NotifyAdvancedAsync(Id, 3);
@@ -385,7 +385,7 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
 
         await AppendAsync(1, "one");
         var badBlob = await _crypto.ProtectEventAsync(Id, 2, CdcStreamEventKind.Change, "{corrupt"u8.ToArray());
-        _store.Add(new CdcStreamEventRecord(Id, 2, 2, CdcStreamEventKind.Change, CdcOperation.Insert, null, badBlob, _time.GetUtcNow()));
+        _store.Add(new CdcStreamEventRecord(Id, 2, 2, CdcStreamEventKind.Change, CdcOperation.Insert, badBlob, _time.GetUtcNow()));
         await AppendAsync(3, "three");
         await _signal.NotifyAdvancedAsync(Id, 3);
 
@@ -416,7 +416,7 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
         var blob = await _crypto.ProtectEventAsync(Id, offset, CdcStreamEventKind.Change, CdcPayloadCodec.EncodeChange(payload));
         var tampered = (byte[])blob.Data.Clone();
         tampered[^1] ^= 0xFF;
-        _store.Add(new CdcStreamEventRecord(Id, offset, offset, CdcStreamEventKind.Change, CdcOperation.Insert, null,
+        _store.Add(new CdcStreamEventRecord(Id, offset, offset, CdcStreamEventKind.Change, CdcOperation.Insert,
             new CdcProtectedBlob(blob.DekId, tampered), _time.GetUtcNow()));
     }
 

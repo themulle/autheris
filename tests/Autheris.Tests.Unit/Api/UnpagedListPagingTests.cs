@@ -125,17 +125,16 @@ public sealed class UnpagedListPagingTests
     private static DefaultHttpContext Ctx(string role, string sid = CallerSid, params (string Name, string Value)[] query)
     {
         var services = new ServiceCollection().AddLogging().AddSingleton<IListCursorCodec>(Codec).BuildServiceProvider();
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id"), new(ClaimTypes.Role, role) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.Role, role) };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         var context = new DefaultHttpContext { User = principal, RequestServices = services };
         var security = SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = new HashSet<Sid>(),
-            Roles = new HashSet<string>(role is "ClusterAdmin" or "GovernanceAdmin" ? [] : [role]),
+            Roles = new HashSet<string>([role]),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
         };
         context.Items[SecurityPrincipalContext.ItemKey] = security;
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         context.Request.Query = new QueryCollection(query.ToDictionary(static q => q.Name, static q => new StringValues(q.Value)));
         context.Response.Body = new MemoryStream();
         return context;
@@ -151,7 +150,7 @@ public sealed class UnpagedListPagingTests
     private static string Role(bool authorized) => authorized ? "GovernanceAdmin" : "Consumer";
 
     private static VirtualFilter Filter(string name) =>
-        VirtualFilterTestData.DavidFilter(name) with { };
+        VirtualFilterTestData.DavidFilter(name);
 
     private sealed class SnapshotVirtualFilterRepository(IReadOnlyList<VirtualFilter> filters) : IVirtualFilterRepository
     {
@@ -205,9 +204,7 @@ string applicationId, string attributeName, IReadOnlyList<string> values, string
 
     private static Scenario VirtualFilters()
     {
-        // The hidden tenant sorts before the caller's tenant, so a slice taken before the tenant filter would be short.
-        var filters = new List<VirtualFilter> { Filter("h1"), Filter("h2") };
-        filters.AddRange(Enumerable.Range(1, 5).Select(i => Filter($"v{i}")));
+        var filters = Enumerable.Range(1, 5).Select(i => Filter($"v{i}")).ToList();
         var service = new VirtualFilterAdministrationService(new SnapshotVirtualFilterRepository(filters), new InMemoryAuditLogRepository());
         return new Scenario(
             async (authorized, query) =>
@@ -218,20 +215,13 @@ string applicationId, string attributeName, IReadOnlyList<string> values, string
             static item => item.GetProperty("name").GetString()!)
         {
             Visible = [.. Enumerable.Range(1, 5).Select(i => $"v{i}")],
-            Hidden = ["h1", "h2"],
             HasRestrictedCaller = true,
         };
     }
 
     private static Scenario CallerAttributes()
     {
-        var records = new List<CallerAttributeRecord>();
-        foreach (var name in new[] { "h1", "h2" })
-        {
-            records.Add(Record(name));
-        }
-
-        records.AddRange(Enumerable.Range(1, 5).Select(i => Record($"v{i}")));
+        var records = Enumerable.Range(1, 5).Select(i => Record($"v{i}")).ToList();
         var options = Options.Create(new GatewayOptions { CallerAttributes = CallerAttributeTestSupport.Options() });
         var service = new CallerAttributeAdministrationService(
             new SnapshotCallerAttributeRepository(records), new EmptyCallerAttributeRegistry(), new InMemoryAuditLogRepository(), options, TimeProvider.System, []);
@@ -244,7 +234,6 @@ string applicationId, string attributeName, IReadOnlyList<string> values, string
             static item => item.GetProperty("name").GetString()!)
         {
             Visible = [.. Enumerable.Range(1, 5).Select(i => $"v{i}")],
-            Hidden = ["h1", "h2"],
             HasRestrictedCaller = true,
         };
 
@@ -255,11 +244,6 @@ string applicationId, string attributeName, IReadOnlyList<string> values, string
     private static Scenario Domains()
     {
         var domains = new FakeContainerDomainRepository();
-        foreach (var name in new[] { "x1", "x2" })
-        {
-            domains.Add(name, CatalogVisibilityMode.Open);
-        }
-
         for (var i = 1; i <= 5; i++)
         {
             domains.Add($"d{i}", CatalogVisibilityMode.Open);
@@ -285,7 +269,6 @@ string applicationId, string attributeName, IReadOnlyList<string> values, string
             static item => item.GetProperty("name").GetString()!)
         {
             Visible = [.. Enumerable.Range(1, 5).Select(i => $"d{i}")],
-            Hidden = ["x1", "x2"],
             HasRestrictedCaller = true,
         };
     }
@@ -297,9 +280,8 @@ string applicationId, string attributeName, IReadOnlyList<string> values, string
         var provider = new ContainerVisibilitySnapshotProvider(
             domains, new FakeCatalogGrantRepository(), new Autheris.Tests.Unit.Governance.FakeConsentRepository(), new FakeGovernanceCapabilities(), epochs);
 
-        // the system domain and another tenant's domain are never listed or counted
+        // the system domain is never listed or counted
         domains.Add("Unassigned", CatalogVisibilityMode.OnRequest, unassigned: true);
-        domains.Add("foreign", CatalogVisibilityMode.Open);
         for (var i = 1; i <= 5; i++)
         {
             domains.Add($"c{i}", CatalogVisibilityMode.Open);
@@ -315,7 +297,7 @@ string applicationId, string attributeName, IReadOnlyList<string> values, string
             static item => item.GetProperty("name").GetString()!)
         {
             Visible = [.. Enumerable.Range(1, 5).Select(i => $"c{i}")],
-            Hidden = ["Unassigned", "foreign"],
+            Hidden = ["Unassigned"],
         };
         scenario.Disposables.Add(provider);
         scenario.Disposables.Add(epochs);
@@ -518,7 +500,7 @@ string applicationId, string attributeName, IReadOnlyList<string> values, string
         // the route that issued it continues
         (await from.List(true, [("limit", "2"), ("cursor", cursor)])).Status.ShouldBe(StatusCodes.Status200OK);
 
-        // the same caller, tenant and query on another route is refused with the one fixed answer
+        // the same caller and query on another route is refused with the one fixed answer
         var replay = await to.List(true, [("limit", "2"), ("cursor", cursor)]);
         replay.Status.ShouldBe(StatusCodes.Status400BadRequest);
         replay.Body.ShouldContain("INVALID_CURSOR");

@@ -63,7 +63,7 @@ public sealed class ColumnClassificationWritePathTests
     {
         var modules = new[]
         {
-            typeof(Autheris.Domain.Common.TenantId).Assembly,
+            typeof(Autheris.Domain.Common.TableIdentifier).Assembly,
             typeof(Autheris.Application.Services.ConsentResolutionService).Assembly,
             typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
             typeof(Autheris.GraphQL.Types.Mutation).Assembly,

@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security;
 using System.Security.Claims;
 using System.Text;
 using System.Threading.Tasks;
@@ -15,7 +14,6 @@ using Autheris.Application.Common.Paging;
 using Autheris.Domain.Options;
 using Autheris.Tests.Common;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Security;
 using Autheris.Modules.Abstractions;
 using Microsoft.AspNetCore.Http;
@@ -63,11 +61,6 @@ public sealed class ModuleRequestContextTests
             claims.Add(new Claim(ClaimTypes.PrimarySid, sid));
         }
 
-        {
-            claims.Add(new Claim("tenant_id"));
-            ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
-        }
-
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
         var query = new Dictionary<string, StringValues>();
         if (cursor is not null)
@@ -97,7 +90,7 @@ public sealed class ModuleRequestContextTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void ListPage_CursorFromOtherRouteOrTenant_Rejected()
+    public void ListPage_CursorFromOtherRouteOrCaller_Rejected()
     {
         var first = ListCtx(limit: "1");
         _sut.TryReadListPage(first, "route-a", out var page, out var problem).ShouldBeTrue();
@@ -105,15 +98,13 @@ public sealed class ModuleRequestContextTests
         var ok = _sut.OkListPage(first, page!, new[] { "a", "b", "c" }, static r => r).ShouldBeAssignableTo<IValueHttpResult>();
         var cursor = ok.Value.ShouldBeOfType<Page<string>>().NextCursor.ShouldNotBeNull();
 
-        // Same route, same caller and tenant: accepted.
+        // Same route, same caller: accepted.
         _sut.TryReadListPage(ListCtx(cursor: cursor, limit: "1"), "route-a", out _, out _).ShouldBeTrue();
 
-        // Another route, another tenant, another caller: one uniform 400.
+        // Another route, another caller: one uniform 400.
         _sut.TryReadListPage(ListCtx(cursor: cursor, limit: "1"), "route-b", out var otherRoute, out var routeProblem).ShouldBeFalse();
         otherRoute.ShouldBeNull();
         StatusOf(routeProblem).ShouldBe(StatusCodes.Status400BadRequest);
-        _sut.TryReadListPage(ListCtx(cursor: cursor, limit: "1"), "route-a", out _, out var tenantProblem).ShouldBeFalse();
-        StatusOf(tenantProblem).ShouldBe(StatusCodes.Status400BadRequest);
         _sut.TryReadListPage(ListCtx(sid: "S-1-5-21-OTHER", cursor: cursor, limit: "1"), "route-a", out _, out var callerProblem).ShouldBeFalse();
         StatusOf(callerProblem).ShouldBe(StatusCodes.Status400BadRequest);
     }
@@ -132,74 +123,12 @@ public sealed class ModuleRequestContextTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void ListPage_EmptyTenantOrCaller_RejectedBeforeCursorWork()
+    public void ListPage_EmptyCaller_RejectedBeforeCursorWork()
     {
         // A malformed cursor would be a 400 if cursor work ran first.
-        _sut.TryReadListPage(ListCtx(cursor: "garbage"), "route-a", out var noTenant, out var tenantProblem).ShouldBeFalse();
-        noTenant.ShouldBeNull();
-        StatusOf(tenantProblem).ShouldBe(StatusCodes.Status403Forbidden);
-
         _sut.TryReadListPage(ListCtx(sid: null, cursor: "garbage"), "route-a", out var noCaller, out var callerProblem).ShouldBeFalse();
         noCaller.ShouldBeNull();
         StatusOf(callerProblem).ShouldBe(StatusCodes.Status401Unauthorized);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void Request_tenant_matches_endpoint_security()
-    {
-        var withPrincipal = new DefaultHttpContext();
-        withPrincipal.Items[SecurityPrincipalContext.ItemKey] = Principal();
-
-        var withItem = new DefaultHttpContext();
-        withItem.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-b");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void Request_tenant_matches_endpoint_security_for_claim_empty_and_blank_shapes()
-    {
-        var claimOnly = ContextWith(new Claim("tenant_id", "tenant-c"));
-
-        var empty = new DefaultHttpContext();
-        var emptyExpected = Should.Throw<Exception>(() => EndpointSecurity.GetRequestTenant(empty));
-        Should.Throw<Exception>(() => _sut.GetRequestTenant(empty)).GetType().ShouldBe(emptyExpected.GetType());
-
-        var blank = new DefaultHttpContext();
-        blank.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
-        {
-            UserSid = new Sid("S-1-5-21-CTX"),
-            GroupSids = new HashSet<Sid>(),
-            Roles = new HashSet<string>(),
-            AuthenticationScheme = "Bearer",
-        };
-        blank.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-from-items");
-        var blankExpected = Should.Throw<Exception>(() => EndpointSecurity.GetRequestTenant(blank));
-        Should.Throw<Exception>(() => _sut.GetRequestTenant(blank)).GetType().ShouldBe(blankExpected.GetType());
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void Malformed_tenant_claim_fails_closed()
-    {
-        var ctx = ContextWith(new Claim("tenant_id", "not a valid tenant!!"));
-
-        Should.Throw<Exception>(() => EndpointSecurity.GetRequestTenant(ctx));
-        Should.Throw<Exception>(() => _sut.GetRequestTenant(ctx));
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void Malformed_tenant_claim_propagates_security_exception()
-    {
-        var ctx = ContextWith(new Claim("tenant_id", "not a valid tenant!!"));
-
-        Exception expected = Should.Throw<Exception>(() => EndpointSecurity.GetRequestTenant(ctx));
-        Exception actual = Should.Throw<Exception>(() => _sut.GetRequestTenant(ctx));
-
-        actual.GetType().ShouldBe(expected.GetType());
-        actual.Message.ShouldBe(expected.Message);
-        (actual is SecurityException or GatewaySecurityException).ShouldBeTrue();
     }
 
     [Fact]
@@ -235,7 +164,7 @@ public sealed class ModuleRequestContextTests
         {
             null,
             new ClaimsPrincipal(new ClaimsIdentity()),
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "ClusterAdmin")], "test")),
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "GatewayAdmin")], "test")),
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test")),
             new ClaimsPrincipal(new ClaimsIdentity([new Claim("roles", "ClusterAdmin")], "test", "name", "roles")),
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "Reader")], "test")),

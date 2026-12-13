@@ -14,7 +14,6 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Tests.Common.Fakes;
-using Autheris.Tests.Unit.TestSupport;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
@@ -48,7 +47,8 @@ public sealed class GovernedTreeQueryServiceProductTests
     private static ResolvedTableAccess Allowed(TableMetadata metadata) => new(
         metadata,
         TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-        new Sid("S-1-5-21-DAVID"));
+        new Sid("S-1-5-21-DAVID"),
+        Caller());
 
     private sealed class CountingGate : ITableReadConcurrencyGate
     {
@@ -196,6 +196,8 @@ public sealed class GovernedTreeQueryServiceProductTests
 
     private static TreeQueryNode ProductRoot() => new(Orders, ["id", "name"]) { OrderBy = [new TreeOrder("id")] };
 
+    private static ClaimsPrincipal Caller() => new(new ClaimsIdentity([new Claim("objectSid", "S-1-5-21-DAVID")], "TestAuth"));
+
     [Fact]
     public async Task Product_root_reads_through_governed_sql_with_rest_transport_and_planned_read()
     {
@@ -305,22 +307,6 @@ public sealed class GovernedTreeQueryServiceProductTests
     }
 
     [Fact]
-    public async Task Ungranted_and_foreign_tenant_product_answer_identical_access_denied()
-    {
-        var ungranted = Create(a => a[Orders] = a[Orders] with { Decision = TableAccessDecision.Denied(Orders, "no consent") });
-        var foreign = Create(a => a[Orders] = a[Orders] with { Decision = TableAccessDecision.Denied(Orders, "other tenant") });
-
-        var first = await Should.ThrowAsync<GatewayForbiddenException>(() => ungranted.ExecuteAsync(Caller(), ProductRoot()));
-        var second = await Should.ThrowAsync<GatewayForbiddenException>(() => foreign.ExecuteAsync(Caller(), ProductRoot()));
-
-        first.Message.ShouldBe("Access denied.");
-        second.Message.ShouldBe(first.Message);
-        second.ErrorCode.ShouldBe(first.ErrorCode);
-        ungranted.Sql.Requests.ShouldBeEmpty();
-        foreign.Sql.Requests.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task Inactive_product_is_denied_identically_without_schema_timing()
     {
         var f = Create(a => a[Orders] = Allowed(Meta(Orders, "products", active: false)));
@@ -391,17 +377,6 @@ public sealed class GovernedTreeQueryServiceProductTests
             ex.ErrorCode.ShouldBe("FORBIDDEN");
             ex.InnerException.ShouldBeNull();
         }
-    }
-
-    [Fact]
-    public async Task Null_principal_is_denied()
-    {
-        var f = Create();
-
-        await Should.ThrowAsync<TenantUnresolvedException>(() => f.ExecuteAsync(null, ProductRoot()));
-
-        f.Sql.Requests.ShouldBeEmpty();
-        f.Factory.Opened.ShouldBe(0);
     }
 
     [Fact]

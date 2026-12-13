@@ -23,6 +23,7 @@ public sealed class AuthPluginAllowlistSecurityTests
         {
             UserSid = new Sid("S-1-5-21-1-2-3-1001"),
             GroupSids = new HashSet<Sid>(),
+            ExistingRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };

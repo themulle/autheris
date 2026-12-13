@@ -152,12 +152,13 @@ public sealed class DbtUniqueIdRebindTests
     }
 
     private static DbtGovernanceImportCaller MakeCaller(
-        bool isClusterAdmin = false,
+        bool isGatewayAdmin = false,
         bool isGovernanceAdmin = false,
         bool rebindOrphaned = false,
         string sid = "S-1-5-21-TEST") =>
         new(
             new VirtualFilterActor(new Sid(sid), IsSync: false),
+            IsGatewayAdmin: isGatewayAdmin,
             IsGovernanceAdmin: isGovernanceAdmin,
             RebindOrphaned: rebindOrphaned);
 
@@ -257,7 +258,7 @@ public sealed class DbtUniqueIdRebindTests
                 meta: new { autheris = new { previous_unique_ids = new[] { "source.pkg.erp.cpvmi001" } } })
         });
 
-        var result = await service.IngestManifestStreamAsync(manifest, MakeCaller(isClusterAdmin: false));
+        var result = await service.IngestManifestStreamAsync(manifest, MakeCaller(isGatewayAdmin: false));
 
         result.Success.ShouldBeTrue();
         result.SkippedItems.ShouldBeEmpty();
@@ -372,7 +373,7 @@ public sealed class DbtUniqueIdRebindTests
                 meta: new { autheris = new { previous_unique_ids = new[] { "source.pkg.erp.cpvmi001" } } })
         });
 
-        var result = await service.IngestManifestStreamAsync(manifest, MakeCaller(isClusterAdmin: true));
+        var result = await service.IngestManifestStreamAsync(manifest, MakeCaller(isGatewayAdmin: true));
 
         result.SkippedItems.ShouldContain(s => s.Name == "source.pkg.erp.tcpvmi001108" && s.Reason == DbtSyncSkipReasons.PhysicalNameCollision);
         result.ReboundCount.ShouldBe(0);
@@ -397,7 +398,7 @@ public sealed class DbtUniqueIdRebindTests
                 meta: new { autheris = new { previous_unique_ids = new[] { "source.pkg.erp.cpvmi001" } } })
         });
 
-        var result = await service.IngestManifestStreamAsync(manifest, MakeCaller(isClusterAdmin: true, rebindOrphaned: true));
+        var result = await service.IngestManifestStreamAsync(manifest, MakeCaller(isGatewayAdmin: true, rebindOrphaned: true));
 
         result.SkippedItems.ShouldContain(s => s.Name == "source.pkg.erp.tcpvmi001108" && s.Reason == DbtSyncSkipReasons.PhysicalNameCollision);
         result.ReboundCount.ShouldBe(0);
@@ -427,27 +428,6 @@ public sealed class DbtUniqueIdRebindTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task ExplicitRebind_WrongTenantOwner_NonClusterAdmin_FailsClosedWithCollision()
-    {
-        var seeded = SeedExistingEntry(Guid.NewGuid(), "tcpvmi001108", "source.pkg.erp.cpvmi001");
-        var (service, repo, _) = CreateHarness(seeded: seeded);
-
-        using var manifest = BuildManifest(sources: new Dictionary<string, object?>
-        {
-            ["source.pkg.erp.tcpvmi001108"] = SourceNode(
-                "tcpvmi001108",
-                meta: new { autheris = new { previous_unique_ids = new[] { "source.pkg.erp.cpvmi001" } } })
-        });
-
-        var result = await service.IngestManifestStreamAsync(manifest, MakeCaller(isClusterAdmin: false));
-
-        result.SkippedItems.ShouldHaveSingleItem().Reason.ShouldBe(DbtSyncSkipReasons.PhysicalNameCollision);
-        result.ReboundCount.ShouldBe(0);
-        (await repo.GetTableMetadataAsync(TableId()))!.Table.DbtUniqueId.ShouldBe("source.pkg.erp.cpvmi001");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task PreviousUniqueIds_InvalidShapeTooManyAndControlChars_IgnoredFailClosedWithWarnings()
     {
         var tooMany = Enumerable.Range(0, DbtPreviousUniqueIdsReader.MaxPreviousUniqueIds + 1)
@@ -473,7 +453,7 @@ public sealed class DbtUniqueIdRebindTests
     // ------------------------------------------------------------------ Proposal 2: Orphaned entry takeover (?rebindOrphaned=true)
 
     [Fact]
-    public async Task OrphanedTakeover_ClusterAdmin_RebindsOrphanedSourceAndPreservesGovernance()
+    public async Task OrphanedTakeover_GatewayAdmin_RebindsOrphanedSourceAndPreservesGovernance()
     {
         var existingId = Guid.NewGuid();
         var seeded = SeedExistingEntry(existingId, "tcpvmi001108", "source.pkg.erp.cpvmi001");
@@ -486,7 +466,7 @@ public sealed class DbtUniqueIdRebindTests
 
         var result = await service.IngestManifestStreamAsync(
             manifest,
-            MakeCaller(isClusterAdmin: true, rebindOrphaned: true));
+            MakeCaller(isGatewayAdmin: true, rebindOrphaned: true));
 
         result.Success.ShouldBeTrue();
         result.SkippedItems.ShouldBeEmpty();
@@ -522,7 +502,7 @@ public sealed class DbtUniqueIdRebindTests
 
         var result = await service.IngestManifestStreamAsync(
             manifest,
-            MakeCaller(isClusterAdmin: true, rebindOrphaned: true),
+            MakeCaller(isGatewayAdmin: true, rebindOrphaned: true),
             dryRun: true);
 
         result.ReboundCount.ShouldBe(1);
@@ -547,7 +527,7 @@ public sealed class DbtUniqueIdRebindTests
 
         var result = await service.IngestManifestStreamAsync(
             manifest,
-            MakeCaller(isClusterAdmin: true, rebindOrphaned: true));
+            MakeCaller(isGatewayAdmin: true, rebindOrphaned: true));
 
         result.SkippedItems.ShouldContain(s => s.Name == "source.pkg.erp.tcpvmi001108" && s.Reason == DbtSyncSkipReasons.PhysicalNameCollision);
         result.ReboundCount.ShouldBe(0);
@@ -569,7 +549,7 @@ public sealed class DbtUniqueIdRebindTests
 
         var result = await service.IngestManifestStreamAsync(
             manifest,
-            MakeCaller(isClusterAdmin: true, rebindOrphaned: true));
+            MakeCaller(isGatewayAdmin: true, rebindOrphaned: true));
 
         result.SkippedItems.Count(s => s.Reason == DbtSyncSkipReasons.PhysicalNameCollision).ShouldBe(2);
         result.ReboundCount.ShouldBe(0);
@@ -590,7 +570,7 @@ public sealed class DbtUniqueIdRebindTests
 
         var result = await service.IngestManifestStreamAsync(
             manifest,
-            MakeCaller(isClusterAdmin: true, rebindOrphaned: true));
+            MakeCaller(isGatewayAdmin: true, rebindOrphaned: true));
 
         result.SkippedItems.ShouldHaveSingleItem().Reason.ShouldBe(DbtSyncSkipReasons.PhysicalNameCollision);
         result.ReboundCount.ShouldBe(0);
@@ -611,7 +591,7 @@ public sealed class DbtUniqueIdRebindTests
 
         var result = await service.IngestManifestStreamAsync(
             manifest,
-            MakeCaller(isClusterAdmin: true, rebindOrphaned: true));
+            MakeCaller(isGatewayAdmin: true, rebindOrphaned: true));
 
         result.SkippedItems.ShouldHaveSingleItem().Reason.ShouldBe(DbtSyncSkipReasons.PhysicalNameCollision);
         result.ReboundCount.ShouldBe(0);
@@ -620,13 +600,13 @@ public sealed class DbtUniqueIdRebindTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Service_RebindOrphanedTrue_WithNonClusterAdminCaller_ThrowsGatewayForbidden()
+    public async Task Service_RebindOrphanedTrue_WithNonGatewayAdminCaller_ThrowsGatewayForbidden()
     {
         var (service, _, _) = CreateHarness();
         using var manifest = BuildManifest();
 
         await Should.ThrowAsync<GatewayForbiddenException>(() =>
-            service.IngestManifestStreamAsync(manifest, MakeCaller(isClusterAdmin: false, isGovernanceAdmin: true, rebindOrphaned: true)));
+            service.IngestManifestStreamAsync(manifest, MakeCaller(isGatewayAdmin: false, isGovernanceAdmin: true, rebindOrphaned: true)));
     }
 
     // ------------------------------------------------------------------ Endpoint authorization & audit
@@ -637,8 +617,7 @@ public sealed class DbtUniqueIdRebindTests
         {
             new(ClaimTypes.Name, "u-" + role),
             new(ClaimTypes.Role, role),
-            new(ClaimTypes.PrimarySid, "S-1-5-21-" + role),
-            new("tenant_id", "warehouse")
+            new(ClaimTypes.PrimarySid, "S-1-5-21-" + role)
         };
         var ctx = new DefaultHttpContext
         {
@@ -656,9 +635,9 @@ public sealed class DbtUniqueIdRebindTests
     [Trait("Category", "Security")]
     [InlineData("DbtAdmin", "TestAuth", true)]
     [InlineData("GovernanceAdmin", "TestAuth", true)]
-    [InlineData("warehouse:ClusterAdmin", "TestAuth", false)]
-    [InlineData("ClusterAdmin", GatewayAdminPolicy.ForwardAuthScheme, false)]
-    public async Task Endpoint_RebindOrphaned_NonCanonicalClusterAdmin_Returns403AndServiceNotCalled(
+    [InlineData("warehouse:GatewayAdmin", "TestAuth", false)]
+    [InlineData("GatewayAdmin", GatewayAdminPolicy.ForwardAuthScheme, false)]
+    public async Task Endpoint_RebindOrphaned_NonCanonicalGatewayAdmin_Returns403AndServiceNotCalled(
         string role,
         string scheme,
         bool passesBaseSyncGate)
@@ -679,19 +658,18 @@ public sealed class DbtUniqueIdRebindTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Endpoint_RebindOrphaned_DbtAdminWithForwardAuthClusterAdmin_Returns403AndServiceNotCalled()
+    public async Task Endpoint_RebindOrphaned_DbtAdminWithForwardAuthGatewayAdmin_Returns403AndServiceNotCalled()
     {
         var recording = new RecordingSyncService();
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, "u-dbt"),
             new(ClaimTypes.Role, "DbtAdmin"),
-            new(ClaimTypes.PrimarySid, "S-1-5-21-DBT"),
-            new("tenant_id", "warehouse")
+            new(ClaimTypes.PrimarySid, "S-1-5-21-DBT")
         };
         var forwardAuthClaims = new List<Claim>
         {
-            new(ClaimTypes.Role, "ClusterAdmin")
+            new(ClaimTypes.Role, "GatewayAdmin")
         };
         var principal = new ClaimsPrincipal(
         [
@@ -715,7 +693,7 @@ public sealed class DbtUniqueIdRebindTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Endpoint_RebindOrphaned_CanonicalClusterAdmin_SucceedsAndAuditsRebound()
+    public async Task Endpoint_RebindOrphaned_CanonicalGatewayAdmin_SucceedsAndAuditsRebound()
     {
         var recording = new RecordingSyncService
         {
@@ -725,7 +703,7 @@ public sealed class DbtUniqueIdRebindTests
                 Rebound = [new DbtSyncReboundItem("warehouse.erp.tcpvmi001108", "source.pkg.erp.cpvmi001", "source.pkg.erp.tcpvmi001108", DbtSyncRebindModes.Orphaned)]
             }
         };
-        var ctx = HttpCtx("ClusterAdmin", "?rebindOrphaned=true&dryRun=true");
+        var ctx = HttpCtx("GatewayAdmin", "?rebindOrphaned=true&dryRun=true");
 
         var result = await DbtEndpoints.HandleSyncAsync(ctx, new ModuleRequestContext(), recording);
         await result.ExecuteAsync(ctx);
@@ -733,7 +711,7 @@ public sealed class DbtUniqueIdRebindTests
         ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         recording.Calls.ShouldBe(1);
         recording.LastCaller.ShouldNotBeNull();
-        recording.LastCaller.IsClusterAdmin.ShouldBeTrue();
+        recording.LastCaller.IsGatewayAdmin.ShouldBeTrue();
         recording.LastCaller.RebindOrphaned.ShouldBeTrue();
         recording.LastDryRun.ShouldBeTrue();
 
@@ -752,7 +730,7 @@ public sealed class DbtUniqueIdRebindTests
     public async Task Endpoint_RebindOrphaned_InvalidBoolean_Returns400AndServiceNotCalled(string query)
     {
         var recording = new RecordingSyncService();
-        var ctx = HttpCtx("ClusterAdmin", query);
+        var ctx = HttpCtx("GatewayAdmin", query);
 
         var result = await DbtEndpoints.HandleSyncAsync(ctx, new ModuleRequestContext(), recording);
         await result.ExecuteAsync(ctx);

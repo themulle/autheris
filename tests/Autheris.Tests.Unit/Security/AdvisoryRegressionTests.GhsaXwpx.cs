@@ -33,16 +33,14 @@ public sealed partial class AdvisoryRegressionTests
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-HTTP"),
             new Claim(ClaimTypes.Role, "GovernanceAdmin"),
-            new Claim(ClaimTypes.GroupSid, "S-1-5-21-1-2-3-400", ClaimValueTypes.String, IdentityClaimIssuers.Pipeline),
-            new Claim("tenant_id", "tenant-a")
+            new Claim(ClaimTypes.GroupSid, "S-1-5-21-1-2-3-400", ClaimValueTypes.String, IdentityClaimIssuers.Pipeline)
         ], "Bearer");
         var httpUser = new ClaimsPrincipal(httpIdentity);
 
         var mcpAppPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-APP"),
-            new Claim("idtyp", "app"),
-            new Claim("tenant_id", "tenant-a")
+            new Claim("idtyp", "app")
         ], "McpAuth"));
 
         var aggregation = new RecordingAggregationService();
@@ -56,7 +54,6 @@ public sealed partial class AdvisoryRegressionTests
         var relationRepo = new InMemoryTableRelationRepository();
 
         var httpContext = new DefaultHttpContext { User = httpUser };
-        httpContext.Items["TenantId"] = new TenantId("tenant-a");
         var accessor = new FixedHttpContextAccessor(httpContext);
 
         var services = new ServiceCollection();

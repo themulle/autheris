@@ -51,8 +51,7 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
             new(ClaimTypes.PrimarySid, realmPrimarySid, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline),
             new("idtyp", "app"),
             new("oid", "99999999-9999-9999-9999-999999999999"),
-            new(clientClaimType, clientClaimValue),
-            new("tenant_id")
+            new(clientClaimType, clientClaimValue)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
 
@@ -67,8 +66,7 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
         {
             UserSid = new Sid(realmPrimarySid),
             GroupSids = new HashSet<Sid>(),
-            Roles = new HashSet<string>([nameof(GatewayRole.CallerAttributeApprover)]),
-            ClusterRoles = new HashSet<string>([nameof(GatewayRole.GovernanceAdmin)]),
+            Roles = new HashSet<string>([nameof(GatewayRole.CallerAttributeApprover), nameof(GatewayRole.GovernanceAdmin)]),
             AuthenticationScheme = "Bearer",
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };
@@ -207,8 +205,7 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
         {
             UserSid = new Sid(sid),
             GroupSids = new HashSet<Sid>(),
-            Roles = new HashSet<string>(allowed ? [nameof(GatewayRole.CallerAttributeApprover)] : []),
-            ClusterRoles = new HashSet<string>(allowed ? [nameof(GatewayRole.GovernanceAdmin)] : []),
+            Roles = new HashSet<string>(allowed ? [nameof(GatewayRole.CallerAttributeApprover), nameof(GatewayRole.GovernanceAdmin)] : []),
             AuthenticationScheme = "Bearer",
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };
@@ -273,51 +270,6 @@ string name, AuditLogEntry? audit = null, CancellationToken ct = default)
         public Task<CallerAttributeChangeResult> SaveServiceSetAsync(
 string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default) =>
             Task.FromResult(CallerAttributeChangeResult.Applied);
-    }
-
-    [Fact]
-    public async Task LegacyTenantBodyOrQuery_IsNotHonoured()
-    {
-        // SEC-1625-01: a body or query tenant selects nothing; the request tenant is the only source.
-        var repo = new InMemoryCallerAttributeRepository();
-        var options = Options.Create(new GatewayOptions { CallerAttributes = CallerAttributeTestSupport.Options() });
-        var service = new CallerAttributeAdministrationService(repo, new InMemoryCallerAttributeRegistry(), new InMemoryAuditLogRepository(), options, TimeProvider.System, []);
-
-        DefaultHttpContext Ctx(object? body, string? query)
-        {
-            var ctx = new DefaultHttpContext
-            {
-                RequestServices = new ServiceCollection().AddLogging().AddAuditWriterOver(new InMemoryAuditLogRepository()).BuildServiceProvider()
-            };
-            ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
-            {
-                UserSid = new Sid("S-1-5-21-1-1"),
-                GroupSids = new HashSet<Sid>(),
-                Roles = new HashSet<string>([nameof(GatewayRole.CallerAttributeApprover)]),
-                ClusterRoles = new HashSet<string>([nameof(GatewayRole.GovernanceAdmin), nameof(GatewayRole.GatewayAdmin)]),
-                AuthenticationScheme = "Bearer",
-                GroupResolutionStatus = GroupResolutionStatus.Complete
-            };
-            if (query is not null)
-            {
-                ctx.Request.QueryString = new QueryString(query);
-            }
-
-            ctx.Request.Headers.IfNoneMatch = "*";
-            if (body is not null)
-            {
-                ctx.Request.ContentType = "application/json";
-                ctx.Request.Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(body));
-            }
-
-            ctx.Response.Body = new MemoryStream();
-            return ctx;
-        }
-
-        var put = Ctx(new { tenant = "tenant-other", application_id = "app-1", attribute = "cost_center", values = new[] { "cc-1" } }, null);
-        await (await CallerAttributeAdminEndpoints.PutServiceSetAsync(put, service)).ExecuteAsync(put);
-        var delete = Ctx(null, "?tenant=tenant-other");
-        await (await CallerAttributeAdminEndpoints.DeleteDefinitionAsync("cost_center", delete, service)).ExecuteAsync(delete);
     }
 
     private sealed class InMemoryCallerAttributeRepository : ICallerAttributeRepository

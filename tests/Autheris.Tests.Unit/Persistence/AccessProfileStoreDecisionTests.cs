@@ -63,8 +63,8 @@ public sealed class AccessProfileStoreDecisionTests
                         return new StubDbDataReader(Enumerable.Range(0, 16).Select(i => "c" + i).ToList(), [AssignmentRow(Status)]);
                     }
 
-                    return new StubDbDataReader(["profile_id", "tenant_id", "name", "row_scope_json", "justification", "created_by", "created_at", "valid_to"],
-                        [["prof", "tenant-a", "n", null, null, null, Ts, null]]);
+                    return new StubDbDataReader(["profile_id", "name", "row_scope_json", "justification", "created_by", "created_at", "valid_to"],
+                        [["prof", "n", null, null, null, Ts, null]]);
                 },
                 executeNonQuery: (sql, parameters) =>
                 {
@@ -126,7 +126,7 @@ public sealed class AccessProfileStoreDecisionTests
     }
 
     [Fact]
-    public async Task Decide_Approve_InvalidatesCacheOnce_AndBindsTenantAndId()
+    public async Task Decide_Approve_InvalidatesCacheOnce_AndBindsId()
     {
         var h = new Harness();
 
@@ -135,9 +135,8 @@ public sealed class AccessProfileStoreDecisionTests
         approved.Status.ShouldBe(AccessProfileAssignmentStatus.Approved);
         approved.ApprovedBy.ShouldBe("adm2");
         h.Invalidator.WideCalls.Count.ShouldBe(1);
-        h.Invalidator.WideCalls[0].InvalidateAccessProfiles.ShouldBeTrue();
+        h.Invalidator.WideCalls[0].ShouldBeTrue();
         var update = h.Updates.Single();
-        update["@tenantId"].ShouldBe("tenant-a");
         update["@profileId"].ShouldBe("prof");
         update["@assignmentId"].ShouldBe(AssignmentId);
         update["@status"].ShouldBe("APPROVED");
@@ -223,7 +222,6 @@ public sealed class AccessProfileStoreDecisionTests
         page.Items.Count.ShouldBe(2);
         page.HasMore.ShouldBeTrue();
         h.PendingReads.Single()["@take"].ShouldBe(3);
-        h.PendingReads.Single()["@tenantId"].ShouldBe("tenant-a");
 
         var huge = new Harness { PendingRowCount = 1 };
         await huge.Store.ListPendingAssignmentsAsync(100_000, null, default);
@@ -349,7 +347,6 @@ public sealed class AccessProfileStoreDecisionTests
         var keyed = h.PendingReads[0];
         keyed["@afterId"].ShouldBe(AssignmentId);
         keyed.ContainsKey("@afterAt").ShouldBeTrue();
-        keyed["@tenantId"].ShouldBe("tenant-a");
         h.PendingReads[1].ContainsKey("@afterAt").ShouldBeFalse();
         h.PendingReads[1].ContainsKey("@afterId").ShouldBeFalse();
     }

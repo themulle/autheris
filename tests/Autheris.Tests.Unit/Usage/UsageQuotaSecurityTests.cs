@@ -50,9 +50,27 @@ public sealed class UsageQuotaSecurityTests
         var aggregator = new UsageAggregator(options, timeProvider: clock);
         var repo = new InMemoryQuotaUsageRepo
         {
-            Snapshots =
-            {
-            }
+            Snapshot = new UsageQuotaTenantSnapshot(
+                [
+                    new UsageQuotaSeriesEntry(
+                        new DateOnly(2026, 6, 15),
+                        UserAlice.Value,
+                        "none",
+                        string.Empty,
+                        "pg",
+                        Requests: 1,
+                        Queries: 1,
+                        RowsReturned: 10,
+                        Bytes: 100,
+                        DurationMs: 5,
+                        AnalysisCost: 0,
+                        SourceComputeMs: 0,
+                        SourceComputeMeasured: 0,
+                        SourceCostMicros: 0,
+                        AllowCount: 1)
+                ],
+                new Dictionary<string, IReadOnlyList<Sid>>(StringComparer.Ordinal),
+                [])
         };
 
         var quotaService = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
@@ -124,10 +142,7 @@ public sealed class UsageQuotaSecurityTests
         });
 
         var aggregator = new UsageAggregator(options, timeProvider: clock);
-        var repo = new InMemoryQuotaUsageRepo
-        {
-            Snapshots = { }
-        };
+        var repo = new InMemoryQuotaUsageRepo();
         var quotaService = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
         await quotaService.RefreshAsync();
 
@@ -166,6 +181,14 @@ public sealed class UsageQuotaSecurityTests
             QuotaStalenessSeconds = 60,
             Quotas =
             [
+                new UsageQuota
+                {
+                    Scope = UsageQuotaScope.Global,
+                    Subject = "*",
+                    Period = UsageQuotaPeriod.Day,
+                    Metric = UsageQuotaMetric.Requests,
+                    Limit = 100m
+                }
             ]
         });
 
@@ -209,6 +232,14 @@ public sealed class UsageQuotaSecurityTests
             QuotaStalenessSeconds = 60,
             Quotas =
             [
+                new UsageQuota
+                {
+                    Scope = UsageQuotaScope.User,
+                    Subject = "S-1-5-21-1000-999",
+                    Period = UsageQuotaPeriod.Day,
+                    Metric = UsageQuotaMetric.Requests,
+                    Limit = 100m
+                }
             ]
         });
 
@@ -262,10 +293,7 @@ public sealed class UsageQuotaSecurityTests
         });
 
         var aggregator = new UsageAggregator(options, timeProvider: clock);
-        var repo = new InMemoryQuotaUsageRepo
-        {
-            Snapshots = { }
-        };
+        var repo = new InMemoryQuotaUsageRepo();
         var quotaService = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
         await quotaService.RefreshAsync();
 
@@ -315,15 +343,52 @@ public sealed class UsageQuotaSecurityTests
             ],
             BillingGroups = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
             {
+                [UsageAttribution.BillingGroupsKey] = [GroupLow.Value]
             }
         });
 
         var aggregator = new UsageAggregator(options, timeProvider: clock);
         var repo = new InMemoryQuotaUsageRepo
         {
-            Snapshots =
-            {
-            }
+            Snapshot = new UsageQuotaTenantSnapshot(
+                [
+                    new UsageQuotaSeriesEntry(
+                        new DateOnly(2026, 6, 10),
+                        UserAlice.Value,
+                        "gs-1",
+                        GroupLow.Value,
+                        "pg",
+                        Requests: 8,
+                        Queries: 8,
+                        RowsReturned: 0,
+                        Bytes: 0,
+                        DurationMs: 0,
+                        AnalysisCost: 0,
+                        SourceComputeMs: 0,
+                        SourceComputeMeasured: 0,
+                        SourceCostMicros: 0,
+                        AllowCount: 8)
+                ],
+                new Dictionary<string, IReadOnlyList<Sid>>(StringComparer.Ordinal),
+                [
+                    new UsageTariffVersion(
+                        "pg",
+                        1,
+                        new DateOnly(2026, 6, 1),
+                        null,
+                        BasePerQuery: 1m,
+                        PerRow: 0m,
+                        PerMib: 0m,
+                        PerComputeSecond: 0m,
+                        PerAnalysisCost: 0m,
+                        SourceCostFactor: 0m,
+                        SourceCostUnit: null,
+                        UnitLabel: "credits",
+                        ComputeBasis: 0,
+                        CreatedBy: "admin",
+                        CreatedAt: new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero),
+                        Reason: "test")
+                ])
         };
 
         var quotaService = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
@@ -344,7 +409,7 @@ public sealed class UsageQuotaSecurityTests
     }
 
     [Fact]
-    public async Task OpaqueSidsAndTenantsDifferingOnlyByCase_DoNotCrossMatchQuotas()
+    public async Task OpaqueSidsDifferingOnlyByCase_DoNotCrossMatchQuotas()
     {
         var opaqueUserUpper = new Sid("opaque-User-AbC");
         var opaqueUserLower = new Sid("opaque-user-abc");
@@ -376,16 +441,11 @@ public sealed class UsageQuotaSecurityTests
         });
 
         var aggregator = new UsageAggregator(options, timeProvider: clock);
-        var repo = new InMemoryQuotaUsageRepo
-        {
-            Snapshots =
-            {
-            }
-        };
+        var repo = new InMemoryQuotaUsageRepo();
         var quotaService = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
         await quotaService.RefreshAsync();
 
-        // Record usage against the exact-case principal and tenant; the quota limit (1) is now reached for exact match.
+        // Record usage against the exact-case principal; the quota limit (1) is now reached for exact match.
         aggregator.Record(
             new UsageIdentity(opaqueUserUpper, new HashSet<Sid> { opaqueGroupUpper }),
             DataSourceTransportFlags.Rest,
@@ -400,10 +460,8 @@ public sealed class UsageQuotaSecurityTests
         quotaService.Evaluate(new UsageIdentity(new Sid("other-user"), new HashSet<Sid> { opaqueGroupUpper })).Kind
             .ShouldBe(UsageQuotaDecisionKind.Exceeded);
 
-        // Differing case on opaque user/group SIDs or tenant must NOT match the quota rule.
+        // Differing case on opaque user/group SIDs must NOT match the quota rule.
         quotaService.Evaluate(new UsageIdentity(opaqueUserLower, new HashSet<Sid> { opaqueGroupLower })).Kind
-            .ShouldBe(UsageQuotaDecisionKind.Allow);
-        quotaService.Evaluate(new UsageIdentity(opaqueUserUpper, new HashSet<Sid> { opaqueGroupUpper })).Kind
             .ShouldBe(UsageQuotaDecisionKind.Allow);
     }
 
@@ -435,10 +493,7 @@ public sealed class UsageQuotaSecurityTests
         });
 
         var aggregator = new UsageAggregator(options, timeProvider: clock);
-        var repo = new InMemoryQuotaUsageRepo
-        {
-            Snapshots = { }
-        };
+        var repo = new InMemoryQuotaUsageRepo();
         var quotaService = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
         await quotaService.RefreshAsync();
 
@@ -491,13 +546,14 @@ public sealed class UsageQuotaSecurityTests
 
     private sealed class InMemoryQuotaUsageRepo : IUsageRepository
     {
+        public UsageQuotaTenantSnapshot Snapshot { get; init; } = UsageQuotaTenantSnapshot.Empty;
         public Exception? ThrowOnQuery { get; set; }
 
         public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(
-DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default)
+            DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default)
         {
             if (ThrowOnQuery is not null) throw ThrowOnQuery;
-            return Task.FromResult(Snapshots.TryGetValue(tenant, out var snap) ? snap : UsageQuotaTenantSnapshot.Empty);
+            return Task.FromResult(Snapshot);
         }
 
         public Task AccumulateAsync(UsageGenerationSnapshot snapshot, CancellationToken ct = default) => Task.CompletedTask;

@@ -254,7 +254,8 @@ public sealed class DbtManifestStreamingMemoryTests
             NullLogger<DbtMetadataIngestionService>.Instance);
 
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-ADMIN"), IsSync: false));
+            new VirtualFilterActor(new Sid("S-1-ADMIN"), IsSync: false),
+            IsGatewayAdmin: true);
 
         await using var throwingStream = new ThrowingReadStream(CreateSimulatedOom("Simulated OOM during manifest read."));
         await Should.ThrowAsync<OutOfMemoryException>(() => service.IngestManifestStreamAsync(throwingStream, caller, dryRun: true));
@@ -267,8 +268,7 @@ public sealed class DbtManifestStreamingMemoryTests
         {
             new Claim(ClaimTypes.Name, "dbt-admin"),
             new Claim(ClaimTypes.Role, "DbtAdmin"),
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-dbt"),
-            new Claim("tenant_id")
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-dbt")
         };
         var ctx = new DefaultHttpContext
         {
@@ -303,7 +303,8 @@ public sealed class DbtManifestStreamingMemoryTests
             testTargetMap: testTargetMap);
 
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-1-ADMIN"), IsSync: false));
+            new VirtualFilterActor(new Sid("S-1-ADMIN"), IsSync: false),
+            IsGatewayAdmin: true);
 
         const string manifest = """
         {

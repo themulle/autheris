@@ -1,8 +1,6 @@
-using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 using Autheris.Application.Governance.Caching;
-using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Cache;
 using Microsoft.Extensions.Options;
@@ -29,7 +27,8 @@ public sealed class GovernanceEpochProviderTests
             Options.Create(new GovernanceCacheSettings { EpochPollSeconds = 2 }),
             timeProvider: time);
 
-        var advanced = new List<string>();
+        var advanced = 0;
+        using var _ = provider.OnEpochAdvanced(() => advanced++);
 
         (await provider.GetEpochAsync()).ShouldBe(1L);
         store.GetCalls().ShouldBe(1);
@@ -38,12 +37,12 @@ public sealed class GovernanceEpochProviderTests
         store.SetEpoch(2);
         (await provider.GetEpochAsync()).ShouldBe(1L);
         store.GetCalls().ShouldBe(1);
-        advanced.ShouldBeEmpty();
+        advanced.ShouldBe(0);
 
         time.Advance(TimeSpan.FromMilliseconds(150));
         (await provider.GetEpochAsync()).ShouldBe(2L);
         store.GetCalls().ShouldBe(2);
-        advanced.ShouldBe([]);
+        advanced.ShouldBe(1);
     }
 
     [Fact]
@@ -67,18 +66,14 @@ public sealed class GovernanceEpochProviderTests
         store.Failure = null;
         store.SetEpoch(-1);
         await Should.ThrowAsync<InvalidOperationException>(() => provider.GetEpochAsync().AsTask());
-
-        await Should.ThrowAsync<ArgumentException>(() => provider.GetEpochAsync().AsTask());
-        await Should.ThrowAsync<ArgumentException>(() => provider.GetEpochAsync().AsTask());
     }
 
     [Fact]
-    public async Task Change_notification_evicts_tenant_epoch_immediately_before_poll_interval()
+    public async Task Change_notification_evicts_epoch_immediately_before_poll_interval()
     {
         var time = new FakeTimeProvider(T0);
         var store = new FakeEpochStore();
         store.SetEpoch(1);
-        store.SetEpoch(10);
         using var channel = new RedisGovernanceChangeChannel(multiplexer: null, timeProvider: time);
         using var provider = new GovernanceEpochProvider(
             store,
@@ -86,21 +81,19 @@ public sealed class GovernanceEpochProviderTests
             channel,
             time);
 
-        var advanced = new List<string>();
+        var advanced = 0;
+        using var _ = provider.OnEpochAdvanced(() => advanced++);
 
         (await provider.GetEpochAsync()).ShouldBe(1L);
-        (await provider.GetEpochAsync()).ShouldBe(10L);
+        store.GetCalls().ShouldBe(1);
 
         time.Advance(TimeSpan.FromMilliseconds(50));
         store.SetEpoch(2);
         await channel.NotifyAsync(new GovernanceChangeEvent(2, null, time.GetUtcNow()));
 
-        advanced.ShouldContain();
+        advanced.ShouldBeGreaterThanOrEqualTo(1);
         (await provider.GetEpochAsync()).ShouldBe(2L);
         store.GetCalls().ShouldBe(2);
-
-        (await provider.GetEpochAsync()).ShouldBe(10L);
-        store.GetCalls().ShouldBe(1);
     }
 
     [Fact]
@@ -109,7 +102,6 @@ public sealed class GovernanceEpochProviderTests
         var time = new FakeTimeProvider(T0);
         var store = new FakeEpochStore();
         store.SetEpoch(1);
-        store.SetEpoch(10);
 
         var redisStub = new FakeRedisPubSub();
         using var channel = new RedisGovernanceChangeChannel(redisStub.CreateMultiplexer(), timeProvider: time);
@@ -117,15 +109,13 @@ public sealed class GovernanceEpochProviderTests
             store,
             Options.Create(new GovernanceCacheSettings { EpochPollSeconds = 60 }),
             timeProvider: time);
-        var throwingTarget = new ThrowOnTenantInvalidator();
-        using var hosted = new GovernanceCacheInvalidationHostedService(channel, [provider, throwingTarget]);
+        var countingTarget = new CountingInvalidator();
+        using var hosted = new GovernanceCacheInvalidationHostedService(channel, [provider, countingTarget]);
         await hosted.StartAsync(CancellationToken.None);
 
         (await provider.GetEpochAsync()).ShouldBe(1L);
-        (await provider.GetEpochAsync()).ShouldBe(10L);
 
         store.SetEpoch(2);
-        store.SetEpoch(11);
 
         // Publish pushes JSON payload on the Redis channel.
         var tableId = Guid.NewGuid();
@@ -135,58 +125,57 @@ public sealed class GovernanceEpochProviderTests
         published.ShouldNotBeNull();
         published.TableId.ShouldBe(tableId);
 
-        // Handler throwing on InvalidateTenant triggers fail-closed InvalidateAll fallback.
-        throwingTarget.InvalidateAllCalls.ShouldBeGreaterThanOrEqualTo(1);
+        countingTarget.InvalidateAllCalls.ShouldBeGreaterThanOrEqualTo(1);
         (await provider.GetEpochAsync()).ShouldBe(2L);
+        store.GetCalls().ShouldBe(2);
+
+        store.SetEpoch(3);
 
         // Corrupt / empty / unparseable Redis pub-sub payloads fail closed to full invalidation.
         foreach (var badPayload in new RedisValue[]
                  {
                      RedisValue.EmptyString,
                      "{corrupt-json",
-                     "{\"TenantId\":\"invalid tenant!\",\"Epoch\":1,\"OccurredAtUtc\":\"2026-11-22T12:00:00Z\"}"
+                     "{\"Epoch\":\"not-a-number\",\"OccurredAtUtc\":\"2026-11-22T12:00:00Z\"}"
                  })
         {
-            var priorCount = throwingTarget.InvalidateAllCalls;
+            var priorCount = countingTarget.InvalidateAllCalls;
             redisStub.Deliver(badPayload);
-            throwingTarget.InvalidateAllCalls.ShouldBeGreaterThan(priorCount);
+            countingTarget.InvalidateAllCalls.ShouldBeGreaterThan(priorCount);
         }
 
-        (await provider.GetEpochAsync()).ShouldBe(11L);
-        store.GetCalls().ShouldBe(2);
+        (await provider.GetEpochAsync()).ShouldBe(3L);
+        store.GetCalls().ShouldBe(3);
 
         await hosted.StopAsync(CancellationToken.None);
     }
 
     private sealed class FakeEpochStore : IGovernanceEpochStore
     {
-        private readonly ConcurrentDictionary<string, long> _epochs = new(StringComparer.Ordinal);
-        private readonly ConcurrentDictionary<string, int> _calls = new(StringComparer.Ordinal);
+        private long _epoch;
+        private int _calls;
 
         public Exception? Failure { get; set; }
 
-        public void SetEpoch(long epoch) => _epochs[tenant.Value] = epoch;
-        public int GetCalls() => _calls.GetValueOrDefault(tenant.Value);
+        public void SetEpoch(long epoch) => Interlocked.Exchange(ref _epoch, epoch);
+        public int GetCalls() => Volatile.Read(ref _calls);
 
         public Task<long> GetEpochAsync(CancellationToken ct = default)
         {
-            _calls.AddOrUpdate(tenant.Value, 1, static (_, c) => c + 1);
+            Interlocked.Increment(ref _calls);
             if (Failure is { } ex)
             {
                 return Task.FromException<long>(ex);
             }
 
-            return Task.FromResult(_epochs.GetValueOrDefault(tenant.Value, 0L));
+            return Task.FromResult(Interlocked.Read(ref _epoch));
         }
 
-        public Task<long> BumpEpochAsync(CancellationToken ct = default)
-        {
-            var next = _epochs.AddOrUpdate(tenant.Value, 1, static (_, e) => e + 1);
-            return Task.FromResult(next);
-        }
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) =>
+            Task.FromResult(Interlocked.Increment(ref _epoch));
     }
 
-    private sealed class ThrowOnTenantInvalidator : IGovernanceCacheInvalidator
+    private sealed class CountingInvalidator : IGovernanceCacheInvalidator
     {
         public int InvalidateAllCalls { get; private set; }
         public void InvalidateAll() => InvalidateAllCalls++;

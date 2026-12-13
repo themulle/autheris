@@ -72,7 +72,7 @@ public sealed class ConsentEventPayloadTests
 
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        root.GetProperty("tenantId").GetString().ShouldBe();
+        root.TryGetProperty("tenantId", out _).ShouldBeFalse();
         root.GetProperty("requestId").GetGuid().ShouldBe(request.Id);
         root.GetProperty("objectId").GetString().ShouldBe("erp.dbo.salaries");
         root.GetProperty("status").GetString().ShouldBe("APPROVED");
@@ -152,7 +152,7 @@ public sealed class ConsentEventPayloadTests
     {
         using var doc = JsonDocument.Parse(ConsentEventPayloads.Serialize(GrantPayload("REVOKED")));
         doc.RootElement.EnumerateObject().Select(p => p.Name).Order().ShouldBe(
-            new[] { "grantId", "links", "objectId", "occurredAt", "requestId", "status", "tenantId", "version", "workflowMode" }.Order());
+            new[] { "grantId", "links", "objectId", "occurredAt", "requestId", "status", "version", "workflowMode" }.Order());
         doc.RootElement.TryGetProperty("previousGrantId", out _).ShouldBeFalse();
     }
 

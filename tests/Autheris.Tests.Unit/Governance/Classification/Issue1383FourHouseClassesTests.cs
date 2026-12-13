@@ -221,7 +221,7 @@ public sealed class Issue1383FourHouseClassesTests
         domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Confidential);
         domainRepo.ColumnProtections["salary"].Class.ShouldBe(ProtectionClass.Secret);
         domainRepo.ColumnProtections["department"].Class.ShouldBe(ProtectionClass.Confidential);
-        cacheInvalidator.InvalidatedTenants.ShouldContain();
+        cacheInvalidator.InvalidateAllCalls.ShouldBeGreaterThan(0);
 
         // Axis 2: salary gets FINANCIAL only (never CREDENTIALS), department gets nothing (no masking)
         classRepo.ColumnClassifications.Where(c => c.TableColumnId == salaryColId.ToString())
@@ -362,8 +362,8 @@ Guid tableId, string column, ObjectProtection protection, Sid actor, Cancellatio
 
     private sealed class RecordingCacheInvalidator : IGovernanceCacheInvalidator
     {
-        public List<string> InvalidatedTenants { get; } = [];
-        public void InvalidateAll() { }
+        public int InvalidateAllCalls { get; private set; }
+        public void InvalidateAll() => InvalidateAllCalls++;
     }
 
     private sealed class FixedProtectionProvider(EffectiveProtection protection) : IProtectionSnapshotProvider

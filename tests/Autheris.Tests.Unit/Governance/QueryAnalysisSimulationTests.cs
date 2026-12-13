@@ -15,17 +15,13 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>GOV-10 residuals: exact simulation-privilege matching and a tenant-bound simulated target.</summary>
+/// <summary>GOV-10 residuals: exact simulation-privilege matching and the simulated target.</summary>
 [Trait("Category", "Security")]
 public sealed class QueryAnalysisSimulationTests
 {
     private static ClaimsPrincipal Principal(string sid, params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, sid), new(ClaimTypes.Name, sid), new("sid", sid) };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
-
         foreach (var role in roles)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -78,7 +74,7 @@ public sealed class QueryAnalysisSimulationTests
     [Theory]
     [InlineData("GovernanceAdmin")]
     [InlineData("governance:admin")]
-    [InlineData("ClusterAdmin")]
+    [InlineData("GatewayAdmin")]
     public void Target_WithGovernanceAdminRole_GetsNoAdminView(string role)
     {
         var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("someone", [role]);
@@ -88,10 +84,10 @@ public sealed class QueryAnalysisSimulationTests
     }
 
     [Theory]
-    [InlineData("tenant-a:governance:admin")]
-    [InlineData("tenant-a:governance:simulate")]
+    [InlineData("domain-a:governance:admin")]
+    [InlineData("domain-a:governance:simulate")]
     [InlineData("xgovernance:simulatex")]
-    public void TenantPrefixedAdminRole_IsNotSimulatePrivilege(string role)
+    public void PrefixedAdminRole_IsNotSimulatePrivilege(string role)
     {
         QueryAnalysisService.HasSimulatePrivilege(Principal("user-1", role)).ShouldBeFalse();
     }
@@ -118,7 +114,7 @@ public sealed class QueryAnalysisSimulationTests
     }
 
     [Fact]
-    public async Task SimulatedTarget_ConsentsScopedToCallerTenant()
+    public async Task SimulatedTarget_LoadsActiveConsents()
     {
         var (service, consents) = CreateService();
         var simulator = Principal("auditor-1", "governance:simulate");

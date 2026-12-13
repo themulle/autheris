@@ -38,7 +38,7 @@ public sealed class CdcSubscriptionEndpointTests
     {
         var protector = Substitute.For<IWebhookSecretProtector>();
         protector.IsAvailable.Returns(true);
-        protector.Protect(Arg.Any<string>(), Arg.Any<string>()).Returns(c => "enc:v1:" + c.ArgAt<string>(2).Length);
+        protector.Protect(Arg.Any<string>(), Arg.Any<string>()).Returns(c => "enc:v1:" + c.ArgAt<string>(1).Length);
         return protector;
     }
 
@@ -78,13 +78,12 @@ public sealed class CdcSubscriptionEndpointTests
         {
             UserSid = new Sid(sid ?? "none"),
             GroupSids = new HashSet<Sid>(),
-            Roles = new HashSet<string>(),
+            Roles = new HashSet<string> { "GovernanceAdmin" },
             AuthenticationScheme = "Test"
         };
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, "admin"),
-            new("tenant"),
             new(ClaimTypes.Role, "GovernanceAdmin")
         };
         if (sid is not null)
@@ -215,7 +214,6 @@ public sealed class CdcSubscriptionEndpointTests
         stored.CreatedByRoles.ShouldBe(["GovernanceAdmin"]);
         stored.CreatedAt!.Value.ShouldBeLessThan(DateTimeOffset.UtcNow.AddMinutes(1));
         stored.Id.ShouldNotBe("chosen-id");
-        (await h.Store.ListSubscriptionsAsync()).ShouldBeEmpty();
     }
 
     [Fact]
@@ -257,7 +255,7 @@ public sealed class CdcSubscriptionEndpointTests
     [Fact]
     public async Task Post_QuotaExceeded_Returns429_UsingConfiguredQuota()
     {
-        var h = Create(options: new CdcWebhooksOptions { Enabled = true});
+        var h = Create(options: new CdcWebhooksOptions { Enabled = true, MaxSubscriptions = 2 });
 
         await StreamingCdcEndpoints.CreateSubscriptionAsync(h.Ctx, Body());
         await StreamingCdcEndpoints.CreateSubscriptionAsync(h.Ctx, Body());
@@ -346,20 +344,6 @@ public sealed class CdcSubscriptionEndpointTests
         json.ShouldNotContain("enc:v1:");
     }
 
-    [Fact]
-    public async Task Delete_OtherTenantsSubscription_Returns404()
-    {
-        var owner = Create();
-        await StreamingCdcEndpoints.CreateSubscriptionAsync(owner.Ctx, Body());
-        var id = (await SingleStored(owner)).Id;
-        var intruder = Create(owner.Store, owner.Protector);
-
-        var result = await StreamingCdcEndpoints.DeleteSubscriptionAsync(id, intruder.Ctx);
-
-        result.ShouldBeOfType<NotFound>();
-        (await owner.Store.GetSubscriptionAsync(id)).ShouldNotBeNull();
-    }
-
     [Theory]
     [Trait("Category", "Security")]
     [InlineData("\r")]
@@ -425,7 +409,7 @@ public sealed class CdcSubscriptionEndpointTests
 
         Problem(result, StatusCodes.Status403Forbidden, "STEP_UP_REQUIRED");
         (await h.Store.ListSubscriptionsAsync()).ShouldBeEmpty();
-        classifier.Calls.ShouldHaveSingleItem().Tenant.ShouldBe("tenant-a");
+        classifier.Calls.ShouldHaveSingleItem().ShouldBe(TableIdentifier.Parse("public.orders"));
     }
 
     [Fact]
@@ -459,7 +443,7 @@ public sealed class CdcSubscriptionEndpointTests
     private sealed class StepUpClassifier(params TableIdentifier[] stepUpTables) : Autheris.Application.Security.IHitLStepUpEnforcer
     {
         public bool Fail { get; init; }
-        public List<(TableIdentifier Table, string? Tenant)> Calls { get; } = [];
+        public List<TableIdentifier> Calls { get; } = [];
 
         public ValueTask<bool> IsTableStepUpRestrictedAsync(
             TableIdentifier table, Autheris.Domain.Interfaces.TableAccessDecision? decision, TableMetadata? metadata, CancellationToken ct = default)

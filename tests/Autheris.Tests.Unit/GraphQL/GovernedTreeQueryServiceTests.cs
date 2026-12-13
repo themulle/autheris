@@ -68,7 +68,10 @@ public sealed partial class GovernedTreeQueryServiceTests
     private static ResolvedTableAccess Allowed(TableMetadata metadata) => new(
         metadata,
         TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-        new Sid("S-1-5-21-DAVID"));
+        new Sid("S-1-5-21-DAVID"),
+        Caller());
+
+    private static ClaimsPrincipal Caller() => new(new ClaimsIdentity([new Claim("objectSid", "S-1-5-21-DAVID")], "TestAuth"));
 
     private sealed class Fixture
     {
@@ -161,8 +164,8 @@ public sealed partial class GovernedTreeQueryServiceTests
         };
 
         var opId = "op-shared-test";
-        await fixture.ExecuteAsync(tree, null, opId);
-        await fixture.ExecuteAsync(tree, null, opId); // same request scope: memoized
+        await fixture.ExecuteAsync(Caller(), tree, null, opId);
+        await fixture.ExecuteAsync(Caller(), tree, null, opId); // same request scope: memoized
 
         await fixture.Resolver.Received(1).ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal?>(), Authors, Arg.Any<IReadOnlyList<string>?>(),
             Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>());
@@ -175,7 +178,7 @@ public sealed partial class GovernedTreeQueryServiceTests
     {
         var fixture = Create();
 
-        await fixture.ExecuteAsync(AuthorsWithArticles(), null);
+        await fixture.ExecuteAsync(Caller(), AuthorsWithArticles(), null);
 
         await fixture.Audit.Received(2).RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>());
         await fixture.Audit.Received(1).RecordAuditEventAsync(Arg.Is<AuditLogEntry>(e => e.TargetTable == Articles.ToString() && e.Decision == "ALLOW"), Arg.Any<CancellationToken>());
@@ -186,7 +189,7 @@ public sealed partial class GovernedTreeQueryServiceTests
     {
         var fixture = Create(a => a[Articles] = a[Articles] with { Decision = TableAccessDecision.Denied(Articles, "no consent") });
 
-        await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.ExecuteAsync(AuthorsWithArticles(), null));
+        await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.ExecuteAsync(Caller(), AuthorsWithArticles(), null));
 
         fixture.Factory.Opened.ShouldBe(0);
         await fixture.Audit.Received(1).RecordAuditEventAsync(Arg.Is<AuditLogEntry>(e => e.TargetTable == Articles.ToString() && e.Decision == "DENY"), Arg.Any<CancellationToken>());
@@ -204,7 +207,7 @@ public sealed partial class GovernedTreeQueryServiceTests
             logger: logger,
             unbackedBlogSource: true);
 
-        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.ExecuteAsync(new TreeQueryNode(Authors, ["id"]), null));
+        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]), null));
 
         ex.Message.ShouldBe("Access denied.");
         await fixture.Audit.Received(1).RecordAuditEventAsync(Arg.Is<AuditLogEntry>(e => e.TargetTable == Authors.ToString() && e.Decision == "DENY"), Arg.Any<CancellationToken>());
@@ -221,7 +224,7 @@ public sealed partial class GovernedTreeQueryServiceTests
             Relations = [new TreeRelationNode("contacts", ["id"], ["author_id"], true, new TreeQueryNode(Elsewhere, ["id"]))]
         };
 
-        await Should.ThrowAsync<GatewayInvalidQueryException>(() => fixture.ExecuteAsync(tree, null));
+        await Should.ThrowAsync<GatewayInvalidQueryException>(() => fixture.ExecuteAsync(Caller(), tree, null));
         fixture.Factory.Opened.ShouldBe(0);
     }
 
@@ -264,7 +267,7 @@ public sealed partial class GovernedTreeQueryServiceTests
             a[Authors] = Allowed(authors);
             a[Articles] = Allowed(articles);
         }, provider: "PostgreSql", stubReaderJson: "[{\"id\":1,\"name\":\"Alice\",\"articles\":[]}]");
-        var run = () => fixture.ExecuteAsync(AuthorsWithArticles(), null);
+        var run = () => fixture.ExecuteAsync(Caller(), AuthorsWithArticles(), null);
         switch (outcome)
         {
             case RelationExecutabilityTests.TreeOutcome.Runs:
@@ -331,7 +334,7 @@ public sealed partial class GovernedTreeQueryServiceTests
             a[CrmArticles] = Allowed(child) with { Decision = TableAccessDecision.Denied(CrmArticles, "no consent") };
         });
 
-        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.ExecuteAsync(AuthorsWithCrmArticles(), null));
+        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.ExecuteAsync(Caller(), AuthorsWithCrmArticles(), null));
 
         ex.Message.ShouldBe("Access denied.");
         fixture.Factory.Opened.ShouldBe(0);
@@ -375,7 +378,7 @@ public sealed partial class GovernedTreeQueryServiceTests
     }
 
     [Fact]
-    public async Task HmacColumns_ArePseudonymizedInTheGateway_WithTenantScopedKey()
+    public async Task HmacColumns_ArePseudonymizedInTheGateway_WithDefaultKey()
     {
         var masking = Substitute.For<IColumnMaskingProvider>();
         masking.MaskValue(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<MaskingRule>())
@@ -402,10 +405,10 @@ public sealed partial class GovernedTreeQueryServiceTests
             Limit = 1
         };
 
-        using var result = await fixture.ExecuteAsync(tree, null);
+        using var result = await fixture.ExecuteAsync(Caller(), tree, null);
 
         result.RootElement[0].GetProperty("author").GetProperty("email").GetString().ShouldBe("H(ann@example.com)");
-        masking.Received().MaskValue("email", Arg.Any<object?>(), Arg.Is<MaskingRule>(r => r.HmacKeyId != null && r.HmacKeyId.Contains("tenant:t1")));
+        masking.Received().MaskValue("email", Arg.Any<object?>(), Arg.Is<MaskingRule>(r => r.HmacKeyId == "default"));
     }
 
     [Fact]
@@ -415,7 +418,7 @@ public sealed partial class GovernedTreeQueryServiceTests
             options: new GatewayOptions { GraphQL = new GraphQLOptions { MaxResponseBytes = 16 } },
             stubReaderJson: """[{"id":1,"name":"Ann","articles":[{"title":"A1"}]}]""");
 
-        var ex = await Should.ThrowAsync<GatewaySecurityException>(() => fixture.ExecuteAsync(AuthorsWithArticles(), null));
+        var ex = await Should.ThrowAsync<GatewaySecurityException>(() => fixture.ExecuteAsync(Caller(), AuthorsWithArticles(), null));
 
         ex.ErrorCode.ShouldBe("RESPONSE_TOO_LARGE");
     }
@@ -426,7 +429,7 @@ public sealed partial class GovernedTreeQueryServiceTests
         var fixture = Create(options: new GatewayOptions { GraphQL = new GraphQLOptions { MaxResponseRows = 10 } });
 
         var ex = await Should.ThrowAsync<GatewayInvalidQueryException>(() =>
-            fixture.ExecuteAsync(new TreeQueryNode(Authors, ["id"]) { Limit = 11 }, null));
+            fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]) { Limit = 11 }, null));
         ex.ErrorCode.ShouldBe("INVALID_QUERY_OPTION");
     }
 
@@ -436,11 +439,11 @@ public sealed partial class GovernedTreeQueryServiceTests
         var fixture = Create(options: new GatewayOptions { GraphQL = new GraphQLOptions { MaxAllowedOffset = 100 } });
 
         var exNeg = await Should.ThrowAsync<GatewayInvalidQueryException>(() =>
-            fixture.ExecuteAsync(new TreeQueryNode(Authors, ["id"]) { Limit = 5, Offset = -1 }, null));
+            fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]) { Limit = 5, Offset = -1 }, null));
         exNeg.ErrorCode.ShouldBe("INVALID_QUERY_OPTION");
 
         var exOver = await Should.ThrowAsync<GatewayInvalidQueryException>(() =>
-            fixture.ExecuteAsync(new TreeQueryNode(Authors, ["id"]) { Limit = 5, Offset = 101 }, null));
+            fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]) { Limit = 5, Offset = 101 }, null));
         exOver.ErrorCode.ShouldBe("INVALID_QUERY_OPTION");
     }
 
@@ -450,7 +453,7 @@ public sealed partial class GovernedTreeQueryServiceTests
         var gate = new FullGate();
         var fixture = Create(options: new GatewayOptions { DataSources = new SqlDataSourceOptions { MaxConcurrentReadsPerUserAndTable = 1 } }, gate: gate);
 
-        await Should.ThrowAsync<GatewayThrottledException>(() => fixture.ExecuteAsync(AuthorsWithArticles(), null));
+        await Should.ThrowAsync<GatewayThrottledException>(() => fixture.ExecuteAsync(Caller(), AuthorsWithArticles(), null));
         fixture.Factory.Opened.ShouldBe(0);
     }
 
@@ -485,7 +488,7 @@ public sealed partial class GovernedTreeQueryServiceTests
         var opId = "op-six-roots";
 
         var roots = Enumerable.Range(0, 6)
-            .Select(_ => fixture.ExecuteAsync(new TreeQueryNode(Authors, ["id"]), null, opId))
+            .Select(_ => fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]), null, opId))
             .ToArray();
         await fourEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         release.SetResult();
@@ -495,7 +498,7 @@ public sealed partial class GovernedTreeQueryServiceTests
         fixture.Factory.Opened.ShouldBe(6);
 
         // Every slot went back to the gate: a later operation with no wait gets all four at once.
-        await Should.NotThrowAsync(() => fixture.ExecuteAsync(new TreeQueryNode(Authors, ["id"]), null, "op-after"));
+        await Should.NotThrowAsync(() => fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]), null, "op-after"));
     }
 
     [Fact]
@@ -515,11 +518,11 @@ public sealed partial class GovernedTreeQueryServiceTests
                 await release.Task;
             });
 
-        var holder = fixture.ExecuteAsync(new TreeQueryNode(Authors, ["id"]), null, "op-holder");
+        var holder = fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]), null, "op-holder");
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         await Should.ThrowAsync<GatewayThrottledException>(() =>
-            fixture.ExecuteAsync(new TreeQueryNode(Authors, ["id"]), null, "op-other"));
+            fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]), null, "op-other"));
 
         release.SetResult();
         await holder;
@@ -544,7 +547,7 @@ public sealed partial class GovernedTreeQueryServiceTests
         });
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            fixture.ExecuteAsync(new TreeQueryNode(Authors, ["id"]), null));
+            fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]), null));
         fixture.Factory.Opened.ShouldBe(0);
     }
 
@@ -554,7 +557,7 @@ public sealed partial class GovernedTreeQueryServiceTests
         var fixture = Create();
 
         var ex = await Should.ThrowAsync<GatewayInvalidQueryException>(() =>
-            fixture.ExecuteAsync(new TreeQueryNode(Authors, ["id"]) { Offset = -1 }, null));
+            fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]) { Offset = -1 }, null));
 
         ex.Message.ShouldContain("negative");
         fixture.Factory.Opened.ShouldBe(0);
@@ -566,7 +569,7 @@ public sealed partial class GovernedTreeQueryServiceTests
         var fixture = Create(options: new GatewayOptions { GraphQL = new GraphQLOptions { MaxAllowedOffset = 50 } });
 
         var ex = await Should.ThrowAsync<GatewayInvalidQueryException>(() =>
-            fixture.ExecuteAsync(new TreeQueryNode(Authors, ["id"]) { Offset = 51 }, null));
+            fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]) { Offset = 51 }, null));
 
         ex.Message.ShouldContain("offset cannot exceed 50");
         fixture.Factory.Opened.ShouldBe(0);
@@ -584,7 +587,7 @@ public sealed partial class GovernedTreeQueryServiceTests
         };
 
         var ex = await Should.ThrowAsync<GatewayInvalidQueryException>(() =>
-            fixture.ExecuteAsync(tree, null));
+            fixture.ExecuteAsync(Caller(), tree, null));
 
         ex.Message.ShouldContain("aggregate row budget");
         fixture.Factory.Opened.ShouldBe(0);
@@ -597,9 +600,9 @@ public sealed partial class GovernedTreeQueryServiceTests
         var tree = new TreeQueryNode(Authors, ["id"]);
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            fixture.Service.ExecuteAsync(tree, null, ""));
+            fixture.Service.ExecuteAsync(Caller(), tree, null, ""));
         await Should.ThrowAsync<ArgumentException>(() =>
-            fixture.Service.ExecuteAsync(tree, null, "   "));
+            fixture.Service.ExecuteAsync(Caller(), tree, null, "   "));
     }
 
     [Fact]
@@ -609,13 +612,13 @@ public sealed partial class GovernedTreeQueryServiceTests
         var tree = new TreeQueryNode(Authors, ["id"]);
         var opId = "op-clear-test";
 
-        await fixture.Service.ExecuteAsync(tree, null, opId);
+        await fixture.Service.ExecuteAsync(Caller(), tree, null, opId);
         await fixture.Resolver.Received(1).ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal?>(), Authors, Arg.Any<IReadOnlyList<string>?>(),
             Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>());
 
         fixture.Service.ClearOperation(opId);
 
-        await fixture.Service.ExecuteAsync(tree, null, opId);
+        await fixture.Service.ExecuteAsync(Caller(), tree, null, opId);
         await fixture.Resolver.Received(2).ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal?>(), Authors, Arg.Any<IReadOnlyList<string>?>(),
             Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>());
     }
@@ -626,8 +629,8 @@ public sealed partial class GovernedTreeQueryServiceTests
         var fixture = Create();
         var tree = new TreeQueryNode(Authors, ["id"]);
 
-        await fixture.Service.ExecuteAsync(tree, null, "op-A");
-        await fixture.Service.ExecuteAsync(tree, null, "op-B");
+        await fixture.Service.ExecuteAsync(Caller(), tree, null, "op-A");
+        await fixture.Service.ExecuteAsync(Caller(), tree, null, "op-B");
 
         await fixture.Resolver.Received(2).ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal?>(), Authors, Arg.Any<IReadOnlyList<string>?>(),
             Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>());
@@ -642,14 +645,12 @@ public sealed partial class GovernedTreeQueryServiceTests
 
         var userA = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
-            new Claim("objectSid", "S-1-5-21-USER-A"),
-            new Claim("tenant_id", "tenant-1")
+            new Claim("objectSid", "S-1-5-21-USER-A")
         }, "TestAuth"));
 
         var userB = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
-            new Claim("objectSid", "S-1-5-21-USER-B"),
-            new Claim("tenant_id", "tenant-1")
+            new Claim("objectSid", "S-1-5-21-USER-B")
         }, "TestAuth"));
 
         await fixture.Service.ExecuteAsync(userA, tree, null, sameOpId);
@@ -661,28 +662,26 @@ public sealed partial class GovernedTreeQueryServiceTests
     }
 
     [Fact]
-    public async Task SameOperationId_DifferentTenants_AuditsSeparatelyPerTenantAndUser()
+    public async Task SameOperationId_DifferentUsers_AuditsSeparatelyPerUser()
     {
         var fixture = Create();
         var tree = new TreeQueryNode(Authors, ["id"]);
-        var sameOpId = "shared-op-id-tenants";
+        var sameOpId = "shared-op-id-users";
 
-        var tenant1User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        var user1 = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
-            new Claim("objectSid", "S-1-5-21-TENANT1-USER"),
-            new Claim("tenant_id", "tenant-alpha")
+            new Claim("objectSid", "S-1-5-21-USER-1")
         }, "TestAuth"));
 
-        var tenant2User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        var user2 = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
-            new Claim("objectSid", "S-1-5-21-TENANT2-USER"),
-            new Claim("tenant_id", "tenant-beta")
+            new Claim("objectSid", "S-1-5-21-USER-2")
         }, "TestAuth"));
 
-        await fixture.Service.ExecuteAsync(tenant1User, tree, null, sameOpId);
-        await fixture.Service.ExecuteAsync(tenant2User, tree, null, sameOpId);
+        await fixture.Service.ExecuteAsync(user1, tree, null, sameOpId);
+        await fixture.Service.ExecuteAsync(user2, tree, null, sameOpId);
 
-        // SQL2-13: Auditing must record both tenants separately, never suppressing the second tenant
+        // SQL2-13: Auditing must record both users separately, never suppressing the second user
         await fixture.Audit.Received(2).RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>());
     }
 
@@ -703,9 +702,9 @@ public sealed partial class GovernedTreeQueryServiceTests
             var orders = Meta(Orders, "blog", OrderColumns);
             var lines = Meta(Lines, "blog", LineColumns);
             a[Orders] = new ResolvedTableAccess(orders,
-                TypedTreeRowPolicy.Allowed(Orders, orderAccess ?? new Dictionary<string, ColumnAccessLevel>(), orderFilter), new Sid("S-1-5-21-DAVID"));
+                TypedTreeRowPolicy.Allowed(Orders, orderAccess ?? new Dictionary<string, ColumnAccessLevel>(), orderFilter), new Sid("S-1-5-21-DAVID"), Caller());
             a[Lines] = new ResolvedTableAccess(lines,
-                TypedTreeRowPolicy.Allowed(Lines, lineAccess ?? new Dictionary<string, ColumnAccessLevel>(), lineFilter), new Sid("S-1-5-21-DAVID"));
+                TypedTreeRowPolicy.Allowed(Lines, lineAccess ?? new Dictionary<string, ColumnAccessLevel>(), lineFilter), new Sid("S-1-5-21-DAVID"), Caller());
         });
 
     private static TreeQueryNode OrdersWithLines(int keys) => new(Orders, ["id", "name"])
@@ -739,12 +738,12 @@ public sealed partial class GovernedTreeQueryServiceTests
 
         if (level == ColumnAccessLevel.Mask)
         {
-            var ex = await Should.ThrowAsync<FilterOnMaskedColumnException>(() => fixture.ExecuteAsync(OrdersWithLines(3), null));
+            var ex = await Should.ThrowAsync<FilterOnMaskedColumnException>(() => fixture.ExecuteAsync(Caller(), OrdersWithLines(3), null));
             ex.ErrorCode.ShouldBe("FILTER_ON_MASKED_COLUMN");
         }
         else
         {
-            await Should.ThrowAsync<GatewayInvalidQueryException>(() => fixture.ExecuteAsync(OrdersWithLines(3), null));
+            await Should.ThrowAsync<GatewayInvalidQueryException>(() => fixture.ExecuteAsync(Caller(), OrdersWithLines(3), null));
         }
         fixture.Factory.Opened.ShouldBe(0);
     }

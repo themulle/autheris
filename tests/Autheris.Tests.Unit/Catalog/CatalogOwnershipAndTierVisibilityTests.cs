@@ -37,8 +37,7 @@ public sealed class CatalogOwnershipAndTierVisibilityTests
         var claims = new List<Claim>
         {
             new("sub", sid),
-            new("http://schemas.microsoft.com/ws/2008/06/identity/claims/primarysid", sid),
-            new("tenant_id")
+            new("http://schemas.microsoft.com/ws/2008/06/identity/claims/primarysid", sid)
         };
         if (roles != null)
         {
@@ -50,10 +49,9 @@ public sealed class CatalogOwnershipAndTierVisibilityTests
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
     }
 
-    /// <summary>Issue #111: persisted tiers apply on shared tables in Multi mode; the fixture tables are shared.</summary>
     private static IOptions<GatewayOptions> TierOptions() => Microsoft.Extensions.Options.Options.Create(new GatewayOptions
     {
-        Catalog = new DataCatalogOptions { SharedTables = [Orders.ToString(), Customers.ToString(), AuditLogs.ToString()] }
+        Catalog = new DataCatalogOptions()
     });
 
     private static TableMetadata CreateTableMetadata(TableIdentifier id, string description, IReadOnlyList<string> tags)

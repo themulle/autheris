@@ -20,9 +20,8 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// REQ-GOV-129 ST-129-12 / BC-129-11 on the real engines: the attribute table lookup returns only the rows of the caller's tenant, compares the
-/// tenant ordinally (a case-insensitive collation must not match a tenant spelled differently), stops at Max + 1 rows, and never mixes two tenants
-/// that hold the same subject key. Needs Docker; without it each test returns early.
+/// REQ-GOV-129 ST-129-12 / BC-129-11 on the real engines: the attribute table lookup returns only the rows of the caller's subject key, stops at
+/// Max + 1 rows, and hides the database message of a failure. Needs Docker; without it each test returns early.
 /// </summary>
 [Trait("Category", "Security")]
 public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
@@ -91,7 +90,7 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
         await using var connection = NewConnection();
         await connection.OpenAsync();
         string table = Schema is null ? "person_attributes" : $"{Schema}.person_attributes";
-        await Exec(connection, $"INSERT INTO {table} (person_oid, cost_center, tenant_id) VALUES (@k, @v, @t)", ("@k", key), ("@v", value), "@t");
+        await Exec(connection, $"INSERT INTO {table} (person_oid, cost_center) VALUES (@k, @v)", ("@k", key), ("@v", value));
     }
 
     private AttributeTableProvider Provider()
@@ -115,7 +114,7 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
         var config = new Dictionary<string, string>
         {
             ["dataSource"] = "hr_db", ["table"] = "person_attributes", ["subjectKeyKind"] = "EntraObjectId", ["subjectKeyColumn"] = "person_oid",
-            ["valueColumn"] = "cost_center", ["tenantColumn"] = "tenant_id"
+            ["valueColumn"] = "cost_center"
         };
         if (Schema != null) config["schema"] = Schema;
         return new CallerAttributeDefinition(Guid.NewGuid(), "cost_center", CallerAttributeType.Text, CallerAttributeCardinality.List, max, 60,
@@ -128,13 +127,12 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
     private static string[] Values(CallerAttributeResult r) => Enumerable.Range(0, r.Value!.Count).Select(i => (string)r.Value[i]).Order().ToArray();
 
     [Fact]
-    public async Task ST_129_12_TwoTenants_WithTheSameSubjectKey_NeverMix_AndTenantCaseIsOrdinal()
+    public async Task ST_129_12_ReturnsOnlyTheRowsOfTheCallersSubjectKey()
     {
         if (!Available) return;
         await InsertAsync(Oid, "100");
         await InsertAsync(Oid, "200");
-        await InsertAsync(Oid, "777");
-        await InsertAsync(Oid, "888");   // differs only by case: a case-insensitive collation matches it in SQL, the ordinal check refuses it
+        await InsertAsync("22222222-2222-2222-2222-222222222222", "777");
 
         var result = await Provider().ResolveAsync(Subject(), Definition(), default);
 
@@ -180,7 +178,7 @@ public sealed class PostgreSqlCallerAttributeTableProviderTests : CallerAttribut
 
     protected override string? Schema => "hr";
 
-    protected override string CreateTableSql => "CREATE SCHEMA hr; CREATE TABLE hr.person_attributes (person_oid TEXT, cost_center TEXT, tenant_id TEXT);";
+    protected override string CreateTableSql => "CREATE SCHEMA hr; CREATE TABLE hr.person_attributes (person_oid TEXT, cost_center TEXT);";
 
     protected override DbConnection NewConnection() => new NpgsqlConnection(_db!.ConnectionString);
 
@@ -220,7 +218,7 @@ public sealed class SqlServerCallerAttributeTableProviderTests : CallerAttribute
 
     protected override string? Schema => "dbo";
 
-    protected override string CreateTableSql => "CREATE TABLE dbo.person_attributes (person_oid NVARCHAR(64), cost_center NVARCHAR(64), tenant_id NVARCHAR(64));";
+    protected override string CreateTableSql => "CREATE TABLE dbo.person_attributes (person_oid NVARCHAR(64), cost_center NVARCHAR(64));";
 
     protected override DbConnection NewConnection() => new SqlConnection(_db!.ConnectionString);
 

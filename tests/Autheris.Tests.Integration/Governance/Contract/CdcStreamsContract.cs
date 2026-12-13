@@ -35,9 +35,9 @@ public abstract partial class CdcStreamsContract : GovernanceContractBase
 
     private static CdcProtectedBlob Blob(string dek, byte fill, int length = 40) => new(dek, Enumerable.Repeat(fill, length).ToArray());
 
-    private static CdcStreamEventRecord Ev(CdcStreamId id, long offset, long version, string dek = "dek1", string? prior = null,
+    private static CdcStreamEventRecord Ev(CdcStreamId id, long offset, long version, string dek = "dek1",
         CdcStreamEventKind kind = CdcStreamEventKind.Change, CdcOperation? op = CdcOperation.Insert, int payloadLength = 40) =>
-        new(id, offset, version, kind, kind == CdcStreamEventKind.Change ? op : null, scope, prior, Blob(dek, (byte)offset, payloadLength), T0.AddSeconds(offset));
+        new(id, offset, version, kind, kind == CdcStreamEventKind.Change ? op : null, Blob(dek, (byte)offset, payloadLength), T0.AddSeconds(offset));
 
     private static CdcAppendBatch Batch(CdcStreamDescriptor stream, long expectedHead, int count, long token = 1, long watermark = 100, long firstVersion = 1,
         IReadOnlyList<CdcRowImageWrite>? images = null, TableIdentifier? table = null, string dek = "dek1") =>
@@ -172,21 +172,6 @@ public abstract partial class CdcStreamsContract : GovernanceContractBase
         }
     }
 
-    /// <summary>SEC-CDC99-01: the before-image tenant of a tenant move is persisted next to the event tenant.</summary>
-    [RequiresContainerRuntimeFact]
-    public async Task Append_PersistsPriorTenantId()
-    {
-        if (!Store.IsAvailable) return;
-        var store = Store.CdcStreams;
-        var s = await store.EnsureStreamAsync(Source, Orders);
-        var moved = Ev(s.Id, 1, 1, prior: "tenant-a", op: CdcOperation.Update);
-        var plain = Ev(s.Id, 2, 2, prior: null, op: CdcOperation.Update);
-
-        await store.AppendAsync(new CdcAppendBatch(s.Id, Source, Orders, 1, 0, 5, [moved, plain], []));
-
-        var read = (await store.ReadAsync(s.Id, 1, 10)).Events;
-    }
-
     [RequiresContainerRuntimeFact]
     public async Task Append_WrongExpectedHead_Conflicts_AndWritesNothing()
     {
@@ -195,7 +180,7 @@ public abstract partial class CdcStreamsContract : GovernanceContractBase
         var s = await store.EnsureStreamAsync(Source, Orders);
         await store.AppendAsync(Batch(s, 0, 2, watermark: 10));
 
-        var stale = Batch(s, 0, 3, watermark: 999, images: []);
+        var stale = Batch(s, 0, 3, watermark: 999, images: [new CdcRowImageWrite(Fp(1), Blob("img", 1), 1)]);
         await Should.ThrowAsync<CdcStreamConflictException>(() => store.AppendAsync(stale));
 
         var loaded = await store.GetStreamAsync(s.Id);
@@ -273,8 +258,8 @@ public abstract partial class CdcStreamsContract : GovernanceContractBase
         var gapOffset = new CdcAppendBatch(s.Id, Source, Orders, 1, 0, 1, [Ev(s.Id, 2, 1)], []);
         var gapKind = new CdcAppendBatch(s.Id, Source, Orders, 1, 0, 1, [Ev(s.Id, 1, 1, kind: CdcStreamEventKind.Gap)], []);
         var foreign = new CdcAppendBatch(s.Id, Source, Orders, 1, 0, 1, [Ev(CdcStreamId.New(), 1, 1)], []);
-        var badFingerprint = new CdcAppendBatch(s.Id, Source, Orders, 1, 0, 1, [Ev(s.Id, 1, 1)], []);
-        var badImageOffset = new CdcAppendBatch(s.Id, Source, Orders, 1, 0, 1, [Ev(s.Id, 1, 1)], []);
+        var badFingerprint = new CdcAppendBatch(s.Id, Source, Orders, 1, 0, 1, [Ev(s.Id, 1, 1)], [new CdcRowImageWrite([1, 2, 3], Blob("i", 1), 1)]);
+        var badImageOffset = new CdcAppendBatch(s.Id, Source, Orders, 1, 0, 1, [Ev(s.Id, 1, 1)], [new CdcRowImageWrite(Fp(1), Blob("i", 1), 2)]);
 
         foreach (var bad in new[] { gapOffset, gapKind, foreign, badFingerprint, badImageOffset })
         {
@@ -292,6 +277,9 @@ public abstract partial class CdcStreamsContract : GovernanceContractBase
         var s = await store.EnsureStreamAsync(Source, Orders);
         await store.AppendAsync(Batch(s, 0, 3, images:
         [
+            new CdcRowImageWrite(Fp(1), Blob("img", 1), 1),
+            new CdcRowImageWrite(Fp(2), Blob("img", 2), 2),
+            new CdcRowImageWrite(Fp(1), Blob("img", 3), 3),
         ]));
 
         var images = (await store.GetRowImagesAsync(s.Id, [Fp(1), Fp(2), Fp(3)])).ToDictionary(i => i.KeyFingerprint[0]);
@@ -303,6 +291,8 @@ public abstract partial class CdcStreamsContract : GovernanceContractBase
 
         await store.AppendAsync(Batch(s, 3, 2, images:
         [
+            new CdcRowImageWrite(Fp(1), null, 4),
+            new CdcRowImageWrite(Fp(2), Blob("img", 9), 5),
         ]));
 
         var after = (await store.GetRowImagesAsync(s.Id, [Fp(1), Fp(2)])).ToList();
@@ -318,7 +308,7 @@ public abstract partial class CdcStreamsContract : GovernanceContractBase
         var store = Store.CdcStreams;
         var a = await store.EnsureStreamAsync(Source, Orders);
         var b = await store.EnsureStreamAsync(Source, Invoices);
-        await store.AppendAsync(Batch(a, 0, 1, images: []));
+        await store.AppendAsync(Batch(a, 0, 1, images: [new CdcRowImageWrite(Fp(1), Blob("img", 1), 1)]));
 
         (await store.GetRowImagesAsync(b.Id, [Fp(1)])).ShouldBeEmpty();
         (await store.GetRowImagesAsync(a.Id, [])).ShouldBeEmpty();
@@ -652,7 +642,7 @@ public abstract partial class CdcStreamsContract : GovernanceContractBase
         var streams = Store.CdcStreams;
         var a = await streams.EnsureStreamAsync(Source, Orders);
         var b = await streams.EnsureStreamAsync(Source, Invoices);
-        await streams.AppendAsync(Batch(a, 0, 2, images: []));
+        await streams.AppendAsync(Batch(a, 0, 2, images: [new CdcRowImageWrite(Fp(1), Blob("img", 1), 1)]));
 
         (await streams.ReadAsync(b.Id, 1, 100)).Events.ShouldBeEmpty();
         (await streams.GetRowImagesAsync(b.Id, [Fp(1)])).ShouldBeEmpty();
@@ -668,7 +658,7 @@ public abstract partial class CdcStreamsContract : GovernanceContractBase
         var streams = Store.CdcStreams;
         var a = await streams.EnsureStreamAsync(Source, Orders);
         var b = await streams.EnsureStreamAsync(Source, Invoices);
-        await streams.AppendAsync(Batch(a, 0, 3, images: []));
+        await streams.AppendAsync(Batch(a, 0, 3, images: [new CdcRowImageWrite(Fp(1), Blob("img", 1), 1)]));
 
         // An event of another stream inside a batch is refused; purge, status and image purge of stream b never touch stream a.
         var foreign = new CdcAppendBatch(a.Id, Source, Orders, 1, 3, 1, [Ev(b.Id, 4, 4)], []);
@@ -757,7 +747,7 @@ public abstract partial class CdcStreamsContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var streams = Store.CdcStreams;
         var s = await streams.EnsureStreamAsync(Source, Orders);
-        await streams.AppendAsync(Batch(s, 0, 6, images: []));
+        await streams.AppendAsync(Batch(s, 0, 6, images: [new CdcRowImageWrite(Fp(1), Blob("img", 1), 1)]));
 
         (await streams.PurgeAsync(s.Id, 4, 100, 1)).ShouldBe(4);
         (await streams.PurgeImagesAsync(s.Id, 100)).ShouldBe(1);

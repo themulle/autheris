@@ -85,7 +85,6 @@ internal sealed class MyActiveConsentsHarness
             {
                 new Claim(ClaimTypes.PrimarySid, sid),
                 new Claim(ClaimTypes.NameIdentifier, sid),
-                new Claim("tenant_id"),
                 GroupResolutionClaims.CreateMarker(),
                 GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete),
             }

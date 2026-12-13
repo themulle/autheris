@@ -50,7 +50,6 @@ public sealed class PluginEnrichmentTests
         var identity = new ClaimsIdentity(
         [
             new Claim("sub", "S-1-5-21-1-2-3-1001"),
-            new Claim("tenant_id", "tenant-a"),
             new Claim(ClaimTypes.Role, "Analyst"),
             IdentityClaimIssuers.CreateGroupSidClaim(TokenGroup),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete),
@@ -120,7 +119,7 @@ public sealed class PluginEnrichmentTests
         // The MCP caller is built from the data-plane members of the security context.
         var session = new McpSessionContext(
             "s", "principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, context.UserSid.Value,
-            context.Roles.Concat(context.ClusterRoles).ToList(), context.GroupSids.Select(g => g.Value).ToList());
+            context.Roles.ToList(), context.GroupSids.Select(g => g.Value).ToList());
         var principal = McpProtocolHandler.BuildPrincipalFromSession(session)!;
 
         principal.GetGroupSids().ShouldNotContain(new Sid(EnrichedGroup));

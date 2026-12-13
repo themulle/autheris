@@ -41,7 +41,6 @@ internal static class SourceTestSupport
             new(ClaimTypes.PrimarySid, sid),
             new("sub", sid),
             new("oid", sid),
-            new("tenant_id"),
             new(ClaimTypes.Role, role),
             new("roles", role),
         };
@@ -75,27 +74,12 @@ public sealed class HitLInboxSourceTests
     }
 
     [Fact]
-    public async Task NeverQueriesAllTenants_PassesOwnTenant()
-    {
-        // SEC-1621-10: the service treats a null or empty tenant as "all tenants"; the source must always pass the caller's own.
-        var (ctx, hitl, _) = Build("GovernanceAdmin", true, "sales.dbo.orders");
-        hitl.All.Add(Ticket("own", Orders));
-        hitl.All.Add(Ticket("foreign", Orders));
-
-        var result = await new HitLInboxSource().ListAsync(ctx, 500, CancellationToken.None);
-
-        hitl.QueriedTenants.ShouldBe([]);
-        result.Items.Select(i => i.Id).ShouldBe(["own"]);
-    }
-
-    [Fact]
-    public async Task TableApprover_SeesOnlyOwnedTables_NeverForeignTenant()
+    public async Task TableApprover_SeesOnlyOwnedTables()
     {
         var (ctx, hitl, ownership) = Build("GovernanceAdmin", true, "sales.dbo.orders");
         hitl.All.Add(Ticket("t-orders-1", Orders, 1));
         hitl.All.Add(Ticket("t-orders-2", Orders, 2));
         hitl.All.Add(Ticket("t-payroll", Payroll, 3));
-        hitl.All.Add(Ticket("t-foreign", Orders, 0));
 
         var result = await new HitLInboxSource().ListAsync(ctx, 500, CancellationToken.None);
 
@@ -113,12 +97,12 @@ public sealed class HitLInboxSourceTests
         var (consumer, hitl, _) = Build("Consumer", true, "sales.dbo.orders");
         hitl.All.Add(Ticket("t-1", Orders));
         (await new HitLInboxSource().ListAsync(consumer, 500, CancellationToken.None)).Items.ShouldBeEmpty();
-        hitl.QueriedTenants.ShouldBeEmpty();
+        hitl.Queries.ShouldBe(0);
 
         var (disabled, hitl2, _) = Build("GovernanceAdmin", false, "sales.dbo.orders");
         hitl2.All.Add(Ticket("t-1", Orders));
         (await new HitLInboxSource().ListAsync(disabled, 500, CancellationToken.None)).Items.ShouldBeEmpty();
-        hitl2.QueriedTenants.ShouldBeEmpty();
+        hitl2.Queries.ShouldBe(0);
     }
 
     [Fact]
@@ -163,7 +147,7 @@ public sealed class HitLInboxSourceTests
     {
         public List<HitLApprovalTicket> All { get; } = [];
 
-        public List<string?> QueriedTenants { get; } = [];
+        public int Queries { get; private set; }
 
         public Task<HitLApprovalResult> RequestStepUpApprovalAsync(string toolName, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default) =>
             throw new NotSupportedException();
@@ -180,11 +164,10 @@ public sealed class HitLInboxSourceTests
         public Task<HitLApprovalTicket?> GetTicketAsync(string approvalId, CancellationToken ct = default) =>
             Task.FromResult(All.FirstOrDefault(t => t.ApprovalId == approvalId));
 
-        // Like the real service: a null or empty tenant means every tenant.
         public IReadOnlyList<HitLApprovalTicket> GetPendingTickets()
         {
-            QueriedTenants.Add(tenantId);
-            return All.Where(t => true).ToList();
+            Queries++;
+            return [.. All];
         }
     }
 }
@@ -216,14 +199,13 @@ public sealed class ClassificationInboxSourceTests
     }
 
     [Fact]
-    public async Task GovernanceReviewer_SeesOwnTenantNewestFirst_NeverForeign()
+    public async Task GovernanceReviewer_SeesPendingNewestFirst()
     {
         var (admin, store) = Build("GovernanceAdmin");
         var older = Proposal("orders", null, 10);
         var newer = Proposal("invoices", null, 1);
         await store.SaveProposalAsync(older);
         await store.SaveProposalAsync(newer);
-        await store.SaveProposalAsync(Proposal("payroll"));
 
         var result = await new ClassificationInboxSource().ListAsync(admin, 500, CancellationToken.None);
 
@@ -263,7 +245,7 @@ public sealed class ManifestInboxSourceTests
     [Fact]
     public async Task NonGovernanceAdmin_Empty_OwnSubmissionsExcluded()
     {
-        var (it, itRepo) = await BuildAsync("TenantAdmin");
+        var (it, itRepo) = await BuildAsync("GatewayAdmin");
         await itRepo.CreateAsync(Pending("S-1-5-21-IT", "a"));
         (await new ManifestInboxSource().ListAsync(it, 500, CancellationToken.None)).Items.ShouldBeEmpty();
 
@@ -271,7 +253,6 @@ public sealed class ManifestInboxSourceTests
         var foreign = Pending("S-1-5-21-IT", "theirs");
         await dgRepo.CreateAsync(foreign);
         await dgRepo.CreateAsync(Pending(Admin, "mine"));
-        await dgRepo.CreateAsync(Pending("S-1-5-21-IT", "other-tenant"));
 
         var result = await new ManifestInboxSource().ListAsync(dg, 500, CancellationToken.None);
 
@@ -338,7 +319,7 @@ public sealed class DbtInboxSourceTests
     }
 
     [Fact]
-    public async Task NonClusterAdmin_Skipped()
+    public async Task NonGatewayAdmin_Skipped()
     {
         var steward = Build("GovernanceAdmin", Proposal("orders", 1));
 
@@ -349,9 +330,9 @@ public sealed class DbtInboxSourceTests
     }
 
     [Fact]
-    public async Task ClusterAdmin_SeesPendingProposals_TableOnly()
+    public async Task GatewayAdmin_SeesPendingProposals_TableOnly()
     {
-        var admin = Build("ClusterAdmin", Proposal("orders", 5), Proposal("invoices", 1));
+        var admin = Build("GatewayAdmin", Proposal("orders", 5), Proposal("invoices", 1));
 
         var result = await new DbtInboxSource().ListAsync(admin, 500, CancellationToken.None);
 
@@ -363,7 +344,7 @@ public sealed class DbtInboxSourceTests
     [Fact]
     public async Task MissingRepository_Skips()
     {
-        var ctx = SourceTestSupport.Http(new ServiceCollection(), "S-1-5-21-ROOT", "ClusterAdmin");
+        var ctx = SourceTestSupport.Http(new ServiceCollection(), "S-1-5-21-ROOT", "GatewayAdmin");
 
         (await new DbtInboxSource().ListAsync(ctx, 500, CancellationToken.None)).Items.ShouldBeEmpty();
     }
@@ -392,7 +373,7 @@ public sealed class ConsentInboxSourceTests
 
     private static DefaultHttpContext Http(PermissionInboxService service, string sid, bool app = false, params Sid[] groups)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid) };
         if (app)
         {
             claims.Add(new Claim("idtyp", "app"));
@@ -584,14 +565,6 @@ public sealed class ProfileAssignmentInboxSourceTests
     }
 
     [Fact]
-    public async Task NeverCrossesTenant()
-    {
-        var repo = await SeedAsync("p1", ["sales.public.orders"], Pending(Guid.NewGuid(), "grp"));
-
-        (await new ProfileAssignmentInboxSource().ListAsync(Build(repo), 500, CancellationToken.None)).Items.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task StoreFailure_Propagates_503()
     {
         var repo = NSubstitute.Substitute.For<IAccessProfileRepository>();
@@ -659,7 +632,7 @@ public sealed class ProfileAssignmentInboxSourceTests
     {
         var spy = NSubstitute.Substitute.For<IAccessProfileRepository>();
         spy.ListPendingAssignmentsAsync(Arg.Any<int>(), Arg.Any<PendingAssignmentKey?>(), Arg.Any<CancellationToken>())
-            .Returns(ci => inner.ListPendingAssignmentsAsync(ci.ArgAt<int>(1), ci.ArgAt<PendingAssignmentKey?>(2), ci.ArgAt<CancellationToken>(3)));
+            .Returns(ci => inner.ListPendingAssignmentsAsync(ci.ArgAt<int>(0), ci.ArgAt<PendingAssignmentKey?>(1), ci.ArgAt<CancellationToken>(2)));
         return spy;
     }
 
@@ -748,8 +721,8 @@ public sealed class ProfileAssignmentInboxSourceTests
         spy.ListPendingAssignmentsAsync(Arg.Any<int>(), Arg.Any<PendingAssignmentKey?>(), Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                seen.Add(ci.ArgAt<PendingAssignmentKey?>(2));
-                return inner.ListPendingAssignmentsAsync(ci.ArgAt<int>(1), ci.ArgAt<PendingAssignmentKey?>(2), ci.ArgAt<CancellationToken>(3));
+                seen.Add(ci.ArgAt<PendingAssignmentKey?>(1));
+                return inner.ListPendingAssignmentsAsync(ci.ArgAt<int>(0), ci.ArgAt<PendingAssignmentKey?>(1), ci.ArgAt<CancellationToken>(2));
             });
 
         await new ProfileAssignmentInboxSource().ListAsync(Build(spy), 500, CancellationToken.None);

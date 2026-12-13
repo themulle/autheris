@@ -202,13 +202,13 @@ public sealed class RowPolicyParameterTests
 
         // Missing required parameters deny on compile/evaluation
         Should.Throw<VirtualFilterBindingException>(() =>
-            builder.BuildTyped(filter, binding, OrdersTable(), DatabaseDialect.PostgreSql, "__p_", null, null))
+            builder.BuildTyped(filter, binding, OrdersTable(), DatabaseDialect.PostgreSql, "__p_", null))
             .Code.ShouldBe(VirtualFilterErrorCodes.RowPolicyParameterInvalid);
 
         // Mistyped runtime parameter denies on evaluation
         var badSqlValues = new Dictionary<string, JsonElement> { ["limit_id"] = JsonOf("wrong-type") };
         Should.Throw<VirtualFilterBindingException>(() =>
-            SqlFilterCompiler.CompileTyped(sqlFilter, DatabaseDialect.PostgreSql, FastSqlEngine.Default, "__p_", null, badSqlValues))
+            SqlFilterCompiler.CompileTyped(sqlFilter, DatabaseDialect.PostgreSql, FastSqlEngine.Default, "__p_", badSqlValues))
             .Code.ShouldBe(VirtualFilterErrorCodes.RowPolicyParameterInvalid);
     }
 }

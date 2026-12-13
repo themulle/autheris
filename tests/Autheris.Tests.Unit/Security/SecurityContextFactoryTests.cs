@@ -29,17 +29,15 @@ public sealed class SecurityContextFactoryTests
         ctx.ShouldNotBeNull();
         ctx.IsAuthenticated.ShouldBeFalse();
         ctx.UserSid.Value.ShouldBe("ANONYMOUS");
-        Should.Throw<Autheris.Domain.Exceptions.TenantUnresolvedException>(() => ctx.TenantId);
     }
 
     [Fact]
-    public void AuthenticatedContext_WithTenantClaim_ResolvesCorrectly()
+    public void AuthenticatedContext_ResolvesCorrectly()
     {
         var httpContext = new DefaultHttpContext();
         var identity = new ClaimsIdentity(new[]
         {
             new Claim("sub", "S-1-5-21-USER1"),
-            new Claim("tenant_id", "tenant-alpha"),
             new Claim(ClaimTypes.Role, "DataViewer")
         }, "Bearer");
         httpContext.User = new ClaimsPrincipal(identity);
@@ -50,81 +48,11 @@ public sealed class SecurityContextFactoryTests
         ctx.IsAuthenticated.ShouldBeTrue();
         ctx.UserSid.Value.ShouldBe("S-1-5-21-USER1");
         ctx.Roles.ShouldContain("DataViewer");
-        ctx.IsClusterAdmin.ShouldBeFalse();
+        ctx.IsGatewayAdmin.ShouldBeFalse();
     }
 
     [Fact]
-    public void CrossTenantHeader_MatchingClaim_Succeeds()
-    {
-        var httpContext = new DefaultHttpContext();
-        httpContext.Request.Headers["X-Tenant-ID"] = "tenant-alpha";
-        var identity = new ClaimsIdentity(new[]
-        {
-            new Claim("sub", "S-1-5-21-USER1"),
-            new Claim("tenant_id", "tenant-alpha"),
-            new Claim(ClaimTypes.Role, "GatewayAdmin")
-        }, "Bearer");
-        httpContext.User = new ClaimsPrincipal(identity);
-
-        var ctx = SecurityContextFactory.CreateFromHttpContext(httpContext);
-        ctx.Roles.ShouldContain("GatewayAdmin");
-    }
-
-    [Fact]
-    public void CrossTenantHeader_MismatchingClaim_NonClusterAdmin_ThrowsSecurityException()
-    {
-        var httpContext = new DefaultHttpContext();
-        httpContext.Request.Headers["X-Tenant-ID"] = "tenant-beta";
-        var identity = new ClaimsIdentity(new[]
-        {
-            new Claim("sub", "S-1-5-21-USER1"),
-            new Claim("tenant_id", "tenant-alpha"),
-            new Claim(ClaimTypes.Role, "GatewayAdmin") // Tenant admin cannot cross tenant boundaries
-        }, "Bearer");
-        httpContext.User = new ClaimsPrincipal(identity);
-
-        var ex = Should.Throw<SecurityException>(() => SecurityContextFactory.CreateFromHttpContext(httpContext));
-        ex.Message.ShouldContain("Cross-tenant access forbidden");
-    }
-
-    [Fact]
-    public void CrossTenantHeader_MismatchingClaim_ClusterAdmin_Allowed()
-    {
-        var httpContext = new DefaultHttpContext();
-        httpContext.Request.Headers["X-Tenant-ID"] = "tenant-beta";
-        var identity = new ClaimsIdentity(new[]
-        {
-            new Claim("sub", "S-1-5-21-ADMIN"),
-            new Claim("tenant_id", "tenant-alpha"),
-            new Claim(ClaimTypes.Role, "ClusterAdmin")
-        }, "Bearer");
-        httpContext.User = new ClaimsPrincipal(identity);
-
-        var ctx = SecurityContextFactory.CreateFromHttpContext(httpContext);
-        ctx.IsClusterAdmin.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void ForwardAuth_ClusterAdminRole_IgnoredInClusterScope()
-    {
-        var httpContext = new DefaultHttpContext();
-        httpContext.Request.Headers["X-Tenant-ID"] = "tenant-beta";
-        // User authenticated via ForwardAuth claims ClusterAdmin in header
-        var identity = new ClaimsIdentity(new[]
-        {
-            new Claim("sub", "S-1-5-21-FORWARD-USER"),
-            new Claim("tenant_id", "tenant-alpha"),
-            new Claim(ClaimTypes.Role, "ClusterAdmin")
-        }, "ForwardAuth");
-        httpContext.User = new ClaimsPrincipal(identity);
-
-        // SecurityContextFactory drops ClusterAdmin when scheme is ForwardAuth
-        var ex = Should.Throw<SecurityException>(() => SecurityContextFactory.CreateFromHttpContext(httpContext));
-        ex.Message.ShouldContain("Cross-tenant access forbidden");
-    }
-
-    [Fact]
-    public async Task SecurityContextResolutionMiddleware_SetsBothContextItemKeys()
+    public async Task SecurityContextResolutionMiddleware_SetsTheContextItemKey()
     {
         var httpContext = new DefaultHttpContext();
         var services = new ServiceCollection();
@@ -134,8 +62,7 @@ public sealed class SecurityContextFactoryTests
         httpContext.RequestServices = services.BuildServiceProvider();
         var identity = new ClaimsIdentity(new[]
         {
-            new Claim("sub", "S-1-5-21-USER2"),
-            new Claim("tenant_id", "tenant-gamma")
+            new Claim("sub", "S-1-5-21-USER2")
         }, "Bearer");
         httpContext.User = new ClaimsPrincipal(identity);
 
@@ -153,8 +80,7 @@ public sealed class SecurityContextFactoryTests
         httpContext.Items.ContainsKey(SecurityPrincipalContext.ItemKey).ShouldBeTrue();
         httpContext.Items[SecurityPrincipalContext.ItemKey].ShouldBeOfType<SecurityPrincipalContext>();
         var secCtx = (SecurityPrincipalContext)httpContext.Items[SecurityPrincipalContext.ItemKey]!;
-
-        httpContext.Items.ContainsKey(SecurityPrincipalContext.TenantIdItemKey).ShouldBeTrue();
+        secCtx.UserSid.Value.ShouldBe("S-1-5-21-USER2");
     }
 
     [Fact]
@@ -163,29 +89,25 @@ public sealed class SecurityContextFactoryTests
         var httpContext = new DefaultHttpContext();
         httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
-            new Claim(ClaimTypes.Name, "Alice Display Name"),
-            new Claim("tenant_id", "tenant-alpha")
+            new Claim(ClaimTypes.Name, "Alice Display Name")
         }, "Bearer", ClaimTypes.Name, ClaimTypes.Role));
 
         Should.Throw<UnauthorizedAccessException>(() => SecurityContextFactory.CreateFromHttpContext(httpContext));
     }
 
     [Theory]
-    [InlineData("GatewayAdmin")]
-    [InlineData("PlatformAdmin")]
     [InlineData("tenant-alpha:ClusterAdmin")]
-    public void RV_03_AdminAliasesAndPrefixedRoles_AreNotClusterAdmins(string role)
+    [InlineData("tenant-alpha:GatewayAdmin")]
+    public void RV_03_PrefixedAdminRoles_AreNotGatewayAdmins(string role)
     {
         var httpContext = new DefaultHttpContext();
-        httpContext.Request.Headers["X-Tenant-ID"] = "tenant-beta";
         httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
             new Claim("sub", "S-1-5-21-USER9"),
-            new Claim("tenant_id", "tenant-alpha"),
             new Claim(ClaimTypes.Role, role)
         }, "Bearer"));
 
-        Should.Throw<SecurityException>(() => SecurityContextFactory.CreateFromHttpContext(httpContext));
+        SecurityContextFactory.CreateFromHttpContext(httpContext).IsGatewayAdmin.ShouldBeFalse();
         GatewayAdminPolicy.IsGatewayAdmin(httpContext.User).ShouldBeFalse();
     }
 
@@ -211,7 +133,7 @@ public sealed class SecurityContextFactoryTests
         const string Marker = "marker-justification-value";
         var httpContext = new DefaultHttpContext();
         httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("sub", "S-1-5-21-USER1"), new Claim("tenant_id", "tenant-alpha")], "Bearer"));
+            [new Claim("sub", "S-1-5-21-USER1")], "Bearer"));
         httpContext.Request.Headers[headerName] = Marker;
 
         var ctx = SecurityContextFactory.CreateFromHttpContext(httpContext);
@@ -233,7 +155,6 @@ public sealed class SecurityContextFactoryTests
         var raw = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim("sub", "S-1-5-21-USER1"),
-            new Claim("tenant_id", "tenant-alpha"),
             new Claim("groups", "S-1-5-21-GROUP1"),
             new Claim(ClaimTypes.Role, "DataViewer")
         ], "Bearer"));
@@ -258,7 +179,6 @@ public sealed class SecurityContextFactoryTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim("sub", "S-1-5-21-USER1"),
-            new Claim("tenant_id", "tenant-alpha"),
             new Claim("groups", "S-1-5-21-GROUP1")
         ], "Bearer"));
 
@@ -268,109 +188,5 @@ public sealed class SecurityContextFactoryTests
         fromHttp.GroupResolutionStatus.ShouldBe(Autheris.Domain.Identity.GroupResolutionStatus.Degraded);
         fromHttp.Principal.ShouldBeSameAs(principal);
         fromHttp.Claims.ShouldNotBeNull();
-    }
-
-    private static DefaultHttpContext HttpWith(string role, params string[] headerValues)
-    {
-        var httpContext = new DefaultHttpContext();
-        if (headerValues.Length > 0)
-        {
-            httpContext.Request.Headers["X-Tenant-ID"] = new Microsoft.Extensions.Primitives.StringValues(headerValues);
-        }
-
-        var claims = new List<Claim> { new("sub", "S-1-5-21-HDR"), new(ClaimTypes.Role, role) };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
-
-        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
-        return httpContext;
-    }
-
-    [Fact]
-    public void NonClusterAdmin_ForeignHeader_Throws()
-    {
-        // SEC-1625-05
-        var http = HttpWith("TenantAdmin", "tenant-beta");
-
-        var ex = Should.Throw<CrossTenantHeaderException>(() => SecurityContextFactory.CreateFromHttpContext(http));
-
-        ex.Reason.ShouldBe();
-        ex.HomeTenant!.Value.Value.ShouldBe("tenant-alpha");
-        ex.Message.ShouldNotContain("tenant-beta");
-    }
-
-    [Fact]
-    public void NonClusterAdmin_OwnTenantHeader_IsNoOp()
-    {
-        // SEC-1625-06
-        var ctx = SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", "tenant-alpha"));
-    }
-
-    [Fact]
-    public void OwnTenantHeader_DifferentCase_KeepsClaimSpelling()
-    {
-        // SEC-1625-06
-        var ctx = SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", "TENANT-Alpha"));
-    }
-
-    [Fact]
-    public void ClusterAdmin_ReservedHeader_Is400NotException()
-    {
-        // SEC-1625-03: the factory refuses with the argument exception the middleware answers as 400 INVALID_TENANT_ID; never the claim tenant.
-        Should.Throw<InvalidTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "_platform")));
-        typeof(InvalidTenantHeaderException).BaseType.ShouldBe(typeof(ArgumentException));
-    }
-
-    [Theory]
-    [InlineData("bad id!")]
-    [InlineData("a,b")]
-    [InlineData("../x")]
-    public void ClusterAdmin_InvalidHeader_Is400NotException(string header)
-    {
-        // SEC-1625-03
-        Should.Throw<InvalidTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", header)));
-    }
-
-    [Fact]
-    public void MultiValueHeader_IsRejected()
-    {
-        // SEC-1625-04: no comma-joined value, no first-wins
-        Should.Throw<InvalidTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant-beta", "tenant-gamma")));
-
-        var denied = Should.Throw<CrossTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", "tenant-alpha", "tenant-alpha")));
-        denied.Reason.ShouldBe();
-    }
-
-    [Fact]
-    public void OverlongOrWhitespaceHeader_IsRejected()
-    {
-        // SEC-1625-04
-        Should.Throw<InvalidTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", new string('a', 65))));
-        Should.Throw<InvalidTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant beta")));
-        Should.Throw<InvalidTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant\u0001beta")));
-
-        var invalid = Should.Throw<CrossTenantHeaderException>(() =>
-            SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin", new string('a', 65))));
-        invalid.Reason.ShouldBe();
-
-        // a whitespace-only header is absent
-        var absent = SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "   "));
-    }
-
-    [Fact]
-    public void HomeTenant_SetFromClaim()
-    {
-        // SEC-1625-09
-        var overridden = SecurityContextFactory.CreateFromHttpContext(HttpWith("ClusterAdmin", "tenant-beta"));
-
-        var plain = SecurityContextFactory.CreateFromHttpContext(HttpWith("TenantAdmin"));
     }
 }

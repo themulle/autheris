@@ -10,11 +10,11 @@ using TrinoSqlEngine;
 
 namespace Autheris.Tests.Unit.Products;
 
-/// <summary>Tenant-scoped in-memory product store with the version semantics of the SQL store.</summary>
+/// <summary>In-memory product store with the version semantics of the SQL store.</summary>
 internal sealed class InMemoryDataProductRepository : IDataProductRepository, IOnDemandProductStore
 {
-    private readonly Dictionary<(string Tenant, string Schema, string Name), DataProduct> _products = [];
-    private readonly Dictionary<(string Tenant, Guid Product), List<DataProductVersion>> _versions = [];
+    private readonly Dictionary<(string Schema, string Name), DataProduct> _products = [];
+    private readonly Dictionary<Guid, List<DataProductVersion>> _versions = [];
 
     /// <summary>Number of keyed product lookups, so a test can prove a request was refused before any lookup.</summary>
     public int GetProductCalls { get; private set; }
@@ -29,23 +29,23 @@ internal sealed class InMemoryDataProductRepository : IDataProductRepository, IO
         Task.FromResult(_products.Values.FirstOrDefault(p => p.Id == productId));
 
     public Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<DataProduct>>(_products.Values.Where(p => true)
+        Task.FromResult<IReadOnlyList<DataProduct>>(_products.Values
             .OrderBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal)
             .Where(p => afterKey is null || string.CompareOrdinal($"{p.Schema}/{p.Name}", afterKey) > 0).Take(limit).ToList());
 
     public Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default)
     {
         var ordered = _products.Values.Where(p => p.Kind == DataProductKind.View && p.Load.Mode == LoadMode.Schedule && p.Status != DataProductStatus.Retired)
-            .OrderBy(p => p.Tenant.Value, StringComparer.Ordinal).ThenBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal);
-        var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Tenant.Value}/{p.Schema}/{p.Name}", $"{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
+            .OrderBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal);
+        var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Schema}/{p.Name}", $"{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
         return Task.FromResult<IReadOnlyList<DataProduct>>(page);
     }
 
     public Task<IReadOnlyList<DataProduct>> ListOnDemandProductsAsync(DataProduct? after, int limit, CancellationToken ct = default)
     {
         var ordered = _products.Values.Where(p => p.Kind == DataProductKind.View && p.Load.Mode == LoadMode.OnDemand && p.Status != DataProductStatus.Retired)
-            .OrderBy(p => p.Tenant.Value, StringComparer.Ordinal).ThenBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal);
-        var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Tenant.Value}/{p.Schema}/{p.Name}", $"{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
+            .OrderBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal);
+        var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Schema}/{p.Name}", $"{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
         return Task.FromResult<IReadOnlyList<DataProduct>>(page);
     }
 
@@ -277,7 +277,7 @@ internal sealed class ProductHarness
         });
 
         var catalog = Substitute.For<IProductCatalogColumns>();
-        catalog.GetColumnsAsync(default, default).ReturnsForAnyArgs(call => Task.FromResult(Columns(call.ArgAt<TableIdentifier>(1))));
+        catalog.GetColumnsAsync(default, default).ReturnsForAnyArgs(call => Task.FromResult(Columns(call.ArgAt<TableIdentifier>(0))));
 
         Authority = new ProductAuthorityService(ownership, Store);
         Service = new DataProductService(Store, Authority, catalog, FastSqlEngine.Default, ownership, Audit, Outbox, catalogStore: CatalogObjects, cursors: Cursors);

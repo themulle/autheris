@@ -83,7 +83,7 @@ public sealed class IntegrationGapBTests
         {
             claims.Add(new Claim("jti", jti));
         }
-        return new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth"));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
     private static (ISocketSession Session, IOperationMessagePayload Payload, DefaultHttpContext HttpContext, RecordingLifetimeFeature Lifetime) CreateSocketSession(string token)

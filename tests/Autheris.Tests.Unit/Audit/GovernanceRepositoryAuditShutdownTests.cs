@@ -636,11 +636,11 @@ public sealed class GovernanceRepositoryAuditShutdownTests
                     .Select(r => new object?[]
                     {
                         r.Id, r.OccurredAt, r.EventType, r.ActorSid, r.TargetTable, r.TargetColumn,
-                        r.Decision, r.TraceId, r.DetailsJson, r.PrevHash, r.EntryHash, r.Seq, r.TenantId
+                        r.Decision, r.TraceId, r.DetailsJson, r.PrevHash, r.EntryHash, r.Seq
                     })
                     .ToArray();
                 return Task.FromResult<DbDataReader>(new FakeAuditDbDataReader(
-                    ["id", "occurred_at", "event_type", "actor_sid", "target_table", "target_column", "decision", "trace_id", "details_json", "prev_hash", "entry_hash", "seq", "tenant_id"],
+                    ["id", "occurred_at", "event_type", "actor_sid", "target_table", "target_column", "decision", "trace_id", "details_json", "prev_hash", "entry_hash", "seq"],
                     rows));
             }
 

@@ -145,7 +145,6 @@ public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrante
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", userSid);
         client.DefaultRequestHeaders.Add("X-Test-Group-Sids", groupSid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
         client.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
 
         // Only the statements of this request count: the request carries its own W3C trace, so statements of the host's background

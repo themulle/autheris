@@ -492,11 +492,11 @@ public sealed class HttpOAuth2ClientCredentialsTests
         repo.Tables[table.Identifier.ToString()] = table;
 
         var audit = new RecordingAuditWriter();
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sid", "S-1-5-21-ADMIN"), new Claim("tid", "tenant-a")], "TestAuth"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sid", "S-1-5-21-ADMIN")], "TestAuth"));
 
         // Case 1: Token acquisition fails -> FailedStep = token_acquisition, upstream never called.
         int upstreamCalls = 0;
-        var failingTokenProvider = new FakeTokenProvider((_, _, _, _) =>
+        var failingTokenProvider = new FakeTokenProvider((_, _, _) =>
             throw new HttpOAuth2TokenException("OAuth2 token endpoint rejected the request (HTTP 401, error 'invalid_client').", "invalid_client", 401));
         var probeHandler = new StubHttpMessageHandler((req, _) =>
         {
@@ -529,7 +529,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
         upstreamCalls.ShouldBe(0);
 
         // Case 2: Token acquisition succeeds, upstream HEAD -> 405 -> GET preserves Bearer -> 403 -> FailedStep = upstream_probe.
-        var okTokenProvider = new FakeTokenProvider((_, _, _, _) => Task.FromResult("live-probe-token"));
+        var okTokenProvider = new FakeTokenProvider((_, _, _) => Task.FromResult("live-probe-token"));
         var testingFailUpstream = new DatasourceTestingService(
             repo,
             factory,
@@ -682,7 +682,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json) =>
         new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
-    private sealed class FakeTokenProvider(Func<HttpEndpointDescriptor, string?, bool, CancellationToken, Task<string>> handler)
+    private sealed class FakeTokenProvider(Func<HttpEndpointDescriptor, bool, CancellationToken, Task<string>> handler)
         : IHttpOAuth2TokenProvider
     {
         public Task<string> GetAccessTokenAsync(HttpEndpointDescriptor descriptor, bool forceRefresh = false, CancellationToken ct = default)

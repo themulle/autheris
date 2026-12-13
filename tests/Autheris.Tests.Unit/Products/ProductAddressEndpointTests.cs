@@ -32,7 +32,7 @@ public sealed partial class ProductAddressEndpointTests
     private static DefaultHttpContext Ctx(string? body = null, AuditContext? audit = null)
     {
         var services = new ServiceCollection().AddLogging().BuildServiceProvider();
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, ProductHarness.Alice.Value), new("tenant_id"), new(ClaimTypes.Role, "DataProductAdmin") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, ProductHarness.Alice.Value), new(ClaimTypes.Role, "DataProductAdmin") };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         var context = new DefaultHttpContext { User = principal, RequestServices = services, TraceIdentifier = "trace" };
         var security = SecurityPrincipalContext.FromPrincipal(principal) with
@@ -133,28 +133,15 @@ public sealed partial class ProductAddressEndpointTests
     }
 
     [Fact]
-    public async Task Get_ForeignTenantProduct_Returns404SameAsUnknown()
+    public async Task Get_UnknownAndBadGrammar_BodiesAreByteIdentical()
     {
         var h = await SeedAsync();
 
-        var foreign = await GetAsync(h, ProductAddress);
-        var unknown = await GetAsync(h, "sales.no_such_product");
-
-        foreign.Status.ShouldBe(StatusCodes.Status404NotFound);
-        unknown.ShouldBe(foreign);
-    }
-
-    [Fact]
-    public async Task Get_UnknownAndForeignTenant_BodiesAreByteIdentical()
-    {
-        var h = await SeedAsync();
-
-        var foreign = await GetAsync(h, ProductAddress);
         var unknown = await GetAsync(h, "sales.no_such_product");
         var badGrammar = await GetAsync(h, "sales.Bad-Name");
 
-        Encoding.UTF8.GetBytes(unknown.Body).ShouldBe(Encoding.UTF8.GetBytes(foreign.Body));
-        Encoding.UTF8.GetBytes(badGrammar.Body).ShouldBe(Encoding.UTF8.GetBytes(foreign.Body));
+        unknown.Status.ShouldBe(StatusCodes.Status404NotFound);
+        Encoding.UTF8.GetBytes(badGrammar.Body).ShouldBe(Encoding.UTF8.GetBytes(unknown.Body));
         badGrammar.Status.ShouldBe(StatusCodes.Status404NotFound);
     }
 

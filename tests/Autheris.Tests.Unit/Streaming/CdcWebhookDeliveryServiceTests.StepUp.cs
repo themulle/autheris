@@ -36,7 +36,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         f.Outbox.Rows.ShouldBeEmpty();
         // Dropped before the creator principal and the payload are built.
         f.Enforcer.Principals.ShouldBeEmpty();
-        f.StepUp.Calls.ShouldHaveSingleItem().ShouldBe((Orders, "tenant-a"));
+        f.StepUp.Calls.ShouldHaveSingleItem().ShouldBe(Orders);
     }
 
     [Fact]
@@ -201,7 +201,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
     {
         public HashSet<TableIdentifier> StepUpTables { get; } = [];
         public Exception? Throw { get; set; }
-        public List<(TableIdentifier Table, string? Tenant)> Calls { get; } = [];
+        public List<TableIdentifier> Calls { get; } = [];
 
         public ValueTask<bool> IsTableStepUpRestrictedAsync(
             TableIdentifier table, TableAccessDecision? decision, TableMetadata? metadata, CancellationToken ct = default)

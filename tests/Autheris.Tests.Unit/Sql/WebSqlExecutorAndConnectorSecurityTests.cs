@@ -61,7 +61,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, "S-1-5-21-WEBSQL-USER"),
-            new("tenant_id"),
             new("scp", "Sql.Write")
         };
         foreach (var role in roles)
@@ -90,8 +89,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
                 new TableColumn { ColumnName = "id", DataType = "int" },
                 new TableColumn { ColumnName = "name", DataType = "varchar" },
                 new TableColumn { ColumnName = "ssn", DataType = "varchar" },
-                new TableColumn { ColumnName = "region", DataType = "varchar" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+                new TableColumn { ColumnName = "region", DataType = "varchar" }
             ],
             ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
             {
@@ -110,7 +108,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
             [
                 new TableColumn { ColumnName = "id", DataType = "int" },
                 new TableColumn { ColumnName = "amount", DataType = "decimal" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+                new TableColumn { ColumnName = "region", DataType = "varchar" }
             ]
         };
     }
@@ -248,8 +246,8 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
             ValidTo = DateTimeOffset.UtcNow.AddDays(1),
             WriteRules =
             [
-                new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "amount", "tenant_id"], WriteRowScope.AllRows),
-                new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["id", "amount", "tenant_id"], WriteRowScope.AllRows),
+                new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "amount", "region"], WriteRowScope.AllRows),
+                new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["id", "amount", "region"], WriteRowScope.AllRows),
                 new WriteRule(Guid.NewGuid(), WriteOperation.Delete, [], WriteRowScope.AllRows)
             ]
         };
@@ -288,13 +286,12 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
     }
 
     [Fact]
-    public async Task C01_GovernedTableSelect_StillWorks_WithTenantFilter()
+    public async Task C01_GovernedTableSelect_StillWorks()
     {
         var service = CreateService();
 
         var compiled = await service.CompileAsync("SELECT id, name FROM employees", CreateUser());
 
-        compiled.ShouldBindTenant();
         compiled.Sql.ShouldContain("LIMIT 100");
     }
 
@@ -362,7 +359,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
 
         compiled.CountOfValue(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Policy, "EU").ShouldBe(1);
         compiled.Sql.ShouldNotContain("EU");
-        compiled.ShouldBindTenant();
     }
 
     [Fact]
@@ -383,8 +379,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
             ["id"] = ColumnAccessLevel.Clear,
             ["name"] = ColumnAccessLevel.Clear,
             ["ssn"] = ColumnAccessLevel.Clear,
-            ["region"] = ColumnAccessLevel.Clear,
-            ["tenant_id"] = ColumnAccessLevel.Clear
+            ["region"] = ColumnAccessLevel.Clear
         }));
         var service = CreateService(consentResolution: consent);
 
@@ -625,7 +620,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
     }
 
     // =========================================================================
-    // M-20: DML authorization and WITH CHECK against the caller's tenant
+    // M-20: DML authorization
     // =========================================================================
 
     [Fact]
@@ -638,34 +633,11 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
     }
 
     [Fact]
-    public async Task M20_Insert_IntoLibraryDefaultTenant42_IsRejected()
+    public async Task M20_Insert_WithWriteGrant_IsAccepted()
     {
         var service = CreateService(options: CreateOptions(allowDml: true));
 
-        // X1: a literal tenant value that is not the caller's is rejected by the compiler (typed SecurityException, SQL_POLICY_VIOLATION).
-        var ex = await Should.ThrowAsync<System.Security.SecurityException>(() =>
-            service.RewriteSqlAsync("INSERT INTO orders (id, amount, tenant_id) VALUES (1, 10, '42')", CreateUser("WebSqlWriter")));
-        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
-        mapped.Code.ShouldBe("SQL_POLICY_VIOLATION");
-    }
-
-    [Fact]
-    public async Task M20_Insert_WithoutTenantColumn_IsRejected()
-    {
-        var service = CreateService(options: CreateOptions(allowDml: true));
-
-        var ex = await Should.ThrowAsync<System.Security.SecurityException>(() =>
-            service.RewriteSqlAsync("INSERT INTO orders (id, amount) VALUES (1, 10)", CreateUser("WebSqlWriter")));
-        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
-        mapped.Code.ShouldBe("SQL_POLICY_VIOLATION");
-    }
-
-    [Fact]
-    public async Task M20_Insert_IntoOwnTenant_WithWriterRole_IsAccepted()
-    {
-        var service = CreateService(options: CreateOptions(allowDml: true));
-
-        var compiled = await service.CompileAsync("INSERT INTO orders (id, amount, tenant_id) VALUES (1, 10, 'tenant_a')", CreateUser("WebSqlWriter"));
+        var compiled = await service.CompileAsync("INSERT INTO orders (id, amount, region) VALUES (1, 10, 'west')", CreateUser("WebSqlWriter"));
 
         compiled.Sql.ShouldContain("INSERT");
         compiled.StatementClass.ShouldBe(TrinoSqlEngine.Ast.Emit.SqlStatementClass.Insert);
@@ -1152,48 +1124,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
 
     #endregion
 
-    #region D-6 Tenant Identity Sanitization Tests
-
-    [Fact]
-    public async Task SqlTableReadExecutor_InvalidTenantClaim_ThrowsForbiddenWithGenericMessage()
-    {
-        var executor = new SqlTableReadExecutor(
-            new Autheris.Application.DataSources.Services.GovernedTableReadPlanner(),
-            () => Substitute.For<Autheris.Application.Sql.Interfaces.IGovernedSqlExecutionService>());
-
-        var table = new Table
-        {
-            SourceName = "test_ds",
-            SchemaName = "main",
-            TableName = "users",
-            DataSourceType = DataSourceType.Sql,
-            SourceType = "sqlite"
-        };
-        var metadata = new TableMetadata
-        {
-            Table = table,
-            Identifier = table.ToIdentifier("test_ds"),
-            Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
-        };
-
-        var invalidTenantClaim = "malicious_tenant; DROP TABLE users;--";
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim("sub", "attacker"),
-            new Claim("tenant_id", invalidTenantClaim)
-        ]));
-
-        var context = new DataSourceExecutionContext(
-            SourceName: "test_ds",
-            Metadata: metadata,
-            Principal: principal,
-            AccessDecision: TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear }),
-            Arguments: new Dictionary<string, object?>(),
-            RequestedFields: ["id"]);
-
-        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => executor.ExecuteAsync(context));
-        ex.Message.ShouldBe("Invalid tenant identity.");
-        ex.Message.ShouldNotContain(invalidTenantClaim);
-    }
+    #region Inactive Table Tests
 
     [Fact]
     public async Task WebSql_InactiveTable_IsRejectedAsTableDenied()

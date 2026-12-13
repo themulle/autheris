@@ -38,8 +38,6 @@ public class GatewayRoleParsingTests
         var user = PrincipalWith(raw);
 
         _evaluator.GetEffectiveRoles(user).ShouldBeEmpty();
-        _evaluator.GetEffectiveRoles(user).ShouldBeEmpty();
-        _evaluator.GetEffectiveRoles(user).ShouldBeEmpty();
     }
 
     [Fact]
@@ -82,7 +80,7 @@ public class GatewayRoleParsingTests
             AuthenticationScheme = "Test"
         };
 
-        context.IsClusterAdmin.ShouldBeFalse();
+        context.IsGatewayAdmin.ShouldBeFalse();
         context.HasRole(GatewayRole.GatewayAdmin).ShouldBeFalse();
         context.HasRole(GatewayRole.SchemaPublisher).ShouldBeFalse();
     }
@@ -97,9 +95,6 @@ public class GatewayRoleParsingTests
         var global = _evaluator.GetEffectiveRoles(user);
         global.Count.ShouldBe(1);
         global.ShouldContain(GatewayRole.GatewayAdmin);
-        _evaluator.GetEffectiveRoles(user).ShouldContain(GatewayRole.SchemaPublisher);
-        _evaluator.GetEffectiveRoles(user).ShouldContain(GatewayRole.Consumer);
-        _evaluator.GetEffectiveRoles(user).ShouldNotContain(GatewayRole.SchemaPublisher);
 
         var wildcardOnly = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "*:Consumer")], "Test"));
         _evaluator.GetEffectiveRoles(wildcardOnly).ShouldBeEmpty();
@@ -119,23 +114,6 @@ public class GatewayRoleParsingTests
         if (expected)
         {
             role.ShouldBe(GatewayRole.SchemaPublisher);
-        }
-    }
-
-    [Theory]
-    [InlineData("t1:SchemaPublisher", true)]
-    [InlineData("*:Consumer", true)]
-    [InlineData("t1:DataOwner", false)]
-    [InlineData(":SchemaPublisher", false)]
-    [InlineData("t1:", false)]
-    [InlineData(":", false)]
-    [InlineData("a:b:SchemaPublisher", false)]
-    [InlineData("SchemaPublisher", false)]
-    [InlineData("t1:Nope", false)]
-    public void TryParseTenantScopedRole_RequiresExactlyOneColonAndNonEmptyParts(string input, bool expected)
-    {
-        if (!expected)
-        {
         }
     }
 }

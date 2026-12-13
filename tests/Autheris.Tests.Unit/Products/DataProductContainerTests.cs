@@ -45,7 +45,6 @@ public sealed class DataProductContainerTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -60,7 +59,7 @@ public sealed class DataProductContainerTests
     {
         public Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default) =>
             Task.FromResult<StoredAccessPolicy?>(new StoredAccessPolicy(
-new AccessPolicyUpdate(DefaultContainerVisibility: CatalogVisibilityMode.Open), 1, AdminSid, T0));
+                new AccessPolicyUpdate(DefaultContainerVisibility: CatalogVisibilityMode.Open), 1, AdminSid, T0));
         public Task<AccessPolicyWriteResult> UpsertAsync(AccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default) =>

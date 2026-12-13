@@ -68,7 +68,7 @@ public sealed class Issue117AccessExplanationDisclosureTests
         ownership.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
             .Returns(owner);
 
-        return new Fixture(new EffectiveAccessExplanationService(tableRepo, consentRepo, resolution, ownership, Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { }), traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder()), ownership, resolution);
+        return new Fixture(new EffectiveAccessExplanationService(tableRepo, consentRepo, resolution, ownership, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder()), ownership, resolution);
     }
 
     private static TableAccessDecision DeniedDecision() => TableAccessDecision.Denied(Denied, "No active allow consent.");
@@ -127,11 +127,8 @@ public sealed class Issue117AccessExplanationDisclosureTests
                 Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), Arg.Any<IReadOnlySet<Sid>?>(), Arg.Any<IReadOnlySet<string>?>())
             .Returns(DeniedDecision());
 
-        // The principal has no tenant claim: it belongs to the default tenant (the legacy tenant of the Mode=Single bridge).
         var service = new EffectiveAccessExplanationService(
-            tableRepo, consentRepo, resolution, gatewayOptions: Microsoft.Extensions.Options.Options.Create(
-                new Autheris.Domain.Options.GatewayOptions { }),
-                traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
+            tableRepo, consentRepo, resolution, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
         var result = await service.ExplainMyAccessAsync(User(), Denied);
 
         result.Decision.ShouldBe("DENIED");

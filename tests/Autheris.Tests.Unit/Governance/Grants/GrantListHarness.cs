@@ -68,7 +68,7 @@ internal sealed class GrantListHarness
         {
             if (m.Name == nameof(IGovernanceDomainRepository.GetAsync))
             {
-                var id = (Guid)args![1]!;
+                var id = (Guid)args![0]!;
                 return Task.FromResult<GovernanceDomain?>(_domains.Contains(id)
                     ? new GovernanceDomain(id, "Domain", null, null, SalesOwners, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)
                     : null);
@@ -118,7 +118,7 @@ internal sealed class GrantListHarness
         IEnumerable<Sid>? groups = null,
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid) };
         if (role is not null)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));

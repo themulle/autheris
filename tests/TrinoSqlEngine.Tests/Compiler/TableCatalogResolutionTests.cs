@@ -10,7 +10,7 @@ namespace TrinoSqlEngine.Tests.Compiler;
 public class TableCatalogResolutionTests
 {
     private static TableCatalogEntry Entry(string? catalog, string schema, string table, long version = 1) => new(
-        new TableIdentity(schema, table, catalog), ImmutableArray.Create(new CatalogColumn("id", "INT")), null, version);
+        new TableIdentity(schema, table, catalog), ImmutableArray.Create(new CatalogColumn("id", "INT")), version);
 
     private static SqlQualifiedName Name(params string[] parts) => new(parts.Select(p => new SqlIdentifier(p)).ToList());
 
@@ -69,8 +69,8 @@ public class TableCatalogResolutionTests
         var engine = new FastSqlEngine();
         var catalog = new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(new TableIdentity("s", "t", "main"), ImmutableArray.Create(new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING")), 1),
-            new TableCatalogEntry(new TableIdentity("s", "t", "dev"), ImmutableArray.Create(new CatalogColumn("id", "INT"), new CatalogColumn("tenantid", "STRING")), 2)
+            new TableCatalogEntry(new TableIdentity("s", "t", "main"), ImmutableArray.Create(new CatalogColumn("id", "INT"), new CatalogColumn("region", "STRING")), 1),
+            new TableCatalogEntry(new TableIdentity("s", "t", "dev"), ImmutableArray.Create(new CatalogColumn("id", "INT"), new CatalogColumn("region", "STRING")), 2)
         }, "s");
         CompileRequest Request() => new()
         {
@@ -81,7 +81,8 @@ public class TableCatalogResolutionTests
             {
                 RowFilters = new DictPolicyProvider(),
                 Masks = new DictMaskProvider(),
-                Catalog = catalog            }
+                Catalog = catalog
+            }
         };
 
         var dev = engine.Compile("SELECT id FROM dev.s.t".AsMemory(), Request(), CancellationToken.None);

@@ -325,7 +325,7 @@ public sealed class ODataTests
     public async Task ODataHandler_OutsideDevelopment_DeniedAndNotFoundAreGeneric403()
     {
         var metadataRepo = new InMemoryTableMetadataRepository();
-        var decision = TableAccessDecision.Denied(new TableIdentifier("sales", "dbo", "invoices"), "Casbin: sid S-1-5-21-1 tenant acme denied");
+        var decision = TableAccessDecision.Denied(new TableIdentifier("sales", "dbo", "invoices"), "Casbin: sid S-1-5-21-1 denied");
         var execService = new StubGatewayExecutionService
         {
             OnExecutePage = (_, table, _, _) => table.TableName == "invoices"
@@ -432,10 +432,10 @@ public sealed class ODataTests
         {
             Identifier = new TableIdentifier("logistics", "shipping", "deliveries"),
             Table = new Table { SchemaName = "shipping", TableName = "deliveries" },
-            PrimaryKeyColumns = ["tenant_id", "delivery_id"],
+            PrimaryKeyColumns = ["region_id", "delivery_id"],
             Columns =
             [
-                new TableColumn { ColumnName = "tenant_id", DataType = "integer" },
+                new TableColumn { ColumnName = "region_id", DataType = "integer" },
                 new TableColumn { ColumnName = "delivery_id", DataType = "bigint" },
                 new TableColumn { ColumnName = "status", DataType = "varchar" }
             ]
@@ -443,9 +443,9 @@ public sealed class ODataTests
 
         var xml = ODataCsdlGenerator.GenerateMetadataXml(new[] { table });
 
-        xml.ShouldContain("<PropertyRef Name=\"tenant_id\" />");
+        xml.ShouldContain("<PropertyRef Name=\"region_id\" />");
         xml.ShouldContain("<PropertyRef Name=\"delivery_id\" />");
-        xml.ShouldContain("<Property Name=\"tenant_id\" Type=\"Edm.Int32\" Nullable=\"false\" />");
+        xml.ShouldContain("<Property Name=\"region_id\" Type=\"Edm.Int32\" Nullable=\"false\" />");
         xml.ShouldContain("<Property Name=\"delivery_id\" Type=\"Edm.Int64\" Nullable=\"false\" />");
         xml.ShouldContain("<Property Name=\"status\" Type=\"Edm.String\" />");
     }
@@ -804,7 +804,7 @@ public sealed class ODataTests
         var execService = StubGatewayExecutionService.WithPage(new TableQueryPage(Array.Empty<IReadOnlyDictionary<string, object?>>(), decision, null));
 
         var handler = ODataHandlerTestFactory.Create(metadataRepo, execService, NullLogger<ODataHandler>.Instance);
-        var headers = new Dictionary<string, string[]> { ["X-Tenant-ID"] = ["tenant_abc"] };
+        var headers = new Dictionary<string, string[]> { ["X-Correlation-ID"] = ["corr-abc"] };
 
         var result = await handler.ExecuteEntitySetQueryAsync(null, "https://gateway/odata/v4", new TableIdentifier("sales", "dbo", "invoices"), 10, 0, null, false, headers);
 
@@ -954,8 +954,7 @@ public sealed class ODataTests
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, "S-1-5-21-USER-1"),
-            new("tenant_id")
+            new(ClaimTypes.PrimarySid, "S-1-5-21-USER-1")
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
@@ -1148,7 +1147,7 @@ public sealed class ODataTests
 
         var handler = ODataHandlerTestFactory.Create(metadataRepo, execService, logger, memoryCache: memoryCache, policyEnforcer: policyEnforcer);
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-12345678-500"), new Claim("tenant", "sales")], "TestAuth"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-12345678-500")], "TestAuth"));
 
         // First call: resolves via policy enforcer without execution-path per-table audit
         var xml1 = await handler.GetMetadataCsdlAsync(principal);
@@ -1184,7 +1183,7 @@ public sealed class ODataTests
 
         var handler = ODataHandlerTestFactory.Create(metadataRepo, execService, logger, memoryCache: memoryCache, policyEnforcer: policyEnforcer);
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-12345678-500"), new Claim("tenant", "sales")], "TestAuth"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-12345678-500")], "TestAuth"));
 
         // First call
         var doc1 = await handler.GetServiceDocumentAsync("https://gateway/odata/v4", principal);

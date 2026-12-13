@@ -63,7 +63,7 @@ public class TypedInjectionTests
     }
 
     [Fact]
-    public void Table_IsWrapped_WithTenantAndPolicyPredicate_AndCanonicalName()
+    public void Table_IsWrapped_WithPolicyPredicate_AndCanonicalName()
     {
         _rowFilters.Predicates[Orders] = RegionEu();
         var typed = NewContext();
@@ -79,69 +79,15 @@ public class TypedInjectionTests
         Assert.All(named.Name.Parts, p => Assert.True(p.IsQuoted));
 
         var ids = Predicates(inner.Where).Select(p => p.Id).ToList();
-        Assert.Contains(new SecurityPredicateId("dbo.Orders", 0), ids);
-        Assert.Contains(new SecurityPredicateId("dbo.Orders", 1), ids);
+        Assert.Equal(new[] { new SecurityPredicateId("dbo.Orders", 1) }, ids);
         Assert.All(inner.Projections, p => Assert.IsType<ColumnSelectItem>(p));
         Assert.Equal(6, inner.Projections.Count);
 
         Assert.Equal("EU", typed.PolicyValues["__pol_region"].Value);
-        Assert.Equal("acme", typed.PolicyValues["__autheris_tenant"].Value);
     }
 
     [Fact]
-    public void TenantPredicate_IsBinaryExact_AndUsesBoundTenantParameter()
-    {
-        _rowFilters.Predicates[Orders] = RegionEu();
-        var secured = Secure("SELECT id FROM orders", NewContext());
-
-        var tenant = Predicates(secured).First(p => p.Id.Ordinal == 0 && p.Scope != SecurityScope.PolicySubquery);
-        var casts = new List<CastExpression>();
-        Collect(tenant.Predicate, casts);
-        Assert.NotEmpty(casts);                                            // CAST(... AS varbinary) conjunct
-        Assert.Contains(casts, c => c.TargetType.StartsWith("varbinary", StringComparison.OrdinalIgnoreCase));
-
-        var tenantParam = new List<PolicyParameterExpression>();
-        Collect(tenant.Predicate, tenantParam);
-        Assert.All(tenantParam, p =>
-        {
-            Assert.Equal("__autheris_tenant", p.Name);
-            Assert.Equal(p.Origin);
-        });
-    }
-
-    [Fact]
-    public void TenantPredicate_ComparesLengthsToo_BinaryPaddingCannotCollide()
-    {
-        // SQL Server pads the shorter varbinary operand with zero bytes: 'acme' and 'acme' + NUL would otherwise be equal.
-        var secured = Secure("SELECT id FROM orders", NewContext());
-        var tenant = Predicates(secured).First(p => p.Id.Ordinal == 0);
-        var calls = new List<FunctionCallExpression>();
-        Collect(tenant.Predicate, calls);
-        Assert.Equal(2, calls.Count(c => c.Name.SimpleName.Equals("DATALENGTH", StringComparison.OrdinalIgnoreCase)));
-    }
-
-    private static void Collect<T>(object? node, List<T> into) where T : class
-    {
-        if (node is null || node is string) return;
-        if (node is T t) into.Add(t);
-        if (node is System.Collections.IEnumerable list)
-        {
-            foreach (var item in list) Collect(item, into);
-            return;
-        }
-
-        if (node is SqlNode)
-        {
-            foreach (var p in node.GetType().GetProperties())
-            {
-                if (p.GetIndexParameters().Length > 0 || p.PropertyType.IsPrimitive || p.PropertyType.IsEnum) continue;
-                Collect(p.GetValue(node), into);
-            }
-        }
-    }
-
-    [Fact]
-    public void TableWithoutTenantColumn_GetsOnlyThePolicyPredicate()
+    public void Table_GetsOnlyThePolicyPredicate()
     {
         _rowFilters.Predicates[Lookup] = PolicyPredicate.DenyAll;
         var secured = Secure("SELECT code FROM lookup", NewContext());
@@ -150,12 +96,12 @@ public class TypedInjectionTests
     }
 
     [Fact]
-    public void TableWithoutPolicy_StillGetsTenantPredicate_FailClosed()
+    public void TableWithoutPolicy_IsWrapped_WithoutAPredicate()
     {
         _rowFilters.NoPolicy.Add(Orders);
-        var secured = Secure("SELECT id FROM orders", NewContext());
-        var ids = Predicates(secured).Select(p => p.Id).ToList();
-        Assert.Equal(new[] { new SecurityPredicateId("dbo.Orders", 0) }, ids);
+        var secured = (SelectStatement)Secure("SELECT id FROM orders", NewContext());
+        Assert.Empty(Predicates(secured));
+        Assert.IsType<SubqueryTableSource>(((QuerySpecification)secured.Body).From);
     }
 
     [Fact]
@@ -189,7 +135,7 @@ public class TypedInjectionTests
     }
 
     [Fact]
-    public void PolicySubquery_TablesGetTheTenantPredicate_AndTargetAliasIsBound()
+    public void PolicySubquery_TablesAreWrapped_AndTargetAliasIsBound()
     {
         var entitlementRef = new SqlQualifiedName(new[] { new SqlIdentifier("dbo", true), new SqlIdentifier("Entitlements", true) });
         var correlated = new ExistsExpression(new SelectStatement(null,
@@ -209,9 +155,7 @@ public class TypedInjectionTests
         var inner = (QuerySpecification)((SubqueryTableSource)((QuerySpecification)secured.Body).From!).Subquery.Body;
         Assert.Equal(RowFilterAliases.Target, ((NamedTableSource)inner.From!).Alias!.Value);
 
-        var policySubqueryPredicates = Predicates(secured).Where(p => p.Scope == SecurityScope.PolicySubquery).ToList();
-        Assert.Single(policySubqueryPredicates);
-        Assert.Equal(new SecurityPredicateId("dbo.Entitlements", 0), policySubqueryPredicates[0].Id);
+        Assert.DoesNotContain(Predicates(secured), p => p.Scope == SecurityScope.PolicySubquery);
 
         typed.CreateVerifier().Verify(secured, CancellationToken.None);
     }
@@ -225,7 +169,7 @@ public class TypedInjectionTests
         var verifier = typed.CreateVerifier();
 
         var applied = verifier.Verify(secured, CancellationToken.None);
-        Assert.Contains(new SecurityPredicateId("dbo.Orders", 0), applied);
+        Assert.Contains(new SecurityPredicateId("dbo.Orders", 1), applied);
 
         // Tamper: replace the injected WHERE of the Orders wrapper with the user's predicate.
         var stripped = (SelectStatement)new StripPredicates().Visit(secured);
@@ -252,9 +196,7 @@ public class TypedInjectionTests
         var compiled = generator.Generate(secured,
             new ParameterSource(typed.PolicyValues.ToFrozenDictionaryForTest(), new Dictionary<string, object?>()), CancellationToken.None);
 
-        Assert.DoesNotContain("acme", compiled.Sql);
         Assert.DoesNotContain("EU", compiled.Sql);
-        Assert.Contains(compiled.Parameters, p => Equals(p.Value, "acme"));
         Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "EU"));
         Assert.Contains("[dbo].[Orders]", compiled.Sql);
     }

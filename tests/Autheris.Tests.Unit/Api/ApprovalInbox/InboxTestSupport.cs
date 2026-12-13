@@ -35,7 +35,6 @@ internal static class InboxTestSupport
         {
             new(ClaimTypes.PrimarySid, sid),
             new("sub", sid),
-            new("tenant_id"),
             new(ClaimTypes.Role, "GovernanceAdmin"),
         };
         if (extra is not null)

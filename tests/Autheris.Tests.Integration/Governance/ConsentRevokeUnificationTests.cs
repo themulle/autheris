@@ -11,7 +11,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance;
 /// <summary>
 /// DEF-02/03/04 (PostgreSQL runtime; the PostgreSQL and SQL Server variants are in the Integration project): one revoke behaviour for all entry
-/// points: fail-closed tenant resolution with a refusal audit, one decision literal, approver check inside the transaction.
+/// points: one decision literal, approver check inside the transaction, no-op on an already revoked grant.
 /// </summary>
 public sealed class ConsentRevokeUnificationTests : IDisposable
 {
@@ -24,20 +24,6 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
     private Guid _tableId;
 
     public void Dispose() => _repo.Dispose();
-
-    public static TheoryData<string, string> EntryPointsAndInvalidTenants()
-    {
-        var data = new TheoryData<string, string>();
-        foreach (var entry in new[] { "RevokeConsentAsync", "ReplaceConsentsAsync", "RevokeSystemConsentAsync" })
-        {
-            foreach (var tenant in new[] { "", "   ", "bad tenant!", new string('x', 65), "tenant\nwith-newline" })
-            {
-                data.Add(entry, tenant);
-            }
-        }
-
-        return data;
-    }
 
     private async Task EnsureTableAsync()
     {
@@ -73,16 +59,12 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30), CreatedBySid = Admin
         });
 
-    private Task PlantTenantAsync(Guid consentId, string raw) =>
-        ExecAsync("UPDATE CONSENTS SET tenant_id = @t, consent_request_id = NULL WHERE id = @id", ("@t", raw), ("@id", consentId.ToString()));
-
     private async Task MarkSystemConsentAsync(Guid consentId)
     {
         await ExecAsync("SET session_replication_role = replica;");
         await ExecAsync("UPDATE CONSENTS SET consent_request_id = @r WHERE id = @id", ("@r", SyncMarker.ToString()), ("@id", consentId.ToString()));
     }
 
-    // GetConsentByIdAsync maps the tenant and would itself throw on a planted invalid value, so the flag is read raw.
     private async Task<bool> IsRevokedAsync(Guid consentId)
     {
         await using var cmd = _repo.RawConnection().CreateCommand();
@@ -94,11 +76,12 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
     private async Task<List<AuditLogEntry>> AuditAsync(string eventType) =>
         (await _repo.GetAuditLogEntriesAsync(500)).Where(e => e.EventType == eventType).ToList();
 
-    private static Autheris.Domain.Security.ConsentRevocationAuthority TenantAuthority(Sid actor) =>
+    private static Autheris.Domain.Security.ConsentRevocationAuthority TokenAuthority(Sid actor) =>
         Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, actor.Value)            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, actor.Value)
+            ], "test")));
 
     /// <summary>
     /// <see cref="Admin"/> stands for a container owner whose revocation the grant revoke authority verified (#1009: the store has no
@@ -107,7 +90,7 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
     private static Autheris.Domain.Security.ConsentRevocationAuthority CallerAuthority(Sid actor) =>
         actor == Admin
             ? Autheris.Domain.Security.ConsentRevocationAuthority.ForVerifiedRevocation("ContainerOwner")
-            : TenantAuthority(actor);
+            : TokenAuthority(actor);
 
     private Task InvokeAsync(string entry, Guid consentId, Sid actor)
     {
@@ -118,97 +101,6 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
             "ReplaceConsentsAsync" => _repo.ReplaceConsentsAsync([consentId], [], actor, "r", caller),
             _ => _repo.RevokeSystemConsentAsync(consentId, SystemConsentOwner.OriginRequest(SyncMarker), actor, "r")
         };
-    }
-
-    [Trait("Category", "Security")]
-    [Theory]
-    [MemberData(nameof(EntryPointsAndInvalidTenants))]
-    public async Task Revoke_Invalid_Tenant_Value_Fails_Closed_All_Dialects(string entry)
-    {
-        // DEF-T-01 / DEF-SC-01..03 (PostgreSQL): no silent default, no raw value echo, nothing revoked, one refusal audit row.
-        await EnsureTableAsync();
-        var consent = await CreateConsentAsync();
-        await PlantTenantAsync(consent.Id);
-        if (entry == "RevokeSystemConsentAsync")
-        {
-            await MarkSystemConsentAsync(consent.Id);
-        }
-
-        var epochBefore = await _repo.GetTableEpochAsync(_table);
-
-        // The grantee may revoke its own grant, so the refusal is caused by the planted tenant alone (#1009: no per-table owner path).
-        var actor = entry == "RevokeSystemConsentAsync" ? Admin : Grantee;
-        var ex = await Should.ThrowAsync<ConsentTenantIntegrityException>(() => InvokeAsync(entry, consent.Id, actor));
-
-        ex.ErrorCode.ShouldBe("CONSENT_TENANT_INVALID");
-        ex.InnerException.ShouldBeNull();
-        if (rawTenant.Trim().Length > 0)
-        {
-            ex.ToString().ShouldNotContain();
-        }
-
-        (await IsRevokedAsync(consent.Id)).ShouldBeFalse();
-        (await _repo.GetTableEpochAsync(_table)).ShouldBe(epochBefore);
-        (await AuditAsync("CONSENT_REVOKED")).ShouldBeEmpty();
-        var refusals = await AuditAsync();
-        var refusal = refusals.ShouldHaveSingleItem();
-        refusal.Decision.ShouldBe("DENY");
-        refusal.ActorSid.ShouldBe(actor);
-        refusal.DetailsJson!.ShouldContain(consent.Id.ToString());
-        refusal.DetailsJson.ShouldContain("CONSENT_TENANT_INVALID");
-        if (rawTenant.Trim().Length > 0)
-        {
-            refusal.DetailsJson.ShouldNotContain();
-        }
-    }
-
-    [Trait("Category", "Security")]
-    [Fact]
-    public async Task Revoke_Refusal_Audit_Not_Written_For_Unknown_Consent()
-    {
-        // DEF-T-07 / DEF-SC-02: no audit amplification for ids that do not exist.
-        await EnsureTableAsync();
-
-        var caller = CallerAuthority(Admin);
-        await Should.ThrowAsync<KeyNotFoundException>(() => _repo.RevokeConsentAsync(Guid.NewGuid(), Admin, "r", caller));
-        await Should.ThrowAsync<KeyNotFoundException>(() => _repo.ReplaceConsentsAsync([Guid.NewGuid()], [], Admin, "r", caller));
-
-        (await AuditAsync()).ShouldBeEmpty();
-    }
-
-    [Trait("Category", "Security")]
-    [Fact]
-    public async Task Revoke_Refusal_Audit_For_Unauthorized_Actor_Is_Not_Written()
-    {
-        // DEF-SC-02: an unauthorised actor gets ConsentRevocationForbiddenException first, so it cannot make the platform write refusal rows.
-        await EnsureTableAsync();
-        var consent = await CreateConsentAsync();
-        await PlantTenantAsync(consent.Id, "bad tenant!");
-
-        var mallory = TenantAuthority(new Sid("S-1-5-21-MALLORY"));
-        await Should.ThrowAsync<ConsentRevocationForbiddenException>(() => _repo.RevokeConsentAsync(consent.Id, new Sid("S-1-5-21-MALLORY"), "r", mallory));
-
-        (await AuditAsync()).ShouldBeEmpty();
-    }
-
-    [Trait("Category", "Security")]
-    [Fact]
-    public async Task Revoke_Refusal_Audit_Failure_Propagates_And_Revoke_Stays_Refused()
-    {
-        // DEF-T-06 / DEF-SC-03: a failing refusal audit write is not swallowed and never turns the refusal into success.
-        await EnsureTableAsync();
-        var consent = await CreateConsentAsync();
-        await PlantTenantAsync(consent.Id, "bad tenant!");
-        await ExecAsync(@"CREATE FUNCTION fail_refusal_audit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
-                          BEGIN RAISE EXCEPTION 'audit down'; END; $$;");
-        await ExecAsync(@"CREATE TRIGGER fail_refusal_audit BEFORE INSERT ON AUDIT_LOG_ENTRIES
-                          FOR EACH ROW WHEN (NEW.event_type = 'CONSENT_TENANT_INTEGRITY_REFUSED')
-                          EXECUTE FUNCTION fail_refusal_audit_fn();");
-
-        var ex = await Should.ThrowAsync<Exception>(() => _repo.RevokeConsentAsync(consent.Id, Grantee, "r", CallerAuthority(Grantee)));
-
-        ex.ShouldNotBeOfType<ConsentTenantIntegrityException>();
-        (await IsRevokedAsync(consent.Id)).ShouldBeFalse();
     }
 
     [Trait("Category", "Security")]
@@ -283,20 +175,5 @@ public sealed class ConsentRevokeUnificationTests : IDisposable
         await _repo.ReplaceConsentsAsync([consent.Id], [], Admin, "evict", CallerAuthority(Admin));
 
         (await _repo.GetTableMetadataAsync(_table))!.Table.Description.ShouldBe("evicted-and-reloaded");
-    }
-
-    [Trait("Category", "Security")]
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("bad tenant!")]
-    public void ResolveConsentTenant_Throws_Governed_Exception_Without_Value(string? raw)
-    {
-        var id = Guid.NewGuid();
-
-        var ex = Should.Throw<ConsentTenantIntegrityException>(() => ConsentGrantSqlCore.ResolveConsentTenant(raw, id, "a.b.c"));
-
-        ex.ConsentId.ShouldBe(id);
-        ex.Message.ShouldBe("The consent tenant value is invalid; the operation was refused.");
     }
 }

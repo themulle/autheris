@@ -37,7 +37,7 @@ internal sealed class NoOpMandatoryRowFilterResolver : IMandatoryRowFilterResolv
 internal sealed class TestMemoryConsentCache : IConsentCacheService
 {
     private readonly Dictionary<string, TableAccessDecision> _cache = new(StringComparer.Ordinal);
-    private static string Key(Sid s, TableIdentifier id, string? ctx) => $"{t.Value}|{s.Value}|{id}|{ctx}";
+    private static string Key(Sid s, TableIdentifier id, string? ctx) => $"{s.Value}|{id}|{ctx}";
 
     public Task<TableAccessDecision?> GetCachedDecisionAsync(Sid userSid, TableIdentifier table, string? contextHash = null, CancellationToken ct = default) =>
         Task.FromResult(_cache.TryGetValue(Key(userSid, table, contextHash), out var d) ? d : null);
@@ -82,7 +82,6 @@ internal sealed class TestInMemoryConsentRepository(IReadOnlyList<Consent> conse
         return Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c =>
             !c.IsRevoked && (c.IsPatternGrant || c.TableIdentifier.Equals(table)) &&
             c.ValidFrom <= atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > atTime &&
-            (true) &&
             (c.GranteeSid is null || sids.Contains(c.GranteeSid.Value))).ToList());
     }
 

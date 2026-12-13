@@ -507,7 +507,6 @@ public sealed partial class OwnerGrantSynchronizerTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer")));
@@ -522,8 +521,7 @@ public sealed partial class OwnerGrantSynchronizerTests
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id")
+            new(ClaimTypes.PrimarySid, sid.Value)
         };
         foreach (var g in groups)
         {
@@ -562,7 +560,7 @@ public sealed partial class OwnerGrantSynchronizerTests
         private readonly Dictionary<Guid, Guid> _tableToDomain = [];
 
         public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => true).Skip(offset).Take(limit).ToList());
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Skip(offset).Take(limit).ToList());
 
         public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
             Task.FromResult(_domains.TryGetValue(domainId, out var d) ? d : null);

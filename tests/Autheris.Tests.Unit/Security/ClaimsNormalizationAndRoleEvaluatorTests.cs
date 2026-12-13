@@ -48,12 +48,11 @@ public class ClaimsNormalizationAndRoleEvaluatorTests
     }
 
     [Fact]
-    public void Normalizer_NormalizesOidcClaimsAndTenantRoles()
+    public void Normalizer_NormalizesOidcClaimsAndRoles()
     {
         var identity = new ClaimsIdentity("Bearer");
         identity.AddClaim(new Claim("sub", "oidc-user-999"));
-        identity.AddClaim(new Claim("tid", "tenant-eu-west"));
-        identity.AddClaim(new Claim("roles", "tenant-eu-west:SchemaPublisher"));
+        identity.AddClaim(new Claim("roles", "SchemaPublisher"));
         identity.AddClaim(new Claim("roles", "SecurityAuditor"));
 
         var context = new DefaultHttpContext
@@ -65,12 +64,10 @@ public class ClaimsNormalizationAndRoleEvaluatorTests
 
         var user = context.User;
         user.FindFirst(ClaimTypes.NameIdentifier)?.Value.ShouldBe("oidc-user-999");
-        user.FindFirst("tenant_id")?.Value.ShouldBe("tenant-eu-west");
 
         var roles = user.FindAll(ClaimTypes.Role).Select(c => c.Value).ToList();
-        roles.ShouldContain("tenant-eu-west:SchemaPublisher");
+        roles.ShouldContain("SchemaPublisher");
         roles.ShouldContain("SecurityAuditor");
-
     }
 
     [Fact]
@@ -121,39 +118,27 @@ public class ClaimsNormalizationAndRoleEvaluatorTests
 
         _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeTrue();
         _evaluator.HasRole(user, GatewayRole.GovernanceAdmin).ShouldBeFalse();
-        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeTrue();
         _evaluator.HasRole(user, GatewayRole.SchemaPublisher).ShouldBeTrue();
         _evaluator.HasRole(user, GatewayRole.SecurityAuditor).ShouldBeTrue();
         _evaluator.HasRole(user, GatewayRole.Consumer).ShouldBeTrue();
         _evaluator.HasRole(user, GatewayRole.CatalogArtifactUploader).ShouldBeTrue();
-
-        // Also satisfies any tenant-scoped query for implied roles
-        _evaluator.HasRole(user, GatewayRole.SchemaPublisher).ShouldBeTrue();
     }
 
     [Fact]
-    public void Evaluator_TenantAdmin_ImpliesStewardshipAndPublishing_WithinTenantScope()
+    public void Evaluator_PrefixedTenantAdmin_GrantsNothing()
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.Role, "tenant-a:TenantAdmin")], "Test");
         var user = new ClaimsPrincipal(identity);
 
-        // Within tenant-a scope
-        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeTrue();
-        _evaluator.HasRole(user, GatewayRole.SecurityAuditor).ShouldBeTrue();
-        _evaluator.HasRole(user, GatewayRole.SchemaPublisher).ShouldBeTrue();
-        _evaluator.HasRole(user, GatewayRole.Consumer).ShouldBeTrue();
-
-        // TenantAdmin NEVER implies GovernanceAdmin or ClusterAdmin
+        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        _evaluator.HasRole(user, GatewayRole.SecurityAuditor).ShouldBeFalse();
+        _evaluator.HasRole(user, GatewayRole.SchemaPublisher).ShouldBeFalse();
+        _evaluator.HasRole(user, GatewayRole.Consumer).ShouldBeFalse();
         _evaluator.HasRole(user, GatewayRole.GovernanceAdmin).ShouldBeFalse();
-        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
-
-        // Outside tenant-a scope (e.g. tenant-b or global)
-        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
-        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
     }
 
     [Fact]
-    public void Evaluator_TenantScopedRole_CannotEscalateToClusterAdminOrGovernanceAdmin()
+    public void Evaluator_PrefixedRole_CannotEscalateToGatewayAdminOrGovernanceAdmin()
     {
         // Malicious or misconfigured token claiming "tenant-x:ClusterAdmin" or "tenant-x:GovernanceAdmin"
         var identity = new ClaimsIdentity([
@@ -163,8 +148,6 @@ public class ClaimsNormalizationAndRoleEvaluatorTests
         var user = new ClaimsPrincipal(identity);
 
         _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
-        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
-        _evaluator.HasRole(user, GatewayRole.GovernanceAdmin).ShouldBeFalse();
         _evaluator.HasRole(user, GatewayRole.GovernanceAdmin).ShouldBeFalse();
     }
 
@@ -205,40 +188,26 @@ public class ClaimsNormalizationAndRoleEvaluatorTests
     }
 
     [Fact]
-    public void SecurityPrincipalContext_TenantScopedRoleWithColon_CannotSatisfyClusterAdminOrGovernanceAdmin()
+    public void SecurityPrincipalContext_PrefixedRoleWithColon_CannotSatisfyGatewayAdminOrGovernanceAdmin()
     {
         var secContext = new SecurityPrincipalContext
         {
-            UserSid = new Sid("user-tenant-admin"),
+            UserSid = new Sid("user-prefixed-admin"),
             GroupSids = new HashSet<Sid>(),
             Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tenant-1:ClusterAdmin", "tenant-1:GovernanceAdmin" },
             AuthenticationScheme = "Bearer"
         };
 
-        // Colon-prefixed ClusterAdmin never satisfies ClusterAdmin; matching tenant-prefixed GovernanceAdmin is allowed.
-        secContext.IsClusterAdmin.ShouldBeFalse();
+        // A colon-prefixed role value grants nothing.
+        secContext.IsGatewayAdmin.ShouldBeFalse();
         secContext.HasRole(GatewayRole.GatewayAdmin).ShouldBeFalse();
-        secContext.HasRole(GatewayRole.GovernanceAdmin).ShouldBeTrue();
-        secContext.HasAnyRole(GatewayRole.GatewayAdmin).ShouldBeFalse();
-        secContext.HasAnyRole(GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin).ShouldBeTrue();
+        secContext.HasRole(GatewayRole.GovernanceAdmin).ShouldBeFalse();
+        secContext.HasAnyRole(GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin).ShouldBeFalse();
 
         var foreignOrWildcard = secContext with
         {
             Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tenant-2:GovernanceAdmin", "*:GovernanceAdmin" }
         };
         foreignOrWildcard.HasRole(GatewayRole.GovernanceAdmin).ShouldBeFalse();
-    }
-    [Fact]
-    public void API7_InvalidTenantClaim_DoesNotThrowDuringNormalization()
-    {
-        // API-7: an invalid tenant claim must not fail authentication with 500; the request is rejected later with 403.
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-API7"), new Claim("tid", "evil<script>tenant")], "Bearer"));
-
-        var normalized = Should.NotThrow(() => ClaimsNormalizer.Normalize(principal));
-
-        normalized.FindFirst("tenant_id").ShouldBeNull();
-        var ex = Should.Throw<Autheris.Domain.Exceptions.TenantClaimInvalidException>(() => normalized.GetTenantId());
-        ex.Message.ShouldNotContain("evil");
     }
 }

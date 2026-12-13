@@ -45,64 +45,60 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: keyed reads return only the addressed domain, table protection and container.
         if (!Store.IsAvailable) return;
         var aDomain = await CreateDomainAsync("finance-a");
         var bDomain = await CreateDomainAsync("finance-b");
         var tableId = await Store.SeedCatalogTableAsync();
+        var otherTableId = await Store.SeedCatalogTableAsync();
         await Repo.AssignTablesAsync(aDomain.Id, [tableId], Alice);
         await Repo.SetTableProtectionAsync(tableId, new ObjectProtection(ProtectionClass.Secret, "PII_SSN"), null, Alice);
 
-        (await Repo.GetAsync(aDomain.Id)).ShouldNotBeNull();
-        (await Repo.GetAsync(bDomain.Id)).ShouldBeNull();
-        (await Repo.GetAsync(aDomain.Id)).ShouldBeNull();
-        (await Repo.ListAsync()).Select(d => d.Name).ShouldBe(["finance-a"]);
-        (await Repo.ListAsync()).Select(d => d.Name).ShouldBe(["finance-b"]);
+        (await Repo.GetAsync(aDomain.Id))!.Name.ShouldBe("finance-a");
+        (await Repo.GetAsync(bDomain.Id))!.Name.ShouldBe("finance-b");
+        (await Repo.GetAsync(Guid.NewGuid())).ShouldBeNull();
+        (await Repo.ListAsync()).Select(d => d.Name).Order().ShouldBe(["finance-a", "finance-b"]);
 
-        var (tableProtB, colProtB) = await Repo.GetProtectionAsync(tableId);
-        tableProtB.ShouldBeNull();
-        colProtB.ShouldBeEmpty();
-        (await Repo.GetContainerForTableAsync(tableId)).ShouldBe(ContainerDefaults.Unassigned);
+        var (otherTableProt, otherColProt) = await Repo.GetProtectionAsync(otherTableId);
+        otherTableProt.ShouldBeNull();
+        otherColProt.ShouldBeEmpty();
+        (await Repo.GetContainerForTableAsync(otherTableId)).ShouldBe(ContainerDefaults.Unassigned);
+        (await Repo.GetContainerForTableAsync(tableId)).Container.Id.ShouldBe(aDomain.Id);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: writes addressing an unknown domain id leave the stored domain untouched.
         if (!Store.IsAvailable) return;
         var aDomain = await CreateDomainAsync("shared-name");
         var tableId = await Store.SeedCatalogTableAsync();
         await Repo.AssignTablesAsync(aDomain.Id, [tableId], Alice);
+        var unknownId = Guid.NewGuid();
 
-        (await Repo.UpsertAsync(aDomain with { Description = "hijacked" }, expectedVersion: 1, Bob))
+        (await Repo.UpsertAsync(aDomain with { Id = unknownId, Description = "hijacked" }, expectedVersion: 1, Bob))
             .Status.ShouldBe(GovernanceDomainWriteStatus.NotFound);
-        (await Repo.DeleteAsync(aDomain.Id, expectedVersion: 1)).ShouldBeFalse();
-        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.AssignTablesAsync(aDomain.Id, [tableId], Bob));
+        (await Repo.DeleteAsync(unknownId, expectedVersion: 1)).ShouldBeFalse();
+        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.AssignTablesAsync(unknownId, [tableId], Bob));
 
         var stillA = await Repo.GetAsync(aDomain.Id);
         stillA.ShouldNotBeNull();
         stillA.Description.ShouldBe("desc");
         stillA.Version.ShouldBe(1);
+        (await Repo.GetContainerForTableAsync(tableId)).Container.Id.ShouldBe(aDomain.Id);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; a missing or malformed domain is refused instead.
         if (!Store.IsAvailable) return;
-        Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListAsync());
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListAsync());
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync(Guid.NewGuid()));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(NewDomain("x"), 0, Alice));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.EnsureUnassignedAsync());
-        await Should.ThrowAsync<ArgumentException>(() => Repo.AssignTablesAsync(Guid.NewGuid(), [Guid.NewGuid()], Alice));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetProtectionAsync(Guid.NewGuid()));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.SetTableProtectionAsync(Guid.NewGuid(), new ObjectProtection(ProtectionClass.Confidential), null, Alice));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteAsync(Guid.NewGuid(), 1));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetContainerForTableAsync(Guid.NewGuid()));
-        await Should.ThrowAsync<ArgumentException>(() => EpochStore.GetEpochAsync());
-        await Should.ThrowAsync<ArgumentException>(() => EpochStore.BumpEpochAsync());
+        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(null!, 0, Alice));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(NewDomain("bad-contact") with { Contact = "javascript:alert(1)" }, 0, Alice));
+        (await Repo.ListAsync()).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -222,7 +218,7 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
         string ColumnId(string name) => meta.Columns.Single(c => c.ColumnName == name).Id.ToString();
         var columns = Store.Services.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>();
         Task Protect(string column, ObjectProtection protection) => columns.ApplyAsync(new Autheris.Application.Governance.Classification.ColumnClassificationWrite(
-ColumnId(column), ClassificationSource.Admin, Alice.Value, null, [], [],
+            ClassificationScopes.Local, ColumnId(column), ClassificationSource.Admin, Alice.Value, null, [], [],
             new Autheris.Application.Governance.Classification.ProtectionEdit(protection.Class, protection.MaskCategory),
             OwnSourceRemovalsOnly: false, DryRun: false, T0));
 

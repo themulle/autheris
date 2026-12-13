@@ -67,7 +67,6 @@ public sealed class Issue1335RestrictedScopeQueryCheckTests
             new(ClaimTypes.NameIdentifier, sid),
             new(ClaimTypes.PrimarySid, sid),
             new("sid", sid),
-            new("tenant_id"),
             new("scp", scope)
         };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));

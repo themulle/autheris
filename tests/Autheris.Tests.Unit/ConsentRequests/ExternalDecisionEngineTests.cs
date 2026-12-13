@@ -45,7 +45,7 @@ public sealed class ExternalDecisionEngineTests
         Roles = new HashSet<string>(roles, StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "ExternalWorkflow",
         Principal = new ClaimsPrincipal(new ClaimsIdentity(
-            new[] { new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id") }
+            new[] { new Claim(ClaimTypes.PrimarySid, sid) }
                 .Concat(roles.Select(r => new Claim(ClaimTypes.Role, r))), "ExternalWorkflow"))
     };
 
@@ -276,7 +276,7 @@ public sealed class ExternalDecisionEngineTests
     [Fact]
     public async Task Domain_routed_request_is_decided_by_its_external_system()
     {
-        // The effective route is the domain route (not only the tenant route); its system is the request's system.
+        // The effective route is the domain route (not only the global route); its system is the request's system.
         var h = Create(new() { ["alice"] = Person("user:alice", "GovernanceAdmin") }, route: DomainRoute(SystemId));
 
         (await DecideAsync(h, h.Sign(Envelope(h, "alice")))).Request.Status.ShouldBe("APPROVED");

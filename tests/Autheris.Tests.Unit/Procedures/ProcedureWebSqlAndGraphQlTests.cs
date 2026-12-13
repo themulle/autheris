@@ -47,8 +47,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("sub", sid),
-            new("tid")
+            new("sub", sid)
         };
         var identity = new ClaimsIdentity(claims, "TestAuth");
         if (readOnly)
@@ -71,7 +70,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
                 new ProcedureParameter("customer_id", "int", typeof(int), IsRequired: true, Description: "Customer id"),
                 new ProcedureParameter("status", "nvarchar(40)", typeof(string), IsRequired: false, Description: "Order status")
             ],
-            ContextBindings: [new ProcedureContextBinding(ProcedureContextKey.TenantId, "TenantId")],
+            ContextBindings: [],
             RlsMode: ProcedureRlsMode.SessionContext,
             ResultTable: "sales.orders",
             ClearedResultColumns: ["order_id", "amount", "customer_name", "is_paid"],
@@ -97,7 +96,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
             Mode: ProcedureMode.Write,
             DataSource: "salesdb",
             Parameters: [new ProcedureParameter("order_id", "int", typeof(int), IsRequired: true)],
-            ContextBindings: [new ProcedureContextBinding(ProcedureContextKey.TenantId, "TenantId")],
+            ContextBindings: [],
             RlsMode: ProcedureRlsMode.SessionContext,
             ResultTable: null,
             ClearedResultColumns: [],

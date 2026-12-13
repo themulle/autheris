@@ -27,8 +27,8 @@ using Xunit;
 
 /// <summary>
 /// Discovery single-object reads (REST <c>/api/v1/catalog/objects/{objectId}</c>, <c>/api/v1/catalog/datasets/{datasetId}</c>) apply the container
-/// visibility rule on top of the tenant scope: a table outside the caller's tenant scope is still found when the tenant's own container it
-/// is assigned to is <c>Open</c>, catalog-granted to the caller or owned by the caller. Anything else answers exactly like a missing table.
+/// visibility rule: a table is found when the container it is assigned to is <c>Open</c>, catalog-granted to the caller or owned by the
+/// caller. Anything else answers exactly like a missing table.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class DiscoveryContainerVisibilityTests
@@ -43,7 +43,7 @@ public sealed class DiscoveryContainerVisibilityTests
     private static readonly ContainerRef ForeignDomain = new(ContainerKind.Domain, Guid.NewGuid());
 
     [Fact]
-    public async Task Open_container_table_outside_the_tenant_scope_is_found()
+    public async Task Open_container_table_is_found()
     {
         var (service, table) = Build("in_open", OpenDomain);
 
@@ -69,7 +69,7 @@ public sealed class DiscoveryContainerVisibilityTests
     }
 
     [Fact]
-    public async Task Open_system_unassigned_container_does_not_widen_the_tenant_scope()
+    public async Task Open_system_unassigned_container_does_not_widen_visibility()
     {
         var (service, table) = Build("in_unassigned", UnassignedDomain);
 
@@ -77,17 +77,9 @@ public sealed class DiscoveryContainerVisibilityTests
     }
 
     [Fact]
-    public async Task Container_of_another_tenant_does_not_widen_the_tenant_scope()
+    public async Task Unknown_container_does_not_widen_visibility()
     {
         var (service, table) = Build("in_foreign", ForeignDomain);
-
-        (await service.GetAsync(table, CallerOf(Caller))).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task Table_owned_by_another_tenant_stays_out_of_scope_in_an_open_container()
-    {
-        var (service, table) = Build("foreign_owned", OpenDomain);
 
         (await service.GetAsync(table, CallerOf(Caller))).ShouldBeNull();
     }
@@ -108,22 +100,16 @@ public sealed class DiscoveryContainerVisibilityTests
         (await service.GetAsync(table, CallerOf(Caller))).ShouldBeNull();
     }
 
-    [Theory]
-    [InlineData()]
-    [InlineData()]
-    public async Task Owner_and_non_owner_tenant_hide_on_request_unassigned_shared_and_other_user_grants_across_all_surfaces(
-)
+    [Fact]
+    public async Task On_request_unassigned_and_other_user_grants_stay_hidden_across_all_surfaces()
     {
         var tables = new FakeDiscoveryTableRepository();
         var consents = new FakeDiscoveryConsentRepository();
         var closed = DiscoveryTestBuilder.MakeTable("dom", "in_closed");
-        var closedOwnTenant = DiscoveryTestBuilder.MakeTable("dom", "in_closed_own_tenant");
-        var closedShared = DiscoveryTestBuilder.MakeTable("dom", "in_closed_shared");
         var closedOtherGrant = DiscoveryTestBuilder.MakeTable("dom", "in_closed_other");
         var openUnassigned = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned_open");
-        var foreignOwnedInOpen = DiscoveryTestBuilder.MakeTable("dom", "foreign_owned");
         var hiddenInOpen = DiscoveryTestBuilder.MakeTable("dom", "hidden_in_open", hidden: true);
-        tables.Tables.AddRange([closed, closedOwnTenant, closedShared, closedOtherGrant, openUnassigned, foreignOwnedInOpen, hiddenInOpen]);
+        tables.Tables.AddRange([closed, closedOtherGrant, openUnassigned, hiddenInOpen]);
 
         consents.Active.Add(AllowRead(closedOtherGrant, Other));
 
@@ -131,11 +117,8 @@ public sealed class DiscoveryContainerVisibilityTests
             new Dictionary<TableIdentifier, EffectiveProtection>
             {
                 [closed.Identifier] = ProtectionOf(ClosedDomain),
-                [closedOwnTenant.Identifier] = ProtectionOf(ClosedDomain),
-                [closedShared.Identifier] = ProtectionOf(ClosedDomain),
                 [closedOtherGrant.Identifier] = ProtectionOf(ClosedDomain),
                 [openUnassigned.Identifier] = ProtectionOf(UnassignedDomain),
-                [foreignOwnedInOpen.Identifier] = ProtectionOf(OpenDomain),
                 [hiddenInOpen.Identifier] = ProtectionOf(OpenDomain),
             },
             ClosedDomain);
@@ -145,18 +128,14 @@ public sealed class DiscoveryContainerVisibilityTests
             consents,
             new FakeDiscoveryOwnershipRepository(),
             protections,
-            new StubContainers(available: true),
-            sharedTables: [closedShared.Identifier.ToString()]);
+            new StubContainers(available: true));
 
         var caller = CallerOf(Caller);
-        await AssertVisibleSetAcrossSurfacesAsync(service, caller, [closed, closedOwnTenant, closedShared, closedOtherGrant, openUnassigned, foreignOwnedInOpen, hiddenInOpen], []);
+        await AssertVisibleSetAcrossSurfacesAsync(service, caller, [closed, closedOtherGrant, openUnassigned, hiddenInOpen], []);
     }
 
-    [Theory]
-    [InlineData()]
-    [InlineData()]
-    public async Task Single_read_and_listings_agree_across_container_consent_ownership_unmask_and_hidden_rules(
-)
+    [Fact]
+    public async Task Single_read_and_listings_agree_across_container_consent_ownership_unmask_and_hidden_rules()
     {
         var tables = new FakeDiscoveryTableRepository();
         var consents = new FakeDiscoveryConsentRepository();
@@ -176,13 +155,12 @@ public sealed class DiscoveryContainerVisibilityTests
         var inClosed = DiscoveryTestBuilder.MakeTable("dom", "in_closed");
         var inUnassignedOpen = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned");
         var inForeignDomain = DiscoveryTestBuilder.MakeTable("dom", "in_foreign_domain");
-        var foreignOwned = DiscoveryTestBuilder.MakeTable("dom", "foreign_owned");
         var hiddenNotOwned = DiscoveryTestBuilder.MakeTable("dom", "hidden_not_owned", hidden: true);
 
         tables.Tables.AddRange([
             inOpen, inGranted, inOwnedDomain, inClosedOwnedTable, inClosedReadGrant, inClosedWriteGrant,
             inClosedPattern, inClosedUnmask, inUnassignedUnmask, hiddenOwned, inClosedHiddenOwned,
-            inClosed, inUnassignedOpen, inForeignDomain, foreignOwned, hiddenNotOwned
+            inClosed, inUnassignedOpen, inForeignDomain, hiddenNotOwned
         ]);
 
         owners.OwnedTables.Add(inClosedOwnedTable.Identifier);
@@ -211,7 +189,6 @@ public sealed class DiscoveryContainerVisibilityTests
                 [inClosed.Identifier] = ProtectionOf(ClosedDomain),
                 [inUnassignedOpen.Identifier] = ProtectionOf(UnassignedDomain),
                 [inForeignDomain.Identifier] = ProtectionOf(ForeignDomain),
-                [foreignOwned.Identifier] = ProtectionOf(OpenDomain),
                 [hiddenNotOwned.Identifier] = ProtectionOf(OpenDomain),
             },
             ClosedDomain);
@@ -229,27 +206,25 @@ public sealed class DiscoveryContainerVisibilityTests
             inOpen, inGranted, inOwnedDomain, inClosedOwnedTable, inClosedReadGrant,
             inClosedWriteGrant, inClosedPattern, inClosedUnmask, hiddenOwned, inClosedHiddenOwned
         ];
-        TableMetadata[] expectedHidden = [inClosed, inUnassignedOpen, inUnassignedUnmask, inForeignDomain, foreignOwned, hiddenNotOwned];
+        TableMetadata[] expectedHidden = [inClosed, inUnassignedOpen, inUnassignedUnmask, inForeignDomain, hiddenNotOwned];
 
         await AssertVisibleSetAcrossSurfacesAsync(service, CallerOf(Caller), expectedHidden, expectedVisible);
     }
 
     [Fact]
-    public async Task SeesEverything_subject_sees_closed_own_domain_but_still_excludes_unassigned_and_foreign_owned()
+    public async Task SeesEverything_subject_sees_closed_domain_but_still_excludes_unassigned()
     {
         var tables = new FakeDiscoveryTableRepository();
         var inClosed = DiscoveryTestBuilder.MakeTable("dom", "in_closed");
         var inUnassigned = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned");
-        var foreignOwned = DiscoveryTestBuilder.MakeTable("dom", "foreign_owned");
         var hiddenTable = DiscoveryTestBuilder.MakeTable("dom", "hidden_in_closed", hidden: true);
-        tables.Tables.AddRange([inClosed, inUnassigned, foreignOwned, hiddenTable]);
+        tables.Tables.AddRange([inClosed, inUnassigned, hiddenTable]);
 
         var protections = new StubProtection(
             new Dictionary<TableIdentifier, EffectiveProtection>
             {
                 [inClosed.Identifier] = ProtectionOf(ClosedDomain),
                 [inUnassigned.Identifier] = ProtectionOf(UnassignedDomain),
-                [foreignOwned.Identifier] = ProtectionOf(OpenDomain),
                 [hiddenTable.Identifier] = ProtectionOf(ClosedDomain),
             },
             ClosedDomain);
@@ -261,7 +236,7 @@ public sealed class DiscoveryContainerVisibilityTests
             protections,
             new StubContainers(available: true, isItAdmin: true));
 
-        await AssertVisibleSetAcrossSurfacesAsync(service, CallerOf(Caller), [inUnassigned, foreignOwned, hiddenTable], [inClosed]);
+        await AssertVisibleSetAcrossSurfacesAsync(service, CallerOf(Caller), [inUnassigned, hiddenTable], [inClosed]);
     }
 
     [Fact]
@@ -343,13 +318,12 @@ public sealed class DiscoveryContainerVisibilityTests
     }
 
     [Fact]
-    public async Task CatalogChangeIndexer_indexes_own_non_unassigned_domain_tables_and_ignores_unassigned_and_foreign_owned()
+    public async Task CatalogChangeIndexer_indexes_non_unassigned_domain_tables_and_ignores_unassigned()
     {
         var tables = new FakeDiscoveryTableRepository();
         var inOpen = DiscoveryTestBuilder.MakeTable("dom", "in_open");
         var inUnassigned = DiscoveryTestBuilder.MakeTable("dom", "in_unassigned");
-        var foreignOwned = DiscoveryTestBuilder.MakeTable("dom", "foreign_owned");
-        tables.Tables.AddRange([inOpen, inUnassigned, foreignOwned]);
+        tables.Tables.AddRange([inOpen, inUnassigned]);
 
         var domains = new StubDomainRepo(
         [
@@ -361,7 +335,6 @@ public sealed class DiscoveryContainerVisibilityTests
             {
                 [inOpen.Identifier] = ProtectionOf(OpenDomain),
                 [inUnassigned.Identifier] = ProtectionOf(UnassignedDomain),
-                [foreignOwned.Identifier] = ProtectionOf(OpenDomain),
             },
             ClosedDomain);
         var changeStore = new InMemoryChangeStore();
@@ -371,11 +344,11 @@ public sealed class DiscoveryContainerVisibilityTests
             new FakeDiscoveryConsentRepository(),
             new FakeDiscoveryOwnershipRepository(),
             changeStore,
-            Options.Create(new GatewayOptions { }),
+            Options.Create(new GatewayOptions()),
             protectionProvider: protections,
             domainRepository: domains);
 
-        var written = await indexer.IndexTenantAsync();
+        var written = await indexer.IndexCatalogAsync();
         written.ShouldBe(1);
         changeStore.Versions.Keys.ShouldBe([inOpen.Identifier.ToString()]);
     }
@@ -425,7 +398,6 @@ public sealed class DiscoveryContainerVisibilityTests
         Autheris.Application.Governance.Ownership.IContainerOwnership owners,
         IProtectionSnapshotProvider protections,
         IContainerVisibilitySnapshotProvider containers,
-        IReadOnlyList<string>? sharedTables = null,
         IUnmaskGrantResolver? unmaskResolver = null) =>
         new(
             tables,
@@ -435,10 +407,7 @@ public sealed class DiscoveryContainerVisibilityTests
             owners,
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions
-            {
-                Catalog = new DataCatalogOptions { SharedTables = [.. sharedTables ?? []] }
-            }),
+            Options.Create(new GatewayOptions()),
             Options.Create(new CatalogDiscoveryOptions()),
             logger: NullLogger<DiscoveryService>.Instance,
             protectionProvider: protections,

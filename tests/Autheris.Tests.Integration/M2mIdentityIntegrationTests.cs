@@ -44,10 +44,6 @@ public class M2mIdentityIntegrationTests : IClassFixture<M2mIdentityIntegrationT
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         client.DefaultRequestHeaders.Add("X-Test-AppId", appId);
         client.DefaultRequestHeaders.Add("X-Test-IdTyp", "app");
-        if (!string.IsNullOrWhiteSpace())
-        {
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
-        }
         return client;
     }
 

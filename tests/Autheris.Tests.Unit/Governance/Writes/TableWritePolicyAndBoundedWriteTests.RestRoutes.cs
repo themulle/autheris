@@ -274,11 +274,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         unknown.Code.ShouldBe(BoundedRowWriteErrorCodes.InvalidColumns);
         unknown.Detail.ShouldNotContain("computed_secret");
 
-        var foreignTenant = ShouldBeProblem(await PostAsync(h, RestContext(
-            """{"param_id":"p1","param_value":"x","tenant_id":"tenant-b"}""", idempotencyKey: "mass-3")));
-        foreignTenant.Status.ShouldBe(StatusCodes.Status403Forbidden);
-        foreignTenant.Code.ShouldBe(BoundedRowWriteErrorCodes.AccessDenied);
-
         var pkPatch = ShouldBeProblem(await PatchAsync(h, RestContext("""{"param_id":"other"}""", idempotencyKey: "mass-4")));
         pkPatch.Status.ShouldBe(StatusCodes.Status403Forbidden);
 
@@ -343,7 +338,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task RowWrite_Patch_KeyRowPolicyAndTenantBindTheWhere()
+    public async Task RowWrite_Patch_KeyAndRowPolicyBindTheWhere()
     {
         var h = await CreateRestHarnessAsync(withRowPolicy: true);
 
@@ -353,10 +348,8 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         command.Sql.ShouldStartWith("UPDATE ");
         var where = command.Sql[command.Sql.IndexOf("WHERE", StringComparison.Ordinal)..];
         where.ShouldContain("param_id");
-        where.ShouldContain("tenant_id");
         where.ShouldContain("department_id");
         command.Parameters.ShouldContain("foreign_key");
-        command.Parameters.ShouldContain();
 
         // A row outside the caller's row policy cannot be inserted either: the pre-execution check refuses before the database.
         var outside = ShouldBeProblem(await PostAsync(h, RestContext(
@@ -456,9 +449,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
 
         var composite = new FakeTableMetadataRepository(BuildParamsMetadata() with { PrimaryKeyColumns = ["param_id", "department_id"] });
         (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(composite, ParamsTable, "tax_rate", CancellationToken.None)).ShouldBeEmpty();
-
-        var foreign = new FakeTableMetadataRepository(BuildParamsMetadata() with { });
-        (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(foreign, ParamsTable, "tax_rate", CancellationToken.None)).ShouldBeEmpty();
 
         var text = new FakeTableMetadataRepository(BuildParamsMetadata());
         (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(text, ParamsTable, "tax_rate", CancellationToken.None))["param_id"].ShouldBe("tax_rate");

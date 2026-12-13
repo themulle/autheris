@@ -336,7 +336,7 @@ public abstract class UcProvisioningContract : GovernanceContractBase
         var before = (await Store.ConsentEventOutbox.ReadFeedAsync(0, 1000)).Events.Count;
 
         await Repo.SaveFeedbackAsync(
-source, 1, [], [],
+            source, 1, [], [],
             [new UcFeedbackEvent(consent.Id, table.Identifier, true, Now)], CancellationToken.None);
 
         var feed = (await Store.ConsentEventOutbox.ReadFeedAsync(0, 1000)).Events;
@@ -361,10 +361,10 @@ source, 1, [], [],
         var since = (await Store.ConsentEventOutbox.ReadFeedAsync(0, 1000)).NextSince;
 
         await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() => Repo.SaveFeedbackAsync(
-source, 4, [], [],
+            source, 4, [], [],
             [new UcFeedbackEvent(consent.Id, table.Identifier, true, Now)], CancellationToken.None));
         await Should.ThrowAsync<ArgumentException>(() => Repo.SaveFeedbackAsync(
-source, 5, [], [], [new UcFeedbackEvent(consent.Id, table.Identifier, true, Now)], CancellationToken.None));
+            source, 5, [], [], [new UcFeedbackEvent(consent.Id, table.Identifier, true, Now)], CancellationToken.None));
 
         (await Store.ConsentEventOutbox.ReadFeedAsync(since, 1000)).Events
             .ShouldNotContain(e => e.PayloadJson.Contains(consent.Id.ToString()));

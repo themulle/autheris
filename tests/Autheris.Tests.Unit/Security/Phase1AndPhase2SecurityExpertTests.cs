@@ -44,41 +44,20 @@ public sealed class Phase1AndPhase2SecurityExpertTests
     // =========================================================================
 
     [Fact]
-    public void SEC_EXP_USC_01_NonClusterAdmin_CannotCrossTenant_ViaHeader_ThrowsSecurityException()
+    public void SEC_EXP_USC_02_ClusterAdminAlias_IsGatewayAdmin()
     {
-        // Arrange: Regular GatewayAdmin with tenant_id "tenant-acme" attempts to query "tenant-cyber"
+        // Arrange: the legacy ClusterAdmin role value is an alias of GatewayAdmin
         var httpContext = new DefaultHttpContext();
-        httpContext.Request.Headers["X-Tenant-ID"] = "tenant-cyber";
-        var identity = new ClaimsIdentity(new[]
-        {
-            new Claim("sub", "S-1-5-21-USER-100"),
-            new Claim("tenant_id", "tenant-acme"),
-            new Claim(ClaimTypes.Role, "GatewayAdmin") // Tenant admin role cannot cross tenant boundaries
-        }, "Bearer");
-        httpContext.User = new ClaimsPrincipal(identity);
-
-        // Act & Assert
-        var ex = Should.Throw<SecurityException>(() => SecurityContextFactory.CreateFromHttpContext(httpContext));
-        ex.Message.ShouldContain("Cross-tenant access forbidden");
-    }
-
-    [Fact]
-    public void SEC_EXP_USC_02_ClusterAdmin_AllowedCrossTenant_ViaHeader()
-    {
-        // Arrange: ClusterAdmin with token tenant "tenant-system" specifies target tenant "tenant-tenant42"
-        var httpContext = new DefaultHttpContext();
-        httpContext.Request.Headers["X-Tenant-ID"] = "tenant-tenant42";
         var identity = new ClaimsIdentity(new[]
         {
             new Claim("sub", "S-1-5-21-CLUSTER-ADMIN"),
-            new Claim("tenant_id", "tenant-system"),
             new Claim(ClaimTypes.Role, "ClusterAdmin")
         }, "Bearer");
         httpContext.User = new ClaimsPrincipal(identity);
 
         // Act
         var ctx = SecurityContextFactory.CreateFromHttpContext(httpContext);
-        ctx.IsClusterAdmin.ShouldBeTrue();
+        ctx.IsGatewayAdmin.ShouldBeTrue();
     }
 
     [Fact]
@@ -86,18 +65,16 @@ public sealed class Phase1AndPhase2SecurityExpertTests
     {
         // Arrange: Proxy injects ClusterAdmin role via ForwardAuth header
         var httpContext = new DefaultHttpContext();
-        httpContext.Request.Headers["X-Tenant-ID"] = "target-tenant";
         var identity = new ClaimsIdentity(new[]
         {
             new Claim("sub", "S-1-5-21-PROXY-CLIENT"),
-            new Claim("tenant_id", "tenant-alpha"),
             new Claim(ClaimTypes.Role, "ClusterAdmin")
         }, "ForwardAuth");
         httpContext.User = new ClaimsPrincipal(identity);
 
-        // Act & Assert: ClusterAdmin is stripped for ForwardAuth, resulting in cross-tenant rejection
-        var ex = Should.Throw<SecurityException>(() => SecurityContextFactory.CreateFromHttpContext(httpContext));
-        ex.Message.ShouldContain("Cross-tenant access forbidden");
+        // Act & Assert: ClusterAdmin is never honored for ForwardAuth
+        var ctx = SecurityContextFactory.CreateFromHttpContext(httpContext);
+        ctx.IsGatewayAdmin.ShouldBeFalse();
     }
 
     [Fact]

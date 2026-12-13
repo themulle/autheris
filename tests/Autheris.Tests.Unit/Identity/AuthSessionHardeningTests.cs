@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Autheris.Tests.Unit.Identity;
 
-/// <summary>Review G2: E-1 (revocation claim mapping), E-2 (Kerberos only), tenant claim, session header, hash CLI.</summary>
+/// <summary>Review G2: E-1 (revocation claim mapping), E-2 (Kerberos only), session header, hash CLI.</summary>
 [Collection("ConsoleTests")]
 public sealed class AuthSessionHardeningTests
 {
@@ -36,16 +36,15 @@ public sealed class AuthSessionHardeningTests
     }
 
     [Fact]
-    public void E1_UnmappedAndTenantScopedKeys()
+    public void E1_UnmappedClaims_YieldSubjectLookupKeys()
     {
         var identity = new ClaimsIdentity(
-            [new Claim("sub", "s1"), new Claim("oid", "o1"), new Claim("tenant_id", "acme")],
+            [new Claim("sub", "s1"), new Claim("oid", "o1")],
             "Bearer");
         var keys = TokenRevocationKeys.GetLookupKeys(new ClaimsPrincipal(identity));
 
         keys.ShouldContain(TokenRevocationKeys.Normalize("s1"));
         keys.ShouldContain(TokenRevocationKeys.Normalize("o1"));
-        keys.ShouldContain();
     }
 
     [Fact]
@@ -84,21 +83,6 @@ public sealed class AuthSessionHardeningTests
     }
 
     [Fact]
-    public void MalformedTenantClaim_FailsRequest()
-    {
-        var context = new DefaultHttpContext
-        {
-            User = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-1-2-3-1001"), new Claim("tenant_id", "bad tenant!;")],
-                "Bearer"))
-        };
-
-        // DT-A-4: the factory flags the invalid claim (the middleware gate answers 403 TENANT_CLAIM_INVALID); reading the tenant fails closed.
-        var ctx = SecurityContextFactory.CreateFromHttpContext(context);
-        Should.Throw<Autheris.Domain.Exceptions.TenantClaimInvalidException>(() => ctx.TenantId);
-    }
-
-    [Fact]
     [Trait("Category", "Security")]
     public void AuthenticatedContext_CarriesRequestPrincipal_AnonymousDoesNot()
     {
@@ -112,19 +96,19 @@ public sealed class AuthSessionHardeningTests
     }
 
     [Fact]
-    public void ValidateUsers_RejectsMalformedTenantId()
+    public void ValidateUsers_RejectsMalformedSid()
     {
         var basic = new BasicAuthOptions
         {
             Enabled = true,
-            Users = [new BasicAuthUserConfig { Username = "a", Password = "x", Sid = "S-1-5-21-1"}]
+            Users = [new BasicAuthUserConfig { Username = "a", Password = "x", Sid = "S-1-5-21-1:x" }]
         };
-        BasicAuthSession.ValidateUsers(basic).ShouldContain(e => e.Contains("TenantId"));
+        BasicAuthSession.ValidateUsers(basic).ShouldContain(e => e.Contains("invalid SID"));
 
         var ok = new BasicAuthOptions
         {
             Enabled = true,
-            Users = [new BasicAuthUserConfig { Username = "a", Password = "x", Sid = "S-1-5-21-1"}]
+            Users = [new BasicAuthUserConfig { Username = "a", Password = "x", Sid = "S-1-5-21-1" }]
         };
         BasicAuthSession.ValidateUsers(ok).ShouldBeEmpty();
     }

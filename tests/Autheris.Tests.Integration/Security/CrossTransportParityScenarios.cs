@@ -59,7 +59,6 @@ internal sealed partial class CrossTransportParityHarness
             new(ParityScenarioId.S06_DegradedGroupsDeny, degradedUser, table, [AllowGroup(GroupSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
             new(ParityScenarioId.S07_ExpiredConsentDenied, user, table, [AllowUser(AliceSid, now, validFrom: now.AddDays(-5), validTo: now.AddDays(-1))], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
             new(ParityScenarioId.S08_RevokedConsentDenied, user, table, [AllowUser(AliceSid, now, revoked: true)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S09_TenantMismatchDenied, user, table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
             new(ParityScenarioId.S10_RowFilterApplied, user, table, [AllowUser(AliceSid, now, rowFilters: [RegionFilter()])], [], VirtualFilterSnapshot.Empty, false, false, new(true, HasRowFilter: true, SsnMasked: true)),
             new(ParityScenarioId.S11_MandatoryVirtualFilterApplied, user, table, [AllowUser(AliceSid, now)], [], RegionMandatorySnapshot(), false, false, new(true, HasMandatoryFilter: true, SsnMasked: true)),
             new(ParityScenarioId.S12_UnresolvedCallerAttribute, user, table, [AllowUser(AliceSid, now, rowFilters: [AttributeFilter()])], [], VirtualFilterSnapshot.Empty, true, false, new(true, HasRowFilter: true, SsnMasked: true, MatchesNoRows: true)),
@@ -70,9 +69,7 @@ internal sealed partial class CrossTransportParityHarness
             new(ParityScenarioId.S17_RestrictedScopeCleared, CompleteUser(AliceSid, scopes: ["Agent.Read"]), table, [AllowUser(AliceSid, now, colRules: ColumnRulesWith(SsnScopeRule("Agent.Read", ColumnAccessLevel.Clear)))], [], VirtualFilterSnapshot.Empty, false, false, new(true, ColumnConstrainedGrant: true)),
             new(ParityScenarioId.S18_DelegatedEnforcementMode, user, DelegatedTable(), [AllowUser(AliceSid, now, rowFilters: [RegionFilter()])], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnMasked: true, DelegatedSource: true)),
             new(ParityScenarioId.S19_UnauthenticatedDenied, new ClaimsPrincipal(new ClaimsIdentity()), table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S20_InvalidTenantClaimDenied, InvalidTenantUser(AliceSid), table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
             new(ParityScenarioId.S21_MissingUserSidDenied, MissingSidUser(), table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S22_ForeignTenantObject, user, DefaultOrdersTable(), [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
             new(ParityScenarioId.S23_SecretTablePiiSnapshotMasked, user, OrdersTableWithoutClassifications(), [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnMasked: true), Protection: new(ProtectionClass.Secret, ClassificationScopes.PiiCode)),
             new(ParityScenarioId.S24_SecretTableUngrantedDenied, CompleteUser(BobSid), OrdersTableWithoutClassifications(), [], [], VirtualFilterSnapshot.Empty, false, false, new(false), Protection: new(ProtectionClass.Secret, ClassificationScopes.PiiCode)),
             ..BuildGrantModelScenarios(now)
@@ -97,8 +94,7 @@ internal sealed partial class CrossTransportParityHarness
         [
             new TableColumn { ColumnName = "id", DataType = "int" },
             new TableColumn { ColumnName = "region", DataType = "varchar" },
-            new TableColumn { ColumnName = "ssn", DataType = "varchar" },
-            new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+            new TableColumn { ColumnName = "ssn", DataType = "varchar" }
         ]
     };
 
@@ -206,8 +202,7 @@ Guid tableId, CancellationToken ct = default)
         [
             new TableColumn { ColumnName = "id", DataType = "int" },
             new TableColumn { ColumnName = "region", DataType = "varchar" },
-            new TableColumn { ColumnName = "ssn", DataType = "varchar" },
-            new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+            new TableColumn { ColumnName = "ssn", DataType = "varchar" }
         ]
     };
 
@@ -257,7 +252,6 @@ Guid tableId, CancellationToken ct = default)
         {
             new(ClaimTypes.PrimarySid, sid.Value),
             new("sub", sid.Value),
-            new("tenant_id"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
         };
@@ -274,15 +268,6 @@ Guid tableId, CancellationToken ct = default)
         GroupResolutionClaims.CreateMarker(),
         GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Degraded),
         new(ClaimTypes.GroupSid, group.Value, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline)
-    ], "Bearer"));
-
-    private static ClaimsPrincipal InvalidTenantUser(Sid sid) => new(new ClaimsIdentity(
-    [
-        new(ClaimTypes.PrimarySid, sid.Value),
-        new("sub", sid.Value),
-        new("tenant_id", "invalid!tenant/name"),
-        GroupResolutionClaims.CreateMarker(),
-        GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
     ], "Bearer"));
 
     private static ClaimsPrincipal MissingSidUser() => new(new ClaimsIdentity(
@@ -346,7 +331,6 @@ Guid tableId, CancellationToken ct = default)
     [
         new() { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear },
         new() { ColumnName = "region", AccessLevel = ColumnAccessLevel.Clear },
-        new() { ColumnName = "tenant_id", AccessLevel = ColumnAccessLevel.Clear },
         ssnRule
     ];
 
@@ -504,7 +488,7 @@ Guid tableId, CancellationToken ct = default)
             context.Attestation = new Autheris.Domain.Connectors.ConnectorSecurityAttestation(RlsPushdownExecuted: true);
             return Task.FromResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(
             [
-                new Dictionary<string, object?> { ["id"] = 1, ["region"] = "EMEA", ["ssn"] = "123-45-6789", ["tenant_id"] = "tenant-a" }
+                new Dictionary<string, object?> { ["id"] = 1, ["region"] = "EMEA", ["ssn"] = "123-45-6789" }
             ]);
         }
     }

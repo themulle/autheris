@@ -166,19 +166,23 @@ public class DuckDbGeneratorTests
         Assert.DoesNotContain("INTERVAL '", c.Sql);
     }
 
-    // ---- tenant predicate ----
+    // ---- exact string equality ----
 
     [Fact]
-    public void TenantPredicate_IsBlobExact_ForDuckDb()
+    public void ExactEquality_IsBlobExact_ForDuckDb()
     {
+        var expr = TrinoSqlEngine.Ast.Security.ExactEqualityPredicateFactory.ExactEquals(
+            DialectCapabilityTable.Default.Get(TargetSqlDialect.DuckDb),
+            new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier("Code", true) })),
+            new PolicyParameterExpression("__t", SqlParameterType.String));
         var stmt = new SelectStatement(null, new QuerySpecification(false, new SelectItem[] { new WildcardSelectItem(null) },
             new NamedTableSource(new SqlQualifiedName("t"), null),
             new SecurityPredicateExpression(expr, new SecurityPredicateId("main.t", 0), SecurityScope.Root), null, null), null, null);
         var c = SqlDialectGeneratorFactory.GetGenerator(TargetSqlDialect.DuckDb)
             .Generate(stmt, new ParameterSource(new Dictionary<string, PolicyValue> { ["__t"] = new("acme", SqlParameterType.String) }.ToFrozenDictionary(), new Dictionary<string, object?>()), CancellationToken.None);
 
-        Assert.Contains("\"TenantId\" = $1", c.Sql);
-        Assert.Contains("ENCODE(CAST(\"TenantId\" AS varchar)) = ENCODE(CAST($1 AS varchar))", c.Sql);
+        Assert.Contains("\"Code\" = $1", c.Sql);
+        Assert.Contains("ENCODE(CAST(\"Code\" AS varchar)) = ENCODE(CAST($1 AS varchar))", c.Sql);
         Assert.Single(c.Parameters);
     }
 
@@ -253,7 +257,7 @@ public class DuckDbGeneratorTests
         Assert.False(binder.CanBind(TargetSqlDialect.SqlServer));
 
         var compiled = new CompiledSql("SELECT $1, $2", ImmutableArray.Create(
-                new BoundParameter("$1", "1", 0, "acme", SqlParameterType.String, "t"),
+                new BoundParameter("$1", "1", 0, "acme", SqlParameterType.String, ParameterOrigin.Policy, "t"),
                 new BoundParameter("$2", "2", 1, null, SqlParameterType.String, ParameterOrigin.ClientNamed, "foo")),
             TargetSqlDialect.DuckDb, SqlStatementClass.Select, ImmutableArray<SecurityPredicateId>.Empty, "v");
         using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();

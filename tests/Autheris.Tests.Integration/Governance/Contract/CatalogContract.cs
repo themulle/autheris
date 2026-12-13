@@ -80,10 +80,11 @@ public abstract partial class CatalogContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: the consented-table listing returns only tables that carry a consent.
         if (!Store.IsAvailable) return;
 
-        var tableA = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable("tenant_a_cat"));
-        var tableB = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable("tenant_b_cat"));
+        var tableA = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable("consented_cat"));
+        var tableB = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable("unconsented_cat"));
 
         _ = await Store.Consents.CreateConsentAsync(new Consent
         {
@@ -93,22 +94,11 @@ public abstract partial class CatalogContract : GovernanceContractBase
             GranteeType = GranteeType.User,
             GranteeSid = AdminSid,
             ValidFrom = DateTimeOffset.UtcNow.AddMinutes(-5),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(5)        });
-        _ = await Store.Consents.CreateConsentAsync(new Consent
-        {
-            Id = Guid.NewGuid(),
-            TableIdentifier = tableB.Identifier,
-            Effect = ConsentEffect.Allow,
-            GranteeType = GranteeType.User,
-            GranteeSid = AdminSid,
-            ValidFrom = DateTimeOffset.UtcNow.AddMinutes(-5),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(5)        });
+            ValidTo = DateTimeOffset.UtcNow.AddDays(5)
+        });
 
-        var visibleToA = await Store.Consents.GetTablesWithConsentsForTenantAsync();
-        visibleToA.Should().Contain(tableA.Identifier).And.NotContain(tableB.Identifier);
-
-        var visibleToB = await Store.Consents.GetTablesWithConsentsForTenantAsync();
-        visibleToB.Should().Contain(tableB.Identifier).And.NotContain(tableA.Identifier);
+        var consented = await Store.Consents.GetTablesWithConsentsForTenantAsync();
+        consented.Should().Contain(tableA.Identifier).And.NotContain(tableB.Identifier);
     }
 
     [RequiresContainerRuntimeFact]
@@ -130,7 +120,6 @@ public abstract partial class CatalogContract : GovernanceContractBase
         var settingsB = await Store.TableMetadata.GetDatasetCatalogSettingsAsync(tableB.Identifier);
         settingsB.Should().NotBeNull();
         settingsB!.Tags.Should().BeEmpty();
-        settingsB.Tags.Should().BeEmpty();
 
         var reloadedB = await Store.TableMetadata.GetTableMetadataAsync(tableB.Identifier);
         reloadedB!.PrimaryKeyColumns.Should().Equal("id");
@@ -139,21 +128,13 @@ public abstract partial class CatalogContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_unparseable_tenant_id_throws()
     {
-        var emptyAct = () => new TenantId(string.Empty);
-        emptyAct.Should().Throw<ArgumentException>();
+        // Single governance domain: there is no tenant key any more; missing catalog metadata is refused instead.
+        if (!Store.IsAvailable) return;
 
-        var reservedAct = () => new TenantId("_platform_reserved");
-        reservedAct.Should().Throw<ArgumentException>();
-
-        var writableAct = () => StoredTenant.RequireWritable();
-        writableAct.Should().Throw<ArgumentException>();
-
-        var parseAct = () => StoredTenant.Parse("   ");
-        parseAct.Should().Throw<StoredTenantIntegrityException>();
-
-        return Task.CompletedTask;
+        var missingAct = () => Store.TableMetadata.UpsertTableMetadataAsync(null!);
+        await missingAct.Should().ThrowAsync<ArgumentException>();
     }
 
     [RequiresContainerRuntimeFact]
@@ -470,7 +451,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
     private Autheris.Application.Governance.Classification.DatasetProtectionPart ProtectionPart(Guid tableId, Autheris.Domain.Security.ProtectionClass cls,
         Func<Autheris.Application.Governance.Classification.TableProtectionWriteResult, System.Threading.CancellationToken, Task>? applied = null) =>
         new(new Autheris.Application.Governance.Classification.TableProtectionWrite(
-tableId, new ObjectProtection(cls), cls, "ADMIN", AdminSid.Value,
+            tableId, new ObjectProtection(cls), cls, "ADMIN", AdminSid.Value,
                 OwnSourceRemovalsOnly: false, DryRun: false, At: DateTimeOffset.UtcNow),
             applied);
 

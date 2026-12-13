@@ -455,15 +455,14 @@ public sealed class AccessProfileTests
         {
             UserSid = new Sid(callerSid),
             GroupSids = new HashSet<Sid>(),
-            Roles = new HashSet<string>(effectiveRoles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
+            Roles = new HashSet<string>(effectiveRoles),
             AuthenticationScheme = "Test"
         };
 
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, callerSid),
-            new(ClaimTypes.Name, callerName),
-            new("tenant")
+            new(ClaimTypes.Name, callerName)
         };
         foreach (var role in effectiveRoles)
         {
@@ -825,7 +824,7 @@ public sealed class AccessProfileTests
             e.Decision == "ALLOW").ShouldBe(1);
 
         // Verify cluster state epoch incremented
-        incrementCalls.Count(c => c.Key == $"profile_epoch" && c.Delta == 1).ShouldBe(1);
+        incrementCalls.Count(c => c.Key == Autheris.Application.Policy.Services.AccessProfileCache.EpochKey && c.Delta == 1).ShouldBe(1);
     }
 
     [Fact]
@@ -867,7 +866,8 @@ public sealed class AccessProfileTests
         var decisionAudits = new List<AuditLogEntry>();
         var repo = await RepoWithPendingMappingAsync(MaskingPolicyMode.Unmasked, "adm1", decisionAudits.Add);
         var auditRepo = new InMemoryAuditLogRepository();
-        var cache = new StubAccessProfileCache();
+        var invalidations = 0;
+        var cache = new StubAccessProfileCache { OnInvalidateTenant = _ => { invalidations++; return Task.CompletedTask; } };
         var context = CreateEndpointContext(callerSid: "adm2", callerName: "adm2", auditRepo: auditRepo, profileCache: cache);
 
         var (status, _) = await ProfileAssignmentDecisionCalls.DecideAsync(context, repo, "prof-map", "APPROVE");
@@ -879,19 +879,22 @@ public sealed class AccessProfileTests
         decisionAudits.ShouldHaveSingleItem().EventType.ShouldBe(Autheris.Domain.Audit.AuditEventTypes.ConsentApproved);
         decisionAudits[0].DetailsJson.ShouldContain(stored.Id.ToString(), Case.Insensitive);
         context.Features.Get<Autheris.Domain.Audit.AuditContext>()!.IsHandled.ShouldBeTrue();
+        invalidations.ShouldBe(1);
     }
 
     [Fact]
     public async Task SEC_SC_04_ApproveAssignment_ByTheCreator_IsForbidden_AndNothingChanges()
     {
         var repo = await RepoWithPendingMappingAsync(MaskingPolicyMode.Unmasked, "adm1");
-        var cache = new StubAccessProfileCache();
+        var invalidations = 0;
+        var cache = new StubAccessProfileCache { OnInvalidateTenant = _ => { invalidations++; return Task.CompletedTask; } };
         var context = CreateEndpointContext(callerSid: "adm1", callerName: "adm1", profileCache: cache);
 
         var (status, _) = await ProfileAssignmentDecisionCalls.DecideAsync(context, repo, "prof-map", "APPROVE");
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
         (await repo.GetProfileAsync("prof-map"))!.Assignments.Single().ApprovedBy.ShouldBeNull();
+        invalidations.ShouldBe(0);
     }
 
     [Fact]
@@ -986,7 +989,7 @@ public sealed class AccessProfileTests
             e.Decision == "DENY").ShouldBe(1);
 
         // Verify epoch increment
-        incrementCalls.Count(c => c.Key == $"profile_epoch" && c.Delta == 1).ShouldBe(1);
+        incrementCalls.Count(c => c.Key == Autheris.Application.Policy.Services.AccessProfileCache.EpochKey && c.Delta == 1).ShouldBe(1);
     }
 
     [Fact]

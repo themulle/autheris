@@ -57,12 +57,12 @@ public sealed class ConsentWorkflowRouterTests
     }
 
     [Fact]
-    public async Task Domain_Route_WinsOverTenant()
+    public async Task Domain_Route_WinsOverGlobal()
     {
         var domainSystemId = Guid.NewGuid();
         var routes = new List<ConsentWorkflowRoute>
         {
-            new("*", ConsentWorkflowMode.External, Guid.NewGuid(), 90, 30, true, "admin", FixedNow),
+            new(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, Guid.NewGuid(), 90, 30, true, "admin", FixedNow),
             new(WorkflowRouteScopeKind.Domain, DomainId.ToString("D"), ConsentWorkflowMode.External, domainSystemId, 14, 7, true, "admin", FixedNow)
         };
 
@@ -95,7 +95,7 @@ public sealed class ConsentWorkflowRouterTests
     }
 
     [Fact]
-    public void Stored_Removed_Scope_Strings_Parse_To_Unknown_Never_Tenant()
+    public void Stored_Removed_Scope_Strings_Parse_To_Unknown()
     {
         ConsentWorkflowSqlMapping.TryParseRouteScopeKind("DATA_OWNER", out var owner).ShouldBeFalse();
         ConsentWorkflowSqlMapping.TryParseRouteScopeKind("DATA_SOURCE", out var source).ShouldBeFalse();
@@ -141,11 +141,11 @@ public sealed class ConsentWorkflowRouterTests
     }
 
     [Fact]
-    public async Task Domain_Max_Above_Tenant_IsRejected()
+    public async Task Domain_Max_Above_Global_IsRejected()
     {
         var adminRepo = Substitute.For<IConsentWorkflowAdminRepository>();
-        adminRepo.GetWorkflowRouteAsync("*", Arg.Any<CancellationToken>())
-            .Returns(new ConsentWorkflowRoute("*", ConsentWorkflowMode.Internal, null, 30, 14, true, "admin", FixedNow));
+        adminRepo.GetWorkflowRouteAsync(WorkflowRouteScopeKind.Global, "*", Arg.Any<CancellationToken>())
+            .Returns(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 30, 14, true, "admin", FixedNow));
 
         var configRepo = Substitute.For<IConsentWorkflowConfigRepository>();
         var body = new ConsentWorkflowAdminEndpoints.UpsertWorkflowRouteRequest(

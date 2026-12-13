@@ -181,20 +181,6 @@ public class ConsentDecisionGuardTests
     // ---- Recorder hardening (review F-4) ----
 
     [Fact]
-    public async Task F4_SamePrincipalInTwoTenants_IsAggregatedPerTenant()
-    {
-        var audit = new RecordingAuditWriter();
-        var recorder = Recorder(audit, new ManualTimeProvider(DateTimeOffset.Parse("2026-10-16T10:00:10Z")));
-        var principal = DecisionPrincipals.AppIdOnly("app-1");
-
-        await recorder.RecordAsync(principal, "not-person");
-        await recorder.RecordAsync(principal, "not-person");
-        await recorder.RecordAsync(principal, "not-person");
-
-        audit.Entries.Select(e => e.TenantId.Value).ShouldBe(["tenant-a", "tenant-b"]);
-    }
-
-    [Fact]
     public async Task F4_FloodAtTheCap_PurgesStaleEntriesAtMostOncePerMinuteWindow()
     {
         var audit = new RecordingAuditWriter();

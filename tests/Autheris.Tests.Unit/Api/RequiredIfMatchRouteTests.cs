@@ -1,11 +1,12 @@
 namespace Autheris.Tests.Unit.Api;
 
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Application.Common;
-using Autheris.Tests.Unit.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
@@ -20,6 +21,19 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class RequiredIfMatchRouteTests
 {
+    private static List<RouteEndpoint> MapAll() =>
+        MapRoutes(app =>
+        {
+            app.MapProductEndpoints();
+            app.MapClassificationAdminEndpoints();
+            app.MapConsentWorkflowAdminEndpoints();
+            app.MapUsageEndpoints();
+            app.MapVirtualFilterEndpoints();
+            app.MapCallerAttributeAdminEndpoints();
+            app.MapGovernanceDomainEndpoints();
+            app.MapCatalogEndpoints();
+            return app.MapConsentApiEndpoints();
+        });
 
     public static TheoryData<string, string> RequiredRoutes => new()
     {
@@ -44,6 +58,7 @@ public sealed class RequiredIfMatchRouteTests
     [MemberData(nameof(RequiredRoutes))]
     public async Task Missing_precondition_returns_428_on_every_required_route(string method, string pattern)
     {
+        var endpoint = Find(method, pattern);
         endpoint.Metadata.GetMetadata<IfMatchMetadata>().ShouldNotBeNull();
 
         // A route refuses a missing precondition as a failed one (after its authorization); the answer then is 428, never 412.
@@ -58,6 +73,7 @@ public sealed class RequiredIfMatchRouteTests
     [Fact]
     public async Task Failed_precondition_with_a_header_stays_412_and_leaks_no_state()
     {
+        var endpoint = Find("PUT", "/api/v1/products/{productId}");
         var context = Context();
         context.SetEndpoint(endpoint);
         context.Request.Headers.IfMatch = "\"7\"";
@@ -160,5 +176,36 @@ public sealed class RequiredIfMatchRouteTests
         await result.ExecuteAsync(context);
         context.Response.Body.Position = 0;
         return (context.Response.StatusCode, await new StreamReader(context.Response.Body).ReadToEndAsync());
+    }
+
+    private static RouteEndpoint Find(string method, string pattern) =>
+        MapAll().Single(e => string.Equals(e.RoutePattern.RawText, pattern, StringComparison.Ordinal)
+            && (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains(method) ?? false));
+
+    private static List<RouteEndpoint> MapRoutes(Func<IEndpointRouteBuilder, IEndpointRouteBuilder> map)
+    {
+        var builder = new RouteRecorder(new AnyServiceProvider(new ServiceCollection().AddLogging().BuildServiceProvider()));
+        map(builder);
+        return builder.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
+    }
+
+    private sealed class RouteRecorder(IServiceProvider sp) : IEndpointRouteBuilder
+    {
+        public IServiceProvider ServiceProvider => sp;
+
+        public ICollection<EndpointDataSource> DataSources { get; } = [];
+
+        public Microsoft.AspNetCore.Builder.IApplicationBuilder CreateApplicationBuilder() => throw new NotSupportedException();
+    }
+
+    /// <summary>Treats every non-primitive handler parameter as a service, so endpoints can be built without a body inference failure.</summary>
+    private sealed class AnyServiceProvider(IServiceProvider inner) : IServiceProvider, IServiceProviderIsService
+    {
+        public object? GetService(Type serviceType) =>
+            serviceType == typeof(IServiceProviderIsService) ? this : inner.GetService(serviceType);
+
+        public bool IsService(Type serviceType) => true;
+
+        public bool IsKeyedService(Type serviceType, object? serviceKey) => true;
     }
 }

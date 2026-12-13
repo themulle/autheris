@@ -21,19 +21,16 @@ using Xunit;
 
 /// <summary>
 /// Optional <c>If-Match</c> (content entity tag) and dry run on the consent workflow administration writes (routes and external systems):
-/// a stale or wildcard-on-missing precondition answers 412 without a write, a system of another tenant answers like an unknown id, and a dry
-/// run validates like the write without storing.
+/// a stale or wildcard-on-missing precondition answers 412 without a write, and a dry run validates like the write without storing.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class ConsentAdminWriteConditionTests
 {
-    private const string OtherTenant = "tenant-other";
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
-    private static readonly Guid ForeignSystemId = Guid.Parse("cccccccc-0000-0000-0000-000000001619");
     private static readonly Guid UnknownSystemId = Guid.Parse("dddddddd-0000-0000-0000-000000001619");
 
     private static readonly ConsentWorkflowRoute StoredRoute = new(
-"*", ConsentWorkflowMode.Internal, null, 30, 14, true, "S-1-5-21-1001", FixedNow);
+        WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 30, 14, true, "S-1-5-21-1001", FixedNow);
 
     private static IConsentWorkflowAdminRepository AdminRepo(List<string> calls, ConsentWorkflowRoute? stored) =>
         NullFake.Create<IConsentWorkflowAdminRepository>((method, args) =>
@@ -48,15 +45,8 @@ public sealed class ConsentAdminWriteConditionTests
             };
         });
 
-    /// <summary>A tenant-scoped config store holding one system of another tenant.</summary>
-    private static IConsentWorkflowConfigRepository ConfigRepo() =>
-        NullFake.Create<IConsentWorkflowConfigRepository>((method, args) =>
-            method.Name == nameof(IConsentWorkflowConfigRepository.GetExternalWorkflowSystemAsync)
-                ? Task.FromResult<ExternalWorkflowSystem?>(
-                    ((Autheris.Domain.Common.TenantId)args![0]!).Value == OtherTenant && (Guid)args[1]! == ForeignSystemId
-                        ? new ExternalWorkflowSystem(ForeignSystemId, "Foreign", "foreign-client", string.Empty, string.Empty, true, "x", FixedNow, null, ExternalWorkflowSystemRole.Observer)
-                        : null)
-                : NullFake.UseDefault);
+    /// <summary>A config store that holds no external system.</summary>
+    private static IConsentWorkflowConfigRepository ConfigRepo() => NullFake.Create<IConsentWorkflowConfigRepository>();
 
     private static IHostEnvironment Production() =>
         NullFake.Create<IHostEnvironment>((method, _) =>
@@ -102,7 +92,7 @@ public sealed class ConsentAdminWriteConditionTests
 
     private static Task<IResult> UpsertRouteAsync(HttpContext context, List<string> calls, ConsentWorkflowRoute? stored) =>
         ConsentWorkflowAdminEndpoints.UpsertRouteAsync(
-            "TENANT", "*", new ConsentWorkflowAdminEndpoints.UpsertWorkflowRouteRequest("INTERNAL", null, 45, 14),
+            "GLOBAL", "*", new ConsentWorkflowAdminEndpoints.UpsertWorkflowRouteRequest("INTERNAL", null, 45, 14),
             context, AdminRepo(calls, stored), ConfigRepo(), new FakeTimeProvider(FixedNow), CancellationToken.None);
 
     private static Task<IResult> UpsertSystemAsync(HttpContext context, List<string> calls, Guid id) =>
@@ -140,7 +130,7 @@ public sealed class ConsentAdminWriteConditionTests
         var context = AdminContext(ifMatch: "\"" + ConsentWorkflowAdminEndpoints.RouteETag(stored) + "\"");
 
         var result = await ConsentWorkflowAdminEndpoints.UpsertRouteAsync(
-            "TENANT", "*", new ConsentWorkflowAdminEndpoints.UpsertWorkflowRouteRequest("INTERNAL", null, 45, 14),
+            "GLOBAL", "*", new ConsentWorkflowAdminEndpoints.UpsertWorkflowRouteRequest("INTERNAL", null, 45, 14),
             context, repo, ConfigRepo(), new FakeTimeProvider(FixedNow), CancellationToken.None);
         var (status, code, _, _) = await ExecuteAsync(context, result);
 
@@ -176,7 +166,7 @@ public sealed class ConsentAdminWriteConditionTests
         context.Request.Headers.IfNoneMatch = "*";
 
         var result = await ConsentWorkflowAdminEndpoints.UpsertRouteAsync(
-            "TENANT", "*", new ConsentWorkflowAdminEndpoints.UpsertWorkflowRouteRequest("INTERNAL", null, 45, 14),
+            "GLOBAL", "*", new ConsentWorkflowAdminEndpoints.UpsertWorkflowRouteRequest("INTERNAL", null, 45, 14),
             context, repo, ConfigRepo(), new FakeTimeProvider(FixedNow), CancellationToken.None);
 
         (await ExecuteAsync(context, result)).Status.ShouldBe(StatusCodes.Status200OK);
@@ -207,22 +197,6 @@ public sealed class ConsentAdminWriteConditionTests
 
         status.ShouldBe(StatusCodes.Status412PreconditionFailed);
         calls.ShouldNotContain(nameof(IConsentWorkflowAdminRepository.UpsertWorkflowRouteAsync));
-    }
-
-    [Fact]
-    public async Task Unknown_and_foreign_external_system_give_identical_412()
-    {
-        var foreign = AdminContext(ifMatch: "*");
-        var unknown = AdminContext(ifMatch: "*");
-        var calls = new List<string>();
-
-        var foreignResult = await ExecuteAsync(foreign, await UpsertSystemAsync(foreign, calls, ForeignSystemId));
-        var unknownResult = await ExecuteAsync(unknown, await UpsertSystemAsync(unknown, calls, UnknownSystemId));
-
-        foreignResult.Status.ShouldBe(StatusCodes.Status412PreconditionFailed);
-        (unknownResult.Status, unknownResult.Code, unknownResult.Detail).ShouldBe((foreignResult.Status, foreignResult.Code, foreignResult.Detail));
-        foreignResult.Body.ShouldNotContain("Foreign");
-        calls.ShouldNotContain(nameof(IConsentWorkflowAdminRepository.UpsertExternalWorkflowSystemAsync));
     }
 
     [Fact]

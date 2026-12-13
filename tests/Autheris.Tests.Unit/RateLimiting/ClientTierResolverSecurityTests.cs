@@ -90,13 +90,13 @@ public sealed class ClientTierResolverSecurityTests
             new Claim(ClaimTypes.NameIdentifier, "user-42"),
             new Claim("tier", "Enterprise")
         };
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "Bearer"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
 
         var context = await _resolver.ResolveAsync(principal, null, "127.0.0.1");
 
         context.Tier.ShouldBe(ClientTier.Enterprise);
-        // SEC M-16: Subjekt = Tenant + Benutzer-SID
-        context.SubjectId.ShouldBe($"user:user-42");
+        // SEC M-16: the subject is the user SID
+        context.SubjectId.ShouldBe("user:user-42");
     }
 
     [Fact]

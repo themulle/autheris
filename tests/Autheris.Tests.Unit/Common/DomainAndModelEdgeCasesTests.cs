@@ -378,60 +378,6 @@ public class DomainAndModelEdgeCasesTests
 
     #endregion
 
-    #region MaskingRule Tenant-Scoping (SEC H-13)
-
-    [Fact]
-    public void MaskingRule_CreateTenantScopedHmacRule_WhenUnscoped_AppendsTenant()
-    {
-        var rule = new MaskingRule { RuleType = "HMAC_SHA256", HmacKeyId = "master_key" };
-
-        scoped.HmacKeyId.ShouldBe("master_key|tenant:tenant_a");
-    }
-
-    [Fact]
-    public void MaskingRule_CreateTenantScopedHmacRule_WhenAlreadyScopedToSameTenant_IsIdempotent()
-    {
-        var rule = new MaskingRule { RuleType = "HMAC_SHA256", HmacKeyId = "master_key|tenant:tenant_a" };
-
-        scoped.ShouldBeSameAs(rule);
-    }
-
-    [Fact]
-    public void MaskingRule_CreateTenantScopedHmacRule_WhenScopedToForeignTenant_ThrowsInvalidOperationException()
-    {
-        // SEC H-13: Catalog rule scoped to Tenant A must never be re-used or accessible by Tenant B
-        var ruleTenantA = new MaskingRule { RuleType = "HMAC_SHA256", HmacKeyId = "master_key|tenant:tenant_a" };
-
-        var ex = Should.Throw<InvalidOperationException>(() =>
-            MaskingRule.CreateTenantScopedHmacRule(ruleTenantA));
-
-        ex.Message.ShouldContain("tenant_a");
-        ex.Message.ShouldContain("tenant_b");
-    }
-
-    #endregion
-
-    #region TenantId Edge Cases
-
-    [Fact]
-    public void TenantId_WildcardAsterisk_ThrowsArgumentException_AndTryParseReturnsFalse()
-    {
-        // F-3: External wildcard '*' is strictly forbidden at domain boundary
-        Should.Throw<ArgumentException>(() => new TenantId("*"));
-    }
-
-    [Theory]
-    [InlineData("tenant-1")]
-    [InlineData("TENANT_CORP_123")]
-    [InlineData("a")]
-    [InlineData("default-tenant")]
-    public void TenantId_ValidInputs_PassValidationAndPreserveValue(string validVal)
-    {
-        parsed.ShouldBe();
-    }
-
-    #endregion
-
     [Fact]
     public void Column_access_levels_are_ordered_from_most_to_least_restrictive()
     {

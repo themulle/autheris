@@ -23,7 +23,7 @@ public sealed class UsageGroupNameResolverTests
     [Fact]
     public async Task Config_map_takes_precedence_over_scim_store()
     {
-        var store = new FakeGroupStore { [( "tenant-a", Sid1 )] = "Store Group" };
+        var store = new FakeGroupStore { [Sid1] = "Store Group" };
         var opts = Options.Create(new UsageAccountingOptions
         {
             GroupDisplayNames = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -42,7 +42,7 @@ public sealed class UsageGroupNameResolverTests
     [Fact]
     public async Task Falls_back_to_scim_store_by_object_sid_when_not_in_config()
     {
-        var store = new FakeGroupStore { [( "tenant-a", Sid1 )] = "Engineering Team" };
+        var store = new FakeGroupStore { [Sid1] = "Engineering Team" };
         var resolver = new UsageGroupNameResolver(Options.Create(new UsageAccountingOptions()), store, new FakeTimeProvider());
 
         string resolved = await resolver.ResolveGroupNameAsync(Sid1);
@@ -56,7 +56,7 @@ public sealed class UsageGroupNameResolverTests
     [Fact]
     public async Task Non_canonical_sid_returns_raw_without_querying_store()
     {
-        var store = new FakeGroupStore { [( "tenant-a", "engineering" )] = "ShouldNotMatch" };
+        var store = new FakeGroupStore { ["engineering"] = "ShouldNotMatch" };
         var resolver = new UsageGroupNameResolver(Options.Create(new UsageAccountingOptions()), store, new FakeTimeProvider());
 
         string resolved = await resolver.ResolveGroupNameAsync("not-a-sid");
@@ -69,7 +69,7 @@ public sealed class UsageGroupNameResolverTests
     public async Task Resolves_realm_bound_group_sid_from_scim_store()
     {
         const string realmGroupSid = "realm:oidc-a:eng";
-        var store = new FakeGroupStore { [("tenant-a", realmGroupSid)] = "Partner Engineering" };
+        var store = new FakeGroupStore { [realmGroupSid] = "Partner Engineering" };
         var resolver = new UsageGroupNameResolver(Options.Create(new UsageAccountingOptions()), store, new FakeTimeProvider());
 
         string resolved = await resolver.ResolveGroupNameAsync(realmGroupSid);
@@ -79,14 +79,14 @@ public sealed class UsageGroupNameResolverTests
     }
 
     [Fact]
-    public async Task Caches_per_tenant_and_sid_with_ten_minute_ttl()
+    public async Task Caches_per_sid_with_ten_minute_ttl()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero));
-        var store = new FakeGroupStore { [( "tenant-a", Sid1 )] = "Finance V1" };
+        var store = new FakeGroupStore { [Sid1] = "Finance V1" };
         var resolver = new UsageGroupNameResolver(Options.Create(new UsageAccountingOptions()), store, time);
 
         (await resolver.ResolveGroupNameAsync(Sid1)).ShouldBe("Finance V1");
-        store[("tenant-a", Sid1)] = "Finance V2";
+        store[Sid1] = "Finance V2";
 
         time.Advance(TimeSpan.FromMinutes(9));
         (await resolver.ResolveGroupNameAsync(Sid1)).ShouldBe("Finance V1");
@@ -98,28 +98,13 @@ public sealed class UsageGroupNameResolverTests
     }
 
     [Fact]
-    public async Task Cache_is_isolated_by_tenant()
-    {
-        var store = new FakeGroupStore
-        {
-            [("tenant-a", Sid1)] = "Alpha Analysts",
-            [("tenant-b", Sid1)] = "Beta Analysts"
-        };
-        var resolver = new UsageGroupNameResolver(Options.Create(new UsageAccountingOptions()), store, new FakeTimeProvider());
-
-        (await resolver.ResolveGroupNameAsync(Sid1)).ShouldBe("Alpha Analysts");
-        (await resolver.ResolveGroupNameAsync(Sid1)).ShouldBe("Beta Analysts");
-        store.Calls.ShouldBe(2);
-    }
-
-    [Fact]
     public void Resolver_has_no_ldap_dependency()
     {
         var ctorParams = typeof(UsageGroupNameResolver).GetConstructors()[0].GetParameters();
         ctorParams.Any(p => p.ParameterType.Name.Contains("Ldap", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
     }
 
-    private sealed class FakeGroupStore : Dictionary<(string Tenant, string Sid), string>, IScimGroupStore
+    private sealed class FakeGroupStore : Dictionary<string, string>, IScimGroupStore
     {
         public int Calls { get; private set; }
 

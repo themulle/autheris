@@ -242,7 +242,8 @@ public static partial class GovernanceEndpoints
             userSid.Value,
             groupSids,
             roles,
-            isGovAdmin);
+            isGovAdmin,
+            IsGatewayAdmin: isGatewayAdmin);
 
         TableIdentifier? tableId = !string.IsNullOrWhiteSpace(domain) && !string.IsNullOrWhiteSpace(schema) && !string.IsNullOrWhiteSpace(table)
             ? new TableIdentifier(domain, schema, table)

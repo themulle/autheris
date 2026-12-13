@@ -54,15 +54,15 @@ public sealed class DatasetCatalogAdminServiceTests
             });
     }
 
-    private DatasetCatalogAdminService Create(string? mode = null, int maxTags = 32, string[]? shared = null, IContainerOwnership? owners = null)
+    private DatasetCatalogAdminService Create(int maxTags = 32, IContainerOwnership? owners = null)
         => new(_tables, owners ?? _owners, _audit,
             new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions
             {
-                Catalog = new DataCatalogOptions { MaxTagsPerDataset = maxTags, SharedTables = shared ?? [] }
+                Catalog = new DataCatalogOptions { MaxTagsPerDataset = maxTags }
             }),
             _time);
 
-    private static ClaimsPrincipal Admin() => Wp0.User("S-1-5-21-root", ["ClusterAdmin"]);
+    private static ClaimsPrincipal Admin() => Wp0.User("S-1-5-21-root", ["GatewayAdmin"]);
     private static ClaimsPrincipal Owner() => Wp0.User("S-1-5-21-owner");
     private static ClaimsPrincipal Stranger(string sid = "S-1-5-21-stranger") => Wp0.User(sid);
 
@@ -71,19 +71,6 @@ public sealed class DatasetCatalogAdminServiceTests
 
     private static DatasetCatalogEdit Vis(string v) => new(["x"], null, null);
     private static DatasetCatalogEdit Replace(params string[] t) => new(t, null, null);
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task DT_SC_02_ClusterAdmin_With_Invalid_Tenant_Claim_Is_Denied()
-    {
-        // A malformed tenant claim denies every caller class, ClusterAdmin included; it is never mapped to the platform bucket.
-        var invalid = Wp0.User("S-1-5-21-root", ["ClusterAdmin"]);
-
-        var result = await Create().ApplyAsync(invalid, "sales.dbo.orders", Vis("Full"), "admin", default);
-
-        result.Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
-        await _audit.DidNotReceive().RecordRequiredAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>());
-    }
 
     [Fact]
     public async Task Idempotent_Edit_IsUnchanged_AndWritesNoAudit()
@@ -197,22 +184,11 @@ public sealed class DatasetCatalogAdminServiceTests
 
     [Trait("Category", "Security")]
     [Fact]
-    public async Task SEC_111_03_Multi_TenantGovernanceAdmin_IsNotAnAdminByRole_AndGetsNotFound()
-    {
-        var tenantAdmin = Wp0.User("S-1-5-21-ta", ["GovernanceAdmin"]);
-
-        (await Create("Multi").ApplyAsync(tenantAdmin, "sales.dbo.orders", Vis("Summary"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
-        (await Create().ApplyAsync(Wp0.User("S-1-5-21-ca", ["GovernanceAdmin"]), "sales.dbo.orders", Vis("Summary"), "admin", default))
-            .Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
-    }
-
-    [Trait("Category", "Security")]
-    [Fact]
-    public async Task SEC_111_03_Single_GovernanceAdminWithoutTenantClaim_IsUnrestricted_AndMayWriteFull()
+    public async Task SEC_111_03_GovernanceAdmin_IsUnrestricted_AndMayWriteFull()
     {
         var governanceAdmin = Wp0.User("S-1-5-21-ga", ["GovernanceAdmin"]);
 
-        (await Create("Single").ApplyAsync(governanceAdmin, "sales.dbo.orders", Vis("Full"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        (await Create().ApplyAsync(governanceAdmin, "sales.dbo.orders", Vis("Full"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
     }
 
     [Trait("Category", "Security")]
@@ -220,7 +196,7 @@ public sealed class DatasetCatalogAdminServiceTests
     public async Task SEC_111_03_NoPrincipal_UnauthenticatedOrForwardAuthAdmin_NeverWrites()
     {
         var svc = Create();
-        var forwardAuth = Wp0.User("S-1-5-21-fa", ["ClusterAdmin"], authType: "ForwardAuth");
+        var forwardAuth = Wp0.User("S-1-5-21-fa", ["GatewayAdmin"], authType: "ForwardAuth");
 
         (await svc.ApplyAsync(null, "sales.dbo.orders", Vis("Full"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
         (await svc.ApplyAsync(new ClaimsPrincipal(new ClaimsIdentity()), "sales.dbo.orders", Vis("Full"), "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);

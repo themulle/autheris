@@ -18,7 +18,7 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>The group sources as wired behind the identity pipeline: one realm, one tenant, the scheme selects the source.</summary>
+/// <summary>The group sources as wired behind the identity pipeline: one realm, the scheme selects the source.</summary>
 [Trait("Category", "Security")]
 public sealed class GroupSidResolverWiringTests
 {
@@ -32,7 +32,6 @@ public sealed class GroupSidResolverWiringTests
         var realm = new IdentityRealm(
             "wiring-realm",
             kind,
-            new TenantBindingSpecification(),
             groupSource: source,
             resolverChain: chain.Length == 0 ? null : chain);
         registry.GetDefaultRealm().Returns(realm);

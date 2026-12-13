@@ -378,10 +378,7 @@ public class AuthenticationSecurityTests
                 {
                     Enabled = true,
                     RequireTrustedProxy = true,
-                    TrustedProxies = ["10.0.0.1"],
-                    TrustUpstreamTenant = true,
-                    AllowedTenantIds = ["tenant-a"]
-                }
+                    TrustedProxies = ["10.0.0.1"]                }
             }
         };
 
@@ -406,9 +403,7 @@ public class AuthenticationSecurityTests
                 {
                     Enabled = true,
                     RequireTrustedProxy = true,
-                    TrustedProxies = ["10.0.0.1"],
-                    TrustUpstreamTenant = false
-                }
+                    TrustedProxies = ["10.0.0.1"]                }
             }
         };
 

@@ -46,7 +46,7 @@ internal static class GovernedTestSupport
     public static async Task<string> RewriteSqlAsync(this GovernedSqlExecutionService service, string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
         (await service.CompileAsync(rawSql, user, ct).ConfigureAwait(false)).Sql;
 
-    /// <summary>Test catalog: the governance columns with their governance data types, the governance tenant column.</summary>
+    /// <summary>Test catalog: the governance columns with their governance data types.</summary>
     private sealed class MetadataCatalogProvider(ITableMetadataRepository? repository) : IGovernedCatalogProvider
     {
         public async ValueTask<ITableCatalog> GetCatalogAsync(GovernedDataSource dataSource, IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct)
@@ -104,13 +104,6 @@ internal static class CompiledSqlTestExtensions
 
     public static int CountOfValue(this TrinoSqlEngine.Ast.Emit.CompiledSql compiled, TrinoSqlEngine.Ast.Emit.ParameterOrigin origin, object? value) =>
         compiled.Parameters.Count(p => p.Origin == origin && Equals(p.Value, value));
-
-    /// <summary>The tenant is bound (once, deduplicated) and never inlined.</summary>
-    public static void ShouldBindTenant(this TrinoSqlEngine.Ast.Emit.CompiledSql compiled)
-    {
-        compiled.ValuesOf().ShouldContain();
-        compiled.Sql.ShouldNotContain($"''");
-    }
 }
 
 /// <summary>

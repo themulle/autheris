@@ -234,13 +234,11 @@ public sealed class CrossTransportAuthorizationParityTests
     }
 
     [Fact]
-    public async Task Fail_closed_scenarios_S20_to_S22_deny_across_every_surface()
+    public async Task Fail_closed_scenario_S21_denies_across_every_surface()
     {
         var failClosedIds = new[]
         {
-            ParityScenarioId.S20_InvalidTenantClaimDenied,
-            ParityScenarioId.S21_MissingUserSidDenied,
-            ParityScenarioId.S22_ForeignTenantObject
+            ParityScenarioId.S21_MissingUserSidDenied
         };
 
         await using var harness = new CrossTransportParityHarness();

@@ -193,7 +193,7 @@ public sealed class ProfileAssignmentTests
         public ProfileAssignmentMaintenanceService Maintenance { get; }
         public Guid ExternalSystemId { get; } = Guid.NewGuid();
 
-        public Fixture(bool multiSource = false, bool tenantRouteExternal = false, bool highlySensitive = false)
+        public Fixture(bool multiSource = false, bool globalRouteExternal = false, bool highlySensitive = false)
         {
             var t1 = BuildTable("pg", "sales", "orders", highlySensitive ? "HIGH" : "LOW");
             var t2 = BuildTable(multiSource ? "sf" : "pg", "analytics", "metrics", "LOW");
@@ -210,13 +210,13 @@ public sealed class ProfileAssignmentTests
                 RowScope = [new GrantRowScopeEntry("sales_region", new Dictionary<string, JsonElement> { ["region"] = JsonSerializer.SerializeToElement("EMEA") })]
             };
 
-            if (tenantRouteExternal)
+            if (globalRouteExternal)
             {
-                Routes.Add(new ConsentWorkflowRoute(                    ConsentWorkflowMode.External, ExternalSystemId, 90, 30, false, "admin", FixedNow));
+                Routes.Add(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, ExternalSystemId, 90, 30, false, "admin", FixedNow));
             }
             else
             {
-                Routes.Add(new ConsentWorkflowRoute(                    ConsentWorkflowMode.Internal, null, 60, 30, false, "admin", FixedNow));
+                Routes.Add(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 60, 30, false, "admin", FixedNow));
             }
 
             var writer = new GrantWriter(this, Signer, Clock);
@@ -271,7 +271,7 @@ public sealed class ProfileAssignmentTests
 
         public ClaimsPrincipal UserPrincipal(Sid sid, bool isGovAdmin = false)
         {
-            var claims = new List<Claim> { new("tid"), new(ClaimTypes.PrimarySid, sid.Value), new("scp", "data.access.request") };
+            var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid.Value), new("scp", "data.access.request") };
             if (isGovAdmin)
             {
                 claims.Add(new Claim(ClaimTypes.Role, "GovernanceAdmin"));
@@ -281,7 +281,7 @@ public sealed class ProfileAssignmentTests
 
         public ClaimsPrincipal ApproverPrincipal(Sid sid, bool isGovAdmin = false)
         {
-            var claims = new List<Claim> { new("tid"), new(ClaimTypes.PrimarySid, sid.Value), new("scp", "data.access.review") };
+            var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid.Value), new("scp", "data.access.review") };
             if (isGovAdmin) claims.Add(new Claim(ClaimTypes.Role, "GovernanceAdmin"));
             return new(new ClaimsIdentity(claims, "test"));
         }
@@ -311,7 +311,7 @@ public sealed class ProfileAssignmentTests
 
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) { Requests.Add(request); return Task.FromResult(request); }
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.FromResult(Requests.FirstOrDefault(r => r.Id == requestId));
-        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (true)).ToList());
+        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid).ToList());
         public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
@@ -357,10 +357,9 @@ public sealed class ProfileAssignmentTests
             return Task.FromResult(n);
         }
         public Task<IReadOnlyList<Consent>> GetConsentsByProfileAssignmentAsync(DbTransaction? transaction, Guid profileAssignmentId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<Consent>>(Consents.Where(c => (true) && c.ProfileAssignmentId == profileAssignmentId && !c.IsRevoked).ToList());
+            Task.FromResult<IReadOnlyList<Consent>>(Consents.Where(c => c.ProfileAssignmentId == profileAssignmentId && !c.IsRevoked).ToList());
         public Task<Consent?> GetConsentByIdInTransactionAsync(DbTransaction transaction, Guid consentId, CancellationToken ct = default) =>
             Task.FromResult(Consents.FirstOrDefault(c => c.Id == consentId));
-        public bool IgnoreTenantFilter { get; set; }
         public HashSet<Guid> LoseRevokeRace { get; } = [];
         public List<IReadOnlyList<RevokedProfileGrant>> AppendedRevokedEvents { get; } = [];
         public Exception? AppendFailure { get; set; }
@@ -431,13 +430,13 @@ public sealed class ProfileAssignmentTests
         public Task InvalidateTablesAfterCommitAsync(IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct = default) { InvalidatedAfterCommit.AddRange(tables); return Task.CompletedTask; }
 
         public Task<IReadOnlyList<ConsentWorkflowRoute>> GetWorkflowRoutesAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>(Routes.Where(r => true).ToList());
+            Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>(Routes.ToList());
         public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default) =>
-            Task.FromResult(Routes.FirstOrDefault(r => true));
+            Task.FromResult(Routes.FirstOrDefault());
         public Task<ConsentWorkflowTableInputs> GetRoutingInputsForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
-            Task.FromResult(new ConsentWorkflowTableInputs(Routes.Where(r => true).ToList()));
+            Task.FromResult(new ConsentWorkflowTableInputs(Routes.ToList()));
         public Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>(Routes.Where(r => true).ToList());
+            Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>(Routes.ToList());
         public Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) => Task.FromResult<ConsentWorkflowRoute?>(null);
         public Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(ConsentWorkflowRoute route, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<bool> DeleteWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) => throw new NotSupportedException();

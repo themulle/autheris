@@ -39,7 +39,7 @@ using Xunit;
 
 /// <summary>
 /// Security regression tests for Redis governance pub/sub reconnect flushing, cross-node L2 consent resurrection prevention,
-/// wildcard null-tenant write invalidation, and consent revocation tenant propagation.
+/// wildcard write invalidation, and consent revocation table propagation.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class Issue1097CacheInvalidationSecurityTests
@@ -68,35 +68,6 @@ public sealed class Issue1097CacheInvalidationSecurityTests
 
         channel.Dispose();
         redis.ConnectionRestoredSubscribersCount.ShouldBe(0);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task ConsentCacheService_InvalidateTenant_PreventsL2ResurrectionAcrossNodes_WithoutTouchingOtherTenants()
-    {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 25, 8, 0, 0, TimeSpan.Zero));
-        var redis = new FakeRedisState();
-        var mux = redis.CreateMultiplexer();
-        var epochs = new FixedEpochService();
-        using var nodeA = CreateRedisConsentCache(mux, epochs, clock);
-        using var nodeB = CreateRedisConsentCache(mux, epochs, clock);
-
-        var decisionA = TableAccessDecision.Allowed(OrdersTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-        var decisionB = TableAccessDecision.Allowed(OrdersTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-        await nodeA.SetCachedDecisionAsync(UserAlice, OrdersTable, decisionA, TimeSpan.FromMinutes(10));
-        await nodeA.SetCachedDecisionAsync(UserAlice, OrdersTable, decisionB, TimeSpan.FromMinutes(10));
-
-        // Node B has an empty L1 (_tenantTables does not contain OrdersTable for TenantA).
-        nodeA.InvalidateAll();
-
-        var resurrected = await nodeB.GetCachedDecisionAsync(UserAlice, OrdersTable);
-        resurrected.ShouldBeNull("stale L2 entries for an invalidated tenant must not resurrect into another node's L1 cache");
-
-        // Second check confirms it was not promoted to Node B's L1 cache either.
-        (await nodeB.GetCachedDecisionAsync(UserAlice, OrdersTable)).ShouldBeNull();
-
-        // Other tenant's cached decision remains valid.
-        (await nodeB.GetCachedDecisionAsync(UserAlice, OrdersTable)).ShouldNotBeNull();
     }
 
     [Fact]
@@ -161,7 +132,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task GovernanceWriteInvalidator_InvalidateTablesAsync_WithNullTenant_BroadcastsWildcardEvent()
+    public async Task GovernanceWriteInvalidator_InvalidateTablesAsync_BroadcastsWildcardEvent()
     {
         var notifier = new RecordingChangeNotifier();
         var target = new RecordingInvalidationTarget();
@@ -182,7 +153,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task GovernanceRepository_RevokeConsentAsync_PassesResolvedTenantToWriteInvalidator()
+    public async Task GovernanceRepository_RevokeConsentAsync_PassesTableToWriteInvalidator()
     {
         var store = new FakeRevokeStore(OrdersTable, UserAlice.Value);
         var dialect = new PostgreSqlGovernanceDialect(() => new FakeRevokeConnection(store));
@@ -205,7 +176,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             ConsentRevocationAuthority.ForVerifiedRevocation(OrdersTable.ToString()));
 
         invalidator.TableCalls.Count.ShouldBe(1);
-        invalidator.TableCalls[0].Tables.ShouldBe([OrdersTable]);
+        invalidator.TableCalls[0].ShouldBe([OrdersTable]);
     }
 
     // Helper types after all [Fact]/[Theory] tests.
@@ -269,7 +240,6 @@ public sealed class Issue1097CacheInvalidationSecurityTests
     private sealed class RecordingInvalidationTarget : IGovernanceCacheInvalidator
     {
         public int InvalidateAllCount { get; private set; }
-        public List<string> Tenants { get; } = [];
         public void InvalidateAll() => InvalidateAllCount++;
     }
 

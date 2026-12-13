@@ -86,43 +86,6 @@ public class RestMcpHitlAndWebhookSecurityTests
     }
 
     [Fact]
-    public async Task C05_CrossTenantApproval_IsTreatedAsNotFound()
-    {
-        var service = CreateHitLService();
-        var table = new TableIdentifier("finance", "public", "wire_transfers");
-
-        var requestTask = service.RequestStepUpApprovalAsync("transfer_funds", "user-a", table);
-        var ticket = await WaitForPendingTicketAsync(service);
-
-        var foreignApprover = new HitLApproverContext("steward-b", ["steward-b"]);
-        var approveResult = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, foreignApprover);
-        var rejectResult = await service.RejectStepUpRequestAsync(ticket.ApprovalId, foreignApprover, "sabotage");
-
-        approveResult.IsApproved.ShouldBeFalse();
-        approveResult.Message.ShouldBe("Approval ticket not found.");
-        rejectResult.Message.ShouldBe("Approval ticket not found.");
-        (await service.GetTicketAsync(ticket.ApprovalId))!.Status.ShouldBe(HitLApprovalStatus.Pending);
-
-        // Legitimate approver of the same tenant still works.
-        var ok = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward-a", ["steward-a"]));
-        ok.IsApproved.ShouldBeTrue();
-        (await requestTask).IsApproved.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task C05_ClusterAdmin_MayApproveAcrossTenants()
-    {
-        var service = CreateHitLService();
-        var requestTask = service.RequestStepUpApprovalAsync("tool", "user-a", new TableIdentifier("d", "s", "t"));
-        var ticket = await WaitForPendingTicketAsync(service);
-
-        var result = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("cluster-admin", ["cluster-admin"], IsCrossTenantAdmin: true));
-
-        result.IsApproved.ShouldBeTrue();
-        (await requestTask).IsApproved.ShouldBeTrue();
-    }
-
-    [Fact]
     public async Task M09_FinishedHitLTickets_ArePurgedAfterRetention()
     {
         var service = CreateHitLService();
@@ -138,20 +101,6 @@ public class RestMcpHitlAndWebhookSecurityTests
 
         removed.ShouldBe(1);
         service.TicketCount.ShouldBe(0);
-    }
-
-    [Fact]
-    public void C05_PendingListing_WithoutQueryTenant_UsesOwnTenant_AndForeignTenantRequiresClusterAdmin()
-    {
-        var steward = CreateContext(["DataSteward"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STEWARD"));
-
-        var foreign = CreateContext(["DataSteward"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STEWARD"));
-        foreign.Request.Headers["X-Tenant-ID"] = "tenant-b";
-        Should.Throw<Autheris.Api.Security.CrossTenantHeaderException>(() => Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(foreign));
-
-        var clusterAdmin = CreateContext(["ClusterAdmin"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ROOT"));
-        clusterAdmin.Request.Headers["X-Tenant-ID"] = "tenant-b";
-        clusterAdmin.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(clusterAdmin);
     }
 
     [Fact]
@@ -209,7 +158,7 @@ public class RestMcpHitlAndWebhookSecurityTests
             ClaimTypes.Role);
         var user = new ClaimsPrincipal(identity);
 
-        StreamingCdcEndpoints.IsCdcClusterAdmin(user).ShouldBeFalse();
+        Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(user).ShouldBeFalse();
         StreamingCdcEndpoints.IsAuthorizedCdcIngestion(user).ShouldBeFalse();
     }
 
@@ -219,9 +168,9 @@ public class RestMcpHitlAndWebhookSecurityTests
         var user = CreateContext(["CdcIngestionService"]).User;
 
         StreamingCdcEndpoints.IsAuthorizedCdcIngestion(user).ShouldBeTrue();
-        StreamingCdcEndpoints.IsCdcClusterAdmin(user).ShouldBeFalse();
+        Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(user).ShouldBeFalse();
 
-        StreamingCdcEndpoints.IsCdcClusterAdmin(CreateContext(["ClusterAdmin"]).User).ShouldBeTrue();
+        Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(CreateContext(["ClusterAdmin"]).User).ShouldBeTrue();
     }
 
     // =========================================================================
@@ -264,7 +213,7 @@ public class RestMcpHitlAndWebhookSecurityTests
     }
 
     [Fact]
-    public void H16_McpCaller_IsDerivedFromPrincipalAndResolvedTenant()
+    public void H16_McpCaller_IsDerivedFromPrincipal()
     {
         var context = CreateContext(
             ["Reader"],
@@ -333,7 +282,7 @@ public class RestMcpHitlAndWebhookSecurityTests
     {
         EndpointSecurity.IsGatewayAdmin(CreateContext(["DataOwner"]).User).ShouldBeFalse();
         EndpointSecurity.IsGatewayAdmin(CreateContext(["SchemaAdmin"]).User).ShouldBeFalse();
-        // SEC M-11 / SEC-SIMPL-87 (OD-9): GovernanceAdmin is always tenant-bound, with or without a tenant claim
+        // SEC M-11 / SEC-SIMPL-87 (OD-9): GovernanceAdmin is never a GatewayAdmin
         EndpointSecurity.IsGatewayAdmin(CreateContext(["GovernanceAdmin"]).User).ShouldBeFalse();
         EndpointSecurity.IsGatewayAdmin(new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Role, "GovernanceAdmin")], "Test"))).ShouldBeFalse();
         EndpointSecurity.IsGatewayAdmin(CreateContext(["ClusterAdmin"]).User).ShouldBeTrue();
@@ -347,13 +296,11 @@ public class RestMcpHitlAndWebhookSecurityTests
     {
         var claims = new List<Claim>(extraClaims);
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
-        claims.Add(new Claim("tenant_id"));
 
         var context = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Test", ClaimTypes.Name, ClaimTypes.Role))
         };
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         return context;
     }
 

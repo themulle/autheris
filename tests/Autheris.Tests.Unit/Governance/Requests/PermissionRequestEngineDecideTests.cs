@@ -496,12 +496,12 @@ public sealed class PermissionRequestEngineDecideTests
     private sealed class FixedTimeoutRouter(int timeoutDays) : Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter
     {
         public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTableAsync(
-TableIdentifier table, CancellationToken ct = default) =>
+            TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(new Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution(
-                ConsentWorkflowMode.Internal, null, 60, timeoutDays, true));
+                ConsentWorkflowMode.Internal, null, 60, timeoutDays, true, WorkflowRouteScopeKind.Global));
 
         public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTablesAsync(
-IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
+            IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
             ResolveForTableAsync(tables[0], ct);
     }
 

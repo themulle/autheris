@@ -44,7 +44,7 @@ public sealed class GoldenQueryStoreReadTests
     }
 
     [Fact]
-    public async Task Store_is_read_once_per_tenant_and_catalog_version()
+    public async Task Store_is_read_once_per_catalog_version()
     {
         var fixture = new Fixture { Rows = [Row("orders", "dbt-1", "orders { id }")] };
         var context = GoldenQueryReadContext.AllVisible();
@@ -191,32 +191,6 @@ public sealed class GoldenQueryStoreReadTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Entries_never_cross_tenants()
-    {
-        var fixture = new Fixture();
-        fixture.RowsByTenant[TenantA.Value] = [Row("orders", "dbt-a", "orders { id }")];
-        fixture.RowsByTenant[TenantB.Value] = [Row("orders", "dbt-b", "orders { id }")];
-
-        var a = await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None);
-        var b = await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None);
-
-        a.Select(q => q.Id).ShouldBe(["dbt-a"]);
-        b.Select(q => q.Id).ShouldBe(["dbt-b"]);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task Default_tenant_reads_no_stored_entries()
-    {
-        var fixture = new Fixture { Rows = [Row("orders", "dbt-1", "orders { id }")] };
-
-        (await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None)).ShouldBeEmpty();
-
-        await fixture.Repository.DidNotReceiveWithAnyArgs().GetForTenantAsync(CancellationToken.None);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task Store_failure_serves_configured_entries_only()
     {
         var fixture = new Fixture(configured: [new GoldenQueryDefinition("cfg-1", "warehouse", "orders", "Configured", "d", "orders { id }", null, [])]);
@@ -226,18 +200,6 @@ public sealed class GoldenQueryStoreReadTests
         var served = await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None);
 
         served.Select(q => q.Id).ShouldBe(["cfg-1"]);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task Unresolvable_or_reserved_tenant_reads_no_stored_entries()
-    {
-        var fixture = new Fixture { Rows = [Row("orders", "dbt-1", "{ orders { id } }")] };
-
-        (await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None)).ShouldBeEmpty();
-        (await fixture.Service.GetGoldenQueriesAsync(GoldenQueryReadContext.AllVisible(), null, null, CancellationToken.None)).ShouldBeEmpty();
-
-        await fixture.Repository.DidNotReceiveWithAnyArgs().GetForTenantAsync(CancellationToken.None);
     }
 
     [Fact]
@@ -272,8 +234,7 @@ public sealed class GoldenQueryStoreReadTests
         {
             Repository = Substitute.For<IGoldenQueryRepository>();
             Repository.GetForTenantAsync(Arg.Any<CancellationToken>())
-                .Returns(call => Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(
-                    RowsByTenant.TryGetValue(call.Arg<TenantId>().Value, out var perTenant) ? perTenant : Rows));
+                .Returns(_ => Task.FromResult(Rows));
             var versions = Substitute.For<ICatalogVersionProvider>();
             versions.GetCatalogVersionAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult(Version));
             var demo = Substitute.For<IDemoDataSwitch>();
@@ -292,7 +253,6 @@ public sealed class GoldenQueryStoreReadTests
         public IGoldenQueryRepository Repository { get; }
         public GoldenQueryService Service { get; }
         public IReadOnlyList<GoldenQueryStoreRecord> Rows { get; set; } = [];
-        public Dictionary<string, IReadOnlyList<GoldenQueryStoreRecord>> RowsByTenant { get; } = new(StringComparer.Ordinal);
         public CatalogVersion Version { get; set; } = new(1, 1);
     }
 }

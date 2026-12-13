@@ -36,10 +36,6 @@ public sealed class GraphQlCallerRoleTests
         params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-GQL-USER") };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
-
         foreach (var role in roles)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -49,66 +45,55 @@ public sealed class GraphQlCallerRoleTests
     }
 
     [Fact]
-    public void HasGatewayRole_AllowsTenantPrefixedGovernanceAdmin_RejectsWildcardAndCrossTenant_KeepsClusterAdminGlobal()
+    public void HasGatewayRole_RecognizesGovernanceAdmin_PrefixedRoleValuesGrantNothing()
     {
-        var prefixedWithClaim = MakePrincipal(roles: ["tenant-a:GovernanceAdmin"]);
-        GraphQlCallerPrincipal.HasGatewayRole(prefixedWithClaim, GatewayRole.GovernanceAdmin).ShouldBeTrue();
-        GraphQlCallerPrincipal.HasGatewayRole(prefixedWithClaim, GatewayRole.SecurityAuditor).ShouldBeTrue();
-        GraphQlCallerPrincipal.HasGatewayRole(prefixedWithClaim, GatewayRole.GovernanceAdmin).ShouldBeTrue();
-        GraphQlCallerPrincipal.HasGatewayRole(prefixedWithClaim, GatewayRole.GovernanceAdmin).ShouldBeFalse();
+        var governanceAdmin = MakePrincipal(roles: ["GovernanceAdmin"]);
+        GraphQlCallerPrincipal.HasGatewayRole(governanceAdmin, GatewayRole.GovernanceAdmin).ShouldBeTrue();
+        GraphQlCallerPrincipal.HasGatewayRole(governanceAdmin, GatewayRole.SecurityAuditor).ShouldBeTrue();
+        GraphQlCallerPrincipal.HasGatewayRole(governanceAdmin, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        GraphQlCallerPrincipal.ResolveCallerSecurityContext(governanceAdmin).IsGovernanceAdmin.ShouldBeTrue();
 
-        var ctx = GraphQlCallerPrincipal.ResolveCallerSecurityContext(prefixedWithClaim);
-        ctx.IsGovernanceAdmin.ShouldBeTrue();
-        ctx.IsClusterAdmin.ShouldBeFalse();
-
-        var prefixedNoClaim = MakePrincipal(roles: ["tenant-a:GovernanceAdmin"]);
-        GraphQlCallerPrincipal.HasGatewayRole(prefixedNoClaim, GatewayRole.GovernanceAdmin).ShouldBeTrue();
-        GraphQlCallerPrincipal.HasGatewayRole(prefixedNoClaim, GatewayRole.GovernanceAdmin).ShouldBeFalse();
-        GraphQlCallerPrincipal.HasGatewayRole(prefixedNoClaim, GatewayRole.GovernanceAdmin).ShouldBeFalse();
-
-        var wildcard = MakePrincipal(roles: ["*:GovernanceAdmin", "*:TenantAdmin", "*:Consumer"]);
-        GraphQlCallerPrincipal.HasGatewayRole(wildcard, GatewayRole.GovernanceAdmin).ShouldBeFalse();
-        GraphQlCallerPrincipal.HasGatewayRole(wildcard, GatewayRole.GatewayAdmin).ShouldBeFalse();
-        GraphQlCallerPrincipal.HasGatewayRole(wildcard, GatewayRole.Consumer).ShouldBeFalse();
-
-        var prefixedCluster = MakePrincipal(roles: ["tenant-a:ClusterAdmin"]);
-        GraphQlCallerPrincipal.HasGatewayRole(prefixedCluster, GatewayRole.GatewayAdmin).ShouldBeFalse();
-        GraphQlCallerPrincipal.HasGatewayRole(prefixedCluster, GatewayRole.GatewayAdmin).ShouldBeFalse();
-
-        var invalidTenant = MakePrincipal(roles: ["GovernanceAdmin", "tenant-a:GovernanceAdmin"]);
-        GraphQlCallerPrincipal.HasGatewayRole(invalidTenant, GatewayRole.GovernanceAdmin).ShouldBeFalse();
+        foreach (var role in new[] { "x:GovernanceAdmin", "*:GovernanceAdmin", "*:TenantAdmin", "*:Consumer", "x:ClusterAdmin", "x:GatewayAdmin" })
+        {
+            var prefixed = MakePrincipal(roles: [role]);
+            GraphQlCallerPrincipal.HasGatewayRole(prefixed, GatewayRole.GovernanceAdmin).ShouldBeFalse(role);
+            GraphQlCallerPrincipal.HasGatewayRole(prefixed, GatewayRole.SecurityAuditor).ShouldBeFalse(role);
+            GraphQlCallerPrincipal.HasGatewayRole(prefixed, GatewayRole.GatewayAdmin).ShouldBeFalse(role);
+            GraphQlCallerPrincipal.HasGatewayRole(prefixed, GatewayRole.Consumer).ShouldBeFalse(role);
+            GraphQlCallerPrincipal.ResolveCallerSecurityContext(prefixed).IsGovernanceAdmin.ShouldBeFalse(role);
+        }
     }
 
     [Fact]
-    public async Task McpDocTools_RecognizesTenantPrefixedGovernanceAdmin_OnlyForMatchingTenant()
+    public async Task McpDocTools_RecognizesGovernanceAdmin_IgnoresPrefixedRoleValues()
     {
         var search = new InMemoryDocSearchService();
         var repo = new InMemoryDocumentRepository();
         var store = new GovernanceDocStore(repo, search, new MarkdownDocIngestor(), NullLogger<GovernanceDocStore>.Instance);
 
-        var matchingSession = new McpSessionContext(
+        var adminSession = new McpSessionContext(
             "s-doc-1", "client-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5),
-            UserSid: "S-1-5-21-GOV", Roles: ["tenant-a:GovernanceAdmin"]);
-        var foreignSession = matchingSession with { Roles = ["tenant-b:GovernanceAdmin"] };
-        var wildcardSession = matchingSession with { Roles = ["*:GovernanceAdmin"] };
+            UserSid: "S-1-5-21-GOV", Roles: ["GovernanceAdmin"]);
+        var prefixedSession = adminSession with { Roles = ["x:GovernanceAdmin"] };
+        var wildcardSession = adminSession with { Roles = ["*:GovernanceAdmin"] };
 
         const string args = """{"appId":"app","category":"Runbook","docId":"doc-1","title":"Title","content":"# Doc"}""";
-        var matchingResult = await McpDocTools.ExecuteDocToolAsync(
-            McpDocTools.DepositDocumentation, args, search, store, matchingSession, CancellationToken.None);
-        var foreignResult = await McpDocTools.ExecuteDocToolAsync(
-            McpDocTools.DepositDocumentation, args, search, store, foreignSession, CancellationToken.None);
+        var adminResult = await McpDocTools.ExecuteDocToolAsync(
+            McpDocTools.DepositDocumentation, args, search, store, adminSession, CancellationToken.None);
+        var prefixedResult = await McpDocTools.ExecuteDocToolAsync(
+            McpDocTools.DepositDocumentation, args, search, store, prefixedSession, CancellationToken.None);
         var wildcardResult = await McpDocTools.ExecuteDocToolAsync(
             McpDocTools.DepositDocumentation, args, search, store, wildcardSession, CancellationToken.None);
 
-        matchingResult.ShouldContain("\"success\": true");
-        foreignResult.ShouldNotContain("\"success\": true");
+        adminResult.ShouldContain("\"success\": true");
+        prefixedResult.ShouldNotContain("\"success\": true");
         wildcardResult.ShouldNotContain("\"success\": true");
     }
 
     [Fact]
-    public async Task DbtHealthMiddleware_RecognizesTenantPrefixedGovernanceAdmin_OnlyForMatchingTenant()
+    public async Task DbtHealthMiddleware_RecognizesGovernanceAdmin_IgnoresPrefixedRoleValues()
     {
-        var tableId = new TableIdentifier("tenant-a", "default", "orders");
+        var tableId = new TableIdentifier("shop", "default", "orders");
         var breaker = new StubDbtHealthCircuitBreaker(tableId);
         var executor = await new ServiceCollection()
             .AddSingleton<IDbtHealthCircuitBreaker>(breaker)
@@ -118,7 +103,7 @@ public sealed class GraphQlCallerRoleTests
             .UseDefaultPipeline()
             .BuildRequestExecutorAsync();
 
-        var matching = MakePrincipal(roles: ["tenant-a:GovernanceAdmin"]);
+        var matching = MakePrincipal(roles: ["GovernanceAdmin"]);
         await using (var res = await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument("{ orders }").SetGlobalState("ClaimsPrincipal", matching).Build()))
         {
             var json = res.ToJson();
@@ -126,7 +111,7 @@ public sealed class GraphQlCallerRoleTests
             json.ShouldContain("activeFailures");
         }
 
-        foreach (var role in new[] { "tenant-b:GovernanceAdmin", "*:GovernanceAdmin" })
+        foreach (var role in new[] { "x:GovernanceAdmin", "*:GovernanceAdmin" })
         {
             var denied = MakePrincipal(roles: [role]);
             await using var res = await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument("{ orders }").SetGlobalState("ClaimsPrincipal", denied).Build());
@@ -137,13 +122,13 @@ public sealed class GraphQlCallerRoleTests
     }
 
     [Fact]
-    public async Task EffectiveAccessExplanationService_RecognizesTenantPrefixedGovernanceAdmin_OnlyForMatchingTenant()
+    public async Task EffectiveAccessExplanationService_RecognizesGovernanceAdmin_IgnoresPrefixedRoleValues()
     {
-        var table = new TableIdentifier("tenant-a", "public", "orders");
+        var table = new TableIdentifier("shop", "public", "orders");
         var metadata = new TableMetadata
         {
             Identifier = table,
-            Table = new Table { SourceName = "tenant-a", SchemaName = "public", TableName = "orders", IsActive = true },
+            Table = new Table { SourceName = "shop", SchemaName = "public", TableName = "orders", IsActive = true },
             Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
         };
         var decision = TableAccessDecision.Allowed(
@@ -158,11 +143,11 @@ public sealed class GraphQlCallerRoleTests
             new FixedDecisionResolution(decision),
             traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 
-        var matching = MakePrincipal(roles: ["tenant-a:GovernanceAdmin"]);
+        var matching = MakePrincipal(roles: ["GovernanceAdmin"]);
         var matchingDto = await service.ExplainMyAccessAsync(matching, table);
         matchingDto.ActiveRowFilters.ShouldBe(["secret_col = 42"]);
 
-        foreach (var role in new[] { "tenant-b:GovernanceAdmin", "*:GovernanceAdmin" })
+        foreach (var role in new[] { "x:GovernanceAdmin", "*:GovernanceAdmin" })
         {
             var denied = MakePrincipal(roles: [role]);
             var deniedDto = await service.ExplainMyAccessAsync(denied, table);

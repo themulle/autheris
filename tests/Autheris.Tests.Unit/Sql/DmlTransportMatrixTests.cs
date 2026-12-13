@@ -212,7 +212,6 @@ public sealed class DmlTransportMatrixTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, UserSid.Value),
-            new("tenant_id"),
             new("scp", "Sql.Write"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)

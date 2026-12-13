@@ -97,22 +97,6 @@ public sealed class Perf254SecurityTests
     }
 
     [Fact]
-    public void SEC_PERF254_04_HmacTenantIsolation_NeverSharesMaskedValuesAcrossTenants()
-    {
-        var maskingProvider = new ColumnMaskingProvider();
-        var baseRule = new MaskingRule { RuleType = "HMAC" };
-
-        var val1 = maskingProvider.MaskValue("ssn", "sensitive-info", rule1)?.ToString();
-        var val2 = maskingProvider.MaskValue("ssn", "sensitive-info", rule2)?.ToString();
-
-        val1.ShouldNotBeNull();
-        val2.ShouldNotBeNull();
-        val1.ShouldNotBe(val2);
-        val1.ShouldNotContain("sensitive-info");
-        val2.ShouldNotContain("sensitive-info");
-    }
-
-    [Fact]
     public async Task SEC_PERF254_05_SchemaPartitioning_EnforcesPartitionFilter()
     {
         var metaRepo = Substitute.For<ITableMetadataRepository>();

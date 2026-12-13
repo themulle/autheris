@@ -393,8 +393,7 @@ public sealed class BoundedRowWriteIdempotencyTests
             [
                 new TableColumn { ColumnName = "param_id", DataType = "varchar(64)" },
                 new TableColumn { ColumnName = "department_id", DataType = "varchar(64)" },
-                new TableColumn { ColumnName = "param_value", DataType = "varchar(256)" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar(64)" }
+                new TableColumn { ColumnName = "param_value", DataType = "varchar(256)" }
             ]
         };
 
@@ -402,7 +401,7 @@ public sealed class BoundedRowWriteIdempotencyTests
             TableId: ParamsTableId,
             Mode: TableWriteMode.BoundedSingleTable,
             AllowedOperations: [WriteOperation.Insert],
-            WritableColumns: ["param_id", "department_id", "param_value", "tenant_id"],
+            WritableColumns: ["param_id", "department_id", "param_value"],
             RequirePrimaryKeyPredicate: true,
             RequireRowFilter: true,
             MaxRowsPerStatement: 10,
@@ -431,7 +430,7 @@ public sealed class BoundedRowWriteIdempotencyTests
                 RowScope: WriteRowScope.OwnRows,
                 WritableColumns: new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
-                    "param_id", "department_id", "param_value", "tenant_id"
+                    "param_id", "department_id", "param_value"
                 },
                 MaxRowsPerStatement: 10,
                 GrantIds: ["grant-1"],
@@ -474,7 +473,6 @@ public sealed class BoundedRowWriteIdempotencyTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, AliceSid),
-            new("tenant_id"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
         };

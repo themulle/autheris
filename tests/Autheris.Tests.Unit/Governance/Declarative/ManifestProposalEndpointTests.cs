@@ -51,7 +51,6 @@ public sealed class ManifestProposalEndpointTests
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body ?? Body));
         context.Request.ContentType = "application/json";
         context.Response.Body = new MemoryStream();
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }
@@ -78,7 +77,7 @@ public sealed class ManifestProposalEndpointTests
     }
 
     [Theory]
-    [InlineData("TenantAdmin")]
+    [InlineData("GatewayAdmin")]
     [InlineData("ClusterAdmin")]
     public async Task It_apply_becomes_a_pending_proposal(string role)
     {
@@ -93,9 +92,9 @@ public sealed class ManifestProposalEndpointTests
     }
 
     [Theory]
-    [InlineData("TenantAdmin")]
+    [InlineData("GatewayAdmin")]
     [InlineData("ClusterAdmin")]
-    public async Task ClusterAdmin_direct_apply_refused(string role)
+    public async Task GatewayAdmin_direct_apply_refused(string role)
     {
         var (apply, proposals) = Services();
         var context = Context(Principal("S-1-5-21-IT", role), "?mode=apply");
@@ -137,7 +136,7 @@ public sealed class ManifestProposalEndpointTests
     [Fact]
     public async Task Without_proposal_service_it_is_refused()
     {
-        var context = Context(Principal("S-1-5-21-IT", "TenantAdmin"));
+        var context = Context(Principal("S-1-5-21-IT", "GatewayAdmin"));
 
         (await ExecuteAsync(await GovernanceEndpoints.ApplyConsentManifestAsync(context, Substitute.For<IDeclarativeConsentApplyService>(), CancellationToken.None), context)).Status
             .ShouldBe(StatusCodes.Status403Forbidden);
@@ -147,7 +146,7 @@ public sealed class ManifestProposalEndpointTests
     public async Task Confirm_maps_separation_of_duties_stale_and_closed()
     {
         var (apply, proposals) = Services();
-        var submitter = Principal("S-1-5-21-IT", "TenantAdmin", "GovernanceAdmin");
+        var submitter = Principal("S-1-5-21-IT", "GatewayAdmin", "GovernanceAdmin");
         var proposal = await proposals.SubmitAsync(submitter, new DeclarativeConsentManifest("1", [Policy()], Name: "analytics"), ct: CancellationToken.None);
 
         var own = Context(submitter, body: "{ \"action\": \"APPROVE\" }");

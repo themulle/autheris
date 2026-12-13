@@ -257,7 +257,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         }
         """;
 
-        var optInCaller = MakeCaller(isClusterAdmin: true);
+        var optInCaller = MakeCaller(isGatewayAdmin: true);
 
         await using (var dryStream = new MemoryStream(Encoding.UTF8.GetBytes(manifest)))
         {
@@ -270,7 +270,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
 
         domainRepo.TableProtection.ShouldBeNull();
         domainRepo.ColumnProtections.ShouldBeEmpty();
-        cacheInvalidator.InvalidatedTenants.ShouldBeEmpty();
+        cacheInvalidator.InvalidateAllCalls.ShouldBe(0);
 
         await using (var liveStream = new MemoryStream(Encoding.UTF8.GetBytes(manifest)))
         {
@@ -291,7 +291,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         domainRepo.ColumnProtections["internal_col"].Class.ShouldBe(ProtectionClass.Internal);
         domainRepo.ColumnProtections["confidential_col"].Class.ShouldBe(ProtectionClass.Confidential);
         domainRepo.ColumnProtections["secret_col"].Class.ShouldBe(ProtectionClass.Secret);
-        cacheInvalidator.InvalidatedTenants.ShouldContain();
+        cacheInvalidator.InvalidateAllCalls.ShouldBeGreaterThan(0);
 
         classRepo.ColumnClassifications.Select(c => c.Code).ShouldBe([ClassificationScopes.FinancialCode]);
     }
@@ -300,7 +300,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
     [Trait("Category", "Security")]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task SEC_1468_04_Legacy_mapping_never_downgrades_existing_secret_table_or_column(bool isClusterAdmin)
+    public async Task SEC_1468_04_Legacy_mapping_never_downgrades_existing_secret_table_or_column(bool isGatewayAdmin)
     {
         var (svc, domainRepo, _, tableId, _, _) = await CreateHarnessAsync(["salary"]);
         var actor = new Sid("seed-admin");
@@ -329,7 +329,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
         var result = await svc.IngestManifestStreamAsync(
             stream,
-            MakeCaller(isClusterAdmin: isClusterAdmin),
+            MakeCaller(isGatewayAdmin: isGatewayAdmin),
             dryRun: false);
 
         result.Success.ShouldBeTrue();
@@ -370,7 +370,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
         var result = await svc.IngestManifestStreamAsync(
             stream,
-            MakeCaller(isClusterAdmin: false),
+            MakeCaller(isGatewayAdmin: false),
             dryRun: false);
 
         result.Success.ShouldBeTrue();
@@ -426,7 +426,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(migratedManifest));
         var result = await svc.IngestManifestStreamAsync(
             stream,
-            MakeCaller(isClusterAdmin: false),
+            MakeCaller(isGatewayAdmin: false),
             dryRun: false);
 
         result.Success.ShouldBeTrue();
@@ -440,7 +440,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
     }
 
     [Fact]
-    public async Task Dbt_sync_tenant_overload_maps_legacy_prefixes_without_any_option()
+    public async Task Dbt_sync_maps_legacy_prefixes_without_any_option()
     {
         var (svc, domainRepo, _, _, _, _) = await CreateHarnessAsync(["department"]);
 
@@ -542,10 +542,11 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         result.DeprecationWarnings.ShouldContain(w => w.Contains("2_internal", StringComparison.Ordinal));
     }
 
-    private static DbtGovernanceImportCaller MakeCaller(bool isClusterAdmin = false) =>
+    private static DbtGovernanceImportCaller MakeCaller(bool isGatewayAdmin = false) =>
         new(
             new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false, null),
-            IsGovernanceAdmin: !isClusterAdmin);
+            IsGatewayAdmin: isGatewayAdmin,
+            IsGovernanceAdmin: !isGatewayAdmin);
 
     private static async Task<(
         DbtMetadataIngestionService Service,
@@ -697,7 +698,7 @@ Guid tableId, string column, ObjectProtection protection, Sid actor, Cancellatio
 
     private sealed class RecordingCacheInvalidator : IGovernanceCacheInvalidator
     {
-        public List<string> InvalidatedTenants { get; } = [];
-        public void InvalidateAll() { }
+        public int InvalidateAllCalls { get; private set; }
+        public void InvalidateAll() => InvalidateAllCalls++;
     }
 }

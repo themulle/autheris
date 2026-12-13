@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
 using Autheris.Application.Governance.Policy;
@@ -202,23 +201,26 @@ public sealed class AccessPolicySettingsProviderTests
         var second = await provider.GetEffectiveAsync();
         repo.GetCalls.ShouldBe(1);
         second.ShouldBeSameAs(first);
-        var bPolicy = await provider.GetEffectiveAsync();
-        bPolicy.MaxPageSize.ShouldBe(123);
-        repo.GetCalls.ShouldBe(2);
 
-        // UpdateAsync invalidates tenant A synchronously without affecting tenant B.
+        // UpdateAsync invalidates the cached policy synchronously.
         var updated = await provider.UpdateAsync(new AccessPolicyUpdate(MaxPageSize: 77), 0, GovActor);
         updated.Status.ShouldBe(AccessPolicyUpdateStatus.Updated);
-        var callsBeforeReadA = repo.GetCalls;
+        var callsBeforeRead = repo.GetCalls;
         var afterUpdate = await provider.GetEffectiveAsync();
         afterUpdate.MaxPageSize.ShouldBe(77);
-        repo.GetCalls.ShouldBe(callsBeforeReadA + 1);
+        repo.GetCalls.ShouldBe(callsBeforeRead + 1);
 
-        var callsBeforeCachedB = repo.GetCalls;
-        (await provider.GetEffectiveAsync()).MaxPageSize.ShouldBe(123);
-        repo.GetCalls.ShouldBe(callsBeforeCachedB);
+        var callsBeforeCached = repo.GetCalls;
+        (await provider.GetEffectiveAsync()).MaxPageSize.ShouldBe(77);
+        repo.GetCalls.ShouldBe(callsBeforeCached);
+
+        // Remote change notification invalidates the cached policy immediately.
+        repo.Stored = new StoredAccessPolicy(new AccessPolicyUpdate(MaxPageSize: 88), 2, GovActor.Value, T0);
         await notifier.NotifyAsync(new GovernanceChangeEvent(2, null, T0));
         (await provider.GetEffectiveAsync()).MaxPageSize.ShouldBe(88);
+
+        // TTL expiry reloads cleanly.
+        repo.Stored = new StoredAccessPolicy(new AccessPolicyUpdate(MaxPageSize: 99), 3, GovActor.Value, T0);
         time.Advance(TimeSpan.FromSeconds(301));
         (await provider.GetEffectiveAsync()).MaxPageSize.ShouldBe(99);
     }
@@ -276,16 +278,7 @@ public sealed class AccessPolicySettingsProviderTests
 
     private sealed class FakePolicyRepo : IAccessPolicySettingsRepository
     {
-        public StoredAccessPolicy? Stored
-        {
-            get => ByTenant.Values.FirstOrDefault();
-            set
-            {
-                if (value is not null)
-                {
-                }
-            }
-        }
+        public StoredAccessPolicy? Stored { get; set; }
 
         public int GetCalls { get; private set; }
         public int UpsertCalls { get; private set; }
@@ -299,13 +292,14 @@ public sealed class AccessPolicySettingsProviderTests
                 return Task.FromException<StoredAccessPolicy?>(Failure);
             }
 
-            return Task.FromResult();
+            return Task.FromResult(Stored);
         }
 
         public Task<AccessPolicyWriteResult> UpsertAsync(AccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
             UpsertCalls++;
             var stored = new StoredAccessPolicy(settings, expectedVersion + 1, actor.Value, T0);
+            Stored = stored;
             return Task.FromResult(new AccessPolicyWriteResult(
                 expectedVersion == 0 ? AccessPolicyWriteStatus.Created : AccessPolicyWriteStatus.Updated,
                 stored));
@@ -313,8 +307,9 @@ public sealed class AccessPolicySettingsProviderTests
 
         public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default)
         {
-            if (ByTenant.TryGetValue(tenant, out var existing) && existing.Version == expectedVersion)
+            if (Stored is { } existing && existing.Version == expectedVersion)
             {
+                Stored = null;
                 return Task.FromResult(true);
             }
 
@@ -324,13 +319,13 @@ public sealed class AccessPolicySettingsProviderTests
 
     private sealed class FakeEpochStore : IGovernanceEpochStore
     {
-        private readonly ConcurrentDictionary<string, long> _epochs = new(StringComparer.Ordinal);
+        private long _epoch = 1;
 
         public Task<long> GetEpochAsync(CancellationToken ct = default) =>
-            Task.FromResult(_epochs.GetValueOrDefault(tenant.Value, 1));
+            Task.FromResult(Interlocked.Read(ref _epoch));
 
         public Task<long> BumpEpochAsync(CancellationToken ct = default) =>
-            Task.FromResult(_epochs.AddOrUpdate(tenant.Value, 2, static (_, v) => v + 1));
+            Task.FromResult(Interlocked.Increment(ref _epoch));
     }
 
     private sealed class LocalNotifier : IGovernanceChangeNotifier

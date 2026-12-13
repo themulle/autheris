@@ -31,12 +31,11 @@ public sealed class PermissionRequestEngineSubmitTests
 {
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
     private static readonly TableIdentifier HiddenTable = new("sales", "dbo", "secret_internal");
-    private static readonly TableIdentifier ForeignTable = new("sales", "dbo", "foreign_tenant");
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-22T12:00:00Z");
 
     private static ClaimsPrincipal UserPrincipal(string sid = "user:alice", bool authenticated = true)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid) };
         var identity = authenticated ? new ClaimsIdentity(claims, "Bearer") : new ClaimsIdentity(claims);
         return new ClaimsPrincipal(identity);
     }
@@ -277,11 +276,6 @@ public sealed class PermissionRequestEngineSubmitTests
             {
                 Identifier = HiddenTable,
                 Table = new Table { Id = Guid.NewGuid(), SourceName = "sales", SchemaName = "dbo", TableName = "secret_internal", IsActive = true, DiscoveryHidden = true }
-            },
-            [ForeignTable] = new()
-            {
-                Identifier = ForeignTable,
-                Table = new Table { Id = Guid.NewGuid(), SourceName = "sales", SchemaName = "dbo", TableName = "foreign_tenant", IsActive = true }
             }
         };
         foreach (var e in extra)
@@ -543,14 +537,8 @@ public sealed class PermissionRequestEngineSubmitTests
             new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(HiddenTable),
                 GranteeType.User, "user:alice", "Valid justification text here.", ValidTo: Now.AddDays(10))));
 
-        var foreignEx = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
-            new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(ForeignTable),
-                GranteeType.User, "user:alice", "Valid justification text here.", ValidTo: Now.AddDays(10))));
-
         hiddenEx.Code.ShouldBe(missingEx.Code);
         hiddenEx.Message.ShouldBe(missingEx.Message);
-        foreignEx.Code.ShouldBe(missingEx.Code);
-        foreignEx.Message.ShouldBe(missingEx.Message);
     }
 
     [Fact]
@@ -585,7 +573,7 @@ public sealed class PermissionRequestEngineSubmitTests
     [Fact]
     public async Task Pending_cap_per_requester()
     {
-        // Deployment default (100) applies without a tenant policy: a requester at the cap cannot open another request.
+        // Deployment default (100) applies without a stored policy: a requester at the cap cannot open another request.
         var atDefaultCap = NullFake.Create<IConsentApprovalRepository>((m, _) =>
             m.Name == nameof(IConsentApprovalRepository.CountPendingRequestsForRequesterAsync) ? Task.FromResult(100) : NullFake.UseDefault);
         var submission = new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
@@ -594,21 +582,21 @@ public sealed class PermissionRequestEngineSubmitTests
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => CreateEngine(atDefaultCap).SubmitAsync(submission));
         ex.Code.ShouldBe("PENDING_REQUEST_LIMIT_EXCEEDED");
 
-        // A tenant may tighten the cap.
+        // A stored access policy may tighten the cap.
         var tightened = NullFake.Create<IAccessPolicySettingsProvider>((m, _) =>
             m.Name == nameof(IAccessPolicySettingsProvider.GetEffectiveAsync)
                 ? Task.FromResult(AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions { MaxPendingRequestsPerRequester = 3 }))
                 : NullFake.UseDefault);
-        var atTenantCap = NullFake.Create<IConsentApprovalRepository>((m, _) =>
+        var atTightenedCap = NullFake.Create<IConsentApprovalRepository>((m, _) =>
             m.Name == nameof(IConsentApprovalRepository.CountPendingRequestsForRequesterAsync) ? Task.FromResult(3) : NullFake.UseDefault);
-        var tightEx = await Should.ThrowAsync<ConsentRequestException>(() => CreateEngine(atTenantCap, policyProvider: tightened).SubmitAsync(submission));
+        var tightEx = await Should.ThrowAsync<ConsentRequestException>(() => CreateEngine(atTightenedCap, policyProvider: tightened).SubmitAsync(submission));
         tightEx.Code.ShouldBe("PENDING_REQUEST_LIMIT_EXCEEDED");
     }
 
     [Fact]
     public async Task Caps_enforced()
     {
-        // Deployment default bundle cap (50) applies without a tenant policy.
+        // Deployment default bundle cap (50) applies without a stored policy.
         var engine = CreateEngine(NullFake.Create<IConsentApprovalRepository>());
         var oversized = Enumerable.Range(0, 51).Select(_ =>
             new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
@@ -616,7 +604,7 @@ public sealed class PermissionRequestEngineSubmitTests
         (await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitBundleAsync(UserPrincipal(), oversized)))
             .Code.ShouldBe("BUNDLE_LIMIT_EXCEEDED");
 
-        // Caps are bounded: a tenant cannot raise a cap beyond the hard maximum.
+        // Caps are bounded: a policy cannot raise a cap beyond the hard maximum.
         AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions { MaxBundleItems = 5000 }).MaxBundleItems.ShouldBeLessThanOrEqualTo(1000);
     }
 

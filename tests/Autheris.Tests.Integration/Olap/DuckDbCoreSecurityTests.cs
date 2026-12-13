@@ -36,6 +36,8 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DuckDbCoreSecurityTests
 {
+    private const string UserA = "S-1-5-21-A";
+    private const string UserB = "S-1-5-21-B";
     private static readonly TableIdentifier OrdersTable = new("sales", "public", "orders");
 
     private static readonly TableMetadata OrdersMeta = new()
@@ -53,14 +55,14 @@ public sealed class DuckDbCoreSecurityTests
         Columns =
         [
             new TableColumn { ColumnName = "id", DataType = "int" },
-            new TableColumn { ColumnName = "tenant_id", DataType = "varchar" },
+            new TableColumn { ColumnName = "owner_sid", DataType = "varchar" },
             new TableColumn { ColumnName = "note", DataType = "varchar" }
         ]
     };
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Olap_and_table_cache_are_tenant_scoped_and_parameterized()
+    public async Task Olap_and_table_cache_are_row_filtered_and_parameterized()
     {
         var tempCacheDir = Path.Combine(Path.GetTempPath(), "autheris_duckdb_core_sec_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempCacheDir);
@@ -79,9 +81,9 @@ public sealed class DuckDbCoreSecurityTests
 
             var connectorRows = new List<IReadOnlyDictionary<string, object?>>
             {
-                new Dictionary<string, object?> { ["id"] = 1, ["tenant_id"] = "tenant-a", ["note"] = "TENANT_A_SECRET" },
-                new Dictionary<string, object?> { ["id"] = 2, ["tenant_id"] = "tenant-a", ["note"] = "a' OR 1=1 --" },
-                new Dictionary<string, object?> { ["id"] = 3, ["tenant_id"] = "tenant-b", ["note"] = "TENANT_B_ROW" }
+                new Dictionary<string, object?> { ["id"] = 1, ["owner_sid"] = UserA, ["note"] = "USER_A_SECRET" },
+                new Dictionary<string, object?> { ["id"] = 2, ["owner_sid"] = UserA, ["note"] = "a' OR 1=1 --" },
+                new Dictionary<string, object?> { ["id"] = 3, ["owner_sid"] = UserB, ["note"] = "USER_B_ROW" }
             };
 
             var registry = new InMemoryConnectorRegistry();
@@ -92,7 +94,8 @@ public sealed class DuckDbCoreSecurityTests
                 DataSources = new SqlDataSourceOptions { Allowlist = ["sales"] },
                 WebSql = new WebSqlOptions
                 {
-                    Enabled = true                },
+                    Enabled = true
+                },
                 DuckDbOlap = olapOptions
             });
 
@@ -101,7 +104,7 @@ public sealed class DuckDbCoreSecurityTests
                 engine,
                 new SingleTableMetadataRepository(OrdersMeta),
                 registry,
-                new TenantScopedAccessResolver(),
+                new OwnerScopedAccessResolver(),
                 new ColumnMaskingProvider(),
                 gatewayOptions,
                 auditWriter,
@@ -111,37 +114,37 @@ public sealed class DuckDbCoreSecurityTests
                 new OlapRequestLimiter(gatewayOptions),
                 AllowOlapTransportGate.Instance);
 
-            // 1. Tenant A stages and queries its own rows through OlapStagingService + DuckDbOlapEngine.
-            var userA = CreatePrincipal("S-1-5-21-A");
-            var callerA = CreateCaller("S-1-5-21-A");
+            // 1. User A stages and queries its own rows through OlapStagingService + DuckDbOlapEngine.
+            var userA = CreatePrincipal(UserA);
+            var callerA = CreateCaller(UserA);
             var outcomeA = await stagingService.ExecuteAsync(
                 userA,
                 callerA,
                 new OlapQueryCommand("SELECT id, note FROM orders ORDER BY id", ["sales.public.orders"], null),
                 isDevelopment: false,
-                traceId: "trace-tenant-a",
+                traceId: "trace-user-a",
                 CancellationToken.None);
 
             outcomeA.StatusCode.ShouldBe(StatusCodes.Status200OK);
             outcomeA.Result.ShouldNotBeNull();
             outcomeA.Result.Rows.Count.ShouldBe(2);
-            outcomeA.Result.Rows[0][1]?.ToString().ShouldBe("TENANT_A_SECRET");
+            outcomeA.Result.Rows[0][1]?.ToString().ShouldBe("USER_A_SECRET");
 
-            // 2. Tenant B sees only its own row (cannot read Tenant A's staged session), and Tenant C is denied (403).
-            var userB = CreatePrincipal("S-1-5-21-B");
-            var callerB = CreateCaller("S-1-5-21-B");
+            // 2. User B sees only its own row (cannot read user A's staged session), and user C is denied (403).
+            var userB = CreatePrincipal(UserB);
+            var callerB = CreateCaller(UserB);
             var outcomeB = await stagingService.ExecuteAsync(
                 userB,
                 callerB,
                 new OlapQueryCommand("SELECT id, note FROM orders", ["sales.public.orders"], null),
                 isDevelopment: false,
-                traceId: "trace-tenant-b",
+                traceId: "trace-user-b",
                 CancellationToken.None);
 
             outcomeB.StatusCode.ShouldBe(StatusCodes.Status200OK);
             outcomeB.Result.ShouldNotBeNull();
             outcomeB.Result.Rows.Count.ShouldBe(1);
-            outcomeB.Result.Rows[0][1]?.ToString().ShouldBe("TENANT_B_ROW");
+            outcomeB.Result.Rows[0][1]?.ToString().ShouldBe("USER_B_ROW");
 
             var userC = CreatePrincipal("S-1-5-21-C");
             var callerC = CreateCaller("S-1-5-21-C");
@@ -150,7 +153,7 @@ public sealed class DuckDbCoreSecurityTests
                 callerC,
                 new OlapQueryCommand("SELECT id, note FROM orders", ["sales.public.orders"], null),
                 isDevelopment: false,
-                traceId: "trace-tenant-c",
+                traceId: "trace-user-c",
                 CancellationToken.None);
 
             outcomeC.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
@@ -170,7 +173,7 @@ public sealed class DuckDbCoreSecurityTests
             paramResult.Rows.Count.ShouldBe(1);
             Convert.ToInt32(paramResult.Rows[0][0]).ShouldBe(2);
 
-            // 4. DuckDbPersistentTableCacheStore stages encrypted rows via parameterized batch inserts and enforces tenant filtering on reader connections.
+            // 4. DuckDbPersistentTableCacheStore stages encrypted rows via parameterized batch inserts and filters by owner on reader connections.
             var cacheOptions = new TableCacheOptions
             {
                 Enabled = true,
@@ -188,45 +191,45 @@ public sealed class DuckDbCoreSecurityTests
 
             async IAsyncEnumerable<IReadOnlyList<object?>> CacheRows()
             {
-                yield return new object?[] { "1", "tenant-a", "TENANT_A_SECRET" };
-                yield return new object?[] { "2", "tenant-a", "a' OR 1=1 --" };
+                yield return new object?[] { "1", UserA, "USER_A_SECRET" };
+                yield return new object?[] { "2", UserA, "a' OR 1=1 --" };
                 await Task.CompletedTask;
             }
 
-            var shadow = await cacheStore.StageShadowGenerationAsync(OrdersTable, 1L, ["id", "tenant_id", "note"], CacheRows());
+            var shadow = await cacheStore.StageShadowGenerationAsync(OrdersTable, 1L, ["id", "owner_sid", "note"], CacheRows());
             var cacheMeta = await cacheStore.SwapActiveGenerationAsync(OrdersTable, 1L, shadow, rowCount: 2, sizeInBytes: 512, expiresAt: null);
 
             var readerConn = await cacheStore.LeaseReaderConnectionAsync(OrdersTable);
             try
             {
-                using var tenantBCmd = readerConn.CreateCommand();
-                tenantBCmd.CommandText = $"SELECT COUNT(*) FROM \"{cacheMeta.ActiveViewName}\" WHERE \"tenant_id\" = $tenant AND \"note\" = $payload;";
-                var pTenant = tenantBCmd.CreateParameter();
-                pTenant.ParameterName = "tenant";
-                pTenant.Value = "tenant-b";
-                tenantBCmd.Parameters.Add(pTenant);
+                using var userBCmd = readerConn.CreateCommand();
+                userBCmd.CommandText = $"SELECT COUNT(*) FROM \"{cacheMeta.ActiveViewName}\" WHERE \"owner_sid\" = $owner AND \"note\" = $payload;";
+                var pOwner = userBCmd.CreateParameter();
+                pOwner.ParameterName = "owner";
+                pOwner.Value = UserB;
+                userBCmd.Parameters.Add(pOwner);
 
-                var pPayload = tenantBCmd.CreateParameter();
+                var pPayload = userBCmd.CreateParameter();
                 pPayload.ParameterName = "payload";
                 pPayload.Value = "a' OR 1=1 --";
-                tenantBCmd.Parameters.Add(pPayload);
+                userBCmd.Parameters.Add(pPayload);
 
-                var tenantBCount = Convert.ToInt64(await tenantBCmd.ExecuteScalarAsync());
-                tenantBCount.ShouldBe(0L);
+                var userBCount = Convert.ToInt64(await userBCmd.ExecuteScalarAsync());
+                userBCount.ShouldBe(0L);
 
-                using var tenantACmd = readerConn.CreateCommand();
-                tenantACmd.CommandText = $"SELECT \"id\" FROM \"{cacheMeta.ActiveViewName}\" WHERE \"tenant_id\" = $tenant AND \"note\" = $payload;";
-                var pTenantA = tenantACmd.CreateParameter();
-                pTenantA.ParameterName = "tenant";
-                pTenantA.Value = "tenant-a";
-                tenantACmd.Parameters.Add(pTenantA);
+                using var userACmd = readerConn.CreateCommand();
+                userACmd.CommandText = $"SELECT \"id\" FROM \"{cacheMeta.ActiveViewName}\" WHERE \"owner_sid\" = $owner AND \"note\" = $payload;";
+                var pOwnerA = userACmd.CreateParameter();
+                pOwnerA.ParameterName = "owner";
+                pOwnerA.Value = UserA;
+                userACmd.Parameters.Add(pOwnerA);
 
-                var pPayloadA = tenantACmd.CreateParameter();
+                var pPayloadA = userACmd.CreateParameter();
                 pPayloadA.ParameterName = "payload";
                 pPayloadA.Value = "a' OR 1=1 --";
-                tenantACmd.Parameters.Add(pPayloadA);
+                userACmd.Parameters.Add(pPayloadA);
 
-                var matchedId = (await tenantACmd.ExecuteScalarAsync())?.ToString();
+                var matchedId = (await userACmd.ExecuteScalarAsync())?.ToString();
                 matchedId.ShouldBe("2");
             }
             finally
@@ -277,7 +280,8 @@ public sealed class DuckDbCoreSecurityTests
             Task.FromResult<TableKeyDefinitionChange?>(null);
     }
 
-    private sealed class TenantScopedAccessResolver : ICrossDomainAccessResolver
+    /// <summary>Row-level security of the test: a known caller reads only the rows it owns; any other caller is denied.</summary>
+    private sealed class OwnerScopedAccessResolver : ICrossDomainAccessResolver
     {
         public Task<TableAccessDecision> ResolveAccessAsync(
             ClaimsPrincipal principal,
@@ -285,18 +289,21 @@ public sealed class DuckDbCoreSecurityTests
             TableMetadata metadata,
             CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace())
+            var sid = principal.FindFirst("user_sid")?.Value;
+            if (string.IsNullOrWhiteSpace(sid))
             {
-                return Task.FromResult(TableAccessDecision.Denied(table, "Missing tenant."));
+                return Task.FromResult(TableAccessDecision.Denied(table, "Missing caller."));
             }
 
+            if (sid is not (UserA or UserB))
             {
-                return Task.FromResult(TableAccessDecision.Denied(table, "Tenant not authorized."));
+                return Task.FromResult(TableAccessDecision.Denied(table, "Caller not authorized."));
             }
+
             return Task.FromResult(TableAccessDecision.Allowed(
                 table,
                 new Dictionary<string, ColumnAccessLevel>(),
-                rowFilterSql: $"tenant_id = ''",
+                rowFilterSql: $"owner_sid = '{sid}'",
                 hasUnconstrainedColumnAllow: true));
         }
     }

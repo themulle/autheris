@@ -34,7 +34,6 @@ namespace Autheris.Tests.Unit.GraphQL;
 
 public sealed class QueryConsentAndCatalogPagingTests
 {
-
     private static ClaimsPrincipal AuthenticatedUser(string sid = "S-USER-1") =>
         new(new ClaimsIdentity(
         [
@@ -151,7 +150,7 @@ public sealed class QueryConsentAndCatalogPagingTests
         public Task<bool> IsClassificationReferencedAsync(string scope, string code, CancellationToken ct = default) => Task.FromResult(false);
     }
 
-    private sealed class FixedVisibilityService(IReadOnlyList<TableMetadata> tables) : ICatalogVisibilityService
+    private sealed class FixedVisibilityService(IReadOnlyList<TableMetadata> tables, CallerScope scope = CallerScope.CatalogOwner) : ICatalogVisibilityService
     {
         public ValueTask<CatalogVisibleSet> GetVisibleAsync(CatalogCaller caller, Autheris.Application.Governance.Contracts.SchemaContractDefinition? contract = null, CancellationToken ct = default) =>
             ValueTask.FromResult(new CatalogVisibleSet(tables, scope, isAdminView: false));

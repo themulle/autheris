@@ -32,7 +32,6 @@ public sealed class TableConsumersSecurityTests
     {
         var identity = new ClaimsIdentity("TestAuth");
         identity.AddClaim(new Claim(ClaimTypes.PrimarySid, userSid));
-        identity.AddClaim(new Claim("tenant_id"));
 
         if (roles != null)
         {
@@ -54,7 +53,6 @@ public sealed class TableConsumersSecurityTests
         {
             User = new ClaimsPrincipal(identity)
         };
-        context.Items["TenantId"] = new TenantId();
 
         var accessor = Substitute.For<IHttpContextAccessor>();
         accessor.HttpContext.Returns(context);
@@ -88,34 +86,6 @@ public sealed class TableConsumersSecurityTests
 
         ex.Errors.ShouldContain(e => e.Code == "FORBIDDEN");
         await _lineageService.DidNotReceiveWithAnyArgs().GetTableConsumersAsync(default, default, default, default);
-    }
-
-    [Fact]
-    public async Task TableConsumers_CallerFromForeignTenantWithoutConsent_ThrowsForbidden()
-    {
-        // GQL-6: Cross-tenant isolation - caller in tenant-2 has no consent in tenant-2
-        var accessor = CreateAccessor("S-1-5-21-USER2", roles: ["Analyst"]);
-        var table = new TableIdentifier("sales", "dbo", "orders");
-
-        _consentRepo.GetActiveConsentsForSubjectsAsync(
-            Arg.Any<IEnumerable<Sid>>(),
-            table,
-            Arg.Any<DateTimeOffset>(),
-            Arg.Any<CancellationToken>())
-            .Returns(Array.Empty<Consent>());
-
-        _ownershipRepo.IsAuthorizedApproverForTableAsync(table, new Sid("S-1-5-21-USER2"), Arg.Any<CancellationToken>())
-            .Returns(false);
-
-        var ex = await Should.ThrowAsync<GraphQLException>(() =>
-            _query.GetTableConsumersAsync(
-                "sales", "dbo", "orders", 30,
-                _lineageService,
-                accessor,
-                _consentRepo,
-                _ownershipRepo));
-
-        ex.Errors.ShouldContain(e => e.Code == "FORBIDDEN");
     }
 
     [Fact]
@@ -243,10 +213,10 @@ public sealed class TableConsumersSecurityTests
     }
 
     [Fact]
-    public async Task TableConsumers_CallerIsClusterAdmin_BypassesConsentAndTenantCheck()
+    public async Task TableConsumers_CallerIsGatewayAdmin_BypassesConsentCheck()
     {
-        // GQL-6: ClusterAdmin has cross-tenant access without explicit consent
-        var accessor = CreateAccessor("S-1-5-21-CLUSTER-ADMIN", roles: ["ClusterAdmin"]);
+        // GQL-6: GatewayAdmin has access without explicit consent
+        var accessor = CreateAccessor("S-1-5-21-GATEWAY-ADMIN", roles: ["GatewayAdmin"]);
         var table = new TableIdentifier("sales", "dbo", "orders");
 
         var expectedReport = new TableConsumersReport("sales.dbo.orders", "LOW", 0, 0, null, [], [], []);

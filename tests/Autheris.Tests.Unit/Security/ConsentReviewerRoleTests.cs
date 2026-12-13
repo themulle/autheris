@@ -32,8 +32,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ConsentReviewerRoleTests
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
     private static readonly Sid AliceSid = new("S-1-5-21-500-1010");
     private static readonly Sid BobSid = new("S-1-5-21-500-1020");
     private static readonly TableIdentifier OrdersTable = new("pg", "public", "orders");
@@ -130,32 +128,26 @@ public sealed class ConsentReviewerRoleTests
     }
 
     [Fact]
-    public async Task ConsentOnlyToken_WithConsentReviewer_ReadsAllTenantRequestsAndGrants_AndRespectsTenantIsolation()
+    public async Task ConsentOnlyToken_WithConsentReviewer_ReadsAllRequestsAndGrants()
     {
         await using var harness = ConsentApiTestHarness.Create();
         var aliceReq = SeedUserRequest(harness, AliceSid);
         var bobReq = SeedUserRequest(harness, BobSid);
-        var foreignReq = SeedUserRequest(harness, BobSid);
 
         var aliceGrant = SeedUserGrant(harness, AliceSid);
         var bobGrant = SeedUserGrant(harness, BobSid);
-        var foreignGrant = SeedUserGrant(harness, BobSid);
 
         var reviewer = BuildPerson(AliceSid, TokenMode.ConsentOnly);
 
         var requestIds = ReadIds(await harness.ListRequestsAsync(reviewer));
         requestIds.ShouldBe([aliceReq.Id, bobReq.Id], ignoreOrder: true);
-        requestIds.ShouldNotContain(foreignReq.Id);
 
         (await harness.GetRequestByIdAsync(reviewer, bobReq.Id)).StatusCode.ShouldBe(StatusCodes.Status200OK);
-        (await harness.GetRequestByIdAsync(reviewer, foreignReq.Id)).StatusCode.ShouldBe(StatusCodes.Status404NotFound);
 
         var grantIds = ReadIds(await harness.ListGrantsAsync(reviewer));
         grantIds.ShouldBe([aliceGrant.Id, bobGrant.Id], ignoreOrder: true);
-        grantIds.ShouldNotContain(foreignGrant.Id);
 
         (await harness.GetGrantByIdAsync(reviewer, bobGrant.Id)).StatusCode.ShouldBe(StatusCodes.Status200OK);
-        (await harness.GetGrantByIdAsync(reviewer, foreignGrant.Id)).StatusCode.ShouldBe(StatusCodes.Status404NotFound);
     }
 
     [Fact]
@@ -239,7 +231,7 @@ public sealed class ConsentReviewerRoleTests
         TokenAccessScope.MarkConsentOnly((ClaimsIdentity)spPrincipal.Identity!);
 
         var ctx = new DefaultHttpContext { User = spPrincipal };
-        var (_, _, _, isServicePrincipal, _, isPrivReader) = ConsentApiEndpoints.ResolveCaller(ctx);
+        var (_, _, isServicePrincipal, isPrivReader) = ConsentApiEndpoints.ResolveCaller(ctx);
 
         isServicePrincipal.ShouldBeTrue();
         isPrivReader.ShouldBeFalse();

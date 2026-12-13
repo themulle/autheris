@@ -96,7 +96,7 @@ public sealed class StreamRlsCallerAttributeTests : IDisposable
 
     private ClaimsPrincipal Subscriber(string oid, DateTimeOffset? expires = null, params (string, string)[] extra)
     {
-        var claims = new List<(string, string)> { ("oid", oid), "tenant_id" };
+        var claims = new List<(string, string)> { ("oid", oid) };
         claims.Add(("exp", (expires ?? _time.GetUtcNow().AddHours(1)).ToUnixTimeSeconds().ToString()));
         claims.AddRange(extra);
         return CallerAttributeTestSupport.Principal(CallerAttributeTestSupport.Bearer, claims);

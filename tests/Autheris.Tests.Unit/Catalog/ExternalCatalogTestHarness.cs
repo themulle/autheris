@@ -101,7 +101,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
     /// <summary>The cursor MAC is mandatory, so every harness signs with a key.</summary>
     public const string DefaultCursorSigningKey = "harness-default-cursor-signing-key-0123456789";
     public static ExternalCatalogTestHarness Create(
-        bool multiTenant = true,
         string? cursorSigningKey = null,
         CatalogDiscoveryOptions? discoveryOptions = null,
         IRateLimiterService? rateLimiter = null,
@@ -269,9 +268,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             new("azp", clientId),
             new(ClaimTypes.NameIdentifier, clientId)
         };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
 
         foreach (var role in roles)
         {
@@ -295,9 +291,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(
                 Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         };
-        {
-            claims.Add(new Claim("tenant_id"));
-        }
 
         if (!string.IsNullOrWhiteSpace(scopes))
         {

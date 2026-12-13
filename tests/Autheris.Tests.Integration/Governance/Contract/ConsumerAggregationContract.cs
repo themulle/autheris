@@ -21,7 +21,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
 /// Contract suite for <c>IConsumerAggregationRepository</c> (query-name counters and their retention purge) across PostgreSQL and SQL Server engines.
-/// The counter key starts with the tenant; a repeated key accumulates instead of failing; the purge is global, bounded to 1..400 days and decoupled
+/// A repeated key accumulates instead of failing; the purge is global, bounded to 1..400 days and decoupled
 /// from every other table. The usage reads that sit on the same counters are covered through <c>IUsageRepository</c>.
 /// Owns the integration cases of SEC-286 (consumer aggregation tables in the governance baselines, bound upserts, visible flush failures).
 /// </summary>
@@ -37,8 +37,8 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
 
     private async Task<long> CallsAsync(string day = Day, string application = "powerbi", string query = "Q") =>
         Convert.ToInt64(await Store.ExecuteScalarAsync(
-            "SELECT COALESCE(SUM(calls), 0) FROM CONSUMER_APP_QUERYNAME_DAILY WHERE tenant_id = @t AND table_id = @id AND day = @d AND application = @a AND query_name = @q",
-            "@t", ("@id", Table.ToString()), ("@d", DateOnly.ParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)), ("@a", application), ("@q", query)));
+            "SELECT COALESCE(SUM(calls), 0) FROM CONSUMER_APP_QUERYNAME_DAILY WHERE table_id = @id AND day = @d AND application = @a AND query_name = @q",
+            ("@id", Table.ToString()), ("@d", DateOnly.ParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)), ("@a", application), ("@q", query)));
 
     private async Task<long> RowsAsync() =>
         Convert.ToInt64(await Store.ExecuteScalarAsync("SELECT COUNT(*) FROM CONSUMER_APP_QUERYNAME_DAILY"));
@@ -77,28 +77,29 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
+        // Single governance domain: a counter read returns only the counter of its own key.
         if (!Store.IsAvailable) return;
         await RecordAsync(Day, 3);
         await RecordAsync(Day, 5, "OtherQuery");
 
         (await CallsAsync()).ShouldBe(3);
-        (await CallsAsync(query: "OtherQuery")).ShouldBe(0);
-        (await CallsAsync()).ShouldBe(0);
         (await CallsAsync(query: "OtherQuery")).ShouldBe(5);
+        (await CallsAsync(application: "excel")).ShouldBe(0);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public override async Task Writes_cannot_modify_other_tenant_rows()
     {
+        // Single governance domain: accumulating into one key never changes the counter of another key.
         if (!Store.IsAvailable) return;
         await RecordAsync(Day, 3);
-        await RecordAsync(Day, 5);
+        await RecordAsync(Day, 5, "OtherQuery");
 
         await RecordAsync(Day, 4);
 
         (await CallsAsync()).ShouldBe(7);
-        (await CallsAsync()).ShouldBe(5);
+        (await CallsAsync(query: "OtherQuery")).ShouldBe(5);
         (await RowsAsync()).ShouldBe(2);
     }
 
@@ -106,10 +107,10 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
     [Trait("Category", "Security")]
     public override async Task Missing_or_unparseable_tenant_id_throws()
     {
+        // Single governance domain: there is no tenant key any more; an unparseable day is refused instead.
         if (!Store.IsAvailable) return;
 
-        Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
-        await Should.ThrowAsync<Exception>(() => RecordAsync(Day, 1));
+        await Should.ThrowAsync<Exception>(() => RecordAsync("not-a-day", 1));
 
         (await RowsAsync()).ShouldBe(0);
     }
@@ -250,31 +251,9 @@ public abstract class ConsumerAggregationContract : GovernanceContractBase
         await Store.Usage.AccumulateAsync(aggregator.Swap());
 
         var stored = (string?)await Store.ExecuteScalarAsync(
-            "SELECT user_key FROM USAGE_DAILY WHERE tenant_id = @t AND table_id = @id", "@t", ("@id", Table.ToString()));
+            "SELECT user_key FROM USAGE_DAILY WHERE table_id = @id", ("@id", Table.ToString()));
         stored.ShouldBe(expectedKey);
         stored!.ShouldNotContain(rawSid);
-    }
-
-    [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
-    public async Task TenantA_CannotSeeOrAccumulateInto_TenantB_AfterBaselineOnly()
-    {
-        // The tenant is part of every key and every read; no runtime DDL is involved.
-        if (!Store.IsAvailable) return;
-        var aggregator = new UsageAggregator();
-        var caller = new CallerContext("powerbi", ClientId: "c");
-        RecordUsage(aggregator, new Sid("S-1-5-21-A"), caller, 7);
-        RecordUsage(aggregator, new Sid("S-1-5-21-B"), caller, 1);
-
-        await Store.Usage.AccumulateAsync(aggregator.Swap());
-
-        var from = DateTimeOffset.UtcNow.AddDays(-1);
-        var to = DateTimeOffset.UtcNow.AddDays(1);
-        var a = await Store.Usage.QueryConsumerAppDailyAsync(Table, from, to);
-        var b = await Store.Usage.QueryConsumerAppDailyAsync(Table, from, to);
-
-        a.ShouldHaveSingleItem().Calls.ShouldBe(7);
-        b.ShouldHaveSingleItem().Calls.ShouldBe(1);
     }
 
     [RequiresContainerRuntimeFact]

@@ -40,7 +40,7 @@ public sealed class EffectiveAccessConsentDescriptionTests
 
     private static ClaimsPrincipal Caller(string[]? roles = null, string[]? groups = null)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid), new("tenant_id") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid) };
         claims.AddRange((roles ?? []).Select(r => new Claim(ClaimTypes.Role, r)));
         claims.AddRange((groups ?? []).Select(g => Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim(g)));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "MCP"));
@@ -112,7 +112,7 @@ public sealed class EffectiveAccessConsentDescriptionTests
 
     [Trait("Category", "Security")]
     [Fact]
-    public async Task Explain_DenyConsentPresent_OrRevoked_OrOtherTable_OrOtherTenant_NeverContributesDescription()
+    public async Task Explain_DenyConsentPresent_OrRevoked_OrOtherTable_NeverContributesDescription()
     {
         // T-GOV158I1-11 (SEC-GOV158I1-09).
         var dto = await Explain(
@@ -121,7 +121,6 @@ public sealed class EffectiveAccessConsentDescriptionTests
             Grant(GranteeType.User, 30, "SECRET-DENY", UserSid, effect: ConsentEffect.Deny),
             Grant(GranteeType.User, 30, "SECRET-REVOKED", UserSid, revoked: true),
             Grant(GranteeType.User, 30, "SECRET-OTHERTABLE", UserSid, table: new TableIdentifier("sales", "public", "other")),
-            Grant(GranteeType.User, 30, "SECRET-OTHERTENANT", UserSid),
             Grant(GranteeType.User, -1, "SECRET-EXPIRED", UserSid)
         ], Caller());
 

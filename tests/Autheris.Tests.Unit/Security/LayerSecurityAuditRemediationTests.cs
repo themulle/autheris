@@ -44,26 +44,6 @@ public sealed class LayerSecurityAuditRemediationTests
     }
 
     [Fact]
-    public void Domain_Sid_InvalidTenantIdThrowsSecurityException()
-    {
-        // SEC-DOM-02: Zero-trust fail-closed when tenant_id claim is malformed
-        var badClaims = new List<Claim>
-        {
-            new("tenant_id", "bad/tenant!id")
-        };
-        var badPrincipal = new ClaimsPrincipal(new ClaimsIdentity(badClaims, "TestAuth"));
-
-        Should.Throw<Autheris.Domain.Exceptions.TenantClaimInvalidException>(() => badPrincipal.GetTenantId());
-
-        // Valid claim should parse correctly
-        var goodClaims = new List<Claim>
-        {
-            new("tenant_id", "tenant-eu-1")
-        };
-        var goodPrincipal = new ClaimsPrincipal(new ClaimsIdentity(goodClaims, "TestAuth"));
-    }
-
-    [Fact]
     public void Domain_TableIdentifier_RejectsNullBytesAndDelimiters()
     {
         // SEC-DOM-03: TableIdentifier components must reject null bytes, newlines, and dot separators
@@ -121,7 +101,7 @@ public sealed class LayerSecurityAuditRemediationTests
             Substitute.For<IConsentCacheService>());
 
         // SEC H-09: A subscriber without subject identifier is denied, therefore the principal carries a SID.
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "tenant-1"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STREAM-USER")], "TestAuth"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STREAM-USER")], "TestAuth"));
 
         // Event 1: Matches department 'HR'
         var matchingEvent = new CdcEvent(

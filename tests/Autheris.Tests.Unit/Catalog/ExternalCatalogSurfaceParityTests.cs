@@ -11,7 +11,6 @@ using Autheris.Application.Catalog;
 using Autheris.Application.Catalog.Discovery;
 using Autheris.Application.Catalog.External;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Application.Governance.Caching;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -20,7 +19,6 @@ using Autheris.Domain.Security;
 using Autheris.Tests.Common;
 using Autheris.Tests.Unit.Catalog.Discovery;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Shouldly;
 using Xunit;
@@ -28,8 +26,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ExternalCatalogSurfaceParityTests
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
     private const string UserSid = "S-1-PARITY-USER";
 
     private static ClaimsPrincipal DelegatedUser() =>
@@ -61,8 +57,7 @@ public sealed class ExternalCatalogSurfaceParityTests
         var openGranted = harness.AddTable("sales", "shared_orders", hidden: false, columns: [("id", false, false)]);
         var hiddenOwned = harness.AddTable("sales", "hidden_owned_orders", hidden: true, columns: [("id", false, false)]);
         var hiddenUnowned = harness.AddTable("sales", "hidden_secret_orders", hidden: true, columns: [("id", false, false)]);
-        var foreignConsented = harness.AddTable("hr", "foreign_orders", hidden: false, columns: [("id", false, false)]);
-        var foreignUnconsented = harness.AddTable("hr", "foreign_private", hidden: false, columns: [("id", false, false)]);
+        var otherDomainConsented = harness.AddTable("hr", "hr_orders", hidden: false, columns: [("id", false, false)]);
 
         var user = DelegatedUser();
         var sid = new Sid(UserSid);
@@ -71,11 +66,11 @@ public sealed class ExternalCatalogSurfaceParityTests
         AddConsent(harness, openGranted, sid);
         AddConsent(harness, hiddenOwned, sid);
         AddConsent(harness, hiddenUnowned, sid);
-        AddConsent(harness, foreignConsented, sid);
+        AddConsent(harness, otherDomainConsented, sid);
 
         string[] expectedVisible =
         [
-            foreignConsented.Identifier.ToString(),
+            otherDomainConsented.Identifier.ToString(),
             hiddenOwned.Identifier.ToString(),
             openGranted.Identifier.ToString()
         ];
@@ -101,7 +96,6 @@ public sealed class ExternalCatalogSurfaceParityTests
         }
 
         (await harness.GetObjectByIdAsync(user, hiddenUnowned.Identifier.ToString())).StatusCode.ShouldBe(404);
-        (await harness.GetObjectByIdAsync(user, foreignUnconsented.Identifier.ToString())).StatusCode.ShouldBe(404);
         (await harness.GetObjectByIdAsync(user, hiddenUnowned.Identifier.ToString())).StatusCode.ShouldBe(404);
     }
 
@@ -111,7 +105,6 @@ public sealed class ExternalCatalogSurfaceParityTests
         await using var harness = ExternalCatalogTestHarness.Create(catalogSnapshot: true);
         var visibleTbl = harness.AddTable("sales", "app_orders", hidden: false, columns: [("id", false, false)]);
         var hiddenTbl = harness.AddTable("sales", "app_hidden", hidden: true, columns: [("id", false, false)]);
-        var foreignTbl = harness.AddTable("hr", "foreign_app", hidden: false, columns: [("id", false, false)]);
 
         harness.WorkflowRepo.Systems.Add(new ExternalWorkflowSystem(
             Guid.NewGuid(),
@@ -132,14 +125,13 @@ public sealed class ExternalCatalogSurfaceParityTests
             "wf-admin",
             "Autheris.Catalog.Read");
 
-        // Admin workflow app sees own visible + own hidden across list, facets, and detail, never foreign unconsented tables.
+        // Admin workflow app sees visible and hidden tables across list, facets, and detail.
         var adminList = ObjectIds((await harness.ListObjectsAsync(adminApp)).ReadJson());
         adminList.ShouldBe([hiddenTbl.Identifier.ToString(), visibleTbl.Identifier.ToString()], ignoreOrder: true);
         (await harness.GetFacetsAsync(adminApp)).ReadJson().GetProperty("totalCount").GetInt32().ShouldBe(2);
         (await harness.GetObjectByIdAsync(adminApp, hiddenTbl.Identifier.ToString())).StatusCode.ShouldBe(200);
-        (await harness.GetObjectByIdAsync(adminApp, foreignTbl.Identifier.ToString())).StatusCode.ShouldBe(404);
 
-        // Non-admin app sees only non-hidden own-tenant table across list, facets, and detail.
+        // Non-admin app sees only the non-hidden table across list, facets, and detail.
         var basicList = ObjectIds((await harness.ListObjectsAsync(basicApp)).ReadJson());
         basicList.ShouldBe([visibleTbl.Identifier.ToString()]);
         (await harness.GetFacetsAsync(basicApp)).ReadJson().GetProperty("totalCount").GetInt32().ShouldBe(1);
@@ -147,61 +139,19 @@ public sealed class ExternalCatalogSurfaceParityTests
     }
 
     [Fact]
-    public async Task TenantConsentTablesProvider_CachesHit_InvalidatesOnEpochAndNotifier_AndFailsClosedWhenDegraded()
-    {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero));
-        var epochs = new FakeEpochService { InvalidationGeneration = 1, ClusterSequence = 10 };
-        var notifier = new StubGovernanceNotifier();
-        var repo = Substitute.For<IConsentRepository>();
-        var expected = new TableIdentifier("sales", "dbo", "consented");
-        repo.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>())
-            .Returns([expected]);
-
-        using var provider = new TenantConsentTablesProvider(epochs, changeNotifier: notifier, timeProvider: clock);
-
-        (await provider.GetTablesWithConsentsForTenantAsync(repo)).ShouldContain(expected);
-        (await provider.GetTablesWithConsentsForTenantAsync(repo)).ShouldContain(expected);
-        await repo.Received(1).GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
-
-        epochs.InvalidationGeneration = 2;
-        (await provider.GetTablesWithConsentsForTenantAsync(repo)).ShouldContain(expected);
-        await repo.Received(2).GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
-
-        notifier.Emit(new GovernanceChangeEvent(1, null, clock.GetUtcNow()));
-        (await provider.GetTablesWithConsentsForTenantAsync(repo)).ShouldContain(expected);
-        await repo.Received(3).GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
-
-        clock.Advance(TimeSpan.FromSeconds(61));
-        (await provider.GetTablesWithConsentsForTenantAsync(repo)).ShouldContain(expected);
-        await repo.Received(4).GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
-
-        epochs.ClusterSequence = null;
-        _ = await provider.GetTablesWithConsentsForTenantAsync(repo);
-        _ = await provider.GetTablesWithConsentsForTenantAsync(repo);
-        await repo.Received(6).GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task CatalogVisibilityEvaluator_ShortCircuitsConsentLookup_WhenCandidatesAreInOwnerOrSharedScope()
+    public async Task CatalogVisibilityEvaluator_KeepsEveryActiveTableInScope_WithoutConsentLookup()
     {
         var consentRepo = Substitute.For<IConsentRepository>();
-        var options = Options.Create(new GatewayOptions
-        {
-            Catalog = new DataCatalogOptions { SharedTables = ["ref.dbo.shared_tbl"] }
-        });
-        var evaluator = new CatalogVisibilityEvaluator(options);
+        var evaluator = new CatalogVisibilityEvaluator(Options.Create(new GatewayOptions()));
 
-        var ownTable = DiscoveryTestBuilder.MakeTable("sales", "own_tbl");
-        var sharedTable = DiscoveryTestBuilder.MakeTable("ref", "shared_tbl");
+        var salesTable = DiscoveryTestBuilder.MakeTable("sales", "own_tbl");
+        var refTable = DiscoveryTestBuilder.MakeTable("ref", "shared_tbl");
         var ownerOwnedTable = DiscoveryTestBuilder.MakeTable("core", "owner_tbl");
         var unassignedTable = DiscoveryTestBuilder.MakeTable("core", "unassigned_tbl");
 
-        var filteredA = await evaluator.FilterInScopeAsync([ownTable, sharedTable], consentRepo);
-        filteredA.Count.ShouldBe(2);
-        await consentRepo.DidNotReceive().GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
+        var filtered = await evaluator.FilterInScopeAsync([salesTable, refTable, ownerOwnedTable, unassignedTable], consentRepo);
 
-        var filteredOwner = await evaluator.FilterInScopeAsync([ownerOwnedTable, unassignedTable], consentRepo);
-        filteredOwner.Count.ShouldBe(2);
+        filtered.Count.ShouldBe(4);
         await consentRepo.DidNotReceive().GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>());
     }
 
@@ -286,7 +236,7 @@ public sealed class ExternalCatalogSurfaceParityTests
 
         var wfRepo = Substitute.For<Autheris.Application.ConsentRequests.IConsentWorkflowConfigRepository>();
         var changeStore = new InMemoryCatalogChangeStore();
-        var options = Options.Create(new GatewayOptions { });
+        var options = Options.Create(new GatewayOptions());
         var reader = new ExternalCatalogReader(
             repo,
             Substitute.For<IDiscoveryService>(),
@@ -345,68 +295,17 @@ public sealed class ExternalCatalogSurfaceParityTests
             });
 
         var changeStore = new InMemoryCatalogChangeStore();
-        var options = Options.Create(new GatewayOptions { });
+        var options = Options.Create(new GatewayOptions());
         var indexer = new CatalogChangeIndexerHostedService(
             repo, new FakeDiscoveryConsentRepository(), new FakeDiscoveryOwnershipRepository(),
             changeStore, options, artifacts, protectionProvider: protection);
 
-        var written = await indexer.IndexTenantAsync([t1, t2]);
+        var written = await indexer.IndexCatalogAsync([t1, t2]);
         written.ShouldBe(2);
 
         await artifacts.Received(1).GetAllForTablesAsync(Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 2), Arg.Any<CancellationToken>());
         await artifacts.DidNotReceive().GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
         await protection.Received(1).ResolveManyAsync(Arg.Is<IReadOnlyList<TableMetadata>>(m => m.Count == 2), Arg.Any<CancellationToken>());
         await protection.DidNotReceive().GetAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>());
-    }
-
-    private sealed class FakeEpochService : IEpochValidationService
-    {
-        public long? InvalidationGeneration { get; set; }
-        public long? ClusterSequence { get; set; }
-
-        public ValueTask<long?> GetClusterInvalidationSequenceAsync(CancellationToken ct = default) =>
-            ValueTask.FromResult(ClusterSequence);
-
-        public Task<bool> IsEpochValidAsync(TableIdentifier table, long cachedEpoch, CancellationToken ct = default) =>
-            Task.FromResult(true);
-
-        public Task InvalidateEpochAsync(TableIdentifier table, CancellationToken ct = default) =>
-            Task.CompletedTask;
-
-        public Task<long> GetCurrentEpochAsync(TableIdentifier table, CancellationToken ct = default) =>
-            Task.FromResult(1L);
-
-        public Task<IReadOnlyDictionary<TableIdentifier, long>> GetCurrentEpochsAsync(IEnumerable<TableIdentifier> tables, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyDictionary<TableIdentifier, long>>(tables.Distinct().ToDictionary(static t => t, static _ => 1L));
-    }
-
-    private sealed class StubGovernanceNotifier : IGovernanceChangeNotifier
-    {
-        private readonly List<Action<GovernanceChangeEvent>> _handlers = [];
-
-        public Task NotifyAsync(GovernanceChangeEvent change, CancellationToken ct = default)
-        {
-            Emit(change);
-            return Task.CompletedTask;
-        }
-
-        public void Emit(GovernanceChangeEvent evt)
-        {
-            foreach (var h in _handlers)
-            {
-                h(evt);
-            }
-        }
-
-        public IDisposable Subscribe(Action<GovernanceChangeEvent> handler)
-        {
-            _handlers.Add(handler);
-            return new Sub(() => _handlers.Remove(handler));
-        }
-
-        private sealed class Sub(Action dispose) : IDisposable
-        {
-            public void Dispose() => dispose();
-        }
     }
 }

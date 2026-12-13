@@ -1,7 +1,6 @@
 namespace Autheris.Tests.Unit.DependencyInjection;
 
 using Autheris.Tests.Common;
-using System.Security.Claims;
 using Autheris.Api.Extensions;
 using Autheris.Api.Extensions.DependencyInjection;
 using Autheris.Application.Identity;
@@ -18,13 +17,11 @@ using Xunit;
 
 /// <summary>
 /// DT-A-10 / DT-A-11: the composition root fills the realm registry from <c>Authentication:Realms</c>. Without that call no realm is
-/// registered and every realm-bound principal resolves Invalid (fail closed, but unusable).
+/// registered and every realm-bound principal is refused (fail closed, but unusable).
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class IdentityRealmRegistryWiringTests
 {
-    private const string DefaultTenant = "default-tenant";
-
     private static ServiceProvider Build(IdentityRealmsOptions realms)
     {
         var services = new ServiceCollection();
@@ -59,9 +56,6 @@ public sealed class IdentityRealmRegistryWiringTests
         return realms;
     }
 
-    private static ClaimsPrincipal RealmPrincipal(string realmId) =>
-        new(new ClaimsIdentity([new Claim("sub", "user-1"), new Claim("autheris:realm", realmId)], "Test"));
-
     [Fact]
     public void Configured_Realms_Are_Registered_By_The_Composition_Root()
     {
@@ -75,44 +69,10 @@ public sealed class IdentityRealmRegistryWiringTests
     }
 
     [Fact]
-    public void Fixed_Tenant_Realm_Resolves_To_Its_Tenant_Through_The_TenantResolver()
+    public void Unregistered_Realm_Is_Not_Resolved_Fail_Closed()
     {
         using var provider = Build(Realms());
 
-        var resolution = provider.GetRequiredService<ITenantResolver>().Resolve(RealmPrincipal("fixed"));
-
-        resolution.Outcome.ShouldBe();
-        resolution.Tenant!.Value.Value.ShouldBe("tenant-fixed");
-    }
-
-    [Fact]
-    public void Unbound_Realm_Resolves_To_The_Default_Tenant()
-    {
-        using var provider = Build(Realms());
-
-        var resolution = provider.GetRequiredService<ITenantResolver>().Resolve(RealmPrincipal("unbound"));
-
-        resolution.Outcome.ShouldBe();
-        resolution.Tenant!.Value.Value.ShouldBe(DefaultTenant);
-    }
-
-    [Fact]
-    public void Scim_Realm_Principal_Resolves_Its_Tenant()
-    {
-        using var provider = Build(Realms());
-
-        var resolution = provider.GetRequiredService<ITenantResolver>().Resolve(RealmPrincipal("scim-realm"));
-
-        resolution.Outcome.ShouldBe();
-        resolution.Tenant!.Value.Value.ShouldBe("tenant-scim");
-    }
-
-    [Fact]
-    public void Unregistered_Realm_Stays_Invalid_Fail_Closed()
-    {
-        using var provider = Build(Realms());
-
-        provider.GetRequiredService<ITenantResolver>().Resolve(RealmPrincipal("nope")).Outcome
-            .ShouldBe();
+        provider.GetRequiredService<IIdentityRealmRegistry>().GetRealm("nope").ShouldBeNull();
     }
 }

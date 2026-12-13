@@ -38,15 +38,10 @@ public sealed class McpDatasetDisplayNameTests
         return t with { Table = t.Table with { DisplayName = displayName } };
     }
 
-    private static GatewayOptions Opts(params TableMetadata[] rows) => new()
-    {
-        Catalog = new DataCatalogOptions { SharedTables = rows.Select(r => r.Identifier.ToString()).ToArray() }
-    };
-
     private static McpDatasetCatalog Catalog(
         TableMetadata[] rows, ILogger<McpDatasetCatalog>? logger = null, ILogger<CatalogVisibilityService>? visLogger = null, int consented = int.MaxValue)
     {
-        var options = Opts(rows);
+        var options = new GatewayOptions();
         var tables = Wp0.Tables(rows);
         var consents = Wp0.Consents(rows.Take(consented).Select(r => Wp0.Allow(r.Identifier, "S-USER")).ToArray());
         return new McpDatasetCatalog(

@@ -76,7 +76,6 @@ public sealed class CustomQueryPollerReadOnlyTests
         IDataSourceConnectionFactory factory,
         IOptionsMonitor<GatewayOptions> gatewayOptions,
         CustomQueryPollerValidator? validator = null,
-        ITableMetadataRepository? metadataRepository = null,
         ILogger<CustomQueryPollerService>? logger = null)
     {
         return new CustomQueryPollerService(
@@ -88,8 +87,7 @@ public sealed class CustomQueryPollerReadOnlyTests
             _clusterState,
             logger ?? NullLogger<CustomQueryPollerService>.Instance,
             gatewayOptions: gatewayOptions,
-            validator: validator ?? new CustomQueryPollerValidator(FastSqlEngine.Default),
-            tableMetadataRepository: metadataRepository);
+            validator: validator ?? new CustomQueryPollerValidator(FastSqlEngine.Default));
     }
 
     [Theory]
@@ -304,7 +302,7 @@ public sealed class CustomQueryPollerReadOnlyTests
     }
 
     [Fact]
-    public void Unsupported_provider_and_tenant_mismatch_fail_options_validation()
+    public void Unsupported_provider_fails_options_validation()
     {
         var services = new ServiceCollection();
         var config = new ConfigurationBuilder()
@@ -319,11 +317,6 @@ public sealed class CustomQueryPollerReadOnlyTests
         services.AddSingleton<ICdcStreamSignal>(_signal);
         services.AddSingleton(_clusterState);
         services.AddSingleton<ISqlEngine>(FastSqlEngine.Default);
-
-        var metadataRepo = new InMemoryTableMetadataRepository(new TableMetadata
-        {
-            Identifier = new TableIdentifier("crm", "dbo", "customers")        });
-        services.AddSingleton<ITableMetadataRepository>(metadataRepo);
 
         var gateway = new GatewayOptions();
         gateway.DataSources.Connections["db_bricks"] = new DataSourceConnectionOptions { Provider = "Databricks", ConnectionString = "Host=adb;" };
@@ -343,14 +336,7 @@ public sealed class CustomQueryPollerReadOnlyTests
             new CustomQueryPollerOptions { Enabled = true, Pollers = [ValidPoller("db_bricks")] });
         unsupportedResult.Failed.ShouldBeTrue();
 
-        // 2. OwnerTenantId mismatch against catalog TableMetadata.OwnerTenantId rejected
-        var tenantMismatchPoller = ValidPoller("pg_ok");
-        var mismatchResult = optionsValidator.Validate(
-            Options.DefaultName,
-            new CustomQueryPollerOptions { Enabled = true, Pollers = [tenantMismatchPoller] });
-        mismatchResult.Failed.ShouldBeTrue();
-
-        // 3. Valid PostgreSql poller with matching OwnerTenantId passes
+        // 2. Valid PostgreSql poller passes
         var okResult = optionsValidator.Validate(
             Options.DefaultName,
             new CustomQueryPollerOptions { Enabled = true, Pollers = [ValidPoller("pg_ok")] });

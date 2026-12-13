@@ -155,32 +155,6 @@ public sealed class LatentFailClosedGuardsSecurityTests
     }
 
     [Fact]
-    public async Task HitLApproval_ApproverWithNullTenantId_IsTreatedAsNotFound()
-    {
-        var options = Options.Create(new GatewayOptions
-        {
-            HitLStepUp = new HitLStepUpOptions { Enabled = true, ApprovalTimeoutSeconds = 30, RequireDifferentApprover = true, RequireTotp2Fa = false }
-        });
-        var service = new HitLStepUpApprovalService(options, NullLogger<HitLStepUpApprovalService>.Instance);
-        var table = new TableIdentifier("finance", "public", "transfers");
-
-        var requestTask = service.RequestStepUpApprovalAsync("transfer", "S-1-5-21-REQ", table);
-        var ticket = service.GetPendingTickets().ShouldHaveSingleItem();
-
-        var nullTenantApprover = new HitLApproverContext("S-1-5-21-OTHER", ["S-1-5-21-OTHER"], IsCrossTenantAdmin: false);
-        var approveResult = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, nullTenantApprover);
-        var rejectResult = await service.RejectStepUpRequestAsync(ticket.ApprovalId, nullTenantApprover, "tamper");
-
-        approveResult.IsApproved.ShouldBeFalse();
-        approveResult.Message.ShouldBe("Approval ticket not found.");
-        rejectResult.Message.ShouldBe("Approval ticket not found.");
-        (await service.GetTicketAsync(ticket.ApprovalId))!.Status.ShouldBe(HitLApprovalStatus.Pending);
-
-        await service.RejectStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("S-1-5-21-STEWARD", ["S-1-5-21-STEWARD"]), "cleanup");
-        await requestTask;
-    }
-
-    [Fact]
     public async Task AccessDecisionPoint_ProductUnderConsentBypass_NeverLeavesPiiMaskedColumnClear()
     {
         var harness = new ProductHarness();
@@ -355,12 +329,6 @@ public sealed class LatentFailClosedGuardsSecurityTests
             prop.SetMethod!.IsPublic.ShouldBeFalse($"{propName} must not have a public init/set accessor.");
         }
 
-        var tenantProp = typeof(Consent).GetProperty(nameof())!;
-        var setMethod = tenantProp.SetMethod!;
-        var isInitOnly = setMethod.ReturnParameter.GetRequiredCustomModifiers()
-            .Any(m => m.FullName == "System.Runtime.CompilerServices.IsExternalInit");
-        (setMethod.IsPublic && !isInitOnly).ShouldBeFalse("Consent.TenantId must not have a mutable public setter.");
-
         var valid = new TableIdentifier("sales", "dbo", "orders");
         Should.Throw<ArgumentException>(() => valid with { Domain = "" });
         Should.Throw<ArgumentException>(() => valid with { Schema = "a.b" });
@@ -430,8 +398,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
             accessDecisionPoint: new FixedPdp(decision));
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"),
-            new Claim("tenant_id", "tenant-a")
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")
         ], "Test"));
 
         var (rows, _) = await service.ExecuteTableQueryAsync(principal, tableId);
