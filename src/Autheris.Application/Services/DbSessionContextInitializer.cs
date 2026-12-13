@@ -221,7 +221,8 @@ public sealed class DbSessionContextInitializer : IDbSessionContextInitializer
     }
 
     /// <summary>
-    /// client identifier and module for the Oracle session. The identifier is an opaque correlation id; NLS semantics are pinned and verified by the connection factory on every pool rental. Only bound values.
+    /// Client identifier and module for the Oracle session. The identifier is an opaque correlation id; NLS semantics are pinned
+    /// and verified by the connection factory on every pool rental. Only bound values.
     /// </summary>
     private static async Task ExecuteOracleInitAsync(DbConnection connection, DbTransaction? tx, CancellationToken ct)
     {

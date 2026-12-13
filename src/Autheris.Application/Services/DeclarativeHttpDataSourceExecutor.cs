@@ -531,7 +531,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
 
                 var targetUrl = targetUri.ToString();
 
-                // SEC M-25: credentials (forwarded bearer token, API key, client credential, identity/tenant headers)
+                // SEC M-25: credentials (forwarded bearer token, API key, client credential, identity headers)
                 // must never reach another origin. Cross-origin redirects are refused instead of being followed.
                 if (!IsSameOrigin(new Uri(currentUrl), targetUri))
                 {
@@ -705,8 +705,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             foreach (var (targetHeader, sourceHeader) in descriptor.ForwardHeaders)
             {
                 if (DisallowedForwardHeaders.Contains(targetHeader) || DisallowedForwardHeaders.Contains(sourceHeader) ||
-                    // SEC M-26: gateway-set headers (tenant, API key) can never be supplied via forwarding
-                    string.Equals(targetHeader, StringComparison.OrdinalIgnoreCase) ||
+                    // SEC M-26: gateway-set headers (API key) can never be supplied via forwarding
                     string.Equals(targetHeader, descriptor.ApiKeyHeaderName, StringComparison.OrdinalIgnoreCase))
                 {
                     _logger.LogWarning("Security: Blocked forwarding of sensitive header '{Header}' downstream.", targetHeader);

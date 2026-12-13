@@ -13,7 +13,6 @@ using Autheris.Application.Governance.Validation;
 using Autheris.Application.Security;
 using Autheris.Application.Services;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
@@ -273,21 +272,9 @@ public sealed partial class DeclarativeConsentApplyService
         return RowFilterSqlBuilder.IsEvaluatedOperator(filter.Operator);
     }
 
-    private void AuthorizeCaller(ClaimsPrincipal caller, DeclarativeConsentManifest manifest, out Sid actorSid)
+    private void AuthorizeCaller(ClaimsPrincipal caller, out Sid actorSid)
     {
         if (caller.Identity?.IsAuthenticated != true)
-        {
-            throw new ConsentApplyForbiddenException();
-        }
-
-        var isCanonicalClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(caller);
-        try
-        {
-        }
-        catch (TenantUnresolvedException) when (isCanonicalClusterAdmin)
-        {
-        }
-        catch (GatewaySecurityException)
         {
             throw new ConsentApplyForbiddenException();
         }
@@ -300,80 +287,21 @@ public sealed partial class DeclarativeConsentApplyService
             throw new ConsentApplyForbiddenException();
         }
 
-        RejectForeignManifestTenant(manifest);
-
         actorSid = caller.GetUserSid()
             ?? throw new System.Security.SecurityException("Caller must carry a user SID to apply declarative consent manifests.");
     }
 
     /// <summary>
-    /// Amendment 6: IT administration (TenantAdmin, or ClusterAdmin through the role implication) or Data Governance may submit a manifest
-    /// proposal. A proposal is always bound to a real tenant: a reserved or unresolved tenant is refused.
+    /// Amendment 6: IT administration (GatewayAdmin) or Data Governance may submit a manifest proposal.
     /// </summary>
-    private void AuthorizeProposalSubmitter(ClaimsPrincipal caller, DeclarativeConsentManifest manifest, out Sid actorSid)
+    private void AuthorizeProposalSubmitter(ClaimsPrincipal caller, out Sid actorSid)
     {
-        if (caller.Identity?.IsAuthenticated != true)
+        if (caller.Identity?.IsAuthenticated != true || !_roleEvaluator.HasAnyRole(caller, ProposalSubmitRoles))
         {
             throw new ConsentApplyForbiddenException();
         }
-
-        try
-        {
-        }
-        catch (GatewaySecurityException)
-        {
-            throw new ConsentApplyForbiddenException();
-        }
-
-        if (!_roleEvaluator.HasAnyRole(caller, ProposalSubmitRoles))
-        {
-            throw new ConsentApplyForbiddenException();
-        }
-
-        RejectForeignManifestTenant(manifest);
 
         actorSid = caller.GetUserSid()
             ?? throw new System.Security.SecurityException("Caller must carry a user SID to submit declarative consent manifests.");
-    }
-
-    private static void RejectForeignManifestTenant(DeclarativeConsentManifest manifest)
-    {
-        if (!MatchesCallerTenant())
-        {
-            throw new ConsentApplyForbiddenException();
-        }
-
-        if (manifest.Policies is not null)
-        {
-            foreach (var policy in manifest.Policies)
-            {
-                if (!MatchesCallerTenant())
-                {
-                    throw new ConsentApplyForbiddenException();
-                }
-            }
-        }
-
-        if (manifest.Datasets is not null)
-        {
-            foreach (var dataset in manifest.Datasets)
-            {
-                if (!MatchesCallerTenant())
-                {
-                    throw new ConsentApplyForbiddenException();
-                }
-            }
-        }
-    }
-
-    private static bool MatchesCallerTenant(string? declaredTenant)
-    {
-        if (string.IsNullOrWhiteSpace(declaredTenant))
-        {
-            return true;
-        }
-
-        return TenantId.TryParse(declaredTenant.Trim(), out var parsedTenant)
-            && string.Equals(parsedTenant.Value, StringComparison.OrdinalIgnoreCase);
     }
 }

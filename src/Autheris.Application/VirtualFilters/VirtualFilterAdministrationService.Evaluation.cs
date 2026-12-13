@@ -38,7 +38,7 @@ public sealed partial class VirtualFilterAdministrationService
                     Limit: Autheris.Application.Catalog.CatalogTableQuery.MaxLimit),
                 ct: ct).ConfigureAwait(false);
             var attributes = _callerAttributes is null ? null : await _callerAttributes.GetAsync(ct).ConfigureAwait(false);
-            return SqlFilterCompiler.Validate(filter, tables, _options.AllowedReferenceTables, _dataSources?.RequireTenantColumn == true, _dataSources?.TenantColumnExemptTables, attributes);
+            return SqlFilterCompiler.Validate(filter, tables, _options.AllowedReferenceTables, attributes);
         }
 
         if (filter.Structured != null && _catalog != null)
@@ -57,7 +57,7 @@ public sealed partial class VirtualFilterAdministrationService
 
     private static void ValidateProfileCrossSourceBindings(VirtualFilterAccessProfile profile, IReadOnlyList<VirtualFilter> allFilters)
     {
-        var filters = allFilters.Where(f => true).ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var filters = allFilters.ToDictionary(f => f.Name, StringComparer.Ordinal);
         foreach (var binding in profile.Bindings)
         {
             if (!filters.TryGetValue(binding.FilterName, out var filter))
@@ -120,7 +120,7 @@ public sealed partial class VirtualFilterAdministrationService
         await VirtualFilterBindingValidator.ValidateAsync([profile], _federation, _catalog, explicitKeyBudgets, ct).ConfigureAwait(false);
 
         var snapshot = await _repository.LoadSnapshotAsync(ct).ConfigureAwait(false);
-        EnsureFiltersExist(profile, snapshot.Filters.Where(f => true).Select(f => f.Name));
+        EnsureFiltersExist(profile, snapshot.Filters.Select(f => f.Name));
         ValidateProfileCrossSourceBindings(profile, snapshot.Filters);
         var existing = FindProfile(snapshot, profile.Name);
         EnsureWritable(existing?.ManagedBy, profile.ManagedBy, actor, $"access profile '{profile.Name}'");
@@ -264,20 +264,20 @@ public sealed partial class VirtualFilterAdministrationService
         }
     }
 
-    /// <summary>Every superseded filter exists in the tenant and the supersedes graph has no cycle.</summary>
-    private static void ValidateSupersedes(IReadOnlyList<VirtualFilter> tenantFilters)
+    /// <summary>Every superseded filter exists and the supersedes graph has no cycle.</summary>
+    private static void ValidateSupersedes(IReadOnlyList<VirtualFilter> filters)
     {
-        var byName = tenantFilters.ToDictionary(f => f.Name, StringComparer.Ordinal);
-        foreach (var filter in tenantFilters)
+        var byName = filters.ToDictionary(f => f.Name, StringComparer.Ordinal);
+        foreach (var filter in filters)
         {
             foreach (var superseded in filter.Supersedes.Where(s => !byName.ContainsKey(s)))
             {
-                throw new ArgumentException($"The virtual filter '{filter.Name}' supersedes the unknown filter '{superseded}'.", nameof(tenantFilters));
+                throw new ArgumentException($"The virtual filter '{filter.Name}' supersedes the unknown filter '{superseded}'.", nameof(filters));
             }
         }
 
         var state = new Dictionary<string, int>(StringComparer.Ordinal); // 1 = visiting, 2 = done
-        foreach (var filter in tenantFilters)
+        foreach (var filter in filters)
         {
             Visit(filter.Name, []);
         }
@@ -288,7 +288,7 @@ public sealed partial class VirtualFilterAdministrationService
             {
                 if (s == 1)
                 {
-                    throw new ArgumentException($"The supersedes relation has a cycle: {string.Join(" -> ", path.Append(name))}.", nameof(tenantFilters));
+                    throw new ArgumentException($"The supersedes relation has a cycle: {string.Join(" -> ", path.Append(name))}.", nameof(filters));
                 }
 
                 return;

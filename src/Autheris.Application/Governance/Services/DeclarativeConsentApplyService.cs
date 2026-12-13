@@ -81,7 +81,7 @@ public sealed partial class DeclarativeConsentApplyService(
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(manifest);
 
-        AuthorizeCaller(caller, manifest, out _);
+        AuthorizeCaller(caller, out _);
         await using var granteeLocks = await AcquireGranteeLocksAsync(dryRun ? [] : LockKeys(manifest), ct).ConfigureAwait(false);
 
         var build = await BuildAsync(caller, manifest, dryRun, callerContext, pruneMode, BuildMode.Direct, proposalId: null, ct).ConfigureAwait(false);
@@ -135,7 +135,7 @@ public sealed partial class DeclarativeConsentApplyService(
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(caller);
 
-        AuthorizeCaller(caller, plan.Manifest, out var actorSid);
+        AuthorizeCaller(caller, out var actorSid);
         if (actorSid != plan.ActorSid)
         {
             throw new ConsentApplyForbiddenException();
@@ -200,11 +200,11 @@ public sealed partial class DeclarativeConsentApplyService(
         Sid actorSid;
         if (proposal)
         {
-            AuthorizeProposalSubmitter(caller, manifest, out actorSid);
+            AuthorizeProposalSubmitter(caller, out actorSid);
         }
         else
         {
-            AuthorizeCaller(caller, manifest, out actorSid);
+            AuthorizeCaller(caller, out actorSid);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -374,7 +374,7 @@ public sealed partial class DeclarativeConsentApplyService(
             // one confirmation of an IT proposal), so an Allow on a secret target is refused for the whole manifest (dry-run, proposal submit and
             // confirm included); such a grant is requested through the permission request engine. A Deny only restricts and stays allowed.
             // Every refused policy is collected (bounded) so one response names all of them; the target is the catalog identifier of a table
-            // that passed the tenant eligibility check above, never the request text.
+            // that passed the eligibility check above, never the request text.
             if (effect == ConsentEffect.Allow && protectionProvider is not null)
             {
                 var protection = await protectionProvider.GetAsync(metadata.Identifier, ct).ConfigureAwait(false);
@@ -601,7 +601,7 @@ public sealed partial class DeclarativeConsentApplyService(
             throw SecretFourEyesRule.DeclarativeRefusal(secretViolations, secretViolationsTruncated);
         }
 
-        // Issue #111 (A-7, BC-11): the dataset entries run the service dry run first (same authorization, tenant rule and validation as the
+        // Issue #111 (A-7, BC-11): the dataset entries run the service dry run first (same authorization, scope rule and validation as the
         // apply), so one rejected entry stops the whole manifest before anything is written.
         var datasetEdits = new List<(string Id, DatasetCatalogEdit Edit)>();
         var skippedDatasets = 0;
@@ -678,11 +678,6 @@ public sealed partial class DeclarativeConsentApplyService(
             if (pruneCandidates.Count > 0)
             {
                 // The revocation authority of a proposal is the confirmer's: it is checked when the proposal is applied, not at submit.
-                if (!proposal && !authority.CanAccessTenant())
-                {
-                    throw new ConsentRevocationForbiddenException();
-                }
-
                 if (!proposal && !authority.AllowsAdmin())
                 {
                     foreach (var table in pruneCandidates.Select(c => c.TableIdentifier).Distinct())
@@ -882,7 +877,7 @@ public sealed partial class DeclarativeConsentApplyService(
     }
 }
 
-/// <summary>Raised when a caller is not authorized to apply a declarative consent manifest for the resolved tenant.</summary>
+/// <summary>Raised when a caller is not authorized to apply a declarative consent manifest.</summary>
 public sealed class ConsentApplyForbiddenException()
     : Exception("You do not have permission to apply declarative consent manifests.");
 

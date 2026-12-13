@@ -26,7 +26,6 @@ public sealed class EffectiveAccessExplanationService(
     IConsentRepository consentRepository,
     IConsentResolutionService resolutionService,
     IContainerOwnership? ownershipRepository = null,
-    IOptions<GatewayOptions>? gatewayOptions = null,
     IOptions<GovernanceTextOptions>? textOptions = null,
     TimeProvider? timeProvider = null,
     IAccessDecisionPoint? decisionPoint = null,
@@ -94,7 +93,6 @@ public sealed class EffectiveAccessExplanationService(
                     principal,
                     consentRepository,
                     contract: null,
-                    gatewayOptions?.Value.Catalog.SharedTables,
                     ct).ConfigureAwait(false);
             }
 
@@ -329,7 +327,7 @@ public sealed class EffectiveAccessExplanationService(
         else
         {
             var visible = await CatalogVisibility.VisibleTablesAsync(
-                [metadata], principal, consentRepository, contract: null, gatewayOptions?.Value.Catalog.SharedTables, ct).ConfigureAwait(false);
+                [metadata], principal, consentRepository, contract: null, ct).ConfigureAwait(false);
             if (visible.Count == 0)
             {
                 return NotFound(table);

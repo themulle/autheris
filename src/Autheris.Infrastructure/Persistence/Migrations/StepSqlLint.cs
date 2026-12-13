@@ -13,7 +13,8 @@ namespace Autheris.Infrastructure.Persistence.Migrations;
 /// SQL Server with a <c>-- guard:</c> and optionally <c>WITH (ONLINE = ON)</c>. With a <c>-- phase3:</c> marker, index DDL on
 /// <c>AUDIT_LOG_ENTRIES</c> and the definition of the audit routines (PostgreSQL function <c>autheris_audit_*</c>, SQL Server procedure
 /// <c>autheris_audit_*</c> or trigger <c>trg_audit*</c> on the audit table) are accepted; a routine body is still checked against the
-/// forbidden list.
+/// forbidden list. With the marker <c>I1851-STEP0004</c> (and only with it) the single-domain conversion may drop the <c>tenant_id</c>
+/// column of <c>AUDIT_LOG_ENTRIES</c>.
 /// </summary>
 internal static class StepSqlLint
 {
@@ -43,6 +44,10 @@ internal static class StepSqlLint
 
     private static readonly Regex AuditObject = Re(@"\b(audit_\w+|trg_audit\w*|autheris_audit\w*|fk_audit\w*)\b");
     private static readonly Regex AuditTable = Re(@"\baudit_log_entries\b");
+
+    // The single-domain conversion (#1851) drops the tenant column of the audit table; this one form is accepted only with its own marker.
+    private const string TenantRemovalMarker = "I1851-STEP0004";
+    private static readonly Regex AuditTenantColumnDrop = Re(@"^alter\s+table\s+audit_log_entries\s+drop\s+column\s+(if\s+exists\s+)?tenant_id$");
 
     // The only forms allowed on the audit table (with a phase3 marker): DROP DEFAULT, an additive ADD COLUMN, and creating or dropping an index.
     private static readonly Regex AuditTableAllowed = Re(
@@ -158,7 +163,8 @@ internal static class StepSqlLint
                     violations.Add("a statement names an audit object without a '-- phase3:' marker");
                 }
 
-                if (AuditTable.IsMatch(statement) && !AuditTableAllowed.IsMatch(statement))
+                if (AuditTable.IsMatch(statement) && !AuditTableAllowed.IsMatch(statement) &&
+                    !(string.Equals(phase3Marker, TenantRemovalMarker, StringComparison.Ordinal) && AuditTenantColumnDrop.IsMatch(statement)))
                 {
                     violations.Add("only DROP DEFAULT and an additive ADD COLUMN are allowed on AUDIT_LOG_ENTRIES");
                 }

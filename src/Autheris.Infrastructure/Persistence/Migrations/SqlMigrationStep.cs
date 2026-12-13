@@ -292,8 +292,17 @@ internal sealed partial class SqlMigrationStep
             }
         }
 
+        if (Version == TenantRemovalStepVersion)
+        {
+            // Single governance domain (#1851): refuse before any statement when the data does not fit one domain (fail closed).
+            await TenantRemovalPrecondition.CheckAsync(ctx, string.Equals(Engine, "postgresql", StringComparison.Ordinal)).ConfigureAwait(false);
+        }
+
         await ExecuteBatchesAsync(ctx, Batches).ConfigureAwait(false);
     }
+
+    /// <summary>The version of the step that removes the tenant dimension; its precondition runs before the statements.</summary>
+    internal const int TenantRemovalStepVersion = 4;
 
     /// <summary>Runs each batch on the step transaction; a provider failure is annotated with the 1-based batch number and the statement prefix.</summary>
     internal static async Task ExecuteBatchesAsync(MigrationContext ctx, IReadOnlyList<string> batches)

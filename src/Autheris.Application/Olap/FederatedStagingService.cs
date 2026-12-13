@@ -98,7 +98,7 @@ public sealed class FederatedStagingService : IFederatedStagingService
                 throw new GatewaySecurityException($"Access denied to table '{req.Metadata.Identifier}'.", "TABLE_DENIED");
             }
 
-            // SR-H-06: tenant/global data-source allowlists apply to every staged table before any read.
+            // SR-H-06: the data-source allowlist applies to every staged table before any read.
             // SQLA-07: both the identifier domain and the effective source (catalog SourceName, mapped) must pass; the connection below uses the latter.
             Autheris.Application.Sql.Services.DataSourceAllowlistGuard.EnsureAllowed(
                 _gatewayOptions.Value,                 req.Metadata.Identifier.Domain);

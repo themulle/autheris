@@ -36,7 +36,6 @@ public readonly struct VirtualFilterMemoKey : IEquatable<VirtualFilterMemoKey>
 
         var hc = new HashCode();
         hc.Add(_generation);
-        hc.Add();
         hc.Add(_userSid);
         hc.Add(_tableId);
         hc.Add((int)_dialect);
@@ -76,7 +75,6 @@ public readonly struct VirtualFilterMemoKey : IEquatable<VirtualFilterMemoKey>
             _generation != other._generation ||
             _dialect != other._dialect ||
             _objectKind != other._objectKind ||
-            !_tenant.Equals() ||
             !_userSid.Equals(other._userSid) ||
             !_tableId.Equals(other._tableId))
         {

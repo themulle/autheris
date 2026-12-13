@@ -56,9 +56,7 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
             {
                 // Intended: of the four house protection classes only Secret marks a table as highly sensitive. Confidential alone does not mask or flag it;
                 // masking categories (below) and masking rules do.
-                if (_protectionProviderAccessor?.Invoke() is { } protectionProvider &&
-                    false &&
-                    TenantId.TryParse(out var ownerTenant))
+                if (_protectionProviderAccessor?.Invoke() is { } protectionProvider)
                 {
                     var protection = await protectionProvider.GetAsync(table, ct).ConfigureAwait(false);
                     if (protection is not null && SecretFourEyesRule.MaxEffectiveClass(protection) == ProtectionClass.Secret)
@@ -76,11 +74,11 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
 
                 if (_classificationRepoAccessor?.Invoke() is { } classRepo && metadata.Columns is { Count: > 0 })
                 {
-                    // Issue #1043: one read for all columns (the owner tenant's rows on top of the hydrated global ones), not one per column.
+                    // Issue #1043: one read for all columns (the local rows on top of the hydrated global ones), not one per column.
                     var columnIds = metadata.Columns.Where(static c => c.Id != Guid.Empty).Select(static c => c.Id.ToString()).ToList();
                     if (columnIds.Count > 0)
                     {
-                        var rows = await classRepo.GetColumnClassificationsBatchAsync(columnIds, ct).ConfigureAwait(false);
+                        var rows = await classRepo.GetColumnClassificationsBatchAsync(columnIds, ClassificationScopes.Local, ct).ConfigureAwait(false);
                         if (rows.Values.Any(static list => list.Any(static r => IsMaskingOrStrictClassificationCode(r.Code))))
                             return true;
                     }

@@ -269,7 +269,7 @@ public static partial class SqlFilterCompiler
         try
         {
             // The translation check runs on the definition with harmless values for the sentinels; the stored definition keeps the placeholders.
-            Compile(validated with { Sql = Substitute(CallerPlaceholders.WithHarmlessValues(fragment)) }, dialect);
+            Compile(validated with { Sql = CallerPlaceholders.WithHarmlessValues(fragment) }, dialect);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not ArgumentException)
         {

@@ -25,7 +25,7 @@ using Microsoft.Extensions.Options;
 namespace Autheris.Application.Services;
 
 /// <summary>
-/// Acquires and caches OAuth2 client-credentials access tokens per data source and tenant with
+/// Acquires and caches OAuth2 client-credentials access tokens per data source with
 /// single-flight refresh, failure backoff, and strict outbound egress/secret-namespace enforcement.
 /// </summary>
 public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, IDisposable
@@ -477,7 +477,6 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
         var normalizedDomain = string.IsNullOrWhiteSpace(requiredDomain) ? string.Empty : requiredDomain.Trim().ToLowerInvariant();
         return string.Join(
             '\0',
-            normalizedTenant,
             normalizedDomain,
             descriptor.Id.ToString("N"),
             oauth2.TokenUrl.Trim(),

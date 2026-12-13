@@ -21,18 +21,13 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
     public Task SaveProposalAsync(TableClassificationProposal proposal, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(proposal);
-        if (_proposals.TryGetValue(proposal.ProposalId, out var existing))
-        {
-            throw new InvalidOperationException("Cannot overwrite a classification proposal belonging to a different tenant.");
-        }
-
         _proposals[proposal.ProposalId] = proposal;
         return Task.CompletedTask;
     }
 
     public Task<TableClassificationProposal?> GetProposalByIdAsync(Guid proposalId, CancellationToken ct = default)
     {
-        if (_proposals.TryGetValue(proposalId, out var proposal) && MatchesTenant(proposal))
+        if (_proposals.TryGetValue(proposalId, out var proposal))
         {
             return Task.FromResult<TableClassificationProposal?>(proposal);
         }
@@ -45,9 +40,7 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
         Sid? ownerSid = null,
         CancellationToken ct = default)
     {
-
-        IEnumerable<TableClassificationProposal> query = _proposals.Values
-            .Where(p => MatchesTenant(p));
+        IEnumerable<TableClassificationProposal> query = _proposals.Values;
 
         // Single approval (Amendment 2): either decider (owner or Data Governance) sees every open proposal; a legacy proposal waiting
         // for the retired second stage is open as well.
@@ -69,16 +62,11 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
 
     public Task<TableClassificationProposal?> GetProposalByTableAsync(TableIdentifier table, CancellationToken ct = default)
     {
-
         var proposal = _proposals.Values
-            .Where(p => MatchesTenant(p) && p.TableIdentifier.Equals(table))
+            .Where(p => p.TableIdentifier.Equals(table))
             .OrderByDescending(p => p.CreatedAtUtc)
             .FirstOrDefault();
 
         return Task.FromResult(proposal);
     }
-
-    private static bool MatchesTenant(TableClassificationProposal proposal) =>
-        !string.IsNullOrWhiteSpace() &&
-        !string.IsNullOrWhiteSpace();
 }
