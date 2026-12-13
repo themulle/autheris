@@ -108,7 +108,7 @@ public sealed partial class PermissionRequestEngine
             var saved = created[i];
             var prep = prepared[i];
             _logger?.LogInformation(
-                "Created permission request {RequestId} of kind {RequestKind} in tenant {TenantId}.",
+                "Created permission request {RequestId} of kind {RequestKind}.",
                 saved.Id,
                 saved.RequestKind);
 

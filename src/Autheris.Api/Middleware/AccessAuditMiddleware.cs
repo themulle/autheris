@@ -14,7 +14,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging;
@@ -465,36 +464,6 @@ public sealed class AccessAuditMiddleware
             if (!string.IsNullOrWhiteSpace(sidClaim))
             {
                 auditContext.ActorSid = new Sid(sidClaim);
-            }
-
-            // Tenant attribution uses the same precedence as the rest of the pipeline: the resolved SecurityPrincipalContext
-            // first, then the canonical claim resolution. An invalid claim never fails the audit finalizer (that
-            // surfaced as a 500); the entry goes to the platform bucket (DT-A-6), is flagged, and never records the raw claim value.
-            if (context.Items.TryGetValue(SecurityPrincipalContext.ItemKey, out var item) && item is SecurityPrincipalContext principalContext)
-            {
-                if (principalContext.ResolvedTenant is { } resolvedTenant && resolvedTenant.Value is not null)
-                {
-                    if (principalContext.TenantSelectedByHeader)
-                    {
-                        // Only the fact of the override and the validated home tenant are recorded; never the raw header.
-                        auditContext.AdditionalDetails["tenantOverride"] = true;
-                        auditContext.AdditionalDetails["homeTenant"] = (principalContext.HomeTenant ?? TenantId.Platform).Value;
-                    }
-                }
-                else if (principalContext.TenantClaimInvalid)
-                {
-                    auditContext.AdditionalDetails["tenantClaim"] = "INVALID";
-                }
-            }
-            else
-            {
-                try
-                {
-                }
-                catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-                {
-                    auditContext.AdditionalDetails["tenantClaim"] = "INVALID";
-                }
             }
         }
     }

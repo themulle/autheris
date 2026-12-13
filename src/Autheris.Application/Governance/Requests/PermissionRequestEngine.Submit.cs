@@ -928,6 +928,7 @@ public sealed partial class PermissionRequestEngine
 
         var fallbackRoute = await _workflowConfigRepository.ResolveWorkflowRouteAsync(default, ct).ConfigureAwait(false);
         if (fallbackRoute is null ||
+            fallbackRoute.ScopeKind != WorkflowRouteScopeKind.Global ||
             fallbackRoute.Mode != ConsentWorkflowMode.External ||
             !fallbackRoute.ExternalSystemId.HasValue)
         {

@@ -140,13 +140,11 @@ public sealed partial class DbtMetadataIngestionService
             return;
         }
 
-        HashSet<string>? mutatedTenants = null;
+        var anyTableMutated = false;
 
         foreach (var (metadata, model) in items)
         {
             if (metadata.Table.Id == Guid.Empty) continue;
-
-            if (string.IsNullOrWhiteSpace(tenant.Value)) continue;
 
             var (storedTable, storedCols) = await _governanceDomainRepository.GetProtectionAsync(metadata.Table.Id, ct).ConfigureAwait(false);
             var tableMutated = false;
@@ -235,19 +233,12 @@ public sealed partial class DbtMetadataIngestionService
                 }
             }
 
-            if (tableMutated)
-            {
-                mutatedTenants ??= new HashSet<string>(StringComparer.Ordinal);
-                mutatedTenants.Add(tenant.Value);
-            }
+            anyTableMutated |= tableMutated;
         }
 
-        if (mutatedTenants is not null && _governanceCacheInvalidator is not null)
+        if (anyTableMutated)
         {
-            foreach (var mutatedTenant in mutatedTenants)
-            {
-                _governanceCacheInvalidator.InvalidateAll();
-            }
+            _governanceCacheInvalidator?.InvalidateAll();
         }
     }
 

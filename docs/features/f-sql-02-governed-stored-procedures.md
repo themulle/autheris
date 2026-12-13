@@ -2,7 +2,7 @@
 
 Autheris enables enterprise organizations to securely expose version-controlled, mission-critical SQL Server stored procedures and table-valued functions (TVFs) as governed REST endpoints (`/api/v1/procedures/{name}`) and auto-generated OpenAPI 3.0 specifications.
 
-Unlike traditional direct database execution or unmanaged API wrappers, all procedure executions pass through Autheris's central **Zero-Trust Data-Owner-Consent** engine, enforcing tenant isolation, caller context binding, caller role verification, source-entity consent resolution, dynamic column-level masking, and fail-closed result pruning.
+Unlike traditional direct database execution or unmanaged API wrappers, all procedure executions pass through Autheris's central **Zero-Trust Data-Owner-Consent** engine, enforcing caller context binding, caller role verification, source-entity consent resolution, dynamic column-level masking, and fail-closed result pruning.
 
 Architecture and design rationale are specified in [ADR-018: Governed Stored Procedures](../adr/ADR-018-governed-stored-procedures.md).
 
@@ -137,7 +137,6 @@ parameters:
     description: Optional status filter (e.g. 'SHIPPED', 'PENDING')
 
 context:
-  tenant_id: "@TenantId"
   user_sid: "@ActorSid"
 
 outputs:
@@ -181,7 +180,6 @@ timeout: 30
 -- @summary Retrieves orders for a given customer
 -- @param customer_id int required Customer number
 -- @param note nvarchar(40) optional Search note
--- @context tenant_id -> @TenantId
 -- @context user_sid  -> @ActorSid
 -- @result-table sales.orders
 -- @result-column order_id clear
@@ -234,7 +232,6 @@ To detect out-of-band modifications or unauthorized procedure updates on the dat
 
 Parameters marked with `@context` or under the `context:` block are resolved directly from the authenticated caller's security claims and cannot be supplied or overridden by the HTTP client:
 
-- `tenant_id -> @TenantId`: The caller's validated tenant identifier.
 - `user_sid -> @ActorSid`: The caller's canonical Windows SID or Entra ID `oid`.
 - `purpose -> @Purpose`: The declared data processing purpose.
 
@@ -251,11 +248,10 @@ To enforce row-level security and cross-channel policy parity on procedure outpu
    - `GovernedProcedureExecutionService` evaluates active data-owner row filters as well as `AccessProfile` virtual filter bindings for `FilterObjectKinds.ProcedureResult`.
    - If the procedure result table is in a profile's scope with `UncoveredPolicy.Deny` and no virtual filter binding covers it, execution is rejected immediately (fail-closed).
 4. After the procedure executes, Autheris extracts the distinct key values from the result rows.
-5. Autheris issues an authoritative secondary verification query against the data source combining tenant isolation, consent RLS, and effective virtual filter predicates:
+5. Autheris issues an authoritative secondary verification query against the data source combining consent RLS and effective virtual filter predicates:
    ```sql
    SELECT order_id FROM sales.orders AS autheris_target
-   WHERE tenant_id = @TenantId 
-     AND (<Data-Owner Consent RLS Predicate>)
+   WHERE (<Data-Owner Consent RLS Predicate>)
      AND (<Virtual Filter Predicates>)
      AND order_id IN (@k0, @k1, ...)
    ```
@@ -263,7 +259,7 @@ To enforce row-level security and cross-channel policy parity on procedure outpu
 
 ### 7. Uniform Not-Found Answer and Cost (No Existence Oracle)
 
-An unknown name, another tenant's procedure, a refused write procedure, a non-Active procedure and an existing procedure the caller holds no grant on all answer the same `404` (REST, WebSQL `CALL`, MCP, GraphQL). They also cost the same: a name the caller may not learn about runs the visibility stage against an internal placeholder that is never visible and never executable. The placeholder reads catalog metadata for a reserved identifier and evaluates the access decision point (consents, grants, policies) on a fixed descriptor, exactly like a table without a grant, so response time does not reveal whether a procedure exists. The placeholder writes no audit row of its own; the denial is audited as before.
+An unknown name, a refused write procedure, a non-Active procedure and an existing procedure the caller holds no grant on all answer the same `404` (REST, WebSQL `CALL`, MCP, GraphQL). They also cost the same: a name the caller may not learn about runs the visibility stage against an internal placeholder that is never visible and never executable. The placeholder reads catalog metadata for a reserved identifier and evaluates the access decision point (consents, grants, policies) on a fixed descriptor, exactly like a table without a grant, so response time does not reveal whether a procedure exists. The placeholder writes no audit row of its own; the denial is audited as before.
 
 Residual differences: data-product procedures evaluate product visibility instead of table consent, a procedure with several governed tables can evaluate more tables than the single-table placeholder, and the MCP AI guardrail resolves the tables of an existing procedure in memory.
 
@@ -291,7 +287,6 @@ ProcedureYamlSpec spec = new()
     AllowedRoles = new[] { "order-reader" },
     ContextBindings = new Dictionary<string, string>
     {
-        ["tenant_id"] = "@TenantId",
         ["user_sid"] = "@ActorSid"
     }
 };

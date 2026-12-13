@@ -51,9 +51,6 @@ public sealed class SubgraphSecurityDelegatingHandler : DelegatingHandler
         var httpContext = _httpContextAccessor.HttpContext;
 
         var principal = httpContext?.User;
-        if (httpContext?.Items.TryGetValue("TenantId", out var tObj) == true && tObj != null)
-        {
-        }
 
         string? variantHeader = null;
         if (request.Headers.TryGetValues("X-Feature-Variant", out var vals))
@@ -83,7 +80,7 @@ public sealed class SubgraphSecurityDelegatingHandler : DelegatingHandler
             await DeclarativeHttpDataSourceExecutor.ValidateDestinationUrlAsync(request.RequestUri, _isDev, cancellationToken).ConfigureAwait(false);
         }
 
-        // Apply Zero-Trust Security headers (Subject SID, Tenant, Roles) & SSRF check
+        // Apply Zero-Trust Security headers (Subject SID, Roles) & SSRF check
         await _propagationService.ApplySecurityHeadersAsync(request, _subgraphName, principal, cancellationToken).ConfigureAwait(false);
 
         // Forward Authorization Bearer token downstream ONLY if explicitly configured on the subgraph AND NOT an MCP request

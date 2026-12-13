@@ -69,4 +69,4 @@ Catalogs mark sensitive columns with tags and classifications. The sync maps the
 | `GdprArticle9Tags` | Tags or classifications that mark a column as GDPR Art. 9 data (default list includes `GDPR.Article9`, `GDPR.Art9`, `HealthData`, `Biometric`, `Genetic`). Without an explicit masking rule such a column is redacted, and the table counts as an Art. 9 table. |
 | `PiiTags` | Tags that flag a column as PII classification. |
 
-Existing manual masking rules of a column are preserved. A catalog asset that belongs to a different tenant than the existing table is skipped (cross-tenant overwrite prevention). Tables synchronized from a catalog stay inactive unless `ActivateNewTables` is set. OpenMetadata allow policies create grants automatically only when `OpenMetadata:AutoCreateConsents` is set, and never for Art. 9, high-sensitivity or inactive tables.
+Existing manual masking rules of a column are preserved. Tables synchronized from a catalog stay inactive unless `ActivateNewTables` is set. OpenMetadata allow policies create grants automatically only when `OpenMetadata:AutoCreateConsents` is set, and never for Art. 9, high-sensitivity or inactive tables.

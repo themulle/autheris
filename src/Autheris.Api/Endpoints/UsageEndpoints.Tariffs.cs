@@ -36,8 +36,6 @@ public static partial class UsageEndpoints
         string Reason = "",
         DateOnly? ValidUntil = null);
 
-    private const string TariffScope = "The route also serves the cluster-wide bucket (scope=global); the handler requires the tenant header for the tenant form.";
-
     private static void MapTariffEndpoints(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/usage/tariffs", (
@@ -82,13 +80,13 @@ public static partial class UsageEndpoints
 
     private const string GlobalTariffScope = "global";
 
-    /// <summary>Entity tag of the version list of one scope and data source: its latest version number; null while it has none.</summary>
+    /// <summary>Entity tag of the version list of one data source: its latest version number; null while it has none.</summary>
     internal static string? TariffListETag(IReadOnlyList<UsageTariffVersion> versions)
     {
         var latest = 0;
         foreach (var version in versions)
         {
-            if (string.Equals(version.TenantId, targetTenant, StringComparison.Ordinal) && version.Version > latest)
+            if (version.Version > latest)
             {
                 latest = version.Version;
             }
@@ -97,26 +95,11 @@ public static partial class UsageEndpoints
         return latest == 0 ? null : ContentEntityTag.Format(latest);
     }
 
-    private static IResult? CheckTariffScope(HttpContext httpContext, string? scope, out bool global)
-    {
-        global = false;
-        if (scope is not null
-            && EndpointSecurity.ValidateBucketScope(httpContext, scope, GlobalTariffScope, "Only a canonical ClusterAdmin may use the global tariff scope.") is { } problem)
-        {
-            return problem;
-        }
-
-        var query = httpContext.Request.Query;
-        if (query.ContainsKey("tenant") || query.ContainsKey("tenantId"))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "Query parameter 'tenant' is not supported; use the X-Tenant-ID header or scope=global.", httpContext);
-        }
-
-        global = scope is not null;
-
-        // The tenant form acts on the request tenant: a ClusterAdmin names it with the tenant header (the global bucket takes none).
-        return global ? null : EndpointSecurity.RequireTenantSelectionForClusterAdmin(httpContext);
-    }
+    // There is one tariff bucket; the legacy scope=global form names the same bucket and stays reserved to the GatewayAdmin.
+    private static IResult? CheckTariffScope(HttpContext httpContext, string? scope) =>
+        scope is null
+            ? null
+            : EndpointSecurity.ValidateBucketScope(httpContext, scope, GlobalTariffScope, "Only a GatewayAdmin may use the global tariff scope.");
 
     internal static async Task<IResult> HandleGetTariffsAsync(
         HttpContext httpContext,
@@ -126,11 +109,10 @@ public static partial class UsageEndpoints
         string? scope = null,
         CancellationToken ct = default)
     {
-        if (CheckTariffScope(httpContext, scope, out bool global) is { } scopeProblem)
+        if (CheckTariffScope(httpContext, scope) is { } scopeProblem)
         {
             return scopeProblem;
         }
-        bool filterWildcardOnly = global;
 
         var timeProvider = httpContext.RequestServices?.GetService<TimeProvider>() ?? TimeProvider.System;
         DateOnly atDate;
@@ -144,10 +126,6 @@ public static partial class UsageEndpoints
         }
 
         var tariffs = await tariffService.GetEffectiveTariffsAsync(atDate, dataSource, ct).ConfigureAwait(false);
-        if (filterWildcardOnly)
-        {
-            tariffs = tariffs.Where(t => string.Equals(t.TenantId, "*", StringComparison.Ordinal)).ToList();
-        }
 
         httpContext.Response.Headers.CacheControl = "no-store";
         return Results.Ok(new { effectiveAt = atDate, tariffs });
@@ -160,10 +138,11 @@ public static partial class UsageEndpoints
         string? scope = null,
         CancellationToken ct = default)
     {
-        if (CheckTariffScope(httpContext, scope, out bool global) is { } scopeProblem)
+        if (CheckTariffScope(httpContext, scope) is { } scopeProblem)
         {
             return scopeProblem;
         }
+
         if (string.IsNullOrWhiteSpace(dataSource))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "DataSource is required.", httpContext);
@@ -187,7 +166,7 @@ public static partial class UsageEndpoints
         string? scope = null,
         CancellationToken ct = default)
     {
-        if (CheckTariffScope(httpContext, scope, out bool global) is { } scopeProblem)
+        if (CheckTariffScope(httpContext, scope) is { } scopeProblem)
         {
             return scopeProblem;
         }
@@ -202,11 +181,12 @@ public static partial class UsageEndpoints
         {
             return ApiProblems.Unauthorized(detail: "An authenticated caller identity is required.", httpContext: httpContext);
         }
+
         if (string.Equals(dataSource.Trim(), "*", StringComparison.Ordinal) && !EndpointSecurity.IsGatewayAdmin(httpContext.User))
         {
             return ApiProblems.Forbidden(
                 ApiErrorCodes.AccessDenied,
-                "Only a canonical ClusterAdmin may add wildcard data source tariff versions.",
+                "Only a GatewayAdmin may add wildcard data source tariff versions.",
                 httpContext);
         }
 

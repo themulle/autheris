@@ -512,7 +512,8 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
                 newState = change.After.State,
                 reason = stateReason?.Trim(),
                 source,
-                authType = actor.AuthType            }).ConfigureAwait(false);
+                authType = actor.AuthType
+            }).ConfigureAwait(false);
         }
 
         if (change.KeysChanged)
@@ -523,7 +524,8 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
                 before = change.Before.KeysUnavailable ? (object)new { unavailable = true } : KeyView(change.Before.Keys),
                 after = KeyView(change.After.Keys),
                 source,
-                authType = actor.AuthType            }).ConfigureAwait(false);
+                authType = actor.AuthType
+            }).ConfigureAwait(false);
         }
 
         if (change.RequiredFiltersChanged)
@@ -534,7 +536,8 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
                 before = change.Before.RequiredFiltersUnavailable ? (object)new { unavailable = true } : FilterView(change.Before.RequiredFilters),
                 after = FilterView(change.After.RequiredFilters),
                 source,
-                authType = actor.AuthType            }).ConfigureAwait(false);
+                authType = actor.AuthType
+            }).ConfigureAwait(false);
         }
 
         if (change.DiscoveryChanged)
@@ -799,8 +802,8 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
             TargetTable = table.ToString(),
             Decision = "ALLOW",
             DetailsJson = loosened is { Length: > 0 }
-                ? JsonSerializer.Serialize(new { before = View(before), after = View(after), loosened, source, authType = actor.AuthType})
-                : JsonSerializer.Serialize(new { before = View(before), after = View(after), source, authType = actor.AuthType})
+                ? JsonSerializer.Serialize(new { before = View(before), after = View(after), loosened, source, authType = actor.AuthType })
+                : JsonSerializer.Serialize(new { before = View(before), after = View(after), source, authType = actor.AuthType })
         }, CancellationToken.None);
 
     /// <summary>
@@ -818,7 +821,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
             ActorSid = actor.Sid,
             TargetTable = table.ToString(),
             Decision = "DENY",
-            DetailsJson = JsonSerializer.Serialize(new { reason = "loosening_requires_admin", loosened, source, authType = actor.AuthType})
+            DetailsJson = JsonSerializer.Serialize(new { reason = "loosening_requires_admin", loosened, source, authType = actor.AuthType })
         }, ct);
 
     /// <summary>
@@ -922,7 +925,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
                 ActorSid = probe.Sid,
                 TargetTable = string.Empty,
                 Decision = "DENY",
-                DetailsJson = JsonSerializer.Serialize(new { reason = "not_manageable", attempts, source, authType = probe.AuthType})
+                DetailsJson = JsonSerializer.Serialize(new { reason = "not_manageable", attempts, source, authType = probe.AuthType })
             }, ct).ConfigureAwait(false);
         }
     }

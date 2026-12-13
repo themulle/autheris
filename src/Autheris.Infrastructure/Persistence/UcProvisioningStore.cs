@@ -16,8 +16,8 @@ using Autheris.Infrastructure.Persistence.Dialects;
 namespace Autheris.Infrastructure.Persistence;
 
 /// <summary>
-/// PostgreSQL and SQL Server persistence of Unity Catalog provisioning (issue #1122): the desired-state read over the consents of
-/// one tenant on one data source, the ledger of applied privileges (<c>uc_provisioned_privileges</c>) and the per-consent feedback
+/// PostgreSQL and SQL Server persistence of Unity Catalog provisioning (issue #1122): the desired-state read over the consents on
+/// one data source, the ledger of applied privileges (<c>uc_provisioned_privileges</c>) and the per-consent feedback
 /// (<c>uc_grant_provisioning</c>). Writes run in one governance transaction with their audit entries
 /// (<see cref="GovernanceRepository.WriteWithAuditAsync{T}"/>); a failing audit insert rolls the rows back. Every write first checks the
 /// writer's cluster fencing token against the data source's fence row (<c>uc_provisioning_fences</c>), so a reconciler that lost its
@@ -59,7 +59,7 @@ public sealed class UcProvisioningStore(
     private const string SsFeedback = "dbo.UC_GRANT_PROVISIONING";
     private const string PgRevertIntents = "uc_drift_revert_intents";
     private const string SsRevertIntents = "dbo.UC_DRIFT_REVERT_INTENTS";
-    private const string RevertIntentColumns = "id, data_source, tenant_id, full_name, pairs_json, fencing_token, created_at";
+    private const string RevertIntentColumns = "id, data_source, full_name, pairs_json, fencing_token, created_at";
 
     private const string LedgerColumns =
         "id, data_source, securable_type, full_name, principal, principal_external_id, privilege, state, attempts, next_attempt_at, " +
@@ -77,20 +77,20 @@ public sealed class UcProvisioningStore(
         " (" + LedgerColumns + ") VALUES (@id, @dataSource, @securableType, @fullName, @principal, @principalExternalId, @privilege, @state," +
         " @attempts, @nextAttemptAt, @lastErrorCode, @appliedAt, @verifiedAt, @createdAt, @updatedAt)";
 
-    private const string FeedbackColumns = "tenant_id, consent_id, data_source, state, reason_code, updated_at, verified_at";
+    private const string FeedbackColumns = "consent_id, data_source, state, reason_code, updated_at, verified_at";
 
     private const string FeedbackUpdateSet =
         " SET data_source = @dataSource, state = @state, reason_code = @reasonCode, updated_at = @updatedAt, verified_at = @verifiedAt" +
-        " WHERE tenant_id = @tenantId AND consent_id = @consentId";
+        " WHERE consent_id = @consentId";
 
     private const string FeedbackInsertValues =
-        " (" + FeedbackColumns + ") VALUES (@tenantId, @consentId, @dataSource, @state, @reasonCode, @updatedAt, @verifiedAt)";
+        " (" + FeedbackColumns + ") VALUES (@consentId, @dataSource, @state, @reasonCode, @updatedAt, @verifiedAt)";
 
     private const string ConsentSelectBody =
         " c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type, c.grantee_sid, c.valid_from, c.valid_to, c.is_revoked," +
-        " t.source_name, t.schema_name, t.table_name, c.tenant_id, c.renewal_count, " + ConsentWorkflowSql.ConsentColumns +
+        " t.source_name, t.schema_name, t.table_name, c.renewal_count, " + ConsentWorkflowSql.ConsentColumns +
         " FROM CONSENTS c JOIN TABLES t ON c.table_id = t.id" +
-        " WHERE c.is_revoked = 0 AND c.object_pattern IS NULL AND c.tenant_id = @tenantId AND LOWER(t.source_name) = @dataSource" +
+        " WHERE c.is_revoked = 0 AND c.object_pattern IS NULL AND LOWER(t.source_name) = @dataSource" +
         " AND c.valid_to > @endedBefore AND c.id > @after";
 
     private readonly GovernanceRepository _repository = repository ?? throw new ArgumentNullException(nameof(repository));
@@ -134,7 +134,6 @@ public sealed class UcProvisioningStore(
                     cmd.CommandText = IsSqlServer
                         ? "SELECT TOP (@max)" + ConsentSelectBody + " ORDER BY c.id"
                         : "SELECT" + ConsentSelectBody + " ORDER BY c.id LIMIT @max";
-                    cmd.AddBound("@tenantId", tenantValue);
                     cmd.AddBound("@dataSource", source);
                     cmd.AddBound("@endedBefore", endedBefore);
                     cmd.AddBound("@after", after);
@@ -142,11 +141,7 @@ public sealed class UcProvisioningStore(
                     await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
                     while (await reader.ReadAsync(ct).ConfigureAwait(false))
                     {
-                        var consent = ReadConsent(reader);
-                        if (consent.TenantId == tenant)
-                        {
-                            result.Add(consent);
-                        }
+                        result.Add(ReadConsent(reader));
 
                         after = reader.GetString(0);
                         page++;
@@ -276,10 +271,9 @@ public sealed class UcProvisioningStore(
                 await using var cmd = Command(
                     conn,
                     tx,
-                    "INSERT INTO " + RevertIntents + " (" + RevertIntentColumns + ") VALUES (@id, @dataSource, @tenantId, @fullName, @pairsJson, @fencingToken, @createdAt)");
+                    "INSERT INTO " + RevertIntents + " (" + RevertIntentColumns + ") VALUES (@id, @dataSource, @fullName, @pairsJson, @fencingToken, @createdAt)");
                 cmd.AddBound("@id", intent.Id.ToString("D"));
                 cmd.AddBound("@dataSource", source);
-                cmd.AddBound("@tenantId", tenantValue);
                 cmd.AddBound("@fullName", intent.FullName);
                 cmd.AddBound("@pairsJson", pairsJson);
                 cmd.AddBound("@fencingToken", fencingToken);
@@ -391,8 +385,7 @@ public sealed class UcProvisioningStore(
         var source = RequireDataSource(dataSource);
         await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT " + FeedbackColumns + " FROM " + Feedback + " WHERE tenant_id = @tenantId AND data_source = @dataSource ORDER BY consent_id";
-        cmd.AddBound("@tenantId", tenantValue);
+        cmd.CommandText = "SELECT " + FeedbackColumns + " FROM " + Feedback + " WHERE data_source = @dataSource ORDER BY consent_id";
         cmd.AddBound("@dataSource", source);
         var result = new List<UcGrantFeedback>();
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -417,9 +410,8 @@ public sealed class UcProvisioningStore(
         foreach (var batch in consentIds.Distinct().Select(id => id.ToString()).Chunk(ConsentPageSize))
         {
             await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT " + FeedbackColumns + " FROM " + Feedback + " WHERE tenant_id = @tenantId AND consent_id IN (" +
+            cmd.CommandText = "SELECT " + FeedbackColumns + " FROM " + Feedback + " WHERE consent_id IN (" +
                               ConsentSqlCore.BindIdInClause(cmd, "cid", batch) + ")";
-            cmd.AddBound("@tenantId", tenantValue);
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
@@ -432,18 +424,13 @@ public sealed class UcProvisioningStore(
     }
 
     public Task SaveFeedbackAsync(
-string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
+        string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
         IReadOnlyList<UcFeedbackEvent> events, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(audit);
         ArgumentNullException.ThrowIfNull(events);
         var source = RequireDataSource(dataSource);
-        if (rows.Any(r => r.Tenant != tenant) || audit.Any(a => a.TenantId != tenant))
-        {
-            throw new ArgumentException("Every feedback row and audit entry must belong to the tenant.", nameof(rows));
-        }
-
         foreach (var row in rows)
         {
             if (!string.Equals(RequireDataSource(row.DataSource), source, StringComparison.Ordinal))
@@ -642,7 +629,6 @@ string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IRead
 
     private static void BindFeedback(DbCommand cmd, UcGrantFeedback row)
     {
-        cmd.AddBound("@tenantId", tenant);
         cmd.AddBound("@consentId", row.ConsentId.ToString("D"));
         cmd.AddBound("@dataSource", row.DataSource);
         cmd.AddBound("@state", row.State.ToStored());
@@ -670,8 +656,8 @@ string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IRead
             UtcTimestamp.Read(reader, 7),
             reader.GetInt32(8) == 1,
             reader,
-            14,
-            renewalCount: reader.GetInt32(13));
+            13,
+            renewalCount: reader.GetInt32(12));
     }
 
     /// <summary>A row with an unknown securable type fails the read: it can neither be revoked nor silently ignored.</summary>
@@ -703,23 +689,23 @@ string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IRead
     }
 
     private static UcGrantFeedback ReadFeedback(DbDataReader reader) => new(
-        Guid.Parse(reader.GetString(1)),
-        reader.GetString(2),
-        UcProvisioningStoreNames.ParseGrantState(reader.GetString(3)),
-        ConsentWorkflowSql.ReadOptionalString(reader, 4),
-        ConsentWorkflowSql.ReadOptionalTimestamp(reader, 5) ?? DateTimeOffset.UnixEpoch,
-        ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6));
+        Guid.Parse(reader.GetString(0)),
+        reader.GetString(1),
+        UcProvisioningStoreNames.ParseGrantState(reader.GetString(2)),
+        ConsentWorkflowSql.ReadOptionalString(reader, 3),
+        ConsentWorkflowSql.ReadOptionalTimestamp(reader, 4) ?? DateTimeOffset.UnixEpoch,
+        ConsentWorkflowSql.ReadOptionalTimestamp(reader, 5));
 
     private static UcRevertIntent ReadRevertIntent(DbDataReader reader)
     {
-        var pairs = JsonSerializer.Deserialize<List<UcRevertPair>>(reader.GetString(4)) ?? [];
+        var pairs = JsonSerializer.Deserialize<List<UcRevertPair>>(reader.GetString(3)) ?? [];
         return new UcRevertIntent(
             Guid.Parse(reader.GetString(0)),
             reader.GetString(1),
-            reader.GetString(3),
+            reader.GetString(2),
             pairs,
-            reader.GetInt64(5),
-            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6) ?? DateTimeOffset.UnixEpoch);
+            reader.GetInt64(4),
+            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 5) ?? DateTimeOffset.UnixEpoch);
     }
 
     // ---- guards ----
@@ -748,9 +734,4 @@ string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IRead
         !string.IsNullOrWhiteSpace(dataSource) && dataSource.Length <= 128
             ? dataSource.Trim().ToLowerInvariant()
             : throw new ArgumentException("A data source name of 1 to 128 characters is required.", nameof(dataSource));
-
-    private static string RequireTenant() =>
-        TenantId.TryParse(TenantScope.RequireTenant(GovernanceTable.Consents.ToSqlName()).Value, out var valid)
-            ? valid.Value
-            : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
 }

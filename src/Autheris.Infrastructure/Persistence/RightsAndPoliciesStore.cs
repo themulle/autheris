@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Domain.Common;
 using Autheris.Domain.Governance;
 using Autheris.Domain.Interfaces;
 
@@ -37,8 +36,7 @@ internal sealed class RightsAndPoliciesStore(
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        cmd.CommandText = "SELECT tenant_id, realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at FROM FUNCTIONAL_RIGHT_MAPPINGS WHERE tenant_id = @tenantId AND realm_id = @realmId";
-        AddParam(cmd, "@tenantId", tenantId.Value);
+        cmd.CommandText = "SELECT realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at FROM FUNCTIONAL_RIGHT_MAPPINGS WHERE realm_id = @realmId";
         AddParam(cmd, "@realmId", realmId);
 
         var list = new List<FunctionalRightMapping>();
@@ -75,8 +73,7 @@ internal sealed class RightsAndPoliciesStore(
                 AddParam(cmd, pName, chunk[j].ToUpperInvariant());
             }
 
-            cmd.CommandText = $"SELECT tenant_id, realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at FROM FUNCTIONAL_RIGHT_MAPPINGS WHERE tenant_id = @tenantId AND realm_id = @realmId AND UPPER(group_or_role) IN ({string.Join(",", paramNames)}) AND approved_by IS NOT NULL AND approved_at IS NOT NULL";
-            AddParam(cmd, "@tenantId", tenantId.Value);
+            cmd.CommandText = $"SELECT realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at FROM FUNCTIONAL_RIGHT_MAPPINGS WHERE realm_id = @realmId AND UPPER(group_or_role) IN ({string.Join(",", paramNames)}) AND approved_by IS NOT NULL AND approved_at IS NOT NULL";
             AddParam(cmd, "@realmId", realmId);
 
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -93,8 +90,7 @@ internal sealed class RightsAndPoliciesStore(
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        cmd.CommandText = "SELECT tenant_id, realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at FROM FUNCTIONAL_RIGHT_MAPPINGS WHERE tenant_id = @tenantId AND realm_id = @realmId AND group_or_role = @groupOrRole AND functional_right = @right";
-        AddParam(cmd, "@tenantId", tenantId.Value);
+        cmd.CommandText = "SELECT realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at FROM FUNCTIONAL_RIGHT_MAPPINGS WHERE realm_id = @realmId AND group_or_role = @groupOrRole AND functional_right = @right";
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@groupOrRole", groupOrRole);
         AddParam(cmd, "@right", functionalRight.Value);
@@ -113,9 +109,9 @@ internal sealed class RightsAndPoliciesStore(
         await using var cmd = scope.Connection.CreateCommand();
         if (dialect == RightsAndPoliciesDialect.PostgreSql)
         {
-            cmd.CommandText = @"INSERT INTO FUNCTIONAL_RIGHT_MAPPINGS (tenant_id, realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at)
-VALUES (@tenantId, @realmId, @groupOrRole, @right, @approvedBy, @approvedAt, @recertClass, @createdBy, @createdAt)
-ON CONFLICT (tenant_id, realm_id, group_or_role, functional_right) DO UPDATE SET
+            cmd.CommandText = @"INSERT INTO FUNCTIONAL_RIGHT_MAPPINGS (realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at)
+VALUES (@realmId, @groupOrRole, @right, @approvedBy, @approvedAt, @recertClass, @createdBy, @createdAt)
+ON CONFLICT (realm_id, group_or_role, functional_right) DO UPDATE SET
   approved_by = EXCLUDED.approved_by,
   approved_at = EXCLUDED.approved_at,
   recert_class = EXCLUDED.recert_class";
@@ -123,18 +119,17 @@ ON CONFLICT (tenant_id, realm_id, group_or_role, functional_right) DO UPDATE SET
         else
         {
             cmd.CommandText = @"MERGE INTO dbo.FUNCTIONAL_RIGHT_MAPPINGS WITH (HOLDLOCK) AS target
-USING (VALUES (@tenantId, @realmId, @groupOrRole, @right, @approvedBy, @approvedAt, @recertClass, @createdBy, @createdAt))
-  AS source (tenant_id, realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at)
-ON target.tenant_id = source.tenant_id AND target.realm_id = source.realm_id AND target.group_or_role = source.group_or_role AND target.functional_right = source.functional_right
+USING (VALUES (@realmId, @groupOrRole, @right, @approvedBy, @approvedAt, @recertClass, @createdBy, @createdAt))
+  AS source (realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at)
+ON target.realm_id = source.realm_id AND target.group_or_role = source.group_or_role AND target.functional_right = source.functional_right
 WHEN MATCHED THEN UPDATE SET
   target.approved_by = source.approved_by,
   target.approved_at = source.approved_at,
   target.recert_class = source.recert_class
-WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at)
-  VALUES (source.tenant_id, source.realm_id, source.group_or_role, source.functional_right, source.approved_by, source.approved_at, source.recert_class, source.created_by, source.created_at);";
+WHEN NOT MATCHED THEN INSERT (realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at)
+  VALUES (source.realm_id, source.group_or_role, source.functional_right, source.approved_by, source.approved_at, source.recert_class, source.created_by, source.created_at);";
         }
 
-        AddParam(cmd, "@tenantId", mapping.TenantId.Value);
         AddParam(cmd, "@realmId", mapping.RealmId);
         AddParam(cmd, "@groupOrRole", mapping.GroupOrRole);
         AddParam(cmd, "@right", mapping.FunctionalRight.Value);
@@ -151,8 +146,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, group_or_role, functional_rig
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        cmd.CommandText = "DELETE FROM FUNCTIONAL_RIGHT_MAPPINGS WHERE tenant_id = @tenantId AND realm_id = @realmId AND group_or_role = @groupOrRole AND functional_right = @right";
-        AddParam(cmd, "@tenantId", tenantId.Value);
+        cmd.CommandText = "DELETE FROM FUNCTIONAL_RIGHT_MAPPINGS WHERE realm_id = @realmId AND group_or_role = @groupOrRole AND functional_right = @right";
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@groupOrRole", groupOrRole);
         AddParam(cmd, "@right", functionalRight.Value);
@@ -162,21 +156,20 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, group_or_role, functional_rig
 
     private FunctionalRightMapping ReadMapping(DbDataReader reader)
     {
-        var realmId = reader.GetString(1);
-        var groupOrRole = reader.GetString(2);
-        var right = new FunctionalRight(reader.GetString(3));
-        var approvedBy = reader.IsDBNull(4) ? null : reader.GetString(4);
-        var approvedAt = DialectValueCodec.ReadTs(Sql, reader, 5);
-        var recertClass = reader.GetString(6);
-        var createdBy = reader.GetString(7);
-        var createdAt = DialectValueCodec.ReadRequiredTs(Sql, reader, 8);
+        var realmId = reader.GetString(0);
+        var groupOrRole = reader.GetString(1);
+        var right = new FunctionalRight(reader.GetString(2));
+        var approvedBy = reader.IsDBNull(3) ? null : reader.GetString(3);
+        var approvedAt = DialectValueCodec.ReadTs(Sql, reader, 4);
+        var recertClass = reader.GetString(5);
+        var createdBy = reader.GetString(6);
+        var createdAt = DialectValueCodec.ReadRequiredTs(Sql, reader, 7);
 
         return new FunctionalRightMapping(realmId, groupOrRole, right, approvedBy, approvedAt, recertClass, createdBy, createdAt);
     }
 
     private static void AddParam(DbCommand cmd, string name, object? value)
     {
-        SqlCoreBinding.GuardTenantParameter(name, value);
         var p = cmd.CreateParameter();
         p.ParameterName = name;
         p.Value = value ?? DBNull.Value;

@@ -214,7 +214,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         {
             activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
             McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
-            await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", $"Tool execution denied: Admin tool '{tool.Name}' requires the ClusterAdmin role (and a read/write session).", false, false, 0, cancellationToken).ConfigureAwait(false);
+            await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", $"Tool execution denied: Admin tool '{tool.Name}' requires the GatewayAdmin role (and a read/write session).", false, false, 0, cancellationToken).ConfigureAwait(false);
             return McpToolError.Fail(McpErrorCodes.ToolNotAvailable);
         }
 

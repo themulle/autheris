@@ -53,7 +53,7 @@ internal static class AuditSqlCore
         DetailsJson = reader.GetString(o + 8),
         PrevHash = reader.GetString(o + 9),
         EntryHash = reader.GetString(o + 10),
-        ChainSequence = reader.FieldCount > o + 12 && !reader.IsDBNull(o + 12) ? reader.GetInt64(o + 12) : null
+        ChainSequence = reader.FieldCount > o + 11 && !reader.IsDBNull(o + 11) ? reader.GetInt64(o + 11) : null
     };
 
     public static AuditPurgeCheckpoint ReadPurgeCheckpoint(DbDataReader reader, int o = 0) => new(
@@ -296,10 +296,6 @@ internal static class AuditSqlCore
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
         cmd.AddBound("@lim", Math.Max(1, limit));
-        if (tenantId != null)
-        {
-            cmd.AddBound("@tenantId", tenantId.Value.Value);
-        }
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -338,11 +334,6 @@ internal static class AuditSqlCore
             whereClauses.Add("occurred_at >= @since");
             cmd.AddBound("@since", UtcTimestamp.ToText(since.Value));
         }
-        if (tenantId != null)
-        {
-            whereClauses.Add("tenant_id = @tenantId");
-            cmd.AddBound("@tenantId", tenantId.Value.Value);
-        }
 
         var whereSql = whereClauses.Count > 0 ? "WHERE " + string.Join(" AND ", whereClauses) : "";
         cmd.CommandText = sqlFormatter(whereSql);
@@ -368,12 +359,6 @@ internal static class AuditSqlCore
 
         await using var cmd = conn.CreateCommand();
         var where = new List<string> { "seq IS NOT NULL" };
-        if (query.Tenant is { } tenant)
-        {
-            where.Add("tenant_id = @tenantId");
-            cmd.AddBound("@tenantId", tenant.Value);
-        }
-
         if (!string.IsNullOrWhiteSpace(query.TargetTable))
         {
             where.Add("LOWER(target_table) = LOWER(@targetTable)");
@@ -409,7 +394,7 @@ internal static class AuditSqlCore
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             var entry = ReadAuditEntry(reader);
-            entry.ChainSequence = reader.GetInt64(12);
+            entry.ChainSequence = reader.GetInt64(11);
             items.Add(entry);
         }
 
@@ -581,12 +566,6 @@ internal static class AuditSqlCore
             var entryHash = reader.GetString(10);
             long? sequence = reader.IsDBNull(11) ? null : reader.GetInt64(11);
 
-            if (!StoredTenant.IsValidAudit(storedTenant))
-            {
-                flagViolation("Audit entry carries an invalid stored tenant (STORED_TENANT_INVALID).");
-                return new AuditChainVerificationResult(false, position, expectedPrevHash);
-            }
-
             // SEC H-17: every row carries a gap-free sequence number equal to its ordinal position.
             if (!sequence.HasValue)
             {
@@ -752,7 +731,6 @@ internal static class AuditSqlCore
                 cmd.AddBound(string.Concat("@det", k), (object?)r.DetailsJson ?? DBNull.Value, System.Data.DbType.String);
                 cmd.AddBound(string.Concat("@prev", k), r.PrevHash, System.Data.DbType.String);
                 cmd.AddBound(string.Concat("@hash", k), r.EntryHash, System.Data.DbType.String);
-                cmd.AddBound(string.Concat("@tenantId", k), r.TenantId, System.Data.DbType.String);
                 cmd.AddBound(string.Concat("@seq", k), r.Seq, System.Data.DbType.Int64);
             }
 
@@ -772,13 +750,12 @@ internal static class AuditSqlCore
         {
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = dialect is SqlServerGovernanceDialect
-                ? "INSERT INTO dbo.AUDIT_DEAD_LETTER (id, batch_json, error_message, failed_at, tenant_id) VALUES (@id, @batch, @err, @failed, @tenant)"
-                : "INSERT INTO AUDIT_DEAD_LETTER (id, batch_json, error_message, failed_at, tenant_id) VALUES (@id, @batch, @err, @failed, @tenant)";
+                ? "INSERT INTO dbo.AUDIT_DEAD_LETTER (id, batch_json, error_message, failed_at) VALUES (@id, @batch, @err, @failed)"
+                : "INSERT INTO AUDIT_DEAD_LETTER (id, batch_json, error_message, failed_at) VALUES (@id, @batch, @err, @failed)";
             cmd.AddBound("@id", Guid.NewGuid().ToString("N"), System.Data.DbType.String);
             cmd.AddBound("@batch", AuditDeadLetterSerializer.SerializeBatch(batch), System.Data.DbType.String);
             cmd.AddBound("@err", errorReason, System.Data.DbType.String);
             cmd.AddBound("@failed", UtcTimestamp.Now(), System.Data.DbType.DateTimeOffset);
-            cmd.AddBound("@tenant", batch.FirstOrDefault()?.TenantId.Value ?? TenantId.Platform.Value, System.Data.DbType.String);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             return true;
         }

@@ -31,7 +31,7 @@ public partial class GovernanceRepository
         public const string SelectExpiringConsentsSql = @"SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type,
                                    c.grantee_sid, c.valid_from, c.valid_to,
                                    c.is_revoked, t.source_name, t.schema_name, t.table_name,
-                                   c.tenant_id, c.renewal_count,
+                                   c.renewal_count,
                                    c.grant_source, c.grant_record_seq, c.profile_assignment_id, c.expiry_notice_stage, c.grant_kind, c.approver_capacity, c.self_grant, c.target_columns
                             FROM CONSENTS c
                             JOIN TABLES t ON c.table_id = t.id
@@ -41,40 +41,33 @@ public partial class GovernanceRepository
 
         public const string SelectConsentRequestByIdSql = @"SELECT r.id, r.table_id, r.requester_sid, r.requested_grantee_type, r.requested_grantee_ref,
                                        r.business_justification, r.status, r.requested_at, r.requested_valid_to,
-                                       t.source_name, t.schema_name, t.table_name, r.tenant_id,
+                                       t.source_name, t.schema_name, t.table_name,
                                        r.requester_identifiers_json, r.context_json, r.requested_write_rules_json,
                                        r.version, r.workflow_mode, r.external_system_id, r.external_reference, r.requested_valid_from, r.updated_at, r.request_kind, r.profile_id, r.grant_kind, r.target_columns, r.container_kind, r.container_id, r.approver_capacity, r.self_grant, r.bundle_id, r.decided_by, r.decided_at
                                 FROM CONSENT_REQUESTS r
                                 LEFT JOIN TABLES t ON r.table_id = t.id
                                 WHERE r.id = @id";
 
-        public const string SelectConsentRequestByIdAndTenantSql = SelectConsentRequestByIdSql + " AND r.tenant_id = @tenant";
-
         public const string SelectRequestsByRequesterBaseSql = @"SELECT r.id, r.table_id, r.requester_sid, r.requested_grantee_type, r.requested_grantee_ref,
                                        r.business_justification, r.status, r.requested_at, r.requested_valid_to,
                                        t.source_name, t.schema_name, t.table_name, r.context_json, r.requested_write_rules_json,
-                                       r.version, r.workflow_mode, r.external_system_id, r.external_reference, r.requested_valid_from, r.updated_at, r.request_kind, r.profile_id, r.grant_kind, r.target_columns, r.container_kind, r.container_id, r.approver_capacity, r.self_grant, r.bundle_id, r.decided_by, r.decided_at,
-                                       r.tenant_id
+                                       r.version, r.workflow_mode, r.external_system_id, r.external_reference, r.requested_valid_from, r.updated_at, r.request_kind, r.profile_id, r.grant_kind, r.target_columns, r.container_kind, r.container_id, r.approver_capacity, r.self_grant, r.bundle_id, r.decided_by, r.decided_at
                                 FROM CONSENT_REQUESTS r
                                 LEFT JOIN TABLES t ON r.table_id = t.id
-                                WHERE r.requester_sid = @reqSid
-                                  AND r.tenant_id = @tenantId";
+                                WHERE r.requester_sid = @reqSid";
 
         public const string SelectPendingRequestsForApproverSql = @"SELECT r.id, r.table_id, r.requester_sid, r.requested_grantee_type, r.requested_grantee_ref,
                                    r.business_justification, r.status, r.requested_at, r.requested_valid_to,
                                    t.source_name, t.schema_name, t.table_name, r.context_json, r.requested_write_rules_json,
-                                   r.version, r.workflow_mode, r.external_system_id, r.external_reference, r.requested_valid_from, r.updated_at, r.request_kind, r.profile_id, r.grant_kind, r.target_columns, r.container_kind, r.container_id, r.approver_capacity, r.self_grant, r.bundle_id, r.decided_by, r.decided_at,
-                                   r.tenant_id
+                                   r.version, r.workflow_mode, r.external_system_id, r.external_reference, r.requested_valid_from, r.updated_at, r.request_kind, r.profile_id, r.grant_kind, r.target_columns, r.container_kind, r.container_id, r.approver_capacity, r.self_grant, r.bundle_id, r.decided_by, r.decided_at
                             FROM CONSENT_REQUESTS r
                             LEFT JOIN TABLES t ON r.table_id = t.id
                             WHERE r.status IN ('PENDING', 'PENDING_SECOND_APPROVAL')
-                              AND r.tenant_id = @tenantId
                               AND (r.table_id IN (
                                   SELECT dt.table_id
                                   FROM GOVERNANCE_DOMAIN_TABLES dt
-                                  INNER JOIN GOVERNANCE_DOMAINS d ON d.tenant_id = dt.tenant_id AND d.id = dt.domain_id
-                                  WHERE dt.tenant_id = @tenantId
-                                    AND d.id <> @unassignedId
+                                  INNER JOIN GOVERNANCE_DOMAINS d ON d.id = dt.domain_id
+                                  WHERE d.id <> @unassignedId
                                     AND d.owner_group_sid IS NOT NULL
                                     AND UPPER(d.owner_group_sid) = UPPER(@apprSid)
                               ) OR r.id IN (
@@ -84,28 +77,27 @@ public partial class GovernanceRepository
                                     AND UPPER(pai.owner_sid) = UPPER(@apprSid)
                               ))";
 
-        public const string SelectWorkflowRoutesByTenantSql =
-            @"SELECT tenant_id, scope_kind, scope_ref, mode, external_system_id, max_duration_days,
+        public const string SelectWorkflowRoutesSql =
+            @"SELECT scope_kind, scope_ref, mode, external_system_id, max_duration_days,
                      request_timeout_days, require_resolvable_approver, updated_by, updated_at, row_version
-              FROM CONSENT_WORKFLOW_ROUTES
-              WHERE tenant_id = @tenant";
+              FROM CONSENT_WORKFLOW_ROUTES";
 
         public const string SelectExternalWorkflowSystemByIdSql =
-            @"SELECT id, tenant_id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role, row_version
+            @"SELECT id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role, row_version
               FROM EXTERNAL_WORKFLOW_SYSTEMS
-              WHERE id = @id AND tenant_id = @tenant";
+              WHERE id = @id";
 
-        // The system row held for an update that still lets event appends read it (they read the row after the tenant event lock).
+        // The system row held for an update that still lets event appends read it (they read the row after the consent event lock).
         public const string LockExternalWorkflowSystemByIdPgSql =
-            @"SELECT id, tenant_id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role, row_version
+            @"SELECT id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role, row_version
               FROM EXTERNAL_WORKFLOW_SYSTEMS
-              WHERE id = @id AND tenant_id = @tenant
+              WHERE id = @id
               FOR NO KEY UPDATE";
 
         public const string LockExternalWorkflowSystemByIdSsSql =
-            @"SELECT id, tenant_id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role, row_version
+            @"SELECT id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role, row_version
               FROM EXTERNAL_WORKFLOW_SYSTEMS WITH (UPDLOCK, ROWLOCK)
-              WHERE id = @id AND tenant_id = @tenant";
+              WHERE id = @id";
 
         public const string UpdateSystemRevokeSql = @"UPDATE CONSENTS
                                           SET is_revoked = 1, revoked_by_sid = @sid, revoked_at = @now, revoke_reason = @reason
@@ -127,15 +119,15 @@ public partial class GovernanceRepository
     // Transitional: StartsWith("WITH") engine sniffing goes away when lock clauses live in the dialect.
     private string SelectRequestStatusForUpdateSql =>
         _dialect.LockRowsForUpdate.StartsWith("WITH", StringComparison.OrdinalIgnoreCase)
-            ? "SELECT status FROM CONSENT_REQUESTS WITH (UPDLOCK, ROWLOCK, HOLDLOCK) WHERE id = @id AND tenant_id = @tenant"
-            : "SELECT status FROM CONSENT_REQUESTS WHERE id = @id AND tenant_id = @tenant FOR UPDATE";
+            ? "SELECT status FROM CONSENT_REQUESTS WITH (UPDLOCK, ROWLOCK, HOLDLOCK) WHERE id = @id"
+            : "SELECT status FROM CONSENT_REQUESTS WHERE id = @id FOR UPDATE";
 
     private string SelectSystemRevokeTargetSql =>
-        BuildLockRowsQuery("t.source_name, t.schema_name, t.table_name, c.tenant_id, c.table_id, c.effect, c.grantee_type, c.grantee_sid, c.grant_source, c.profile_assignment_id, c.valid_from, c.valid_to", "CONSENTS c", "JOIN TABLES t ON c.table_id = t.id WHERE c.id = @id AND c.consent_request_id = @reqId AND c.is_revoked = 0", null);
+        BuildLockRowsQuery("t.source_name, t.schema_name, t.table_name, c.table_id, c.effect, c.grantee_type, c.grantee_sid, c.grant_source, c.profile_assignment_id, c.valid_from, c.valid_to", "CONSENTS c", "JOIN TABLES t ON c.table_id = t.id WHERE c.id = @id AND c.consent_request_id = @reqId AND c.is_revoked = 0", null);
 
     // A sync owner owns the consents of its grant source that carry no request id (the same rule as SystemConsentOwner.Owns).
     private string SelectSyncRevokeTargetSql =>
-        BuildLockRowsQuery("t.source_name, t.schema_name, t.table_name, c.tenant_id, c.table_id, c.effect, c.grantee_type, c.grantee_sid, c.grant_source, c.profile_assignment_id, c.valid_from, c.valid_to", "CONSENTS c", "JOIN TABLES t ON c.table_id = t.id WHERE c.id = @id AND c.grant_source = @source AND c.consent_request_id IS NULL AND c.is_revoked = 0", null);
+        BuildLockRowsQuery("t.source_name, t.schema_name, t.table_name, c.table_id, c.effect, c.grantee_type, c.grantee_sid, c.grant_source, c.profile_assignment_id, c.valid_from, c.valid_to", "CONSENTS c", "JOIN TABLES t ON c.table_id = t.id WHERE c.id = @id AND c.grant_source = @source AND c.consent_request_id IS NULL AND c.is_revoked = 0", null);
 
     public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(
         IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
@@ -161,12 +153,11 @@ public partial class GovernanceRepository
             cmd.CommandText = @"SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type,
                                        c.grantee_sid, c.valid_from, c.valid_to,
                                        c.is_revoked, c.revoked_by_sid, c.revoked_at, c.revoke_reason,
-                                       c.tenant_id,
                                        c.grant_source, c.grant_record_seq, c.profile_assignment_id, c.expiry_notice_stage, c.grant_kind, c.approver_capacity, c.self_grant, c.target_columns
                                 FROM CONSENTS c
                                 JOIN TABLES t ON c.table_id = t.id
                                 WHERE LOWER(t.source_name) = LOWER(@domain) AND LOWER(t.schema_name) = LOWER(@schema) AND LOWER(t.table_name) = LOWER(@table)
-                                  AND c.is_revoked = 0 AND c.tenant_id = @tenantId AND c.grant_kind = 'DATA'" + ConsentSubjectFilter.InListPredicate(chunk.Count);
+                                  AND c.is_revoked = 0 AND c.grant_kind = 'DATA'" + ConsentSubjectFilter.InListPredicate(chunk.Count);
             for (var si = 0; si < chunk.Count; si++)
             {
                 cmd.AddBound("@s" + si, chunk[si]);
@@ -175,7 +166,6 @@ public partial class GovernanceRepository
             cmd.AddBound("@domain", table.Domain);
             cmd.AddBound("@schema", table.Schema);
             cmd.AddBound("@table", table.TableName);
-            cmd.AddBound("@tenantId", tenantId.Value);
 
             await using var reader = await ExecuteReaderAsync(cmd, "Consent.GetActiveForSubjects", ct).ConfigureAwait(false);
             ConsentSqlCore.ReadSubjectConsentRows(reader, table, atTime, subjectSet, seen, consents);
@@ -217,11 +207,10 @@ public partial class GovernanceRepository
             cmd.CommandText = @"SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type,
                                        c.grantee_sid, c.valid_from, c.valid_to,
                                        c.is_revoked, t.source_name, t.schema_name, t.table_name,
-                                       c.tenant_id,
                                        c.grant_source, c.grant_record_seq, c.profile_assignment_id, c.expiry_notice_stage, c.grant_kind, c.approver_capacity, c.self_grant, c.target_columns
                                 FROM CONSENTS c
                                 JOIN TABLES t ON c.table_id = t.id
-                                WHERE c.is_revoked = 0 AND c.tenant_id = @tenantId AND (c.valid_to IS NULL OR c.valid_to > @atTime)"
+                                WHERE c.is_revoked = 0 AND (c.valid_to IS NULL OR c.valid_to > @atTime)"
                                 + (dataOnly ? " AND c.grant_kind = 'DATA'" : string.Empty)
                                 + (maxRows > 0 ? " AND c.effect = 'ALLOW'" : string.Empty)
                                 + (afterId.HasValue ? " AND c.id > @afterId" : string.Empty)
@@ -232,7 +221,6 @@ public partial class GovernanceRepository
                 cmd.AddBound("@s" + si, chunk[si]);
             }
 
-            cmd.AddBound("@tenantId", tenantId.Value);
             cmd.AddBound("@atTime", UtcTimestamp.ToDb(effectiveAt));
             if (afterId.HasValue)
             {
@@ -288,8 +276,6 @@ public partial class GovernanceRepository
     public async Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(consent);
-        StoredTenant.RequireWritable();
-        TenantScope.RequireTenant(nameof(GovernanceTable.Consents));
         consent.Validate();
 
         if (consent.RowScope.Count > 0 && !consent.IsPatternGrant)
@@ -460,7 +446,7 @@ public partial class GovernanceRepository
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            var (foundTable, rawTenant, targetConsent) = await ConsentSqlCore.ReadSystemRevokeTargetAsync(
+            var (foundTable, targetConsent) = await ConsentSqlCore.ReadSystemRevokeTargetAsync(
                 conn, tx, owner.SyncSource is null ? SelectSystemRevokeTargetSql : SelectSyncRevokeTargetSql, consentId, owner, ct).ConfigureAwait(false);
             if (foundTable is null || targetConsent is null)
             {
@@ -469,8 +455,6 @@ public partial class GovernanceRepository
             }
 
             tableId = foundTable;
-            TenantScope.RequireTenant(nameof(GovernanceTable.Consents));
-            StoredTenant.RequireWritable();
 
             var now = TimeProvider.System.GetUtcNow();
             var updated = await ConsentSqlCore.ExecuteSystemRevokeUpdateAsync(
@@ -539,8 +523,6 @@ public partial class GovernanceRepository
     public async Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentRequests));
-        StoredTenant.RequireWritable();
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         return await ConsentSqlCore.CreateConsentRequestAsync(conn, ConsentSql.FindTableIdSql, request, ct).ConfigureAwait(false);
@@ -550,12 +532,6 @@ public partial class GovernanceRepository
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         return await ConsentSqlCore.ReadConsentRequestAsync(conn, null, ConsentSql.SelectConsentRequestByIdSql, requestId, loadSteps: true, ct).ConfigureAwait(false);
-    }
-
-    public async Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default)
-    {
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await ConsentSqlCore.ReadConsentRequestAsync(conn, null, ConsentSql.SelectConsentRequestByIdAndTenantSql, requestId, loadSteps: true, ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default)
@@ -592,13 +568,7 @@ public partial class GovernanceRepository
         CancellationToken ct = default) =>
         PermissionRequests.TryDecideAsync(requestId, expectedVersion, decideInTransaction, applyEffect, ct);
 
-    public Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default) =>
-        WithdrawConsentRequestCoreAsync(requestId, requesterSid, ct);
-
-    public Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default) =>
-        WithdrawConsentRequestCoreAsync(requestId, requesterSid, ct);
-
-    private async Task<bool> WithdrawConsentRequestCoreAsync(Guid requestId, Sid requesterSid, CancellationToken ct)
+    public async Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -612,10 +582,7 @@ public partial class GovernanceRepository
 
             // The row is read on the withdrawal's own connection and transaction: a second connection would wait on this
             // transaction's row lock where reads are locking (SQL Server without READ_COMMITTED_SNAPSHOT).
-            var selectSql = tenantId.HasValue
-                ? ConsentSql.SelectConsentRequestByIdAndTenantSql
-                : ConsentSql.SelectConsentRequestByIdSql;
-            var req = await ConsentSqlCore.ReadConsentRequestAsync(conn, tx, selectSql, requestId, loadSteps: true, ct)
+            var req = await ConsentSqlCore.ReadConsentRequestAsync(conn, tx, ConsentSql.SelectConsentRequestByIdSql, requestId, loadSteps: true, ct)
                 .ConfigureAwait(false);
             if (req != null)
             {
@@ -638,16 +605,11 @@ public partial class GovernanceRepository
 
     /// <summary>
     /// Issue #1165: event consumers learn about a withdrawal (by the requester or by deprovisioning) from request.updated, appended
-    /// in the withdrawal transaction after the request row (row lock, then the tenant event lock, as for decisions). The payload is
+    /// in the withdrawal transaction after the request row (row lock, then the consent event lock, as for decisions). The payload is
     /// the stored row: status WITHDRAWN, the version after the change, and the request's external system for routing.
     /// </summary>
     private async Task AppendWithdrawnEventInTransactionAsync(DbConnection conn, DbTransaction tx, ConsentRequest withdrawn, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(withdrawn.TenantId.Value))
-        {
-            return;
-        }
-
         var occurredAt = TimeProvider.System.GetUtcNow().ToUniversalTime();
         await AppendConsentEventInTransactionAsync(
             conn,
@@ -672,9 +634,6 @@ public partial class GovernanceRepository
     {
         var req = await GetConsentRequestAsync(requestId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Request {requestId} not found.");
-
-        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentRequests));
-        StoredTenant.RequireWritable();
 
         if (req.WorkflowMode == ConsentWorkflowMode.External)
         {
@@ -733,8 +692,6 @@ public partial class GovernanceRepository
         var req = await GetConsentRequestAsync(requestId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"ConsentRequest {requestId} not found.");
 
-        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentRequests));
-        StoredTenant.RequireWritable();
         await EnsureMayMaterializeAsync(req.TableIdentifier, Array.Empty<ConsentRowFilter>(), ct).ConfigureAwait(false);
 
         var now = TimeProvider.System.GetUtcNow();
@@ -768,7 +725,8 @@ public partial class GovernanceRepository
                 TargetTable = req.TableIdentifier.ToString(),
                 Decision = "ALLOW",
                 TraceId = Guid.NewGuid().ToString(),
-                DetailsJson = JsonSerializer.Serialize(new { RequestId = requestId, Grantee = req.RequestedGranteeRef })            };
+                DetailsJson = JsonSerializer.Serialize(new { RequestId = requestId, Grantee = req.RequestedGranteeRef })
+            };
             await RecordAuditEventAsync(auditEntry, tx, ct).ConfigureAwait(false);
             if (req.RequestedWriteRules.Count > 0)
             {

@@ -29,7 +29,6 @@ public static class SubjectLifecycleEndpoints
         group.MapGet("/locks/{realmId}/{userKey}", async (
             string realmId,
             string userKey,
-            HttpContext httpContext,
             IIdentityStoreRepository identityStore,
             CancellationToken ct) =>
         {
@@ -40,7 +39,6 @@ public static class SubjectLifecycleEndpoints
         group.MapDelete("/locks/{realmId}/{userKey}", async (
             string realmId,
             string userKey,
-            HttpContext httpContext,
             IIdentityStoreRepository identityStore,
             CancellationToken ct) =>
         {
@@ -52,8 +50,7 @@ public static class SubjectLifecycleEndpoints
     }
 
     /// <summary>
-    /// Deprovisions and locks a subject of the request tenant. Only a canonical ClusterAdmin revokes the subject's tokens in every
-    /// tenant; for every other administrator the revocation is bound to the request tenant.
+    /// Deprovisions and locks a subject and revokes its tokens.
     /// </summary>
     internal static async Task<IResult> DeprovisionAsync(
         DeprovisionRequest request,
@@ -72,7 +69,6 @@ public static class SubjectLifecycleEndpoints
             request.UserKey,
             request.Reason ?? "Administrative deprovisioning",
             initiatorSid,
-            EndpointSecurity.IsGatewayAdmin(httpContext.User),
             ct).ConfigureAwait(false);
 
         return Results.NoContent();

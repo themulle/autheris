@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Routing;
 
 /// <summary>
 /// Control-plane report of what the authorization migration revoked or deactivated: consents of role grantees and access-profile
-/// assignments, across tenants, for the canonical ClusterAdmin only. Relationship tuples are not exported (none were ever deployed)
+/// assignments, for the GatewayAdmin only. Relationship tuples are not exported (none were ever deployed)
 /// and there is no subquery-filter section.
 /// </summary>
 public static class AuthzMigrationReportEndpoints

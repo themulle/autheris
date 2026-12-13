@@ -25,23 +25,21 @@ public partial class GovernanceRepository
         @"SELECT r.id, r.table_id, r.requester_sid, r.requested_grantee_type, r.requested_grantee_ref,
                  r.business_justification, r.status, r.requested_at, r.requested_valid_to,
                  t.source_name, t.schema_name, t.table_name, r.context_json, r.requested_write_rules_json,
-                 r.version, r.workflow_mode, r.external_system_id, r.external_reference, r.requested_valid_from, r.updated_at, r.request_kind, r.profile_id, r.grant_kind, r.target_columns, r.container_kind, r.container_id, r.approver_capacity, r.self_grant, r.bundle_id, r.decided_by, r.decided_at,
-                 r.tenant_id
+                 r.version, r.workflow_mode, r.external_system_id, r.external_reference, r.requested_valid_from, r.updated_at, r.request_kind, r.profile_id, r.grant_kind, r.target_columns, r.container_kind, r.container_id, r.approver_capacity, r.self_grant, r.bundle_id, r.decided_by, r.decided_at
           FROM CONSENT_REQUESTS r
           LEFT JOIN TABLES t ON r.table_id = t.id
-          WHERE r.tenant_id = @tenantId
-            AND UPPER(r.status) IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')
+          WHERE UPPER(r.status) IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')
             AND (r.requester_sid = @sub OR UPPER(r.requester_sid) = @subNorm OR r.requested_grantee_ref = @sub OR UPPER(r.requested_grantee_ref) = @subNorm)
           ORDER BY r.requested_at DESC";
 
     /// <summary>All grant kinds including scheduled future grants; with <paramref name="maxResults"/> &gt; 0 only Allow rows are read and bounded.</summary>
     public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(
-IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) =>
+        IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) =>
         GetActiveGrantsForSubjectsAfterAsync(subjects, atTime, afterId: null, maxResults, ct);
 
     /// <summary>Keyset-paginated grant enumeration ordered by consent ID for deprovisioning sweeps.</summary>
     public async Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAfterAsync(
-IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int maxResults, CancellationToken ct = default)
+        IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int maxResults, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(subjects);
         var all = await AllActiveCoreAsync(subjects, atTime, false, maxResults, ct, includeFuture: true, afterId: afterId).ConfigureAwait(false);
@@ -53,7 +51,6 @@ IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int max
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = SelectPendingRequestsForSubjectSql;
-        cmd.AddBound("@tenantId", validTenant.Value);
         cmd.AddBound("@sub", subject.Value);
         cmd.AddBound("@subNorm", ConsentSubjectFilter.Normalize(subject.Value));
 
@@ -76,16 +73,15 @@ IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int max
 
     /// <summary>
     /// <see cref="SystemRevocationKind.Revoked"/> appends grant.revoked. <see cref="SystemRevocationKind.Renewal"/> supersedes the grant and
-    /// appends grant.renewed for the verified renewed grant (same tenant, distinct id) as the last write; nothing is appended for the
+    /// appends grant.renewed for the verified renewed grant (distinct id) as the last write; nothing is appended for the
     /// superseded grant. <see cref="SystemRevocationKind.RenewalRollback"/> appends grant.revoked only when a committed grant.renewed
     /// exists for the grant, decided from persisted state before any write. If the grant.renewed row was already pruned by event
     /// retention, the compensation stays silent (accepted). Arguments are validated before a connection opens.
     /// </summary>
     public async Task<bool> RevokeSystemConsentByIdAsync(
-Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
+        Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
     {
         ValidateRevocationKind(consentId, kind, renewedConsentId);
-        StoredTenant.RequireWritable();
         ArgumentException.ThrowIfNullOrWhiteSpace(revokedBySid.Value);
         var grantWriter = RequireGrantWriter();
         TableIdentifier? invalidateTable = null;
@@ -97,10 +93,7 @@ Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = Sys
         try
         {
             var target = await ConsentGrantSqlCore.ReadRevokeTargetAsync(conn, tx, RevokeTargetSql, consentId, revokedBySid, ct).ConfigureAwait(false);
-            if (target is not { } found
-                || found.AlreadyRevoked
-                || !TenantId.TryParse(found.TenantRaw, out var rowTenant)
-                || rowTenant != tenant)
+            if (target is not { } found || found.AlreadyRevoked)
             {
                 await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
                 return false;
@@ -109,12 +102,9 @@ Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = Sys
             if (kind == SystemRevocationKind.Renewal)
             {
                 var renewed = await ConsentGrantSqlCore.ReadRevokeTargetAsync(conn, tx, RevokeTargetSql, renewedConsentId!.Value, revokedBySid, ct).ConfigureAwait(false);
-                if (renewed is not { } renewedRow
-                    || renewedRow.AlreadyRevoked
-                    || !TenantId.TryParse(renewedRow.TenantRaw, out var renewedTenant)
-                    || renewedTenant != tenant)
+                if (renewed is not { } renewedRow || renewedRow.AlreadyRevoked)
                 {
-                    throw new InvalidOperationException("The renewed grant was not found for the tenant.");
+                    throw new InvalidOperationException("The renewed grant was not found.");
                 }
             }
 
@@ -123,7 +113,7 @@ Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = Sys
             var isPattern = !string.IsNullOrWhiteSpace(found.ObjectPattern);
             var scopeLabel = isPattern ? found.ObjectPattern! : found.Table.ToString();
             var now = TimeProvider.System.GetUtcNow();
-            if (!await MarkRevokedForTenantAsync(conn, tx, consentId, revokedBySid, reason, now, ct).ConfigureAwait(false))
+            if (!await ConsentGrantSqlCore.MarkRevokedAsync(conn, tx, consentId, revokedBySid, reason, now, ct).ConfigureAwait(false))
             {
                 await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
                 return false;
@@ -210,34 +200,16 @@ Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = Sys
     }
 
     private const string GrantRenewedExistsSql = @"SELECT CASE WHEN EXISTS (SELECT 1 FROM CONSENT_EVENTS
-    WHERE tenant_id = @tenant AND type = @type AND subject_id = @subjectId) THEN 1 ELSE 0 END";
+    WHERE type = @type AND subject_id = @subjectId) THEN 1 ELSE 0 END";
 
     private static async Task<bool> HasCommittedGrantRenewedEventAsync(DbConnection conn, DbTransaction tx, Guid consentId, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = GrantRenewedExistsSql;
-        cmd.AddBound("@tenant", tenant.Value);
         cmd.AddBound("@type", Autheris.Application.ConsentRequests.Events.ConsentEventTypes.GrantRenewed);
         cmd.AddBound("@subjectId", consentId.ToString("D"));
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) && Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture) == 1;
-    }
-
-    private const string MarkRevokedForTenant = @"UPDATE CONSENTS SET is_revoked = 1, revoked_by_sid = @by, revoked_at = @now, revoke_reason = @reason
-                                WHERE id = @id AND tenant_id = @t AND is_revoked = 0";
-
-    private static async Task<bool> MarkRevokedForTenantAsync(
-        DbConnection conn, DbTransaction tx, Guid consentId, Sid actor, string reason, DateTimeOffset now, CancellationToken ct)
-    {
-        await using var cmd = conn.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = MarkRevokedForTenant;
-        cmd.AddBound("@id", consentId.ToString());
-        cmd.AddBound("@t", tenant.Value);
-        cmd.AddBound("@by", actor.Value);
-        cmd.AddBound("@now", UtcTimestamp.ToDb(now));
-        cmd.AddBound("@reason", reason);
-        return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
     }
 }

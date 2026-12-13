@@ -22,22 +22,6 @@ using Microsoft.Extensions.Logging;
 
 public sealed partial class DbtSemanticManifestIngestionService
 {
-    private async Task<Func<TableMetadata, bool>> BuildOriginVisibilityAsync(CancellationToken ct)
-    {
-        var baseFilter = await BuildVisibilityAsync(ct).ConfigureAwait(false);
-        return meta =>
-        {
-
-            if (baseFilter is null || baseFilter(meta))
-            {
-                return true;
-            }
-
-            return !string.IsNullOrWhiteSpace(meta.OwnerTenantId) &&
-                   string.Equals(meta.OwnerTenantId, tenantId.Value, StringComparison.OrdinalIgnoreCase);
-        };
-    }
-
     private enum SemanticProductSyncAction
     {
         None = 0,
@@ -82,7 +66,7 @@ public sealed partial class DbtSemanticManifestIngestionService
             _tableRepository);
     }
 
-    private bool IsGovernanceCallerForTenant(ProductCaller caller, ProductAuthorityService? authority)
+    private bool IsGovernanceCaller(ProductCaller caller, ProductAuthorityService? authority)
     {
         if (authority is not null)
         {
@@ -117,7 +101,7 @@ public sealed partial class DbtSemanticManifestIngestionService
         IReadOnlyList<TableIdentifier> baseObjects,
         CancellationToken ct)
     {
-        if (caller.ViaSyncPath || caller.IsDataProductAdmin || IsGovernanceCallerForTenant(caller, authority))
+        if (caller.ViaSyncPath || caller.IsDataProductAdmin || IsGovernanceCaller(caller, authority))
         {
             return true;
         }
@@ -170,7 +154,7 @@ public sealed partial class DbtSemanticManifestIngestionService
             return ProductAuthorityDecision.Allow(ProductCreatorAuthority.GitSync, new Sid(normalized));
         }
 
-        if (caller.IsDataProductAdmin || IsGovernanceCallerForTenant(caller, authority: null))
+        if (caller.IsDataProductAdmin || IsGovernanceCaller(caller, authority: null))
         {
             return ProductAuthorityDecision.Allow(ProductCreatorAuthority.DataProductAdmin, new Sid(normalized));
         }
@@ -202,8 +186,7 @@ public sealed partial class DbtSemanticManifestIngestionService
             return authority.AuthorizeOwnerGroupChange(caller, existingProduct, ownerSid);
         }
 
-        if (caller.Tenant != existingProduct.Tenant ||
-            (!caller.IsDataProductAdmin && !IsGovernanceCallerForTenant(caller, authority: null)))
+        if (!caller.IsDataProductAdmin && !IsGovernanceCaller(caller, authority: null))
         {
             return ProductAuthorityDecision.Deny(ProductErrorCodes.CreationNotAuthorized);
         }
@@ -277,7 +260,7 @@ public sealed partial class DbtSemanticManifestIngestionService
                 ? await _tableRepository.GetTableMetadataAsync(virtualId, ct).ConfigureAwait(false)
                 : null;
             var existingProduct = await _productRepository.GetProductAsync(
-SemanticVirtualTables.Domain, normalizedName, ct).ConfigureAwait(false);
+                SemanticVirtualTables.Domain, normalizedName, ct).ConfigureAwait(false);
 
             if (existingProduct is not null && existingProduct.Kind != DataProductKind.SemanticModel)
             {

@@ -284,7 +284,6 @@ public sealed partial class UcProvisioningReconciler(
         var outcome = new UcApplyOutcome(keys, overdue, outstanding);
 
         await UpdateFeedbackAsync(name, provisioning.Mode, desired, outcome, now, ct).ConfigureAwait(false);
-        await RetireFormerTenantsAsync(name, desired, now, ct).ConfigureAwait(false);
         return outcome.OverdueRevokes;
     }
 

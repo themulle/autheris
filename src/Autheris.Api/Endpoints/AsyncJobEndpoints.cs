@@ -132,8 +132,8 @@ public static class AsyncJobEndpoints
     }
 
     /// <summary>
-    /// The caller's own jobs (newest first), optionally filtered by <c>state</c>, paged with <c>cursor</c> and <c>limit</c>. Only jobs of the
-    /// request tenant submitted by the caller are listed; the cursor is bound to the caller, the route and the filter.
+    /// The caller's own jobs (newest first), optionally filtered by <c>state</c>, paged with <c>cursor</c> and <c>limit</c>. Only jobs
+    /// submitted by the caller are listed; the cursor is bound to the caller, the route and the filter.
     /// </summary>
     internal static async Task<IResult> ListJobsHandler(
         IAsyncQueryJobManager jobManager,
@@ -155,6 +155,7 @@ public static class AsyncJobEndpoints
         {
             return pagingProblem!;
         }
+
         var userSid = AsyncJobOwner.Resolve(httpContext.User);
         if (string.IsNullOrWhiteSpace(userSid))
         {
@@ -231,7 +232,8 @@ public static class AsyncJobEndpoints
         try
         {
             job = await jobManager.SubmitJobAsync(
-                request, httpContext.User,                 httpContext.RequestServices?.GetService<Autheris.Application.DataSources.IIngressTransportContext>()?.Current
+                request, httpContext.User,
+                httpContext.RequestServices?.GetService<Autheris.Application.DataSources.IIngressTransportContext>()?.Current
                     ?? Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
                 ct).ConfigureAwait(false);
         }
@@ -259,7 +261,7 @@ public static class AsyncJobEndpoints
             const int retryAfterSeconds = 30;
             return ApiProblems.TooManyRequests(
                 ApiErrorCodes.TooManyRequests,
-                "The tenant has reached the maximum number of queued or running async jobs. Retry later.",
+                "The maximum number of queued or running async jobs has been reached. Retry later.",
                 httpContext,
                 retryAfterSeconds,
                 new Dictionary<string, object?> { ["retryAfterSeconds"] = retryAfterSeconds });

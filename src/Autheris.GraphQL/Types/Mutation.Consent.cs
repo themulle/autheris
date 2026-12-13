@@ -116,8 +116,8 @@ public sealed partial class Mutation
 
     /// <summary>
     /// INC1 decision 7: sets or clears the owner-authored description of a consent. Order: decision guard (a person only),
-    /// tenant-scoped load, table-scoped admin/owner/delegate check, then text validation, then the write. Every refusal before the text is judged (unknown,
-    /// foreign tenant, revoked, expired, not permitted, ownership lookup failure) is the same fixed <c>NOT_FOUND</c>, so there is no validation or
+    /// load, table-scoped admin/owner/delegate check, then text validation, then the write. Every refusal before the text is judged (unknown,
+    /// revoked, expired, not permitted, ownership lookup failure) is the same fixed <c>NOT_FOUND</c>, so there is no validation or
     /// existence oracle. The description never influences a decision; it is stored with a Tier-A audit row (length and hash prefix only) in one transaction.
     /// </summary>
     public async Task<ConsentDto> SetConsentDescriptionAsync(
@@ -136,17 +136,14 @@ public sealed partial class Mutation
         var actorSid = GetAuthenticatedUserSid(httpContextAccessor, resolverContext);
         var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
 
-        var isCrossTenantAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
-
         var consent = await consentRepository.GetConsentByIdAsync(consentId, ct).ConfigureAwait(false);
         if (consent == null
-            || (consent.TenantId != tenantId && !isCrossTenantAdmin)
             || !consent.IsActive(DateTimeOffset.UtcNow, grantLimits ?? IndividualGrantLimits.Unbounded))
         {
             throw ConsentNotFound();
         }
 
-        var isAdmin = isCrossTenantAdmin ||
+        var isAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal) ||
             Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin);
         if (!isAdmin)
         {
@@ -218,8 +215,8 @@ public sealed partial class Mutation
     }
 
     /// <summary>
-    /// GQL-11: an idempotency key only replays the result of the same operation with the same arguments in the same
-    /// tenant; reusing a key for other arguments must not return the cached result of a different request.
+    /// GQL-11: an idempotency key only replays the result of the same operation with the same arguments;
+    /// reusing a key for other arguments must not return the cached result of a different request.
     /// </summary>
     internal static string IdempotencyFingerprint(params object?[] parts)
     {

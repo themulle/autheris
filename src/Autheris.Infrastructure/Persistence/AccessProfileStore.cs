@@ -52,8 +52,8 @@ internal sealed class AccessProfileStore(
     private readonly Action<DbTransaction>? _transactionCommitted = transactionCommitted;
     private readonly Func<DbTransaction, CancellationToken, Task>? _rollbackTransaction = rollbackTransaction;
 
-    private const string ProfileColumns = "p.profile_id, p.tenant_id, p.name, p.row_scope_json, p.justification, p.created_by, p.created_at, p.valid_to";
-    private const int ProfileColumnCount = 8;
+    private const string ProfileColumns = "p.profile_id, p.name, p.row_scope_json, p.justification, p.created_by, p.created_at, p.valid_to";
+    private const int ProfileColumnCount = 7;
 
     /// <summary>The one classification code a profile carries: its profile-wide masking mode (Strict 0, Default 1, Unmasked 2).</summary>
     internal const string PiiCode = "PII";
@@ -61,12 +61,12 @@ internal sealed class AccessProfileStore(
     /// <summary>The longest stored table entry (the <c>object_ref</c> column is 512 characters).</summary>
     internal const int MaxTableEntryLength = 512;
 
-    internal const string ItemsSelectSql = "SELECT profile_id, item_no, object_ref FROM ACCESS_PROFILE_ITEMS WHERE tenant_id = @tenantId AND profile_id IN ({0}) ORDER BY profile_id, item_no";
-    internal const string LevelsSelectSql = "SELECT profile_id, code, access_level FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS WHERE tenant_id = @tenantId AND profile_id IN ({0})";
-    internal const string ItemsDeleteSql = "DELETE FROM ACCESS_PROFILE_ITEMS WHERE tenant_id = @tenantId AND profile_id = @profileId";
-    internal const string LevelsDeleteSql = "DELETE FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS WHERE tenant_id = @tenantId AND profile_id = @profileId";
-    internal const string ItemInsertSql = "INSERT INTO ACCESS_PROFILE_ITEMS (tenant_id, profile_id, item_no, object_ref) VALUES (@tenantId, @profileId, @itemNo, @objectRef)";
-    internal const string LevelInsertSql = "INSERT INTO ACCESS_PROFILE_CLASSIFICATION_ACCESS (tenant_id, profile_id, code, access_level) VALUES (@tenantId, @profileId, @code, @accessLevel)";
+    internal const string ItemsSelectSql = "SELECT profile_id, item_no, object_ref FROM ACCESS_PROFILE_ITEMS WHERE profile_id IN ({0}) ORDER BY profile_id, item_no";
+    internal const string LevelsSelectSql = "SELECT profile_id, code, access_level FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS WHERE profile_id IN ({0})";
+    internal const string ItemsDeleteSql = "DELETE FROM ACCESS_PROFILE_ITEMS WHERE profile_id = @profileId";
+    internal const string LevelsDeleteSql = "DELETE FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS WHERE profile_id = @profileId";
+    internal const string ItemInsertSql = "INSERT INTO ACCESS_PROFILE_ITEMS (profile_id, item_no, object_ref) VALUES (@profileId, @itemNo, @objectRef)";
+    internal const string LevelInsertSql = "INSERT INTO ACCESS_PROFILE_CLASSIFICATION_ACCESS (profile_id, code, access_level) VALUES (@profileId, @code, @accessLevel)";
     private const string AssignmentColumns = "a.subject, a.subject_type, a.assigned_at, a.expires_at, a.created_by, a.approved_by, a.approved_at, a.justification, a.kind, a.renewal_count, a.assignment_id, a.status, a.rejected_by, a.rejected_at, a.reject_reason";
 
     // ---------------------------------------------------------------- reads
@@ -113,8 +113,7 @@ internal sealed class AccessProfileStore(
             await using var cmd = scope.Connection.CreateCommand();
             cmd.Transaction = readTx;
             var sql = new StringBuilder($"SELECT {ProfileColumns}, {AssignmentColumns} FROM ACCESS_PROFILES p JOIN ACCESS_PROFILE_ASSIGNMENTS a " +
-                                        "ON p.tenant_id = a.tenant_id AND p.profile_id = a.profile_id WHERE p.tenant_id = @tenantId AND (");
-            AddParam(cmd, "@tenantId", tenantId.Value);
+                                        "ON p.profile_id = a.profile_id WHERE (");
             var index = 0;
             var first = true;
             foreach (var group in chunk.GroupBy(t => t.Type))
@@ -151,7 +150,7 @@ internal sealed class AccessProfileStore(
         var byId = new Dictionary<string, AccessProfile>(StringComparer.Ordinal);
         if (rows.Count > 0)
         {
-            // The mode and the table entries come from the item tables (one batched, tenant-filtered query each); a failure throws, so no profile is built from a partial read.
+            // The mode and the table entries come from the item tables (one batched query each); a failure throws, so no profile is built from a partial read.
             var details = await LoadProfileDetailsAsync(scope.Connection, rows.Keys.ToList(), readTx, ct).ConfigureAwait(false);
             var built = new Dictionary<string, AccessProfile>(StringComparer.Ordinal);
             foreach (var (profileId, rawAssignment) in pairs)
@@ -209,9 +208,8 @@ internal sealed class AccessProfileStore(
         await using (var cmd = conn.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText = $"SELECT {ProfileColumns.Replace("p.", "", StringComparison.Ordinal)} FROM ACCESS_PROFILES WHERE tenant_id = @tenantId" +
-                              (profileId != null ? " AND profile_id = @profileId" : "") + " ORDER BY name";
-            AddParam(cmd, "@tenantId", tenantId.Value);
+            cmd.CommandText = $"SELECT {ProfileColumns.Replace("p.", "", StringComparison.Ordinal)} FROM ACCESS_PROFILES" +
+                              (profileId != null ? " WHERE profile_id = @profileId" : "") + " ORDER BY name";
             if (profileId != null)
             {
                 AddParam(cmd, "@profileId", profileId);
@@ -242,9 +240,8 @@ internal sealed class AccessProfileStore(
 
         await using var assignCmd = conn.CreateCommand();
         assignCmd.Transaction = tx;
-        assignCmd.CommandText = $"SELECT profile_id, {AssignmentColumns.Replace("a.", "", StringComparison.Ordinal)} FROM ACCESS_PROFILE_ASSIGNMENTS WHERE tenant_id = @tenantId AND deactivated_reason IS NULL" +
+        assignCmd.CommandText = $"SELECT profile_id, {AssignmentColumns.Replace("a.", "", StringComparison.Ordinal)} FROM ACCESS_PROFILE_ASSIGNMENTS WHERE deactivated_reason IS NULL" +
                                 (profileId != null ? " AND profile_id = @profileId" : "");
-        AddParam(assignCmd, "@tenantId", tenantId.Value);
         if (profileId != null)
         {
             AddParam(assignCmd, "@profileId", profileId);
@@ -285,7 +282,7 @@ internal sealed class AccessProfileStore(
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
 
         await ExecAsync(conn, tx, ProfileUpsertSql, ct,
-            ("@profileId", profile.ProfileId), ("@tenantId", profile.TenantId.Value), ("@name", profile.Name),
+            ("@profileId", profile.ProfileId), ("@name", profile.Name),
             ("@rowScopeJson", profile.RowScope.Count == 0 ? null : JsonSerializer.Serialize(profile.RowScope)), ("@justification", profile.Justification),
             ("@createdBy", profile.CreatedBy ?? "unknown"), ("@createdAt", Ts(profile.CreatedAt)), ("@validTo", Ts(profile.ValidTo))).ConfigureAwait(false);
 
@@ -339,12 +336,12 @@ internal sealed class AccessProfileStore(
         ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var tx = await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-        await ExecAsync(scope.Connection, tx, ItemsDeleteSql, ct, ("@tenantId", tenantId.Value), ("@profileId", profileId)).ConfigureAwait(false);
-        await ExecAsync(scope.Connection, tx, LevelsDeleteSql, ct, ("@tenantId", tenantId.Value), ("@profileId", profileId)).ConfigureAwait(false);
-        await ExecAsync(scope.Connection, tx, "DELETE FROM ACCESS_PROFILE_ASSIGNMENTS WHERE tenant_id = @tenantId AND profile_id = @profileId", ct,
-            ("@tenantId", tenantId.Value), ("@profileId", profileId)).ConfigureAwait(false);
-        var rows = await ExecAsync(scope.Connection, tx, "DELETE FROM ACCESS_PROFILES WHERE tenant_id = @tenantId AND profile_id = @profileId", ct,
-            ("@tenantId", tenantId.Value), ("@profileId", profileId)).ConfigureAwait(false);
+        await ExecAsync(scope.Connection, tx, ItemsDeleteSql, ct, ("@profileId", profileId)).ConfigureAwait(false);
+        await ExecAsync(scope.Connection, tx, LevelsDeleteSql, ct, ("@profileId", profileId)).ConfigureAwait(false);
+        await ExecAsync(scope.Connection, tx, "DELETE FROM ACCESS_PROFILE_ASSIGNMENTS WHERE profile_id = @profileId", ct,
+            ("@profileId", profileId)).ConfigureAwait(false);
+        var rows = await ExecAsync(scope.Connection, tx, "DELETE FROM ACCESS_PROFILES WHERE profile_id = @profileId", ct,
+            ("@profileId", profileId)).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         if (rows > 0)
         {
@@ -397,7 +394,7 @@ internal sealed class AccessProfileStore(
     /// <summary>The one conditional transition: it only matches a still pending row, so the first decision wins and a lost race changes nothing.</summary>
     internal const string DecideAssignmentSql =
         "UPDATE ACCESS_PROFILE_ASSIGNMENTS SET status = @status, approved_by = @approvedBy, approved_at = @approvedAt, rejected_by = @rejectedBy, rejected_at = @rejectedAt, reject_reason = @reason " +
-        "WHERE tenant_id = @tenantId AND profile_id = @profileId AND assignment_id = @assignmentId AND status = 'PENDING'";
+        "WHERE profile_id = @profileId AND assignment_id = @assignmentId AND status = 'PENDING'";
 
     internal const int MaxRejectReasonLength = 512;
 
@@ -446,7 +443,7 @@ string profileId, Guid assignmentId, bool approve, string actor, string? reason,
         var rows = await ExecAsync(scope.Connection, tx, DecideAssignmentSql, ct,
             ("@status", StatusToWire(decided.Status)), ("@approvedBy", decided.ApprovedBy), ("@approvedAt", Ts(decided.ApprovedAt)),
             ("@rejectedBy", decided.RejectedBy), ("@rejectedAt", Ts(decided.RejectedAt)), ("@reason", decided.RejectReason),
-            ("@tenantId", tenantId.Value), ("@profileId", profileId), ("@assignmentId", assignmentId)).ConfigureAwait(false);
+            ("@profileId", profileId), ("@assignmentId", assignmentId)).ConfigureAwait(false);
         if (rows == 0)
         {
             throw new AccessProfileAssignmentRejectedException(AccessProfileAssignmentRules.NotPending, "The assignment is not waiting for a decision.");
@@ -511,10 +508,10 @@ string profileId, Guid assignmentId, bool approve, string actor, string? reason,
     {
         var select = $"a.profile_id, {AssignmentColumns}";
         // Only profiles that need an approver (exactly one PII classification row at level 2 = Unmasked) take page slots; the paging and HasMore therefore count approvable rows only.
-        const string where = " FROM ACCESS_PROFILE_ASSIGNMENTS a WHERE a.tenant_id = @tenantId AND a.status = 'PENDING' AND a.deactivated_reason IS NULL" +
-                            " AND 1 = (SELECT COUNT(*) FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS c WHERE c.tenant_id = a.tenant_id AND c.profile_id = a.profile_id)" +
-                            " AND EXISTS (SELECT 1 FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS c2 WHERE c2.tenant_id = a.tenant_id AND c2.profile_id = a.profile_id AND c2.code = 'PII' AND c2.access_level = 2)";
-        // The keyset predicate is one parenthesised AND-group so its OR can never escape the tenant and status filter; it uses the sort columns and directions of the ORDER BY.
+        const string where = " FROM ACCESS_PROFILE_ASSIGNMENTS a WHERE a.status = 'PENDING' AND a.deactivated_reason IS NULL" +
+                            " AND 1 = (SELECT COUNT(*) FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS c WHERE c.profile_id = a.profile_id)" +
+                            " AND EXISTS (SELECT 1 FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS c2 WHERE c2.profile_id = a.profile_id AND c2.code = 'PII' AND c2.access_level = 2)";
+        // The keyset predicate is one parenthesised AND-group so its OR can never escape the status filter; it uses the sort columns and directions of the ORDER BY.
         const string keyset = " AND (a.assigned_at < @afterAt OR (a.assigned_at = @afterAt AND a.assignment_id > @afterId))";
         const string order = " ORDER BY a.assigned_at DESC, a.assignment_id";
         var tail = afterKey ? where + keyset + order : where + order;
@@ -533,7 +530,6 @@ string profileId, Guid assignmentId, bool approve, string actor, string? reason,
         {
             cmd.Transaction = tx;
             cmd.CommandText = ListPendingSql(dialect, after is not null);
-            AddParam(cmd, "@tenantId", tenantId.Value);
             AddParam(cmd, "@take", take);
             if (after is { } key)
             {
@@ -589,7 +585,7 @@ string profileId, Guid assignmentId, bool approve, string actor, string? reason,
     }
 
     private static readonly string ProfileRowsSelectSql =
-        $"SELECT {ProfileColumns.Replace("p.", "", StringComparison.Ordinal)} FROM ACCESS_PROFILES WHERE tenant_id = @tenantId AND profile_id IN ({{0}})";
+        $"SELECT {ProfileColumns.Replace("p.", "", StringComparison.Ordinal)} FROM ACCESS_PROFILES WHERE profile_id IN ({{0}})";
 
     /// <summary>A stored <c>PENDING</c> on a profile that needs no approval reads as <c>Approved</c>; this is a read-time view and never an input to an Unmasked decision.</summary>
     internal static AccessProfileAssignment NormalizeStatus(AccessProfile profile, AccessProfileAssignment a) =>
@@ -677,20 +673,20 @@ string profileId, AccessProfileSubjectType type, string subject, DateTimeOffset 
 
     /// <summary>The append-only decision history row: written in the transaction of the decision, so no decision commits without it.</summary>
     internal const string DecisionInsertSql =
-        "INSERT INTO ACCESS_PROFILE_ASSIGNMENT_DECISIONS (decision_id, tenant_id, assignment_id, profile_id, subject_type, subject_norm, decision, decided_by, decided_at, reason) " +
-        "VALUES (@decisionId, @tenantId, @assignmentId, @profileId, @subjectType, @subjectNorm, @decision, @decidedBy, @decidedAt, @reason)";
+        "INSERT INTO ACCESS_PROFILE_ASSIGNMENT_DECISIONS (decision_id, assignment_id, profile_id, subject_type, subject_norm, decision, decided_by, decided_at, reason) " +
+        "VALUES (@decisionId, @assignmentId, @profileId, @subjectType, @subjectNorm, @decision, @decidedBy, @decidedAt, @reason)";
 
     private Task<int> InsertDecisionAsync(
         DbConnection conn, DbTransaction tx, string profileId, AccessProfileAssignment a, string decision, string decidedBy,
         DateTimeOffset decidedAt, string? reason, CancellationToken ct) =>
         ExecAsync(conn, tx, DecisionInsertSql, ct,
-            ("@decisionId", Guid.NewGuid()), ("@tenantId", tenantId.Value), ("@assignmentId", a.Id), ("@profileId", profileId),
+            ("@decisionId", Guid.NewGuid()), ("@assignmentId", a.Id), ("@profileId", profileId),
             ("@subjectType", PersistedVocabularies.AccessProfileSubjectType.ToStored(a.SubjectType)), ("@subjectNorm", ConsentSubjectFilter.Normalize(a.Subject.Trim())), ("@decision", decision),
             ("@decidedBy", decidedBy.Trim()), ("@decidedAt", Ts(decidedAt)), ("@reason", reason));
 
     private Task<int> UpsertAssignmentAsync(DbConnection conn, DbTransaction tx, string profileId, AccessProfileAssignment a, CancellationToken ct) =>
         ExecAsync(conn, tx, AssignmentUpsertSql, ct,
-            ("@profileId", profileId), ("@tenantId", tenantId.Value), ("@subject", a.Subject.Trim()), ("@subjectType", PersistedVocabularies.AccessProfileSubjectType.ToStored(a.SubjectType)),
+            ("@profileId", profileId), ("@subject", a.Subject.Trim()), ("@subjectType", PersistedVocabularies.AccessProfileSubjectType.ToStored(a.SubjectType)),
             ("@subjectNorm", ConsentSubjectFilter.Normalize(a.Subject.Trim())), ("@assignedAt", Ts(a.AssignedAt)), ("@expiresAt", Ts(a.ExpiresAt)),
             ("@createdBy", a.CreatedBy), ("@approvedBy", a.ApprovedBy), ("@approvedAt", Ts(a.ApprovedAt)), ("@justification", a.Justification),
             ("@kind", PersistedVocabularies.AccessProfileAssignmentKind.ToStored(a.Kind)), ("@renewalCount", a.RenewalCount),
@@ -700,21 +696,21 @@ string profileId, AccessProfileSubjectType type, string subject, DateTimeOffset 
     private Task<int> DeleteAssignmentAsync(DbConnection conn, DbTransaction tx, string profileId, AccessProfileSubjectType type, string subject, CancellationToken ct) =>
         ExecAsync(conn, tx,
             // PERS-06: assignments are keyed by the normalised subject, so a different spelling removes the same row.
-            "DELETE FROM ACCESS_PROFILE_ASSIGNMENTS WHERE tenant_id = @tenantId AND profile_id = @profileId AND subject_type = @subjectType AND subject_norm = @subjectNorm", ct,
-            ("@tenantId", tenantId.Value), ("@profileId", profileId), ("@subjectType", PersistedVocabularies.AccessProfileSubjectType.ToStored(type)), ("@subjectNorm", ConsentSubjectFilter.Normalize(subject.Trim())));
+            "DELETE FROM ACCESS_PROFILE_ASSIGNMENTS WHERE profile_id = @profileId AND subject_type = @subjectType AND subject_norm = @subjectNorm", ct,
+            ("@profileId", profileId), ("@subjectType", PersistedVocabularies.AccessProfileSubjectType.ToStored(type)), ("@subjectNorm", ConsentSubjectFilter.Normalize(subject.Trim())));
 
     // ------------------------------------------------------------- dialect
 
     private string ProfileUpsertSql => dialect == AccessProfileDialect.SqlServer
         ? @"MERGE ACCESS_PROFILES WITH (HOLDLOCK) AS t
-            USING (SELECT @profileId AS profile_id, @tenantId AS tenant_id) AS s ON t.tenant_id = s.tenant_id AND t.profile_id = s.profile_id
+            USING (SELECT @profileId AS profile_id) AS s ON t.profile_id = s.profile_id
             WHEN MATCHED THEN UPDATE SET name = @name, row_scope_json = @rowScopeJson,
                 justification = @justification, created_by = @createdBy, created_at = @createdAt, valid_to = @validTo
-            WHEN NOT MATCHED THEN INSERT (profile_id, tenant_id, name, row_scope_json, justification, created_by, created_at, valid_to)
-                VALUES (@profileId, @tenantId, @name, @rowScopeJson, @justification, @createdBy, @createdAt, @validTo);"
-        : @"INSERT INTO ACCESS_PROFILES (profile_id, tenant_id, name, row_scope_json, justification, created_by, created_at, valid_to)
-            VALUES (@profileId, @tenantId, @name, @rowScopeJson, @justification, @createdBy, @createdAt, @validTo)
-            ON CONFLICT (tenant_id, profile_id) DO UPDATE SET name = excluded.name,
+            WHEN NOT MATCHED THEN INSERT (profile_id, name, row_scope_json, justification, created_by, created_at, valid_to)
+                VALUES (@profileId, @name, @rowScopeJson, @justification, @createdBy, @createdAt, @validTo);"
+        : @"INSERT INTO ACCESS_PROFILES (profile_id, name, row_scope_json, justification, created_by, created_at, valid_to)
+            VALUES (@profileId, @name, @rowScopeJson, @justification, @createdBy, @createdAt, @validTo)
+            ON CONFLICT (profile_id) DO UPDATE SET name = excluded.name,
                 row_scope_json = excluded.row_scope_json, justification = excluded.justification, created_by = excluded.created_by,
                 created_at = excluded.created_at, valid_to = excluded.valid_to";
 
@@ -722,16 +718,16 @@ string profileId, AccessProfileSubjectType type, string subject, DateTimeOffset 
     // is replaced by a new assignment with a new id. The decision of the replaced row stays in ACCESS_PROFILE_ASSIGNMENT_DECISIONS.
     private string AssignmentUpsertSql => dialect == AccessProfileDialect.SqlServer
         ? @"MERGE ACCESS_PROFILE_ASSIGNMENTS WITH (HOLDLOCK) AS t
-            USING (SELECT @tenantId AS tenant_id, @profileId AS profile_id, @subjectType AS subject_type, @subjectNorm AS subject_norm) AS s
-              ON t.tenant_id = s.tenant_id AND t.profile_id = s.profile_id AND t.subject_type = s.subject_type AND t.subject_norm = s.subject_norm
+            USING (SELECT @profileId AS profile_id, @subjectType AS subject_type, @subjectNorm AS subject_norm) AS s
+              ON t.profile_id = s.profile_id AND t.subject_type = s.subject_type AND t.subject_norm = s.subject_norm
             WHEN MATCHED THEN UPDATE SET assigned_at = @assignedAt, expires_at = @expiresAt, created_by = @createdBy,
                 approved_by = @approvedBy, approved_at = @approvedAt, justification = @justification, kind = @kind, renewal_count = @renewalCount, deactivated_reason = NULL,
                 assignment_id = CASE WHEN t.status = 'REJECTED' THEN @assignmentId ELSE t.assignment_id END, status = @status, rejected_by = @rejectedBy, rejected_at = @rejectedAt, reject_reason = @rejectReason
-            WHEN NOT MATCHED THEN INSERT (profile_id, tenant_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count, assignment_id, status, rejected_by, rejected_at, reject_reason)
-                VALUES (@profileId, @tenantId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount, @assignmentId, @status, @rejectedBy, @rejectedAt, @rejectReason);"
-        : @"INSERT INTO ACCESS_PROFILE_ASSIGNMENTS (profile_id, tenant_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count, assignment_id, status, rejected_by, rejected_at, reject_reason)
-            VALUES (@profileId, @tenantId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount, @assignmentId, @status, @rejectedBy, @rejectedAt, @rejectReason)
-            ON CONFLICT (tenant_id, profile_id, subject_type, subject_norm) DO UPDATE SET assigned_at = excluded.assigned_at,
+            WHEN NOT MATCHED THEN INSERT (profile_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count, assignment_id, status, rejected_by, rejected_at, reject_reason)
+                VALUES (@profileId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount, @assignmentId, @status, @rejectedBy, @rejectedAt, @rejectReason);"
+        : @"INSERT INTO ACCESS_PROFILE_ASSIGNMENTS (profile_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count, assignment_id, status, rejected_by, rejected_at, reject_reason)
+            VALUES (@profileId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount, @assignmentId, @status, @rejectedBy, @rejectedAt, @rejectReason)
+            ON CONFLICT (profile_id, subject_type, subject_norm) DO UPDATE SET assigned_at = excluded.assigned_at,
                 expires_at = excluded.expires_at, created_by = excluded.created_by, approved_by = excluded.approved_by, approved_at = excluded.approved_at,
                 justification = excluded.justification, kind = excluded.kind, renewal_count = excluded.renewal_count, deactivated_reason = NULL,
                 assignment_id = CASE WHEN ACCESS_PROFILE_ASSIGNMENTS.status = 'REJECTED' THEN excluded.assignment_id ELSE ACCESS_PROFILE_ASSIGNMENTS.assignment_id END,
@@ -759,14 +755,14 @@ string profileId, AccessProfileSubjectType type, string subject, DateTimeOffset 
 
     internal ProfileRow ReadProfileRow(DbDataReader reader, int o) => new(
         reader.GetString(o),
-        reader.GetString(o + 2),
-        reader.IsDBNull(o + 3) || string.IsNullOrWhiteSpace(reader.GetString(o + 3))
+        reader.GetString(o + 1),
+        reader.IsDBNull(o + 2) || string.IsNullOrWhiteSpace(reader.GetString(o + 2))
             ? []
-            : JsonSerializer.Deserialize<List<GrantRowScopeEntry>>(reader.GetString(o + 3)) ?? [],
+            : JsonSerializer.Deserialize<List<GrantRowScopeEntry>>(reader.GetString(o + 2)) ?? [],
+        reader.IsDBNull(o + 3) ? null : reader.GetString(o + 3),
         reader.IsDBNull(o + 4) ? null : reader.GetString(o + 4),
-        reader.IsDBNull(o + 5) ? null : reader.GetString(o + 5),
-        ReadTs(reader, o + 6) ?? DateTimeOffset.UtcNow,
-        ReadTs(reader, o + 7));
+        ReadTs(reader, o + 5) ?? DateTimeOffset.UtcNow,
+        ReadTs(reader, o + 6));
 
     private static AccessProfile ToProfile(ProfileRow row, Dictionary<string, (MaskingPolicyMode Mode, List<string> Tables)> details)
     {
@@ -839,19 +835,19 @@ string profileId, AccessProfileSubjectType type, string subject, DateTimeOffset 
 
     private async Task ReplaceItemsAsync(DbConnection conn, DbTransaction tx, AccessProfile profile, List<string> items, short level, CancellationToken ct)
     {
-        await ExecAsync(conn, tx, ItemsDeleteSql, ct, ("@tenantId", tenant), ("@profileId", profile.ProfileId)).ConfigureAwait(false);
-        await ExecAsync(conn, tx, LevelsDeleteSql, ct, ("@tenantId", tenant), ("@profileId", profile.ProfileId)).ConfigureAwait(false);
+        await ExecAsync(conn, tx, ItemsDeleteSql, ct, ("@profileId", profile.ProfileId)).ConfigureAwait(false);
+        await ExecAsync(conn, tx, LevelsDeleteSql, ct, ("@profileId", profile.ProfileId)).ConfigureAwait(false);
         await ExecAsync(conn, tx, LevelInsertSql, ct,
-            ("@tenantId", tenant), ("@profileId", profile.ProfileId), ("@code", PiiCode), ("@accessLevel", level)).ConfigureAwait(false);
+            ("@profileId", profile.ProfileId), ("@code", PiiCode), ("@accessLevel", level)).ConfigureAwait(false);
         for (var i = 0; i < items.Count; i++)
         {
             await ExecAsync(conn, tx, ItemInsertSql, ct,
-                ("@tenantId", tenant), ("@profileId", profile.ProfileId), ("@itemNo", i + 1), ("@objectRef", items[i])).ConfigureAwait(false);
+                ("@profileId", profile.ProfileId), ("@itemNo", i + 1), ("@objectRef", items[i])).ConfigureAwait(false);
         }
     }
 
     /// <summary>
-    /// The masking mode and table entries of the given profiles: one tenant-filtered query per table and id chunk (no N+1), grouped by profile id.
+    /// The masking mode and table entries of the given profiles: one query per table and id chunk (no N+1), grouped by profile id.
     /// Any failure throws, so a profile is never built from a partial read.
     /// </summary>
     private async Task<Dictionary<string, (MaskingPolicyMode Mode, List<string> Tables)>> LoadProfileDetailsAsync(
@@ -898,7 +894,6 @@ string profileId, AccessProfileSubjectType type, string subject, DateTimeOffset 
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
-        AddParam(cmd, "@tenantId", tenantId.Value);
         var names = new string[ids.Count];
         for (var i = 0; i < ids.Count; i++)
         {
@@ -946,7 +941,6 @@ string profileId, AccessProfileSubjectType type, string subject, DateTimeOffset 
 
     private static void AddParam(DbCommand cmd, string name, object? value)
     {
-        SqlCoreBinding.GuardTenantParameter(name, value);
         var p = cmd.CreateParameter();
         p.ParameterName = name;
         p.Value = value ?? DBNull.Value;

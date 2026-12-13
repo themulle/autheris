@@ -32,16 +32,16 @@ The key query is derived from the body of the correlated `EXISTS` passed to the 
 
 ### 2.2 Key query compiler
 
-`IPolicyKeyQueryCompiler.CompileKeyQuery(PolicyKeyQueryRequest, CancellationToken)` (implemented by `PolicyKeyQueryCompiler`, also exposed by `FastSqlEngine`) takes the registered `EXISTS`, the predicate's parameter values, the statement's catalog, the target table, the `TenantBinding`, the dialect and a row limit, and returns a `CompiledKeyQuery` (SQL text, binds, key and foreign key column types, foreign key column, compiler version `<engine version>+key-query/1`). The compiler is stateless and has no template cache. Controls applied, in order:
+`IPolicyKeyQueryCompiler.CompileKeyQuery(PolicyKeyQueryRequest, CancellationToken)` (implemented by `PolicyKeyQueryCompiler`, also exposed by `FastSqlEngine`) takes the registered `EXISTS`, the predicate's parameter values, the statement's catalog, the target table, the dialect and a row limit, and returns a `CompiledKeyQuery` (SQL text, binds, key and foreign key column types, foreign key column, compiler version `<engine version>+key-query/1`). The compiler is stateless and has no template cache. Controls applied, in order:
 
 | Control | Behaviour |
 | :--- | :--- |
-| Tenant rewriter | The same `PolicySubqueryTenantRewriter` that governs the `EXISTS` body: every physical table is wrapped with its tenant predicate, nested subqueries and tables outside the catalog are rejected |
+| Policy subquery rewriter | The same `PolicySubqueryRewriter` that governs the `EXISTS` body: every physical table is wrapped as a derived table over its canonical catalog name, nested subqueries and tables outside the catalog are rejected |
 | Single SELECT | The emitted statement is a single `SELECT` with one projection, the key column |
 | `IS NOT NULL` | `dep.pk IS NOT NULL` is the first conjunct, so NULL keys never enter the set |
 | `DISTINCT` / `ORDER BY` | `SELECT DISTINCT dep.pk ... ORDER BY dep.pk` (a deterministic order; SQL Server needs it for `OFFSET ... FETCH`) |
 | Row limit | `MaxKeys + 1` rows, so a caller detects an overflow; the limit is checked on the final statement |
-| Coverage proof | The `SecurityCoverageVerifier` proves, with the policy-subquery scope rules, that every physical table carries its tenant predicate |
+| Coverage proof | The `SecurityCoverageVerifier` proves, with the policy-subquery scope rules, that every physical table is covered by its catalog wrapper |
 | Dialect validation | `DialectCapabilityValidator` and the dialect generator; only production-tier dialects are accepted |
 | Emitted-text invariant check | The generator runs the emitted-SQL invariant checks; the compiled statement class and dialect must be a single `SELECT` of the requested dialect |
 | Result re-check | After the injection hook the statement is re-checked: projection is the key column, no reference to the target remains, `IS NOT NULL` and the row limit are present |

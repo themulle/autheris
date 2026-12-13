@@ -44,15 +44,6 @@ public sealed class Subscription
                     .SetCode(GraphQlGateErrorCodes.NotAuthenticated)
                     .Build());
         }
-        if (!string.IsNullOrWhiteSpace(tenantId) &&
-            !string.Equals(callerTenant.Value, tenantId.Trim(), StringComparison.OrdinalIgnoreCase))
-        {
-            throw new GraphQLException(
-                ErrorBuilder.New()
-                    .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.TenantMismatch))
-                    .SetCode(GraphQlGateErrorCodes.TenantMismatch)
-                    .Build());
-        }
 
         if (string.IsNullOrWhiteSpace(table))
         {
@@ -133,30 +124,25 @@ public sealed class Subscription
         ILogger? watchLogger = services.GetService<ILogger<Subscription>>();
 
         var epochProvider = services.GetService<Autheris.Application.Governance.Caching.GovernanceEpochProvider>();
-        long? observedEpoch = epochProvider != null && subTenant is { } validTenant
+        long? observedEpoch = epochProvider != null
             ? await epochProvider.GetEpochAsync(ct).ConfigureAwait(false)
             : (long?)null;
         var epochLock = new Lock();
 
-        using var epochAdvanceSubscription = epochProvider?.OnTenantEpochAdvanced(changedTenant =>
-        {
-            if (string.IsNullOrEmpty(changedTenant) || subTenant is null || string.Equals(changedTenant, subTenant.Value.Value, StringComparison.OrdinalIgnoreCase))
-            {
-                _ = RevalidateSubscriptionAccessAsync(guardCts, services, principal, tableId, watchLogger);
-            }
-        });
+        using var epochAdvanceSubscription = epochProvider?.OnEpochAdvanced(() =>
+            _ = RevalidateSubscriptionAccessAsync(guardCts, services, principal, tableId, watchLogger));
 
-        if (epochProvider != null && subTenant is { } checkTenant &&
+        if (epochProvider != null &&
             await epochProvider.GetEpochAsync(ct).ConfigureAwait(false) != observedEpoch)
         {
             await RevalidateSubscriptionAccessAsync(guardCts, services, principal, tableId, watchLogger).ConfigureAwait(false);
         }
 
         var hasGroupExpiry = Autheris.Domain.Identity.GroupResolutionClaims.ReadExpiresAt(principal) is not null;
-        using var revocationTimer = (revocation == null && (epochProvider == null || subTenant is null) && !hasGroupExpiry) ? null : timeProvider.CreateTimer(static state =>
+        using var revocationTimer = (revocation == null && epochProvider == null && !hasGroupExpiry) ? null : timeProvider.CreateTimer(static state =>
         {
-            var (cts, svc, epProvider, tenantOpt, p, tableOpt, counter, logger, lastEpochBox, syncLock, sProvider, tp) =
-                ((CancellationTokenSource, ITokenRevocationService?, Autheris.Application.Governance.Caching.GovernanceEpochProvider?, TenantId?, ClaimsPrincipal, TableIdentifier?, RevocationFailureCounter, ILogger?, long[], Lock, IServiceProvider, TimeProvider))state!;
+            var (cts, svc, epProvider, p, tableOpt, counter, logger, lastEpochBox, syncLock, sProvider, tp) =
+                ((CancellationTokenSource, ITokenRevocationService?, Autheris.Application.Governance.Caching.GovernanceEpochProvider?, ClaimsPrincipal, TableIdentifier?, RevocationFailureCounter, ILogger?, long[], Lock, IServiceProvider, TimeProvider))state!;
             if (!CheckPrincipalExpiry(cts, p, tp))
             {
                 return;
@@ -167,11 +153,11 @@ public sealed class Subscription
                 _ = CheckRevocationAsync(cts, svc, p, counter, logger);
             }
 
-            if (epProvider != null && tenantOpt is { } t)
+            if (epProvider != null)
             {
                 _ = PollEpochChangeAsync(cts, epProvider, sProvider, p, tableOpt, lastEpochBox, syncLock, logger);
             }
-        }, (guardCts, revocation, epochProvider, subTenant, principal, tableId, failureCounter, watchLogger, new[] { observedEpoch ?? 0L }, epochLock, services, timeProvider), interval, interval);
+        }, (guardCts, revocation, epochProvider, principal, tableId, failureCounter, watchLogger, new[] { observedEpoch ?? 0L }, epochLock, services, timeProvider), interval, interval);
 
         // GQL-3 / GQL-4: topic admission (catalog + access decision, cdc_all for admins), per-subject limit, audit.
         var governor = services.GetService<CdcSubscriptionGovernor>()
@@ -469,7 +455,7 @@ public sealed class Subscription
     {
         var pdp = services.GetService<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
         var metadataRepo = services.GetService<ITableMetadataRepository>();
-        if (pdp != null && metadataRepo != null && tenant is { } tenantId)
+        if (pdp != null && metadataRepo != null)
         {
             var meta = await metadataRepo.GetTableMetadataAsync(tid, CancellationToken.None).ConfigureAwait(false);
             if (meta is not null && meta.Table.IsActive)
@@ -500,8 +486,8 @@ public sealed class Subscription
     {
         var roles = principal.GetUserRoles();
         bool isGovAdmin = roles.Contains("GovernanceAdmin", StringComparer.OrdinalIgnoreCase);
-        bool isClusterAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
-        if (!isGovAdmin && !isClusterAdmin)
+        bool isGatewayAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
+        if (!isGovAdmin && !isGatewayAdmin)
         {
             return false;
         }
@@ -526,10 +512,7 @@ public sealed class Subscription
             var activeTables = await Autheris.Application.Catalog.CatalogTablePageReader.ReadAllAsync(
                 metadataRepo,
                 new Autheris.Application.Catalog.CatalogTableQuery(IncludeInactive: false),
-                t => t.Table.IsActive &&
-                     (tenant is not { } validTenant ||
-                      string.IsNullOrWhiteSpace(t.OwnerTenantId) ||
-                      string.Equals(t.OwnerTenantId, validTenant.Value, StringComparison.OrdinalIgnoreCase)),
+                t => t.Table.IsActive,
                 ct: CancellationToken.None).ConfigureAwait(false);
             foreach (var t in activeTables)
             {

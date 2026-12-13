@@ -25,7 +25,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Production-grade MCP Query Executor bridging MCP tool calls into HotChocolate's execution engine
-/// and Autheris's zero-trust execution pipeline with tenant isolation and authenticated principal context.
+/// and Autheris's zero-trust execution pipeline with the authenticated principal context.
 /// </summary>
 public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
 {
@@ -102,8 +102,8 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         ArgumentNullException.ThrowIfNull(tool);
         ArgumentNullException.ThrowIfNull(sessionContext);
 
-        _logger.LogInformation("Executing MCP Tool '{ToolName}' for Principal '{PrincipalId}' on Tenant '{TenantId}'.",
-            tool.Name, sessionContext.ServicePrincipalId, sessionContext.TenantId);
+        _logger.LogInformation("Executing MCP Tool '{ToolName}' for Principal '{PrincipalId}'.",
+            tool.Name, sessionContext.ServicePrincipalId);
 
         var principal = GraphQlCallerPrincipal.BuildMcpSessionPrincipal(sessionContext);
 
@@ -661,8 +661,8 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
     }
 
     /// <summary>
-    /// Structured error result for MCP tool invocations (deny, execution failure, unavailable). The envelope carries neither the tenant nor
-    /// the tool name, so <paramref name="tenantId"/> and <paramref name="toolName"/> are not written.
+    /// Structured error result for MCP tool invocations (deny, execution failure, unavailable). The envelope does not carry the tool name,
+    /// so <paramref name="toolName"/> is not written.
     /// </summary>
     internal static string CreateErrorResult(string toolName, string code, string message, string? graphQLResultJson = null, int? retryAfterSeconds = null, string? hint = null)
     {

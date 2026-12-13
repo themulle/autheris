@@ -28,10 +28,6 @@ internal static class VisibleObjectResolver
 
         try
         {
-            {
-                return (false, null, null);
-            }
-
             var metadata = await tables.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
             if (metadata is null)
             {

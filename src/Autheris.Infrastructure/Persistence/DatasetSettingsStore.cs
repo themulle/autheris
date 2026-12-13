@@ -100,9 +100,7 @@ internal static class DatasetSettingsStore
         }
 
         var catalog = await DatasetCatalogStore.ReadStrictAsync(conn, tx, dialect, row.Id, ct).ConfigureAwait(false);
-        var protection = tenant is { } protectionTenant
-            ? await GovernanceDomainStore.ReadTableProtectionRowAsync(conn, tx, row.Id, ct).ConfigureAwait(false)
-            : null;
+        var protection = await GovernanceDomainStore.ReadTableProtectionRowAsync(conn, tx, row.Id, ct).ConfigureAwait(false);
 
         return new DatasetSettingsSnapshot(DatasetLifecycle.Resolve(row.Table), keys, filters, catalog, keysUnavailable, filtersUnavailable)
         {

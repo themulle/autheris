@@ -20,7 +20,7 @@ public interface IDatabricksCredentialProvider
     void EvictToken(DatabricksDataSourceOptions db, DelegationContext? context);
 
     /// <summary>
-    /// Evicts cached credentials or tokens for the data source and optional tenant so that the next acquire re-reads the secret.
+    /// Evicts cached credentials or tokens for the data source so that the next acquire re-reads the secret.
     /// </summary>
     void InvalidateSecret(DatabricksDataSourceOptions db);
 }

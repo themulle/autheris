@@ -14,12 +14,10 @@ public partial class GovernanceRepository
     public async Task<IReadOnlySet<TableIdentifier>> GetRecentlyExpiredTableIdsAsync(
         Sid userSid, DateTimeOffset since, CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(nameof(GovernanceTable.Consents));
         const string sql = @"SELECT DISTINCT t.source_name, t.schema_name, t.table_name, c.grantee_sid
                                FROM CONSENTS c
                                JOIN TABLES t ON c.table_id = t.id
-                               WHERE c.tenant_id = @tenantId
-                                 AND c.is_revoked = 0
+                               WHERE c.is_revoked = 0
                                  AND c.grant_kind = 'DATA'
                                  AND c.effect = 'ALLOW'
                                  AND (LOWER(c.grantee_sid) = LOWER(@sid) OR LOWER(COALESCE(c.grantee_sid_norm, '')) = LOWER(@sidNorm))
@@ -29,7 +27,6 @@ public partial class GovernanceRepository
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
-        cmd.AddBound("@tenantId", tenantId.Value);
         cmd.AddBound("@sid", userSid.Value);
         cmd.AddBound("@sidNorm", ConsentSubjectFilter.NormalizeParameter(userSid.Value));
         cmd.AddBound("@since", UtcTimestamp.ToDb(since));

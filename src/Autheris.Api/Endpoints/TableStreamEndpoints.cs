@@ -52,8 +52,17 @@ public static class TableStreamEndpoints
     private static readonly byte[] NewLineBytes = [(byte)'\n'];
     private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new() { PropertyNameCaseInsensitive = true });
 
-    private static MaskingRule ScopeRuleForTenant(MaskingRule rule, string? defaultKeyId = null) =>
-        !string.IsNullOrWhiteSpace(tenant) && rule.IsHmac ? MaskingRule.CreateTenantScopedHmacRule(rule, defaultKeyId) : rule;
+    /// <summary>An HMAC rule keyed by its own key id, else <paramref name="defaultKeyId"/>, else <c>default</c>; every other rule unchanged.</summary>
+    private static MaskingRule ScopeHmacRule(MaskingRule rule, string? defaultKeyId = null) =>
+        rule.IsHmac
+            ? rule with
+            {
+                RuleType = "HMAC_SHA256",
+                HmacKeyId = !string.IsNullOrWhiteSpace(rule.HmacKeyId)
+                    ? rule.HmacKeyId
+                    : !string.IsNullOrWhiteSpace(defaultKeyId) ? defaultKeyId : "default"
+            }
+            : rule;
 
     public static IEndpointRouteBuilder MapTableStreamEndpoints(this IEndpointRouteBuilder app)
     {
@@ -442,7 +451,7 @@ public static class TableStreamEndpoints
                             if (val != null && maskedCols.Contains(name))
                             {
                                 var rule = metadata.ColumnMaskingRules.TryGetValue(name, out var r) ? r : new MaskingRule { RuleType = "REDACT" };
-                                var scoped = ScopeRuleForTenant(rule, maskingProvider.DefaultHmacKeyId);
+                                var scoped = ScopeHmacRule(rule, maskingProvider.DefaultHmacKeyId);
                                 val = maskingProvider.MaskValue(name, val, scoped);
                             }
                             rowDict[name] = val;
@@ -564,7 +573,7 @@ public static class TableStreamEndpoints
                             if (val != null && maskedCols.Contains(name))
                             {
                                 var rule = metadata.ColumnMaskingRules.TryGetValue(name, out var r) ? r : new MaskingRule { RuleType = "REDACT" };
-                                var scoped = ScopeRuleForTenant(rule, maskingProvider.DefaultHmacKeyId);
+                                var scoped = ScopeHmacRule(rule, maskingProvider.DefaultHmacKeyId);
                                 val = maskingProvider.MaskValue(name, val, scoped);
                             }
 

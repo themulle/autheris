@@ -102,7 +102,7 @@ public sealed class GovernanceGroupDenyInspector(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger?.LogWarning(ex, "Failed to inspect group deny policies for tenant {TenantId}; failing closed.");
+            logger?.LogWarning(ex, "Failed to inspect group deny policies; failing closed.");
             return true;
         }
     }

@@ -12,7 +12,7 @@ namespace Autheris.Api.Configuration.Validation;
 /// <summary>
 /// Validates <c>Gateway:Authentication:Mode</c> (Direct, Upstream, Both) and the ForwardAuth settings it implies. Every violation
 /// aborts the start with a message that names the configuration key and never a secret value or an identity value. The shape rules
-/// (explicit mode, Direct versus ForwardAuth, header names, tenant allowlist, alias conflict, Basic SIDs) apply in every environment;
+/// (explicit mode, Direct versus ForwardAuth, header names, alias conflict, Basic SIDs) apply in every environment;
 /// the trust rules (peer lists, shared secret length, scheme set) apply outside Development. The shared secret (plain or Key Vault)
 /// is resolved here, once, so an unreachable or short secret stops the start instead of failing requests.
 /// </summary>
@@ -60,11 +60,6 @@ public sealed class AuthenticationModeOptionsValidator(
         if (auth.EnableKerberos && !(isWindowsHost ?? OperatingSystem.IsWindows()) && !HasLdapsKerberosRealm())
         {
             failures.Add("Security violation: Gateway:Authentication:EnableKerberos on a non-Windows host requires an Authentication:Realms entry of kind Kerberos with GroupSource=Resolver and an ldaps-ad provider in its ResolverChain.");
-        }
-
-        if (fwd.TrustUpstreamTenant && fwd.AllowedTenantIds.Count == 0)
-        {
-            failures.Add("Security violation: Gateway:Authentication:ForwardAuth:TrustUpstreamTenant requires a non-empty Gateway:Authentication:ForwardAuth:AllowedTenantIds.");
         }
 
         for (var i = 0; i < auth.BasicAuth.Users.Count && auth.BasicAuth.Enabled; i++)
@@ -118,7 +113,7 @@ public sealed class AuthenticationModeOptionsValidator(
         (string Key, string? Value)[] names =
         [
             ("UserHeader", fwd.UserHeader), ("EmailHeader", fwd.EmailHeader), ("GroupsHeader", fwd.GroupsHeader),
-            ("RolesHeader", fwd.RolesHeader), ("TenantHeader", fwd.TenantHeader), ("SharedSecretHeader", fwd.SharedSecretHeader)
+            ("RolesHeader", fwd.RolesHeader), ("SharedSecretHeader", fwd.SharedSecretHeader)
         ];
         foreach (var (key, value) in names.Where(n => string.IsNullOrWhiteSpace(n.Value)))
         {

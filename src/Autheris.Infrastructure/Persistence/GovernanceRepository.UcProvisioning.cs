@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Autheris.Application.ConsentRequests.Events;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Infrastructure.Persistence.Dialects;
 
 namespace Autheris.Infrastructure.Persistence;
 
@@ -17,7 +16,7 @@ public partial class GovernanceRepository
 {
     /// <summary>
     /// Issue #1122: a provisioning feedback write, the routing reads of its events, its audit entries and then its consent events in
-    /// one transaction. The tenant consent event lock is the last lock, as in a decision; no read follows the audit chain lock.
+    /// one transaction. The consent event lock is the last lock, as in a decision; no read follows the audit chain lock.
     /// </summary>
     internal async Task WriteWithAuditAndConsentEventsAsync(
         Func<DbConnection, DbTransaction, Task> write,
@@ -25,15 +24,13 @@ public partial class GovernanceRepository
         IReadOnlyList<UcProvisioningEventWrite> events,
         CancellationToken ct)
     {
-        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentEvents));
-        StoredTenant.RequireWritable();
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
             await write(conn, tx).ConfigureAwait(false);
 
-            // Routing reads before the audit chain and the event lock; a consent not found for the tenant rolls everything back.
+            // Routing reads before the audit chain and the event lock; a consent not found rolls everything back.
             var writes = new List<ConsentEventWrite>(events.Count);
             foreach (var e in events)
             {

@@ -44,11 +44,11 @@ One login with user name and password is enough for every surface of the gateway
 
 | User | Role | Purpose |
 |---|---|---|
-| `dev-admin` | ClusterAdmin | administration |
+| `dev-admin` | GatewayAdmin | administration |
 | `owner` | DataOwner (`S-1-5-21-1000-1000-1000-1001`) | primary owner of the demo tables `finance_table_1` / `_5` |
 | `approver-a`, `approver-b` | DataOwner (`S-1-5-21-1000-1000-1000-1002/-B`) | delegates of `finance_table_5` (four-eyes) |
 | `analyst` | Analyst | regular user |
-| `analyst-b` | Analyst, tenant `tenant-b` | tests across tenant boundaries |
+| `analyst-b` | Consumer | second regular user (tests between two callers) |
 
 Plaintext passwords work in `Development` only. In every other environment `$pbkdf2$…` is mandatory.
 
@@ -80,7 +80,7 @@ Invoke-RestMethod https://localhost:7214/api/v1/queries/ -WebSession $s
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/v1/me/session` | Effective identity: user, SID, tenant, roles, authentication method, session id and expiry |
+| `GET /api/v1/me/session` | Effective identity: user, SID, roles, authentication method, session id and expiry |
 | `POST /api/v1/auth/logout` | Revokes the session id (token revocation) and deletes the cookie. Callable anonymously. |
 | `GET`/`POST /api/v1/auth/login` | Authenticates the caller and returns user, SID, roles, groups and authentication type |
 
@@ -89,7 +89,7 @@ Invoke-RestMethod https://localhost:7214/api/v1/queries/ -WebSession $s
 - **Scheme selection:** an `Authorization` header (Bearer, Basic, Negotiate) always wins over the cookie. A Basic header with a different user replaces the session.
 - **Cookie:** `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no domain. The content is encrypted and signed by Data Protection.
 - **Checked on every request:**
-  - If the user was removed from the configuration, or the password, SID or tenant changed, the session becomes invalid.
+  - If the user was removed from the configuration, or the password or SID changed, the session becomes invalid.
   - Role and group changes apply on the next request.
   - The absolute lifetime is enforced.
 - **Revocation:** the cookie carries `jti` and `iat`. `/api/v1/admin/tokens/revoke` with the SID or the session id ends the session immediately, including open WebSocket connections.
@@ -124,7 +124,7 @@ These routes do not exist outside Development. Each can be switched off in `Gate
 
 | Route / feature | Switch | Purpose |
 |---|---|---|
-| `GET /api/v1/dev/personas` | `Dev:PersonaLogin` | Lists the configured users with SID, tenant, roles and login link. Never passwords. |
+| `GET /api/v1/dev/personas` | `Dev:PersonaLogin` | Lists the configured users with SID, roles and login link. Never passwords. |
 | `GET /api/v1/dev/login/{persona}?redirect=/graphql` | `Dev:PersonaLogin` | One-click login: issues the session cookie and redirects to a local path. Only same-site paths (`/x`) are followed; anything else returns JSON. Needs an active session cookie feature (409 otherwise, with the reason). |
 | `GET /api/v1/dev/info` | `Dev:Info` | Effective configuration without secrets: preset, resolved dev features, class B switches, auth schemes, session state, database provider, rate limits, GraphQL flags, active bypasses. No connection strings or passwords. |
 | Startup banner | `Dev:Banner` | Links (hub, GraphQL, Swagger, identity, config, health), preset, database mode and a persona table with login links. Plaintext passwords are printed, hashed ones never. |

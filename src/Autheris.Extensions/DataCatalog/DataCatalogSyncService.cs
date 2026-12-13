@@ -90,34 +90,9 @@ public sealed class DataCatalogSyncService : IDataCatalogSyncService
             }
             catch (TableMetadataUnavailableException)
             {
-                if (restrictToTenant != null)
-                {
-                    // No name disclosure when restricted
-                    continue;
-                }
-
                 // an unavailable table is never ingested as a new one (its stored masking rules would be lost).
                 warnings.Add($"Table '{tableAsset.Identifier}': skipped, its stored metadata is unavailable (invalid key or index definition).");
                 continue;
-            }
-
-            if (restrictToTenant != null)
-            {
-                if (existing == null || !string.Equals(existing.OwnerTenantId, restrictToTenant.Value.Value, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-            }
-            else if (existing != null && !string.IsNullOrEmpty(existing.OwnerTenantId))
-            {
-                // GHSA-jfrx-2mgc-pfh5: tenant scoping of synced assets
-                if (tableAsset.CustomProperties.TryGetValue("tenant_id", out var assetTenant) &&
-                    !string.IsNullOrWhiteSpace(assetTenant) &&
-                    !string.Equals(existing.OwnerTenantId, assetTenant, StringComparison.OrdinalIgnoreCase))
-                {
-                    warnings.Add($"Table '{tableAsset.Identifier}': skipped, existing table owned by '{existing.OwnerTenantId}' but asset belongs to '{assetTenant}'. Cross-tenant overwrite prevented.");
-                    continue;
-                }
             }
 
             syncedTables++;

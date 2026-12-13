@@ -131,7 +131,7 @@ public static class McpEndpoints
     }
 
     /// <summary>
-    /// SEC H-16: Resolves subject (<c>GetUserSid()</c>), tenant (<c>context.Items</c>) and authorization attributes
+    /// SEC H-16: Resolves subject (<c>GetUserSid()</c>) and authorization attributes
     /// of the current request.
     /// </summary>
     private static bool IsAppOnlyIdentity(ClaimsPrincipal principal, string userSid) =>
@@ -145,13 +145,13 @@ public static class McpEndpoints
             string.Equals(principal.FindFirst(t)?.Value, userSid, StringComparison.OrdinalIgnoreCase));
 
     // Without a security context the raw role claims are used. The session principal is rebuilt with the "MCP" authentication type, which
-    // loses the ForwardAuth marker that ClusterAdminPolicy needs, so a ClusterAdmin claim of a non-canonical identity (forward-auth proxy
-    // headers) is dropped here, exactly as SecurityContextFactory partitions the roles.
-    private static List<string> RolesWithoutUntrustedClusterAdmin(ClaimsPrincipal principal)
+    // loses the ForwardAuth marker that GatewayAdminPolicy needs, so a GatewayAdmin claim of a non-canonical identity (forward-auth proxy
+    // headers) is dropped here, exactly as SecurityContextFactory builds the roles.
+    private static List<string> RolesWithoutUntrustedGatewayAdmin(ClaimsPrincipal principal)
     {
-        var canonicalClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
+        var isGatewayAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
         return principal.GetUserRoles()
-            .Where(r => canonicalClusterAdmin || !GatewayAdminPolicy.IsGatewayAdminRole(r))
+            .Where(r => isGatewayAdmin || !GatewayAdminPolicy.IsGatewayAdminRole(r))
             .ToList();
     }
 
@@ -186,7 +186,7 @@ public static class McpEndpoints
         }
 
         var roles = isAuthenticated
-            ? (securityContext != null ? securityContext.Roles.Concat(securityContext.ClusterRoles).ToList() : RolesWithoutUntrustedClusterAdmin(principal))
+            ? (securityContext != null ? securityContext.Roles.ToList() : RolesWithoutUntrustedGatewayAdmin(principal))
             : new List<string>();
         // SR-M-08: group SIDs are user-level grants; an app-only identity (no user SID) carries none on any MCP path.
         var groupSids = isAuthenticated && !string.IsNullOrWhiteSpace(userSid)

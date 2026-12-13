@@ -18,7 +18,7 @@ Guides structured, constructive, and precise code reviews for PRs, refactorings,
   - Throw early with standard helpers:
     ```csharp
     ArgumentNullException.ThrowIfNull(service);
-    ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+    ArgumentException.ThrowIfNullOrWhiteSpace(datasetId);
     ```
 - **Pattern Matching & Switch Expressions:**
   - Prefer `switch` expressions over nested `if/else`:

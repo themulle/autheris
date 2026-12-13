@@ -87,7 +87,7 @@ public static class BoundedWriteSqlBuilder
             setParts.Add($"{QuoteIdentifier(dialect, colName)} = {marker}");
         }
 
-        var whereParts = new List<string>(pkValues.Count + 2);
+        var whereParts = new List<string>(pkValues.Count + 1);
         foreach (var (pkCol, pkVal) in pkValues)
         {
             string marker = AddParameter(parameters, dialect, style, pkVal);
@@ -116,7 +116,7 @@ public static class BoundedWriteSqlBuilder
 
         var style = DialectCapabilityTable.Default.Get(dialect).MarkerStyle;
         var parameters = new List<BoundedWriteParameter>();
-        var whereParts = new List<string>(pkValues.Count + 2);
+        var whereParts = new List<string>(pkValues.Count + 1);
         foreach (var (pkCol, pkVal) in pkValues)
         {
             string marker = AddParameter(parameters, dialect, style, pkVal);
@@ -207,7 +207,7 @@ public static class BoundedWriteSqlBuilder
             throw new SecurityException("UPSERT requires at least one updatable non-key, non-policy column.");
         }
 
-        var onParts = new List<string>(primaryKeyColumns.Count + 1);
+        var onParts = new List<string>(primaryKeyColumns.Count);
         foreach (var pk in primaryKeyColumns)
         {
             string quotedPk = QuoteIdentifier(dialect, pk);
@@ -272,7 +272,7 @@ public static class BoundedWriteSqlBuilder
         }
 
         var conflictCols = primaryKeyColumns.Select(pk => QuoteIdentifier(dialect, pk)).ToList();
-        var whereParts = new List<string>(2);
+        var whereParts = new List<string>(1);
         string tableQualifier = QuoteIdentifier(dialect, metadata.Identifier.TableName);
 
         if (rowPolicy is not null)

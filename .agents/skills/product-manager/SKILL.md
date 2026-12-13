@@ -91,7 +91,7 @@ Features are scored using the augmented RICE-C model:
 
 $$\text{Score} = \frac{\text{Reach} \times \text{Impact} \times \text{Confidence} \times \text{ComplianceWeight}}{\text{Effort}}$$
 
-- **Reach (1–10):** How many tenants, queries, or API consumers will use this?
+- **Reach (1–10):** How many users, queries, or API consumers will use this?
 - **Impact (0.5–3.0):** How strongly does it differentiate Autheris from Apollo/Hasura (3.0 = unique moat)?
 - **Confidence (50%–100%):** Technical feasibility and customer demand clarity.
 - **ComplianceWeight (1.0–2.0):** Regulatory mandate multiplier (GDPR, BSI, HIPAA, SOX = 2.0).

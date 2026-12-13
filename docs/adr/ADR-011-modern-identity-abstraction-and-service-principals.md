@@ -20,3 +20,5 @@ Traditional on-premises architectures rely on Windows Active Directory and Kerbe
 
 ### Negative / Risks
 - More complexity in validating and managing different token types. Mitigation: dynamic scheme selection and unified claims normalization.
+
+> **Addendum 2026-12-13 (#1851):** the multi-tenancy isolation of decision 4 is removed; one deployment is one governance domain and the governance tables have no tenant column.

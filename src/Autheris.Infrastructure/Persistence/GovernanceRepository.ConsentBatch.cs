@@ -44,11 +44,11 @@ public partial class GovernanceRepository
                     await using var cmd = conn.CreateCommand();
                     var sql = new System.Text.StringBuilder(512)
                         .Append(@"SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type, c.grantee_sid, c.valid_from, c.valid_to,
-                                       c.is_revoked, t.source_name, t.schema_name, t.table_name, c.tenant_id, ")
+                                       c.is_revoked, t.source_name, t.schema_name, t.table_name, ")
                         .Append(ConsentWorkflowSql.ConsentColumns)
                         .Append(@"
                                 FROM CONSENTS c JOIN TABLES t ON c.table_id = t.id
-                                WHERE c.is_revoked = 0 AND c.grant_kind = 'DATA' AND c.tenant_id = @tenantId")
+                                WHERE c.is_revoked = 0 AND c.grant_kind = 'DATA'")
                         .Append(ConsentSubjectFilter.InListPredicate(subjectChunk.Count));
                     for (var si = 0; si < subjectChunk.Count; si++) cmd.AddBound("@s" + si, subjectChunk[si]);
                     sql.Append(" AND LOWER(t.table_name) IN (").Append(ConsentSqlCore.BindIdInClause(cmd, "tn", tableChunk)).Append(')');
@@ -57,7 +57,6 @@ public partial class GovernanceRepository
                     if (domainNames.Length is > 0 and <= 100)
                         sql.Append(" AND LOWER(t.source_name) IN (").Append(ConsentSqlCore.BindIdInClause(cmd, "dn", domainNames)).Append(')');
                     cmd.CommandText = sql.ToString();
-                    cmd.AddBound("@tenantId", tenant.Value);
                     await using var reader = await ExecuteReaderAsync(cmd, "Consent.GetActiveForSubjectsBatch", ct).ConfigureAwait(false);
                     ConsentSqlCore.ReadSubjectConsentRows(
                         reader,

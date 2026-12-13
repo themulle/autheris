@@ -306,7 +306,7 @@ public sealed partial class DeputyRelationService
             DeputyKeys: deputyKeys.Count > 0 ? deputyKeys : null,
             PrincipalKeys: principalKeys.Count > 0 ? principalKeys : null,
             ActiveAt: query.ActiveOnly || !full ? now : null);
-        var rows = (await _repository.ListAsync(filter, MaxReadRows, ct).ConfigureAwait(false) ?? []).Where(r => true).ToList();
+        var rows = (await _repository.ListAsync(filter, MaxReadRows, ct).ConfigureAwait(false) ?? []).ToList();
         if (ownerGroup is { } og)
         {
             var effective = new List<DeputyRelation>();
@@ -342,7 +342,6 @@ public sealed partial class DeputyRelationService
     /// </summary>
     public async Task<int> EndAllForSubjectAsync(Sid subject, string reason, CancellationToken ct = default)
     {
-
         ArgumentException.ThrowIfNullOrWhiteSpace(subject.Value);
         var key = subject.Value.Contains('|', StringComparison.Ordinal) ? DeputyKey.For(subject.Value) : string.Empty;
         if (key.Length == 0)
@@ -351,9 +350,7 @@ public sealed partial class DeputyRelationService
             return 0;
         }
 
-        var rows = (await _repository.ListAsync(new DeputyRelationFilter(SubjectKeys: [key]), MaxEntriesPerSource, ct).ConfigureAwait(false) ?? [])
-            .Where(r => true)
-            .ToList();
+        var rows = (await _repository.ListAsync(new DeputyRelationFilter(SubjectKeys: [key]), MaxEntriesPerSource, ct).ConfigureAwait(false) ?? []).ToList();
         if (rows.Count == 0)
         {
             return 0;

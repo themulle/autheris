@@ -493,7 +493,8 @@ public sealed partial class DeclarativeConsentApplyService(
                         ActorSid = actorSid,
                         TargetTable = tableId.ToString(),
                         Decision = "APPLIED",
-                        DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { Version = manifest.Version, Update = "description", DescriptionLength = length, DescriptionSha256Prefix = prefix, ProposalId = proposalId })                    });
+                        DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { Version = manifest.Version, Update = "description", DescriptionLength = length, DescriptionSha256Prefix = prefix, ProposalId = proposalId })
+                    });
 
                     details.Add($"{(dryRun ? "[DryRun] Would update" : "Updated")} description for '{tableId}' -> '{policy.GranteeRef}'.");
                     diff.Add(DiffEntry(DeclarativeDiffAction.Update, policy, tableId, description));
@@ -588,7 +589,8 @@ public sealed partial class DeclarativeConsentApplyService(
                     DescriptionLength = fingerprintLength,
                     DescriptionSha256Prefix = fingerprintPrefix,
                     ProposalId = proposalId
-                })            });
+                })
+            });
 
             applied++;
             details.Add($"{(dryRun ? "[DryRun] Would apply" : "Applied")} policy for '{tableId}' -> '{policy.GranteeRef}'.");
@@ -738,7 +740,8 @@ public sealed partial class DeclarativeConsentApplyService(
                             Reason = PrunedByManifestReason,
                             ManifestSha256 = manifestSha256,
                             ProposalId = proposalId
-                        })                    });
+                        })
+                    });
                 }
             }
         }

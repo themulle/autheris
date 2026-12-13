@@ -143,7 +143,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             return new DepositDocResult(
                 Success: false,
                 ChunkId: null,
-                Message: "Forbidden: Depositing documentation for global application requires ClusterAdmin role.",
+                Message: "Forbidden: Depositing documentation for global application requires GatewayAdmin role.",
                 ErrorCode: "FORBIDDEN");
         }
 
@@ -183,7 +183,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             return new DepositDocResult(
                 Success: false,
                 ChunkId: null,
-                Message: "Forbidden: Depositing documentation for global application requires ClusterAdmin role.",
+                Message: "Forbidden: Depositing documentation for global application requires GatewayAdmin role.",
                 ErrorCode: "FORBIDDEN");
         }
 
@@ -251,7 +251,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             return new DepositDocResult(
                 Success: false,
                 ChunkId: null,
-                Message: "Forbidden: Depositing documentation for global application requires ClusterAdmin role.",
+                Message: "Forbidden: Depositing documentation for global application requires GatewayAdmin role.",
                 ErrorCode: "FORBIDDEN");
         }
 
@@ -330,7 +330,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
                 ErrorCode: null,
                 AuthorSid: writer.AuthorSid,
                 Version: 1,
-                UpdatedAt: now));
+                UpdatedAt: now) { IsUserContent = false });
         }
 
         long? lastOfficialVersion = null;
@@ -471,7 +471,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             sourcePath,
             ct).ConfigureAwait(false);
 
-        if (record.AuthorSid is null && string.IsNullOrWhiteSpace(record.ErrorCode) && !record.DiscoveryHidden)
+        if (record.AuthorSid is null && string.IsNullOrWhiteSpace(record.ErrorCode) && !record.DiscoveryHidden && !record.IsUserContent)
         {
             return chunks;
         }
@@ -488,7 +488,8 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             {
                 AuthorSid = record.AuthorSid,
                 DiscoveryHidden = record.DiscoveryHidden,
-                ErrorCodes = errorCodes
+                ErrorCodes = errorCodes,
+                IsUserContent = record.IsUserContent
             });
         }
 

@@ -22,3 +22,5 @@ Reading Parquet data files is not implemented; see the connector guide for the c
 
 ### Negative / Risks
 - Large historical snapshots can increase metadata load times. Mitigation: caching of parsed table metadata (`MetadataCacheTtlMinutes`).
+
+> **Addendum 2026-12-13 (#1851):** the mandatory tenant column predicate and the tenant context of scans are removed (single governance domain); scans apply the caller's row filters and column masks.

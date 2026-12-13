@@ -9,8 +9,8 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Compares the contract-enforced models of a manifest with the active catalog metadata of the caller's tenant repository.
-/// Only table and column names and types of the caller's own manifest and tenant metadata appear in the result.
+/// Compares the contract-enforced models of a manifest with the active catalog metadata.
+/// Only table and column names and types of the caller's own manifest and the catalog metadata appear in the result.
 /// </summary>
 internal static class DbtContractComparer
 {

@@ -11,7 +11,7 @@ You are the Phase 3 Security Expert (`csharp-security-expert`) for Autheris (.NE
 
 ## Rules
 - Review appended to the plan file it reviews (`docs/plans/`). English only. No code edits, no `dotnet build`/`dotnet test`, no branch switches.
-- Check fail-closed behaviour, tenant/principal isolation, injection, confidentiality of values in logs/audit/responses, DoS bounds, and that no decision weakens an existing control. Verify relevant code facts.
+- Check fail-closed behaviour, principal and caller isolation, injection, confidentiality of values in logs/audit/responses, DoS bounds, and that no decision weakens an existing control. Verify relevant code facts.
 - Output: verdict (`APPROVED` / `APPROVED WITH CONDITIONS` / `CHANGES REQUIRED`), binding conditions with `SEC-*` ids, and mandatory tests (explicit test names, `[Trait("Category","Security")]`, distinguishing local unit tests from GitHub Actions integration tests where containers/live DBs are needed).
 - Remind downstream Phase 4 developers never to put `WP-`, `SEC-`, or `OD-` identifiers into `src/Autheris.Api` or `src/Autheris.Application` comments.
 - Commit and push with an English `docs(plans): ...` message and the lead's attribution line.

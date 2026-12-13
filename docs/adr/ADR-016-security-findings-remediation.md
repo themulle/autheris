@@ -34,3 +34,5 @@ An external security code review identified five specific weaknesses:
 - The cross-tenant bypass is eliminated: tenant identities are anchored in identity provider claims.
 - No discrepancies remain between options validation and scheme registration.
 - Better transparency in the audit trail through structured secret resolution logs.
+
+> **Addendum 2026-12-13 (#1851):** tenants are removed; tenant claims are no longer emitted or evaluated, and any `X-Tenant-ID` header is rejected before authentication with 400 `TENANT_HEADER_NOT_SUPPORTED`.

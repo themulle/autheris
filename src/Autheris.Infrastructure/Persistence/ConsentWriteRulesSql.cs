@@ -21,9 +21,9 @@ internal static class ConsentWriteRulesSql
 
     public const string InsertWriteRuleSql =
         @"INSERT INTO CONSENT_WRITE_RULES (
-            id, tenant_id, consent_id, operation, row_scope, row_filter_json, max_rows_per_statement, columns_json
+            id, consent_id, operation, row_scope, row_filter_json, max_rows_per_statement, columns_json
         ) VALUES (
-            @id, @tenantId, @consentId, @op, @scope, @rowFilterJson, @maxRows, @colsJson)";
+            @id, @consentId, @op, @scope, @rowFilterJson, @maxRows, @colsJson)";
 
     private sealed record PersistedRequestedWriteRulesEnvelope(
         bool IncludeReadAccess,
@@ -72,6 +72,7 @@ internal static class ConsentWriteRulesSql
         {
             return;
         }
+
         foreach (var rule in consent.WriteRules)
         {
             var ruleId = rule.Id == Guid.Empty ? Guid.NewGuid() : rule.Id;
@@ -82,7 +83,6 @@ internal static class ConsentWriteRulesSql
             cmd.Transaction = tx;
             cmd.CommandText = InsertWriteRuleSql;
             cmd.AddBound("@id", ruleId.ToString());
-            cmd.AddBound("@tenantId", tenantIdStr);
             cmd.AddBound("@consentId", consent.Id.ToString());
             cmd.AddBound("@op", (int)rule.Operation);
             cmd.AddBound("@scope", (int)rule.RowScope);

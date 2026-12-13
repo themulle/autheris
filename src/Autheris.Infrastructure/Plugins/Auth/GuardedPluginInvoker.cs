@@ -54,10 +54,6 @@ public sealed class GuardedPluginInvoker : IDisposable
         using var activity = AuthPluginDiagnostics.ActivitySource.StartActivity($"auth.plugin.{extensionPoint}");
         activity?.SetTag("plugin.name", pluginName);
         activity?.SetTag("plugin.extension_point", extensionPoint);
-        if (!string.IsNullOrEmpty(tenant))
-        {
-            activity?.SetTag("tenant", tenant);
-        }
 
         long startTimestamp = _timeProvider.GetTimestamp();
         string outcome = "success";

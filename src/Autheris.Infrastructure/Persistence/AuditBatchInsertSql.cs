@@ -4,7 +4,7 @@ namespace Autheris.Infrastructure.Persistence;
 
 /// <summary>
 /// builds the multi-row<c>INSERT</c> of audit rows shared by the three governance repositories. Parameter names are
-/// <c>@name0..@nameN</c> per row; the statement size is bounded (13 parameters per row, well below the 2,100-parameter limit of SQL Server).
+/// <c>@name0..@nameN</c> per row; the statement size is bounded (12 parameters per row, well below the 2,100-parameter limit of SQL Server).
 /// The chain hashes are computed in memory before the rows are written, so the statement shape never influences the chain.
 /// </summary>
 internal static class AuditBatchInsertSql
@@ -12,7 +12,7 @@ internal static class AuditBatchInsertSql
     internal const int MaxRowsPerStatement = 100;
 
     private static readonly string[] ParameterNames =
-        ["id", "occ", "event", "actor", "target", "col", "dec", "trace", "det", "prev", "hash", "tenantId", "seq"];
+        ["id", "occ", "event", "actor", "target", "col", "dec", "trace", "det", "prev", "hash", "seq"];
 
     internal static string Build(int rows, string table = "AUDIT_LOG_ENTRIES")
     {
@@ -22,7 +22,7 @@ internal static class AuditBatchInsertSql
         }
 
         var sb = new StringBuilder(128 + rows * 96);
-        sb.Append("INSERT INTO ").Append(table).Append(" (id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq) VALUES ");
+        sb.Append("INSERT INTO ").Append(table).Append(" (id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq) VALUES ");
         for (int r = 0; r < rows; r++)
         {
             if (r > 0)

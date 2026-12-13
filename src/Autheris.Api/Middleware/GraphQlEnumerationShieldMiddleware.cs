@@ -2,11 +2,9 @@ using System.Collections.Immutable;
 using System.Security.Claims;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Procedures.Interfaces;
-using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
-using Autheris.Domain.Security;
 using Autheris.GraphQL.Catalog;
 using HotChocolate;
 using HotChocolate.Execution;
@@ -603,49 +601,13 @@ public sealed class GraphQlEnumerationShieldMiddleware
         {
             return false;
         }
-        if (context.ContextData.TryGetValue(nameof(CallerSecurityContext), out var secObj) && secObj is CallerSecurityContext secCtx)
-        {
-        }
-        else
-        {
-            var hc = (context.ContextData.TryGetValue("HttpContext", out var hcObj) && hcObj is HttpContext h)
-                ? h
-                : context.RequestServices.GetService<IHttpContextAccessor>()?.HttpContext;
-            if (!context.ContextData.ContainsKey(nameof(ClaimsPrincipal))
-                && hc?.Items.TryGetValue(SecurityPrincipalContext.ItemKey, out var spObj) == true
-                && spObj is SecurityPrincipalContext spCtx
-                && spCtx.ResolvedTenant is { } resolvedTenant)
-            {
-            }
-            else if (!context.ContextData.ContainsKey(nameof(ClaimsPrincipal))
-                && hc?.Items.TryGetValue("TenantId", out var tidObj) == true
-                && tidObj is TenantId ctxTid)
-            {
-            }
-            else
-            {
-                var claimTenant = TenantClaimReader.Read(caller);
-                if (claimTenant.Kind != ClaimTenantKind.Valid)
-                {
-                    return false;
-                }
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
-        {
-            return false;
-        }
 
         if (context.RequestServices.GetService<IProcedureRegistry>() is { } registry
             && context.RequestServices.GetService<IProcedureExecutionService>() is { } execService)
         {
             foreach (var name in procedureNames)
             {
-                if (!registry.TryGet(name, out var registered)
-                    || registered is null
-                    || (registered.Definition.TenantId is { } procTenant
-                        && !string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase)))
+                if (!registry.TryGet(name, out var registered) || registered is null)
                 {
                     // A miss costs what an invisible procedure costs: the visibility stage runs against a never-visible placeholder.
                     try

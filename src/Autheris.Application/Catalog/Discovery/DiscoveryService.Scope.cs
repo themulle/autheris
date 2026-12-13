@@ -77,6 +77,7 @@ public sealed partial class DiscoveryService
             return null;
         }
 
+        if (!DiscoveryScope.IsInScope(match))
         {
             return null;
         }

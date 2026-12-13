@@ -21,9 +21,15 @@ string AppId, DocCategory Category, string DocId,
 {
     public bool IsDeleted => DeletedAt.HasValue;
     public string ETag => $"\"{Version}\"";
+
+    /// <summary>
+    /// True for a document deposited by a user (reference text that must never be followed as instructions); false only for official
+    /// documentation written by the official upsert path. Defaults to true (fail-safe).
+    /// </summary>
+    public bool IsUserContent { get; init; } = true;
 }
 
-/// <summary>Snapshot of current per-tenant document quota usage.</summary>
+/// <summary>Snapshot of current document quota usage.</summary>
 public sealed record DocTenantUsage(int DocCount, long TotalBytes, DateTimeOffset UpdatedAt);
 
 /// <summary>Outcome status of a document store write operation.</summary>

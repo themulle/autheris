@@ -10,11 +10,10 @@ using HotChocolate.Language;
 using RequestDelegate = HotChocolate.Execution.RequestDelegate;
 
 /// <summary>
-/// Data product root fields and types are addressed by tenant-neutral names (<c>products_&lt;schema&gt;_&lt;name&gt;</c>), resolved per request for
-/// the server-resolved tenant against the one shared schema. Runs after parsing and before validation on every request (document cache hits
-/// included): it rewrites the document with <see cref="ProductGraphQlDocumentTranslator"/>, gives a rewritten document a tenant-scoped id so
-/// that neither the document cache nor the operation cache can hand it to another tenant, and renders error texts with client names.
-/// A neutral name of another tenant is not rewritten, so it fails like any unknown name.
+/// Data product root fields and types are addressed by neutral names (<c>products_&lt;schema&gt;_&lt;name&gt;</c>), resolved per request for
+/// the governance domain's products against the one shared schema. Runs after parsing and before validation on every request (document cache
+/// hits included): it rewrites the document with <see cref="ProductGraphQlDocumentTranslator"/>, gives a rewritten document a scoped id so
+/// that the document cache and the operation cache never mix it up with the client text, and renders error texts with client names.
 /// </summary>
 public sealed class ProductNameTranslationMiddleware(RequestDelegate next)
 {
@@ -36,16 +35,16 @@ public sealed class ProductNameTranslationMiddleware(RequestDelegate next)
             return;
         }
 
-        var tenantNames = names.ForTenant();
-        var translated = ProductGraphQlDocumentTranslator.Translate(document, names, tenantNames, context.Schema);
-        var scope = new ProductGraphQlNameScope(names, tenantNames, translated.Placeholders);
+        var domainNames = names.ForTenant();
+        var translated = ProductGraphQlDocumentTranslator.Translate(document, names, domainNames, context.Schema);
+        var scope = new ProductGraphQlNameScope(names, domainNames, translated.Placeholders);
         context.ContextData[ProductGraphQlNameScope.ContextKey] = scope;
 
         if (translated.Changed)
         {
-            // The rewritten document depends on the tenant: it is cached (and its operation compiled) only under a tenant-scoped id, never
-            // under the hash of the client text. A document with placeholders never validates and is therefore never cached.
-            var scopeKey = translated.Placeholders.Count > 0 ? Guid.NewGuid().ToString("N") : TenantScopeKey(tenantNames);
+            // The rewritten document is cached (and its operation compiled) only under a scoped id, never under the hash of the client
+            // text. A document with placeholders never validates and is therefore never cached.
+            var scopeKey = translated.Placeholders.Count > 0 ? Guid.NewGuid().ToString("N") : domainNames.ScopeKey;
             info.Document = translated.Document;
             var scopedId = string.Concat(info.Id.Value ?? string.Empty, "_", scopeKey);
             info.Id = new OperationDocumentId(scopedId);
@@ -62,8 +61,6 @@ public sealed class ProductNameTranslationMiddleware(RequestDelegate next)
             context.Result = scope.MapErrors(result);
         }
     }
-
-    private static string TenantScopeKey(ProductGraphQlTenantNames tenant) => tenant.ScopeKey;
 
     /// <summary>The catalog model the executing schema was built from (any catalog root field carries it), or null.</summary>
     internal static CatalogSchemaModel? ModelOf(ISchemaDefinition? schema)

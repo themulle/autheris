@@ -10,7 +10,6 @@ using Autheris.Application.Streaming.Services;
 public static class GraphQlGateErrorCodes
 {
     public const string NotAuthenticated = "AUTH_NOT_AUTHENTICATED";
-    public const string TenantMismatch = "AUTH_TENANT_MISMATCH";
     public const string GroupsDegraded = "AUTH_GROUPS_DEGRADED";
     public const string TokenExpired = "AUTH_TOKEN_EXPIRED";
     public const string TokenRevoked = "AUTH_TOKEN_REVOKED";
@@ -23,7 +22,7 @@ public static class GraphQlGateErrorCodes
     /// <summary>Every code of this class.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        NotAuthenticated, TenantMismatch, GroupsDegraded, TokenExpired, TokenRevoked,
+        NotAuthenticated, GroupsDegraded, TokenExpired, TokenRevoked,
         TableInQuarantine, FieldPermanentlyDecommissioned, UpgradeRequired, CdcResyncRequired, TokenRevocationUnavailable
     ];
 
@@ -31,7 +30,6 @@ public static class GraphQlGateErrorCodes
     public static string FixedMessage(string code) => code switch
     {
         NotAuthenticated => "An authenticated identity is required.",
-        TenantMismatch => "The requested tenant does not match the tenant of the caller.",
         GroupsDegraded => "The group resolution of the caller expired or is degraded. Sign in again.",
         TokenExpired => "The authentication token expired.",
         TokenRevoked => "The authentication token was revoked.",

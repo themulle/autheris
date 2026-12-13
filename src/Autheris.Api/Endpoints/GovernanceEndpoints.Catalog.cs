@@ -20,12 +20,13 @@ public static partial class GovernanceEndpoints
 {
     internal static async Task<IResult> IngestOpenApiAsync(HttpContext context, IOpenApiIngestionUseCase ingestionUseCase)
     {
-        // Role first: an unprivileged caller gets 403 before any tenant resolution (a malformed tenant claim throws) or body read.
+        // Role first: an unprivileged caller gets 403 before the body is read.
         if (!ingestionUseCase.HasPublishRole(context.User))
         {
             return ApiProblems.Forbidden(httpContext: context);
         }
-        var isClusterAdmin = EndpointSecurity.IsGatewayAdmin(context.User);
+
+        var isGatewayAdmin = EndpointSecurity.IsGatewayAdmin(context.User);
 
         string? domain = context.Request.Query.TryGetValue("domain", out var dVal) && !string.IsNullOrWhiteSpace(dVal)
             ? dVal.ToString()
@@ -36,7 +37,7 @@ public static partial class GovernanceEndpoints
             : null;
 
         // Reject before the body is read; IngestAsync re-checks the same authorization.
-        if (!ingestionUseCase.IsAuthorized(context.User, isClusterAdmin, domain))
+        if (!ingestionUseCase.IsAuthorized(context.User, isGatewayAdmin, domain))
         {
             return ApiProblems.Forbidden(httpContext: context);
         }
@@ -53,7 +54,7 @@ public static partial class GovernanceEndpoints
         }
 
         var outcome = await ingestionUseCase.IngestAsync(
-            context.User, isClusterAdmin, domain, baseUrl, json, context.TraceIdentifier, context.RequestAborted);
+            context.User, isGatewayAdmin, domain, baseUrl, json, context.TraceIdentifier, context.RequestAborted);
         return outcome.Kind switch
         {
             OpenApiIngestionOutcomeKind.Forbidden => ApiProblems.Forbidden(httpContext: context),
@@ -177,7 +178,7 @@ public static partial class GovernanceEndpoints
         }
     }
 
-    /// <summary>Amendment 6: a manifest proposal with its diff per grant (IT administration or Data Governance of the tenant).</summary>
+    /// <summary>Amendment 6: a manifest proposal with its diff per grant (IT administration or Data Governance).</summary>
     internal static async Task<IResult> GetManifestProposalAsync(HttpContext context, Guid id, [Microsoft.AspNetCore.Mvc.FromServices] ManifestProposalService proposals, CancellationToken ct)
     {
         try

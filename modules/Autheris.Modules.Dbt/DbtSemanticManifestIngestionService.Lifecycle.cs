@@ -18,7 +18,7 @@ public sealed partial class DbtSemanticManifestIngestionService
     internal const int MaxReportedRemovedModels = 1_000;
 
     /// <summary>
-    /// The base table of every model, resolved with the importer's origin visibility and the dbt database mapping; <c>null</c> without a
+    /// The base table of every model, resolved with the dbt database mapping; <c>null</c> without a
     /// catalog. A model missing from the result did not resolve.
     /// </summary>
     private async Task<Dictionary<string, TableMetadata>?> ResolveModelBaseTablesAsync(
@@ -31,7 +31,6 @@ public sealed partial class DbtSemanticManifestIngestionService
         }
 
         var result = new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase);
-        var isVisible = await BuildOriginVisibilityAsync(ct).ConfigureAwait(false);
         var resolver = new SemanticBaseTableResolver(_tableRepository, _databaseMappings);
         foreach (var model in manifest.SemanticModels)
         {
@@ -40,7 +39,7 @@ public sealed partial class DbtSemanticManifestIngestionService
                 continue;
             }
 
-            if (await resolver.TryResolveAsync(model, isVisible, ct).ConfigureAwait(false) is { } table)
+            if (await resolver.TryResolveAsync(model, ct: ct).ConfigureAwait(false) is { } table)
             {
                 result[model.Name] = table;
             }
@@ -119,8 +118,8 @@ public sealed partial class DbtSemanticManifestIngestionService
     }
 
     /// <summary>
-    /// The importing tenant's active virtual tables whose model is not in <paramref name="manifest"/>, ordered by name. Only the tenant's
-    /// own semantic schema is read; another tenant's virtual tables are never candidates.
+    /// The active virtual tables whose model is not in <paramref name="manifest"/>, ordered by name. Only the semantic schema of the
+    /// governance domain is read.
     /// </summary>
     private async Task<IReadOnlyList<TableMetadata>> FindRemovedModelsAsync(DbtSemanticManifest manifest, CancellationToken ct)
     {
@@ -212,8 +211,8 @@ public sealed partial class DbtSemanticManifestIngestionService
             foreach (var table in deactivated)
             {
                 var product = await _productRepository.GetProductAsync(
-SemanticVirtualTables.Domain, table.Identifier.TableName.Trim().ToLowerInvariant(), ct).ConfigureAwait(false);
-                if (product is { Kind: DataProductKind.SemanticModel, Status: DataProductStatus.Active or DataProductStatus.Stale } && product.Tenant == tenantId)
+                    SemanticVirtualTables.Domain, table.Identifier.TableName.Trim().ToLowerInvariant(), ct).ConfigureAwait(false);
+                if (product is { Kind: DataProductKind.SemanticModel, Status: DataProductStatus.Active or DataProductStatus.Stale })
                 {
                     await _productRepository.ReplaceProductAsync(
                         product with { Status = DataProductStatus.Invalid, Version = product.Version + 1, UpdatedAt = now },
@@ -231,8 +230,7 @@ SemanticVirtualTables.Domain, table.Identifier.TableName.Trim().ToLowerInvariant
         }
 
         _logger.LogInformation(
-            "Semantic manifest import of tenant {TenantId} deactivated {Count} semantic models that left the manifest.",
-            tenantId.Value,
+            "Semantic manifest import deactivated {Count} semantic models that left the manifest.",
             deactivated.Count);
     }
 }

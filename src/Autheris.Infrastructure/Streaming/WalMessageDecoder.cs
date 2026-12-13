@@ -29,7 +29,7 @@ public sealed record WalChange(
 
 /// <summary>
 /// F-CDC-03: Decodes PostgreSQL logical replication messages (pgoutput) into gateway CdcEvents.
-/// Extracts tenant identity, formats qualified table names, and builds before/after states.
+/// Formats qualified table names and builds before/after states.
 /// </summary>
 public sealed class WalMessageDecoder
 {
@@ -61,12 +61,6 @@ public sealed class WalMessageDecoder
         }
 
         var tableId = new TableIdentifier("postgresql", relation.Namespace, relation.RelationName);
-        if (change.After != null)
-        {
-        }
-        if (tenantId == null && change.Before != null)
-        {
-        }
 
         var metadata = new Dictionary<string, string>
         {
@@ -84,20 +78,5 @@ public sealed class WalMessageDecoder
             Timestamp: change.Timestamp,
             Metadata: metadata
         );
-    }
-
-    public static string? ExtractTenantId(IReadOnlyDictionary<string, object?> data)
-    {
-        foreach (var key in data.Keys)
-        {
-            if (string.Equals(key, "tenant_id", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(key, "tenantId", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(key, "tid", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(key, "tenant", StringComparison.OrdinalIgnoreCase))
-            {
-                return data[key]?.ToString();
-            }
-        }
-        return null;
     }
 }

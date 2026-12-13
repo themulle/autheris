@@ -35,7 +35,7 @@ public sealed partial class Mutation
                 .Build());
         }
 
-        // GQL-08: the reload is a cluster-wide side effect, so a tenant-scoped GovernanceAdmin may not trigger it.
+        // GQL-08: the reload is a gateway-wide side effect, so a GovernanceAdmin may not trigger it.
         if (!Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal))
         {
             throw new GraphQLException(ErrorBuilder.New()
@@ -43,13 +43,9 @@ public sealed partial class Mutation
                 .SetMessage("Only cluster administrators may reload the schema.")
                 .Build());
         }
-        try
-        {
-        }
-        catch (Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-        }
 
+        // Review E-10: schema reloads change what the gateway exposes and belong in the audit chain.
+        // Write the required audit record before publishing the gateway-wide reload event (fail closed).
         var entry = new AuditLogEntry
         {
             EventType = "SCHEMA_RELOAD",
@@ -104,38 +100,17 @@ public sealed partial class Mutation
                 .Build());
         }
 
-        // SR-L-23: only the canonical ClusterAdmin (claims-based, never ForwardAuth) or a GovernanceAdmin may synchronise.
-        var isClusterAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
-        if (!isClusterAdmin && Autheris.Domain.Tenancy.TenantClaimReader.Read(principal).Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
-        {
-            throw new GraphQLException(ErrorBuilder.New()
-                .SetCode("UNAUTHORIZED")
-                .SetMessage("No valid tenant in the authentication token.")
-                .Build());
-        }
-
-        if (!isClusterAdmin && !Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin))
+        // SR-L-23: only the GatewayAdmin (claims-based, never ForwardAuth) or a GovernanceAdmin may synchronise.
+        if (!Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal) &&
+            !Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin))
         {
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("FORBIDDEN")
                 .SetMessage("Only governance or cluster administrators may synchronize OpenMetadata.")
                 .Build());
         }
-        if (!isClusterAdmin)
-        {
-            try
-            {
-            }
-            catch (Autheris.Domain.Exceptions.GatewaySecurityException)
-            {
-                throw new GraphQLException(ErrorBuilder.New()
-                    .SetCode("UNAUTHORIZED")
-                    .SetMessage("No valid tenant in the authentication token.")
-                    .Build());
-            }
-        }
 
-        // The module owns the sync; authentication, role and tenant are decided first so only administrators learn whether it is loaded.
+        // The module owns the sync; authentication and role are decided first so only administrators learn whether it is loaded.
         if (!IsServiceRegistered<IOpenMetadataSyncService>(serviceProvider))
         {
             throw UnavailableError("OpenMetadata is not available.");
@@ -185,16 +160,9 @@ public sealed partial class Mutation
                 .Build());
         }
 
-        var isClusterAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
-        if (!isClusterAdmin && !Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin))
+        if (!Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal) &&
+            !Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin))
         {
-            try
-            {
-            }
-            catch (Autheris.Domain.Exceptions.GatewaySecurityException)
-            {
-            }
-
             var denyEntry = new AuditLogEntry
             {
                 EventType = AuditEventTypes.DataCatalogSync,
@@ -219,40 +187,8 @@ public sealed partial class Mutation
                 .SetMessage("Only governance or cluster administrators may synchronize the data catalog.")
                 .Build());
         }
-        if (!isClusterAdmin)
-        {
-            try
-            {
-            }
-            catch (Autheris.Domain.Exceptions.GatewaySecurityException)
-            {
-                var denyEntry = new AuditLogEntry
-                {
-                    EventType = AuditEventTypes.DataCatalogSync,
-                    ActorSid = principal.GetUserSid() ?? new Sid("S-1-5-21-UNKNOWN"),
-                    TargetTable = string.Empty,
-                    Decision = "DENY",
-                    TraceId = Autheris.Application.Common.TraceContextResolver.GetCurrentTraceId(),
-                    DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { dryRun, reason = "InvalidTenant" })
-                };
 
-                if (auditWriter != null)
-                {
-                    await auditWriter.RecordRequiredAsync(denyEntry, ct).ConfigureAwait(false);
-                }
-                else if (auditLog != null)
-                {
-                    await auditLog.RecordAuditEventAsync(denyEntry, ct).ConfigureAwait(false);
-                }
-
-                throw new GraphQLException(ErrorBuilder.New()
-                    .SetCode("FORBIDDEN")
-                    .SetMessage("No valid tenant in the authentication token.")
-                    .Build());
-            }
-        }
-
-        // The catalog client is owned by a module; resolve the sync service only after authentication, role and tenant passed.
+        // The catalog client is owned by a module; resolve the sync service only after authentication and role passed.
         if (!IsServiceRegistered<IDataCatalogClient>(serviceProvider) ||
             !IsServiceRegistered<IDataCatalogSyncService>(serviceProvider))
         {
@@ -267,11 +203,7 @@ public sealed partial class Mutation
             TargetTable = string.Empty,
             Decision = "ALLOW",
             TraceId = Autheris.Application.Common.TraceContextResolver.GetCurrentTraceId(),
-            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                dryRun,
-                scope = restrictToTenant?.Value ?? "cluster"
-            })
+            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { dryRun })
         };
 
         if (auditWriter != null)
@@ -315,7 +247,6 @@ public sealed partial class Mutation
             DetailsJson = System.Text.Json.JsonSerializer.Serialize(new
             {
                 dryRun,
-                scope = restrictToTenant?.Value ?? "cluster",
                 syncedTables = result.SyncedTablesCount,
                 syncedColumns = result.SyncedColumnsCount,
                 maskedColumns = result.MaskedColumnsCount,
@@ -359,7 +290,7 @@ public sealed partial class Mutation
             TargetTable = string.Empty,
             Decision = "ERROR",
             TraceId = Autheris.Application.Common.TraceContextResolver.GetCurrentTraceId(),
-            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { dryRun, scope = restrictToTenant?.Value ?? "cluster", outcome })
+            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { dryRun, outcome })
         };
 
         try

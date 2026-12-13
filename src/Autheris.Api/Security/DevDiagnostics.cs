@@ -25,8 +25,6 @@ public static class DevDiagnostics
         };
         problem.Extensions["user"] = user.Identity?.Name;
         problem.Extensions["sid"] = user.GetUserSid()?.Value;
-        var tenantClaim = TenantClaimReader.Read(user);
-        problem.Extensions["tenant"] = tenantClaim.Kind == ClaimTenantKind.Valid ? tenantClaim.Tenant.Value : null;
         problem.Extensions["roles"] = user.GetUserRoles().ToList();
         problem.Extensions["traceId"] = context.TraceIdentifier;
 
@@ -102,7 +100,7 @@ public sealed class DevForbiddenDiagnosticsMiddleware(RequestDelegate next)
             await DevDiagnostics.WriteForbiddenAsync(
                 context,
                 $"{context.Request.Method} {context.Request.Path} returned 403 without a reason. " +
-                "Check the role, tenant and ownership checks of this endpoint against the caller identity below.")
+                "Check the role and ownership checks of this endpoint against the caller identity below.")
                 .ConfigureAwait(false);
         }
     }

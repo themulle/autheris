@@ -58,11 +58,11 @@ Notes:
 - A direct database change **bypasses the audit chain**: no `CONSENT_REVOKED` event is written and nothing is published on the Redis channels. Document the intervention manually (ticket, who, when) and write the audit event as soon as the API is available again. Never edit `AUDIT_LOG_ENTRIES`; it is hash-chained and (PostgreSQL) append-only.
 - Nodes pick up the change through the epoch check. After the update, verify with a test query from an affected account that access is `FORBIDDEN`; if a node still serves the old decision, restart it.
 - Token revocations (compromised tokens) are not stored in the governance database; use `POST /api/v1/admin/tokens/revoke`.
-- Revoking tokens across tenants requires a canonical `ClusterAdmin`; tenant administrators revoke only inside their own tenant.
+- A revocation by a `GatewayAdmin` covers every token of the subject. A revocation by any other administrator never matches a token that carries `GatewayAdmin`; have a `GatewayAdmin` revoke those.
 
 ---
 
-> **Scope of an emergency revocation (review R4-3):** a `GovernanceAdmin` revokes only within their own tenant scope, and the response names it (`scope: tenant`, `tenant`). Tokens of the same subject that carry a different tenant claim (for example Entra `tid` versus the legacy single tenant) stay valid. For a compromised identity that may appear under several tenants, have a **ClusterAdmin** revoke globally.
+> **Scope of an emergency revocation (review R4-3):** the response names the scope of the revocation. A `GatewayAdmin` revokes globally (`scope: global`). A `GovernanceAdmin` without `GatewayAdmin` writes a non-admin revocation (`scope: non-admin`) that never matches a token of a `GatewayAdmin`; for a compromised administrator identity, have a **GatewayAdmin** revoke it.
 
 ## 2. Rolling Updates & Zero-Downtime Drain
 
@@ -135,10 +135,12 @@ Once Redis connectivity is restored:
 
 ### 4.1 Verification Principle
 Every row of `AUDIT_LOG_ENTRIES` carries:
-- `id`, `occurred_at` (ISO-8601 `O` format), `event_type`, `actor_sid`, `target_table`, `target_column`, `decision`, `trace_id`, `details_json`, `tenant_id`
+- `id`, `occurred_at` (ISO-8601 `O` format), `event_type`, `actor_sid`, `target_table`, `target_column`, `decision`, `trace_id`, `details_json`
 - `seq`: gap-free sequence number starting at 1
 - `prev_hash`: `entry_hash` of the preceding row (`GENESIS_` followed by 64 zeros for the first row)
-- `entry_hash`: **HMAC-SHA256** (upper-case hex) with the audit key (secret name `GovernanceDb:AuditHmacKeyVaultRef`, or derived from `DataMasking:HmacSecretKeyVaultRef`) over the payload `v2|<seq>|<id>|<prev_hash>|<occurred_at>|<event_type>|<actor_sid>|<target_table>|<target_column>|<decision>|<trace_id>|<details_json>|<tenant_id>`; inside the text fields `\` and `|` are escaped with a backslash (PostgreSQL additionally escapes line breaks as `\n`/`\r`).
+- `entry_hash`: **HMAC-SHA256** (upper-case hex) with the audit key (secret name `GovernanceDb:AuditHmacKeyVaultRef`, or derived from `DataMasking:HmacSecretKeyVaultRef`) over the payload `v3|<seq>|<id>|<prev_hash>|<occurred_at>|<event_type>|<actor_sid>|<target_table>|<target_column>|<decision>|<trace_id>|<details_json>` (`v3u|...` without the sequence for an unsequenced entry); inside the text fields `\` and `|` are escaped with a backslash (PostgreSQL additionally escapes line breaks as `\n`/`\r`).
+
+Entries written before governance schema step 0004 used the former `v2` layout, which ended with the tenant field. The step verifies the chain before it drops the column; after the step these entries can no longer be re-verified, so export and verify them before the upgrade if you must keep offline evidence (see [Upgrading to the single governance domain](#13-upgrading-to-the-single-governance-domain)).
 
 The hash is keyed. It cannot be recomputed without the key, so a plain SHA-256 script can neither verify nor "repair" the chain. A modified, deleted or reordered row breaks `prev_hash`/`entry_hash`/`seq`. Removal of the **end** of the chain is detected through the signed anchor (`Audit:ChainAnchorPath`); configure it on a different volume/identity than the database.
 
@@ -161,19 +163,21 @@ def verify_audit_chain(dsn):
     conn = psycopg.connect(dsn)
     rows = conn.execute("""
         SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision,
-               trace_id, details_json, prev_hash, entry_hash, seq, tenant_id
+               trace_id, details_json, prev_hash, entry_hash, seq
         FROM audit_log_entries ORDER BY seq ASC""").fetchall()
     print(f"Verifying {len(rows)} audit log records...")
 
     expected_prev = GENESIS
-    for pos, (id_, ts, ev, actor, table, col, dec, trace, details, prev, stored, seq, tenant) in enumerate(rows, start=1):
+    for pos, (id_, ts, ev, actor, table, col, dec, trace, details, prev, stored, seq) in enumerate(rows, start=1):
         if seq is not None and seq != pos:
             raise ValueError(f"Sequence gap at position {pos}: seq {seq}")
         if prev != expected_prev:
             raise ValueError(f"Chain broken at record {pos} ({id_}): expected prev {expected_prev}, got {prev}")
-        payload = f"{id_}|{prev}|{ts}|{esc(ev)}|{esc(actor)}|{esc(table)}|{esc(col)}|{esc(dec)}|{esc(trace)}|{esc(details)}|{esc(tenant)}"
+        payload = f"{id_}|{prev}|{ts}|{esc(ev)}|{esc(actor)}|{esc(table)}|{esc(col)}|{esc(dec)}|{esc(trace)}|{esc(details)}"
         if seq is not None:
-            payload = f"v2|{seq}|{payload}"
+            payload = f"v3|{seq}|{payload}"
+        else:
+            payload = f"v3u|{payload}"
         calc = hmac.new(KEY, payload.encode("utf-8"), hashlib.sha256).hexdigest().upper()
         if not hmac.compare_digest(calc, stored.upper()):
             raise ValueError(f"Tamper detected at record {pos} ({id_})")
@@ -197,16 +201,16 @@ The script cannot check the anchor signature or a truncated tail; compare the la
 
 A run that cannot complete (database unreachable) is logged as an error and is **not** reported as a violation. The monitor does not replace an external anchor on separate WORM storage; an attacker who can restore database and anchor together is still not detected (see threat model, known limitations).
 
-Audit events written for the approval workflow: `CONSENT_APPROVAL_STEP`, `CONSENT_REQUEST_REJECTED`, `CONSENT_GRANTED` (actor = approver/creator), `CONSENT_REVOKED` (with tenant), `CONSENT_EXPIRY_EXTENDED`, `REBAC_TUPLE_ADDED`, `REBAC_TUPLE_REMOVED`, `SCHEMA_RELOAD`.
+Audit events written for the approval workflow: `CONSENT_APPROVAL_STEP`, `CONSENT_REQUEST_REJECTED`, `CONSENT_GRANTED` (actor = approver/creator), `CONSENT_REVOKED`, `CONSENT_EXPIRY_EXTENDED`, `REBAC_TUPLE_ADDED`, `REBAC_TUPLE_REMOVED`, `SCHEMA_RELOAD`.
 
 ### 4.y PostgreSQL schema: duplicate ITSM tickets (review PG-12)
 
-The schema creates `ux_consent_requests_ticket` (unique per tenant and `itsm_ticket_id`). If the DDL fails on an existing database, find the duplicates first and resolve them (keep one request, clear the ticket id on the others):
+The schema creates `ux_consent_requests_ticket` (unique per `itsm_ticket_id`). If the DDL fails on an existing database, find the duplicates first and resolve them (keep one request, clear the ticket id on the others):
 
 ```sql
-SELECT COALESCE(tenant_id, ''), itsm_ticket_id, COUNT(*)
+SELECT itsm_ticket_id, COUNT(*)
 FROM CONSENT_REQUESTS WHERE itsm_ticket_id IS NOT NULL
-GROUP BY 1, 2 HAVING COUNT(*) > 1;
+GROUP BY 1 HAVING COUNT(*) > 1;
 ```
 
 ### 4.aa Health probe caching (review R3-4)
@@ -249,7 +253,7 @@ GROUP BY 1, 2 HAVING COUNT(*) > 1;
 
 ### 4.ad Prometheus scrape access (SEC2-09)
 
-`/metrics` requires the `MetricsScrape` policy: the authenticated principal must carry the `MetricsScraper` (or `ClusterAdmin`) role. Any other authenticated caller gets 403, anonymous callers get 401. Grant the scrape identity (for example the service principal behind the ServiceMonitor bearer token) an app role named `MetricsScraper`; there is no configuration switch that relaxes this. The role must come from an authentication scheme that carries roles (JWT, Basic or Kerberos). A ForwardAuth-only deployment cannot be scraped by default: `ClusterAdmin` is never accepted from proxy headers and the default `ForwardAuth.AllowedRoles` does not include `MetricsScraper`; either list `MetricsScraper` in `ForwardAuth.AllowedRoles` for a trusted scrape proxy or scrape through a JWT-capable path.
+`/metrics` requires the `MetricsScrape` policy: the authenticated principal must carry the `MetricsScraper` (or `GatewayAdmin`) role. Any other authenticated caller gets 403, anonymous callers get 401. Grant the scrape identity (for example the service principal behind the ServiceMonitor bearer token) an app role named `MetricsScraper`; there is no configuration switch that relaxes this. The role must come from an authentication scheme that carries roles (JWT, Basic or Kerberos). A ForwardAuth-only deployment cannot be scraped by default: `GatewayAdmin` is never accepted from proxy headers and the default `ForwardAuth.AllowedRoles` does not include `MetricsScraper`; either list `MetricsScraper` in `ForwardAuth.AllowedRoles` for a trusted scrape proxy or scrape through a JWT-capable path.
 
 ### 4.ae Webhook outbox (WP-ARC-A-02)
 
@@ -269,9 +273,9 @@ Reference: F-DATA-07, section 6.
 
 - **Choose one result-routing model.** A result file exists only on the replica that ran the job unless the scratch directory is shared.
   - *Sticky routing* (default Helm layout, node-local `/tmp/autheris-jobs`): configure session affinity on the ingress or load balancer (for example cookie affinity) so a client reaches the same replica for submit, status and download. Without it, downloads of another replica's job answer `503` with `ASYNC_JOB_RESULT_NODE_LOCAL`.
-  - *Shared volume*: mount one ReadWriteMany volume (NFS, Azure Files, CephFS) at the same path on every replica and set `Gateway__AsyncJobs__ScratchDirectory` to that path and `Gateway__AsyncJobs__SharedScratchDirectory=true`. The chart does not provision this volume; add it through your own overlay. Restrict the volume to the gateway pods: it holds governed result files of all tenants.
+  - *Shared volume*: mount one ReadWriteMany volume (NFS, Azure Files, CephFS) at the same path on every replica and set `Gateway__AsyncJobs__ScratchDirectory` to that path and `Gateway__AsyncJobs__SharedScratchDirectory=true`. The chart does not provision this volume; add it through your own overlay. Restrict the volume to the gateway pods: it holds governed result files of all users.
 - **Size the scratch volume.** Results are kept for `RetentionHours` (default 24). Set `tmpVolume.sizeLimit` for the node-local layout; a full volume makes jobs fail.
-- **Capacity limits are per node.** `MaxConcurrentJobs`, `MaxConcurrentJobsPerTenant` and `MaxQueuedJobsPerTenant` apply to each replica; the cluster-wide limit is the per-node value times the replica count. Clients receive `429` (`Retry-After: 30`) at the cap.
+- **Capacity limits are per node.** `MaxConcurrentJobs`, `MaxQueuedJobs` and `MaxActiveJobsPerUser` apply to each replica; the cluster-wide limit is the per-node value times the replica count. Clients receive `429` (`Retry-After: 30`) at the cap.
 - **Cluster state outage.** Submits, and status/result/cancel requests for jobs of other replicas, answer `503` (`Retry-After: 5`). Restore Redis/Garnet; no manual job cleanup is needed.
 - **Node loss and rolling restarts.** Jobs are not resumed. Queued jobs of a stopping pod end `Cancelled` (`autheris_asyncjobs_discarded`); jobs of a crashed pod are reported `Failed` with `job owner node lost` once `MaxTimeoutSeconds + 60 s` have passed since submission. Clients resubmit. Leftover result files are removed by the startup sweeper and the purge loop.
 - **Watch:** `autheris_asyncjobs_running`, `autheris_asyncjobs_pending` (sustained growth means too few slots), `autheris_asyncjobs_cluster_write_failures`, `autheris_asyncjobs_tombstone_check_failures` and `autheris_asyncjobs_subscribe_failures` (remote cancels then take effect only at the owner's next state change).
@@ -590,7 +594,7 @@ CDC webhook delivery is enabled by default (`Gateway:Events:CdcWebhooks:Enabled`
 
 ### 10.1 Datasource Secrets: Key Provisioning and Git-Sync Files
 
-Credentials of HTTP datasources (registration, OpenAPI ingestion, access planning) are stored in the governance database table `datasource_secrets` (`dbo.DATASOURCE_SECRETS` on SQL Server), so they survive restarts and are visible to every replica. Rows hold AES-256-GCM ciphertext only: the stored blob is `nonce[12] | tag[16] | ciphertext`, the key is derived with HKDF-SHA256 from the operator secret below, and the canonical secret reference is the authenticated data, so a row copied to another reference or tenant domain fails authentication. A reference is never overwritten once written. Database dumps and backups contain ciphertext only.
+Credentials of HTTP datasources (registration, OpenAPI ingestion, access planning) are stored in the governance database table `datasource_secrets` (`dbo.DATASOURCE_SECRETS` on SQL Server), so they survive restarts and are visible to every replica. Rows hold AES-256-GCM ciphertext only: the stored blob is `nonce[12] | tag[16] | ciphertext`, the key is derived with HKDF-SHA256 from the operator secret below, and the canonical secret reference is the authenticated data, so a row copied to another reference fails authentication. A reference is never overwritten once written. Database dumps and backups contain ciphertext only.
 
 * **Provisioning the key-encryption key:** provide the secret `datasource-secret-kek` of at least 32 bytes through the configured secret provider (environment variable `DATASOURCE_SECRET_KEK`, a mounted `file:` secret or the vault). Generate it with at least 256 bits of CSPRNG output, for example `openssl rand -base64 48`. Store it outside the governance database and its backups, and never reuse the database password or another secret as key. A low-entropy key can be brute-forced offline from a database dump, so the 32-byte minimum is a floor and not a guarantee.
 * **Fail-closed behaviour:** outside Development, without a usable key (missing, shorter than 32 bytes, or different from the key that wrote a row) registering or resolving a stored datasource secret fails with a generic "Datasource secret storage is unavailable." error and nothing is written. Looking up a reference that has no row never needs the key. Development without a key keeps secrets process-local and logs one warning.
@@ -602,14 +606,77 @@ Credentials of HTTP datasources (registration, OpenAPI ingestion, access plannin
 Usage accounting is configured under `Gateway:UsageAccounting` (`Enabled`, `FlushIntervalSeconds`, `MaxBuckets`, `IncludeGroupPrefixes`, `BillingGroups`, `GroupDisplayNames`, `RetentionDays`, `PurgeBatchSize`, `DefaultPageSize`, `MaxReportRangeDays`, `FailOpenOnStoreFailure`).
 
 * **Retention & automated purge:** daily aggregated rows older than `Gateway:UsageAccounting:RetentionDays` are purged in bounded batches (`Gateway:UsageAccounting:PurgeBatchSize`) by the background usage flush worker without holding long table locks.
-* **User erasure (GDPR Art. 17):** `TenantAdmin` and `ClusterAdmin` callers can erase a user's stored usage attribution records via `DELETE /api/v1/usage/users/{userSid}` (a canonical `ClusterAdmin` selects another tenant with the `X-Tenant-ID` header). Every erasure and every administrative report read is fail-closed audited (`USAGE_DATA_ERASED` / `USAGE_REPORT_READ`) before returning `204`/`200` (`503 USAGE_AUDIT_UNAVAILABLE` if the audit sink fails).
+* **User erasure (GDPR Art. 17):** `GatewayAdmin` callers can erase a user's stored usage attribution records via `DELETE /api/v1/usage/users/{userSid}`. Every erasure and every administrative report read is fail-closed audited (`USAGE_DATA_ERASED` / `USAGE_REPORT_READ`) before returning `204`/`200` (`503 USAGE_AUDIT_UNAVAILABLE` if the audit sink fails).
 
 ## 12. HA Checklist (more than one replica)
 
 The Helm chart refuses to render a release with `replicaCount` above 1 or `autoscaling.enabled=true` unless the items marked "guard" are configured; the guard does not depend on `gateway.production.enforceRequiredSettings`. The messages name the values path only.
 
 * **Redis (guard):** `gateway.redis.enabled=true` with `gateway.redis.existingSecret` and `gateway.redis.configurationSecretKey` set. Shared state, token revocation and rate limits need it; without Redis each replica decides on its own.
-* **Async results (guard):** a result is held by the replica that ran the query. Either mount a dedicated ReadWriteMany claim with `highAvailability.sharedScratch.existingClaim` (recommended: it serves API clients that keep no cookies), or keep `highAvailability.sessionAffinity.enabled=true` (the default). Affinity (Service `ClientIP` plus a Secure, HttpOnly sticky cookie `autheris_affinity` on Traefik or nginx) is a performance hint only: it covers cookie-bearing clients, correctness and security never depend on it. Behind a proxy or NAT all clients share one source IP, which can skew load. The shared claim must be dedicated to this release, not shared with other workloads. All gateway pods run as one UID with `fsGroup` 10001, so tenant separation relies on the per-tenant subdirectory plus the tenant and owner check, not on file permissions. The migration job never mounts the claim.
-* **Git sync:** the apply lock is per process and the commit order is persisted across instances; a short non-atomic window between two instances is accepted. Run one serialised applier per tenant, for example a CI concurrency group per tenant.
+* **Async results (guard):** a result is held by the replica that ran the query. Either mount a dedicated ReadWriteMany claim with `highAvailability.sharedScratch.existingClaim` (recommended: it serves API clients that keep no cookies), or keep `highAvailability.sessionAffinity.enabled=true` (the default). Affinity (Service `ClientIP` plus a Secure, HttpOnly sticky cookie `autheris_affinity` on Traefik or nginx) is a performance hint only: it covers cookie-bearing clients, correctness and security never depend on it. Behind a proxy or NAT all clients share one source IP, which can skew load. The shared claim must be dedicated to this release, not shared with other workloads. All gateway pods run as one UID with `fsGroup` 10001, so result separation relies on the job owner check, not on file permissions. The migration job never mounts the claim.
+* **Git sync:** the apply lock is per process and the commit order is persisted across instances; a short non-atomic window between two instances is accepted. Run one serialised applier, for example a CI concurrency group.
 * **Audit anchor:** a signer key (`gateway.audit.anchor.signerKey`) is recommended; a persistent volume claim for the anchor file must be ReadWriteMany with more than one replica.
 * **Datasource secrets:** stored in the governance database (section 10), visible to every replica; no per-pod state to replicate.
+
+## 13. Upgrading to the single governance domain
+
+Autheris has one governance domain per deployment: there is no tenant dimension in the governance schema, the API, tokens, cursors or configuration. A release that contains governance schema step `0004` converts an existing deployment. Plan the upgrade as a full stop-and-start: old and new replicas cannot run side by side.
+
+### 13.1 Before the upgrade
+
+1. **Remove the former tenancy keys.** Every key below fails startup in every environment, and the error names the replacement:
+
+   | Removed key | Replacement |
+   |---|---|
+   | `Gateway:Tenancy:*`, `Gateway:TenantIsolation:*` | none; delete the sections |
+   | `Gateway:Authentication:ForwardAuth:{TenantHeader,TrustUpstreamTenant,AllowedTenantIds}` | none; the upstream proxy is the admission authority |
+   | `Gateway:Authentication:BasicAuth:Users:*:TenantId` | none |
+   | `Authentication:Realms:Realms:*:{FixedTenantId,TenantClaimName,TenantClaimMapping}` | `Authentication:Realms:Realms:*:Admission:{ClaimName,AllowedValues}` where a realm must admit only some directories or customers |
+   | `Gateway:Federation:TenantHeaderName` | none; subgraph requests carry no tenant header |
+   | `Gateway:DataSources:{RequireTenantColumn,TenantColumnExemptTables}` | none; express row restrictions as per-table row filters (13.4) |
+   | `Gateway:DataSources:Connections:*:Databricks:Auth:{Tenants,FallbackToGlobalPrincipal}` | configure the principal on `Databricks:Auth` |
+   | `Gateway:WebSql:{TenantDataSourceAllowlist,TenantDataSourceAllowlistMode}` | `Gateway:DataSources:Allowlist` |
+   | `Gateway:Webhooks:Subscriptions:*:{TenantId,IsClusterWide}` | `Gateway:Webhooks:Subscriptions:*:IncludePlatformEvents` for platform events |
+   | `Gateway:Catalog:SharedTables` | none; every cataloged table is in scope |
+   | `Gateway:OpenMetadata:{DefaultTenantId,ServiceDatabaseToTenantMap}` | none |
+   | `Gateway:UsageAccounting:Quotas:*:Tenant`, `Gateway:UsageAccounting:InitialTariffs:*:TenantId` | quota scope `Global`; a tariff applies to the whole domain |
+   | `Gateway:CustomQueryPoller:Pollers:*:{TenantColumn,OwnerTenantId}` | none |
+   | `Gateway:Telemetry:IncludeTenant`, `Gateway:Telemetry:Metrics:IncludeTenant` | none; telemetry carries no tenant attribute |
+   | `Gateway:AsyncJobs:MaxConcurrentJobsPerTenant`, `Gateway:AsyncJobs:MaxQueuedJobsPerTenant` | `Gateway:AsyncJobs:MaxConcurrentJobs`, `Gateway:AsyncJobs:MaxQueuedJobs` |
+   | `Gateway:ResourceGroups:{MaxConcurrentPerTenant,MaxConcurrentPerTenantPercent}` | the tier `MaxConcurrency` |
+   | `Gateway:ResourceGroups:MaxPersistentConnectionsPerTenant` | `Gateway:ResourceGroups:MaxPersistentConnections` |
+   | `Gateway:GraphQL:MaxSubscriptionsPerTenant` | `Gateway:GraphQL:MaxSubscriptions` |
+   | `Gateway:DuckDbOlap:MaxConcurrentQueriesPerTenant` | `Gateway:DuckDbOlap:MaxConcurrentQueries` |
+   | `Docs:Quota:MaxDocumentsPerTenant`, `Docs:Quota:MaxBytesPerTenant` | `Docs:Quota:MaxDocuments`, `Docs:Quota:MaxBytes` |
+
+   The former per-tenant limits are now global limits for the whole deployment; size them for all callers together. A workforce realm and a customer realm (Entra External ID, Azure AD B2C, Customer) configured together additionally need `Authentication:Realms:AllowMixedAudiences=true`; both then share the one governance domain.
+2. **Remap roles in the identity provider.** `GatewayAdmin` replaces `ClusterAdmin` and `TenantAdmin`. The names `TenantAdmin`, `PlatformAdmin` and `ClusterAdmin` stay accepted as aliases of `GatewayAdmin`, so existing app roles keep working, but a former tenant administrator now administers the whole deployment: review who holds these roles. `GatewayAdmin` implies neither `GovernanceAdmin` nor the filter, caller-attribute, data-product, deputy-sync or consent-reviewer roles. Prefixed role values (`<tenant>:Role`) grant nothing; issue `DataProductAdmin`, `DataProductSync`, `DeputySync` and every other role unprefixed. Step `0004` rewrites `ClusterAdmin` and `TenantAdmin` entries of `FUNCTIONAL_RIGHT_MAPPINGS` to `GatewayAdmin`.
+3. **Clients.** A request with an `X-Tenant-ID` header is rejected before authentication with 400 `TENANT_HEADER_NOT_SUPPORTED` (only the Envoy ext_authz check route forwards the header of the checked request and is exempt). Remove the header from clients and proxies before the upgrade. Page tokens, list and change cursors issued by the old version are rejected as expired; clients restart their pagination.
+4. **Back up the governance database** and, if offline evidence of the audit trail and the grant records is required, export and verify them now: entries written before step `0004` used a layout with a tenant field and cannot be re-verified after the step (section 4.1).
+
+### 13.2 Governance schema step 0004 and its precondition
+
+Step `0004` drops the tenant columns from every governance table, rebuilds the keys without them, gives the former per-tenant singleton tables a constant key, turns tenant-scoped classifications into `local` ones (a tenant definition overrides the global one with the same code) and stores the former tenant id (or `default`) in the new table `governance_domain`. That value is used only to keep identities derived before the upgrade stable (the semantic virtual table schema, webhook secrets encrypted before the upgrade); do not edit it.
+
+Before the first statement a fail-closed precondition runs in the step transaction. The step is refused with `GOVERNANCE_MULTI_TENANT_DATA` and nothing is executed when
+
+- the governance tables hold data of more than one tenant (the reserved platform bucket, `*` and empty values do not count), or
+- a key rebuilt without the tenant column would hold duplicates.
+
+The error names the tables, keys and counts and lists at most ten tenant ids. When it fails:
+
+1. The old schema is unchanged; restart the previous release against it if you need service back.
+2. Decide per extra tenant: move it to a deployment of its own (restore a copy of the database for it and delete the other tenants' rows there), or export and delete its governance data in this database.
+3. For a key collision, remove or rename the duplicate rows listed in the error (for example two access profiles with the same id in different tenants).
+4. Rerun `Autheris.Api --migrate-governance` (or start the new build in `Apply` mode). Do not edit `autheris_schema_migrations`.
+
+### 13.3 Redis
+
+Cache keys and token revocation keys no longer contain a tenant. At startup the new version converts tenant-scoped token revocations into non-admin revocations (which never match a `GatewayAdmin` token); startup fails when Redis cannot be read. Old and new versions must not share one Redis: stop every old replica before the first new replica starts, and do not roll back to the old version against the converted Redis (flush it if you must).
+
+### 13.4 Behaviour that changes for existing data
+
+- **Automatic tenant-column filter removed.** The gateway no longer adds a tenant predicate to reads of customer tables, forces the tenant column on DML or writes a tenant session context value, and `{{tenant}}` in a virtual filter is rejected at validation and compile. There is no replacement setting: every row restriction that relied on the tenant column must be expressed as a per-table row filter (access-profile row scope, consent row scope or virtual filter) before the upgrade, or the rows become visible to every caller with access to the table. Per-table row filters, virtual filters and caller attribute predicates are unchanged.
+- **Webhook subscriptions.** A subscription receives every matching event of the deployment. A subscription that had no tenant and was not cluster-wide received no events before; it now receives them. Review and delete such dormant subscriptions before the upgrade. Platform events reach only subscriptions with `IncludePlatformEvents=true`.
+- **Payloads.** REST, WebSQL, GraphQL, OData, MCP, audit export, webhook and CloudEvents payloads no longer carry `tenantId` / `tenant` (the CloudEvents `tenantid` extension is gone). Consumers that read these members must be updated.
+- **Routes.** `POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision` and `DELETE /api/v1/docs/tenants/{tenantId}` are removed; `GET /api/v1/usage/tenant` is `GET /api/v1/usage/summary`; `POST /api/v1/products/sync/webhook/{tenant}` is `POST /api/v1/products/sync/webhook` (the old route answers only for the former tenant id stored in `governance_domain`).

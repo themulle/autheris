@@ -190,7 +190,6 @@ public sealed class SeparationOfDutiesService(
         var members = new HashSet<Sid>(decider.GroupSids);
         if (request.RequestedGranteeType == GranteeType.Group && _groupStore is not null)
         {
-
             var realmId = ResolveRealmId(decider.Principal, decider.UserSid, decider, _realmRegistry);
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             AddLookupKey(keys, decider.UserSid.Value);

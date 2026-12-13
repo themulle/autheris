@@ -6,7 +6,7 @@
 
 ## 1. Overview & Problem Statement
 
-Modern microservice architectures rely on service meshes such as **Istio** or **Envoy Proxy** to enforce ingress traffic policies, mutual TLS (mTLS), and service-to-service communication. However, delegating complex data governance decisions (multi-tenant ReBAC, consent matching, and column-level authorization) directly inside distributed Envoy sidecars is impractical due to policy sprawl and cache invalidation challenges.
+Modern microservice architectures rely on service meshes such as **Istio** or **Envoy Proxy** to enforce ingress traffic policies, mutual TLS (mTLS), and service-to-service communication. However, delegating complex data governance decisions (ReBAC, consent matching, and column-level authorization) directly inside distributed Envoy sidecars is impractical due to policy sprawl and cache invalidation challenges.
 
 **F-ARCH-11** integrates Autheris as an official **External Authorization Provider (`ext_authz`)** for Envoy and Istio. When an Envoy sidecar or ingress gateway intercepts an incoming HTTP request across the mesh, it queries Autheris over the standard Envoy `ext_authz` HTTP protocol (`/api/v1/envoy/check/{**originalPath}`). Autheris evaluates the end-user's token, checks ReBAC/ABAC policies, and returns either `200 OK` (with enriched response headers) or `403 Forbidden`.
 
@@ -17,7 +17,7 @@ Modern microservice architectures rely on service meshes such as **Istio** or **
 - **Centralized Zero-Trust Mesh Policy**: Unifies authorization across REST microservices, GraphQL gateways, and Trino/WebSQL analytics through a single centralized Policy Decision Point (PDP).
 - **Prevention of Confused-Deputy Attacks**: The header-mode check preserves the original caller's credentials and path (`X-Original-URI`, `X-Original-Method`), evaluating the policy in the security context of the actual user rather than the calling mesh proxy.
 - **Automated Infrastructure-as-Code (IaC)**: Autheris dynamically exports ready-to-apply Kubernetes Custom Resource Definitions (CRDs) for Istio `EnvoyFilter` and `WasmPlugin`.
-- **In-Stream Header Mutation**: On allow decisions, Autheris can inject tenant claims, sanitized user identifiers, and rate-limit headers directly into the upstream request payload forwarded by Envoy.
+- **In-Stream Header Mutation**: On allow decisions, Autheris can inject sanitized user identifiers, and rate-limit headers directly into the upstream request payload forwarded by Envoy.
 
 ---
 
@@ -33,10 +33,10 @@ sequenceDiagram
 
     Client->>Envoy: GET /api/orders/1234 (Bearer JWT)
     Envoy->>Autheris: GET /api/v1/envoy/check/api/orders/1234<br/>(X-Original-Method: GET, Headers)
-    Autheris->>Autheris: Evaluate ReBAC & Tenant Policies
+    Autheris->>Autheris: Evaluate ReBAC & Consent Policies
     
     alt Policy Allowed
-        Autheris-->>Envoy: HTTP 200 OK (X-Tenant-Id: sales, X-Caller-Sid: S-1-5-...)
+        Autheris-->>Envoy: HTTP 200 OK (X-Caller-Sid: S-1-5-...)
         Envoy->>Upstream: Forward Request with Mutated Headers
         Upstream-->>Envoy: 200 OK Response
         Envoy-->>Client: Final Response
@@ -112,7 +112,7 @@ spec:
   "Gateway": {
     "Envoy": {
       "Enabled": true,
-      "AllowedHeaderForwardPrefixes": ["X-Autheris-", "X-Tenant-", "X-User-"],
+      "AllowedHeaderForwardPrefixes": ["X-Autheris-", "X-User-"],
       "DecisionCacheTtlSeconds": 5,
       "TimeoutMs": 250
     }

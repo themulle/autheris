@@ -35,7 +35,7 @@ public static partial class CatalogApiEndpoints
         }
 
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return Results.Unauthorized();
         }
@@ -72,7 +72,7 @@ public static partial class CatalogApiEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return Results.Unauthorized();
         }

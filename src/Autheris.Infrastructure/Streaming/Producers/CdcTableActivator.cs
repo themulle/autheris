@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Data.Common;
 using System.Diagnostics.Metrics;
 using System.Linq;
-using System.Security;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog;
@@ -27,7 +26,6 @@ public sealed record CdcActivation(
     CdcStreamDescriptor Stream,
     IReadOnlyList<string> PrimaryKey,
     IReadOnlyList<string> Columns,
-    string? TenantColumn,
     DataSourceConnectionOptions Source);
 
 /// <summary>Outcome of an activation attempt: an <see cref="Activation"/> or the stable <see cref="CdcActivationCodes"/> code of the first failed check.</summary>
@@ -232,18 +230,7 @@ public sealed class CdcTableActivator : ICdcTableActivator
             return CdcActivationResult.Fail(CdcActivationCodes.NoDeclaredPk);
         }
 
-        // 3. tenant rule (same rules as the read path)
-        string? tenantColumn;
-        try
-        {
-            tenantColumn = TableMetadata.RequireTenantColumnOrThrow(metadata, gateway.DataSources.RequireTenantColumn, gateway.DataSources.TenantColumnExemptTables);
-        }
-        catch (SecurityException)
-        {
-            return CdcActivationResult.Fail(CdcActivationCodes.TenantColumnMissing);
-        }
-
-        // 4..6 need the source; a login without VIEW CHANGE TRACKING / SELECT fails with a stable code, never as a transient error
+        // 3..5 need the source; a login without VIEW CHANGE TRACKING / SELECT fails with a stable code, never as a transient error
         try
         {
             await using var conn = await _connectionFactory.CreateOpenConnectionAsync(source, ct).ConfigureAwait(false);
@@ -270,7 +257,7 @@ public sealed class CdcTableActivator : ICdcTableActivator
             return CdcActivationResult.Fail(CdcActivationCodes.TrackingDisabled);
         }
 
-        // 7. stream keys
+        // 6. stream keys
         try
         {
             await ProbeKeysAsync(descriptor.Id, ct).ConfigureAwait(false);
@@ -281,13 +268,13 @@ public sealed class CdcTableActivator : ICdcTableActivator
         }
 
         _logger.LogInformation("CDC stream of table {Table} activated.", table);
-        return CdcActivationResult.Ok(new CdcActivation(settings, descriptor, primaryKey.ToList(), columns, tenantColumn, source));
+        return CdcActivationResult.Ok(new CdcActivation(settings, descriptor, primaryKey.ToList(), columns, source));
     }
 
     private async Task ProbeKeysAsync(CdcStreamId id, CancellationToken ct)
     {
         var fingerprint = await _crypto.FingerprintAsync(id, ["activation-probe"], ct).ConfigureAwait(false);
-        await _crypto.ProtectEventAsync(id, 0, CdcStreamEventKind.Resync, CdcTenantScope.Shared, null, ReadOnlyMemory<byte>.Empty, ct).ConfigureAwait(false);
+        await _crypto.ProtectEventAsync(id, 0, CdcStreamEventKind.Resync, ReadOnlyMemory<byte>.Empty, ct).ConfigureAwait(false);
         await _crypto.ProtectImageAsync(id, fingerprint, ReadOnlyMemory<byte>.Empty, ct).ConfigureAwait(false);
     }
 

@@ -8,8 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog;
 using Autheris.Application.Mcp.Interfaces;
-using Autheris.Domain.Common;
-using Autheris.Infrastructure.Persistence.Dialects;
 
 internal static class GoldenQueryStoreOperations
 {
@@ -21,11 +19,11 @@ internal static class GoldenQueryStoreOperations
         return cmd;
     }
 
-    private const string GoldenDeleteSql = "DELETE FROM GOLDEN_QUERIES WHERE tenant_id = @tenant_id AND table_id = @table_id AND source = @source";
+    private const string GoldenDeleteSql = "DELETE FROM GOLDEN_QUERIES WHERE table_id = @table_id AND source = @source";
 
-    private const string GoldenInsertSql = "INSERT INTO GOLDEN_QUERIES (id, tenant_id, table_id, source, source_key, title, description, query_text, variables_json, content_hash, updated_at) VALUES (@id, @tenant_id, @table_id, @source, @source_key, @title, @description, @query_text, @variables_json, @content_hash, @updated_at)";
+    private const string GoldenInsertSql = "INSERT INTO GOLDEN_QUERIES (id, table_id, source, source_key, title, description, query_text, variables_json, content_hash, updated_at) VALUES (@id, @table_id, @source, @source_key, @title, @description, @query_text, @variables_json, @content_hash, @updated_at)";
 
-    private const string GoldenSelectSql = "SELECT g.id, g.table_id, t.source_name, t.schema_name, t.table_name, g.source, g.source_key, g.title, g.description, g.query_text, g.variables_json, g.content_hash, g.updated_at FROM GOLDEN_QUERIES g INNER JOIN TABLES t ON t.id = g.table_id WHERE g.tenant_id = @tenant_id AND t.is_active = 1 ORDER BY g.table_id, g.source, g.source_key";
+    private const string GoldenSelectSql = "SELECT g.id, g.table_id, t.source_name, t.schema_name, t.table_name, g.source, g.source_key, g.title, g.description, g.query_text, g.variables_json, g.content_hash, g.updated_at FROM GOLDEN_QUERIES g INNER JOIN TABLES t ON t.id = g.table_id WHERE t.is_active = 1 ORDER BY g.table_id, g.source, g.source_key";
 
     public static async Task ReplaceForTableAsync(
         GovernanceRepository repo,
@@ -56,7 +54,6 @@ internal static class GoldenQueryStoreOperations
             {
                 await using (var del = CreateCommand(conn, tx, GoldenDeleteSql))
                 {
-                    del.AddBound("@tenant_id", validTenant);
                     del.AddBound("@table_id", tableId);
                     del.AddBound("@source", sourceCode);
                     await repo.ExecuteNonQueryAsync(del, "GoldenQueries.Delete", ct).ConfigureAwait(false);
@@ -66,7 +63,6 @@ internal static class GoldenQueryStoreOperations
                 {
                     await using var ins = CreateCommand(conn, tx, GoldenInsertSql);
                     ins.AddBound("@id", Guid.NewGuid().ToString("D"));
-                    ins.AddBound("@tenant_id", validTenant);
                     ins.AddBound("@table_id", tableId);
                     ins.AddBound("@source", sourceCode);
                     ins.AddBound("@source_key", entry.SourceKey);
@@ -97,7 +93,6 @@ internal static class GoldenQueryStoreOperations
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = CreateCommand(conn, null, GoldenSelectSql);
-        cmd.AddBound("@tenant_id", validTenant);
 
         var list = new List<GoldenQueryStoreRecord>();
         await using var reader = await repo.ExecuteReaderAsync(cmd, "GoldenQueries.GetForTenant", ct).ConfigureAwait(false);

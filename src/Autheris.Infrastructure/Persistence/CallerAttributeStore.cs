@@ -5,7 +5,6 @@ using System.Globalization;
 using System.Text.Json;
 using Autheris.Application.Common;
 using Autheris.Application.Identity.Attributes;
-using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence.Dialects;
@@ -31,39 +30,39 @@ internal static class CallerAttributeStore
 
         var attributes = new List<CallerAttributeRecord>();
         await using (var cmd = Command(connection, tx, @"
-            SELECT id, tenant_id, name, definition_json, status, created_by, approved_by, approved_at, updated_at
-            FROM CALLER_ATTRIBUTES ORDER BY tenant_id, name;", []))
+            SELECT id, name, definition_json, status, created_by, approved_by, approved_at, updated_at
+            FROM CALLER_ATTRIBUTES ORDER BY name;", []))
         await using (var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
         {
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 var id = Guid.Parse(reader.GetString(0));
-                var status = (FilterApprovalStatus)reader.GetInt32(4);
+                var status = (FilterApprovalStatus)reader.GetInt32(3);
                 attributes.Add(new CallerAttributeRecord(
-                    FromJson(reader.GetString(3), id, status),
-                    reader.GetString(5),
-                    reader.IsDBNull(6) ? null : reader.GetString(6),
-                    UtcTimestamp.ReadNullable(reader, 7),
-                    UtcTimestamp.Read(reader, 8)));
+                    FromJson(reader.GetString(2), id, status),
+                    reader.GetString(4),
+                    reader.IsDBNull(5) ? null : reader.GetString(5),
+                    UtcTimestamp.ReadNullable(reader, 6),
+                    UtcTimestamp.Read(reader, 7)));
             }
         }
 
         var sets = new List<ServiceAttributeSetRecord>();
         await using (var cmd = Command(connection, tx, @"
-            SELECT id, tenant_id, application_id, attribute_name, values_json, status, created_by, approved_by, approved_at, updated_at
-            FROM CALLER_ATTRIBUTE_SERVICE_SETS ORDER BY tenant_id, application_id, attribute_name;", []))
+            SELECT id, application_id, attribute_name, values_json, status, created_by, approved_by, approved_at, updated_at
+            FROM CALLER_ATTRIBUTE_SERVICE_SETS ORDER BY application_id, attribute_name;", []))
         await using (var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
         {
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 sets.Add(new ServiceAttributeSetRecord(
                     new ServiceAttributeSet(
-                        Guid.Parse(reader.GetString(0)), reader.GetString(2), reader.GetString(3),
-                        Values(reader.GetString(4)), (FilterApprovalStatus)reader.GetInt32(5)),
-                    reader.GetString(6),
-                    reader.IsDBNull(7) ? null : reader.GetString(7),
-                    UtcTimestamp.ReadNullable(reader, 8),
-                    UtcTimestamp.Read(reader, 9)));
+                        Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2),
+                        Values(reader.GetString(3)), (FilterApprovalStatus)reader.GetInt32(4)),
+                    reader.GetString(5),
+                    reader.IsDBNull(6) ? null : reader.GetString(6),
+                    UtcTimestamp.ReadNullable(reader, 7),
+                    UtcTimestamp.Read(reader, 8)));
             }
         }
 
@@ -82,12 +81,11 @@ internal static class CallerAttributeStore
         DbConnection connection, DbTransaction tx, IGovernanceSqlDialect dialect, CallerAttributeDefinition def, string actor, DateTimeOffset at, IReadOnlyList<string>? expectedHashes, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(def);
-        GuardTenant(nameof(def));
         if (expectedHashes is not null)
         {
             var current = await ReadHashLockedAsync(connection, tx, dialect,
-                "CALLER_ATTRIBUTES", "definition_hash", "tenant_id = @tenant AND name = @name",
-                [("@tenant", def.Tenant.Value), ("@name", def.Name)], ct).ConfigureAwait(false);
+                "CALLER_ATTRIBUTES", "definition_hash", "name = @name",
+                [("@name", def.Name)], ct).ConfigureAwait(false);
             if (!EntityTagMatch.Matches(expectedHashes, current))
             {
                 return CallerAttributeChangeResult.PreconditionFailed;
@@ -98,15 +96,15 @@ internal static class CallerAttributeStore
         var hash = def.ComputeDefinitionHash();
         var stamp = UtcTimestamp.ToDb(at);
         const string insertSql = @"
-            INSERT INTO CALLER_ATTRIBUTES (id, tenant_id, name, definition_json, definition_hash, status, created_by, approved_by, approved_at, updated_by, updated_at)
-            VALUES (@id, @tenant, @name, @json, @hash, @status, @by, @by, @at, @by, @at)";
+            INSERT INTO CALLER_ATTRIBUTES (id, name, definition_json, definition_hash, status, created_by, approved_by, approved_at, updated_by, updated_at)
+            VALUES (@id, @name, @json, @hash, @status, @by, @by, @at, @by, @at)";
         (string Name, object? Value)[] insertParams =
-            [("@id", def.Id.ToString()), ("@tenant", def.Tenant.Value), ("@name", def.Name), ("@json", json), ("@hash", hash), ("@status", Active), ("@by", actor), ("@at", stamp)];
+            [("@id", def.Id.ToString()), ("@name", def.Name), ("@json", json), ("@hash", hash), ("@status", Active), ("@by", actor), ("@at", stamp)];
 
         if (dialect is PostgreSqlGovernanceDialect)
         {
             await ExecuteAsync(connection, tx, insertSql + @"
-                ON CONFLICT (tenant_id, name) DO UPDATE SET
+                ON CONFLICT (name) DO UPDATE SET
                     definition_json = EXCLUDED.definition_json,
                     definition_hash = EXCLUDED.definition_hash,
                     status = EXCLUDED.status,
@@ -121,8 +119,8 @@ internal static class CallerAttributeStore
             var exists = await ExistsAsync(
                 connection,
                 tx,
-                "SELECT 1 FROM CALLER_ATTRIBUTES WITH (UPDLOCK, HOLDLOCK) WHERE tenant_id = @tenant AND name = @name;",
-                [("@tenant", def.Tenant.Value), ("@name", def.Name)],
+                "SELECT 1 FROM CALLER_ATTRIBUTES WITH (UPDLOCK, HOLDLOCK) WHERE name = @name;",
+                [("@name", def.Name)],
                 ct).ConfigureAwait(false);
             if (!exists)
             {
@@ -133,8 +131,8 @@ internal static class CallerAttributeStore
                 await ExecuteAsync(connection, tx, @"
                     UPDATE CALLER_ATTRIBUTES SET definition_json = @json, definition_hash = @hash, status = @status,
                         approved_by = @by, approved_at = @at, updated_by = @by, updated_at = @at
-                    WHERE tenant_id = @tenant AND name = @name;",
-                    [("@json", json), ("@hash", hash), ("@status", Active), ("@by", actor), ("@at", stamp), ("@tenant", def.Tenant.Value), ("@name", def.Name)], ct).ConfigureAwait(false);
+                    WHERE name = @name;",
+                    [("@json", json), ("@hash", hash), ("@status", Active), ("@by", actor), ("@at", stamp), ("@name", def.Name)], ct).ConfigureAwait(false);
             }
         }
 
@@ -145,9 +143,8 @@ internal static class CallerAttributeStore
     /// <summary>Writes inside <paramref name="tx"/>; the caller commits (together with its audit entry) or rolls back.</summary>
     public static async Task<CallerAttributeChangeResult> DeleteDefinitionAsync(DbConnection connection, DbTransaction tx, string name, CancellationToken ct)
     {
-        GuardTenant(nameof(tenant));
-        var affected = await ExecuteAsync(connection, tx, "DELETE FROM CALLER_ATTRIBUTES WHERE tenant_id = @tenant AND name = @name;",
-            [("@tenant", tenant.Value), ("@name", name)], ct).ConfigureAwait(false);
+        var affected = await ExecuteAsync(connection, tx, "DELETE FROM CALLER_ATTRIBUTES WHERE name = @name;",
+            [("@name", name)], ct).ConfigureAwait(false);
         if (affected == 0)
         {
             return CallerAttributeChangeResult.NotFound;
@@ -163,13 +160,12 @@ internal static class CallerAttributeStore
     public static async Task<CallerAttributeChangeResult> SaveServiceSetAsync(
         DbConnection connection, DbTransaction tx, IGovernanceSqlDialect dialect, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, IReadOnlyList<string>? expectedHashes, CancellationToken ct)
     {
-        GuardTenant(nameof(tenant));
         var app = CallerAttributeNameRules.CanonicalApplicationId(applicationId);
         if (expectedHashes is not null)
         {
             var current = await ReadHashLockedAsync(connection, tx, dialect,
-                "CALLER_ATTRIBUTE_SERVICE_SETS", "values_hash", "tenant_id = @tenant AND application_id = @app AND attribute_name = @name",
-                [("@tenant", tenant.Value), ("@app", app), ("@name", attributeName)], ct).ConfigureAwait(false);
+                "CALLER_ATTRIBUTE_SERVICE_SETS", "values_hash", "application_id = @app AND attribute_name = @name",
+                [("@app", app), ("@name", attributeName)], ct).ConfigureAwait(false);
             if (!EntityTagMatch.Matches(expectedHashes, current))
             {
                 return CallerAttributeChangeResult.PreconditionFailed;
@@ -181,15 +177,15 @@ internal static class CallerAttributeStore
         var set = new ServiceAttributeSet(Guid.NewGuid(), app, attributeName, values, FilterApprovalStatus.Active);
         var valuesHash = set.ComputeValuesHash();
         const string insertSql = @"
-            INSERT INTO CALLER_ATTRIBUTE_SERVICE_SETS (id, tenant_id, application_id, attribute_name, values_json, values_hash, status, created_by, approved_by, approved_at, updated_at)
-            VALUES (@id, @tenant, @app, @name, @json, @hash, @status, @by, @by, @at, @at)";
+            INSERT INTO CALLER_ATTRIBUTE_SERVICE_SETS (id, application_id, attribute_name, values_json, values_hash, status, created_by, approved_by, approved_at, updated_at)
+            VALUES (@id, @app, @name, @json, @hash, @status, @by, @by, @at, @at)";
         (string Name, object? Value)[] insertParams =
-            [("@id", set.Id.ToString()), ("@tenant", tenant.Value), ("@app", app), ("@name", attributeName), ("@json", json), ("@hash", valuesHash), ("@status", Active), ("@by", actor), ("@at", stamp)];
+            [("@id", set.Id.ToString()), ("@app", app), ("@name", attributeName), ("@json", json), ("@hash", valuesHash), ("@status", Active), ("@by", actor), ("@at", stamp)];
 
         if (dialect is PostgreSqlGovernanceDialect)
         {
             await ExecuteAsync(connection, tx, insertSql + @"
-                ON CONFLICT (tenant_id, application_id, attribute_name) DO UPDATE SET
+                ON CONFLICT (application_id, attribute_name) DO UPDATE SET
                     values_json = EXCLUDED.values_json,
                     values_hash = EXCLUDED.values_hash,
                     status = EXCLUDED.status,
@@ -202,8 +198,8 @@ internal static class CallerAttributeStore
         else
         {
             var exists = await ExistsAsync(connection, tx,
-                "SELECT 1 FROM CALLER_ATTRIBUTE_SERVICE_SETS WITH (UPDLOCK, HOLDLOCK) WHERE tenant_id = @tenant AND application_id = @app AND attribute_name = @name;",
-                [("@tenant", tenant.Value), ("@app", app), ("@name", attributeName)], ct).ConfigureAwait(false);
+                "SELECT 1 FROM CALLER_ATTRIBUTE_SERVICE_SETS WITH (UPDLOCK, HOLDLOCK) WHERE application_id = @app AND attribute_name = @name;",
+                [("@app", app), ("@name", attributeName)], ct).ConfigureAwait(false);
             if (!exists)
             {
                 await ExecuteAsync(connection, tx, insertSql + ";", insertParams, ct).ConfigureAwait(false);
@@ -213,21 +209,13 @@ internal static class CallerAttributeStore
                 await ExecuteAsync(connection, tx, @"
                     UPDATE CALLER_ATTRIBUTE_SERVICE_SETS SET values_json = @json, values_hash = @hash, status = @status, created_by = @by,
                         approved_by = @by, approved_at = @at, updated_at = @at
-                    WHERE tenant_id = @tenant AND application_id = @app AND attribute_name = @name;",
-                    [("@json", json), ("@hash", valuesHash), ("@status", Active), ("@by", actor), ("@at", stamp), ("@tenant", tenant.Value), ("@app", app), ("@name", attributeName)], ct).ConfigureAwait(false);
+                    WHERE application_id = @app AND attribute_name = @name;",
+                    [("@json", json), ("@hash", valuesHash), ("@status", Active), ("@by", actor), ("@at", stamp), ("@app", app), ("@name", attributeName)], ct).ConfigureAwait(false);
             }
         }
 
         await BumpAsync(connection, tx, ct).ConfigureAwait(false);
         return CallerAttributeChangeResult.Applied;
-    }
-
-    internal static void GuardTenant(string paramName)
-    {
-        if (string.IsNullOrWhiteSpace(tenant.Value))
-        {
-            throw new ArgumentException("A tenant is required; default(TenantId) is not a tenant.", paramName);
-        }
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------------------
@@ -288,7 +276,6 @@ internal static class CallerAttributeStore
         cmd.CommandText = sql;
         foreach (var (name, value) in parameters)
         {
-            SqlCoreBinding.GuardTenantParameter(name, value);
             var p = cmd.CreateParameter();
             p.ParameterName = name;
             p.Value = value ?? DBNull.Value;

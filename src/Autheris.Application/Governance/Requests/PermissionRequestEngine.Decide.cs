@@ -187,7 +187,6 @@ public sealed partial class PermissionRequestEngine
         string? validatedReason,
         CancellationToken ct)
     {
-
         await EnsureRequestNotTimedOutAsync(req, ct).ConfigureAwait(false);
 
         if ((req.WorkflowMode == ConsentWorkflowMode.External ||

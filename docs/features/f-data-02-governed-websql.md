@@ -8,7 +8,7 @@
 
 Direct database connections over proprietary ports (1433 for MSSQL, 5432 for Postgres) require broad firewall access and expose databases to uncontrolled connection exhaustion. F-DATA-02 introduces a governed HTTP-based WebSQL engine (`POST /api/v1/sql` and `POST /v1/statement`) fully compatible with the Trino/Presto query language and REST client protocol.
 
-Ad-hoc SQL queries are compiled by the governed AST compiler ([F-DIALECT-02](f-dialect-02-ast-sql-compiler.md)): parsed with an ANTLR4 parser, checked against AST security rules, secured with typed consent and tenant row filters and column masks, emitted for the target dialect (PostgreSQL, SQL Server, Oracle) with every value bound as a parameter, and executed over standard HTTPS.
+Ad-hoc SQL queries are compiled by the governed AST compiler ([F-DIALECT-02](f-dialect-02-ast-sql-compiler.md)): parsed with an ANTLR4 parser, checked against AST security rules, secured with typed consent and row filters and column masks, emitted for the target dialect (PostgreSQL, SQL Server, Oracle) with every value bound as a parameter, and executed over standard HTTPS.
 
 ---
 
@@ -59,8 +59,8 @@ Ad-hoc SQL queries are compiled by the governed AST compiler ([F-DIALECT-02](f-d
 ```
 
 - **ANTLR4 AST Parsing**: Strict Trino syntax validation and rewriting.
-- **Dynamic Policy Injection**: RLS clauses (`WHERE ... AND tenant_id = '...'`) and column masking applied deterministically per tenant and user identity.
-- **Zero-Trust Multi-Tenancy**: Statement continuation via statement ID validates that calling user and tenant match the query creator (fail-closed).
+- **Dynamic Policy Injection**: row filter clauses and column masking applied deterministically per caller identity.
+- **Statement ownership**: Statement continuation via statement ID validates that the calling user matches the query creator (fail-closed).
 - **Cross-Catalog Queries Only Through the Federated Path**: A query is classified as cross-source when it touches more than one connector id, more than one source label, or any non-SQL table (HTTP, Iceberg, Delta). With `Gateway:WebSql:CrossSource:Enabled = false` (default), such a query is rejected (`Cross-catalog queries across multiple data sources are not supported in WebSQL.`). With `Enabled = true` and an allowed transport, it is routed to the federated path described below instead of the single-source pushdown.
 
 ### Federated Query Transport Opt-In (`WebSql:CrossSource:AllowedTransports`)
@@ -104,7 +104,6 @@ The federated planner (`CrossSourcePlanner`) pushes eligible work down to the so
 # Execute query using Trino CLI or curl with synchronous wait_timeout:
 curl -X POST http://localhost:8080/v1/statement \
   -H "Authorization: Bearer <user-token>" \
-  -H "X-Tenant-Id: tenant-123" \
   -H "X-Trino-Wait-Timeout: 5s" \
   -H "X-Trino-Catalog: sales" \
   -H "Content-Type: text/plain" \
@@ -144,13 +143,11 @@ curl -X POST http://localhost:8080/v1/statement \
 # Poll continuation URI:
 curl -X GET http://localhost:8080/v1/statement/queued/20261008_080000_00002_def456 \
   -H "Authorization: Bearer <user-token>" \
-  -H "X-Tenant-Id: tenant-123" \
   -H "X-Trino-Wait-Timeout: 5s"
 
 # Cancel running statement:
 curl -X DELETE http://localhost:8080/v1/statement/20261008_080000_00002_def456 \
-  -H "Authorization: Bearer <user-token>" \
-  -H "X-Tenant-Id: tenant-123"
+  -H "Authorization: Bearer <user-token>"
 # Response: HTTP 204 No Content
 ```
 
@@ -249,7 +246,7 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 #### 4.5.4 Paging (`page`, `next`)
 
 - Request a page with `"page": { "size": n }` (1 to `MaxAllowedRows`, never above 100000, the largest size a page token carries; else 400 `BAD_REQUEST`). The answer carries `page` (`number`, `offset`, `size`) and, while more rows exist, `next`.
-- For the following page send the same `sql`, `parameters` and `dataSource` with `"next": "<token>"` (at most 1024 characters). `page` may be left out; if sent, its `size` must match. The token is signed and bound to the statement, the parameter values, the caller, the tenant, the data source and the transport, and it expires after `Paging:TokenLifetimeMinutes` (15). Otherwise: 400 `SQL_PAGING_TOKEN_INVALID`.
+- For the following page send the same `sql`, `parameters` and `dataSource` with `"next": "<token>"` (at most 1024 characters). `page` may be left out; if sent, its `size` must match. The token is signed and bound to the statement, the parameter values, the caller, the data source and the transport, and it expires after `Paging:TokenLifetimeMinutes` (15). Otherwise: 400 `SQL_PAGING_TOKEN_INVALID`.
 - A paged statement needs a top-level `ORDER BY` and no `LIMIT` or `OFFSET` of its own. End the `ORDER BY` with a unique column (for example the primary key); the gateway adds no ordering.
 - `pagingUnavailable` says why there is no `next`: `order_by_required`, `statement_has_limit` or `federated` (the rows come back unpaged under the normal row limit); `offset_limit` (the next offset would exceed `Paging:MaxOffset`, 10000); `caller_not_bindable` (the caller has no stable identity).
 - Paging is refused together with `wait_timeout` and for statements other than `SELECT` (400 `SQL_PAGING_UNSUPPORTED`).
@@ -261,7 +258,7 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 - Only functions the gateway permits for the data source's dialect are accepted; any other function is refused (403 `SQL_POLICY_VIOLATION`).
 - Comments (`--` and `/* */`) are accepted and never sent to the data source; a nested block comment is a syntax error. Optimizer hints are not passed on.
 
-- Every refused `INSERT`, `UPDATE` or `DELETE` writes a `WEBSQL_DML_REJECTED` audit record with a closed `denyCode` (for example `READ_ONLY_TOKEN`, `TABLE_SOURCE_MISMATCH`, `TENANT_COLUMN_MISSING`, `WRITE_DENIED`, `COMPILE_REJECTED`) and, where a policy or compiler rule decided, a `policyReason` rule code. The response keeps its fixed code and message; the record holds no value and no statement text. A refusal after the write-ahead intent record is recorded as `WEBSQL_DML_FAILED`.
+- Every refused `INSERT`, `UPDATE` or `DELETE` writes a `WEBSQL_DML_REJECTED` audit record with a closed `denyCode` (for example `READ_ONLY_TOKEN`, `TABLE_SOURCE_MISMATCH`, `WRITE_DENIED`, `COMPILE_REJECTED`) and, where a policy or compiler rule decided, a `policyReason` rule code. The response keeps its fixed code and message; the record holds no value and no statement text. A refusal after the write-ahead intent record is recorded as `WEBSQL_DML_FAILED`.
 
 #### 4.5.6 Time stamps and time zones
 
@@ -302,7 +299,7 @@ Fixed `hint` texts (never statement text or object names): `SQL_SYNTAX_ERROR` ca
 
 #### 4.5.9 Structured view (`view`, for data grids)
 
-A client that keeps the statement fixed (an app version, a saved report) can send the filter, sort and total count of a data grid as an optional `view` object instead of building SQL. The view is not SQL. It only narrows and sorts the result of the fixed statement and never reads more than the statement: the gateway wraps the statement as a derived table (`SELECT * FROM (<statement>) AS v WHERE ... ORDER BY ...`) and runs the wrapped text through the same governed pipeline, so row rules, tenant, consent, masks, the cost gate and the audit apply to the statement exactly as without a view. Every value is a bound parameter; the audited text holds bind names only.
+A client that keeps the statement fixed (an app version, a saved report) can send the filter, sort and total count of a data grid as an optional `view` object instead of building SQL. The view is not SQL. It only narrows and sorts the result of the fixed statement and never reads more than the statement: the gateway wraps the statement as a derived table (`SELECT * FROM (<statement>) AS v WHERE ... ORDER BY ...`) and runs the wrapped text through the same governed pipeline, so row rules, consent, masks, the cost gate and the audit apply to the statement exactly as without a view. Every value is a bound parameter; the audited text holds bind names only.
 
 ```json
 {
@@ -333,18 +330,18 @@ A client that keeps the statement fixed (an app version, a saved report) can sen
 
 ### 4.5.10 Result Materialization in DuckDB (`POST /api/v1/sql/materializations`)
 
-For interactive filter/sort/group/page follow-up queries (for example AG-Grid server-side row models) over slow sources such as Databricks, a governed WebSQL statement can be materialized once into a node-local, identity- and tenant-isolated in-memory DuckDB copy:
+For interactive filter/sort/group/page follow-up queries (for example AG-Grid server-side row models) over slow sources such as Databricks, a governed WebSQL statement can be materialized once into a node-local, identity-isolated in-memory DuckDB copy:
 
 - **Opt-in & budgets**: Reuses per-source `DataSources:Connections:<name>:ResultCacheTtlSeconds > 0` (ceiling 1 h, `AutherisEnforced` only; delegated sources and per-user credential sources are refused) and `Gateway:WebSql:ResultCacheMaxMegabytes > 0`. Per-copy caps follow `CrossSource:MaxStagedRowsPerTable` (default 50,000 rows) and `CrossSource:MaxStagedBytesPerTable` (default 32 MiB); per-user and global memory caps use LRU eviction.
 - **Materialize**: `POST /api/v1/sql/materializations` (or `POST /api/v1/sql` with `"materialize": true`) executes the governed statement once (applying RLS, column masking and denied-column checks), captures authoritative governance and table epochs, and returns `{ handle, kind: "MATERIALIZATION", expiresAt, rowCount, truncated, nodeId, columns, links: { self } }` with `Cache-Control: no-store`. `POST /api/v1/sql/materializations` accepts the optional `Idempotency-Key` header: a retry with the same key and body replays the first answer (same handle) instead of materializing again. Lifetimes enforce both an idle TTL (15 min) and the absolute TTL ceiling (up to 1 h).
 - **Follow-up queries**: Reference the opaque signed handle in `POST /api/v1/sql` via `SELECT ... FROM materialized."<handle>" WHERE ... ORDER BY ... LIMIT ...`. Follow-up statements are read-only `SELECT` queries executed in a sandboxed DuckDB session (`enable_external_access=false`, `SqlFunctionAllowlists.DuckDb`, no DML/DDL) and audited with `served_from=materialization`, `materialization_id`, and `source_statement_digest`.
 - **Status probe**: `GET /api/v1/sql/materializations/{handle}` validates caller binding, TTL, and live governance epochs without returning row data (`200` with `{ kind, expiresAt, rowCount, truncated, nodeId, links: { self } }`, or `410`).
-- **Missing or invalid handles (`410 MATERIALIZATION_EXPIRED`)**: Any expired, evicted, governance-invalidated, unknown, tampered, or foreign handle returns `410 Gone` with `{ status: 410, code: "MATERIALIZATION_EXPIRED", reason: "ttl | evicted | governance_changed | unavailable", title: "..." }` and `Cache-Control: no-store` (audited). Foreign, tampered, or unknown handles always receive the same `reason: "unavailable"` response so handle existence cannot be probed across identities or tenants.
+- **Missing or invalid handles (`410 MATERIALIZATION_EXPIRED`)**: Any expired, evicted, governance-invalidated, unknown, tampered, or foreign handle returns `410 Gone` with `{ status: 410, code: "MATERIALIZATION_EXPIRED", reason: "ttl | evicted | governance_changed | unavailable", title: "..." }` and `Cache-Control: no-store` (audited). Foreign, tampered, or unknown handles always receive the same `reason: "unavailable"` response so handle existence cannot be probed across identities.
 - **Client pattern**: On `410 MATERIALIZATION_EXPIRED`, re-materialize the source query **once** and retry the follow-up query **once**; never loop.
 
 ### 4.5.11 Semantic Layer Surface (`semantic.metrics`)
 
-When a dbt semantic manifest (`semantic_manifest.json`, including dbt 1.12 manifests written by `dbt parse`) is imported via `POST /api/v1/integrations/dbt/semantic-manifest`, clients can query governed metrics directly over WebSQL (`POST /api/v1/sql`) and MCP (`query_sql`) against `semantic.metrics` (or `semantic.<model_name>`). The catalog form `semantic.<tenant schema>.<model_name>` is accepted only with the caller's own tenant schema; any other schema is answered like an unknown model. Data products are queried by their short name `products.<schema>.<name>` (the full catalog form with the caller's own tenant schema stays accepted); the tenant schema is added from the server-resolved request tenant and never appears in client-visible names.
+When a dbt semantic manifest (`semantic_manifest.json`, including dbt 1.12 manifests written by `dbt parse`) is imported via `POST /api/v1/integrations/dbt/semantic-manifest`, clients can query governed metrics directly over WebSQL (`POST /api/v1/sql`) and MCP (`query_sql`) against `semantic.metrics` (or `semantic.<model_name>`). The catalog form `semantic.<domain schema>.<model_name>` is accepted only with the deployment's own domain schema; any other schema is answered like an unknown model. Data products are queried by their short name `products.<schema>.<name>` (the full catalog form with the domain schema stays accepted); the domain schema is added by the server and never appears in client-visible names.
 
 ```json
 {
@@ -361,7 +358,7 @@ When a dbt semantic manifest (`semantic_manifest.json`, including dbt 1.12 manif
   - **Entity and dimension `expr`**: Joins, `GROUP BY`, `SELECT`, and `WHERE` resolve each entity and dimension to its declared `expr` (falling back to `name` when `expr` is absent).
 - **Per-metric filter isolation and fan-out protection**: Metrics with distinct filters are evaluated per filter set and merged by group key so filters never leak across sibling metrics or ratio/derived inputs. Joins follow declared `primary`/`unique` entity relationships; one-to-many joins from a primary/unique entity to a foreign entity that would duplicate measure rows are refused.
 - **Certification, post-processing, and `view`**: Direct metric and dimension projections are reported as `certified: true`; ad-hoc arithmetic and post-processing window functions (`RANK`, `DENSE_RANK`, `ROW_NUMBER`, `SUM(...) OVER (...)`) are marked `certified: false` with `uncertifiedColumns`. Structured `view.filter`, `view.orderBy`, and ungrouped `view.totalCount` work over `semantic.*`; `view.groupBy` and `view.aggregates` are refused with `400 SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED` (specify the desired grain directly in the semantic query's `GROUP BY`).
-- **Governance**: Every involved backing model enforces tenant isolation, table or metric-scoped consent, caller RLS row filters, masked-column aggregation refusal (`403 AGGREGATION_ON_MASKED_COLUMN`), minimum group size suppression, and audit logging. An explicit Deny on an input metric of a ratio or derived metric denies that metric as well. REST (`/api/v1/analytics/metrics/query`), GraphQL, OData and MCP `query_metrics` use the same metric query and access evaluation, so a caller reaches the same metrics on every surface.
+- **Governance**: Every involved backing model enforces table or metric-scoped consent, caller RLS row filters, masked-column aggregation refusal (`403 AGGREGATION_ON_MASKED_COLUMN`), minimum group size suppression, and audit logging. An explicit Deny on an input metric of a ratio or derived metric denies that metric as well. REST (`/api/v1/analytics/metrics/query`), GraphQL, OData and MCP `query_metrics` use the same metric query and access evaluation, so a caller reaches the same metrics on every surface.
 - **Bound parameters**: `@name` parameters work in `WHERE` (including the optional-filter form `(@p IS NULL OR col = @p)`), `HAVING`, and the outer `view` filter. A parameter value in `WHERE` is never written into the SQL sent to the source: it is bound as a parameter of the planned read, so row filters and masking apply exactly as for the same statement with a literal. `LIMIT @n`, `OFFSET @o` and `FETCH FIRST @n ROWS ONLY` take a non-negative integer (any other value answers `400 SQL_SYNTAX_ERROR`). A list value (JSON array) has no position on the semantic surface (`400 SQL_LIST_PARAM_POSITION`), and an omitted parameter answers `400 SQL_PARAMETER_MISSING`.
 
 ### 4.5.12 Result Cache (`resultCache`)

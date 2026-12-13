@@ -282,7 +282,7 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
         try
         {
             _logger?.LogCritical(
-                "Owner grant reconciliation failed after a data product rollback failure (tenant {TenantId}, product {ProductId}, previous owner {PreviousOwner}, current owner {CurrentOwner}, status {Status}, {ExceptionType}).",
+                "Owner grant reconciliation failed after a data product rollback failure (product {ProductId}, previous owner {PreviousOwner}, current owner {CurrentOwner}, status {Status}, {ExceptionType}).",
                 previous.Id,
                 previous.OwnerGroupSid?.Value,
                 current.OwnerGroupSid?.Value,

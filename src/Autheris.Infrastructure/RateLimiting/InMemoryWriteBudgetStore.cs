@@ -7,11 +7,10 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Policy.WriteGrants;
-using Autheris.Domain.Common;
 
 /// <summary>
 /// Process-local in-memory <see cref="IWriteBudgetStore"/> tracking fixed-window per-minute statement counts
-/// and per-hour affected-row counts scoped by <c>(tenantId, subjectSid)</c>.
+/// and per-hour affected-row counts scoped by <c>subjectSid</c>.
 /// </summary>
 public sealed class InMemoryWriteBudgetStore : IWriteBudgetStore
 {
@@ -147,7 +146,7 @@ public sealed class InMemoryWriteBudgetStore : IWriteBudgetStore
 
     internal static string BuildCallerKey(string subjectSid)
     {
-        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{tenantId.Value}\0{subjectSid}"));
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(subjectSid));
         return Convert.ToHexString(hash);
     }
 

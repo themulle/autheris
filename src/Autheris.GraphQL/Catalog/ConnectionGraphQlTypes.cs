@@ -14,7 +14,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Domain.Security;
 using HotChocolate;
 using HotChocolate.Execution.Processing;
 using HotChocolate.Language;
@@ -51,7 +50,7 @@ public sealed record GraphQlConnection(
 
 /// <summary>
 /// Relay-compliant keyset cursor connections for governed catalog tables.
-/// Generates and validates cryptographic HMAC keyset cursors binding tenant, table,
+/// Generates and validates cryptographic HMAC keyset cursors binding table, caller,
 /// key columns, directions, and query shape to prevent full sorts on the underlying database.
 /// </summary>
 internal static class ConnectionGraphQlTypes

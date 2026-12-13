@@ -140,16 +140,6 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
                     }
                 }
 
-                // DT-SC-10: connection_init applies the same tenant gate as HTTP: the claims transformation stamped the resolved tenant; an
-                // invalid claim, or no tenant for a principal that is not a canonical ClusterAdmin, is rejected (both deployment shapes).
-                var tokenClaim = Autheris.Domain.Tenancy.TenantClaimReader.Read(validatedPrincipal);
-                if (tokenClaim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid ||
-                    (tokenTenant is null && !Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(validatedPrincipal)))
-                {
-                    _logger.LogWarning("WebSocket connection_init rejected: Token tenant unresolved or invalid.");
-                    return ConnectionStatus.Reject("Token tenant unresolved");
-                }
-
                 // A deprovisioned subject is refused on connection_init as on every HTTP request: the upgrade may have been anonymous,
                 // so the subject lock middleware never saw this principal. Store failures fail closed.
                 if (await IsSubjectLockedAtConnectAsync(httpContext, validatedPrincipal, cancellationToken).ConfigureAwait(false)
@@ -169,15 +159,6 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
 
                 if (httpContext != null)
                 {
-
-                    if (isHttpAuthenticated && upgradeTenant != tokenTenant)
-                    {
-                        _logger.LogWarning(
-                            "WebSocket connection_init rejected: Token tenant '{TokenTenant}' does not match upgrade tenant '{UpgradeTenant}'.",
-                            tokenTenant, upgradeTenant);
-                        return ConnectionStatus.Reject("Cross-tenant token mismatch");
-                    }
-
                     var upgradeSid = httpUser?.GetUserSid();
                     var tokenSid = validatedPrincipal.GetUserSid();
 
@@ -188,7 +169,7 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
                         return ConnectionStatus.Reject("Token missing subject identifier (SID)");
                     }
 
-                    // R-GQL-8: If HTTP upgrade was authenticated, token subject must match upgrade subject (regardless of tenant)
+                    // R-GQL-8: If HTTP upgrade was authenticated, token subject must match upgrade subject
                     if (isHttpAuthenticated && upgradeSid != null && !string.Equals(upgradeSid.Value.Value, tokenSid.Value.Value, StringComparison.OrdinalIgnoreCase))
                     {
                         _logger.LogWarning(
@@ -207,11 +188,6 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
                     }
 
                     httpContext.User = validatedPrincipal;
-                    if (tokenTenant is { } itemTenant)
-                    {
-                        httpContext.Items["TenantId"] = itemTenant;
-                    }
-
                     httpContext.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(
                         validatedPrincipal,
                         clientIp: httpContext.Connection.RemoteIpAddress);
@@ -222,12 +198,10 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
 
                 if (session is HotChocolate.IHasContextData sessionHasContext)
                 {
-                    sessionHasContext.ContextData["TenantId"] = tokenTenant;
                     sessionHasContext.ContextData[nameof(ClaimsPrincipal)] = validatedPrincipal;
                 }
                 if (session.Connection is HotChocolate.IHasContextData connHasContext)
                 {
-                    connHasContext.ContextData["TenantId"] = tokenTenant;
                     connHasContext.ContextData[nameof(ClaimsPrincipal)] = validatedPrincipal;
                 }
 
@@ -646,19 +620,6 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
                 if (!_disposed)
                 {
                     _logger.LogWarning("WebSocket session closed: identity realm could not be resolved during group revalidation (fail-closed).");
-                    _httpContext.Abort();
-                    return true;
-                }
-
-                return false;
-            }
-
-            var tenantClaim = Autheris.Domain.Tenancy.TenantClaimReader.Read(_principal);
-            if (tenantClaim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
-            {
-                if (!_disposed)
-                {
-                    _logger.LogWarning("WebSocket session closed: tenant claim invalid during group revalidation (fail-closed).");
                     _httpContext.Abort();
                     return true;
                 }

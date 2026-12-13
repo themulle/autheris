@@ -206,16 +206,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         }
     }
 
-    private static bool IsTenantAllowed(TableIdentifier id, DbtGovernanceImportCaller caller)
-    {
-        if (caller.IsClusterAdmin)
-        {
-            return true;
-        }
-
-        return string.Equals(id.Domain, caller.Tenant.Value, StringComparison.OrdinalIgnoreCase);
-    }
-
     public Task<DbtSyncResult> IngestManifestStreamAsync(
         Stream manifestStream,
         bool dryRun = false,
@@ -224,7 +214,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         return IngestManifestStreamAsync(
             manifestStream,
             new DbtGovernanceImportCaller(
-                new VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null)),
+                new VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null),
+                IsGatewayAdmin: true),
             dryRun,
             ct);
     }
@@ -234,9 +225,9 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         ArgumentNullException.ThrowIfNull(manifestStream);
         ArgumentNullException.ThrowIfNull(caller);
 
-        if (caller.RebindOrphaned && !caller.IsClusterAdmin)
+        if (caller.RebindOrphaned && !caller.IsGatewayAdmin)
         {
-            throw new GatewayForbiddenException("Orphaned dbt_unique_id rebinding requires canonical ClusterAdmin privileges.");
+            throw new GatewayForbiddenException("Orphaned dbt_unique_id rebinding requires GatewayAdmin privileges.");
         }
 
         // One catalog version bump and one catalog:changed event per sync chunk instead of one per table (and per relation).
@@ -312,9 +303,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             return new DbtSyncResult(false, 0, 0, 0, [], "Manifest parse failure.");
         }
 
-        // EXT-07: Filter models by caller tenant
         var models = new List<DbtModelDefinition>();
-        var rejectedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         var activeManifestUniqueIds = new HashSet<string>(StringComparer.Ordinal);
         var manifestPackages = new HashSet<string>(StringComparer.Ordinal);
@@ -367,22 +356,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             }
 
             manifestIdentities.Add(tid);
-            if (IsTenantAllowed(tid, caller))
-            {
-                models.Add(m);
-            }
-            else
-            {
-                var idStr = tid.ToString();
-                rejectedModels.Add(idStr);
-                rejectedSet.Add(m.Name);
-                rejectedSet.Add(m.UniqueId);
-                rejectedSet.Add(idStr);
-                warnings.Add($"Table '{idStr}': tenant '{tid.Domain}' is not the caller's tenant; only a ClusterAdmin may import into another tenant.");
-            }
+            models.Add(m);
         }
 
-        // Release full unfiltered list once tenant filtering is complete.
+        // Release the parsed list once the usable models are collected.
         var totalParsedCount = allModels.Count;
         allModels = Array.Empty<DbtModelDefinition>();
 
@@ -410,7 +387,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             physicalTableCounts,
             _gatewayOptions?.Value);
 
-        // Dry run only: report contract-breaking changes of the caller's own (tenant-filtered) models against the active catalog.
+        // Dry run only: report contract-breaking changes of the imported models against the active catalog.
         var contractValidation = dryRun
             ? await DbtContractComparer.CompareAsync(models, _metadataRepository, ct).ConfigureAwait(false)
             : null;
@@ -537,7 +514,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
                 if (rebindMode is not null)
                 {
-                    RecordRebound(creation, existingMeta, tableId, model, rebindMode, caller);
+                    RecordRebound(creation, existingMeta, tableId, model, rebindMode);
                 }
             }
 
@@ -545,7 +522,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             if (existingMeta == null && !metadataUnavailable && _gatewayOptions?.Value is { } gatewayValue)
             {
                 var createdCountBefore = creation.Created.Count;
-                existingMeta = await TryRegisterMissingTableAsync(model, tableId, gatewayValue, dryRun, creation, warnings, caller.IsClusterAdmin, rebindContext, ct).ConfigureAwait(false);
+                existingMeta = await TryRegisterMissingTableAsync(model, tableId, gatewayValue, dryRun, creation, warnings, caller.IsGatewayAdmin, rebindContext, ct).ConfigureAwait(false);
                 createdInThisRun = creation.Created.Count > createdCountBefore;
             }
 
@@ -683,7 +660,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 Type: LineageNodeType.Table,
                 DownstreamNodeIds: downstream,
                 OwnerTeam: ownerTeam,
-                OwnerEmail: model.Meta.GetValueOrDefault("owner_email")            ));
+                OwnerEmail: model.Meta.GetValueOrDefault("owner_email")));
 
             // 3. Omnichannel Documentation Sync (F-DOC-01): Synchronize dbt model and column descriptions
             // (existing entry read above)
@@ -710,7 +687,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
                     bool isTableApprover = caller.Actor?.Sid is { } actorSid && !string.IsNullOrWhiteSpace(actorSid.Value) &&
                         _ownershipRepo != null && await _ownershipRepo.IsAuthorizedApproverForTableAsync(existingMeta.Identifier, actorSid, ct).ConfigureAwait(false);
-                    bool hasStanding = caller.IsClusterAdmin || caller.IsGovernanceAdmin || isTableApprover;
+                    bool hasStanding = caller.IsGatewayAdmin || caller.IsGovernanceAdmin || isTableApprover;
 
                     var (newMinGroupSize, newNonPersonal) = await DbtCatalogPrivacyMeta.ApplyAsync(
                         model,
@@ -726,7 +703,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         dryRun: dryRun,
                         callerSid: caller.Actor?.Sid,
                         activeCodes: activeCodes,
-                        allowClassificationRelaxation: caller.IsClusterAdmin).ConfigureAwait(false);
+                        allowClassificationRelaxation: caller.IsGatewayAdmin).ConfigureAwait(false);
 
                     var resolvedSourceType = existingMeta.Table.SourceType;
                     if (existingMeta.Table.DataSourceType == DataSourceType.Sql &&
@@ -741,8 +718,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         }
                     }
 
-                    var targetKind = caller.IsClusterAdmin ? resolvedKind : existingMeta.Table.ObjectKind;
-                    var forceDisplayName = caller.UpdateDisplayNames && IsInCallerOwnerScope(existingMeta, caller);
+                    var targetKind = caller.IsGatewayAdmin ? resolvedKind : existingMeta.Table.ObjectKind;
+                    var forceDisplayName = caller.UpdateDisplayNames;
                     var syncedDisplayName = forceDisplayName ? model.Name : ResolveSyncedDisplayName(existingMeta.Table, model);
                     if ((forceDisplayName || !string.IsNullOrWhiteSpace(existingMeta.Table.DisplayName)) &&
                         !string.Equals(syncedDisplayName, existingMeta.Table.DisplayName, StringComparison.Ordinal))
@@ -769,7 +746,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         RequiredFilterColumnGroups = reqGroups,
                         ObjectKind = targetKind,
                         MetricViewCountMeasure = targetKind == DiscoveryObjectKind.MetricView
-                            ? (caller.IsClusterAdmin ? resolvedCountMeasure ?? existingMeta.Table.MetricViewCountMeasure : existingMeta.Table.MetricViewCountMeasure)
+                            ? (caller.IsGatewayAdmin ? resolvedCountMeasure ?? existingMeta.Table.MetricViewCountMeasure : existingMeta.Table.MetricViewCountMeasure)
                             : null
                     };
 
@@ -787,7 +764,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                             suppressedRelaxations,
                             _logger,
                             removedColMeta,
-                            allowClassificationRelaxation: caller.IsClusterAdmin,
+                            allowClassificationRelaxation: caller.IsGatewayAdmin,
                             classificationRanks: codeRanks);
                         foreach (var removedKey in removedColMeta)
                         {
@@ -927,7 +904,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             warnings,
             removedColumnClassifications,
             suppressedRelaxations,
-            caller.IsClusterAdmin,
+            caller.IsGatewayAdmin,
             codeRanks,
             deprecationCollector,
             columnRun,
@@ -951,7 +928,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 warnings,
                 removedColumnClassifications,
                 suppressedRelaxations,
-                caller.IsClusterAdmin,
+                caller.IsGatewayAdmin,
                 codeRanks,
                 columnRun,
                 dryRun: true,
@@ -974,21 +951,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         }
 
         // R-31 / issue #151: persist relationships (all ordered key pairs, reason-coded warnings, dry-run parity)
-        // EXT-07: Filter out relationships involving rejected models
-        var allowedRelationships = new List<DbtRelationshipDefinition>();
-        foreach (var rel in relationships)
-        {
-            if (rejectedSet.Contains(rel.ParentModelOrTable) || rejectedSet.Contains(rel.ChildModelOrTable) ||
-                (rel.ParentUniqueId is not null && rejectedSet.Contains(rel.ParentUniqueId)) ||
-                (rel.ChildUniqueId is not null && rejectedSet.Contains(rel.ChildUniqueId)))
-            {
-                // I392-SC-07: the reason never names a node of another tenant.
-                warnings.Add("A relationship was dropped because it targets a model outside the caller's tenant.");
-                continue;
-            }
-            allowedRelationships.Add(rel);
-        }
-
         var eligibleRelationModels = models
             .Where(m => !creation.RejectedIds.Contains(m.UniqueId) && !unavailableModelIds.Contains(m.UniqueId))
             .ToList();
@@ -998,7 +960,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         {
             (importedRelations, removedRelations) = await ImportRelationsAsync(
                 eligibleRelationModels,
-                allowedRelationships,
+                relationships,
                 computedMetadataByTable,
                 parsed.SkippedRelationsTotal,
                 dryRun,
@@ -1078,7 +1040,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         public List<string> Created { get; } = [];
         public List<DbtSyncSkippedItem> Skipped { get; } = [];
         public List<DbtSyncReboundItem> Rebound { get; } = [];
-        public List<(DbtSyncReboundItem Item, TenantId AuditTenant)> ReboundForAudit { get; } = [];
+        public List<DbtSyncReboundItem> ReboundForAudit { get; } = [];
         public HashSet<string> Seen { get; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> RejectedIds { get; } = new(StringComparer.Ordinal);
         public int SkippedTotal { get; set; }
@@ -1160,7 +1122,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 {
                     if (rebindMode is not null)
                     {
-                        RecordRebound(run, upsertResult.Metadata, tableId, model, rebindMode, rebindContext.Caller);
+                        RecordRebound(run, upsertResult.Metadata, tableId, model, rebindMode);
                     }
 
                     return upsertResult.Metadata;
@@ -1256,7 +1218,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
     /// Direct governance import (R-24). Fail closed: the import may only tighten. Removing or weakening a stored masking rule
     /// (ratchet as in <see cref="ApproveProposalAsync"/>) or lowering a table / column sensitivity rejects the whole import before
     /// anything is written; such changes go through the dbt proposal workflow. Virtual filters and access profiles are saved as the
-    /// calling user in the caller's tenant (see <see cref="DbtGovernanceImportCaller"/>).
+    /// calling user (see <see cref="DbtGovernanceImportCaller"/>).
     /// </summary>
     public async Task<DbtGovernanceSyncResult> IngestGovernanceStreamAsync(Stream governanceStream, DbtGovernanceImportCaller caller, bool dryRun = false, bool replace = false, CancellationToken ct = default)
     {
@@ -1317,8 +1279,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             rules[column] = newRule;
         }
 
-        // R-50: virtual filters and access profiles are parsed (and their tenant checked) before anything is written. A missing
-        // tenant is the caller's request tenant; another tenant is accepted only for a canonical ClusterAdmin.
+        // R-50: virtual filters and access profiles are parsed before anything is written.
         var filters = new List<VirtualFilter>();
         if (root.ValueKind == JsonValueKind.Object &&
             (root.TryGetProperty("virtual_filters", out var filtersProp) ||
@@ -1335,19 +1296,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
              root.TryGetProperty("profiles", out profilesProp)))
         {
             profiles = ParseAccessProfiles(profilesProp, warnings);
-        }
-
-        if (!caller.IsClusterAdmin)
-        {
-            foreach (var filter in filters.Where(f => f.TenantId != caller.Tenant))
-            {
-                rejections.Add($"Virtual filter '{filter.Name}': tenant '{filter.TenantId.Value}' is not the caller's tenant; only a ClusterAdmin may import into another tenant.");
-            }
-
-            foreach (var profile in profiles.Where(p => p.TenantId != caller.Tenant))
-            {
-                rejections.Add($"Access profile '{profile.Name}': tenant '{profile.TenantId.Value}' is not the caller's tenant; only a ClusterAdmin may import into another tenant.");
-            }
         }
 
         // Process classifications / models
@@ -1389,11 +1337,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 var itemDatabase = item.TryGetProperty("database", out var dbProp2) ? dbProp2.GetString() : null;
 
                 var tableId = ParseTableIdentifier(tableNameStr, itemSchema, itemDatabase);
-                if (!IsTenantAllowed(tableId, caller))
-                {
-                    rejections.Add($"Table '{tableId}': tenant '{tableId.Domain}' is not the caller's tenant; only a ClusterAdmin may import into another tenant.");
-                    continue;
-                }
 
                 TableMetadata? existingMeta;
                 try
@@ -1416,14 +1359,13 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                             NamePrefix: tableId.TableName,
                             IncludeInactive: false,
                             Limit: Autheris.Application.Catalog.CatalogTableQuery.MaxLimit),
-                        m => IsTenantAllowed(m.Identifier, caller) &&
-                             string.Equals(m.Identifier.Schema, tableId.Schema, StringComparison.OrdinalIgnoreCase) &&
+                        m => string.Equals(m.Identifier.Schema, tableId.Schema, StringComparison.OrdinalIgnoreCase) &&
                              string.Equals(m.Identifier.TableName, tableId.TableName, StringComparison.OrdinalIgnoreCase),
                         ct: ct).ConfigureAwait(false)).ToList();
 
                     if (candidates.Count > 1)
                     {
-                        rejections.Add($"Table '{tableId}': ambiguous table reference matches multiple tenants; use fully qualified identifier.");
+                        rejections.Add($"Table '{tableId}': ambiguous table reference matches multiple databases; use fully qualified identifier.");
                         continue;
                     }
                     if (candidates.Count == 1)
@@ -1685,11 +1627,11 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         virtualFiltersCount = filters.Count;
         accessProfilesCount = profiles.Count;
 
-        // Fail closed: any relaxation, sensitivity downgrade or foreign tenant rejects the whole import before anything is written.
+        // Fail closed: any relaxation or sensitivity downgrade rejects the whole import before anything is written.
         if (rejections.Count > 0)
         {
             _logger.LogWarning(
-                "Dbt governance import rejected: {Count} change(s) would relax governance or target another tenant.",
+                "Dbt governance import rejected: {Count} change(s) would relax governance.",
                 rejections.Count);
             const int listed = 20;
             var summary = string.Join("; ", rejections.Take(listed)) +
@@ -1703,8 +1645,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 VirtualFiltersCount: 0,
                 AccessProfilesCount: 0,
                 Warnings: warnings,
-                ErrorMessage: $"Governance import rejected: {rejections.Count} change(s) would remove or weaken masking rules, lower a sensitivity " +
-                              $"or target another tenant. Nothing was applied; relaxations require the dbt proposal workflow. {summary}",
+                ErrorMessage: $"Governance import rejected: {rejections.Count} change(s) would remove or weaken masking rules " +
+                              $"or lower a sensitivity. Nothing was applied; relaxations require the dbt proposal workflow. {summary}",
                 RemovedMaskingRulesCount: removedMaskingRulesCount,
                 RelaxedMaskingRulesCount: relaxedMaskingRulesCount);
         }

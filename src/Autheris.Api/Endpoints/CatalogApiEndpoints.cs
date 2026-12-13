@@ -16,10 +16,8 @@ using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Catalog.Services;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -27,8 +25,6 @@ using Microsoft.Extensions.Options;
 
 public static partial class CatalogApiEndpoints
 {
-    private const string DataSourceScope = "A ClusterAdmin acts on every data source; a tenant administrator is confined to its own tenant by the service.";
-
     public static IEndpointRouteBuilder MapCatalogEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/catalog").WithIngressTransport(DataSourceTransportFlags.Rest);
@@ -67,48 +63,19 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization()
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        // Data sources disclose endpoint base URLs and authentication state: administrators only. A tenant-scoped GovernanceAdmin
-        // is further confined to the tables of its tenant by the service. Any authenticated caller without a resolvable scope
-        // (such as a tenantless GovernanceAdmin or TenantAdmin) is answered with a stable 403 instead of a 500 or empty list.
+        // Data sources disclose endpoint base URLs and authentication state: administrators only. Any authenticated caller without a
+        // usable scope (no SID) is answered with a stable 403 instead of a 500 or empty list.
         group.MapGet("/datasources", async (
             ICatalogDiscoveryService discoveryService,
-            IOptions<GatewayOptions> gatewayOptions,
             HttpContext httpContext,
             CancellationToken ct) =>
         {
-            var scope = CallerScopeResolver.Resolve(httpContext.User);
-            if (scope == CallerScope.None && httpContext.User.Identity?.IsAuthenticated == true)
+            if (DenyWithoutCallerScope(httpContext) is { } denied)
             {
-                return CallerScopeResolver.HasInvalidTenantClaim(httpContext.User)
-                    ? ApiProblems.Forbidden(ApiErrorCodes.TenantClaimInvalid, "The tenant claim of the caller is invalid.", httpContext)
-                    : ApiProblems.Forbidden(
-                        ApiErrorCodes.TenantUnresolved,
-                        "The principal has no resolvable tenant: carry a tenant claim or configure Gateway:Tenancy:DefaultTenantId.",
-                        httpContext);
+                return denied;
             }
 
-            RequestContext context;
-            if (scope == CallerScope.Global)
-            {
-                try
-                {
-                }
-                catch (TenantUnresolvedException)
-                {
-                }
-
-                context = new RequestContext(
-                    httpContext.User.GetUserSid() ?? new Sid("anonymous"),
-                    httpContext.User.GetUserRoles(),
-                    httpContext.TraceIdentifier,
-                    httpContext.User);
-            }
-            else
-            {
-                context = CreateRequestContext(httpContext);
-            }
-
-            var datasources = await discoveryService.ListDatasourcesAsync(context, ct);
+            var datasources = await discoveryService.ListDatasourcesAsync(CreateRequestContext(httpContext), ct);
             return Results.Ok(datasources);
         })
         .RequireAuthorization(GatewayPolicies.AdminOnly)
@@ -161,7 +128,7 @@ public static partial class CatalogApiEndpoints
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The datasource identifier is invalid.", httpContext);
             }
-            if (ResolveTenantRestriction(httpContext) is { } denied)
+            if (DenyWithoutCallerScope(httpContext) is { } denied)
             {
                 return denied;
             }
@@ -255,7 +222,7 @@ public static partial class CatalogApiEndpoints
     internal static bool TryParseDatasetRoute(string? datasetId, HttpContext httpContext, out TableIdentifier parsed, out string canonical, out IResult? problem)
     {
         var audit = httpContext.Features.Get<AuditContext>();
-        // A short product or semantic-model name names the object of the request tenant.
+        // A short product or semantic-model name is expanded to the object it names.
         if (!RequestCatalogNames.TryParseRoute(httpContext, datasetId, out parsed))
         {
             audit?.Describe(InvalidIdentifierAuditTarget);
@@ -348,25 +315,11 @@ public static partial class CatalogApiEndpoints
 
     private static IResult DatasetKeysNotFound() => ApiProblems.Indistinguishable(StatusCodes.Status404NotFound, ApiErrorCodes.ResourceNotFound, "The dataset was not found.");
 
-    /// <summary>Resolves the tenant a governance admin is confined to (null for global scope); returns a denial result when the tenant cannot be resolved.</summary>
-    private static IResult? ResolveTenantRestriction(HttpContext httpContext)
-    {
-        var gatewayOptions = (httpContext.RequestServices?.GetService(typeof(IOptions<GatewayOptions>)) as IOptions<GatewayOptions>)?.Value ?? new GatewayOptions();
-        var scope = CallerScopeResolver.Resolve(httpContext.User);
-
-        if (scope == CallerScope.None && httpContext.User.Identity?.IsAuthenticated == true &&
-            CallerScopeResolver.HoldsGovernanceAdminRole(httpContext.User))
-        {
-            return CallerScopeResolver.HasInvalidTenantClaim(httpContext.User)
-                ? ApiProblems.Forbidden(ApiErrorCodes.TenantClaimInvalid, "The tenant claim of the caller is invalid.", httpContext)
-                : ApiProblems.Forbidden(
-                    ApiErrorCodes.TenantUnresolved,
-                    "The principal has no resolvable tenant: carry a tenant claim or configure Gateway:Tenancy:DefaultTenantId.",
-                    httpContext);
-        }
-
-        return null;
-    }
+    /// <summary>A stable 403 for an authenticated caller without a usable caller scope (no SID); null otherwise.</summary>
+    private static IResult? DenyWithoutCallerScope(HttpContext httpContext) =>
+        httpContext.User.Identity?.IsAuthenticated == true && CallerScopeResolver.Resolve(httpContext.User) == CallerScope.None
+            ? ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "The caller has no usable identity.", httpContext)
+            : null;
 
     internal static async Task<IResult> PutDiscoveryArtifactsHandler(
         string datasetId,
@@ -506,13 +459,6 @@ public static partial class CatalogApiEndpoints
         }
 
         var context = CreateRequestContext(httpContext);
-
-        // GHSA-v5c2: the domain must be the caller's own tenant unless the caller is a canonical ClusterAdmin.
-        if (!EndpointSecurity.IsGatewayAdmin(httpContext.User) &&
-            !string.Equals(request.Domain.Trim(), context.TenantId.Value, StringComparison.OrdinalIgnoreCase))
-        {
-            return ApiProblems.Forbidden(httpContext: httpContext);
-        }
 
         try
         {

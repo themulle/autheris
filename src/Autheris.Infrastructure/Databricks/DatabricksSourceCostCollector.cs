@@ -20,8 +20,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Collects delayed query compute and cost metrics from the Databricks SQL Query History API 2.0.
-/// Enforces tenant-scoped credential acquisition (failing closed when a tenant principal is absent),
-/// host policy validation, no redirect following, bounded JSON reads, and numeric bounds checks.
+/// Enforces host policy validation, no redirect following, bounded JSON reads, and numeric bounds checks.
 /// </summary>
 public sealed partial class DatabricksSourceCostCollector(
     HttpClient http,
@@ -53,7 +52,7 @@ public sealed partial class DatabricksSourceCostCollector(
             return Array.Empty<SourceCostSample>();
         }
 
-        var groups = new Dictionary<(TenantId Tenant, string DataSource), List<string>>();
+        var groups = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         for (int i = 0; i < pending.Count; i++)
         {
             var item = pending[i];
@@ -63,11 +62,10 @@ public sealed partial class DatabricksSourceCostCollector(
                 continue;
             }
 
-            var key = (item.Tenant, item.DataSource);
-            if (!groups.TryGetValue(key, out var list))
+            if (!groups.TryGetValue(item.DataSource, out var list))
             {
                 list = new List<string>();
-                groups[key] = list;
+                groups[item.DataSource] = list;
             }
 
             list.Add(item.SourceQueryId);
@@ -81,9 +79,7 @@ public sealed partial class DatabricksSourceCostCollector(
         var results = new List<SourceCostSample>();
         foreach (var entry in groups)
         {
-            var (tenant, dataSource) = entry.Key;
-            var db = ResolveDatabricksOptions(dataSource);
-            EnsureTenantPrincipalConfigured(db);
+            var db = ResolveDatabricksOptions(entry.Key);
 
             var delegation = new DelegationContext();
             var token = await _credentialProvider.AcquireTokenAsync(db, delegation, ct).ConfigureAwait(false);
@@ -135,23 +131,6 @@ public sealed partial class DatabricksSourceCostCollector(
         }
 
         return db;
-    }
-
-    private static void EnsureTenantPrincipalConfigured(DatabricksDataSourceOptions db)
-    {
-        if (string.IsNullOrWhiteSpace(tenant.Value))
-        {
-            throw new DatabricksProviderException(
-                DatabricksErrorCodes.Configuration,
-                "A tenant identifier is required for Databricks cost collection.");
-        }
-
-        if (db.Auth.Tenants.Count > 0 && !db.Auth.Tenants.ContainsKey(tenant.Value))
-        {
-            throw new DatabricksProviderException(
-                DatabricksErrorCodes.Configuration,
-                "No Databricks principal configured for the tenant.");
-        }
     }
 
     private static string BuildHistoryPath(List<string> statementIds)

@@ -31,17 +31,14 @@ public static partial class VirtualFilterEndpoints
         }
 
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
-        bool all = security.IsClusterAdmin;
-
-        // Authorization first: only the rows of the caller's tenants are ever counted, ordered or sliced.
-        var filters = snapshot.Filters.Where(f => all || f.TenantId == security.TenantId).ToList();
-        var profiles = snapshot.Profiles.Where(p => all || p.TenantId == security.TenantId).ToList();
+        var filters = snapshot.Filters.ToList();
+        var profiles = snapshot.Profiles.ToList();
         if (InMemoryListPaging.CheckCeiling(context, Math.Max(filters.Count, profiles.Count)) is { } tooLarge)
         {
             return tooLarge;
         }
 
-        var page = paging!.Slice(filters, static f => f.TenantId.Value + "\u001f" + f.Name, FilterView, withTotal: true);
+        var page = paging!.Slice(filters, static f => f.Name, FilterView, withTotal: true);
         var firstPage = paging.Position is null;
         return Results.Ok(new VirtualFilterListPage(
             page.Items, page.NextCursor, page.TotalCount, snapshot.Generation, firstPage ? [.. profiles.Select(ProfileView)] : null));
@@ -54,8 +51,9 @@ public static partial class VirtualFilterEndpoints
         {
             return Forbidden();
         }
+
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
-        var profile = snapshot.Profiles.FirstOrDefault(p => p.TenantId == tenant && string.Equals(p.Name, name, StringComparison.Ordinal));
+        var profile = snapshot.Profiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.Ordinal));
         if (profile is null)
         {
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The requested resource was not found.");
@@ -108,7 +106,7 @@ public static partial class VirtualFilterEndpoints
 
             var body = await ReadAsync<ProfileBody>(context).ConfigureAwait(false);
 
-            // Declarative grant (D5): Data Governance of the target tenant only, checked here and again in the service.
+            // Declarative grant (D5): Data Governance only, checked here and again in the service.
             if (!IsDataGovernance(context, security))
             {
                 return await AuditDeniedAsync(context, security, GatewayRole.GovernanceAdmin).ConfigureAwait(false);
@@ -262,7 +260,7 @@ public static partial class VirtualFilterEndpoints
             if (Sql == null && From == null) throw new ArgumentException("A virtual filter needs 'from' or 'sql'.");
             return new VirtualFilter
             {
-Name = name, Source = Source, KeyColumns = KeyColumns ?? [],
+                Name = name, Source = Source, KeyColumns = KeyColumns ?? [],
                 ValidFromColumn = ValidFrom, ValidToColumn = ValidTo, Supersedes = Supersedes ?? [],
                 Parameters = parameters, EvaluationMode = mode,
                 KeySetMaxAge = KeySetMaxAgeSeconds is { } sec ? TimeSpan.FromSeconds(sec) : null,

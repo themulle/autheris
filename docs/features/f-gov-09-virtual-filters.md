@@ -91,7 +91,7 @@ An `AccessProfile` binds virtual filters to a specific grantee:
 
 ## 4. REST Administration & Explanation APIs
 
-All endpoints require authentication under `/api/v1/governance` and enforce tenant boundaries:
+All endpoints require authentication under `/api/v1/governance`:
 
 ### 4.1 List Filters & Profiles
 
@@ -202,7 +202,7 @@ Authorization: Bearer <token>
 ```
 
 - `decision` is `allow` (no or applying filters), `deny` (an evaluation error) or `unmatched-deny` (the object is not covered by an in-scope profile).
-- Query parameters: `user` (SID, required), `groups` and `roles` (comma-separated), `table` (`domain.schema.table`). The inspection runs in the request tenant; a canonical `ClusterAdmin` selects it with the `X-Tenant-ID` header (required for a ClusterAdmin). Without `table` the endpoint lists the catalog tables in identifier order, paged with `cursor` and `limit` (default 50, at most 200), and answers `{ user, items: [ { table, decision, applied_filters, reason } ], nextCursor }`; `nextCursor` is signed and bound to the caller, the tenant and the query.
+- Query parameters: `user` (SID, required), `groups` and `roles` (comma-separated), `table` (`domain.schema.table`). Without `table` the endpoint lists the catalog tables in identifier order, paged with `cursor` and `limit` (default 50, at most 200), and answers `{ user, items: [ { table, decision, applied_filters, reason } ], nextCursor }`; `nextCursor` is signed and bound to the caller and the query.
 - The endpoint delegates authorization, audit and resolution to `IEffectiveFilterInspector` (Application layer). It requires `FilterAdmin`, `GovernanceAdmin` or `SecurityAuditor`; a missing role is audited as `VIRTUAL_FILTER_ADMIN_DENIED` and answered with `403`. Every successful inspection is audited as `VIRTUAL_FILTER_EFFECTIVE_INSPECTED`. Both records are required: an unavailable audit store fails the request closed (`503`). An architecture test forbids repository dependencies in `VirtualFilterEndpoints`.
 
 ---
@@ -235,11 +235,7 @@ The Virtual Filter subsystem is validated by comprehensive unit, integration, an
 - `VirtualFilterResolutionPerformanceTests.cs`: Benchmarks resolution overhead.
 - `VirtualFilterProcedureParityTests.cs`: Verifies row-scope and virtual filter enforcement on stored procedure outputs.
 
-## Tenant binding of source tables
+## Retired tenant placeholder
 
-The predicate that a virtual filter injects into WebSQL, REST and OData restricts every tenanted source table to the caller's tenant, like the federation key query.
+A deployment is one governance domain; a virtual filter injects no tenant predicate into its source tables. A SQL-defined filter that still contains the retired reserved value `'{{tenant}}'` is rejected at validation and at compile (fail closed, never skipped) with a message that names the placeholder. Remove the tenant comparison from such a definition; the policy predicate lint (`VIRTUAL_FILTER_REJECTED`) reports stored definitions that still use it.
 
-- **Structured filters** need no change: for every FROM/JOIN table with a tenant column (resolved through `TableMetadata.RequireTenantColumnOrThrow`, honouring `DataSources:RequireTenantColumn` and `DataSources:TenantColumnExemptTables`), the gateway adds `alias.<tenant column> = <caller tenant>` (a bound parameter in the typed form, an escaped literal in the text form). The tenant comes from the resolved principal, never from filter text.
-- **SQL-defined filters** must compare the tenant column of every tenanted source table with the reserved value `'{{tenant}}'` in a conjunctive WHERE position, for example `client.tenant_id = '{{tenant}}'`. The gateway replaces the reserved value with the caller's tenant. A mere reference to the column, a literal, another column or a disjunction does not satisfy the rule and is rejected at validation. The tenant column is resolved from the catalog (not only a column literally named `tenant_id`).
-- **Existing stored SQL-defined filters** that do not meet the rule are reported by the policy predicate lint (`VIRTUAL_FILTER_REJECTED`) and are denied at compile time (fail closed, never skipped). Rewrite them to use the reserved value before rollout.
-- A tenanted table that cannot be resolved in the catalog, or a table without a tenant column while `RequireTenantColumn` is on and the table is not exempt, denies the request.

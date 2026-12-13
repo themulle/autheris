@@ -40,14 +40,14 @@ flowchart TD
 
 ### Component Details
 
-- **`IDeclarativeConsentApplyService` & `DeclarativeConsentApplyService`:** Ingests declarative `DeclarativeConsentManifest` payloads. In `dryRun: true` mode, calculates exact proposed additions, updates, and unaffected rules without mutating state or polluting audit logs. In execution mode (`dryRun: false`), creates active consents for tables registered in the catalog (a policy for an unknown table is skipped with a detail line), configures scope-specific column rules, and records a structured `GITOPS_CONSENT_APPLY` event in the WORM audit log. Only `GovernanceAdmin` and `ClusterAdmin` may apply a manifest.
+- **`IDeclarativeConsentApplyService` & `DeclarativeConsentApplyService`:** Ingests declarative `DeclarativeConsentManifest` payloads. In `dryRun: true` mode, calculates exact proposed additions, updates, and unaffected rules without mutating state or polluting audit logs. In execution mode (`dryRun: false`), creates active consents for tables registered in the catalog (a policy for an unknown table is skipped with a detail line), configures scope-specific column rules, and records a structured `GITOPS_CONSENT_APPLY` event in the WORM audit log. Only `GovernanceAdmin` and `GatewayAdmin` may apply a manifest.
 - **`IEffectiveAccessExplanationService` & `EffectiveAccessExplanationService`:** Computes real-time access decisions (`ALLOWED` vs. `DENIED`), returns lists of allowed, masked, and denied columns, and inspects active row filters for the caller's active security context.
 - **`IMcpDatasetCatalog.DescribeMyAccessAsync` & Tool `describe_my_access`:** Exposes the effective access introspection capability to MCP agents as a first-class tool, providing guidance on available columns and row constraints before queries are submitted.
 - **GraphQL Introspection & Inbox Queries (`QueryTypes`):**
   - `myAccess(table: String!)`: Evaluates and returns effective access details for the caller.
   - `myAccessRequests(status: String, first: Int, after: String)`: Lists access requests initiated by the caller, with optional status filtering, as a bounded store-side page (`items`, `nextCursor`).
   - `pendingApprovalsForMe(first: Int, after: String)`: Lists requests awaiting action by the caller as a table owner or active delegate, through the same bounded inbox read as `GET /api/v1/me/inbox` (`items`, `nextCursor`). An application identity has no inbox and gets an empty page.
-  - Both cursors are signed and bound to the caller, tenant, field and filter; a cursor of another field, caller, filter or tenant is refused with `INVALID_CURSOR`.
+  - Both cursors are signed and bound to the caller, field and filter; a cursor of another field, caller or filter is refused with `INVALID_CURSOR`.
   - `myActiveConsents`: Lists currently valid, active consents granting data access to the caller.
 - **Monotonic Scope Hardening (`ConsentResolutionService`):**
   - `ConsentColumnRule.ApplicableScopes`: Associates masking or denial rules with specific delegated scopes.
@@ -87,10 +87,10 @@ A manifest grants to **groups** (standing access for everyone in the group) and,
       ],
       "rowFilters": [
         {
-          "columnName": "tenant_id",
+          "columnName": "region",
           "operator": "EQ",
           "valueType": "string",
-          "valueJson": "\"tenant_100\"",
+          "valueJson": "\"EMEA\"",
           "valueSource": "LITERAL"
         }
       ]
@@ -219,7 +219,7 @@ The refusal answers `400 SECRET_GRANT_REQUIRES_FOUR_EYES` with the fixed `detail
 
 - **Dry run:** a dry run with refused policies answers the same `400`, not a `200` diff, like every other validation refusal. A client removes the listed policies and runs the dry run again.
 - **Order of checks:** the manifest-wide checks (grantee types, duplicates, descriptions, `validUntil`, scope entries) and a refusal of a policy placed before the first secret policy still answer with their own code. After the first secret policy, later policies only run the secret check, so the list is complete and the response is the secret refusal.
-- **Targets:** `target` is the identifier the catalog stores for the table, not the text of the manifest. Tables that are skipped (not registered, inactive, or owned by another tenant) are never listed.
+- **Targets:** `target` is the identifier the catalog stores for the table, not the text of the manifest. Tables that are skipped (not registered or inactive) are never listed.
 - Apply and confirm stay all or nothing: no consent, proposal or audit entry is written, and a refused confirm leaves the proposal pending.
 
 ### MCP Tool `describe_my_access`
@@ -243,7 +243,7 @@ Response:
   "allowedColumns": ["id", "order_date", "total_amount"],
   "maskedColumns": ["notes"],
   "deniedColumns": ["customer_credit_card"],
-  "activeRowFilters": ["tenant_id = 'tenant_100'"],
+  "activeRowFilters": ["region = 'EMEA'"],
   "validTo": "2026-12-31T23:59:59Z"
 }
 ```
@@ -307,8 +307,6 @@ query CheckGovernanceStatus {
 2. **Monotonic Hardening (Non-Escalation Guarantee):**
    - Scope-specific rules (`ApplicableScopes`) can only restrict access (e.g. `Clear` -> `Mask` or `Mask` -> `Deny`). A scope rule cannot elevate a base `Deny` to `Clear`, preventing malicious or compromised clients from escalating privileges via arbitrary delegated scopes.
 3. **Immutable Audit Verification:**
-   - Applying declarative policies via `/api/v1/governance/consent-manifests/apply` records a WORM audit event sealed into the SHA-256 HMAC chain, attributing the action to the calling actor's SID, tenant, and timestamp.
+   - Applying declarative policies via `/api/v1/governance/consent-manifests/apply` records a WORM audit event sealed into the SHA-256 HMAC chain, attributing the action to the calling actor's SID and timestamp.
 4. **All-or-Nothing Apply:**
    - A manifest is applied in one transaction with one epoch bump; a failure or a refused individual grant leaves the consent store unchanged.
-5. **Tenant Isolation:**
-   - Both the PostgreSQL and SQL Server governance repositories strictly scope request lookups, consents, and declarative policies by `TenantId`. Requesters cannot view requests or consents belonging to other tenants.

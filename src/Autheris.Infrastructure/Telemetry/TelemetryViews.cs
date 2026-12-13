@@ -14,7 +14,6 @@ public static class TelemetryViews
     ];
 
     public const int DefaultCardinalityLimit = 2000;
-    public const int TenantCardinalityLimit = 500;
     public const int DataSourceCardinalityLimit = 200;
 
     /// <summary>

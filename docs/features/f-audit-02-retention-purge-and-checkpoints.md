@@ -75,7 +75,7 @@ Before deleting any historical audit records up to sequence $K$:
 1. **Target Identification:** The worker queries for candidate records older than the retention cutoff ($T_{\text{cutoff}} = \text{UtcNow} - \text{RetentionDays}$).
 2. **Surviving Boundary Resolution:** The worker identifies the first surviving entry at sequence $K+1$ and extracts its `prev_hash` (which cryptographically seals record $K$).
 3. **Anchor Computation:** An `AuditPurgeCheckpoint` record is constructed:
-   $$\text{AnchorHash} = \text{HMAC-SHA256}_{K_{\text{audit}}}(\text{TenantId} \parallel \text{FirstSurvivingSequence} \parallel \text{SurvivingPrevHash} \parallel \text{PurgedCount} \parallel \text{PurgedThroughUtc})$$
+   $$\text{AnchorHash} = \text{HMAC-SHA256}_{K_{\text{audit}}}(\text{FirstSurvivingSequence} \parallel \text{SurvivingPrevHash} \parallel \text{PurgedCount} \parallel \text{PurgedThroughUtc})$$
 4. **Atomic Checkpoint Insertion:** The checkpoint is inserted into `AUDIT_PURGE_CHECKPOINTS` and mirrored to external anchor storage via `IAuditChainAnchorStore`.
 5. **Chain Verification Transition:** Any subsequent verification sweep checks `AUDIT_PURGE_CHECKPOINTS` first. If an active checkpoint exists, verification begins at `FirstSurvivingSequence` using `SurvivingPrevHash` as the expected initial hash, successfully verifying the remaining records without requiring deleted entries.
 

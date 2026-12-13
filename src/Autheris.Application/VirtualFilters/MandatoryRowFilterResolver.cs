@@ -364,7 +364,7 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
             .OrderBy(p => p.Name, StringComparer.Ordinal)
             .ToList();
 
-        var filtersByName = snapshot.Filters.Where(f => true).ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var filtersByName = snapshot.Filters.ToDictionary(f => f.Name, StringComparer.Ordinal);
         var applying = new List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)>();
         string? currentFilter = null;
         try

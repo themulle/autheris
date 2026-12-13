@@ -7,8 +7,8 @@ This guide describes the `lakehouse` runtime module ([`modules/Autheris.Modules.
 ## 1. What the module does
 
 - **Table metadata.** `IcebergMetadataReader` and `DeltaMetadataReader` read Iceberg and Delta table metadata (current schema, partition spec, snapshot, data file list) through an `ILakehouseStorageProvider`.
-- **File pruning.** `IcebergPartitionPruner` and `DeltaPartitionPruner` drop data files using partition values and column lower/upper bounds. The tenant column predicate is mandatory and fails closed.
-- **Governed scan.** `LakehouseDataSourceExecutor` (data source type `LakehouseIceberg`) and `DeltaLakeDataSourceExecutor` apply tenant isolation and column masking to a scan. A scan without a tenant context is rejected.
+- **File pruning.** `IcebergPartitionPruner` and `DeltaPartitionPruner` drop data files using partition values and column lower/upper bounds.
+- **Governed scan.** `LakehouseDataSourceExecutor` (data source type `LakehouseIceberg`) and `DeltaLakeDataSourceExecutor` apply the caller's row filters and column masking to a scan. A scan without an authorized caller is rejected.
 - **Iceberg REST catalog federation.** `IcebergRestCatalogFederationService` serves namespace, table and credential endpoints (below).
 - **Storage providers.** `LocalStorageProvider`, `S3LakehouseStorageProvider` (SigV4 signing) and `AzureBlobStorageProvider`, combined by `CompositeLakehouseStorageProvider` according to `Storage:Provider`.
 
@@ -42,7 +42,7 @@ Options are bound from `Gateway:Lakehouse`:
         "orders": {
           "Format": "Iceberg",
           "Location": "tables/orders/metadata/v2.metadata.json",
-          "PartitionColumns": [ "tenantId", "orderDate" ],
+          "PartitionColumns": [ "region", "orderDate" ],
           "Sensitivity": "HIGH"
         }
       }
@@ -69,7 +69,7 @@ Two `Gateway:Insecure` flags relax the module for local test rigs: `warn_allow_u
 
 ## 3. Iceberg REST catalog endpoints
 
-All routes live under `/modules/lakehouse/iceberg/v1`, require authentication and a tenant context:
+All routes live under `/modules/lakehouse/iceberg/v1`, require authentication:
 
 | Endpoint | Method |
 | :--- | :---: |

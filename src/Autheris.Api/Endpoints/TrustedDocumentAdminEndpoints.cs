@@ -15,7 +15,7 @@ using Microsoft.AspNetCore.Routing;
 
 /// <summary>
 /// Issue #281: runtime administration of app-scoped trusted GraphQL documents under <c>/api/v1/admin/trusted-documents</c>. Mapped only while
-/// <c>GraphQL:AppScopedTrustedDocuments:Enabled</c> is true. Every route needs the ClusterAdmin policy (401 without authentication) plus a
+/// <c>GraphQL:AppScopedTrustedDocuments:Enabled</c> is true. Every route needs the ItAdmin policy (401 without authentication) plus a
 /// delegated scope (403 without it): <c>trusted-documents:write</c>for PUT/DELETE, read or write for GET. Route values are validated
 /// with the same rules as the app header and never echoed; the PUT body is capped at 1 MiB.
 /// </summary>

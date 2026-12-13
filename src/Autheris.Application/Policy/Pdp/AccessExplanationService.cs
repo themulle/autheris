@@ -223,10 +223,6 @@ public sealed class AccessExplanationService(
             return (ExplainOutcome.BadRequest, null, null);
         }
 
-        {
-            return (ExplainOutcome.NotFound, null, null);
-        }
-
         var (found, visible, raw) = await VisibleObjectResolver.ResolveAsync(tables, visibility, caller, id, ct).ConfigureAwait(false);
         return found ? (ExplainOutcome.Ok, visible, raw) : (ExplainOutcome.NotFound, null, null);
     }

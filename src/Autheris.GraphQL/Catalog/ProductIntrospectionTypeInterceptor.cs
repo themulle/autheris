@@ -9,9 +9,9 @@ using HotChocolate.Types;
 using HotChocolate.Types.Descriptors.Configurations;
 
 /// <summary>
-/// Introspection (only enabled in Development) shows the schema the caller can address: the data product types and root fields of other
-/// tenants are left out, and the caller's own products appear under their tenant-neutral names; <c>__typename</c> of a data product object
-/// answers its neutral name as well. The tenant comes from the request's
+/// Introspection (only enabled in Development) shows the schema the caller can address: data product types and root fields without a
+/// neutral name are left out, and the governance domain's products appear under their neutral names; <c>__typename</c> of a data product
+/// object answers its neutral name as well. The names come from the request's
 /// <see cref="ProductGraphQlNameScope"/>; without one every data product is left out (fail closed).
 /// </summary>
 public sealed class ProductIntrospectionTypeInterceptor : TypeInterceptor
@@ -53,35 +53,35 @@ public sealed class ProductIntrospectionTypeInterceptor : TypeInterceptor
         }
     }
 
-    private static (ProductGraphQlNames? Names, ProductGraphQlTenantNames Tenant) NamesOf(IResolverContext ctx)
+    private static (ProductGraphQlNames? Names, ProductGraphQlTenantNames DomainNames) NamesOf(IResolverContext ctx)
     {
         if (ProductGraphQlNameScope.Of(ctx) is { } scope)
         {
-            return (scope.Names, scope.Tenant);
+            return (scope.Names, scope.DomainNames);
         }
 
         var model = ProductNameTranslationMiddleware.ModelOf(ctx.Schema);
         return (model is null ? null : ProductGraphQlNames.For(model), ProductGraphQlTenantNames.Empty);
     }
 
-    private static bool IsHidden(ProductGraphQlNames? names, ProductGraphQlTenantNames tenant, string name) =>
-        names is not null && names.IsProductName(name) && !tenant.TryToClient(name, out _);
+    private static bool IsHidden(ProductGraphQlNames? names, ProductGraphQlTenantNames domainNames, string name) =>
+        names is not null && names.IsProductName(name) && !domainNames.TryToClient(name, out _);
 
     private static object FilterTypes(IResolverContext ctx, IEnumerable<ITypeDefinition> types)
     {
-        var (names, tenant) = NamesOf(ctx);
-        return names is null || !names.HasProducts ? types : types.Where(t => !IsHidden(names, tenant, t.Name)).ToList();
+        var (names, domainNames) = NamesOf(ctx);
+        return names is null || !names.HasProducts ? types : types.Where(t => !IsHidden(names, domainNames, t.Name)).ToList();
     }
 
     private static object FilterFields(IResolverContext ctx, IEnumerable<IOutputFieldDefinition> fields)
     {
-        var (names, tenant) = NamesOf(ctx);
-        return names is null || !names.HasProducts ? fields : fields.Where(f => !IsHidden(names, tenant, f.Name)).ToList();
+        var (names, domainNames) = NamesOf(ctx);
+        return names is null || !names.HasProducts ? fields : fields.Where(f => !IsHidden(names, domainNames, f.Name)).ToList();
     }
 
     private static string ClientName(IResolverContext ctx, string name)
     {
-        var (_, tenant) = NamesOf(ctx);
-        return tenant.TryToClient(name, out var client) ? client : name;
+        var (_, domainNames) = NamesOf(ctx);
+        return domainNames.TryToClient(name, out var client) ? client : name;
     }
 }

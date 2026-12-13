@@ -4,10 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Data.Common;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Autheris.Application.Security;
 using Autheris.Domain.Audit;
-using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence.Dialects;
@@ -15,7 +13,7 @@ using Microsoft.Extensions.Logging;
 
 internal static class AuditDeadLetterSerializer
 {
-    private static readonly JsonSerializerOptions JsonOptions = CreateOptions();
+    private static readonly JsonSerializerOptions JsonOptions = new();
 
     public static string FormatSafeReason(Exception? ex, string? fallbackReason = null)
     {
@@ -101,22 +99,4 @@ internal static class AuditDeadLetterSerializer
         PrevHash = clearChainFields ? string.Empty : e.PrevHash,
         EntryHash = clearChainFields ? string.Empty : e.EntryHash
     };
-
-    private static JsonSerializerOptions CreateOptions()
-    {
-        var opts = new JsonSerializerOptions();
-        opts.Converters.Add(new TenantIdJsonConverter());
-        return opts;
-    }
-
-    private sealed class TenantIdJsonConverter : JsonConverter<TenantId>
-    {
-
-        public override void Write(Utf8JsonWriter writer, JsonSerializerOptions options)
-        {
-            writer.WriteStartObject();
-            writer.WriteString(nameof(TenantId.Value), value.Value);
-            writer.WriteEndObject();
-        }
-    }
 }

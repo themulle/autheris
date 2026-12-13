@@ -692,7 +692,6 @@ public class AccessPlanningService : IAccessPlanningService
             Message: "Datasource registered in inactive status (SEC M-30).");
     }
 
-
     internal const string LifecycleStateSourceMetaKey = DatasetLifecycle.StateSourceMetaKey;
 
     public async Task<AdminResolvePrincipalResult> ResolvePrincipalAsync(

@@ -38,7 +38,6 @@ public class CustomQueryPollerService : ClusterPartitionedService
     private readonly ILogger<CustomQueryPollerService> _logger;
     private readonly IOptionsMonitor<GatewayOptions>? _gatewayOptions;
     private readonly CustomQueryPollerValidator _validator;
-    private readonly ITableMetadataRepository? _tableMetadataRepository;
     private readonly Lock _stateLock = new();
     private readonly Dictionary<string, CustomQueryPollerStreamOptions> _activePollers = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _validatedTemplateHashes = new(StringComparer.OrdinalIgnoreCase);
@@ -58,8 +57,7 @@ public class CustomQueryPollerService : ClusterPartitionedService
         IDataSourceConnectionFactory? dataSourceFactory = null,
         TimeProvider? timeProvider = null,
         IOptionsMonitor<GatewayOptions>? gatewayOptions = null,
-        CustomQueryPollerValidator? validator = null,
-        ITableMetadataRepository? tableMetadataRepository = null)
+        CustomQueryPollerValidator? validator = null)
         : base(clusterState, logger, timeProvider)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -73,7 +71,6 @@ public class CustomQueryPollerService : ClusterPartitionedService
         _dataSourceConnectionFactory = dataSourceFactory;
         _gatewayOptions = gatewayOptions;
         _validator = validator ?? new CustomQueryPollerValidator();
-        _tableMetadataRepository = tableMetadataRepository;
 
         ReconcileOptionsSnapshot(_options.CurrentValue, invalidateCache: true);
         _optionsChangeRegistration = _options.OnChange(next => OnOptionsReloaded(next));
@@ -92,8 +89,7 @@ public class CustomQueryPollerService : ClusterPartitionedService
         ICdcPayloadCodec? codec = null,
         TimeProvider? timeProvider = null,
         IOptionsMonitor<GatewayOptions>? gatewayOptions = null,
-        CustomQueryPollerValidator? validator = null,
-        ITableMetadataRepository? tableMetadataRepository = null)
+        CustomQueryPollerValidator? validator = null)
         : base(clusterState, logger, timeProvider)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -106,7 +102,6 @@ public class CustomQueryPollerService : ClusterPartitionedService
         _codec = codec;
         _gatewayOptions = gatewayOptions;
         _validator = validator ?? new CustomQueryPollerValidator();
-        _tableMetadataRepository = tableMetadataRepository;
 
         ReconcileOptionsSnapshot(_options.CurrentValue, invalidateCache: true);
         _optionsChangeRegistration = _options.OnChange(next => OnOptionsReloaded(next));
@@ -210,7 +205,6 @@ public class CustomQueryPollerService : ClusterPartitionedService
         var dialect = ResolveDialectOrThrow(poller);
 
         var tableId = TableIdentifier.Parse(poller.Table);
-        await ValidateOwnerTenantAsync(poller, tableId, ct).ConfigureAwait(false);
 
         var stream = await _streamStore.EnsureStreamAsync("query_poller", tableId, ct).ConfigureAwait(false);
 
@@ -311,7 +305,6 @@ public class CustomQueryPollerService : ClusterPartitionedService
             stream,
             poller.KeyColumns,
             columns,
-            poller.TenantColumn,
             new DataSourceConnectionOptions { ConnectionString = string.Empty });
 
         var built = await _eventBuilder.BuildChangesAsync(activation, stream.HeadOffset, sourceRows, ct).ConfigureAwait(false);
@@ -533,25 +526,6 @@ public class CustomQueryPollerService : ClusterPartitionedService
         }
 
         return dialect;
-    }
-
-    private async Task ValidateOwnerTenantAsync(CustomQueryPollerStreamOptions poller, TableIdentifier tableId, CancellationToken ct)
-    {
-        if (_tableMetadataRepository is null)
-        {
-            return;
-        }
-
-        var tableMeta = await _tableMetadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
-        if (tableMeta is not null && !string.IsNullOrWhiteSpace(tableMeta.OwnerTenantId))
-        {
-            if (string.IsNullOrWhiteSpace(poller.OwnerTenantId) ||
-                !string.Equals(poller.OwnerTenantId, tableMeta.OwnerTenantId, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new GovernedCdcConfigurationException(
-                    $"Poller '{poller.StreamName}' OwnerTenantId does not match the registered owner tenant of table '{poller.Table}'.");
-            }
-        }
     }
 
     private async Task<DbConnection> OpenSourceConnectionAsync(CustomQueryPollerStreamOptions poller, CancellationToken ct)

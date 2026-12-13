@@ -233,7 +233,7 @@ internal static class DbtManifestRatchet
             result["classification_review"] = storedReview;
         }
 
-        // 5. classification / classifications ratchet (unless ClusterAdmin or approved relaxation applies)
+        // 5. classification / classifications ratchet (unless GatewayAdmin or approved relaxation applies)
         MergeClassificationMeta(
             tableId,
             columnName,

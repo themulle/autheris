@@ -58,8 +58,7 @@ public sealed partial class GovernedProcedureExecutionService
             : _tableRepository is not null
                 ? await _tableRepository.GetTableMetadataAsync(objectId, ct).ConfigureAwait(false)
                 : null;
-        if (stored is null || !stored.Table.IsActive ||
-            (!string.Equals(StringComparison.Ordinal)))
+        if (stored is null || !stored.Table.IsActive)
         {
             return ProcedureVisibility.Hidden("product");
         }

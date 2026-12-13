@@ -98,8 +98,8 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
             return EnvoyCheckResponse.Deny(400, "Bad Request: Invalid or traversing path.");
         }
 
-        // 2./3. Identity (SEC C-1 / SG-17 / DEF-SC-10): only the request security context selects tenant, user and groups. Neither
-        // contextExtensions, headers nor a source principal can, and there is no "default" tenant or "anonymous" user.
+        // 2./3. Identity (SEC C-1 / SG-17 / DEF-SC-10): only the request security context selects user and groups. Neither
+        // contextExtensions, headers nor a source principal can, and there is no "anonymous" user.
         if (subject is not { IsAuthenticated: true })
         {
             _logger.LogWarning("Unauthenticated Envoy ext_authz call denied.");
@@ -111,13 +111,6 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
         {
             _logger.LogWarning("Envoy ext_authz call denied: the group resolution is not complete.");
             return EnvoyCheckResponse.Deny(403, "Forbidden: identity.groups_unresolved.");
-        }
-
-        // DT-A-3: a caller without a resolvable tenant (invalid claim, none, or selected by header) is denied, never given a default.
-        if (subject.TenantClaimInvalid || subject.TenantSelectedByHeader)
-        {
-            _logger.LogWarning("ext_authz denied: the caller has no claim-resolved tenant.");
-            return EnvoyCheckResponse.Deny(403, "Forbidden: tenant unresolved.");
         }
 
         var userSid = subject.UserSid;
@@ -168,10 +161,10 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
         {
             var reason = decision.DeniedReasons.Count > 0
                 ? string.Join("; ", decision.DeniedReasons)
-                : $"Access to resource '{resourceName}' denied for subject '{principal}' in tenant ''.";
+                : $"Access to resource '{resourceName}' denied for subject '{principal}'.";
 
-            _logger.LogWarning("Envoy ext_authz DENIED: Subject '{Principal}', Tenant '{Tenant}', Resource '{Resource}', Method '{Method}' - Reason: {Reason}",
-                ForLog(principal), ForLog(), ForLog(resourceName), ForLog(method), ForLog(reason));
+            _logger.LogWarning("Envoy ext_authz DENIED: Subject '{Principal}', Resource '{Resource}', Method '{Method}' - Reason: {Reason}",
+                ForLog(principal), ForLog(resourceName), ForLog(method), ForLog(reason));
 
             // Security review: the denied reasons describe policy internals; they stay in the log, the caller gets a generic message.
             return EnvoyCheckResponse.Deny(403, DeniedByPolicyMessage);
@@ -182,8 +175,8 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
         // (fail closed), mirroring the raw-access rule of the Iceberg REST catalog federation.
         if (IsRestricted(decision))
         {
-            _logger.LogWarning("Envoy ext_authz DENIED: Subject '{Principal}', Tenant '{Tenant}', Resource '{Resource}', Method '{Method}' - the decision requires row filtering or column restrictions that ext_authz cannot enforce. Reasons: {Reasons}",
-                ForLog(principal), ForLog(), ForLog(resourceName), ForLog(method), ForLog(string.Join("; ", decision.DeniedReasons)));
+            _logger.LogWarning("Envoy ext_authz DENIED: Subject '{Principal}', Resource '{Resource}', Method '{Method}' - the decision requires row filtering or column restrictions that ext_authz cannot enforce. Reasons: {Reasons}",
+                ForLog(principal), ForLog(resourceName), ForLog(method), ForLog(string.Join("; ", decision.DeniedReasons)));
             return EnvoyCheckResponse.Deny(403, RestrictedMessage);
         }
 
@@ -203,8 +196,8 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
             }
         }
 
-        _logger.LogInformation("Envoy ext_authz ALLOWED: Subject '{Principal}', Tenant '{Tenant}', Resource '{Resource}'",
-            ForLog(principal), ForLog(), ForLog(resourceName));
+        _logger.LogInformation("Envoy ext_authz ALLOWED: Subject '{Principal}', Resource '{Resource}'",
+            ForLog(principal), ForLog(resourceName));
 
         // SEC C-1: Do not leak raw CombinedRowFilterSql in header response
         return EnvoyCheckResponse.Allow(principal);

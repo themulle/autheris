@@ -29,7 +29,7 @@ public sealed class PermissionRequestStore(
     private static readonly string LockRequestPgSql =
         @"SELECT r.id, r.table_id, r.requester_sid, r.requested_grantee_type, r.requested_grantee_ref,
                  r.business_justification, r.status, r.requested_at, r.requested_valid_to,
-                 t.source_name, t.schema_name, t.table_name, r.tenant_id,
+                 t.source_name, t.schema_name, t.table_name,
                  r.requester_identifiers_json, r.context_json, r.requested_write_rules_json,
                  " + ConsentWorkflowSql.RequestColumns + @"
           FROM CONSENT_REQUESTS r
@@ -40,7 +40,7 @@ public sealed class PermissionRequestStore(
     private static readonly string LockRequestSsSql =
         @"SELECT r.id, r.table_id, r.requester_sid, r.requested_grantee_type, r.requested_grantee_ref,
                  r.business_justification, r.status, r.requested_at, r.requested_valid_to,
-                 t.source_name, t.schema_name, t.table_name, r.tenant_id,
+                 t.source_name, t.schema_name, t.table_name,
                  r.requester_identifiers_json, r.context_json, r.requested_write_rules_json,
                  " + ConsentWorkflowSql.RequestColumns + @"
           FROM dbo.CONSENT_REQUESTS r WITH (UPDLOCK, ROWLOCK, HOLDLOCK)
@@ -98,38 +98,36 @@ public sealed class PermissionRequestStore(
             AND version = @expectedVersion";
 
     private const string CountPendingPgSql =
-        "SELECT COUNT(1) FROM CONSENT_REQUESTS WHERE tenant_id = @tenantId AND requester_sid = @requesterSid AND status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')";
+        "SELECT COUNT(1) FROM CONSENT_REQUESTS WHERE requester_sid = @requesterSid AND status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')";
 
     private const string CountPendingSsSql =
-        "SELECT COUNT(1) FROM dbo.CONSENT_REQUESTS WHERE tenant_id = @tenantId AND requester_sid = @requesterSid AND status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')";
+        "SELECT COUNT(1) FROM dbo.CONSENT_REQUESTS WHERE requester_sid = @requesterSid AND status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')";
 
     private static readonly string SelectActiveUnmaskPrefixPgSql =
         @"SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type,
                  c.grantee_sid, c.valid_from, c.valid_to,
                  c.is_revoked, c.revoked_by_sid, c.revoked_at, c.revoke_reason,
-                 c.tenant_id, " + ConsentWorkflowSql.ConsentColumns + @"
+                 " + ConsentWorkflowSql.ConsentColumns + @"
           FROM CONSENTS c
           JOIN TABLES t ON c.table_id = t.id
           WHERE LOWER(t.source_name) = LOWER(@domain)
             AND LOWER(t.schema_name) = LOWER(@schema)
             AND LOWER(t.table_name) = LOWER(@table)
             AND c.is_revoked = 0
-            AND c.grant_kind = 'UNMASK'
-            AND c.tenant_id = @tenantId";
+            AND c.grant_kind = 'UNMASK'";
 
     private static readonly string SelectActiveUnmaskPrefixSsSql =
         @"SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type,
                  c.grantee_sid, c.valid_from, c.valid_to,
                  c.is_revoked, c.revoked_by_sid, c.revoked_at, c.revoke_reason,
-                 c.tenant_id, " + ConsentWorkflowSql.ConsentColumns + @"
+                 " + ConsentWorkflowSql.ConsentColumns + @"
           FROM dbo.CONSENTS c
           JOIN dbo.TABLES t ON c.table_id = t.id
           WHERE LOWER(t.source_name) = LOWER(@domain)
             AND LOWER(t.schema_name) = LOWER(@schema)
             AND LOWER(t.table_name) = LOWER(@table)
             AND c.is_revoked = 0
-            AND c.grant_kind = 'UNMASK'
-            AND c.tenant_id = @tenantId";
+            AND c.grant_kind = 'UNMASK'";
 
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
@@ -142,7 +140,6 @@ public sealed class PermissionRequestStore(
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = IsSqlServer ? CountPendingSsSql : CountPendingPgSql;
-        cmd.AddBound("@tenantId", validTenant.Value);
         cmd.AddBound("@requesterSid", requesterSid.Value);
         var scalar = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return scalar is null or DBNull ? 0 : Convert.ToInt32(scalar, CultureInfo.InvariantCulture);
@@ -182,7 +179,6 @@ public sealed class PermissionRequestStore(
             cmd.AddBound("@domain", table.Domain);
             cmd.AddBound("@schema", table.Schema);
             cmd.AddBound("@table", table.TableName);
-            cmd.AddBound("@tenantId", validTenant.Value);
 
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             ConsentSqlCore.ReadSubjectConsentRows(reader, table, utcAt, subjectSet, seen, results);
@@ -268,12 +264,11 @@ public sealed class PermissionRequestStore(
                 return new DecisionCasResult(DecisionCasOutcome.AlreadyDecided, Request: req);
             }
 
-            // Lock order of a decision: request row, tenant governance epoch, grant writes, and the tenant consent event lock last
+            // Lock order of a decision: request row, governance epoch, grant writes, and the consent event lock last
             // (the event is appended at the end of the effect). A catalog grant bumps the same epoch row inside the effect, so the
             // epoch must be taken before the effect, never after the event lock.
             if (decision.IsFinal
-                && string.Equals(decision.StepDecision, "APPROVED", StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrWhiteSpace(req.TenantId.Value))
+                && string.Equals(decision.StepDecision, "APPROVED", StringComparison.OrdinalIgnoreCase))
             {
                 await BumpGovernanceEpochInTxAsync(conn, tx, decision.DecidedAt, ct)
                     .ConfigureAwait(false);
@@ -386,7 +381,6 @@ public sealed class PermissionRequestStore(
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = IsSqlServer ? AccessPolicySettingsStore.BumpEpochSsSql : AccessPolicySettingsStore.BumpEpochPgSql;
-        cmd.AddBound("@tenantId", tenantId);
         cmd.AddBound("@updatedAt", now.ToUniversalTime(), DbType.DateTimeOffset);
         await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
     }

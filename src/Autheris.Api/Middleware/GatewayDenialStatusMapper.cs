@@ -20,13 +20,11 @@ internal static class GatewayDenialStatusMapper
     };
 
     /// <summary>
-    /// DT-A-2: the governed code of the two tenant-resolution denials, chosen by exception type only (never from exception data,
-    /// 14).<c>null</c> for every other denial, which keeps the status-derived code.
+    /// The governed code of a specific denial, chosen by exception type only (never from exception data).
+    /// <c>null</c> for every other denial, which keeps the status-derived code.
     /// </summary>
     internal static string? SpecificCode(GatewaySecurityException exception) => exception switch
     {
-        TenantUnresolvedException => Autheris.Api.Errors.ApiErrorCodes.TenantUnresolved,
-        TenantClaimInvalidException => Autheris.Api.Errors.ApiErrorCodes.TenantClaimInvalid,
         TransportNotAllowedException => Autheris.Api.Errors.ApiErrorCodes.TransportNotAllowed,
         _ => null
     };

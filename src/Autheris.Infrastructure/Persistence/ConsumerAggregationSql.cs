@@ -11,7 +11,7 @@ internal enum ConsumerAggregationDialect
 
 /// <summary>
 /// Issue #286, dialect specific upsert statements for <c>CONSUMER_APP_QUERYNAME_DAILY</c>.
-/// Every value reaches the statement as a bound parameter, and every key (including <c>tenant_id</c> first)
+/// Every value reaches the statement as a bound parameter, and every key
 /// takes part in the conflict target / MERGE match.
 /// </summary>
 internal sealed class ConsumerAggregationSql
@@ -45,9 +45,9 @@ internal sealed class ConsumerAggregationSql
         string query = qualify ? "CONSUMER_APP_QUERYNAME_DAILY." : string.Empty;
 
         string queryUpsert = $@"
-            INSERT INTO CONSUMER_APP_QUERYNAME_DAILY (tenant_id, table_id, day, application, query_name, calls)
-            VALUES (@tenant_id, @table_id, @day, @application, @query_name, @calls)
-            ON CONFLICT(tenant_id, table_id, day, application, query_name) DO UPDATE SET
+            INSERT INTO CONSUMER_APP_QUERYNAME_DAILY (table_id, day, application, query_name, calls)
+            VALUES (@table_id, @day, @application, @query_name, @calls)
+            ON CONFLICT(table_id, day, application, query_name) DO UPDATE SET
                 calls = {query}calls + excluded.calls;
         ";
 
@@ -59,13 +59,13 @@ internal sealed class ConsumerAggregationSql
     {
         const string queryUpsert = @"
             MERGE dbo.CONSUMER_APP_QUERYNAME_DAILY WITH (HOLDLOCK) AS t
-            USING (SELECT @tenant_id AS tenant_id, @table_id AS table_id, @day AS day, @application AS application,
+            USING (SELECT @table_id AS table_id, @day AS day, @application AS application,
                           @query_name AS query_name, @calls AS calls) AS s
-            ON t.tenant_id = s.tenant_id AND t.table_id = s.table_id AND t.day = s.day
+            ON t.table_id = s.table_id AND t.day = s.day
                AND t.application = s.application AND t.query_name = s.query_name
             WHEN MATCHED THEN UPDATE SET t.calls = t.calls + s.calls
-            WHEN NOT MATCHED THEN INSERT (tenant_id, table_id, day, application, query_name, calls)
-            VALUES (s.tenant_id, s.table_id, s.day, s.application, s.query_name, s.calls);
+            WHEN NOT MATCHED THEN INSERT (table_id, day, application, query_name, calls)
+            VALUES (s.table_id, s.day, s.application, s.query_name, s.calls);
         ";
 
         return new ConsumerAggregationSql(queryUpsert);

@@ -12,7 +12,7 @@ using Autheris.Domain.Model;
 /// </summary>
 public interface ICdcStreamCrypto
 {
-    ValueTask<CdcProtectedBlob> ProtectEventAsync(CdcStreamId id, long offset, CdcStreamEventKind kind, string? priorTenantId, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default);
+    ValueTask<CdcProtectedBlob> ProtectEventAsync(CdcStreamId id, long offset, CdcStreamEventKind kind, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default);
 
     ValueTask<byte[]> UnprotectEventAsync(CdcStreamEventRecord record, CancellationToken ct = default);
 

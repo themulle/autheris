@@ -155,8 +155,9 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         {
             throw new BoundedRowWriteException("READ_ONLY_TOKEN", "Read-only tokens cannot execute writes.");
         }
+
         var secContext = SecurityPrincipalContext.FromPrincipal(principal);
-        if (!secContext.IsAuthenticated || secContext.TenantClaimInvalid || string.IsNullOrWhiteSpace(secContext.UserSid.Value))
+        if (!secContext.IsAuthenticated || string.IsNullOrWhiteSpace(secContext.UserSid.Value))
         {
             throw new BoundedRowWriteException("UNAUTHORIZED", "A valid authenticated subject is required.");
         }
@@ -249,23 +250,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         if (operation is BoundedRowWriteOperation.Insert or BoundedRowWriteOperation.Upsert)
         {
             ApplyServerStampedColumns(policy, catalogByName, secContext, effectiveValues);
-        }
-        if (!string.IsNullOrWhiteSpace())
-        {
-            if (effectiveValues.TryGetValue(tenantCol, out var suppliedTenant) &&
-                suppliedTenant is not null &&
-                !string.Equals(Convert.ToString(suppliedTenant, CultureInfo.InvariantCulture), StringComparison.Ordinal))
-            {
-                throw new BoundedRowWriteException("ACCESS_DENIED", "Tenant column value does not match the caller tenant.");
-            }
-
-            if (operation is BoundedRowWriteOperation.Insert or BoundedRowWriteOperation.Upsert)
-            {
-            }
-            else if (operation == BoundedRowWriteOperation.UpdateByPk && effectiveValues.ContainsKey(tenantCol))
-            {
-                throw new BoundedRowWriteException("VALIDATION_ERROR", "The tenant column cannot be modified by an update.");
-            }
         }
 
         // Extract and validate PK map for UpdateByPk / DeleteByPk / Upsert.
@@ -721,7 +705,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             object? stampedValue = TableWriteServerStampKinds.Normalize(stampKind) switch
             {
                 TableWriteServerStampKinds.CallerSid => secContext.UserSid.Value,
-                TableWriteServerStampKinds.TenantId => tenantId.Value,
                 TableWriteServerStampKinds.UtcNow => _time.GetUtcNow().UtcDateTime,
                 TableWriteServerStampKinds.PrimaryGroupSid => secContext.GroupSids.Count > 0
                     ? secContext.GroupSids.OrderBy(static s => s.Value, StringComparer.Ordinal).First().Value

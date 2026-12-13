@@ -22,7 +22,6 @@ public partial class GovernanceRepository : IConsentWorkflowAdminRepository
         TableIdentifier table,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentWorkflowRoutes));
         var routes = await ListWorkflowRoutesAsync(ct).ConfigureAwait(false);
         return new ConsentWorkflowTableInputs(routes);
     }
@@ -30,11 +29,9 @@ public partial class GovernanceRepository : IConsentWorkflowAdminRepository
     public async Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentWorkflowRoutes));
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = ConsentSql.SelectWorkflowRoutesByTenantSql;
-        cmd.AddBound("@tenant", tenantId.Value);
+        cmd.CommandText = ConsentSql.SelectWorkflowRoutesSql;
 
         var routes = new List<ConsentWorkflowRoute>();
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -51,16 +48,14 @@ public partial class GovernanceRepository : IConsentWorkflowAdminRepository
         string scopeRef,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentWorkflowRoutes));
         ArgumentException.ThrowIfNullOrWhiteSpace(scopeRef);
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = @"SELECT tenant_id, scope_kind, scope_ref, mode, external_system_id, max_duration_days,
+        cmd.CommandText = @"SELECT scope_kind, scope_ref, mode, external_system_id, max_duration_days,
        request_timeout_days, require_resolvable_approver, updated_by, updated_at, row_version
 FROM CONSENT_WORKFLOW_ROUTES
-WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef";
-        cmd.AddBound("@tenant", tenantId.Value);
+WHERE scope_kind = @scopeKind AND scope_ref = @scopeRef";
         cmd.AddBound("@scopeKind", scopeKind.ToSqlString());
         cmd.AddBound("@scopeRef", scopeRef);
 
@@ -76,9 +71,6 @@ WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef"
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(route);
-        var routeTenant = StoredTenant.Parse(route.TenantId).Value;
-        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentWorkflowRoutes));
-        StoredTenant.RequireWritable();
         var isPg = _dialect is PostgreSqlGovernanceDialect;
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -95,11 +87,11 @@ WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef"
                 await using var cmd = conn.CreateCommand();
                 cmd.Transaction = tx;
                 cmd.CommandText = @"INSERT INTO CONSENT_WORKFLOW_ROUTES
-(tenant_id, scope_kind, scope_ref, mode, external_system_id, max_duration_days,
+(scope_kind, scope_ref, mode, external_system_id, max_duration_days,
  request_timeout_days, require_resolvable_approver, updated_by, updated_at)
-VALUES (@tenant, @scopeKind, @scopeRef, @mode, @externalSystemId, @maxDurationDays,
+VALUES (@scopeKind, @scopeRef, @mode, @externalSystemId, @maxDurationDays,
         @requestTimeoutDays, @requireResolvableApprover, @updatedBy, @updatedAt)
-ON CONFLICT (tenant_id, scope_kind, scope_ref) DO UPDATE
+ON CONFLICT (scope_kind, scope_ref) DO UPDATE
 SET mode = EXCLUDED.mode,
     external_system_id = EXCLUDED.external_system_id,
     max_duration_days = EXCLUDED.max_duration_days,
@@ -125,7 +117,7 @@ SET mode = @mode,
     updated_by = @updatedBy,
     updated_at = @updatedAt,
     row_version = row_version + 1
-WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef";
+WHERE scope_kind = @scopeKind AND scope_ref = @scopeRef";
                 BindWorkflowRouteParameters(updateCmd, route);
                 var updated = await updateCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 if (updated == 0)
@@ -133,9 +125,9 @@ WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef"
                     await using var insertCmd = conn.CreateCommand();
                     insertCmd.Transaction = tx;
                     insertCmd.CommandText = @"INSERT INTO dbo.CONSENT_WORKFLOW_ROUTES
-(tenant_id, scope_kind, scope_ref, mode, external_system_id, max_duration_days,
+(scope_kind, scope_ref, mode, external_system_id, max_duration_days,
  request_timeout_days, require_resolvable_approver, updated_by, updated_at)
-VALUES (@tenant, @scopeKind, @scopeRef, @mode, @externalSystemId, @maxDurationDays,
+VALUES (@scopeKind, @scopeRef, @mode, @externalSystemId, @maxDurationDays,
         @requestTimeoutDays, @requireResolvableApprover, @updatedBy, @updatedAt)";
                     BindWorkflowRouteParameters(insertCmd, route);
                     await insertCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -144,9 +136,9 @@ VALUES (@tenant, @scopeKind, @scopeRef, @mode, @externalSystemId, @maxDurationDa
 
             var storedRouteVersion = await ReadStoredRowVersionAsync(
                 conn, tx,
-                "SELECT row_version FROM CONSENT_WORKFLOW_ROUTES WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef",
+                "SELECT row_version FROM CONSENT_WORKFLOW_ROUTES WHERE scope_kind = @scopeKind AND scope_ref = @scopeRef",
                 ct,
-                ("@tenant", route.TenantId), ("@scopeKind", route.ScopeKind.ToSqlString()), ("@scopeRef", route.ScopeRef)).ConfigureAwait(false);
+                ("@scopeKind", route.ScopeKind.ToSqlString()), ("@scopeRef", route.ScopeRef)).ConfigureAwait(false);
             EnsureVersionAdvancedFrom(expectedRowVersion, storedRouteVersion);
 
             await RecordAuditEventAsync(new AuditLogEntry
@@ -182,8 +174,6 @@ VALUES (@tenant, @scopeKind, @scopeRef, @mode, @externalSystemId, @maxDurationDa
         string scopeRef,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentWorkflowRoutes));
-        StoredTenant.RequireWritable();
         ArgumentException.ThrowIfNullOrWhiteSpace(scopeRef);
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -193,8 +183,7 @@ VALUES (@tenant, @scopeKind, @scopeRef, @mode, @externalSystemId, @maxDurationDa
             await using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = @"DELETE FROM CONSENT_WORKFLOW_ROUTES
-WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef";
-            cmd.AddBound("@tenant", tenantId.Value);
+WHERE scope_kind = @scopeKind AND scope_ref = @scopeRef";
             cmd.AddBound("@scopeKind", scopeKind.ToSqlString());
             cmd.AddBound("@scopeRef", scopeRef);
             var deleted = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
@@ -232,9 +221,6 @@ WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef"
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(system);
-        var systemTenant = StoredTenant.Parse(system.TenantId).Value;
-        TenantScope.RequireTenant(nameof(GovernanceTable.ExternalWorkflowSystems));
-        StoredTenant.RequireWritable();
         var isPg = _dialect is PostgreSqlGovernanceDialect;
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -243,23 +229,17 @@ WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef"
         {
             // The row lock serialises a role change against route upserts and reroutes that lock the same row.
             string? storedRole = null;
-            await using (var ownerCheck = conn.CreateCommand())
+            await using (var roleCheck = conn.CreateCommand())
             {
-                ownerCheck.Transaction = tx;
-                ownerCheck.CommandText = isPg
-                    ? "SELECT tenant_id, system_role FROM EXTERNAL_WORKFLOW_SYSTEMS WHERE id = @id FOR UPDATE"
-                    : "SELECT tenant_id, system_role FROM dbo.EXTERNAL_WORKFLOW_SYSTEMS WITH (UPDLOCK, ROWLOCK, HOLDLOCK) WHERE id = @id";
-                ownerCheck.AddBound("@id", system.Id.ToString("D"));
-                await using var reader = await ownerCheck.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                roleCheck.Transaction = tx;
+                roleCheck.CommandText = isPg
+                    ? "SELECT system_role FROM EXTERNAL_WORKFLOW_SYSTEMS WHERE id = @id FOR UPDATE"
+                    : "SELECT system_role FROM dbo.EXTERNAL_WORKFLOW_SYSTEMS WITH (UPDLOCK, ROWLOCK, HOLDLOCK) WHERE id = @id";
+                roleCheck.AddBound("@id", system.Id.ToString("D"));
+                await using var reader = await roleCheck.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 if (await reader.ReadAsync(ct).ConfigureAwait(false))
                 {
-                    var existingTenant = reader.GetString(0);
-                    if (!string.Equals(existingTenant, system.TenantId, StringComparison.Ordinal))
-                    {
-                        throw new UnauthorizedAccessException($"External workflow system '{system.Id}' belongs to another tenant.");
-                    }
-
-                    storedRole = reader.IsDBNull(1) ? null : reader.GetString(1);
+                    storedRole = reader.IsDBNull(0) ? null : reader.GetString(0);
                 }
             }
 
@@ -269,7 +249,7 @@ WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef"
             }
             else if (storedRole is not null && ExternalWorkflowSystemRoleMapping.FromSqlString(storedRole) != ExternalWorkflowSystemRole.Workflow)
             {
-                // A system that stops being an observer loses the tenant-wide feed: the feed of a workflow system is the set of its
+                // A system that stops being an observer loses the full event feed: the feed of a workflow system is the set of its
                 // delivery rows, so the rows fanned out while it was an observer are dropped with the role.
                 await using var dropDeliveries = conn.CreateCommand();
                 dropDeliveries.Transaction = tx;
@@ -283,8 +263,8 @@ WHERE tenant_id = @tenant AND scope_kind = @scopeKind AND scope_ref = @scopeRef"
                 await using var cmd = conn.CreateCommand();
                 cmd.Transaction = tx;
                 cmd.CommandText = @"INSERT INTO EXTERNAL_WORKFLOW_SYSTEMS
-(id, tenant_id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role)
-VALUES (@id, @tenant, @name, @clientId, @webhookUrl, @secret, @enabled, @createdBy, @createdAt, @disabledAt, @systemRole)
+(id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role)
+VALUES (@id, @name, @clientId, @webhookUrl, @secret, @enabled, @createdBy, @createdAt, @disabledAt, @systemRole)
 ON CONFLICT (id) DO UPDATE
 SET name = EXCLUDED.name,
     client_id = EXCLUDED.client_id,
@@ -310,7 +290,7 @@ SET name = @name,
     disabled_at = @disabledAt,
     system_role = @systemRole,
     row_version = row_version + 1
-WHERE id = @id AND tenant_id = @tenant";
+WHERE id = @id";
                 BindExternalSystemParameters(updateCmd, system);
                 var updated = await updateCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 if (updated == 0)
@@ -318,16 +298,16 @@ WHERE id = @id AND tenant_id = @tenant";
                     await using var insertCmd = conn.CreateCommand();
                     insertCmd.Transaction = tx;
                     insertCmd.CommandText = @"INSERT INTO dbo.EXTERNAL_WORKFLOW_SYSTEMS
-(id, tenant_id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role)
-VALUES (@id, @tenant, @name, @clientId, @webhookUrl, @secret, @enabled, @createdBy, @createdAt, @disabledAt, @systemRole)";
+(id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role)
+VALUES (@id, @name, @clientId, @webhookUrl, @secret, @enabled, @createdBy, @createdAt, @disabledAt, @systemRole)";
                     BindExternalSystemParameters(insertCmd, system);
                     await insertCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 }
             }
 
             var storedSystemVersion = await ReadStoredRowVersionAsync(
-                conn, tx, "SELECT row_version FROM EXTERNAL_WORKFLOW_SYSTEMS WHERE id = @id AND tenant_id = @tenant", ct,
-                ("@id", system.Id.ToString("D")), ("@tenant", system.TenantId)).ConfigureAwait(false);
+                conn, tx, "SELECT row_version FROM EXTERNAL_WORKFLOW_SYSTEMS WHERE id = @id", ct,
+                ("@id", system.Id.ToString("D"))).ConfigureAwait(false);
             EnsureVersionAdvancedFrom(expectedRowVersion, storedSystemVersion);
 
             await RecordAuditEventAsync(new AuditLogEntry
@@ -363,8 +343,6 @@ VALUES (@id, @tenant, @name, @clientId, @webhookUrl, @secret, @enabled, @created
         DateTimeOffset disabledAt,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(nameof(GovernanceTable.ExternalWorkflowSystems));
-        StoredTenant.RequireWritable();
         ArgumentException.ThrowIfNullOrWhiteSpace(actorSid);
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -377,12 +355,11 @@ VALUES (@id, @tenant, @name, @clientId, @webhookUrl, @secret, @enabled, @created
                 selectCmd.Transaction = tx;
                 // The system row is held with an update lock that still lets the event appends of deciders read it (SQL Server
                 // UPDLOCK is compatible with their shared locks); it is written only after the reroute, so the order here is request
-                // rows, tenant event lock, system row, as in a decision (request row, event lock, system row read by the append).
+                // rows, consent event lock, system row, as in a decision (request row, event lock, system row read by the append).
                 selectCmd.CommandText = _dialect is PostgreSqlGovernanceDialect
                     ? ConsentSql.LockExternalWorkflowSystemByIdPgSql
                     : ConsentSql.LockExternalWorkflowSystemByIdSsSql;
                 selectCmd.AddBound("@id", systemId.ToString("D"));
-                selectCmd.AddBound("@tenant", tenantId.Value);
                 await using var reader = await selectCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 if (await reader.ReadAsync(ct).ConfigureAwait(false))
                 {
@@ -415,11 +392,10 @@ VALUES (@id, @tenant, @name, @clientId, @webhookUrl, @secret, @enabled, @created
                 disableCmd.Transaction = tx;
                 disableCmd.CommandText = @"UPDATE EXTERNAL_WORKFLOW_SYSTEMS
 SET enabled = @enabled, disabled_at = COALESCE(disabled_at, @disabledAt), row_version = row_version + 1
-WHERE id = @id AND tenant_id = @tenant";
+WHERE id = @id";
                 disableCmd.AddBound("@enabled", false, System.Data.DbType.Boolean);
                 disableCmd.AddBound("@disabledAt", disabledAt.ToUniversalTime(), System.Data.DbType.DateTimeOffset);
                 disableCmd.AddBound("@id", systemId.ToString("D"));
-                disableCmd.AddBound("@tenant", tenantId.Value);
                 await disableCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
@@ -459,8 +435,6 @@ WHERE id = @id AND tenant_id = @tenant";
         IReadOnlyList<Guid>? requestIds = null,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(nameof(GovernanceTable.ConsentRequests));
-        StoredTenant.RequireWritable();
         ArgumentException.ThrowIfNullOrWhiteSpace(actorSid);
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -518,8 +492,7 @@ WHERE id = @id AND tenant_id = @tenant";
             var sql = @"SELECT r.id, t.source_name, t.schema_name, t.table_name, r.status, r.version, r.workflow_mode, r.external_system_id
 FROM CONSENT_REQUESTS r
 LEFT JOIN TABLES t ON r.table_id = t.id
-WHERE r.tenant_id = @tenant
-  AND r.status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')";
+WHERE r.status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')";
             if (fromSystemId.HasValue)
             {
                 sql += " AND r.external_system_id = @fromSystemId";
@@ -532,7 +505,6 @@ WHERE r.tenant_id = @tenant
             }
 
             selectCmd.CommandText = sql;
-            selectCmd.AddBound("@tenant", tenantId.Value);
 
             await using var reader = await selectCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -598,13 +570,12 @@ SET workflow_mode = @targetMode,
     status = @newStatus,
     version = version + 1,
     updated_at = @now
-WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
+WHERE id = @id AND status = @expectedStatus";
                 updateCmd.AddBound("@targetMode", targetMode.ToSqlString());
                 updateCmd.AddBound("@targetSystemId", (object?)effectiveSystemId?.ToString("D") ?? DBNull.Value);
                 updateCmd.AddBound("@newStatus", newStatus);
                 updateCmd.AddBound("@now", occurredAt.ToUniversalTime(), System.Data.DbType.DateTimeOffset);
                 updateCmd.AddBound("@id", candidate.RequestId.ToString("D"));
-                updateCmd.AddBound("@tenant", tenantId.Value);
                 updateCmd.AddBound("@expectedStatus", candidate.Status);
                 if (await updateCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
                 {
@@ -633,7 +604,7 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
             }, tx, ct).ConfigureAwait(false);
         }
 
-        // The events follow all row updates: the tenant event lock is the last lock of the transaction, as in a decision (request
+        // The events follow all row updates: the consent event lock is the last lock of the transaction, as in a decision (request
         // row, then the event lock), so a reroute never holds the event lock while it waits for a request row a decider holds.
         foreach (var candidate in rerouted)
         {
@@ -681,40 +652,39 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
 
     private static ConsentWorkflowRoute ReadWorkflowRouteRow(DbDataReader reader) =>
         new(
-            ConsentWorkflowSqlMapping.TryParseRouteScopeKind(reader.GetString(1), out var scopeKind)
+            ConsentWorkflowSqlMapping.TryParseRouteScopeKind(reader.GetString(0), out var scopeKind)
                 ? scopeKind
                 : throw new Autheris.Domain.Exceptions.StoredValueIntegrityException("CONSENT_WORKFLOW_ROUTES.scope_kind"),
-            reader.GetString(2),
-            ConsentWorkflowSql.RequireWorkflowMode(reader.GetString(3), "CONSENT_WORKFLOW_ROUTES.mode"),
-            ConsentWorkflowSql.ReadOptionalGuid(reader, 4),
+            reader.GetString(1),
+            ConsentWorkflowSql.RequireWorkflowMode(reader.GetString(2), "CONSENT_WORKFLOW_ROUTES.mode"),
+            ConsentWorkflowSql.ReadOptionalGuid(reader, 3),
+            Convert.ToInt32(reader.GetValue(4), CultureInfo.InvariantCulture),
             Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture),
-            Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture),
-            Convert.ToInt32(reader.GetValue(7), CultureInfo.InvariantCulture) == 1,
-            reader.GetString(8),
-            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 9) ?? DateTimeOffset.UnixEpoch)
+            Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture) == 1,
+            reader.GetString(7),
+            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 8) ?? DateTimeOffset.UnixEpoch)
         {
-            RowVersion = ReadRowVersion(reader, 10)
+            RowVersion = ReadRowVersion(reader, 9)
         };
 
     private static ExternalWorkflowSystem ReadExternalWorkflowSystemRow(DbDataReader reader) =>
         new(
             Guid.Parse(reader.GetString(0)),
+            reader.GetString(1),
             reader.GetString(2),
             reader.GetString(3),
             reader.GetString(4),
-            reader.GetString(5),
-            Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture) == 1,
-            reader.GetString(7),
-            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 8) ?? DateTimeOffset.UnixEpoch,
-            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 9),
-            ExternalWorkflowSystemRoleMapping.FromSqlString(reader.IsDBNull(10) ? null : reader.GetString(10)))
+            Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture) == 1,
+            reader.GetString(6),
+            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7) ?? DateTimeOffset.UnixEpoch,
+            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 8),
+            ExternalWorkflowSystemRoleMapping.FromSqlString(reader.IsDBNull(9) ? null : reader.GetString(9)))
         {
-            RowVersion = ReadRowVersion(reader, 11)
+            RowVersion = ReadRowVersion(reader, 10)
         };
 
     private static void BindWorkflowRouteParameters(DbCommand cmd, ConsentWorkflowRoute route)
     {
-        cmd.AddBound("@tenant", route.TenantId);
         cmd.AddBound("@scopeKind", route.ScopeKind.ToSqlString());
         cmd.AddBound("@scopeRef", route.ScopeRef);
         cmd.AddBound("@mode", route.Mode.ToSqlString());
@@ -735,10 +705,9 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = @"SELECT
-    (SELECT COUNT(*) FROM CONSENT_WORKFLOW_ROUTES WHERE tenant_id = @tenant AND external_system_id = @id)
-  + (SELECT COUNT(*) FROM CONSENT_REQUESTS WHERE tenant_id = @tenant AND external_system_id = @id
+    (SELECT COUNT(*) FROM CONSENT_WORKFLOW_ROUTES WHERE external_system_id = @id)
+  + (SELECT COUNT(*) FROM CONSENT_REQUESTS WHERE external_system_id = @id
        AND status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL'))";
-        cmd.AddBound("@tenant", system.TenantId);
         cmd.AddBound("@id", system.Id.ToString("D"));
         var references = Convert.ToInt64(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
         if (references > 0)
@@ -760,10 +729,9 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = isPg
-            ? "SELECT enabled, system_role FROM EXTERNAL_WORKFLOW_SYSTEMS WHERE id = @id AND tenant_id = @tenant FOR UPDATE"
-            : "SELECT enabled, system_role FROM dbo.EXTERNAL_WORKFLOW_SYSTEMS WITH (UPDLOCK, ROWLOCK) WHERE id = @id AND tenant_id = @tenant";
+            ? "SELECT enabled, system_role FROM EXTERNAL_WORKFLOW_SYSTEMS WHERE id = @id FOR UPDATE"
+            : "SELECT enabled, system_role FROM dbo.EXTERNAL_WORKFLOW_SYSTEMS WITH (UPDLOCK, ROWLOCK) WHERE id = @id";
         cmd.AddBound("@id", systemId.ToString("D"));
-        cmd.AddBound("@tenant", tenantId.Value);
 
         var isActiveWorkflow = false;
         await using (var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
@@ -788,7 +756,6 @@ WHERE id = @id AND tenant_id = @tenant AND status = @expectedStatus";
     private static void BindExternalSystemParameters(DbCommand cmd, ExternalWorkflowSystem system)
     {
         cmd.AddBound("@id", system.Id.ToString("D"));
-        cmd.AddBound("@tenant", system.TenantId);
         cmd.AddBound("@name", system.Name);
         cmd.AddBound("@clientId", system.ClientId);
         cmd.AddBound("@webhookUrl", system.WebhookUrl);

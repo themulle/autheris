@@ -43,8 +43,8 @@ public sealed partial class CatalogGraphQlMap
             Model.TablesByIdentifier.TryGetValue(table, out var entry) ? ClientView(entry)?.QueryFieldName : null;
 
         /// <summary>
-        /// A data product's names as its tenant's clients see them (the neutral names); null when the product has no neutral names (a
-        /// collision). Every other table is returned as is.
+        /// A data product's names as clients see them (the neutral names); null when the product has no neutral names (a collision, or a
+        /// product outside the governance domain schema). Every other table is returned as is.
         /// </summary>
         private CatalogTableType? ClientView(CatalogTableType entry)
         {
@@ -53,17 +53,17 @@ public sealed partial class CatalogGraphQlMap
                 return entry;
             }
 
-            var tenant = ProductGraphQlNames.For(Model).ForTenantSchema(entry.Identifier.Schema);
-            return tenant.IsExposed(entry.Identifier) &&
-                   tenant.TryToClient(entry.TypeName, out var typeName) &&
-                   tenant.TryToClient(entry.QueryFieldName, out var fieldName) &&
-                   tenant.TryToClient(entry.FilterTypeName, out var filterName) &&
-                   tenant.TryToClient(entry.OrderByTypeName, out var orderByName)
+            var domainNames = ProductGraphQlNames.For(Model).ForTenant();
+            return domainNames.IsExposed(entry.Identifier) &&
+                   domainNames.TryToClient(entry.TypeName, out var typeName) &&
+                   domainNames.TryToClient(entry.QueryFieldName, out var fieldName) &&
+                   domainNames.TryToClient(entry.FilterTypeName, out var filterName) &&
+                   domainNames.TryToClient(entry.OrderByTypeName, out var orderByName)
                 ? entry with { TypeName = typeName, QueryFieldName = fieldName, FilterTypeName = filterName, OrderByTypeName = orderByName }
                 : null;
         }
 
-        /// <summary>A catalog root field for <paramref name="tenant"/>: a data product by its neutral name only (its schema name is no client name).</summary>
+        /// <summary>A catalog root field: a data product by its neutral name only (its schema name is no client name).</summary>
         public TableIdentifier? ResolveRootField(string field)
         {
             var names = ProductGraphQlNames.For(Model);

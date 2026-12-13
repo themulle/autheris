@@ -117,7 +117,7 @@ public sealed partial class DbtMetadataIngestionService
     }
 
     /// <summary>
-    /// Reports active entries the caller may see whose recorded unique id belongs to a package of the artifact but is no node of it, and
+    /// Reports active entries whose recorded unique id belongs to a package of the artifact but is no node of it, and
     /// entries without recorded id whose documentation source names such a package. An entry whose identity is a node of the artifact
     /// is never orphaned. The scan is read only; only <see cref="DbtGovernanceImportCaller.DeactivateOrphaned"/> deactivates the
     /// reported entries (a dry run reports them without writing).
@@ -143,7 +143,7 @@ public sealed partial class DbtMetadataIngestionService
             orphaned = await CatalogTablePageReader.ReadAllAsync(
                 _metadataRepository,
                 new CatalogTableQuery(IncludeInactive: false, Limit: CatalogTableQuery.MaxLimit),
-                entry => IsOrphanedEntry(entry, caller, manifestPackages, activeManifestUniqueIds, manifestIdentities),
+                entry => IsOrphanedEntry(entry, manifestPackages, activeManifestUniqueIds, manifestIdentities),
                 ct: ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -180,9 +180,8 @@ public sealed partial class DbtMetadataIngestionService
     }
 
     /// <summary>
-    /// Deactivates the reported orphaned entries. Each entry is reloaded and checked again (still active, still orphaned, in the caller's
-    /// tenant scope) before anything is written; only <c>IsActive</c> changes, so grants, consents, tags and classifications stay and a
-    /// later reactivation restores them. One fail-closed audit record per entry is written before the catalog write (a failed audit
+    /// Deactivates the reported orphaned entries. Each entry is reloaded and checked again (still active, still orphaned) before anything
+    /// is written; only <c>IsActive</c> changes, so grants, consents, tags and classifications stay and a later reactivation restores them. One fail-closed audit record per entry is written before the catalog write (a failed audit
     /// write aborts the deactivation). The catalog upsert bumps the catalog version and the table epochs, which invalidates caches.
     /// Dry run reloads and reports the same entries without writing or auditing.
     /// </summary>
@@ -215,7 +214,7 @@ public sealed partial class DbtMetadataIngestionService
             if (current is null ||
                 current.Table.Id != candidate.Table.Id ||
                 !string.Equals(current.Table.DbtUniqueId, candidate.Table.DbtUniqueId, StringComparison.Ordinal) ||
-                !IsOrphanedEntry(current, caller, manifestPackages, activeManifestUniqueIds, manifestIdentities))
+                !IsOrphanedEntry(current, manifestPackages, activeManifestUniqueIds, manifestIdentities))
             {
                 warnings.Add($"Table '{DbtIdentifierSanitizer.ForLog(candidate.Identifier.ToString())}': orphaned entry was not deactivated, it changed or could not be reloaded during the sync.");
                 continue;
@@ -270,29 +269,13 @@ public sealed partial class DbtMetadataIngestionService
         }
     }
 
-    /// <summary>
-    /// True when a caller may change the entry: a ClusterAdmin always, any other caller only for an entry without owner tenant or one
-    /// owned by its own tenant (the sync already limits the domain).
-    /// </summary>
-    private static bool IsInCallerOwnerScope(TableMetadata entry, DbtGovernanceImportCaller caller) =>
-        caller.IsClusterAdmin ||
-        string.IsNullOrWhiteSpace(entry.OwnerTenantId) ||
-        string.Equals(entry.OwnerTenantId, caller.Tenant.Value, StringComparison.OrdinalIgnoreCase);
-
     private static bool IsOrphanedEntry(
         TableMetadata entry,
-        DbtGovernanceImportCaller caller,
         IReadOnlySet<string> manifestPackages,
         IReadOnlySet<string> activeManifestUniqueIds,
         IReadOnlySet<TableIdentifier> manifestIdentities)
     {
-        if (!entry.Table.IsActive || !IsTenantAllowed(entry.Identifier, caller))
-        {
-            return false;
-        }
-
-        // Fail closed: a tenant-scoped caller never learns about an entry another tenant owns.
-        if (!IsInCallerOwnerScope(entry, caller))
+        if (!entry.Table.IsActive)
         {
             return false;
         }

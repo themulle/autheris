@@ -45,8 +45,8 @@ internal static class VirtualFilterStore
 
         var filters = new List<VirtualFilter>();
         await using (var cmd = Command(connection, tx, @"
-            SELECT id, tenant_id, name, source, definition_json, definition_hash, managed_path, managed_commit, updated_by, updated_at
-            FROM VIRTUAL_FILTERS ORDER BY tenant_id, name;", []))
+            SELECT id, name, source, definition_json, definition_hash, managed_path, managed_commit, updated_by, updated_at
+            FROM VIRTUAL_FILTERS ORDER BY name;", []))
         await using (var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
         {
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -57,8 +57,8 @@ internal static class VirtualFilterStore
 
         var profiles = new List<VirtualFilterAccessProfile>();
         await using (var cmd = Command(connection, tx, @"
-            SELECT id, tenant_id, name, definition_json, definition_hash, managed_path, managed_commit, updated_by, updated_at
-            FROM VIRTUAL_FILTER_ACCESS_PROFILES ORDER BY tenant_id, name;", []))
+            SELECT id, name, definition_json, definition_hash, managed_path, managed_commit, updated_by, updated_at
+            FROM VIRTUAL_FILTER_ACCESS_PROFILES ORDER BY name;", []))
         await using (var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
         {
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -114,17 +114,17 @@ internal static class VirtualFilterStore
                 : DBNull.Value;
             await ExecuteAsync(connection, tx, sqlServer ? @"
                 MERGE VIRTUAL_FILTERS WITH (HOLDLOCK) AS t
-                USING (SELECT @tenant AS tenant_id, @name AS name) AS s ON t.tenant_id = s.tenant_id AND t.name = s.name
+                USING (SELECT @name AS name) AS s ON t.name = s.name
                 WHEN MATCHED THEN UPDATE SET
                     source = @source, definition_json = @json, definition_hash = @hash,
                     managed_path = @path, managed_commit = @commit, updated_by = @by, updated_at = @at,
                     parameters_json = @parametersJson, evaluation_mode = @evalMode, key_set_max_age_seconds = @keySetMaxAgeSec,
                     key_set_max_keys = @keySetMaxKeys, status = @status, approved_by_sid = @approvedBySid, approved_at = @approvedAt
-                WHEN NOT MATCHED THEN INSERT (id, tenant_id, name, source, definition_json, definition_hash, managed_path, managed_commit, updated_by, updated_at, parameters_json, evaluation_mode, key_set_max_age_seconds, key_set_max_keys, status, approved_by_sid, approved_at)
-                    VALUES (@id, @tenant, @name, @source, @json, @hash, @path, @commit, @by, @at, @parametersJson, @evalMode, @keySetMaxAgeSec, @keySetMaxKeys, @status, @approvedBySid, @approvedAt);" : @"
-                INSERT INTO VIRTUAL_FILTERS (id, tenant_id, name, source, definition_json, definition_hash, managed_path, managed_commit, updated_by, updated_at, parameters_json, evaluation_mode, key_set_max_age_seconds, key_set_max_keys, status, approved_by_sid, approved_at)
-                VALUES (@id, @tenant, @name, @source, @json, @hash, @path, @commit, @by, @at, @parametersJson, @evalMode, @keySetMaxAgeSec, @keySetMaxKeys, @status, @approvedBySid, @approvedAt)
-                ON CONFLICT (tenant_id, name) DO UPDATE SET
+                WHEN NOT MATCHED THEN INSERT (id, name, source, definition_json, definition_hash, managed_path, managed_commit, updated_by, updated_at, parameters_json, evaluation_mode, key_set_max_age_seconds, key_set_max_keys, status, approved_by_sid, approved_at)
+                    VALUES (@id, @name, @source, @json, @hash, @path, @commit, @by, @at, @parametersJson, @evalMode, @keySetMaxAgeSec, @keySetMaxKeys, @status, @approvedBySid, @approvedAt);" : @"
+                INSERT INTO VIRTUAL_FILTERS (id, name, source, definition_json, definition_hash, managed_path, managed_commit, updated_by, updated_at, parameters_json, evaluation_mode, key_set_max_age_seconds, key_set_max_keys, status, approved_by_sid, approved_at)
+                VALUES (@id, @name, @source, @json, @hash, @path, @commit, @by, @at, @parametersJson, @evalMode, @keySetMaxAgeSec, @keySetMaxKeys, @status, @approvedBySid, @approvedAt)
+                ON CONFLICT (name) DO UPDATE SET
                     source = excluded.source, definition_json = excluded.definition_json, definition_hash = excluded.definition_hash,
                     managed_path = excluded.managed_path, managed_commit = excluded.managed_commit,
                     updated_by = excluded.updated_by, updated_at = excluded.updated_at,
@@ -133,7 +133,6 @@ internal static class VirtualFilterStore
                     status = excluded.status, approved_by_sid = excluded.approved_by_sid, approved_at = excluded.approved_at;",
                 [
                     ("@id", filter.Id.ToString()),
-                    ("@tenant", filter.TenantId.Value),
                     ("@name", filter.Name),
                     ("@source", filter.Source),
                     ("@json", JsonSerializer.Serialize(FilterToDto(filter))),
@@ -156,21 +155,20 @@ internal static class VirtualFilterStore
         {
             await ExecuteAsync(connection, tx, sqlServer ? @"
                 MERGE VIRTUAL_FILTER_ACCESS_PROFILES WITH (HOLDLOCK) AS t
-                USING (SELECT @tenant AS tenant_id, @name AS name) AS s ON t.tenant_id = s.tenant_id AND t.name = s.name
+                USING (SELECT @name AS name) AS s ON t.name = s.name
                 WHEN MATCHED THEN UPDATE SET
                     definition_json = @json, definition_hash = @hash,
                     managed_path = @path, managed_commit = @commit, updated_by = @by, updated_at = @at
-                WHEN NOT MATCHED THEN INSERT (id, tenant_id, name, definition_json, definition_hash, managed_path, managed_commit, updated_by, updated_at)
-                    VALUES (@id, @tenant, @name, @json, @hash, @path, @commit, @by, @at);" : @"
-                INSERT INTO VIRTUAL_FILTER_ACCESS_PROFILES (id, tenant_id, name, definition_json, definition_hash, managed_path, managed_commit, updated_by, updated_at)
-                VALUES (@id, @tenant, @name, @json, @hash, @path, @commit, @by, @at)
-                ON CONFLICT (tenant_id, name) DO UPDATE SET
+                WHEN NOT MATCHED THEN INSERT (id, name, definition_json, definition_hash, managed_path, managed_commit, updated_by, updated_at)
+                    VALUES (@id, @name, @json, @hash, @path, @commit, @by, @at);" : @"
+                INSERT INTO VIRTUAL_FILTER_ACCESS_PROFILES (id, name, definition_json, definition_hash, managed_path, managed_commit, updated_by, updated_at)
+                VALUES (@id, @name, @json, @hash, @path, @commit, @by, @at)
+                ON CONFLICT (name) DO UPDATE SET
                     definition_json = excluded.definition_json, definition_hash = excluded.definition_hash,
                     managed_path = excluded.managed_path, managed_commit = excluded.managed_commit,
                     updated_by = excluded.updated_by, updated_at = excluded.updated_at;",
                 [
                     ("@id", profile.Id.ToString()),
-                    ("@tenant", profile.TenantId.Value),
                     ("@name", profile.Name),
                     ("@json", JsonSerializer.Serialize(ProfileToDto(profile))),
                     ("@hash", profile.ComputeDefinitionHash()),
@@ -181,16 +179,16 @@ internal static class VirtualFilterStore
                 ], ct).ConfigureAwait(false);
         }
 
-        foreach (var (tenant, name) in changes.DeleteProfiles)
+        foreach (var name in changes.DeleteProfiles)
         {
-            await ExecuteAsync(connection, tx, "DELETE FROM VIRTUAL_FILTER_ACCESS_PROFILES WHERE tenant_id = @tenant AND name = @name;",
-                [("@tenant", tenant.Value), ("@name", name)], ct).ConfigureAwait(false);
+            await ExecuteAsync(connection, tx, "DELETE FROM VIRTUAL_FILTER_ACCESS_PROFILES WHERE name = @name;",
+                [("@name", name)], ct).ConfigureAwait(false);
         }
 
-        foreach (var (tenant, name) in changes.DeleteFilters)
+        foreach (var name in changes.DeleteFilters)
         {
-            await ExecuteAsync(connection, tx, "DELETE FROM VIRTUAL_FILTERS WHERE tenant_id = @tenant AND name = @name;",
-                [("@tenant", tenant.Value), ("@name", name)], ct).ConfigureAwait(false);
+            await ExecuteAsync(connection, tx, "DELETE FROM VIRTUAL_FILTERS WHERE name = @name;",
+                [("@name", name)], ct).ConfigureAwait(false);
         }
 
         if (changes.ExpectedGeneration is null)
@@ -344,24 +342,24 @@ internal static class VirtualFilterStore
 
     private static VirtualFilter ReadFilter(DbDataReader reader)
     {
-        var dto = JsonSerializer.Deserialize<FilterDto>(reader.GetString(4))
+        var dto = JsonSerializer.Deserialize<FilterDto>(reader.GetString(3))
             ?? throw new InvalidOperationException("Virtual filter definition is empty.");
         var id = Guid.Parse(reader.GetString(0));
-        var name = reader.GetString(2);
-        var source = reader.GetString(3);
+        var name = reader.GetString(1);
+        var source = reader.GetString(2);
         var filter = DtoToFilter(dto, id, name, source);
         return filter with
         {
-            StoredDefinitionHash = reader.GetString(5),
-            ManagedBy = ReadManagedBy(reader, 6),
-            UpdatedBy = reader.IsDBNull(8) ? null : reader.GetString(8),
-            UpdatedAt = UtcTimestamp.Read(reader, 9)
+            StoredDefinitionHash = reader.GetString(4),
+            ManagedBy = ReadManagedBy(reader, 5),
+            UpdatedBy = reader.IsDBNull(7) ? null : reader.GetString(7),
+            UpdatedAt = UtcTimestamp.Read(reader, 8)
         };
     }
 
     private static VirtualFilterAccessProfile ReadProfile(DbDataReader reader)
     {
-        var dto = JsonSerializer.Deserialize<ProfileDto>(reader.GetString(3))
+        var dto = JsonSerializer.Deserialize<ProfileDto>(reader.GetString(2))
             ?? throw new InvalidOperationException("Access profile definition is empty.");
         if (!Enum.IsDefined(dto.GranteeType) || (dto.Draft is { } draft && !Enum.IsDefined(draft.GranteeType)))
         {
@@ -370,14 +368,14 @@ internal static class VirtualFilterStore
         }
 
         var id = Guid.Parse(reader.GetString(0));
-        var name = reader.GetString(2);
+        var name = reader.GetString(1);
         var profile = DtoToProfile(dto, id, name);
         return profile with
         {
-            StoredDefinitionHash = reader.GetString(4),
-            ManagedBy = ReadManagedBy(reader, 5),
-            UpdatedBy = reader.IsDBNull(7) ? null : reader.GetString(7),
-            UpdatedAt = UtcTimestamp.Read(reader, 8)
+            StoredDefinitionHash = reader.GetString(3),
+            ManagedBy = ReadManagedBy(reader, 4),
+            UpdatedBy = reader.IsDBNull(6) ? null : reader.GetString(6),
+            UpdatedAt = UtcTimestamp.Read(reader, 7)
         };
     }
 

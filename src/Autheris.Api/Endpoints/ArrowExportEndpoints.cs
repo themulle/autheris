@@ -62,7 +62,7 @@ public static class ArrowExportEndpoints
         ArgumentNullException.ThrowIfNull(httpContext);
         ArgumentNullException.ThrowIfNull(arrowService);
 
-        // 1. Resolve Identity & Tenant
+        // 1. Resolve Identity
         var caller = EndpointSecurity.GetCallerIdentity(httpContext);
         if (string.IsNullOrWhiteSpace(caller))
         {
@@ -122,7 +122,7 @@ public static class ArrowExportEndpoints
         TableIdentifier? tableId = null;
         if (!string.IsNullOrWhiteSpace(table))
         {
-            // The strict dataset id of every channel (domain.schema.table or semantic.<model>, short product names for the request tenant);
+            // The strict dataset id of every channel (domain.schema.table or semantic.<model>, or a short product name);
             // a shorter name is never completed with a default domain or schema.
             if (!RequestCatalogNames.TryParseRoute(httpContext, table, out var parsed))
             {
@@ -130,7 +130,7 @@ public static class ArrowExportEndpoints
             }
 
             tableId = parsed;
-            // The download name uses the client-visible name, never the tenant schema of a product or semantic model.
+            // The download name uses the client-visible name, never the internal schema of a product or semantic model.
             table = CatalogObjectNames.TryShortParts(parsed, out var shortSchema, out var shortName)
                 ? (shortSchema is null ? shortName : $"{shortSchema}.{shortName}")
                 : parsed.ToQualifiedName();
@@ -325,7 +325,7 @@ public static class ArrowExportEndpoints
                     return false;
                 }
 
-                // A short product name is decided on the request tenant's object, the one the execution reads.
+                // A short product name is expanded to the object the execution reads.
                 targets.Add(RequestCatalogNames.Expand(httpContext, normalized));
             }
         }

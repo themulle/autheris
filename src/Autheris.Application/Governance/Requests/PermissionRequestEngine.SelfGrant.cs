@@ -166,7 +166,6 @@ public sealed partial class PermissionRequestEngine
         DateTimeOffset validTo,
         CancellationToken ct)
     {
-
         if (_capabilities is null || !_capabilities.IsItAdmin(actor.Principal))
         {
             throw new ConsentDecisionException("FORBIDDEN", "Only IT administrators can use the self-grant path.", 403);

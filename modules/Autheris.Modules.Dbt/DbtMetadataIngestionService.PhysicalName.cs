@@ -62,14 +62,7 @@ public sealed partial class DbtMetadataIngestionService
             return false;
         }
 
-        // Enforce tenant and physical connection boundaries before considering any rebind.
-        if (!context.Caller.IsClusterAdmin &&
-            !string.IsNullOrWhiteSpace(existingMeta.OwnerTenantId) &&
-            !string.Equals(existingMeta.OwnerTenantId, context.Caller.Tenant.Value, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
+        // Enforce the physical connection boundary before considering any rebind.
         if (!string.Equals(existingMeta.Identifier.Domain, tableId.Domain, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(existingMeta.Identifier.Schema, tableId.Schema, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(existingMeta.Identifier.TableName, tableId.TableName, StringComparison.OrdinalIgnoreCase))
@@ -105,9 +98,9 @@ public sealed partial class DbtMetadataIngestionService
             return true;
         }
 
-        // Intended: taking over an entry nobody declares is a privileged operation, so it is limited to a canonical cluster administrator who asked for it.
-        // Proposal 2: Orphaned entry takeover (canonical ClusterAdmin only, single manifest node per physical table).
-        if (context.Caller.IsClusterAdmin &&
+        // Intended: taking over an entry nobody declares is a privileged operation, so it is limited to a gateway administrator who asked for it.
+        // Proposal 2: Orphaned entry takeover (GatewayAdmin only, single manifest node per physical table).
+        if (context.Caller.IsGatewayAdmin &&
             context.Caller.RebindOrphaned &&
             context.PhysicalTableCounts.GetValueOrDefault(tableId) == 1)
         {
@@ -123,8 +116,7 @@ public sealed partial class DbtMetadataIngestionService
         TableMetadata existingMeta,
         TableIdentifier tableId,
         DbtModelDefinition model,
-        string rebindMode,
-        DbtGovernanceImportCaller caller)
+        string rebindMode)
     {
         var previousId = existingMeta.Table.DbtUniqueId ?? string.Empty;
         var tableDisplay = DbtIdentifierSanitizer.ForLog(tableId.ToString());
@@ -138,7 +130,7 @@ public sealed partial class DbtMetadataIngestionService
         {
             run.Rebound.Add(item);
         }
-        run.ReboundForAudit.Add((item, auditTenant));
+        run.ReboundForAudit.Add(item);
 
         _logger.LogInformation(
             "dbt sync rebound {Kind} '{Table}' dbt_unique_id from '{PreviousUniqueId}' to '{NewUniqueId}' ({Mode}).",
@@ -181,7 +173,7 @@ public sealed partial class DbtMetadataIngestionService
             {
                 action = "dbt_rebind_orphaned_requested",
                 rebindOrphaned = true,
-                isClusterAdmin = caller.IsClusterAdmin
+                isGatewayAdmin = caller.IsGatewayAdmin
             })
         };
 
@@ -189,13 +181,13 @@ public sealed partial class DbtMetadataIngestionService
     }
 
     private async Task RecordReboundAuditEventsAsync(
-        IReadOnlyList<(DbtSyncReboundItem Item, TenantId AuditTenant)> reboundItems,
+        IReadOnlyList<DbtSyncReboundItem> reboundItems,
         DbtGovernanceImportCaller caller,
         CancellationToken ct)
     {
         var actor = string.IsNullOrWhiteSpace(caller.Actor.Sid.Value) ? new Sid(DbtIngestionActor) : caller.Actor.Sid;
         var now = _timeProvider.GetUtcNow();
-        foreach (var (item, auditTenant) in reboundItems)
+        foreach (var item in reboundItems)
         {
             var entry = new AuditLogEntry
             {

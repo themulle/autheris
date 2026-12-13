@@ -21,8 +21,8 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Evaluates the consent row filter of a procedure's result table in the database: for the keys found in the procedure
-/// result it runs a key-closure query <c>SELECT keys FROM (SELECT keys, CASE WHEN tenant AND (row filter) THEN 1 ELSE 0 END AS autheris_rs_ok FROM table AS autheris_target WHERE (key tuples)) AS autheris_rs GROUP BY keys HAVING COUNT(*) = SUM(autheris_rs_ok)</c>
-/// in batches so a key tuple is admitted only when every row carrying that key satisfies both tenant isolation and the caller's row filter.
+/// result it runs a key-closure query <c>SELECT keys FROM (SELECT keys, CASE WHEN (row filter) THEN 1 ELSE 0 END AS autheris_rs_ok FROM table AS autheris_target WHERE (key tuples)) AS autheris_rs GROUP BY keys HAVING COUNT(*) = SUM(autheris_rs_ok)</c>
+/// in batches so a key tuple is admitted only when every row carrying that key satisfies the caller's row filter.
 /// <list type="bullet">
 /// <item>The lookup uses the governed read connection of the table's data source (the connection every governed table
 /// read uses), never the EXECUTE-only procedure login of ADR-018.</item>
@@ -164,7 +164,7 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
             cmd.CommandTimeout = timeout;
             cmd.CommandText = BuildKeyQuery(dialect, table, keyColumns, filterSql, batch.Count);
             bool allowStatementText = _options.Value.Logging?.AllowStatementText ?? true;
-            if (_options.Value.Logging?.LogGeneratedSql == allowStatementText && _logger != null && _logger.IsEnabled(LogLevel.Debug))
+            if (_options.Value.Logging?.LogGeneratedSql == true && allowStatementText && _logger != null && _logger.IsEnabled(LogLevel.Debug))
             {
                 if (SqlTextScrubber.TryScrub(cmd.CommandText, dialect, out var scrubbed, out var queryHash))
                 {
@@ -172,7 +172,7 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
                 }
             }
 
-            // a duplicate bare parameter name (two filter values, a filter value that names the tenant or a key) fails closed.
+            // a duplicate bare parameter name (two filter values, a filter value that names a key) fails closed.
             var bound = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             if (!string.IsNullOrWhiteSpace(filterSql) && decision.RowFilterParameters != null)
@@ -225,14 +225,13 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
 
     /// <summary>
     /// Key-closure query:
-    /// <c>SELECT keys FROM (SELECT keys, CASE WHEN tenant = @rs_tenant AND (filter) THEN 1 ELSE 0 END AS autheris_rs_ok FROM table AS autheris_target WHERE ((k0 = @rs_0_0 AND ...) OR ...)) AS autheris_rs GROUP BY keys HAVING COUNT(*) = SUM(autheris_rs_ok)</c>.
+    /// <c>SELECT keys FROM (SELECT keys, CASE WHEN (filter) THEN 1 ELSE 0 END AS autheris_rs_ok FROM table AS autheris_target WHERE ((k0 = @rs_0_0 AND ...) OR ...)) AS autheris_rs GROUP BY keys HAVING COUNT(*) = SUM(autheris_rs_ok)</c>.
     /// Identifiers are quoted per dialect; correlated row filters bind to the reserved alias, and the aggregate evaluates only the projected flag column.
     /// </summary>
     internal static string BuildKeyQuery(
         DatabaseDialect dialect,
         TableMetadata table,
         IReadOnlyList<string> keyColumns,
-        string? tenantColumn,
         string? filterSql,
         int tupleCount)
     {
@@ -259,18 +258,7 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
         string qFlag = dialect.QuoteIdentifier(RowScopeFlagColumn);
         string qDerived = dialect.QuoteIdentifier(RowScopeDerivedAlias);
 
-        var predicateParts = new List<string>();
-        if (tenantColumn != null)
-        {
-            predicateParts.Add($"{dialect.QuoteIdentifier(tenantColumn)} = @rs_tenant");
-        }
-
-        if (!string.IsNullOrWhiteSpace(filterSql))
-        {
-            predicateParts.Add($"({filterSql})");
-        }
-
-        string rowCondition = predicateParts.Count > 0 ? string.Join(" AND ", predicateParts) : "1 = 1";
+        string rowCondition = string.IsNullOrWhiteSpace(filterSql) ? "1 = 1" : $"({filterSql})";
 
         var tupleSql = new StringBuilder();
         for (int i = 0; i < tupleCount; i++)

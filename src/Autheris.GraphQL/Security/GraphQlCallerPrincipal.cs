@@ -9,7 +9,6 @@ using Autheris.Application.Identity.Attributes;
 using Autheris.Application.Mcp.Services;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 using HotChocolate.Collections.Immutable;
@@ -96,25 +95,7 @@ public static class GraphQlCallerPrincipal
             : Array.Empty<Sid>();
 
         var roles = principal.GetUserRoles().ToArray();
-
-        var claimTenant = TenantClaimReader.Read(principal);
-        if (claimTenant.Kind == ClaimTenantKind.Invalid)
-        {
-            throw new TenantClaimInvalidException();
-        }
-        if (fallbackTenant != default)
-        {
-        }
-        else if (claimTenant.Kind == ClaimTenantKind.Valid)
-        {
-        }
-        else
-        {
-            throw new TenantUnresolvedException();
-        }
-
         var isGovernanceAdmin = HasGatewayRole(principal, GatewayRole.GovernanceAdmin);
-        var isClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
 
         return new CallerSecurityContext(
             userSid,
@@ -145,16 +126,6 @@ public static class GraphQlCallerPrincipal
         if (HasGlobalStateKey(requestBuilder, nameof(CallerSecurityContext)))
         {
             throw new InvalidOperationException("GraphQL global state 'CallerSecurityContext' was already configured.");
-        }
-        var claimTenant = TenantClaimReader.Read(principal);
-        if (claimTenant.Kind == ClaimTenantKind.Invalid)
-        {
-            throw new TenantClaimInvalidException();
-        }
-
-        if (claimTenant.Kind == ClaimTenantKind.Valid && claimTenant.Tenant != sessionTenant)
-        {
-            throw new InvalidOperationException("Caller principal tenant does not match session tenant.");
         }
 
         var fallbackUserSid = string.IsNullOrWhiteSpace(sessionContext.ServicePrincipalId)
@@ -232,29 +203,14 @@ public static class GraphQlCallerPrincipal
             return false;
         }
 
-        var claim = TenantClaimReader.Read(principal);
-        if (claim.Kind == ClaimTenantKind.Invalid)
-        {
-            return false;
-        }
-
         if (role == GatewayRole.GatewayAdmin)
         {
             return GatewayAdminPolicy.IsGatewayAdmin(principal);
         }
 
-        var isCanonicalClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
-        var trimmedTenant = string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.Trim();
-        if (claim.Kind == ClaimTenantKind.Valid &&
-            trimmedTenant is not null &&
-            !string.Equals(claim.Tenant.Value, trimmedTenant, StringComparison.OrdinalIgnoreCase) &&
-            !isCanonicalClusterAdmin)
-        {
-            return false;
-        }
-        var effectivePrincipal = isCanonicalClusterAdmin
+        var effectivePrincipal = GatewayAdminPolicy.IsGatewayAdmin(principal)
             ? principal
-            : StripClusterAdminRoleClaims(principal);
+            : StripGatewayAdminRoleClaims(principal);
 
         if (GatewayRole.GovernanceAdmin.Implies(role) &&
             GatewayRoleEvaluator.HasTenantBoundRole(effectivePrincipal, nameof(GatewayRole.GovernanceAdmin)))
@@ -265,27 +221,27 @@ public static class GraphQlCallerPrincipal
         return RoleEvaluator.HasRole(effectivePrincipal, role);
     }
 
-    private static ClaimsPrincipal StripClusterAdminRoleClaims(ClaimsPrincipal principal)
+    private static ClaimsPrincipal StripGatewayAdminRoleClaims(ClaimsPrincipal principal)
     {
-        bool hasClusterAdminClaim = false;
+        bool hasGatewayAdminClaim = false;
         foreach (var identity in principal.Identities)
         {
             foreach (var claim in identity.Claims)
             {
                 if (IsRoleClaim(claim, identity.RoleClaimType) && GatewayAdminPolicy.IsGatewayAdminRole(claim.Value))
                 {
-                    hasClusterAdminClaim = true;
+                    hasGatewayAdminClaim = true;
                     break;
                 }
             }
 
-            if (hasClusterAdminClaim)
+            if (hasGatewayAdminClaim)
             {
                 break;
             }
         }
 
-        if (!hasClusterAdminClaim)
+        if (!hasGatewayAdminClaim)
         {
             return principal;
         }

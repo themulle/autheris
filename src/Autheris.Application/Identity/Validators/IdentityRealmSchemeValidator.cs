@@ -74,8 +74,8 @@ public sealed class IdentityRealmSchemeValidator(GatewayOptions gateway) : IVali
         {
             foreach (var (realmId, config) in realms.Realms)
             {
-                var fixedBinding = config.FixedTenantId is not null;
-                var claimBinding = config.TenantClaimName is not null && config.TenantClaimMapping is not null;
+                var fixedBinding = false;
+                var claimBinding = false;
                 if (!fixedBinding && !claimBinding)
                 {
                     failures.Add(

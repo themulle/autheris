@@ -22,7 +22,7 @@ using Microsoft.Extensions.Options;
 /// <list type="bullet">
 /// <item><c>cdc_all</c> is reserved for global governance administrators.</item>
 /// <item>A table topic requires a catalog table the caller may read (same decision as table queries).</item>
-/// <item>Open subscriptions are limited per subject (tenant + SID), and cluster-wide per subject and per tenant when cluster state is active.</item>
+/// <item>Open subscriptions are limited per subject (SID), and cluster-wide per subject and in total when cluster state is active.</item>
 /// <item>Subscribe (allowed and denied) and the aggregated delivery are audited.</item>
 /// </list>
 /// </summary>
@@ -97,8 +97,8 @@ public sealed class CdcSubscriptionGovernor
         {
             var roles = principal.GetUserRoles();
             bool isGovAdmin = roles.Contains("GovernanceAdmin", StringComparer.OrdinalIgnoreCase);
-            bool isClusterAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
-            if (!isGovAdmin && !isClusterAdmin)
+            bool isGatewayAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
+            if (!isGovAdmin && !isGatewayAdmin)
             {
                 denial = "cdc_all requires a global governance role";
             }
@@ -141,8 +141,8 @@ public sealed class CdcSubscriptionGovernor
         }
 
         var maxPerSubject = Math.Max(1, _options.Value.GraphQL.MaxSubscriptionsPerSubject);
-        var maxPerTenant = Math.Max(1, _options.Value.GraphQL.MaxSubscriptionsPerTenant);
-        var localKey = $"{tenant.Value}|{sid.Value}";
+        var maxTotal = Math.Max(1, _options.Value.GraphQL.MaxSubscriptions);
+        var localKey = sid.Value;
         var open = _openPerSubject.AddOrUpdate(localKey, 1, (_, current) => current + 1);
         if (open > maxPerSubject)
         {
@@ -153,14 +153,14 @@ public sealed class CdcSubscriptionGovernor
 
         bool useClusterState = _clusterState is not null && (_topology is null || _topology.IsClusterWide);
         string? subjectSlotKey = null;
-        string? tenantSlotKey = null;
+        string? globalSlotKey = null;
         string? leaseMember = null;
 
         if (useClusterState)
         {
             leaseMember = Guid.NewGuid().ToString("N");
-            subjectSlotKey = $"cdc:subs:{tenant.Value}:{sid.Value}";
-            tenantSlotKey = $"cdc:subs:{tenant.Value}";
+            subjectSlotKey = $"cdc:subs:{sid.Value}";
+            globalSlotKey = "cdc:subs";
 
             // Acquire Slot 1: Subject Slot
             bool? acquiredSubject;
@@ -171,7 +171,7 @@ public sealed class CdcSubscriptionGovernor
             catch (Exception ex)
             {
                 Release(localKey);
-                _logger.LogError(ex, "Cluster state unavailable while acquiring subject slot for {Topic} for tenant {Tenant}; failing closed.", topic, tenant.Value);
+                _logger.LogError(ex, "Cluster state unavailable while acquiring subject slot for {Topic}; failing closed.", topic);
                 await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster state unavailable" }, ct).ConfigureAwait(false);
                 throw Denied("SERVICE_UNAVAILABLE", "Cluster state store is unavailable; subscription rejected (fail-closed).");
             }
@@ -179,7 +179,7 @@ public sealed class CdcSubscriptionGovernor
             if (acquiredSubject is null)
             {
                 Release(localKey);
-                _logger.LogError("Cluster state returned null while acquiring subject slot for {Topic} for tenant {Tenant}; failing closed.", topic, tenant.Value);
+                _logger.LogError("Cluster state returned null while acquiring subject slot for {Topic}; failing closed.", topic);
                 await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster state unavailable" }, ct).ConfigureAwait(false);
                 throw Denied("SERVICE_UNAVAILABLE", "Cluster state store is unavailable; subscription rejected (fail-closed).");
             }
@@ -191,38 +191,38 @@ public sealed class CdcSubscriptionGovernor
                 throw Denied("TOO_MANY_REQUESTS", $"Too many open subscriptions across cluster for subject (limit {maxPerSubject}).");
             }
 
-            // Acquire Slot 2: Tenant Slot
-            bool? acquiredTenant;
+            // Acquire Slot 2: Global Slot
+            bool? acquiredGlobal;
             try
             {
-                acquiredTenant = await _clusterState.TryAcquireSlotAsync(tenantSlotKey, leaseMember, maxPerTenant, SlotTtl, ct).ConfigureAwait(false);
+                acquiredGlobal = await _clusterState.TryAcquireSlotAsync(globalSlotKey, leaseMember, maxTotal, SlotTtl, ct).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 // Second slot failed with error: release first slot!
                 await _clusterState.ReleaseSlotAsync(subjectSlotKey, leaseMember, CancellationToken.None).ConfigureAwait(false);
                 Release(localKey);
-                _logger.LogError(ex, "Cluster state unavailable while acquiring tenant slot for {Topic} for tenant {Tenant}; failing closed.", topic, tenant.Value);
+                _logger.LogError(ex, "Cluster state unavailable while acquiring global slot for {Topic}; failing closed.", topic);
                 await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster state unavailable" }, ct).ConfigureAwait(false);
                 throw Denied("SERVICE_UNAVAILABLE", "Cluster state store is unavailable; subscription rejected (fail-closed).");
             }
 
-            if (acquiredTenant is null)
+            if (acquiredGlobal is null)
             {
                 await _clusterState.ReleaseSlotAsync(subjectSlotKey, leaseMember, CancellationToken.None).ConfigureAwait(false);
                 Release(localKey);
-                _logger.LogError("Cluster state returned null while acquiring tenant slot for {Topic} for tenant {Tenant}; failing closed.", topic, tenant.Value);
+                _logger.LogError("Cluster state returned null while acquiring global slot for {Topic}; failing closed.", topic);
                 await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster state unavailable" }, ct).ConfigureAwait(false);
                 throw Denied("SERVICE_UNAVAILABLE", "Cluster state store is unavailable; subscription rejected (fail-closed).");
             }
 
-            if (!acquiredTenant.Value)
+            if (!acquiredGlobal.Value)
             {
                 // Second slot exceeded limit: release first slot!
                 await _clusterState.ReleaseSlotAsync(subjectSlotKey, leaseMember, CancellationToken.None).ConfigureAwait(false);
                 Release(localKey);
-                await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster tenant subscription limit" }, ct).ConfigureAwait(false);
-                throw Denied("TOO_MANY_REQUESTS", $"Too many open subscriptions across cluster for tenant (limit {maxPerTenant}).");
+                await WriteAuditAsync(audit, sid, topic, "STREAM_SUBSCRIBE", "DENY", new { topic, reason = "cluster subscription limit" }, ct).ConfigureAwait(false);
+                throw Denied("TOO_MANY_REQUESTS", $"Too many open subscriptions across cluster (limit {maxTotal}).");
             }
         }
 
@@ -232,20 +232,20 @@ public sealed class CdcSubscriptionGovernor
         }
         catch
         {
-            if (useClusterState && subjectSlotKey != null && tenantSlotKey != null && leaseMember != null)
+            if (useClusterState && subjectSlotKey != null && globalSlotKey != null && leaseMember != null)
             {
                 await _clusterState!.ReleaseSlotAsync(subjectSlotKey, leaseMember, CancellationToken.None).ConfigureAwait(false);
-                await _clusterState!.ReleaseSlotAsync(tenantSlotKey, leaseMember, CancellationToken.None).ConfigureAwait(false);
+                await _clusterState!.ReleaseSlotAsync(globalSlotKey, leaseMember, CancellationToken.None).ConfigureAwait(false);
             }
             Release(localKey);
             throw;
         }
 
-        return new Lease(this, localKey, useClusterState, subjectSlotKey, tenantSlotKey, leaseMember, sid, topic, audit, streamCts);
+        return new Lease(this, localKey, useClusterState, subjectSlotKey, globalSlotKey, leaseMember, sid, topic, audit, streamCts);
     }
 
     internal int OpenSubscriptions(Sid sid) =>
-        _openPerSubject.TryGetValue($"{tenant.Value}|{sid.Value}", out var n) ? n : 0;
+        _openPerSubject.TryGetValue(sid.Value, out var n) ? n : 0;
 
     private void Release(string key)
     {
@@ -288,7 +288,7 @@ public sealed class CdcSubscriptionGovernor
         private readonly string _localKey;
         private readonly bool _useClusterState;
         private readonly string? _subjectSlotKey;
-        private readonly string? _tenantSlotKey;
+        private readonly string? _globalSlotKey;
         private readonly string? _leaseMember;
         private readonly Sid _sid;
         private readonly string _topic;
@@ -307,7 +307,7 @@ public sealed class CdcSubscriptionGovernor
             string localKey,
             bool useClusterState,
             string? subjectSlotKey,
-            string? tenantSlotKey,
+            string? globalSlotKey,
             string? leaseMember,
             Sid sid,
             string topic,
@@ -318,7 +318,7 @@ public sealed class CdcSubscriptionGovernor
             _localKey = localKey;
             _useClusterState = useClusterState;
             _subjectSlotKey = subjectSlotKey;
-            _tenantSlotKey = tenantSlotKey;
+            _globalSlotKey = globalSlotKey;
             _leaseMember = leaseMember;
             _sid = sid;
             _topic = topic;
@@ -353,7 +353,7 @@ public sealed class CdcSubscriptionGovernor
                 var success = await TryRenewWithRetryAsync().ConfigureAwait(false);
                 if (!success)
                 {
-                    _owner._logger.LogWarning("CDC subscription slot renewal failed after retries for tenant {Tenant}, sid {Sid}; terminating stream.", _tenant.Value, _sid.Value);
+                    _owner._logger.LogWarning("CDC subscription slot renewal failed after retries for sid {Sid}; terminating stream.", _sid.Value);
                     try
                     {
                         _cts.Cancel();
@@ -384,7 +384,7 @@ public sealed class CdcSubscriptionGovernor
 
         private async Task<bool> TryRenewWithRetryAsync()
         {
-            if (!_useClusterState || _owner._clusterState == null || _subjectSlotKey == null || _tenantSlotKey == null || _leaseMember == null)
+            if (!_useClusterState || _owner._clusterState == null || _subjectSlotKey == null || _globalSlotKey == null || _leaseMember == null)
             {
                 return true;
             }
@@ -394,7 +394,7 @@ public sealed class CdcSubscriptionGovernor
                 try
                 {
                     var r1 = await _owner._clusterState.RenewSlotAsync(_subjectSlotKey, _leaseMember, SlotTtl, _cts.Token).ConfigureAwait(false);
-                    var r2 = await _owner._clusterState.RenewSlotAsync(_tenantSlotKey, _leaseMember, SlotTtl, _cts.Token).ConfigureAwait(false);
+                    var r2 = await _owner._clusterState.RenewSlotAsync(_globalSlotKey, _leaseMember, SlotTtl, _cts.Token).ConfigureAwait(false);
                     if (r1 && r2)
                     {
                         return true;
@@ -453,12 +453,12 @@ public sealed class CdcSubscriptionGovernor
 
             _owner.Release(_localKey);
 
-            if (_useClusterState && _owner._clusterState != null && _subjectSlotKey != null && _tenantSlotKey != null && _leaseMember != null)
+            if (_useClusterState && _owner._clusterState != null && _subjectSlotKey != null && _globalSlotKey != null && _leaseMember != null)
             {
                 try
                 {
                     await _owner._clusterState.ReleaseSlotAsync(_subjectSlotKey, _leaseMember, CancellationToken.None).ConfigureAwait(false);
-                    await _owner._clusterState.ReleaseSlotAsync(_tenantSlotKey, _leaseMember, CancellationToken.None).ConfigureAwait(false);
+                    await _owner._clusterState.ReleaseSlotAsync(_globalSlotKey, _leaseMember, CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {

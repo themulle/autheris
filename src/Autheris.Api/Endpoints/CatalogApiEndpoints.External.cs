@@ -85,11 +85,6 @@ public static class ExternalCatalogApiEndpoints
         string? language = null,
         CancellationToken ct = default)
     {
-        if (!TryResolveTenant(context, out var denied))
-        {
-            return denied!;
-        }
-
         if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var page, out var pageProblem, "since", "changedSince"))
         {
             return pageProblem!;
@@ -125,11 +120,6 @@ public static class ExternalCatalogApiEndpoints
         string? language = null,
         CancellationToken ct = default)
     {
-        if (!TryResolveTenant(context, out var denied))
-        {
-            return denied!;
-        }
-
         var result = await reader.GetFacetsAsync(context.User, accessStatus, q, mode, language, ct).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
@@ -157,11 +147,6 @@ public static class ExternalCatalogApiEndpoints
         ExternalCatalogReader reader,
         CancellationToken ct = default)
     {
-        if (!TryResolveTenant(context, out var denied))
-        {
-            return denied!;
-        }
-
         var result = await reader.GetObjectAsync(context.User, objectId, ct).ConfigureAwait(false);
         return ToJsonOrProblemResult(context, result);
     }
@@ -175,11 +160,6 @@ public static class ExternalCatalogApiEndpoints
         string? groupBy = null,
         CancellationToken ct = default)
     {
-        if (!TryResolveTenant(context, out var denied))
-        {
-            return denied!;
-        }
-
         if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var page, out var pageProblem))
         {
             return pageProblem!;
@@ -196,11 +176,6 @@ public static class ExternalCatalogApiEndpoints
         long sinceSeq = 0,
         CancellationToken ct = default)
     {
-        if (!TryResolveTenant(context, out var denied))
-        {
-            return denied!;
-        }
-
         // The checkpoint is sinceSeq; the cursor only carries the sealed scan position of a page that found nothing visible.
         if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Feed, out var page, out var pageProblem, "since"))
         {
@@ -213,30 +188,6 @@ public static class ExternalCatalogApiEndpoints
 
     internal static IResult GetExternalOpenApiSpec(HttpContext context) =>
         RespondWithETag(context, CachedOpenApiJson.Value);
-
-    private static bool TryResolveTenant(HttpContext context, out IResult? error)
-    {
-        var claim = TenantClaimReader.Read(context.User);
-        if (claim.Kind == ClaimTenantKind.Valid)
-        {
-            error = null;
-            return true;
-        }
-
-        if (claim.Kind == ClaimTenantKind.Invalid)
-        {
-            error = ApiProblems.Forbidden(ApiErrorCodes.TenantClaimInvalid, "The caller tenant claim is invalid.", context);
-            return false;
-        }
-
-        if (context.GetSecurityContext()?.ResolvedTenant is { Value: { Length: > 0 } } resolved)
-        {
-            error = null;
-            return true;
-        }
-        error = ApiProblems.Forbidden(ApiErrorCodes.TenantUnresolved, "A valid tenant context is required for external catalog access.", context);
-        return false;
-    }
 
     private static IResult ToJsonOrProblemResult<T>(HttpContext context, ExternalCatalogResult<T> result)
     {

@@ -648,7 +648,7 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
 
     private static IReadOnlyList<TableIdentifier>? ResolveDocumentTablesCore(DocumentNode doc, CatalogSchemaModel model)
     {
-        // Data product names resolve like the live endpoint does: neutral names for the caller's tenant, schema names of products never.
+        // Data product names resolve like the live endpoint does: neutral names of the governance domain's products, schema names of products never.
         var names = ProductGraphQlNames.For(model);
         if (names.HasProducts)
         {

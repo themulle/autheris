@@ -17,7 +17,6 @@ using Autheris.Application.Governance.Grants;
 using Autheris.Application.Governance.Provisioning;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
@@ -88,17 +87,8 @@ public static class GrantListEndpoints
         {
             return Denied(context, filterProblem!, filterReason);
         }
-        SecurityPrincipalContext security;
-        try
-        {
-            security = context.GetSecurityContext();
-        }
-        catch (GatewaySecurityException)
-        {
-            return Denied(context, ApiProblems.Forbidden(ApiErrorCodes.TenantUnresolved, "A valid tenant context is required.", context), "TENANT_UNRESOLVED");
-        }
 
-        var scope = await service.AuthorizeAsync(BuildCaller(context, security), filter, ct).ConfigureAwait(false);
+        var scope = await service.AuthorizeAsync(BuildCaller(context, context.GetSecurityContext()), filter, ct).ConfigureAwait(false);
         if (scope.Outcome == GrantListOutcome.Forbidden)
         {
             return Denied(context, ApiProblems.Forbidden(httpContext: context), "FORBIDDEN");

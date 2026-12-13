@@ -205,7 +205,7 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
 
             if (connection is BindByNameOracleConnection)
             {
-                // pinned and verified on every pool rental, so one tenant's session state never reaches another.
+                // pinned and verified on every pool rental, so one caller's session state never reaches another.
                 await using var pinCmd = connection.CreateCommand();
                 pinCmd.CommandText = OracleSessionInitialization.PinAndVerifyBlock;
                 await pinCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

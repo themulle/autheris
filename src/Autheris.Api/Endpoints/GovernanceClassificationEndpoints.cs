@@ -26,8 +26,6 @@ using Microsoft.AspNetCore.Routing;
 /// </summary>
 public static class GovernanceClassificationEndpoints
 {
-    private const string ProposalOfRequestTenant = "The handler decides the reviewer authority; the proposal belongs to the request tenant.";
-
     public static IEndpointRouteBuilder MapGovernanceClassificationEndpoints(this IEndpointRouteBuilder app)
     {
         // 1. Trigger Table Pre-Classification (Deterministic or AI-assisted)
@@ -39,8 +37,6 @@ public static class GovernanceClassificationEndpoints
             HttpContext httpContext,
             CancellationToken ct) =>
         {
-            context = context with { };
-
             var proposal = await engine.ClassifyTableAsync(context, ct).ConfigureAwait(false);
 
             // Record the proposer so a requester can never decide an own downgrade.
@@ -249,11 +245,6 @@ public static class GovernanceClassificationEndpoints
         {
             return new ReviewerIdentity(default, null, ApiProblems.Unauthorized(httpContext: httpContext));
         }
-        if (proposal.TenantId is { } proposalTenant &&
-            !string.Equals(proposalTenant.Value, tenant.Value, StringComparison.OrdinalIgnoreCase))
-        {
-            return new ReviewerIdentity(default, null, ApiProblems.Forbidden(httpContext: httpContext));
-        }
 
         var isGovernance = GatewayPolicies.HasRequestRole(httpContext, Autheris.Domain.Security.GatewayRole.GovernanceAdmin) || EndpointSecurity.IsGatewayAdmin(user);
         var isOwnerCapable = isGovernance;
@@ -277,11 +268,6 @@ public static class GovernanceClassificationEndpoints
                             item is SecurityPrincipalContext
                 ? EndpointSecurity.GetSecurityContext(httpContext)
                 : SecurityPrincipalContext.FromPrincipal(user);
-            if (callerCtx.ResolvedTenant is null)
-            {
-                callerCtx = callerCtx with { };
-            }
-
             isOwnerCapable = await capabilities.CanClassifyAsync(callerCtx, containerRef, ct).ConfigureAwait(false);
         }
 

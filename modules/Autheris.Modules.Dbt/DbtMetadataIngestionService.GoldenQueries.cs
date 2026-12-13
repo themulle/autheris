@@ -28,7 +28,7 @@ public sealed partial class DbtMetadataIngestionService
             return;
         }
 
-        var existingByTenant = new Dictionary<string, ILookup<string, GoldenQueryStoreRecord>>(StringComparer.Ordinal);
+        ILookup<string, GoldenQueryStoreRecord>? existing = null;
         foreach (var (metadata, meta) in pending)
         {
             if (meta.Invalid)
@@ -38,26 +38,13 @@ public sealed partial class DbtMetadataIngestionService
 
             var dataset = metadata.Identifier.ToString();
             var tableId = metadata.Table.Id.ToString();
-            if (tenant is not { } resolved)
-            {
-                if (!meta.HasDeclaration)
-                {
-                    continue;
-                }
-
-                warnings.Add($"Table '{dataset}': golden queries skipped (TENANT_UNRESOLVED).");
-                _logger.LogWarning("GOLDEN_QUERIES_SKIPPED: dataset {DatasetId} reason {ReasonCode}", dataset, "TENANT_UNRESOLVED");
-                continue;
-            }
-
             try
             {
                 var entries = BuildGoldenQueryEntries(metadata, tableId, meta, dataset, warnings);
-                if (!existingByTenant.TryGetValue(resolved.Value, out var existing))
+                if (existing is null)
                 {
                     var rows = await _goldenQueryRepository.GetForTenantAsync(ct).ConfigureAwait(false);
                     existing = rows.Where(r => r.Source == GoldenQuerySource.Dbt).ToLookup(r => r.TableId, StringComparer.Ordinal);
-                    existingByTenant[resolved.Value] = existing;
                 }
 
                 if (IsUnchanged(existing[tableId], entries))

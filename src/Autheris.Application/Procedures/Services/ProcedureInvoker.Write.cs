@@ -9,7 +9,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Procedures.Interfaces;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 
 public sealed partial class ProcedureInvoker
@@ -40,11 +39,6 @@ public sealed partial class ProcedureInvoker
             if (!DataSourceProvider.TryResolveDialect(connOptions.Provider, out var dialect) || !ProcedureConnectionProvider.IsAdmittedDialect(dialect))
             {
                 throw new InvalidOperationException(ProcedureConnectionProvider.UnsupportedDialectMessage(_connections.ResolveName(definition)));
-            }
-
-            if (!TenantId.TryParse(out var tenant))
-            {
-                throw new GatewayForbiddenException("Invalid tenant identity.");
             }
 
             DbTransaction? transaction = null;

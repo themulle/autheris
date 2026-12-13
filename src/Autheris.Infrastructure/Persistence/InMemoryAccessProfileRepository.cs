@@ -12,7 +12,7 @@ using Autheris.Domain.Model;
 
 public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
 {
-    private readonly ConcurrentDictionary<(TenantId Tenant, string ProfileId), AccessProfile> _profiles = new();
+    private readonly ConcurrentDictionary<string, AccessProfile> _profiles = new();
     private readonly object _decisionGate = new();
     private readonly Action<AuditLogEntry>? _decisionAuditSink;
     private readonly TimeProvider _time;
@@ -35,8 +35,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
 
         var now = _time.GetUtcNow();
         var list = _profiles.Values
-            .Where(p => p.TenantId == tenantId &&
-                        p.IsActive(now, _grantLimits) &&
+            .Where(p => p.IsActive(now, _grantLimits) &&
                         p.Assignments.Any(a => a.SubjectType == AccessProfileSubjectType.User &&
                                                string.Equals(a.Subject, subject, StringComparison.OrdinalIgnoreCase) &&
                                                AccessProfileAssignmentRules.IsEffective(p, a, now, _grantLimits)))
@@ -48,7 +47,6 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
     public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(CancellationToken ct = default)
     {
         var list = _profiles.Values
-            .Where(p => p.TenantId == tenantId)
             .OrderBy(p => p.Name)
             .ToList();
 
@@ -59,7 +57,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
 
-        _profiles.TryGetValue((tenantId, profileId), out var profile);
+        _profiles.TryGetValue(profileId, out var profile);
         return Task.FromResult(profile);
     }
 
@@ -70,7 +68,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
 
         lock (_decisionGate)
         {
-            _profiles.TryGetValue((profile.TenantId, profile.ProfileId), out var current);
+            _profiles.TryGetValue(profile.ProfileId, out var current);
             var assignments = profile.Assignments.Select(a =>
             {
                 // The id and the decision state are server-owned: a live row keeps its id, a rejected row is replaced by a new pending one.
@@ -91,7 +89,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
             }).ToList();
             profile.Assignments.Clear();
             profile.Assignments.AddRange(assignments);
-            _profiles[(profile.TenantId, profile.ProfileId)] = profile;
+            _profiles[profile.ProfileId] = profile;
         }
 
         return Task.CompletedTask;
@@ -101,7 +99,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
 
-        var removed = _profiles.TryRemove((tenantId, profileId), out _);
+        var removed = _profiles.TryRemove(profileId, out _);
         return Task.FromResult(removed);
     }
 
@@ -109,7 +107,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
     // API; the Production registers the persisted repositories.
 
     public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(
-IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default)
+        IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default)
     {
         var now = _time.GetUtcNow();
         var wanted = new HashSet<(AccessProfileSubjectType, string)>();
@@ -118,8 +116,7 @@ IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnly
         foreach (var r in roles ?? []) wanted.Add((AccessProfileSubjectType.Role, r.Trim().ToUpperInvariant()));
 
         var matches = _profiles.Values
-            .Where(p => p.TenantId == tenantId &&
-                        p.Assignments.Any(a => wanted.Contains((a.SubjectType, a.Subject.Trim().ToUpperInvariant())) && AccessProfileAssignmentRules.IsEffective(p, a, now, _grantLimits)))
+            .Where(p => p.Assignments.Any(a => wanted.Contains((a.SubjectType, a.Subject.Trim().ToUpperInvariant())) && AccessProfileAssignmentRules.IsEffective(p, a, now, _grantLimits)))
             .ToList();
         return Task.FromResult(AccessProfileAssignmentRules.Order(matches));
     }
@@ -200,7 +197,7 @@ IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnly
         lock (_decisionGate)
         {
             all = _profiles.Values
-                .Where(p => p.TenantId == tenantId && AccessProfileAssignmentRules.NeedsApproval(p))
+                .Where(p => AccessProfileAssignmentRules.NeedsApproval(p))
                 .SelectMany(p => p.Assignments.Where(a => a.Status == AccessProfileAssignmentStatus.Pending).Select(a => new PendingAccessProfileAssignment(p, a)))
                 .Where(x => after is not { } k || x.Assignment.AssignedAt < k.AssignedAt || (x.Assignment.AssignedAt == k.AssignedAt && x.Assignment.Id.CompareTo(k.AssignmentId) > 0))
                 .OrderByDescending(x => x.Assignment.AssignedAt)
@@ -247,7 +244,7 @@ IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnly
     }
 
     private AccessProfile RequireProfile(string profileId) =>
-        _profiles.TryGetValue((tenantId, profileId), out var p) ? p : throw new KeyNotFoundException($"Access profile '{profileId}' does not exist.");
+        _profiles.TryGetValue(profileId, out var p) ? p : throw new KeyNotFoundException($"Access profile '{profileId}' does not exist.");
 
     private static AccessProfileAssignment RequireAssignment(AccessProfile profile, AccessProfileSubjectType type, string subject) =>
         profile.Assignments.FirstOrDefault(a => a.SubjectType == type && string.Equals(a.Subject, subject.Trim(), StringComparison.OrdinalIgnoreCase))

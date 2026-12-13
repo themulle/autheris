@@ -26,29 +26,24 @@ internal static class UsageStore
 
     private static readonly string[] SeriesKeys = ["day", "series_hash"];
     private static readonly string[] SeriesCols =
-        ["tenant_id", "user_key", "group_set_id", "billing_group", "transport", "application", "client_id", "data_source", "table_id"];
+        ["user_key", "group_set_id", "billing_group", "transport", "application", "client_id", "data_source", "table_id"];
     private static readonly string[] SeriesCounters =
     [
         "requests", "queries", "rows_returned", "rows_measured", "bytes", "duration_ms", "analysis_cost",
         "source_compute_ms", "source_compute_measured", "source_cost_micros", "source_cost_measured",
         "allow_count", "deny_access", "deny_rate_limit", "deny_cost", "deny_quota", "deny_other", "errors"
     ];
-    private static readonly string[] GrantKeys = ["day", "tenant_id", "grant_id", "data_source", "table_id"];
+    private static readonly string[] GrantKeys = ["day", "grant_id", "data_source", "table_id"];
     private static readonly string[] GrantCounters =
         ["accesses", "queries", "rows_returned", "bytes", "analysis_cost", "source_compute_ms", "source_cost_micros"];
-    private static readonly string[] GroupSetKeys = ["tenant_id", "group_set_id", "group_sid"];
+    private static readonly string[] GroupSetKeys = ["group_set_id", "group_sid"];
     private static readonly string[] GroupSetCols = ["first_seen"];
-    private static readonly string[] GrantRefKeys = ["tenant_id", "grant_id"];
+    private static readonly string[] GrantRefKeys = ["grant_id"];
     private static readonly string[] GrantRefCols = ["valid_from", "valid_until", "first_seen", "last_seen"];
 
     public static async Task AccumulateAsync(GovernanceRepository repo, UsageGenerationSnapshot snapshot, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        foreach (var k in snapshot.Series.Keys) TenantScope.RequireTenant("USAGE_DAILY");
-        foreach (var k in snapshot.GrantSeries.Keys) TenantScope.RequireTenant("USAGE_GRANT_DAILY");
-        foreach (var k in snapshot.GroupSets.Keys) TenantScope.RequireTenant("USAGE_GROUP_SET");
-        foreach (var k in snapshot.GrantRefs.Keys) TenantScope.RequireTenant("USAGE_GRANT_REF");
-
         if (snapshot.Series.Count == 0 && snapshot.GrantSeries.Count == 0
             && snapshot.GroupSets.Count == 0 && snapshot.GrantRefs.Count == 0)
         {
@@ -78,13 +73,11 @@ internal static class UsageStore
     public static async Task<UsageReportPage> QueryAsync(GovernanceRepository repo, UsageReportQuery query, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(query);
-        TenantScope.RequireTenant(query.GroupBy == UsageGroupBy.Grant ? "USAGE_GRANT_DAILY" : "USAGE_DAILY");
         if (query.Limit <= 0) throw new ArgumentOutOfRangeException(nameof(query), "Limit must be positive.");
         int pageSize = Math.Min(query.Limit, MaxPageSize);
 
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
-        cmd.AddBound("@tenant_id", query.Tenant.Value);
         AddDate(cmd, "@from_day", query.FromUtc);
         AddDate(cmd, "@to_day", query.ToUtc);
 
@@ -93,7 +86,7 @@ internal static class UsageStore
         string fromSql = isGrant
             ? "USAGE_GRANT_DAILY gd"
             : query.GroupBy == UsageGroupBy.Group
-                ? "USAGE_DAILY d INNER JOIN USAGE_GROUP_SET gs ON gs.tenant_id = d.tenant_id AND gs.group_set_id = d.group_set_id"
+                ? "USAGE_DAILY d INNER JOIN USAGE_GROUP_SET gs ON gs.group_set_id = d.group_set_id"
                 : "USAGE_DAILY d";
         string dimCol = query.GroupBy switch
         {
@@ -105,7 +98,7 @@ internal static class UsageStore
             _ => throw new ArgumentOutOfRangeException(nameof(query), query.GroupBy, "Unknown UsageGroupBy.")
         };
 
-        var where = new StringBuilder($"{alias}.tenant_id = @tenant_id AND {alias}.day >= @from_day AND {alias}.day <= @to_day");
+        var where = new StringBuilder($"{alias}.day >= @from_day AND {alias}.day <= @to_day");
         AppendFilters(cmd, where, query, alias, isGrant);
         AppendCursor(cmd, where, query.GroupBy, dimCol, query.Cursor);
 
@@ -212,14 +205,14 @@ internal static class UsageStore
             using (var gsCmd = conn.CreateCommand())
             {
                 gsCmd.Transaction = tx;
-                gsCmd.CommandText = "DELETE FROM USAGE_GROUP_SET WHERE NOT EXISTS (SELECT 1 FROM USAGE_DAILY d WHERE d.tenant_id = USAGE_GROUP_SET.tenant_id AND d.group_set_id = USAGE_GROUP_SET.group_set_id)";
+                gsCmd.CommandText = "DELETE FROM USAGE_GROUP_SET WHERE NOT EXISTS (SELECT 1 FROM USAGE_DAILY d WHERE d.group_set_id = USAGE_GROUP_SET.group_set_id)";
                 await repo.ExecuteNonQueryAsync(gsCmd, "Usage.PurgeGroupSets", ct).ConfigureAwait(false);
             }
 
             using (var grCmd = conn.CreateCommand())
             {
                 grCmd.Transaction = tx;
-                grCmd.CommandText = "DELETE FROM USAGE_GRANT_REF WHERE last_seen < @cutoff AND NOT EXISTS (SELECT 1 FROM USAGE_GRANT_DAILY gd WHERE gd.tenant_id = USAGE_GRANT_REF.tenant_id AND gd.grant_id = USAGE_GRANT_REF.grant_id)";
+                grCmd.CommandText = "DELETE FROM USAGE_GRANT_REF WHERE last_seen < @cutoff AND NOT EXISTS (SELECT 1 FROM USAGE_GRANT_DAILY gd WHERE gd.grant_id = USAGE_GRANT_REF.grant_id)";
                 AddDate(grCmd, "@cutoff", cutoffExclusive);
                 await repo.ExecuteNonQueryAsync(grCmd, "Usage.PurgeGrantRefs", ct).ConfigureAwait(false);
             }
@@ -236,7 +229,6 @@ internal static class UsageStore
 
     public static async Task<int> EraseUserAsync(GovernanceRepository repo, string userKey, CancellationToken ct)
     {
-        TenantScope.RequireTenant("USAGE_DAILY");
         ArgumentException.ThrowIfNullOrWhiteSpace(userKey);
         if (string.Equals(userKey, "erased", StringComparison.Ordinal)) return 0;
 
@@ -252,8 +244,7 @@ internal static class UsageStore
                     requests, queries, rows_returned, rows_measured, bytes, duration_ms, analysis_cost,
                     source_compute_ms, source_compute_measured, source_cost_micros, source_cost_measured,
                     allow_count, deny_access, deny_rate_limit, deny_cost, deny_quota, deny_other, errors
-                    FROM USAGE_DAILY WHERE tenant_id = @tenant_id AND user_key = @user_key";
-                sel.AddBound("@tenant_id", tenant.Value);
+                    FROM USAGE_DAILY WHERE user_key = @user_key";
                 sel.AddBound("@user_key", userKey);
                 await using var r = await repo.ExecuteReaderAsync(sel, "Usage.EraseSelect", ct).ConfigureAwait(false);
                 while (await r.ReadAsync(ct).ConfigureAwait(false))
@@ -275,8 +266,7 @@ internal static class UsageStore
 
             using var del = conn.CreateCommand();
             del.Transaction = tx;
-            del.CommandText = "DELETE FROM USAGE_DAILY WHERE tenant_id = @tenant_id AND user_key = @user_key";
-            del.AddBound("@tenant_id", tenant.Value);
+            del.CommandText = "DELETE FROM USAGE_DAILY WHERE user_key = @user_key";
             del.AddBound("@user_key", userKey);
             int removed = await repo.ExecuteNonQueryAsync(del, "Usage.EraseDelete", ct).ConfigureAwait(false);
             await repo.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
@@ -292,14 +282,12 @@ internal static class UsageStore
     public static async Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(
         GovernanceRepository repo, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct)
     {
-        TenantScope.RequireTenant("USAGE_TARIFF");
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = @"SELECT tenant_id, data_source, version, valid_from, valid_until, base_per_query, per_row, per_mib,
+        cmd.CommandText = @"SELECT data_source, version, valid_from, valid_until, base_per_query, per_row, per_mib,
             per_compute_second, per_analysis_cost, source_cost_factor, source_cost_unit, unit_label, compute_basis, created_by, created_at, reason
-            FROM USAGE_TARIFF WHERE (tenant_id = @tenant_id OR tenant_id = '*') AND valid_from <= @to_utc AND (valid_until IS NULL OR valid_until > @from_utc)
-            ORDER BY tenant_id, data_source, version";
-        cmd.AddBound("@tenant_id", tenant.Value);
+            FROM USAGE_TARIFF WHERE valid_from <= @to_utc AND (valid_until IS NULL OR valid_until > @from_utc)
+            ORDER BY data_source, version";
         AddDate(cmd, "@from_utc", fromUtc);
         AddDate(cmd, "@to_utc", toUtc);
 
@@ -308,12 +296,12 @@ internal static class UsageStore
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
             list.Add(new UsageTariffVersion(
-r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r, 4),
-                Convert.ToDecimal(r.GetValue(5), CultureInfo.InvariantCulture), Convert.ToDecimal(r.GetValue(6), CultureInfo.InvariantCulture),
-                Convert.ToDecimal(r.GetValue(7), CultureInfo.InvariantCulture), Convert.ToDecimal(r.GetValue(8), CultureInfo.InvariantCulture),
-                Convert.ToDecimal(r.GetValue(9), CultureInfo.InvariantCulture), Convert.ToDecimal(r.GetValue(10), CultureInfo.InvariantCulture),
-                r.IsDBNull(11) ? null : r.GetString(11), r.GetString(12), r.GetInt16(13), r.GetString(14),
-                ReadDto(r, 15) ?? throw new InvalidOperationException("USAGE_TARIFF.created_at was null."), r.GetString(16)));
+                r.GetString(0), r.GetInt32(1), ReadDate(r, 2), r.IsDBNull(3) ? null : ReadDate(r, 3),
+                Convert.ToDecimal(r.GetValue(4), CultureInfo.InvariantCulture), Convert.ToDecimal(r.GetValue(5), CultureInfo.InvariantCulture),
+                Convert.ToDecimal(r.GetValue(6), CultureInfo.InvariantCulture), Convert.ToDecimal(r.GetValue(7), CultureInfo.InvariantCulture),
+                Convert.ToDecimal(r.GetValue(8), CultureInfo.InvariantCulture), Convert.ToDecimal(r.GetValue(9), CultureInfo.InvariantCulture),
+                r.IsDBNull(10) ? null : r.GetString(10), r.GetString(11), r.GetInt16(12), r.GetString(13),
+                ReadDto(r, 14) ?? throw new InvalidOperationException("USAGE_TARIFF.created_at was null."), r.GetString(15)));
         }
 
         return list;
@@ -322,7 +310,6 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
     public static async Task<UsageTariffVersion> AddTariffVersionAsync(GovernanceRepository repo, UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tariff);
-        TenantScope.RequireTenantString("USAGE_TARIFF");
         ArgumentException.ThrowIfNullOrWhiteSpace(tariff.DataSource);
         var createdAt = tariff.CreatedAt == default ? TimeProvider.System.GetUtcNow() : tariff.CreatedAt.ToUniversalTime();
 
@@ -337,9 +324,8 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
                 {
                     lockCmd.Transaction = tx;
                     lockCmd.CommandText = repo.Dialect.LockRowsForUpdate.StartsWith("WITH", StringComparison.OrdinalIgnoreCase)
-                        ? "SELECT version FROM USAGE_TARIFF WITH (UPDLOCK, HOLDLOCK) WHERE tenant_id = @tenant_id AND data_source = @data_source ORDER BY version DESC"
-                        : $"SELECT version FROM USAGE_TARIFF WHERE tenant_id = @tenant_id AND data_source = @data_source ORDER BY version DESC {repo.Dialect.LockRowsForUpdate}";
-                    lockCmd.AddBound("@tenant_id", tariff.TenantId);
+                        ? "SELECT version FROM USAGE_TARIFF WITH (UPDLOCK, HOLDLOCK) WHERE data_source = @data_source ORDER BY version DESC"
+                        : $"SELECT version FROM USAGE_TARIFF WHERE data_source = @data_source ORDER BY version DESC {repo.Dialect.LockRowsForUpdate}";
                     lockCmd.AddBound("@data_source", tariff.DataSource);
                     await using var r = await repo.ExecuteReaderAsync(lockCmd, "Usage.TariffLockLatest", ct).ConfigureAwait(false);
                     if (await r.ReadAsync(ct).ConfigureAwait(false)) prev = r.GetInt32(0);
@@ -355,9 +341,8 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
                 {
                     using var closeCmd = conn.CreateCommand();
                     closeCmd.Transaction = tx;
-                    closeCmd.CommandText = "UPDATE USAGE_TARIFF SET valid_until = @valid_from WHERE tenant_id = @tenant_id AND data_source = @data_source AND version = @prev";
+                    closeCmd.CommandText = "UPDATE USAGE_TARIFF SET valid_until = @valid_from WHERE data_source = @data_source AND version = @prev";
                     AddDate(closeCmd, "@valid_from", tariff.ValidFrom);
-                    closeCmd.AddBound("@tenant_id", tariff.TenantId);
                     closeCmd.AddBound("@data_source", tariff.DataSource);
                     closeCmd.AddBound("@prev", prev, DbType.Int32);
                     await repo.ExecuteNonQueryAsync(closeCmd, "Usage.TariffClosePrevious", ct).ConfigureAwait(false);
@@ -367,11 +352,10 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
                 using (var insCmd = conn.CreateCommand())
                 {
                     insCmd.Transaction = tx;
-                    insCmd.CommandText = @"INSERT INTO USAGE_TARIFF (tenant_id, data_source, version, valid_from, valid_until, base_per_query, per_row, per_mib,
+                    insCmd.CommandText = @"INSERT INTO USAGE_TARIFF (data_source, version, valid_from, valid_until, base_per_query, per_row, per_mib,
                         per_compute_second, per_analysis_cost, source_cost_factor, source_cost_unit, unit_label, compute_basis, created_by, created_at, reason)
-                        VALUES (@tenant_id, @data_source, @version, @valid_from, @valid_until, @base_per_query, @per_row, @per_mib,
+                        VALUES (@data_source, @version, @valid_from, @valid_until, @base_per_query, @per_row, @per_mib,
                         @per_compute_second, @per_analysis_cost, @source_cost_factor, @source_cost_unit, @unit_label, @compute_basis, @created_by, @created_at, @reason)";
-                    insCmd.AddBound("@tenant_id", tariff.TenantId);
                     insCmd.AddBound("@data_source", tariff.DataSource);
                     insCmd.AddBound("@version", next, DbType.Int32);
                     AddDate(insCmd, "@valid_from", tariff.ValidFrom);
@@ -410,12 +394,10 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
 
     public static async Task<UsageGrantRefRecord?> GetGrantRefAsync(GovernanceRepository repo, string grantId, CancellationToken ct)
     {
-        TenantScope.RequireTenant("USAGE_GRANT_REF");
         ArgumentException.ThrowIfNullOrWhiteSpace(grantId);
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT valid_from, valid_until, first_seen, last_seen FROM USAGE_GRANT_REF WHERE tenant_id = @tenant_id AND grant_id = @grant_id";
-        cmd.AddBound("@tenant_id", tenant.Value);
+        cmd.CommandText = "SELECT valid_from, valid_until, first_seen, last_seen FROM USAGE_GRANT_REF WHERE grant_id = @grant_id";
         cmd.AddBound("@grant_id", grantId);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Usage.GetGrantRef", ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false)
@@ -426,7 +408,6 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
     public static async Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(
         GovernanceRepository repo, TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
     {
-        TenantScope.RequireTenant("USAGE_DAILY");
         var fromDay = DateOnly.FromDateTime(fromUtc.UtcDateTime);
         var toDay = DateOnly.FromDateTime(toUtc.UtcDateTime);
         string tableKey = tableId.ToString();
@@ -435,8 +416,7 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
         var qNames = new Dictionary<(string Day, string App), List<string>>();
         using (var qCmd = conn.CreateCommand())
         {
-            qCmd.CommandText = "SELECT day, application, query_name FROM CONSUMER_APP_QUERYNAME_DAILY WHERE tenant_id = @tenant_id AND table_id = @table_id AND day >= @f AND day <= @t ORDER BY query_name";
-            qCmd.AddBound("@tenant_id", tenantId.Value);
+            qCmd.CommandText = "SELECT day, application, query_name FROM CONSUMER_APP_QUERYNAME_DAILY WHERE table_id = @table_id AND day >= @f AND day <= @t ORDER BY query_name";
             qCmd.AddBound("@table_id", tableKey);
             AddDate(qCmd, "@f", fromDay);
             AddDate(qCmd, "@t", toDay);
@@ -452,9 +432,8 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
         using var cmd = conn.CreateCommand();
         cmd.CommandText = @"SELECT application, client_id, day, SUM(queries), SUM(rows_returned), SUM(rows_measured),
             SUM(deny_access), SUM(deny_rate_limit), SUM(deny_cost), SUM(deny_quota + deny_other)
-            FROM USAGE_DAILY WHERE tenant_id = @tenant_id AND table_id = @table_id AND day >= @from_day AND day <= @to_day
+            FROM USAGE_DAILY WHERE table_id = @table_id AND day >= @from_day AND day <= @to_day
             GROUP BY application, client_id, day ORDER BY day DESC, application ASC";
-        cmd.AddBound("@tenant_id", tenantId.Value);
         cmd.AddBound("@table_id", tableKey);
         AddDate(cmd, "@from_day", fromDay);
         AddDate(cmd, "@to_day", toDay);
@@ -479,11 +458,9 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
     public static async Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(
         GovernanceRepository repo, TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
     {
-        TenantScope.RequireTenant("USAGE_DAILY");
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT application, COUNT(DISTINCT user_key) FROM USAGE_DAILY WHERE tenant_id = @tenant_id AND table_id = @table_id AND day >= @f AND day <= @t GROUP BY application";
-        cmd.AddBound("@tenant_id", tenantId.Value);
+        cmd.CommandText = "SELECT application, COUNT(DISTINCT user_key) FROM USAGE_DAILY WHERE table_id = @table_id AND day >= @f AND day <= @t GROUP BY application";
         cmd.AddBound("@table_id", tableId.ToString());
         AddDate(cmd, "@f", DateOnly.FromDateTime(fromUtc.UtcDateTime));
         AddDate(cmd, "@t", DateOnly.FromDateTime(toUtc.UtcDateTime));
@@ -497,19 +474,19 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
     private static async Task UpsertGroupSetsAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, UsageGenerationSnapshot snapshot, DateOnly utcToday, CancellationToken ct)
     {
         if (snapshot.GroupSets.Count == 0) return;
-        var earliest = new Dictionary<(TenantId, string), DateOnly>();
+        var earliest = new Dictionary<string, DateOnly>(StringComparer.Ordinal);
         foreach (var k in snapshot.Series.Keys)
-            if (!earliest.TryGetValue((k.Tenant, k.GroupSetId), out var c) || k.DayUtc < c) earliest[(k.Tenant, k.GroupSetId)] = k.DayUtc;
+            if (!earliest.TryGetValue(k.GroupSetId, out var c) || k.DayUtc < c) earliest[k.GroupSetId] = k.DayUtc;
 
-        var rows = new List<(TenantId T, string GsId, string Sid, DateOnly Day)>();
+        var rows = new List<(string GsId, string Sid, DateOnly Day)>();
         foreach (var e in snapshot.GroupSets)
         {
             var d = earliest.TryGetValue(e.Key, out var first) ? first : utcToday;
-            foreach (var s in e.Value) rows.Add((e.Key.Tenant, e.Key.GroupSetId, s.Value, d));
+            foreach (var s in e.Value) rows.Add((e.Key, s.Value, d));
         }
         if (rows.Count == 0) return;
 
-        int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 4);
+        int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 3);
         string sql = repo.Dialect.UpsertAccumulate(GovernanceTable.UsageGroupSet, GroupSetKeys, GroupSetCols, ReadOnlySpan<string>.Empty);
         for (int i = 0; i < rows.Count; i += chunk)
         {
@@ -519,7 +496,6 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
             for (int j = i; j < Math.Min(i + chunk, rows.Count); j++)
             {
                 cmd.Parameters.Clear();
-                cmd.AddBound("@tenant_id", rows[j].T.Value);
                 cmd.AddBound("@group_set_id", rows[j].GsId);
                 cmd.AddBound("@group_sid", rows[j].Sid);
                 AddDate(cmd, "@first_seen", rows[j].Day);
@@ -531,9 +507,9 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
     private static async Task UpsertGrantRefsAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, UsageGenerationSnapshot snapshot, DateOnly utcToday, CancellationToken ct)
     {
         if (snapshot.GrantRefs.Count == 0) return;
-        var ranges = new Dictionary<(TenantId, string), (DateOnly First, DateOnly Last)>();
+        var ranges = new Dictionary<string, (DateOnly First, DateOnly Last)>(StringComparer.Ordinal);
         foreach (var k in snapshot.GrantSeries.Keys)
-            ranges[(k.Tenant, k.GrantId)] = ranges.TryGetValue((k.Tenant, k.GrantId), out var c)
+            ranges[k.GrantId] = ranges.TryGetValue(k.GrantId, out var c)
                 ? (k.DayUtc < c.First ? k.DayUtc : c.First, k.DayUtc > c.Last ? k.DayUtc : c.Last) : (k.DayUtc, k.DayUtc);
 
         string insSql = repo.Dialect.UpsertAccumulate(GovernanceTable.UsageGrantRef, GrantRefKeys, GrantRefCols, ReadOnlySpan<string>.Empty);
@@ -545,9 +521,8 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
             using (var sel = conn.CreateCommand())
             {
                 sel.Transaction = tx;
-                sel.CommandText = "SELECT valid_from, valid_until FROM USAGE_GRANT_REF WHERE tenant_id = @tenant_id AND grant_id = @grant_id";
-                sel.AddBound("@tenant_id", entry.Key.Tenant.Value);
-                sel.AddBound("@grant_id", entry.Key.GrantId);
+                sel.CommandText = "SELECT valid_from, valid_until FROM USAGE_GRANT_REF WHERE grant_id = @grant_id";
+                sel.AddBound("@grant_id", entry.Key);
                 await using var rd = await repo.ExecuteReaderAsync(sel, "Usage.SelectGrantRef", ct).ConfigureAwait(false);
                 if (await rd.ReadAsync(ct).ConfigureAwait(false))
                 {
@@ -561,8 +536,7 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
                 using var ins = conn.CreateCommand();
                 ins.Transaction = tx;
                 ins.CommandText = insSql;
-                ins.AddBound("@tenant_id", entry.Key.Tenant.Value);
-                ins.AddBound("@grant_id", entry.Key.GrantId);
+                ins.AddBound("@grant_id", entry.Key);
                 AddDto(ins, "@valid_from", inFrom);
                 AddDto(ins, "@valid_until", inUntil);
                 AddDate(ins, "@first_seen", first);
@@ -572,10 +546,9 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
 
             using var upd = conn.CreateCommand();
             upd.Transaction = tx;
-            upd.CommandText = "UPDATE USAGE_GRANT_REF SET last_seen = @last_seen WHERE tenant_id = @tenant_id AND grant_id = @grant_id AND last_seen < @last_seen";
+            upd.CommandText = "UPDATE USAGE_GRANT_REF SET last_seen = @last_seen WHERE grant_id = @grant_id AND last_seen < @last_seen";
             AddDate(upd, "@last_seen", last);
-            upd.AddBound("@tenant_id", entry.Key.Tenant.Value);
-            upd.AddBound("@grant_id", entry.Key.GrantId);
+            upd.AddBound("@grant_id", entry.Key);
             await repo.ExecuteNonQueryAsync(upd, "Usage.AdvanceGrantRef", ct).ConfigureAwait(false);
         }
     }
@@ -583,7 +556,7 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
     private static async Task UpsertSeriesEntriesAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, IReadOnlyList<(UsageSeriesKey Key, UsageSeriesCounters Counters)> entries, CancellationToken ct)
     {
         if (entries.Count == 0) return;
-        int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 29);
+        int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 28);
         string sql = repo.Dialect.UpsertAccumulate(GovernanceTable.UsageDaily, SeriesKeys, SeriesCols, SeriesCounters);
         for (int i = 0; i < entries.Count; i += chunk)
         {
@@ -596,7 +569,6 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
                 cmd.Parameters.Clear();
                 AddDate(cmd, "@day", k.DayUtc);
                 cmd.AddBound("@series_hash", ComputeSeriesHash(k), DbType.Binary);
-                cmd.AddBound("@tenant_id", k.Tenant.Value);
                 cmd.AddBound("@user_key", k.UserKey);
                 cmd.AddBound("@group_set_id", k.GroupSetId);
                 cmd.AddBound("@billing_group", k.BillingGroup);
@@ -624,7 +596,7 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
         if (grantSeries.Count == 0) return;
         var entries = new List<(UsageGrantSeriesKey Key, UsageGrantSeriesCounters Counters)>(grantSeries.Count);
         foreach (var kv in grantSeries) entries.Add((kv.Key, kv.Value));
-        int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 12);
+        int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 11);
         string sql = repo.Dialect.UpsertAccumulate(GovernanceTable.UsageGrantDaily, GrantKeys, ReadOnlySpan<string>.Empty, GrantCounters);
         for (int i = 0; i < entries.Count; i += chunk)
         {
@@ -636,7 +608,6 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
                 var (k, c) = entries[j];
                 cmd.Parameters.Clear();
                 AddDate(cmd, "@day", k.DayUtc);
-                cmd.AddBound("@tenant_id", k.Tenant.Value);
                 cmd.AddBound("@grant_id", k.GrantId);
                 cmd.AddBound("@data_source", k.DataSource);
                 cmd.AddBound("@table_id", k.TableId);
@@ -692,7 +663,7 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
         if (q.ClientId != null) { w.Append(" AND d.client_id = @cid"); cmd.AddBound("@cid", q.ClientId); }
         if (q.GroupSid != null)
         {
-            w.Append(q.GroupBy == UsageGroupBy.Group ? " AND gs.group_sid = @gsid" : " AND EXISTS (SELECT 1 FROM USAGE_GROUP_SET gs2 WHERE gs2.tenant_id = d.tenant_id AND gs2.group_set_id = d.group_set_id AND gs2.group_sid = @gsid)");
+            w.Append(q.GroupBy == UsageGroupBy.Group ? " AND gs.group_sid = @gsid" : " AND EXISTS (SELECT 1 FROM USAGE_GROUP_SET gs2 WHERE gs2.group_set_id = d.group_set_id AND gs2.group_sid = @gsid)");
             cmd.AddBound("@gsid", q.GroupSid);
         }
     }
@@ -785,8 +756,6 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
     public static async Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(
         GovernanceRepository repo, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct)
     {
-        TenantScope.RequireTenant("USAGE_DAILY");
-
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         var series = new List<UsageQuotaSeriesEntry>();
         using (var cmd = conn.CreateCommand())
@@ -794,8 +763,7 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
             cmd.CommandText = @"SELECT day, user_key, group_set_id, billing_group, data_source,
                 requests, queries, rows_returned, bytes, duration_ms, analysis_cost,
                 source_compute_ms, source_compute_measured, source_cost_micros, allow_count
-                FROM USAGE_DAILY WHERE tenant_id = @tenant_id AND day >= @from_utc AND day <= @to_utc";
-            cmd.AddBound("@tenant_id", tenant.Value);
+                FROM USAGE_DAILY WHERE day >= @from_utc AND day <= @to_utc";
             AddDate(cmd, "@from_utc", fromUtc);
             AddDate(cmd, "@to_utc", toUtc);
             await using var r = await repo.ExecuteReaderAsync(cmd, "Usage.QuotaSeries", ct).ConfigureAwait(false);
@@ -825,9 +793,8 @@ r.GetString(1), r.GetInt32(2), ReadDate(r, 3), r.IsDBNull(4) ? null : ReadDate(r
         {
             gsCmd.CommandText = @"SELECT DISTINCT gs.group_set_id, gs.group_sid
                 FROM USAGE_GROUP_SET gs
-                INNER JOIN USAGE_DAILY d ON d.tenant_id = gs.tenant_id AND d.group_set_id = gs.group_set_id
-                WHERE d.tenant_id = @tenant_id AND d.day >= @from_utc AND d.day <= @to_utc";
-            gsCmd.AddBound("@tenant_id", tenant.Value);
+                INNER JOIN USAGE_DAILY d ON d.group_set_id = gs.group_set_id
+                WHERE d.day >= @from_utc AND d.day <= @to_utc";
             AddDate(gsCmd, "@from_utc", fromUtc);
             AddDate(gsCmd, "@to_utc", toUtc);
             await using var r = await repo.ExecuteReaderAsync(gsCmd, "Usage.QuotaGroupSets", ct).ConfigureAwait(false);

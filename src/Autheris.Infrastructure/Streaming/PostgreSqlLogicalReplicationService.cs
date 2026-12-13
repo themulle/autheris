@@ -14,7 +14,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// F-CDC-03: Zero-Kafka PostgreSQL CDC via Logical Streaming Replication (pgoutput).
-/// Connects directly to PostgreSQL replication stream, decodes WAL events, enforces tenant isolation,
+/// Connects directly to PostgreSQL replication stream, decodes WAL events,
 /// manages LSN acknowledgements, and monitors WAL lag to prevent disk bloat.
 /// </summary>
 public sealed class PostgreSqlLogicalReplicationService : IPostgreSqlCdcService, IHostedService, IDisposable

@@ -9,7 +9,7 @@ Comprehensive competitive breakdown between **Autheris Enterprise Gateway** and 
 | Dimension | 🚀 Autheris Enterprise Gateway | 🔷 Hasura Enterprise (DDN) |
 |---|---|---|
 | **Architecture & Lock-in** | **Open Architecture:** Standard ANTLR4 AST rewriting; no proprietary metadata lock-in | **Proprietary Metadata Lock-in:** Requires Hasura metadata engines, Hasura CLI, and proprietary schema definitions |
-| **Total Cost of Ownership (TCO)** | **Cost-Effective & Predictable:** Flat enterprise licensing without core or tenant extortion | **Extremely Expensive:** Steep per-core pricing, high enterprise tier minimums |
+| **Total Cost of Ownership (TCO)** | **Cost-Effective & Predictable:** Flat enterprise licensing without per-core surcharges | **Extremely Expensive:** Steep per-core pricing, high enterprise tier minimums |
 | **Cross-Domain Federation** | **Embedded DuckDB OLAP:** Multi-source joins executed in zero-copy in-memory DuckDB batches | **Distributed Subgraphs / Connector Fabric:** High complexity to join SQL with REST APIs |
 | **Workflow Governance** | **4-Eyes SoD & ServiceNow / Jira Webhooks:** Interactive challenge responses with JIT consent tickets | **Static Permissions:** Binary Allow/Deny; no native human-in-the-loop (HitL) approval workflows |
 | **Lakehouse & Big Data** | **Native Apache Iceberg & Parquet:** Zero-trust pushdown to lakehouses via DuckDB and Arrow IPC over HTTP | **Relational DB First:** Limited modern lakehouse catalog integration without extra SaaS components |

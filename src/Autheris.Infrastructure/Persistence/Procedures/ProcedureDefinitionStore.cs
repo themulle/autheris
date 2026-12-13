@@ -7,7 +7,6 @@ using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Procedures.Interfaces;
-using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence.Dialects;
 
@@ -20,27 +19,27 @@ public sealed class ProcedureDefinitionStore(
     IGovernanceSqlDialect dialect) : IProcedureDefinitionRepository
 {
     private const string Columns =
-        "tenant_id, name, yaml_content, yaml_hash, ddl_hash, product_schema, product_name, " +
+        "name, yaml_content, yaml_hash, ddl_hash, product_schema, product_name, " +
         "procedure_name, data_source, origin, state, commit_sha, created_at, updated_at";
 
     private const string PgTable = "procedure_definitions";
     private const string SsTable = "dbo.PROCEDURE_DEFINITIONS";
 
     private const string PgGetSql =
-        "SELECT " + Columns + " FROM " + PgTable + " WHERE tenant_id = @tenantId AND name = @name";
+        "SELECT " + Columns + " FROM " + PgTable + " WHERE name = @name";
     private const string SsGetSql =
-        "SELECT " + Columns + " FROM " + SsTable + " WHERE tenant_id = @tenantId AND name = @name";
+        "SELECT " + Columns + " FROM " + SsTable + " WHERE name = @name";
 
     private const string PgListActiveSql =
-        "SELECT " + Columns + " FROM " + PgTable + " WHERE state = @state ORDER BY tenant_id, name";
+        "SELECT " + Columns + " FROM " + PgTable + " WHERE state = @state ORDER BY name";
     private const string SsListActiveSql =
-        "SELECT " + Columns + " FROM " + SsTable + " WHERE state = @state ORDER BY tenant_id, name";
+        "SELECT " + Columns + " FROM " + SsTable + " WHERE state = @state ORDER BY name";
 
     private const string PgUpsertSql =
         "INSERT INTO " + PgTable + " (" + Columns + ") " +
-        "VALUES (@tenantId, @name, @yamlContent, @yamlHash, @ddlHash, @productSchema, @productName, " +
+        "VALUES (@name, @yamlContent, @yamlHash, @ddlHash, @productSchema, @productName, " +
         "@procedureName, @dataSource, @origin, @state, @commitSha, @createdAt, @updatedAt) " +
-        "ON CONFLICT (tenant_id, name) DO UPDATE SET " +
+        "ON CONFLICT (name) DO UPDATE SET " +
         "yaml_content = EXCLUDED.yaml_content, yaml_hash = EXCLUDED.yaml_hash, ddl_hash = EXCLUDED.ddl_hash, " +
         "product_schema = EXCLUDED.product_schema, product_name = EXCLUDED.product_name, " +
         "procedure_name = EXCLUDED.procedure_name, data_source = EXCLUDED.data_source, " +
@@ -49,30 +48,30 @@ public sealed class ProcedureDefinitionStore(
 
     private const string SsUpsertSql =
         "MERGE " + SsTable + " WITH (HOLDLOCK) AS target " +
-        "USING (VALUES (@tenantId, @name)) AS source (tenant_id, name) " +
-        "ON target.tenant_id = source.tenant_id AND target.name = source.name " +
+        "USING (VALUES (@name)) AS source (name) " +
+        "ON target.name = source.name " +
         "WHEN MATCHED THEN UPDATE SET " +
         "yaml_content = @yamlContent, yaml_hash = @yamlHash, ddl_hash = @ddlHash, " +
         "product_schema = @productSchema, product_name = @productName, " +
         "procedure_name = @procedureName, data_source = @dataSource, " +
         "origin = @origin, state = @state, commit_sha = @commitSha, updated_at = @updatedAt " +
         "WHEN NOT MATCHED THEN INSERT (" + Columns + ") " +
-        "VALUES (@tenantId, @name, @yamlContent, @yamlHash, @ddlHash, @productSchema, @productName, " +
+        "VALUES (@name, @yamlContent, @yamlHash, @ddlHash, @productSchema, @productName, " +
         "@procedureName, @dataSource, @origin, @state, @commitSha, @createdAt, @updatedAt);";
 
     private const string PgDeactivateSql =
         "UPDATE " + PgTable + " SET state = @state, commit_sha = @commitSha, updated_at = @updatedAt " +
-        "WHERE tenant_id = @tenantId AND product_schema = @productSchema AND product_name = @productName";
+        "WHERE product_schema = @productSchema AND product_name = @productName";
 
     private const string SsDeactivateSql =
         "UPDATE " + SsTable + " SET state = @state, commit_sha = @commitSha, updated_at = @updatedAt " +
-        "WHERE tenant_id = @tenantId AND product_schema = @productSchema AND product_name = @productName";
+        "WHERE product_schema = @productSchema AND product_name = @productName";
 
     private const string PgDeleteSql =
-        "DELETE FROM " + PgTable + " WHERE tenant_id = @tenantId AND name = @name";
+        "DELETE FROM " + PgTable + " WHERE name = @name";
 
     private const string SsDeleteSql =
-        "DELETE FROM " + SsTable + " WHERE tenant_id = @tenantId AND name = @name";
+        "DELETE FROM " + SsTable + " WHERE name = @name";
 
     private readonly GovernanceRepository _repo = repository ?? throw new ArgumentNullException(nameof(repository));
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
@@ -84,7 +83,6 @@ public sealed class ProcedureDefinitionStore(
         var normalizedName = Normalize(name);
         await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsGetSql : PgGetSql);
-        cmd.AddBound("@tenantId", tenant);
         cmd.AddBound("@name", normalizedName);
         await using var reader = await _repo.ExecuteReaderAsync(cmd, "Governance.Procedures.Get", ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadRow(reader) : null;
@@ -126,7 +124,6 @@ public sealed class ProcedureDefinitionStore(
         cmd.AddBound("@state", SyncedProcedureStates.Retired);
         cmd.AddBound("@commitSha", commitSha);
         cmd.AddBound("@updatedAt", updatedAt.ToUniversalTime(), DbType.DateTimeOffset);
-        cmd.AddBound("@tenantId", tenant);
         cmd.AddBound("@productSchema", Normalize(productSchema));
         cmd.AddBound("@productName", Normalize(productName));
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -137,14 +134,12 @@ public sealed class ProcedureDefinitionStore(
         var normalizedName = Normalize(name);
         await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsDeleteSql : PgDeleteSql);
-        cmd.AddBound("@tenantId", tenant);
         cmd.AddBound("@name", normalizedName);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     private static void BindUpsert(DbCommand cmd, SyncedProcedureDefinition definition)
     {
-        cmd.AddBound("@tenantId", tenant);
         cmd.AddBound("@name", Normalize(definition.Name));
         cmd.AddBound("@yamlContent", definition.YamlContent);
         cmd.AddBound("@yamlHash", definition.YamlHash);
@@ -161,24 +156,19 @@ public sealed class ProcedureDefinitionStore(
     }
 
     private static SyncedProcedureDefinition ReadRow(DbDataReader reader) => new(
-        Name: reader.GetString(1),
-        YamlContent: reader.GetString(2),
-        YamlHash: reader.GetString(3),
-        DdlHash: ConsentWorkflowSql.ReadOptionalString(reader, 4),
-        ProductSchema: reader.GetString(5),
-        ProductName: reader.GetString(6),
-        ProcedureName: reader.GetString(7),
-        DataSource: reader.GetString(8),
-        Origin: reader.GetString(9),
-        State: reader.GetString(10),
-        CommitSha: reader.GetString(11),
-        CreatedAt: ConsentWorkflowSql.ReadOptionalTimestamp(reader, 12) ?? DateTimeOffset.UnixEpoch,
-        UpdatedAt: ConsentWorkflowSql.ReadOptionalTimestamp(reader, 13) ?? DateTimeOffset.UnixEpoch);
-
-    private static string RequireTenant() =>
-        TenantId.TryParse(TenantScope.RequireTenant("PROCEDURE_DEFINITIONS").Value, out var valid)
-            ? valid.Value
-            : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
+        Name: reader.GetString(0),
+        YamlContent: reader.GetString(1),
+        YamlHash: reader.GetString(2),
+        DdlHash: ConsentWorkflowSql.ReadOptionalString(reader, 3),
+        ProductSchema: reader.GetString(4),
+        ProductName: reader.GetString(5),
+        ProcedureName: reader.GetString(6),
+        DataSource: reader.GetString(7),
+        Origin: reader.GetString(8),
+        State: reader.GetString(9),
+        CommitSha: reader.GetString(10),
+        CreatedAt: ConsentWorkflowSql.ReadOptionalTimestamp(reader, 11) ?? DateTimeOffset.UnixEpoch,
+        UpdatedAt: ConsentWorkflowSql.ReadOptionalTimestamp(reader, 12) ?? DateTimeOffset.UnixEpoch);
 
     private static string Normalize(string value) =>
         string.IsNullOrWhiteSpace(value)

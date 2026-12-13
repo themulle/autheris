@@ -97,10 +97,6 @@ public sealed class EffectiveAccessService(
 
         pageSize = Math.Min(pageSize, EffectiveAccessDefaults.MaxPageSize);
 
-        {
-            return (EffectiveAccessOutcome.NotFound, null, sidText);
-        }
-
         var isSelf = caller.UserSid.Equals(new Sid(sidText));
         var isAdminOrAuditor = caller.HasRole(GatewayRole.GovernanceAdmin) || caller.HasRole(GatewayRole.SecurityAuditor);
 

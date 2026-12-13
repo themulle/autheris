@@ -181,7 +181,7 @@ Supports modern OIDC/OAuth2 bearer tokens from Microsoft Entra ID (Azure AD) and
 ---
 
 #### 2.2.5 `Authentication:Realms:Scim:MassChangeProtection` (SCIM mass-deprovisioning guard)
-Throttles SCIM-originated user deprovisioning (PUT/PATCH `active=false` and DELETE on `/scim/v2/{realm}/Users`) so a compromised or buggy IdP token cannot deactivate every user at once. The guard counts distinct users locked by SCIM per tenant and realm within the window, using the shared lock table (cluster-wide). Admin and manual locks are never counted or blocked. A repeat on an already-locked user is neither counted again nor blocked. Group deletes are not counted.
+Throttles SCIM-originated user deprovisioning (PUT/PATCH `active=false` and DELETE on `/scim/v2/{realm}/Users`) so a compromised or buggy IdP token cannot deactivate every user at once. The guard counts distinct users locked by SCIM per realm within the window, using the shared lock table (cluster-wide). Admin and manual locks are never counted or blocked. A repeat on an already-locked user is neither counted again nor blocked. Group deletes are not counted.
 
 | Key | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
@@ -189,7 +189,7 @@ Throttles SCIM-originated user deprovisioning (PUT/PATCH `active=false` and DELE
 | `MaxDestructiveOperations` | `int` | 1 - 100000 | `100` | Distinct users SCIM may lock per realm within the window. |
 | `WindowMinutes` | `int` | 1 - 1440 | `60` | Sliding window length. |
 
-Out-of-range values fail startup. Above the limit the endpoint answers `429` with a fixed SCIM error body and a `Retry-After` header (seconds until the oldest counted lock leaves the window); nothing is changed for the blocked user. The first block per realm and window writes the required audit event `SCIM_MASS_CHANGE_BLOCKED` (tenant, realm, count, limit, window only) and one warning log line. If the count query fails, the SCIM operation fails (fail closed); admin deprovisioning is unaffected. Concurrent nodes may overshoot the limit by at most the number of in-flight requests.
+Out-of-range values fail startup. Above the limit the endpoint answers `429` with a fixed SCIM error body and a `Retry-After` header (seconds until the oldest counted lock leaves the window); nothing is changed for the blocked user. The first block per realm and window writes the required audit event `SCIM_MASS_CHANGE_BLOCKED` (realm, count, limit, window only) and one warning log line. If the count query fails, the SCIM operation fails (fail closed); admin deprovisioning is unaffected. Concurrent nodes may overshoot the limit by at most the number of in-flight requests.
 
 ### 2.3 `GovernanceDb` (Catalog & Consent Database)
 
@@ -274,15 +274,13 @@ Run the migrations as a one-off job with `Autheris.Api --migrate-governance`: it
 
 Configures real relational database backends for the queried business data. Via `ISqlConnectionFactory` the gateway supports the providers `"SqlServer"`, `"PostgreSql"`, `"Oracle"` and `"Databricks"`. See [source-least-privilege-roles.md](operations/source-least-privilege-roles.md) for least-privilege source database role templates.
 
-SQL table reads (GraphQL, OData, MCP, connectors) run through the governed SQL pipeline (`SqlTableReadExecutor`, the AST compiler and the dialect binder): the compiler **applies the tenant filter, the row-level security policy and the column masks inside the statement sent to the database**. There is no synthetic-data fallback:
+SQL table reads (GraphQL, OData, MCP, connectors) run through the governed SQL pipeline (`SqlTableReadExecutor`, the AST compiler and the dialect binder): the compiler **applies the row-level security policy and the column masks inside the statement sent to the database**. There is no synthetic-data fallback:
 
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `DataSources:Connections:{sourceName}:Provider` | `string` | `"SqlServer"`, `"PostgreSql"`, `"Oracle"`, `"Databricks"` | `""` (required) | Database driver for the target data source. Any other value fails with `NotSupportedException`. |
 | `DataSources:Connections:{sourceName}:ConnectionString` | `string` | ADO.NET ConnStr | `""` | Connection string to the target database. DEP-7: outside Development, startup requires `SSL Mode=VerifyFull` (or `VerifyCA`) for PostgreSQL and `Encrypt=Mandatory`/`Strict` without `TrustServerCertificate=true` for SQL Server. |
-| `DataSources:Allowlist` | `string[]` | logical data source names | `[]` | Channel-neutral allowlist of data sources. A data source is enabled for every channel (REST, WebSQL, GraphQL, OData, MCP, Trino, ...) or for none. `WebSql:DefaultDataSourceName` is always enabled; every other source must be listed here (exact, case-insensitive match; no wildcards; blank entries are ignored). An empty list enables only the default data source. A `WebSql:DataSourceMappings` key, a catalog entry or a tenant list does not enable a source; a mapping key that is not enabled fails the start. With `SqlEndpoints:Procedures:Enabled`, `ConnectionName` and every `Procedures:AllowedDataSources` entry must be listed too, and the procedure login must hold EXECUTE-only grants. `WebSql:TenantDataSourceAllowlist` can only narrow the list. The removed key `WebSql:AllowedDataSources` fails the start. Removals from the list apply live (a reload denies the source at once); an added source or a changed `WebSql:DefaultDataSourceName` needs a restart, and a reload with a wildcard or an oversize entry is rejected as a whole (the last good list stays). |
-| `DataSources:RequireTenantColumn` | `bool` | `true`, `false` | `false` | Review E-5: when `true`, a table without a tenant column (`tenant_id`, `TenantId`, ...) is refused fail-closed instead of being read unscoped. |
-| `DataSources:TenantColumnExemptTables` | `string[]` | `schema.table` or `table` | `[]` | Tables that are deliberately shared across tenants and therefore exempt from `RequireTenantColumn`. For WebSQL DML an entry exempts a table only by its exact `schema.table` name (case-insensitive); a bare table name or a suffix never matches, and DML on any other table without a tenant column is refused. |
+| `DataSources:Allowlist` | `string[]` | logical data source names | `[]` | Channel-neutral allowlist of data sources. A data source is enabled for every channel (REST, WebSQL, GraphQL, OData, MCP, Trino, ...) or for none. `WebSql:DefaultDataSourceName` is always enabled; every other source must be listed here (exact, case-insensitive match; no wildcards; blank entries are ignored). An empty list enables only the default data source. A `WebSql:DataSourceMappings` key or a catalog entry does not enable a source; a mapping key that is not enabled fails the start. With `SqlEndpoints:Procedures:Enabled`, `ConnectionName` and every `Procedures:AllowedDataSources` entry must be listed too, and the procedure login must hold EXECUTE-only grants. The removed keys `WebSql:AllowedDataSources`, `WebSql:TenantDataSourceAllowlist` and `WebSql:TenantDataSourceAllowlistMode` fail the start. Removals from the list apply live (a reload denies the source at once); an added source or a changed `WebSql:DefaultDataSourceName` needs a restart, and a reload with a wildcard or an oversize entry is rejected as a whole (the last good list stays). |
 
 ```json
 "DataSources": {
@@ -566,15 +564,15 @@ With `GraphQL:AppScopedTrustedDocuments:Enabled=true` an operator registers, per
 - A request with the header never falls back to the global directory. Requests without the header use the global `TrustedDocumentsDirectory` as before. With the feature disabled the header is ignored.
 - Every rejection returns the same `TRUSTED_DOCUMENT_REQUIRED` error; the reason is only logged at Debug level (reason code, app id and version, never document text).
 - Multi-instance coherence: a write is effective on the instance that handled it before the call returns; other instances pick it up within `CacheRefreshSeconds` (default 5 s), so a retired version can stay usable on other instances for up to that interval. If the store cannot be read, requests with the app header are rejected.
-- Apps are gateway-wide (not tenant-scoped). Allowed origins are app-level: a PUT for any version replaces the origins of all versions of that app.
+- Apps are gateway-wide. Allowed origins are app-level: a PUT for any version replaces the origins of all versions of that app.
 
-The admin API is mapped only while the feature is enabled and is meant to be reached from inside the cluster. The Helm chart's ingress denies the `/api/v1/admin/trusted-documents`, `/api/v1/admin/tokens` and `/api/v1/admin/tenant-registry` prefixes by default (`ingress.exposeAdmin: false`): each prefix is routed to an endpoint-less Service, so the controller answers 503 instead of forwarding it through the catch-all `/` path. The other routes under `/api/v1/admin` keep their exposure and are protected by their authorization policy. Only the boolean `true` exposes it (any other value keeps the deny); set it only on an internal-only ingress and keep the NetworkPolicy.
+The admin API is mapped only while the feature is enabled and is meant to be reached from inside the cluster. The Helm chart's ingress denies the `/api/v1/admin/trusted-documents` and `/api/v1/admin/tokens` prefixes (and the prefix of the removed tenant registry, `/api/v1/admin/tenant-registry`) by default (`ingress.exposeAdmin: false`): each prefix is routed to an endpoint-less Service, so the controller answers 503 instead of forwarding it through the catch-all `/` path. The other routes under `/api/v1/admin` keep their exposure and are protected by their authorization policy. Only the boolean `true` exposes it (any other value keeps the deny); set it only on an internal-only ingress and keep the NetworkPolicy.
 
 - nginx (`ingress.className: nginx`): the chart adds `nginx.ingress.kubernetes.io/use-regex: "true"` so the deny also matches `/API/V1/Admin/...`, `/api/v1//admin/...`, `/api/v1%2Fadmin/...` and a trailing slash (nginx matches the normalized URI). `use-regex` applies to the whole host: every Ingress object that shares a host with this one becomes case-insensitive regex, and all paths of this Ingress are treated as regex (a configured path with a regex metacharacter fails the render). Each deny prefix (for example `^/api/v1/admin/tokens`) also blocks longer sibling names such as `/api/v1/admin/tokens-archive`. A user annotation cannot switch `use-regex` off while the deny is rendered. `ingress.nginxCaseInsensitiveAdminDeny: false` opts out: the deny then stays a case-sensitive prefix and mixed-case variants are blocked only by the application. The chart never renders snippet annotations.
 - Other controllers (for example Traefik): path prefix matching is case-sensitive, so `/API/V1/ADMIN/TOKENS` is forwarded to the gateway; encoded-slash handling is controller- and version-specific. Also block the three prefixes case-insensitively at the public edge.
-- The ingress does not cover `merge_slashes off` or operator snippets, hosts not listed in `ingress.hosts`, or any path that bypasses this Ingress (LoadBalancer or NodePort Service, port-forward, Gateway API, other Ingress objects). The application authorization is the actual control: the routes require the `ClusterAdmin` role and reject unauthenticated callers regardless of path case, trailing slash, encoded slash or double slash.
+- The ingress does not cover `merge_slashes off` or operator snippets, hosts not listed in `ingress.hosts`, or any path that bypasses this Ingress (LoadBalancer or NodePort Service, port-forward, Gateway API, other Ingress objects). The application authorization is the actual control: the routes require the `GatewayAdmin` role and reject unauthenticated callers regardless of path case, trailing slash, encoded slash or double slash.
 
-The admin API requires the `ClusterAdmin` role plus a delegated scope; every change is audited (`TRUSTED_DOCUMENTS_REPLACED`, `TRUSTED_DOCUMENTS_RETIRED`):
+The admin API requires the `GatewayAdmin` role plus a delegated scope; every change is audited (`TRUSTED_DOCUMENTS_REPLACED`, `TRUSTED_DOCUMENTS_RETIRED`):
 
 | Method and path | Scope | Result |
 | :--- | :--- | :--- |
@@ -756,10 +754,9 @@ Enables the central connection to **OpenMetadata** for automated mirroring of me
 | `TagToMaskingRuleMap` | `Dictionary<string, string>` | Key-value pairs | *(default map)* | Maps catalog tags to masking rules (`REDACT`, `MASK_EMAIL`, `HMAC_SHA256`). |
 | `GdprArticle9Tags` | `List<string>` | Tag names | *(Art. 9 tags)* | Tags for special categories (health, biometrics, genetics, religion). Enforces `HIGH`, four-eyes and `REDACT`. |
 | `PiiTags` | `List<string>` | Tag names | *(PII tags)* | Tags for personal data. |
-| `SharedTables` | `List<string>` | `domain.schema.table` | `[]` | Tables visible in the GraphQL `catalog` to administrators and discovery users of every tenant, in addition to the tables the tenant holds a consent record on. |
 
 > [!NOTE]
-> **Tenant-scoped GraphQL catalog and `syncOpenMetadata`**: Outside the default tenant, the tenant administrator view of the GraphQL `catalog` is limited to tables on which the caller's tenant holds at least one consent record (Allow or Deny) or that are listed in `Catalog.SharedTables`. Only the canonical `ClusterAdmin` keeps the global view; `GovernanceAdmin` is tenant-scoped. `accessStatus` is computed from the caller's consents. `syncOpenMetadata` is available to the canonical `ClusterAdmin` (all tenants) and to `GovernanceAdmin` (own tenant only: tables mapped to that tenant via `OpenMetadata.ServiceDatabaseToTenantMap`); it returns warnings as stable codes with counts (for example `OM_TABLE_MAP_FAILED: 3`) and failures as the error code `SYNC_FAILED` without detail text. Full details are written to the server log.
+> **GraphQL catalog and `syncOpenMetadata`**: The administrator view of the GraphQL `catalog` covers every catalogued table for `GatewayAdmin` and `GovernanceAdmin`. `accessStatus` is computed from the caller's consents. `syncOpenMetadata` is available to `GatewayAdmin` and `GovernanceAdmin`; it returns warnings as stable codes with counts (for example `OM_TABLE_MAP_FAILED: 3`) and failures as the error code `SYNC_FAILED` without detail text. Full details are written to the server log. The removed keys `Catalog:SharedTables`, `OpenMetadata:DefaultTenantId` and `OpenMetadata:ServiceDatabaseToTenantMap` fail the start.
 
 > [!NOTE]
 > **`AllowAuthenticatedCatalogDiscovery` is deprecated and has no effect.** Every non-administrator (GraphQL, REST, MCP) sees only the tables and columns its consents allow; the flag no longer widens the catalog. A start-up warning is logged when it is set.
@@ -848,13 +845,13 @@ Precedence per switch: explicit `Dev` value, then an explicitly set legacy key (
 
 ---
 
-### 2.15 `Identity & Multi-Tenant / M2M Service-Accounts`
+### 2.15 `Identity & M2M Service-Accounts`
 
 Supports hybrid identity migration and machine-to-machine access for background jobs:
 
 - **Abstraction layer (`IIdentityProvider`)**: Enables parallel operation of on-prem Active Directory (Kerberos) and Microsoft Entra ID (Azure AD / OIDC) without code changes to business components.
 - **Service accounts & M2M access**: Authentication via OAuth2 client credentials or mutual TLS (mTLS). In the gateway the caller is represented as a service principal with an `SP-<client_id>` SID and receives dedicated, time-limited consents with a technical justification.
-- **Multi-tenant data isolation**: Two-tier tenant separation via SQL pushdown (`WHERE tenant_id = @tenant`) and native PostgreSQL row-level security using transactional `SET LOCAL app.tenant_id = @tenant`.
+- **Single governance domain**: A deployment is one governance domain; there is no tenant dimension. Row restrictions of customer tables are expressed as per-table row filters, access-profile row scopes, virtual filters or caller attribute predicates.
 
 ---
 
@@ -905,7 +902,6 @@ The dataset tools `search_catalog`, `describe_dataset`, `query_graphql` and `sam
 | `DuckDbOlap:MaxStagedBytesPerTable` | `long` | `1 ..` | `67108864` | Maximum estimated bytes staged from one table (every request). |
 | `DuckDbOlap:MaxTotalStagedBytes` | `long` | `1 ..` | `268435456` | Maximum estimated bytes staged by one request (every request). |
 | `DuckDbOlap:MaxConcurrentQueries` | `int` | `1 .. 64` | `4` | Global cap on concurrent OLAP requests. |
-| `DuckDbOlap:MaxConcurrentQueriesPerTenant` | `int` | `1 ..` | `2` | Per-tenant cap on concurrent OLAP requests (`429` when exceeded). |
 | `DuckDbOlap:MaxSqlLength` | `int` | `1 ..` | `32768` | Maximum length of the client SQL text. |
 | `ArrowExport:Enabled` | `bool` | `true \| false` | `false` | Enables the binary zero-copy Apache Arrow export (`F-DATA-04`). |
 | `ArrowExport:BatchSize` | `int` | `100 .. 100000` | `10000` | Row count per streamed Arrow RecordBatch. |
@@ -940,7 +936,7 @@ The dataset tools `search_catalog`, `describe_dataset`, `query_graphql` and `sam
 | `WebSql:CrossSource:MaxParallelSourceReads` | `int` | `1 .. 16` | `4` | Upper bound on parallel source reads (reads are currently sequential). |
 | `WebSql:CrossSource:AllowNonEquiJoins` | `bool` | `true \| false` | `false` | Permits cross joins and non-equi joins in cross-source statements (SQL federation and OLAP). |
 
-`WebSql:CrossSource:MaxMemory` and `WebSql:CrossSource:MaxTempDirectorySize` were removed; they never had an effect. Use `DuckDbOlap:MaxMemory` and `DuckDbOlap:MaxTempDirectorySize`. A start-up warning is logged when the old keys are still present. Non-positive limits, an unparsable `DuckDbOlap:MaxMemory` or `MaxTempDirectorySize`, `MaxConcurrentQueries` or `MaxConcurrentQueriesPerTenant` below 1, and `MaxThreads` outside `1 .. 8` abort the start.
+`WebSql:CrossSource:MaxMemory` and `WebSql:CrossSource:MaxTempDirectorySize` were removed; they never had an effect. Use `DuckDbOlap:MaxMemory` and `DuckDbOlap:MaxTempDirectorySize`. A start-up warning is logged when the old keys are still present. Non-positive limits, an unparsable `DuckDbOlap:MaxMemory` or `MaxTempDirectorySize`, `MaxConcurrentQueries` below 1, and `MaxThreads` outside `1 .. 8` abort the start.
 
 ### 2.19 `WebSql` (Governed SQL & Trino REST Protocol)
 
@@ -950,11 +946,10 @@ Autheris provides an integrated, secured WebSQL interface that is 100% compatibl
 | :--- | :--- | :--- | :--- |
 | `WebSql:Enabled` | `bool` | `true` | Enables the WebSQL and Trino statement endpoints. |
 | `WebSql:DefaultDataSourceName` | `string` | `"default"` | Default data source when no catalog/data source is specified explicitly. |
-| `WebSql:TenantDataSourceAllowlist` | `Dictionary<string, string[]>` | `{}` | Tenant-specific restriction of allowed data sources. |
 | `WebSql:DefaultMaxRows` | `long` | `1000` | Rows of a query without `LIMIT` (`POST /api/v1/sql`). |
 | `WebSql:MaxAllowedRows` | `long` | `10000` | Upper limit for an explicit `LIMIT` (`0` = no upper limit). |
 | `WebSql:ExecutionTimeoutSeconds` | `int` | `30` | Maximum timeout for query execution in the backend. |
-| `WebSql:AllowDml` | `bool` | `false` | Allows write operations (`INSERT`, `UPDATE`, `DELETE`) based on explicitly approved write rules (`WriteRules`) in consents/access profiles. Startup fails unless `DataSources:RequireTenantColumn=true`, `WebSql:MaxAffectedRows` is greater than 0, and a cluster-wide idempotency store (`Caching:Redis:Enabled = true`) is configured. DML on `/api/v1/sql` requires the `Idempotency-Key` header. |
+| `WebSql:AllowDml` | `bool` | `false` | Allows write operations (`INSERT`, `UPDATE`, `DELETE`) based on explicitly approved write rules (`WriteRules`) in consents/access profiles. Startup fails unless `WebSql:MaxAffectedRows` is greater than 0, and a cluster-wide idempotency store (`Caching:Redis:Enabled = true`) is configured. DML on `/api/v1/sql` requires the `Idempotency-Key` header. |
 | `WebSql:MaxAffectedRows` | `long` | `1000` | Maximum permitted row count for DML; exceeding it triggers an automatic rollback. |
 | `WebSql:RejectUnfilteredDml` | `bool` | `true` | Prevents unfiltered `UPDATE`/`DELETE` statements (`WHERE 1=1`, `WHERE true`). |
 | `WebSql:DataSourceMappings` | `Dictionary<string, string>` | `{}` | Logical data source name (catalog `source_name`) to `DataSources:Connections` key, one hop. A dbt database enabled as `WebSql:DefaultDataSourceName` or in `DataSources:Allowlist` without an entry here takes the connection of its `Dbt:DatabaseMappings` entry (see below). |
@@ -983,10 +978,9 @@ A WebSQL `INSERT`, `UPDATE` or `DELETE` passes these checks in order; each refus
 | A canonical user identity and an `Idempotency-Key` header (1 to 128 ASCII characters); the idempotency store is reachable | `IDENTITY_REQUIRED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_UNAVAILABLE` |
 | The request's data source is allowed and resolves to a connection (`WebSql:DataSourceMappings`) | `DATA_SOURCE_NOT_ALLOWED`, `DATA_SOURCE_NOT_MAPPED` |
 | The table is catalogued under the request's data source: its `source_name` equals the effective data source. dbt-synced tables carry the dbt database as `source_name`, so request that name (with its mapping), not the connection key. | `TABLE_SOURCE_MISMATCH`, `TABLE_NOT_REGISTERED`, `TABLE_INACTIVE` |
-| The target has a tenant column, or is listed in `DataSources:TenantColumnExemptTables` exactly as `schema.table` (no data source prefix) | `TENANT_COLUMN_MISSING` |
 | No row policy reads the target table | `TARGET_READ_BY_ROW_POLICY` |
 | An approved write rule (`WriteRule`) covers the operation and every written column | `WRITE_DENIED` with `policyReason` (for example `no_write_grant`) |
-| The compiler's write rules (listed columns, no masked or write-protected column, tenant value) | `COMPILE_REJECTED` with `policyReason` (for example `column_not_writable`) |
+| The compiler's write rules (listed columns, no masked or write-protected column) | `COMPILE_REJECTED` with `policyReason` (for example `column_not_writable`) |
 | The connection has a `WriteConnectionString` | `WRITE_CONNECTION_MISSING` |
 
 `policyReason` is a closed rule code; no record carries a value, a column value or the statement text. DML is accepted on `POST /api/v1/sql` only; the Trino protocol and MCP `query_sql` refuse it (`DML_TRANSPORT_NOT_WIRED`).
@@ -1104,45 +1098,41 @@ Optional operator limits of individual grants (`User` / `ServicePrincipal` grant
 }
 ```
 
-### 2.22 `Tenancy` (Default tenant)
+### 2.22 Governance domain and catalog caller classes
 
-Whether the deployment is single- or multi-tenant is a **deployment setting**. It is never inferred from a missing tenant claim in a token.
+A deployment is **one governance domain**; there is no tenant dimension and no configuration selects one. Every former tenancy key fails start-up on presence, whatever its value and spelling (for example `Gateway__Tenancy__DefaultTenantId`), and the message names its replacement. The full list is in [Upgrading to the single governance domain](operations-runbook.md#13-upgrading-to-the-single-governance-domain).
 
-| Key | Type | Range | Default | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| `DefaultTenantId` | `string` | tenant id (alphanumeric, `_` and `-`, at most 64 characters, no leading `_`) | unset | The tenant of every principal without a tenant claim and the binding of identity realms without their own tenant binding. The default tenant is also the catalog owner: its `GovernanceAdmin` sees the whole catalog. Unset: no default tenant; a principal without tenant claim is rejected with `403 TENANT_UNRESOLVED`, and a realm without tenant binding fails start-up. An empty, malformed or reserved value fails start-up. |
+A request carrying an `X-Tenant-ID` header is rejected before authentication with `400 TENANT_HEADER_NOT_SUPPORTED` (the value is never echoed); the Envoy ext_authz check route is exempt because it forwards the headers of the checked upstream request.
 
-Single-tenant deployments set `Gateway:Tenancy:DefaultTenantId`; multi-tenant deployments omit it and carry a tenant claim in every token. The removed keys `Gateway:Tenancy:Mode` and `Gateway:Authentication:ForwardAuth:DefaultTenantId` fail start-up on presence, whatever their value and spelling (for example `Gateway__Tenancy__Mode`).
+**Identity realms.** Identity realms are read from `Authentication:Realms` once at start and registered in the realm registry. Changes to `Authentication:Realms` need an application restart: the realm registry is initialised once at start-up and is not reloaded. Every realm admits into the one governance domain. A realm that must admit only some directories or customers sets an admission filter:
 
-Identity realms are read from `Authentication:Realms` once at start and registered in the realm registry; a principal issued by a realm resolves its tenant from the realm (`FixedTenantId`, a tenant claim mapping, or the default tenant for an unbound realm). Changes to `Authentication:Realms` need an application restart: the realm registry is initialised once at start-up and is not reloaded.
+| Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `Authentication:Realms:Realms:<id>:Admission:ClaimName` | `string` | unset | Claim whose value decides admission. Unset or empty disables the filter. |
+| `Authentication:Realms:Realms:<id>:Admission:AllowedValues` | `string[]` | `[]` | Admitted claim values (exact, ordinal). A principal is admitted only when it carries exactly one distinct value of the claim and that value is listed; a missing, conflicting or unlisted value is denied (fail closed, the value is never echoed). An empty list with a claim name admits nobody. |
+| `Authentication:Realms:AllowMixedAudiences` | `bool` | `false` | Explicit opt-in to configure a workforce realm and a customer realm (`EntraExternalId`, `AzureAdB2C`, `Customer`) together. Both share the one governance domain; without the opt-in such a configuration fails start-up. |
+
+**Roles.** `GatewayAdmin` is the platform administrator role; `TenantAdmin`, `PlatformAdmin` and `ClusterAdmin` are accepted as aliases. It does not imply `GovernanceAdmin`, the filter, caller-attribute, data-product, deputy-sync or consent-reviewer roles. Role values are matched unprefixed: a prefixed value (`x:Role`) grants nothing.
 
 **Catalog caller classes.** Every catalog channel (REST `/api/v1/catalog/*`, GraphQL `catalog`, MCP tools and resources, `invoke_api`, Trino/Arrow/Iceberg metadata) decides the caller class from the authenticated principal only, through one resolver:
 
-| Caller | Without default tenant | With default tenant |
-| :--- | :--- | :--- |
-| Canonical `ClusterAdmin` (no forward-auth identity, no tenant-prefixed role) | whole catalog, all tenants | whole catalog |
-| `GovernanceAdmin` of the default tenant (with or without tenant claim) | not applicable | whole catalog |
-| `GovernanceAdmin` of another tenant | tables of its tenant (consent-derived ownership plus `Gateway:Catalog:SharedTables`) | same |
-| `GovernanceAdmin` without tenant claim | `403 TENANT_UNRESOLVED` | acts in the default tenant |
-| Everybody else | consent path: tables and columns allowed by the caller's active consents | same |
-| No principal, unauthenticated, invalid tenant claim | nothing | nothing |
+| Caller | Catalog view |
+| :--- | :--- |
+| `GatewayAdmin` | whole catalog |
+| `GovernanceAdmin` (catalog owner) | whole catalog |
+| Everybody else | consent path: tables and columns allowed by the caller's active consents |
+| No principal, unauthenticated | nothing |
 
-**Semantic metric catalog.** The in-memory semantic catalog (dbt semantic manifest, metric queries) is partitioned per tenant. A tenant sees only its own partition; the default tenant is the partition of principals without tenant claim. `GET /api/v1/analytics/metrics` returns the full metric definition (filter template, type parameters, meta) only to `GovernanceAdmin` and `DbtAdmin`; everybody else gets name, type, label, description and unit, and only for metrics whose semantic models (ratio and derived inputs included) the caller can discover. This is the same decision as MCP `list_metrics` and `describe_metric`, also for agent tokens; without a discovery decision the list is empty (fail closed), and the `ETag` hashes the filtered list.
-
-The tenant signal of the tenant administrator view is derived from consent records and is not a hard tenant boundary; a dedicated tenant-owner attribute for tables is a separate topic.
-
-**Start-up diagnostics.** A Warning is logged at start when `DefaultTenantId` is not configured (single-tenant deployments must set it). The effective state (`Configured` or `None`) is audited with the catalog default visibility.
+**Semantic metric catalog.** The in-memory semantic catalog (dbt semantic manifest, metric queries) holds the one semantic manifest of the deployment. `GET /api/v1/analytics/metrics` returns the full metric definition (filter template, type parameters, meta) only to `GovernanceAdmin` and `DbtAdmin`; everybody else gets name, type, label, description and unit, and only for metrics whose semantic models (ratio and derived inputs included) the caller can discover. This is the same decision as MCP `list_metrics` and `describe_metric`, also for agent tokens; without a discovery decision the list is empty (fail closed), and the `ETag` hashes the filtered list.
 
 #### Behaviour notes
 
-- A principal without tenant claim and without default tenant is no administrator and gets `403 TENANT_UNRESOLVED` on protected endpoints.
 - Deployments with ReBAC enabled need a consent **and** a ReBAC permission to discover a dataset (intersection).
 - `GET /api/v1/catalog/datasources` and its MCP equivalents are administrator-only.
 - `AllowAuthenticatedCatalogDiscovery` has no effect.
 - `sample_rows(synthetic: true)` needs the administrator view or an active table consent.
 - Search recall is reduced for column-restricted callers.
-- Known limitation: the tenant-scoped administrator sees only the tables on which its tenant holds a consent plus `Gateway:Catalog:SharedTables`.
-- The semantic manifest import (`POST /api/v1/integrations/dbt/semantic-manifest`) writes into the tenant of the caller's token, or the default tenant for a principal without tenant claim.
+- The semantic manifest import (`POST /api/v1/integrations/dbt/semantic-manifest`) replaces the semantic manifest of the deployment.
 
 ---
 
@@ -1270,11 +1260,10 @@ spec:
       - X-Forwarded-Email
       - X-Forwarded-Groups
       - X-Forwarded-Roles
-      - X-Forwarded-Tenant
 ```
 
 > [!SECURITY]
-> **SEC H-1 tenant isolation**: `X-Forwarded-Tenant` is ignored by Autheris by default (`TrustUpstreamTenant = false`) to prevent header spoofing by clients. If the reverse proxy sets the tenant, `Authentication:ForwardAuth:TrustUpstreamTenant = true` and an explicit allowlist `Authentication:ForwardAuth:AllowedTenantIds` must be configured. If `AllowedTenantIds` is empty, every authentication fails closed.
+> **No tenant header**: Autheris has one governance domain and reads no tenant from the proxy. The removed keys `Authentication:ForwardAuth:TenantHeader`, `TrustUpstreamTenant` and `AllowedTenantIds` fail the start; the upstream proxy decides who is admitted. A client request that carries `X-Tenant-ID` is rejected with `400 TENANT_HEADER_NOT_SUPPORTED`.
 
 #### 3.3.2 Traefik Shared-Secret Middleware (Anti-Spoofing)
 

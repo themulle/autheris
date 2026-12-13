@@ -1,8 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Autheris.Application.Governance.Caching;
-using Autheris.Domain.Common;
-using Autheris.Domain.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using StackExchange.Redis;
@@ -72,8 +70,7 @@ public sealed class RedisGovernanceChangeChannel : IGovernanceChangeNotifier, ID
             {
                 _logger.LogWarning(
                     ex,
-                    "Failed to publish governance change for tenant '{TenantId}' to Redis channel '{Channel}'.",
-                    LogSanitizer.Sanitize(change.TenantId),
+                    "Failed to publish governance change to Redis channel '{Channel}'.",
                     ChannelName);
             }
         }
@@ -99,7 +96,7 @@ public sealed class RedisGovernanceChangeChannel : IGovernanceChangeNotifier, ID
         try
         {
             var msg = JsonSerializer.Deserialize<GovernanceChangeEvent>(payload.ToString());
-            if (msg is null || msg.Epoch < 0 || (!msg.IsFullInvalidation && !TenantId.TryParse(msg.TenantId, out _)))
+            if (msg is null || msg.Epoch < 0)
             {
                 _logger.LogWarning("Received invalid Redis governance change payload on '{Channel}'; forcing full cache invalidation.", ChannelName);
                 NotifyLocal(GovernanceChangeEvent.All(_time.GetUtcNow()));

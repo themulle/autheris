@@ -57,8 +57,7 @@ public sealed partial class ODataHandler
     private KeysetCursorContext? SkipTokenContext(ClaimsPrincipal? principal, TableMetadata metadata, BulkStreamKey key, string? filterText, IReadOnlyList<string>? select)
     {
         if (principal?.Identity?.IsAuthenticated != true ||
-            principal.GetUserSid()?.Value is not { Length: > 0 } sid ||
-            ResolveCacheTenantId(principal) is not { } tenant)
+            principal.GetUserSid()?.Value is not { Length: > 0 } sid)
         {
             return null;
         }

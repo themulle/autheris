@@ -107,7 +107,7 @@ Request-path features share state through the cluster state store (or the Redis 
 
 | Feature | Shared state | Replica behaviour |
 | :--- | :--- | :--- |
-| Async query jobs ([F-DATA-07](f-data-07-async-query-jobs.md#6-multi-replica-behaviour)) | Job records `asyncjob:{tenant}:{jobId}` (no SQL text, no absolute paths), cancel tombstones `asyncjob:{tenant}:{jobId}:cancel`, channel `asyncjob:cancel` | Status and cancel work on every replica. Result download of another replica's job needs a shared ReadWriteMany scratch volume (`Gateway:AsyncJobs:SharedScratchDirectory`); otherwise it answers `503` with `ASYNC_JOB_RESULT_NODE_LOCAL` and clients need sticky routing. Concurrency and queue caps apply per node. Jobs are not resumed after node loss; they are reported `Failed` (`job owner node lost`). While the store is unavailable, submits and requests for jobs owned by another replica answer `503`. |
+| Async query jobs ([F-DATA-07](f-data-07-async-query-jobs.md#6-multi-replica-behaviour)) | Job records `asyncjob:{jobId}` (no SQL text, no absolute paths), cancel tombstones `asyncjob:{jobId}:cancel`, channel `asyncjob:cancel` | Status and cancel work on every replica. Result download of another replica's job needs a shared ReadWriteMany scratch volume (`Gateway:AsyncJobs:SharedScratchDirectory`); otherwise it answers `503` with `ASYNC_JOB_RESULT_NODE_LOCAL` and clients need sticky routing. Concurrency and queue caps apply per node. Jobs are not resumed after node loss; they are reported `Failed` (`job owner node lost`). While the store is unavailable, submits and requests for jobs owned by another replica answer `503`. |
 
 | Consent epochs (`EpochValidationService`) | Counters `{InstanceName}epoch:{table}` per governed table, invalidation channel `Caching:Redis:InvalidationChannel` | A consent change bumps the table epoch; cached consent decisions of other replicas whose epoch differs are discarded. See "Consent epoch reads on Redis Cluster" below. |
 | Basic-auth verified marker ([F-AUTH-DX](f-auth-dx-basic-auth-session.md#behaviour-and-security)) | Keys `autheris:basicok:{hmac}` with the `SuccessCacheSeconds` lifetime | Only with `Authentication:BasicAuth:MarkerKeyRef`. A client pays the password hash once per cluster; any cache error falls back to per-replica verification. |
@@ -187,9 +187,6 @@ gateway:
       trustedNetworks: []
       sharedSecret: { existingSecret: "", key: "sharedSecret", keyVaultRef: "" }
     kerberos:    { enabled: false }
-  dataSources:
-    requireTenantColumn: false       # true in values.production.yaml
-    requireTenantColumnExemption: false
 
 monitoring:
   serviceMonitor:
@@ -220,16 +217,15 @@ With `gateway.production.enforceRequiredSettings: true` (set in `values.producti
 | ForwardAuth trusted proxies | `forwardAuth.trustedProxies` lists the proxy addresses (required whenever ForwardAuth is enabled). |
 | ForwardAuth trusted networks | `forwardAuth.trustedNetworks` is set explicitly; the generic `gateway.security.trustedNetworks` fallback is accepted only without enforcement. |
 | ForwardAuth shared secret | `forwardAuth.sharedSecret.existingSecret` (mounted as `Gateway__Authentication__ForwardAuth__SharedSecret`) or `sharedSecret.keyVaultRef`. |
-| Tenant column | `gateway.dataSources.requireTenantColumn: true`, or the explicit opt-out `requireTenantColumnExemption: true` for shared, tenant-less tables. |
 | Metrics scrape | `monitoring.serviceMonitor.auth.type` is `bearer` or `mtls` (`requireAuth: true`). |
 
-The settings render into the gateway ConfigMap as `Gateway__Authentication__*` and `Gateway__DataSources__RequireTenantColumn`. The CI job `helm-render` runs `deploy/scripts/verify-hardening.sh`, which renders the chart with positive and negative value sets and checks that each guard fails for its expected reason.
+The settings render into the gateway ConfigMap as `Gateway__Authentication__*`. The CI job `helm-render` runs `deploy/scripts/verify-hardening.sh`, which renders the chart with positive and negative value sets and checks that each guard fails for its expected reason.
 
 ### 5.4 Authenticated Metrics Scraping
 
-`/metrics` requires the `MetricsScrape` authorization policy: the principal must carry the role `MetricsScraper` or `ClusterAdmin`. Other authenticated callers get `403`, anonymous callers `401`; no configuration switch relaxes this. The ServiceMonitor sends `Authorization: Bearer <token>` from the referenced Kubernetes Secret; the token must be accepted by the gateway's JWT bearer authentication and carry the `MetricsScraper` role. `mtls` renders the supplied `tlsConfig` verbatim.
+`/metrics` requires the `MetricsScrape` authorization policy: the principal must carry the role `MetricsScraper` or `GatewayAdmin`. Other authenticated callers get `403`, anonymous callers `401`; no configuration switch relaxes this. The ServiceMonitor sends `Authorization: Bearer <token>` from the referenced Kubernetes Secret; the token must be accepted by the gateway's JWT bearer authentication and carry the `MetricsScraper` role. `mtls` renders the supplied `tlsConfig` verbatim.
 
-ForwardAuth-only deployments cannot be scraped by default: `ClusterAdmin` is never accepted from proxy headers and the default `ForwardAuth.AllowedRoles` does not include `MetricsScraper`. Either add `MetricsScraper` to `ForwardAuth.AllowedRoles` for a trusted scrape proxy, or scrape through a JWT-capable path. Annotation-based scraping (`prometheus.io/*`) is not configured, because it cannot carry credentials; the NetworkPolicy additionally restricts scrape peers.
+ForwardAuth-only deployments cannot be scraped by default: `GatewayAdmin` is never accepted from proxy headers and the default `ForwardAuth.AllowedRoles` does not include `MetricsScraper`. Either add `MetricsScraper` to `ForwardAuth.AllowedRoles` for a trusted scrape proxy, or scrape through a JWT-capable path. Annotation-based scraping (`prometheus.io/*`) is not configured, because it cannot carry credentials; the NetworkPolicy additionally restricts scrape peers.
 
 ### 5.5 Image Pinning & Build Supply Chain
 

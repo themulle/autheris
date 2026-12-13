@@ -163,12 +163,7 @@ public sealed partial class DbtMetadataIngestionService
         {
             return;
         }
-        if (resolvedTenant is not { } parsedTenant)
-        {
-            _logger.LogWarning("Table {Table}: dbt synthetic_samples skipped (TENANT_UNRESOLVED).", metadata.Identifier);
-            warnings.Add($"Table '{metadata.Identifier}': dbt synthetic_samples skipped (TENANT_UNRESOLVED).");
-            return;
-        }
+
         var actor = new Sid(DbtIngestionActor);
         var updated = new DiscoveryArtifacts(
             TableId: metadata.Table.Id,
@@ -182,8 +177,8 @@ public sealed partial class DbtMetadataIngestionService
 
         if (!await _artifactStore.UpsertAsync(updated, actor, ct).ConfigureAwait(false))
         {
-            _logger.LogWarning("Table {Table}: dbt synthetic_samples skipped (ARTIFACT_OWNED_BY_OTHER_TENANT).", metadata.Identifier);
-            warnings.Add($"Table '{metadata.Identifier}': dbt synthetic_samples skipped (ARTIFACT_OWNED_BY_OTHER_TENANT).");
+            _logger.LogWarning("Table {Table}: dbt synthetic_samples skipped (ARTIFACT_NOT_WRITTEN).", metadata.Identifier);
+            warnings.Add($"Table '{metadata.Identifier}': dbt synthetic_samples skipped (ARTIFACT_NOT_WRITTEN).");
             return;
         }
 

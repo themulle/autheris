@@ -41,11 +41,7 @@ public readonly record struct DocAccessScope
     public bool CanSee(DocChunk chunk)
     {
         ArgumentNullException.ThrowIfNull(chunk);
-        {
-            return !chunk.DiscoveryHidden || HiddenOfficialVisible;
-        }
-
-        return (!chunk.DiscoveryHidden || HiddenTenantVisible);
+        return !chunk.DiscoveryHidden || (chunk.IsUserContent ? HiddenTenantVisible : HiddenOfficialVisible);
     }
 }
 

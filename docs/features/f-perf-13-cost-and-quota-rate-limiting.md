@@ -6,7 +6,7 @@
 
 ## 1. Overview & Problem Statement
 
-GraphQL APIs give clients flexible data querying capabilities, but this flexibility exposes backend databases to Denial-of-Service (DoS) and Denial-of-Wallet attacks. Malicious or poorly optimized queries with deep nesting, cartesian product joins, or missing pagination limits can easily monopolize database CPU, exhaust connection pools, and degrade latency for all tenants.
+GraphQL APIs give clients flexible data querying capabilities, but this flexibility exposes backend databases to Denial-of-Service (DoS) and Denial-of-Wallet attacks. Malicious or poorly optimized queries with deep nesting, cartesian product joins, or missing pagination limits can easily monopolize database CPU, exhaust connection pools, and degrade latency for all callers.
 
 **F-PERF-13** provides an intelligent, pre-execution defense layer implemented by the [`CostAndQuotaMiddleware`](../../src/Autheris.GraphQL/Interceptors/CostAndQuotaMiddleware.cs). Before any query reaches the execution pipeline or contacts a data source:
 1. The query AST complexity is statically calculated and weighted against runtime pagination variables.
@@ -22,7 +22,7 @@ GraphQL APIs give clients flexible data querying capabilities, but this flexibil
 - **Zero Database Load on Rejection**: Expensive or malicious queries are aborted in microseconds at the gateway layer before dispatching SQL or GraphQL queries to underlying stores.
 - **Fair Resource Allocation & SLA Guarantees**: Higher-paying Enterprise clients and internal critical services receive higher throughput and complexity budgets, while free/unauthenticated callers are strictly contained.
 - **Actionable Developer Feedback**: When a query exceeds the cost budget, the engine returns a detailed explanation and hints (e.g. suggesting adding `first: 10` on nested list selections) rather than an opaque timeout.
-- **Anti-Spoofing Multi-Tenant Isolation**: In compliance with invariant **SEC M-16**, quota buckets are bound to the caller's `TenantId + UserSID`, preventing clients from bypassing rate limits by rotating API keys or client headers.
+- **Anti-Spoofing Caller Binding**: In compliance with invariant **SEC M-16**, quota buckets are bound to the caller's server-resolved `UserSID`, preventing clients from bypassing rate limits by rotating API keys or client headers.
 
 ---
 

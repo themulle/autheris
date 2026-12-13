@@ -107,3 +107,5 @@ Read paths use `TableAccessPolicy.DecideAsync` until WP-SIMPL-46 moves them onto
 - The project simplification PRD (GitHub issues) OD-7, OD-9, OD-19, OD-21, OD-22, OD-26, OD-27, OD-29, OD-32..OD-44
 - The Phase 3 security conditions of the project simplification (GitHub issues) SEC-SIMPL-30, 31, 33, 85
 - WP-SIMPL-14, 36, 41, 42, 43, 45, 46, 47, 48, 49
+
+> **Addendum 2026-12-13 (#1851):** `ClusterAdmin` and `TenantAdmin` are replaced by `GatewayAdmin` (the old names remain accepted as aliases), and roles such as `DataProductAdmin` are no longer tenant-scoped (single governance domain).

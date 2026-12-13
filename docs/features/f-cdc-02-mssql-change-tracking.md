@@ -59,7 +59,6 @@ subscription OnOrderChanged {
     eventId
     table
     operation
-    tenantId
     payloadJson
     timestamp
   }

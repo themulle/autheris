@@ -50,13 +50,13 @@ The audit subsystem decouples in-memory high-throughput hash chaining from perio
 ### 9. Unified Audit Contract (`IAuditWriter`)
 - Endpoints and services write audit records through `Autheris.Application.Audit.IAuditWriter` instead of resolving `IAuditLogRepository` ad hoc.
   - `RecordRequiredAsync` throws `AuditUnavailableException` when the record cannot be written ("no audit, no data"); the API maps it to `503` with `Retry-After`. Used for ALLOW records and administrative changes.
-  - `RecordBestEffortAsync` logs and counts (`autheris_audit_write_failed_total{tier}`) but never throws. Used where a failing sink must not change the outcome (for example tenant-collision denials).
+  - `RecordBestEffortAsync` logs and counts (`autheris_audit_write_failed_total{tier}`) but never throws. Used where a failing sink must not change the outcome (for example denial records on a request path that already fails).
   - `RecordAsync` dispatches through `AuditPolicyTable`, which assigns an explicit `AuditFailurePolicy` (`FailClosed` or `BestEffort`) to every `AuditEventTypes` entry; unknown types are `FailClosed`.
 - Api endpoints, `AccessAuditMiddleware` and `GovernedSqlExecutor` write only through `IAuditWriter`; an architecture rule rejects direct `IAuditLogRepository` writes in the Api layer.
-- Required records written after a committed change (token revocation, tenant collision resolution) use a non-cancelable token, so a client disconnect cannot drop the record. `RecordAsync`/`RecordRequiredAsync` rethrow `OperationCanceledException` only when the caller's own token was cancelled.
+- Required records written after a committed change (token revocation) use a non-cancelable token, so a client disconnect cannot drop the record. `RecordAsync`/`RecordRequiredAsync` rethrow `OperationCanceledException` only when the caller's own token was cancelled.
 - `WEBSQL_DML_FAILED` (a DML statement that failed during execution; `WEBSQL_DML_REJECTED` is used for rejections) is `FailClosed`.
 
-- When the audit store is unavailable, `POST /api/v1/admin/tokens/revoke` and `POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision` answer `503` with `Retry-After: 5` (`AuditUnavailableException`); the change itself may already be committed, so clients retry idempotently.
+- When the audit store is unavailable, `POST /api/v1/admin/tokens/revoke` answers `503` with `Retry-After: 5` (`AuditUnavailableException`); the change itself may already be committed, so clients retry idempotently.
 - A denial never depends on the audit outcome: `AccessAuditMiddleware` writes `DENY` records best-effort and every other decision as a required record (an unavailable store fails the request closed). A denial is never turned into an allow by an audit failure.
 
 ### 10. Batched Group Commit of Required Audit Writes
@@ -90,18 +90,16 @@ Keyset-paged, newest-first listing of audit rows by chain sequence.
 
 | Query parameter | Description |
 | :--- | :--- |
-| `cursor`, `limit` | Opaque continuation token from `nextCursor` (bound to the caller, the tenant and every filter); page size `1..200` (default 50; any other value is `400 INVALID_QUERY`). A malformed cursor is `400 INVALID_CURSOR`. The retired names `pageSize` and `since` are refused with `400`. |
+| `cursor`, `limit` | Opaque continuation token from `nextCursor` (bound to the caller and every filter); page size `1..200` (default 50; any other value is `400 INVALID_QUERY`). A malformed cursor is `400 INVALID_CURSOR`. The retired names `pageSize` and `since` are refused with `400`. |
 | `targetTable` | Restrict to one table. |
 | `actor` | Restrict to one actor SID. |
 | `updatedAfter` | Only rows at or after this RFC 3339 timestamp with offset (for example `2025-06-15T08:30:00Z`). |
 | `view` | `decisions`, `self-grants` or `decisions-by-service-principals`; any other value is `400`. |
-| `scope` | `platform` reads the platform bucket; canonical `ClusterAdmin` only. |
+| `scope` | `platform` reads the platform bucket; `GatewayAdmin` only. |
 
-Another tenant is selected with the `X-Tenant-ID` header, which is honoured only for callers allowed to act across tenants.
+**Authorization:** `GovernanceAdmin`, `GatewayAdmin` and `SecurityAuditor` read the audit of the governance domain. A member of the owner group of a governance domain or a data product reads only the audit of the objects in the containers it owns (optionally narrowed with `targetTable`); a larger ownership is truncated deterministically and reported as `scopeTruncated: true`. Any other caller receives `403`, also before a paging or filter error is reported. Every read writes a summarized `AUDIT_READ` event.
 
-**Authorization:** `GovernanceAdmin`, `TenantAdmin` and `SecurityAuditor` read their tenant. A member of the owner group of a governance domain or a data product reads only the audit of the objects in the containers it owns (optionally narrowed with `targetTable`); a larger ownership is truncated deterministically and reported as `scopeTruncated: true`. Any other caller receives `403`, also before a paging or filter error is reported. Every read writes a summarized `AUDIT_READ` event.
-
-Items carry `sequence`, `occurredAt`, `eventType`, `decision`, `actorSid`, `actorKind`, `targetTable`, `targetColumn`, `traceId` and `tenantId`; the response carries `items`, `nextCursor` (null on the last page) and `scopeTruncated`. The grant list `GET /api/v1/grants` uses the same paging model ([F-GOV-11, section 7](f-gov-11-declarative-access-profiles.md#7-grant-listing-get-apiv1grants)).
+Items carry `sequence`, `occurredAt`, `eventType`, `decision`, `actorSid`, `actorKind`, `targetTable`, `targetColumn` and `traceId`; the response carries `items`, `nextCursor` (null on the last page) and `scopeTruncated`. The grant list `GET /api/v1/grants` uses the same paging model ([F-GOV-11, section 7](f-gov-11-declarative-access-profiles.md#7-grant-listing-get-apiv1grants)).
 
 ---
 

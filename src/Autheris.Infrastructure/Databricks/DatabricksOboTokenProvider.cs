@@ -70,7 +70,7 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
         var auth = db.Auth;
         if (auth.Mode == DatabricksAuthMode.Pat)
         {
-            return AcquirePatToken(db, context);
+            return AcquirePatToken(db);
         }
 
         if (auth.Mode == DatabricksAuthMode.OAuthObo)
@@ -79,30 +79,12 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
         }
 
         // Default: OAuthM2M
-        return await AcquireM2MTokenAsync(db, context, ct).ConfigureAwait(false);
+        return await AcquireM2MTokenAsync(db, ct).ConfigureAwait(false);
     }
 
-    internal static (string? ClientId, string SecretRef, string PrincipalId) ResolvePrincipal(DatabricksDataSourceOptions db, string? tenantId)
+    internal static (string? ClientId, string SecretRef, string PrincipalId) ResolvePrincipal(DatabricksDataSourceOptions db)
     {
         var auth = db.Auth;
-        if (!string.IsNullOrWhiteSpace(tenantId) && auth.Tenants.TryGetValue(tenantId, out var tenantPrincipal))
-        {
-            if (auth.Mode == DatabricksAuthMode.Pat)
-            {
-                var patRef = tenantPrincipal.PatRef ?? string.Empty;
-                return (null, patRef, patRef);
-            }
-
-            var clientId = tenantPrincipal.ClientId ?? string.Empty;
-            var clientSecretRef = tenantPrincipal.ClientSecretRef ?? string.Empty;
-            return (clientId, clientSecretRef, clientId);
-        }
-
-        if (auth.Tenants.Count > 0 && !auth.FallbackToGlobalPrincipal)
-        {
-            throw new DatabricksProviderException(DatabricksErrorCodes.Configuration, "No Databricks principal configured for the tenant.");
-        }
-
         if (auth.Mode == DatabricksAuthMode.Pat)
         {
             var patRef = auth.PatRef ?? string.Empty;
@@ -114,10 +96,9 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
         return (globalClientId, globalSecretRef, globalClientId);
     }
 
-    private string AcquirePatToken(DatabricksDataSourceOptions db, DelegationContext? context)
+    private string AcquirePatToken(DatabricksDataSourceOptions db)
     {
-        var tenant = context?.TenantId?.Value;
-        var (_, secretRef, principalId) = ResolvePrincipal(db, tenant);
+        var (_, secretRef, principalId) = ResolvePrincipal(db);
         var now = _time.GetUtcNow();
 
         if (_tokenCache.TryGet(db.Host, DatabricksAuthMode.Pat, principalId, string.Empty, now, out var cached))
@@ -184,10 +165,9 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
                 return;
             }
 
-            var tenant = context?.TenantId?.Value;
             if (auth.Mode == DatabricksAuthMode.Pat)
             {
-                var (_, _, principalId) = ResolvePrincipal(db!, tenant);
+                var (_, _, principalId) = ResolvePrincipal(db!);
                 _tokenCache.Remove(db!.Host, DatabricksAuthMode.Pat, principalId, string.Empty);
                 return;
             }
@@ -205,7 +185,7 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
                 return;
             }
 
-            var (_, _, m2mPrincipalId) = ResolvePrincipal(db!, tenant);
+            var (_, _, m2mPrincipalId) = ResolvePrincipal(db!);
             _tokenCache.Remove(db!.Host, DatabricksAuthMode.OAuthM2M, m2mPrincipalId, string.Empty);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -221,7 +201,7 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
         {
             if (db is not null)
             {
-                _tokenCache.Evict(db.Host, tenantId);
+                _tokenCache.Evict(db.Host);
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -294,7 +274,6 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
 
         // Partition cache by SHA-256 hash of caller assertion
         var assertionHash = HashAssertion(rawToken);
-        var tenant = context?.TenantId?.Value;
         if (_tokenCache.TryGet(db.Host, DatabricksAuthMode.OAuthObo, obo.ClientId, assertionHash, now, out var cached))
         {
             return cached;
@@ -379,10 +358,9 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
         return accessToken;
     }
 
-    private async Task<string> AcquireM2MTokenAsync(DatabricksDataSourceOptions db, DelegationContext? context, CancellationToken ct)
+    private async Task<string> AcquireM2MTokenAsync(DatabricksDataSourceOptions db, CancellationToken ct)
     {
-        var tenant = context?.TenantId?.Value;
-        var (clientId, secretRef, principalId) = ResolvePrincipal(db, tenant);
+        var (clientId, secretRef, principalId) = ResolvePrincipal(db);
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(secretRef))
         {
             throw new DatabricksProviderException(DatabricksErrorCodes.Configuration, "OAuthM2M requires Auth.ClientId and Auth.ClientSecretRef.");

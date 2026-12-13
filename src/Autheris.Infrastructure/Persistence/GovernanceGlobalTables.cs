@@ -2,18 +2,16 @@ namespace Autheris.Infrastructure.Persistence;
 
 using System;
 using System.Collections.Generic;
-using Autheris.Domain.Common;
 
 /// <summary>
-/// Closed allowlist of governance tables that carry no tenant column (<c>tenant_id</c>, <c>owner_tenant_id</c>, <c>tenant_key</c>) and are
-/// read without a tenant: platform-wide tables and the <c>scope</c>-keyed classification tables, whose rows belong to one tenant or to the
-/// platform default (<c>scope = '*'</c>) and are filtered by scope. Tables without a tenant column whose rows belong to the tenant of a parent
-/// row are parent-scoped (<see cref="ParentScoped"/>) and are never global. Every other table has a tenant column and requires a non-null
-/// TenantId. An architecture test derives the expected global set from the governance base and steps, so the list cannot drift.
+/// Closed allowlist of the governance tables that were platform-wide before the single governance domain (they never carried a tenant
+/// column) and the <c>scope</c>-keyed classification tables (<c>scope</c> is the platform default <c>*</c> or <c>local</c>). Tables whose
+/// rows belong to a parent row are listed in <see cref="ParentScoped"/>. An architecture test derives the expected set from the governance
+/// base and steps, so the list cannot drift.
 /// </summary>
 public static class GovernanceGlobalTables
 {
-    /// <summary>Platform-wide tables (no tenant column, rows are not owned by a tenant).</summary>
+    /// <summary>Platform-wide tables.</summary>
     private static readonly string[] Platform =
     [
         "TABLES", // Platform-wide catalog table registry
@@ -28,7 +26,7 @@ public static class GovernanceGlobalTables
         "TABLE_TAGS", // Tags for catalog tables
         "TABLE_CATALOG_SETTINGS", // Global catalog configuration settings
         "COLUMN_CATALOG_SETTINGS", // Global column catalog settings (discovery hiding)
-        "DOC_OFFICIAL_DOCUMENTS", // Official documentation written only by canonical ClusterAdmin
+        "DOC_OFFICIAL_DOCUMENTS", // Official documentation written only by a GatewayAdmin
         "MIGRATION_PURGE_REPORT", // Purge report of the schema migration
         "VIRTUAL_FILTER_GENERATION", // Single-row cache generation of the virtual filters
         "CALLER_ATTRIBUTE_GENERATION", // Single-row cache generation of the caller attributes
@@ -47,7 +45,7 @@ public static class GovernanceGlobalTables
         "AUDIT_LOG_TRUNCATE_GUARD", // Single-row database truncate guard (SQL Server)
     ];
 
-    /// <summary>Classification tables keyed by <c>scope</c> (a tenant id or the platform default <c>*</c>) instead of <c>tenant_id</c>.</summary>
+    /// <summary>Classification tables keyed by <c>scope</c> (the platform default <c>*</c> or <c>local</c>).</summary>
     private static readonly string[] ScopeKeyedTables =
     [
         "DATA_CLASSIFICATIONS",
@@ -60,10 +58,7 @@ public static class GovernanceGlobalTables
 
     private static readonly HashSet<string> ScopeKeyedSet = new(ScopeKeyedTables, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// Tables without a tenant column whose rows belong to the tenant of the parent row: child table, parent table, linking column.
-    /// They are tenant-scoped and never global.
-    /// </summary>
+    /// <summary>Tables whose rows belong to a parent row: child table, parent table, linking column. They are never global.</summary>
     public static IReadOnlyList<(string Table, string Parent, string Column)> ParentScoped { get; } =
     [
         ("CONSENT_COLUMN_RULES", "CONSENTS", "consent_id"),
@@ -85,30 +80,5 @@ public static class GovernanceGlobalTables
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
         return ScopeKeyedSet.Contains(tableName);
-    }
-}
-
-/// <summary>
-/// Tenant scope validator and builder.
-/// Enforces that every tenant-scoped statement receives a non-null, non-empty TenantId.
-/// </summary>
-public static class TenantScope
-{
-
-    public static string RequireTenantString(string tableName)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
-
-        if (GovernanceGlobalTables.IsGlobal(tableName))
-        {
-            return tenantId ?? string.Empty;
-        }
-
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            throw new ArgumentException($"TenantId is required for tenant-scoped table '{tableName}'.", nameof(tenantId));
-        }
-
-        return tenantId;
     }
 }

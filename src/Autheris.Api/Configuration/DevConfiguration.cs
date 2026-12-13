@@ -96,7 +96,7 @@ public static class DevConfiguration
 
         // Dev personas: only supply default development personas if no BasicAuth users were configured
         // in any custom configuration source or environment variable. This prevents ASP.NET Core list
-        // index-merging where custom env users (e.g. Users:0:Username) would inherit roles/tenants from dev personas.
+        // index-merging where custom env users (e.g. Users:0:Username) would inherit roles from dev personas.
         var usersSection = configuration.GetSection(G + "Authentication:BasicAuth:Users");
         if (!usersSection.GetChildren().Any())
         {
@@ -104,7 +104,7 @@ public static class DevConfiguration
             {
                 [G + "Authentication:BasicAuth:Users:0:Username"] = "dev-admin",
                 [G + "Authentication:BasicAuth:Users:0:Password"] = "dev",
-                [G + "Authentication:BasicAuth:Users:0:Roles:0"] = "ClusterAdmin",
+                [G + "Authentication:BasicAuth:Users:0:Roles:0"] = "GatewayAdmin",
 
                 [G + "Authentication:BasicAuth:Users:1:Username"] = "owner",
                 [G + "Authentication:BasicAuth:Users:1:Password"] = "dev",
@@ -127,7 +127,6 @@ public static class DevConfiguration
 
                 [G + "Authentication:BasicAuth:Users:5:Username"] = "analyst-b",
                 [G + "Authentication:BasicAuth:Users:5:Password"] = "dev",
-                [G + "Authentication:BasicAuth:Users:5:TenantId"] = "tenant-b",
                 [G + "Authentication:BasicAuth:Users:5:Roles:0"] = "Consumer",
             };
 

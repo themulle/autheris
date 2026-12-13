@@ -19,7 +19,6 @@ using Microsoft.AspNetCore.Http;
 /// </summary>
 public sealed class ModuleRequestContext : IModuleRequestContext
 {
-
     public SecurityPrincipalContext GetSecurityContext(HttpContext context) => EndpointSecurity.GetSecurityContext(context);
 
     public string? GetCallerIdentity(HttpContext context) => EndpointSecurity.GetCallerIdentity(context);
