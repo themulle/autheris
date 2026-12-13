@@ -58,10 +58,8 @@ public sealed class SqlLoginBreakerCredentialClassificationSecurityTests
     public void T_SEC_1873_RawSqlException18456_StillOpensBreaker_ForSqlAuthentication()
     {
         var failure = CreateSqlException((18456, 14, "Login failed for user 'app'."));
-        if (failure is null)
-        {
-            return; // SqlClient changed its internal SqlError API; covered by the duck-typed tests
-        }
+        failure.Number.ShouldBe(18456);
+        failure.Errors.Count.ShouldBe(1);
 
         SqlLoginCircuitBreaker.IsLoginFailure(failure, out string reason).ShouldBeTrue();
         reason.ShouldBe("SqlNumber=18456");
@@ -94,10 +92,9 @@ public sealed class SqlLoginBreakerCredentialClassificationSecurityTests
     public void T_SEC_1873_ShutdownAccompaniedByLoginFailedEntry_DoesNotOpenBreaker()
     {
         var failure = CreateSqlException((6005, 14, "SHUTDOWN is in progress."), (18456, 14, "Login failed for user 'CORP\\svc-autheris'."));
-        if (failure is null)
-        {
-            return; // SqlClient changed its internal SqlError API; covered by the duck-typed tests
-        }
+        failure.Number.ShouldBe(6005);
+        failure.Errors.Count.ShouldBe(2);
+        failure.Errors[1].Number.ShouldBe(18456);
 
         var breaker = new SqlLoginCircuitBreaker(new FakeTimeProvider());
 
@@ -159,8 +156,16 @@ public sealed class SqlLoginBreakerCredentialClassificationSecurityTests
         Should.NotThrow(() => breaker.ThrowIfOpen(IntegratedOptions()));
     }
 
-    /// <summary>A real <see cref="SqlException"/> with the given errors (internal SqlClient API by reflection; null when the API changed).</summary>
-    private static SqlException? CreateSqlException(params (int Number, byte Class, string Message)[] errors)
+    /// <summary>
+    /// A real <see cref="SqlException"/> with the given errors, built through the internal SqlClient API by reflection. Fails the test when
+    /// that API changed, so a security test never passes without reaching its assertions.
+    /// </summary>
+    private static SqlException CreateSqlException(params (int Number, byte Class, string Message)[] errors) =>
+        TryCreateSqlException(errors)
+        ?? throw new Xunit.Sdk.XunitException(
+            $"SqlClient {typeof(SqlException).Assembly.GetName().Version} changed its internal SqlError API; update {nameof(CreateSqlException)}.");
+
+    private static SqlException? TryCreateSqlException((int Number, byte Class, string Message)[] errors)
     {
         try
         {
