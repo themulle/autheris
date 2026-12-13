@@ -89,9 +89,7 @@ public sealed class GovernanceWriteInvalidator(
         }
         finally
         {
-            var evt = true
-                ? BuildChangeEvent(0, null, _time.GetUtcNow().ToUniversalTime())
-                : GovernanceChangeEvent.All(_time.GetUtcNow().ToUniversalTime());
+            var evt = BuildChangeEvent(0, null, _time.GetUtcNow().ToUniversalTime());
             await RunPostCommitStepsAsync(catalogVersion, evt, failures).ConfigureAwait(false);
         }
     }

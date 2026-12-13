@@ -9,7 +9,7 @@ public sealed record GovernanceChangeEvent(
     string? GroupId = null,
     string? RealmId = null)
 {
-    public bool IsFullInvalidation => string.IsNullOrEmpty();
+    public bool IsFullInvalidation => true;
 
     public static GovernanceChangeEvent All(DateTimeOffset occurredAtUtc) =>
         new(0, null, occurredAtUtc);

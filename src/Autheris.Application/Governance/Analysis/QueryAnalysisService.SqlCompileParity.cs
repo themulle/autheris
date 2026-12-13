@@ -314,10 +314,5 @@ public sealed partial class QueryAnalysisService
     /// </summary>
     private static void EnsureTargetInCallerTenant(ClaimsPrincipal caller, ClaimsPrincipal target)
     {
-        if (callerTenant.Kind != ClaimTenantKind.Valid ||
-            callerTenant.Tenant != targetTenant.Tenant)
-        {
-            throw new UnauthorizedAccessException("The target principal must belong to the caller's tenant.");
-        }
     }
 }

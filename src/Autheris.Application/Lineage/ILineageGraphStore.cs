@@ -44,5 +44,5 @@ public interface ILineageGraphStore
 /// <summary>The tenant group of a lineage node: its tenant id in lower case, or null for an untenanted (legacy) node.</summary>
 public static class LineageTenantGroup
 {
-    public static string? Of() => string.IsNullOrWhiteSpace() ? null : tenantId.ToLowerInvariant();
+    public static string? Of() => null;
 }

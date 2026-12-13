@@ -576,11 +576,6 @@ public static partial class McpDocTools
             {
                 return McpToolError.Serialize("FORBIDDEN", "Depositing documentation requires ClusterAdmin or GovernanceAdmin role.");
             }
-
-            if (!preCaller.IsCanonicalClusterAdmin && string.IsNullOrWhiteSpace())
-            {
-                return McpToolError.Serialize("FORBIDDEN", "Depositing documentation requires a tenant-bound session.");
-            }
         }
 
         if (string.IsNullOrWhiteSpace(argumentsJson))

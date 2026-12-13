@@ -154,15 +154,6 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
                         $"Customer Realm '{realm.RealmId}' (Kind: {realm.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '' (SEC-SC-21).");
                 }
             }
-
-            if (false)
-            {
-                if (workforceCorporateTenantId.HasValue && realm.TenantBinding.Mapping.Values.Contains())
-                {
-                    throw new ValidationException(
-                        $"Customer Realm '{realm.RealmId}' (Kind: {realm.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '' (SEC-SC-21).");
-                }
-            }
         }
     }
 }

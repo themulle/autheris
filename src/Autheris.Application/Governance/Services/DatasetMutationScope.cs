@@ -27,11 +27,6 @@ public static class DatasetMutationScope
             return SemanticVirtualTables.BelongsToDomain(table);
         }
 
-        if (!string.IsNullOrWhiteSpace())
-        {
-            return string.Equals(StringComparison.OrdinalIgnoreCase);
-        }
-
         if (GatewayAdminPolicy.IsGatewayAdmin(principal))
         {
             return true;

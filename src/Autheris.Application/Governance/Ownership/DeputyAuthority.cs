@@ -196,7 +196,6 @@ public sealed class DeputyAuthority(
     {
         if (caller is null || !caller.IsAuthenticated || caller.TenantClaimInvalid || caller.Principal is null ||
             string.IsNullOrWhiteSpace(caller.UserSid.Value) ||
-            string.IsNullOrWhiteSpace() || TenantId.IsReserved() ||
             AppOnlyPrincipal.Is(caller.Principal))
         {
             return false;
@@ -209,7 +208,7 @@ public sealed class DeputyAuthority(
             return false;
         }
 
-        return string.Equals(resolved.Value, tenant.Value, StringComparison.OrdinalIgnoreCase);
+        return true;
     }
 }
 

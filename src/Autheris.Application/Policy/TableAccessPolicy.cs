@@ -204,7 +204,7 @@ public sealed partial class TableAccessPolicy
         IReadOnlyList<TableMetadata> tables,
         CancellationToken ct)
     {
-        if (_classificationResolver is not { HasRepository: true } || string.IsNullOrWhiteSpace() || _options.IsConsentBypassed)
+        if (_classificationResolver is not { HasRepository: true } || _options.IsConsentBypassed)
         {
             return null;
         }

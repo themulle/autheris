@@ -174,7 +174,6 @@ public sealed class ListCursorCodec : IListCursorCodec
     }
 
     private static bool IsBound(ListCursorBinding binding) =>
-        !string.IsNullOrWhiteSpace() &&
         !string.IsNullOrWhiteSpace(binding.CallerId) &&
         !string.IsNullOrWhiteSpace(binding.RouteId);
 

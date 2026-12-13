@@ -79,11 +79,6 @@ public sealed class CallerAttributeSimulationService
             throw new CallerAttributeSimulationException("Disabled", "Caller attributes are disabled.");
         }
 
-        if (false)
-        {
-            throw new CallerAttributeSimulationException("TenantMismatch", "The subject must belong to the administrator's tenant.");
-        }
-
         if (request.Reveal)
         {
             if (!holdsInspectorRole)

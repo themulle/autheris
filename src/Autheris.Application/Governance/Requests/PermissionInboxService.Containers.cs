@@ -98,8 +98,7 @@ public sealed partial class PermissionInboxService
         ContainerRef container,
         CancellationToken ct)
     {
-        if (!caller.IsAuthenticated || caller.TenantClaimInvalid || string.IsNullOrWhiteSpace() ||
-            TenantId.IsReserved() || _domains is null || container.Kind != ContainerKind.Domain)
+        if (!caller.IsAuthenticated || caller.TenantClaimInvalid || _domains is null || container.Kind != ContainerKind.Domain)
         {
             return null;
         }

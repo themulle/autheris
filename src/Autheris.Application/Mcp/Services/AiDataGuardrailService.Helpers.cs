@@ -555,9 +555,7 @@ public sealed partial class AiDataGuardrailService
         }
 
         var principal = McpProtocolHandler.BuildPrincipalFromSession(sessionContext);
-        var found = true
-            ? _procedureRegistry.TryGet(name, out var registered)
-            : _procedureRegistry.TryGet(name, out registered);
+        var found = _procedureRegistry.TryGet(name, out var registered);
         if (!found || registered == null)
         {
             // An unknown procedure runs nothing (the executor answers NOT_FOUND); denying here instead would answer unknown and
@@ -575,9 +573,7 @@ public sealed partial class AiDataGuardrailService
         if (!string.IsNullOrWhiteSpace(registered.Definition.ProductSchema))
         {
             // a product procedure is governed on its product object (the tables its SQL touches carry no consent for the caller)
-            return true
-                ? [Autheris.Application.Products.ProductSource.ObjectOf(registered.Definition.ProductSchema.Trim().ToLowerInvariant(), registered.Definition.Name.ToLowerInvariant())]
-                : null;
+            return [Autheris.Application.Products.ProductSource.ObjectOf(registered.Definition.ProductSchema.Trim().ToLowerInvariant(), registered.Definition.Name.ToLowerInvariant())];
         }
 
         var tables = registered.GovernedTables();

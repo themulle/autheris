@@ -26,7 +26,7 @@ public static class SemanticOriginResolver
         CancellationToken ct = default)
     {
         var result = new Dictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>();
-        if (tables.Count == 0 || string.IsNullOrWhiteSpace())
+        if (tables.Count == 0)
         {
             return result;
         }
@@ -87,8 +87,7 @@ public static class SemanticOriginResolver
         IDataProductRepository? productRepository = null,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace() ||
-            (table.Table.ObjectKind != DiscoveryObjectKind.SemanticModel && !SemanticVirtualTables.IsVirtualTable(table)) ||
+        if ((table.Table.ObjectKind != DiscoveryObjectKind.SemanticModel && !SemanticVirtualTables.IsVirtualTable(table)) ||
             !SemanticVirtualTables.BelongsToDomain(table))
         {
             return [];

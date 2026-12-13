@@ -183,8 +183,8 @@ public sealed partial class VirtualFilterAdministrationService
         {
             SaveFilters = saveFilters,
             SaveProfiles = saveProfiles,
-            DeleteProfiles = deleteProfiles.Select(n => (tenant, n)).ToList(),
-            DeleteFilters = deleteFilters.Select(n => (tenant, n)).ToList()
+            DeleteProfiles = deleteProfiles.Select(n => n).ToList(),
+            DeleteFilters = deleteFilters.Select(n => n).ToList()
         };
 
         return new VirtualFilterSyncPlan(

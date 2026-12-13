@@ -155,9 +155,7 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
     {
         if (decider is null ||
             !decider.IsAuthenticated ||
-            decider.TenantClaimInvalid ||
-            string.IsNullOrWhiteSpace() ||
-            TenantId.IsReserved())
+            decider.TenantClaimInvalid)
         {
             return false;
         }
@@ -176,14 +174,14 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
     {
         if (decider.Principal is null)
         {
-            return string.Equals(resolvedNoPrincipal.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
+            return true;
         }
         {
             return false;
         }
 
         {
-            return string.Equals(tenantClaim.Tenant.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
+            return true;
         }
 
         if (decider.TenantSelectedByHeader)
@@ -191,7 +189,7 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
             return false;
         }
 
-        return string.Equals(resolved.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
+        return true;
     }
 }
 

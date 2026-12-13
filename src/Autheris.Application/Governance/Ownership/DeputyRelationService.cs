@@ -343,10 +343,6 @@ public sealed partial class DeputyRelationService
     /// </summary>
     public async Task<int> EndAllForSubjectAsync(Sid subject, string reason, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace() || TenantId.IsReserved())
-        {
-            throw new ArgumentException("A valid tenant is required.", nameof());
-        }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(subject.Value);
         var key = subject.Value.Contains('|', StringComparison.Ordinal) ? DeputyKey.For(subject.Value) : string.Empty;
@@ -593,7 +589,7 @@ string? identifier, Dictionary<string, (ResolvedDeputyIdentity?, DeputyIdentityF
     private static bool IsPersonOrSyncInTenant(SecurityPrincipalContext? caller) =>
         caller is not null && caller.IsAuthenticated && !caller.TenantClaimInvalid && caller.Principal is not null &&
         !string.IsNullOrWhiteSpace(caller.UserSid.Value) &&
-        !string.IsNullOrWhiteSpace(tenant.Value) && !TenantId.IsReserved(tenant) && string.Equals(resolved.Value, StringComparison.OrdinalIgnoreCase);
+        !string.IsNullOrWhiteSpace() && string.Equals(resolved.Value, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsDegraded(SecurityPrincipalContext caller) =>
         caller.GroupResolutionStatus != GroupResolutionStatus.Complete ||

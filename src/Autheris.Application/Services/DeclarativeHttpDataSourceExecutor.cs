@@ -632,14 +632,6 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 reserved.Add("offset");
             }
         }
-        if (!string.IsNullOrWhiteSpace())
-        {
-            reserved.Add(NormalizeParameterName());
-        }
-        if (!string.IsNullOrWhiteSpace())
-        {
-            reserved.Add(NormalizeParameterName());
-        }
         if (!string.IsNullOrWhiteSpace(descriptor.ApiKeyHeaderName))
         {
             reserved.Add(NormalizeParameterName(descriptor.ApiKeyHeaderName));
@@ -726,13 +718,6 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                     request.Headers.TryAddWithoutValidation(targetHeader, vals);
                 }
             }
-        }
-
-        // 2. Tenant ID Header Pushdown - strip any forwarded value first
-        if (!string.IsNullOrWhiteSpace())
-        {
-            request.Headers.Remove();
-            request.Headers.TryAddWithoutValidation();
         }
 
         // 3. User Identity Header Pushdown (X-User-Sid) - strip any forwarded value first

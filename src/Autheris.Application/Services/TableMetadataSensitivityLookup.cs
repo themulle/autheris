@@ -57,7 +57,7 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
                 // Intended: of the four house protection classes only Secret marks a table as highly sensitive. Confidential alone does not mask or flag it;
                 // masking categories (below) and masking rules do.
                 if (_protectionProviderAccessor?.Invoke() is { } protectionProvider &&
-                    !string.IsNullOrWhiteSpace() &&
+                    false &&
                     TenantId.TryParse(out var ownerTenant))
                 {
                     var protection = await protectionProvider.GetAsync(table, ct).ConfigureAwait(false);

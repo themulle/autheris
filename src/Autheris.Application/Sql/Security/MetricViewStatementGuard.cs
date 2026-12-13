@@ -269,7 +269,7 @@ public static class MetricViewStatementGuard
         TableAccessDecision decision,
         IReadOnlyDictionary<string, TableColumn> columnsByName)
     {
-        if (!string.IsNullOrWhiteSpace() && !IsExposedDimension(columnsByName))
+        if (!IsExposedDimension(columnsByName))
         {
             throw Refuse();
         }

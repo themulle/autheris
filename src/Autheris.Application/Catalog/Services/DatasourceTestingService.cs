@@ -110,12 +110,6 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
                     return false;
                 }
 
-                if (!string.Equals(t.OwnerTenantId, callerTenant.Value, StringComparison.OrdinalIgnoreCase))
-                {
-                    // GHSA-9229: a tenant-confined caller only ever probes datasources of its own tenant.
-                    return false;
-                }
-
                 var domain = t.Identifier.Domain;
                 var endpoint = t.Table.HttpEndpoint;
                 var compositeKey = endpoint != null && !string.IsNullOrWhiteSpace(endpoint.BaseUrl)

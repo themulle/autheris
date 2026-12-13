@@ -887,7 +887,7 @@ tool.Name, TransportNotAllowedException.Code,
     {
         // SR-M-08: same principal as the other MCP paths (user SID, groups, claims, read-only marker); app-only sessions stay marked as such.
         var principal = McpProtocolHandler.BuildPrincipalFromSession(session, timeProvider)!;
-        if (!string.IsNullOrWhiteSpace() && principal.Identity is ClaimsIdentity identity)
+        if (principal.Identity is ClaimsIdentity identity)
         {
             identity.AddClaim(new Claim("tid"));
         }

@@ -325,7 +325,7 @@ public sealed partial class DeclarativeConsentApplyService
             throw new ConsentApplyForbiddenException();
         }
 
-        if (!TenantId.TryParse(out _) || !_roleEvaluator.HasAnyRole(caller, ProposalSubmitRoles))
+        if (!_roleEvaluator.HasAnyRole(caller, ProposalSubmitRoles))
         {
             throw new ConsentApplyForbiddenException();
         }

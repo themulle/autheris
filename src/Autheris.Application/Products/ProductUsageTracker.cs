@@ -67,7 +67,7 @@ public sealed class ProductUsageTracker(TimeProvider? timeProvider = null)
 
     public ProductUsageSnapshot Snapshot(Guid productId)
     {
-        if (string.IsNullOrWhiteSpace() || !_counters.TryGetValue(productId, out var c))
+        if (!_counters.TryGetValue(productId, out var c))
         {
             return new ProductUsageSnapshot(0, 0, 0, 0, 0, 0, null);
         }
@@ -80,10 +80,6 @@ public sealed class ProductUsageTracker(TimeProvider? timeProvider = null)
 
     private Counters? Slot(Guid productId)
     {
-        if (string.IsNullOrWhiteSpace())
-        {
-            return null;
-        }
 
         var key = productId;
         if (_counters.TryGetValue(key, out var existing))

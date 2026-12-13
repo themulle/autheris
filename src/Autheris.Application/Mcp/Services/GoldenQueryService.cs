@@ -239,7 +239,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
     {
         var empty = new StoreSnapshot(default, [], new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         // No tenant, no entries: a missing, default or reserved (platform) tenant never reads the store.
-        if (_repository is null || caller is not { } tenant || string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
+        if (_repository is null || caller is not { } tenant || string.IsNullOrWhiteSpace(tenant.Value))
         {
             return empty;
         }

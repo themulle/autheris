@@ -144,11 +144,6 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                 return Fail(proposal, request, "PROPOSAL_ID_MISMATCH", "Request proposal ID does not match the proposal.");
             }
 
-            if (request.TenantId is not { } requestTenant || string.IsNullOrWhiteSpace(requestTenant.Value))
-            {
-                return Fail(proposal, request, "PROPOSAL_TENANT_MISMATCH", "Classification proposal does not belong to the request tenant.");
-            }
-
             var stored = await _proposalStore.GetProposalByIdAsync(proposal.ProposalId, ct).ConfigureAwait(false);
             if (stored == null)
             {
@@ -199,9 +194,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         }
 
         if (_capabilities is null ||
-            request.Caller is null ||
-            request.TenantId is not { } tenant ||
-            string.IsNullOrWhiteSpace(tenant.Value))
+            request.Caller is null)
         {
             return Fail(proposal, request, "CLASSIFY_FORBIDDEN", "Caller is not authorized to classify or transition classification for this dataset.");
         }
@@ -438,14 +431,8 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
 
     private static bool AreTenantsCompatible()
     {
-        if (proposalTenant is null && requestTenant is null)
         {
             return true;
-        }
-
-        if (proposalTenant is not { } pt || requestTenant is not { } rt)
-        {
-            return false;
         }
 
         return !string.IsNullOrWhiteSpace(pt.Value) &&
@@ -477,7 +464,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         TableIdentifier tableId,
         CancellationToken ct)
     {
-        if (tenant is not { } validTenant || _protectionProvider is null)
+        if (_protectionProvider is null)
         {
             return null;
         }
@@ -815,7 +802,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         List<SkippedClassificationColumn> skipped,
         CancellationToken ct)
     {
-        if (_governanceDomainService is null || request.TenantId is not { } tenant)
+        if (_governanceDomainService is null)
         {
             return null;
         }

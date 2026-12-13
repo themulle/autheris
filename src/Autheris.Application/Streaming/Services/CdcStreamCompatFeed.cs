@@ -40,13 +40,8 @@ public sealed class CdcStreamCompatFeed(IServiceProvider services, TimeProvider 
             return [];
         }
 
-        if (record.TenantScope is not (CdcTenantScope.Row or CdcTenantScope.Owner) || string.IsNullOrWhiteSpace(record.TenantId))
-        {
-            return [];
-        }
-
         var id = CdcEventId.Format(record.StreamId, record.Offset);
-        var moved = !string.IsNullOrEmpty(record.PriorTenantId) && !string.Equals(record.PriorTenantId, record.TenantId, StringComparison.Ordinal);
+        var moved = false;
         var events = new List<CdcEvent>(2)
         {
             new(id, delivery.Table, moved && op == CdcOperation.Update ? CdcOperation.Insert : op,                 moved ? null : change.Before, change.After, record.ProducedAt)

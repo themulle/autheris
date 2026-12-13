@@ -75,7 +75,7 @@ public sealed class ColumnClassificationService(
 
         var principal = caller.Principal;
         if (caller.RequiresAuthorization &&
-            (principal is null || !principal.IsAuthenticated || principal.TenantClaimInvalid || principal.ResolvedTenant is not { Value: not null }))
+            (principal is null || !principal.IsAuthenticated || principal.TenantClaimInvalid))
         {
             return Fail(DomainServiceStatus.Forbidden, AuthorityRequiredCode, "The caller is not permitted to perform this classification change.");
         }
@@ -93,26 +93,14 @@ public sealed class ColumnClassificationService(
         }
 
         var (meta, tableColumn, columnId) = target.Value;
-        if (!string.IsNullOrWhiteSpace(meta.OwnerTenantId) && !ClassificationScopes.IsGlobal(meta.OwnerTenantId))
+        if (!ClassificationScopes.IsGlobal())
         {
-            if (!TenantId.TryParse(meta.OwnerTenantId, out objectTenant))
-            {
-                return ColumnNotFound();
-            }
-
-            if (principal is { IsClusterAdmin: false } && callerTenant != objectTenant)
+            if (!TenantId.TryParse())
             {
                 return ColumnNotFound();
             }
         }
-        else if (callerTenant is { Value: not null } resolved)
-        {
-        }
-        else
-        {
-            return caller.RequiresAuthorization
-                ? Fail(DomainServiceStatus.Forbidden, AuthorityRequiredCode, "The caller is not permitted to perform this classification change.")
-                : Fail(DomainServiceStatus.Invalid, InvalidCode, "The tenant is not valid.");
+        else {
         }
 
         var container = await _domain.ResolveContainerForTableAsync(meta, ct).ConfigureAwait(false);
@@ -121,9 +109,7 @@ public sealed class ColumnClassificationService(
             var containerRef = container.IsValid ? container.Container : ContainerDefaults.Unassigned.Container;
             if (!await _capabilities.CanClassifyAsync(principal!, containerRef, ct).ConfigureAwait(false))
             {
-                return callerTenant is { } own && own != objectTenant
-                    ? ColumnNotFound()
-                    : Fail(DomainServiceStatus.Forbidden, AuthorityRequiredCode, "The caller is not permitted to perform this classification change.");
+                return Fail(DomainServiceStatus.Forbidden, AuthorityRequiredCode, "The caller is not permitted to perform this classification change.");
             }
         }
 
@@ -237,8 +223,7 @@ meta, container, tableColumn.ColumnName, requested.Class, requested.MaskCategory
             var found = meta?.Columns.FirstOrDefault(c => c.Id == guid);
             return meta is null || found is null ? null : (meta, found, id);
         }
-        if (tenant is not { Value: not null } t ||
-            string.IsNullOrWhiteSpace(column.DatasetId) ||
+        if (string.IsNullOrWhiteSpace(column.DatasetId) ||
             string.IsNullOrWhiteSpace(column.Column) ||
             column.Column.Length > 256 ||
             column.Column.Any(char.IsControl))
@@ -297,7 +282,7 @@ ColumnClassificationEdit edit, CancellationToken ct)
             return null;
         }
 
-        var defs = await _classifications.GetClassificationsAsync(tenant.Value!, includeInactive: true, ct).ConfigureAwait(false);
+        var defs = await _classifications.GetClassificationsAsync(includeInactive: true, ct).ConfigureAwait(false);
         var catalog = defs.Count == 0
             ? ClassificationAccessResolver.BuiltInCatalog()
             : ClassificationAccessResolver.BuildCatalog(defs, []);

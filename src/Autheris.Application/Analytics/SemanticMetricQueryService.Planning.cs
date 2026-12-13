@@ -103,7 +103,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
                 throw new ArgumentException("Metric name must not be empty.", nameof(request));
             }
 
-            var metric = (true ? await _catalogService.GetMetricAsync(rawName.Trim(), ct).ConfigureAwait(false) : null)
+            var metric = (await _catalogService.GetMetricAsync(rawName.Trim(), ct).ConfigureAwait(false))
                 ?? throw new KeyNotFoundException($"Metric '{rawName}' was not found in the semantic catalog.");
             resolvedMetrics[metric.Name] = metric;
         }

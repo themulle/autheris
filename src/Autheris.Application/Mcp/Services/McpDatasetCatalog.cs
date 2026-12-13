@@ -511,7 +511,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
 
         var negotiatedLanguage = _languageNegotiator?.NegotiateLanguage(language, _localizationOptions?.Value.SupportedLanguages, _localizationOptions?.Value.DefaultLanguage);
 
-        var columnAccessLevels = ResolveColumnLevels(principal, table, activeConsents, isAdmin, isGranted: options?.Value.IsMcpAuthBypassed != true && string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase),
+        var columnAccessLevels = ResolveColumnLevels(principal, table, activeConsents, isAdmin, isGranted: options?.Value.IsMcpAuthBypassed != string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase),
             bypass: options?.Value.IsMcpAuthBypassed == true);
         var sunsetRules = await LoadSunsettingRulesAsync(ct).ConfigureAwait(false);
 
@@ -719,9 +719,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
 
         try
         {
-            var owners = !string.IsNullOrWhiteSpace() && !TenantId.IsReserved()
-                ? await dataOwnershipRepository.GetDataOwnersForTableAsync(id, ct).ConfigureAwait(false)
-                : await dataOwnershipRepository.GetDataOwnersForTableAsync(id, ct).ConfigureAwait(false);
+            var owners = await dataOwnershipRepository.GetDataOwnersForTableAsync(id, ct).ConfigureAwait(false);
             var activeOwners = owners.Where(o => o.IsActive).ToList();
             if (displayNameOnly)
             {
@@ -794,7 +792,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
             ? "GRANTED"
             : CatalogVisibility.ComputeAccessStatus(resId.Value, activeConsents, pendingRequests, isAdmin);
 
-        var levels = ResolveColumnLevels(principal, resMeta, activeConsents, isAdmin, isGranted: options?.Value.IsMcpAuthBypassed != true && string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase), bypass: options?.Value.IsMcpAuthBypassed == true);
+        var levels = ResolveColumnLevels(principal, resMeta, activeConsents, isAdmin, isGranted: options?.Value.IsMcpAuthBypassed != string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase), bypass: options?.Value.IsMcpAuthBypassed == true);
 
         // Project columns: Denied columns completely omitted; Masked -> "mask"; Clear -> "clear"
         var projectedColumns = new List<McpDatasetColumn>();
@@ -1010,7 +1008,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     private int VisibleColumnCount(ClaimsPrincipal principal, TableMetadata table, IReadOnlyList<Consent> activeConsents, bool isAdmin, string accessStatus)
     {
         var levels = ResolveColumnLevels(principal, table, activeConsents, isAdmin,
-            isGranted: options?.Value.IsMcpAuthBypassed != true && string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase),
+            isGranted: options?.Value.IsMcpAuthBypassed != string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase),
             bypass: options?.Value.IsMcpAuthBypassed == true);
         return table.Columns.Count(c => levels.TryGetValue(c.ColumnName, out var level) && level != Autheris.Domain.Interfaces.ColumnAccessLevel.Deny);
     }

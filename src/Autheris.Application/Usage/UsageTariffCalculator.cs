@@ -72,7 +72,7 @@ public static class UsageTariffCalculator
         IReadOnlyList<UsageTariffVersion> tariffs)
     {
         ArgumentNullException.ThrowIfNull(tariffs);
-        if (string.IsNullOrWhiteSpace() || string.IsNullOrWhiteSpace(dataSource))
+        if (string.IsNullOrWhiteSpace(dataSource))
         {
             return null;
         }

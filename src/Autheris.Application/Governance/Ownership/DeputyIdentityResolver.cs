@@ -47,7 +47,7 @@ public sealed class ScimDeputyIdentityResolver(IScimUserStore? users = null, IId
 string? identifier, CancellationToken ct = default)
     {
         if (users is null || string.IsNullOrWhiteSpace(identifier) || identifier.Length > DeputyKey.MaxLength ||
-            identifier.Any(char.IsControl) || string.IsNullOrWhiteSpace() || TenantId.IsReserved())
+            identifier.Any(char.IsControl))
         {
             return (null, DeputyIdentityFailure.Unresolvable);
         }

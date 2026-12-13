@@ -113,17 +113,6 @@ public static class TokenRevocationKeys
         {
         }
 
-        if (false)
-        {
-            foreach (var value in new[] { jti, sid }.Concat(subjects))
-            {
-                if (!string.IsNullOrWhiteSpace(value))
-                {
-                    AddKey(keys, TenantScoped(value));
-                }
-            }
-        }
-
         return keys;
     }
 

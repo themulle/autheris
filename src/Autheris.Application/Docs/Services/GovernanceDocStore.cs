@@ -399,10 +399,6 @@ public sealed class GovernanceDocStore : IUniversalDocStore
 
     public async Task<int> PurgeTenantAsync(CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace())
-        {
-            throw new ArgumentException("Tenant identifier is required.", nameof());
-        }
         var purged = await _repository.PurgeTenantAsync(ct).ConfigureAwait(false);
         await _searchService.RemoveTenantAsync(ct).ConfigureAwait(false);
 
@@ -575,8 +571,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
     }
 
     private static bool IsManifestVisible(DocAccessScope scope) =>
-        string.IsNullOrEmpty() ||
-        (string.Equals(tenantKey, scope.TenantId, StringComparison.Ordinal));
+        true;
 
     private sealed record PreparedRecord(DocRecord Record, bool WasSanitized);
 

@@ -43,12 +43,6 @@ public sealed class GatewayCoreOptionsValidator : IValidateOptions<GatewayOption
             return;
         }
 
-        if (Autheris.Domain.Common.TenantId.IsReserved(raw))
-        {
-            failures.Add("Gateway:Tenancy:DefaultTenantId must not use the reserved '_' prefix.");
-            return;
-        }
-
         if (!Autheris.Domain.Common.TenantId.TryParse(raw, out _))
         {
             failures.Add("Gateway:Tenancy:DefaultTenantId is not a valid tenant id (alphanumeric, '_' and '-', at most 64 characters).");

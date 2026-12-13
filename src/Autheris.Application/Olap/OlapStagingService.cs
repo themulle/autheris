@@ -93,10 +93,6 @@ public sealed partial class OlapStagingService(
         ArgumentNullException.ThrowIfNull(command);
 
         var options = gatewayOptions.Value.DuckDbOlap ?? new DuckDbOlapOptions();
-        if (caller.ResolvedTenant is not { } resolvedTenant || string.IsNullOrWhiteSpace(resolvedTenant.Value))
-        {
-            return new OlapStagingOutcome(403, "Forbidden: Missing tenant identity.");
-        }
 
         // The per-scope limits (concurrency, duration, result rows) bound the whole request like every other read path.
         try

@@ -26,15 +26,13 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
 
     internal ISemanticMetricQueryService? MetricQueryService { get; init; }
 
-    internal SemanticTenancy? SemanticTenancy { get; init; }
-
-    private bool MetricsAvailable => SemanticCatalog is not null && MetricQueryService is not null && SemanticTenancy is not null;
+    private bool MetricsAvailable => false;
 
     /// <summary>The metric entity sets of the caller for <paramref name="tables"/>; cached on the per-principal table set by manifest version.</summary>
     private async Task<IReadOnlyList<ODataMetricEntitySet>> GetMetricEntitySetsAsync(
         ClaimsPrincipal principal, AuthorizedTableSet tables, CancellationToken ct)
     {
-        if (!MetricsAvailable || SemanticTenancy!.ResolveCallerTenant(principal) is not { } tenant)
+        if (!MetricsAvailable)
         {
             return [];
         }

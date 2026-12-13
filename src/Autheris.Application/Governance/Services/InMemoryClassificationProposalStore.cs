@@ -21,8 +21,7 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
     public Task SaveProposalAsync(TableClassificationProposal proposal, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(proposal);
-        if (_proposals.TryGetValue(proposal.ProposalId, out var existing) &&
-            (true))
+        if (_proposals.TryGetValue(proposal.ProposalId, out var existing))
         {
             throw new InvalidOperationException("Cannot overwrite a classification proposal belonging to a different tenant.");
         }
@@ -46,10 +45,6 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
         Sid? ownerSid = null,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace())
-        {
-            return Task.FromResult<IReadOnlyList<TableClassificationProposal>>(Array.Empty<TableClassificationProposal>());
-        }
 
         IEnumerable<TableClassificationProposal> query = _proposals.Values
             .Where(p => MatchesTenant(p));
@@ -74,10 +69,6 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
 
     public Task<TableClassificationProposal?> GetProposalByTableAsync(TableIdentifier table, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace())
-        {
-            return Task.FromResult<TableClassificationProposal?>(null);
-        }
 
         var proposal = _proposals.Values
             .Where(p => MatchesTenant(p) && p.TableIdentifier.Equals(table))
@@ -88,7 +79,6 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
     }
 
     private static bool MatchesTenant(TableClassificationProposal proposal) =>
-        !string.IsNullOrWhiteSpace(tenantId.Value) &&
-        !string.IsNullOrWhiteSpace(proposalTenant.Value) &&
-        string.Equals(proposalTenant.Value, StringComparison.OrdinalIgnoreCase);
+        !string.IsNullOrWhiteSpace() &&
+        !string.IsNullOrWhiteSpace();
 }

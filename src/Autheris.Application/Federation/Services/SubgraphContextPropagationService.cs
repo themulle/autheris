@@ -75,12 +75,8 @@ public sealed class SubgraphContextPropagationService : ISubgraphContextPropagat
                 request.Headers.TryAddWithoutValidation(fedOptions.RolesHeaderName, rolesStr);
             }
         }
-
-        if (!string.IsNullOrWhiteSpace())
-        {
             request.Headers.Remove();
             request.Headers.TryAddWithoutValidation();
-        }
 
         // 5. Propagate Correlation ID for W3C distributed tracing
         var correlationId = Activity.Current?.Id ?? Guid.NewGuid().ToString("N");

@@ -23,7 +23,7 @@ internal static class SemanticModelProductLookup
         TableMetadata meta,
         CancellationToken ct = default)
     {
-        if (products is null || string.IsNullOrWhiteSpace() || TenantId.IsReserved())
+        if (products is null)
         {
             return null;
         }

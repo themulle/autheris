@@ -90,5 +90,5 @@ internal static class ProductListScan
 
     // Length-prefixed so no tenant or caller id can be read as a different pair.
     private static string Binding(ProductCaller caller) =>
-        string.Create(CultureInfo.InvariantCulture, $"v1|{caller.Tenant.Value.Length}|{caller.Sid.Value.Length}:{caller.Sid.Value}|");
+        string.Create(CultureInfo.InvariantCulture, $"v1|{caller.Sid.Value.Length}:{caller.Sid.Value}|");
 }

@@ -56,10 +56,6 @@ public sealed partial class PermissionRequestEngine
         {
             throw new ConsentDecisionException(ex.Code, ex.Message, 422);
         }
-        if (string.IsNullOrWhiteSpace() || TenantId.IsReserved())
-        {
-            throw new ConsentDecisionException("FORBIDDEN", "A valid tenant context is required.", 403);
-        }
 
         var now = _time.GetUtcNow().ToUniversalTime();
         if (command.NewValidTo is not { } requestedTo || requestedTo == default || requestedTo.ToUniversalTime() <= now ||

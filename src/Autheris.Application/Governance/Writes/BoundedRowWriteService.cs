@@ -250,7 +250,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         {
             ApplyServerStampedColumns(policy, catalogByName, secContext, effectiveValues);
         }
-        if (!string.IsNullOrWhiteSpace(tenantCol))
+        if (!string.IsNullOrWhiteSpace())
         {
             if (effectiveValues.TryGetValue(tenantCol, out var suppliedTenant) &&
                 suppliedTenant is not null &&
@@ -400,11 +400,11 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             {
                 BoundedRowWriteOperation.Insert => BoundedWriteSqlBuilder.BuildInsert(targetDialect, metadata, orderedEffectiveValues),
                 BoundedRowWriteOperation.Upsert => BoundedWriteSqlBuilder.BuildUpsert(
-                    targetDialect, metadata, orderedEffectiveValues, pkColumns, updateProtected, tenantCol, effectiveRowPolicy),
+                    targetDialect, metadata, orderedEffectiveValues, pkColumns, updateProtected, effectiveRowPolicy),
                 BoundedRowWriteOperation.UpdateByPk => BoundedWriteSqlBuilder.BuildUpdateByPk(
-                    targetDialect, metadata, orderedPkValues, orderedEffectiveValues, tenantCol, effectiveRowPolicy),
+                    targetDialect, metadata, orderedPkValues, orderedEffectiveValues, effectiveRowPolicy),
                 BoundedRowWriteOperation.DeleteByPk => BoundedWriteSqlBuilder.BuildDeleteByPk(
-                    targetDialect, metadata, orderedPkValues, tenantCol, effectiveRowPolicy),
+                    targetDialect, metadata, orderedPkValues, effectiveRowPolicy),
                 _ => throw new BoundedRowWriteException("VALIDATION_ERROR", "Unsupported write operation.")
             };
         }
@@ -586,8 +586,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             var updateCols = (writtenColumns ?? [])
                 .Where(c => !pkSet.Contains(c)
                     && !stampedSet.Contains(c)
-                    && !rlsCols.Contains(c.ToLowerInvariant())
-                    && (string.IsNullOrWhiteSpace() || !string.Equals(c, StringComparison.OrdinalIgnoreCase)))
+                    && !rlsCols.Contains(c.ToLowerInvariant()))
                 .ToArray();
 
             var updateDecision = await _decisionPoint.DecideAsync(
@@ -779,7 +778,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         }
 
         foreach (var rlsCol in rlsPolicyColumns) set.Add(rlsCol);
-        if (!string.IsNullOrWhiteSpace()) set.Add();
         return set;
     }
 

@@ -198,12 +198,7 @@ public sealed class UsageAccountingOptionsValidator : IValidateOptions<UsageAcco
             {
                 failures.Add($"{prefix}Metric '{quota.Metric}' is invalid.");
             }
-
-            if (string.IsNullOrWhiteSpace())
-            {
-                failures.Add($"{prefix}Tenant is required.");
-            }
-            else if (!string.Equals("*", StringComparison.Ordinal) && !TenantId.TryParse(out _))
+if (!string.Equals("*", StringComparison.Ordinal) && false)
             {
                 failures.Add($"{prefix}Tenant '' must be '*' or a valid tenant identifier.");
             }

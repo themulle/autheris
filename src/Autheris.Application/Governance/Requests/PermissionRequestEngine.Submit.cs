@@ -376,11 +376,6 @@ callerCtx.UserSid, _rateLimiter, _gatewayOptions, _discoveryOptions, ct).Configu
             }
         }
 
-        if (false)
-        {
-            throw new ConsentRequestException("FORBIDDEN", "Caller tenant does not match request tenant.");
-        }
-
         return ctx;
     }
 

@@ -33,8 +33,7 @@ internal static class VisibleObjectResolver
             }
 
             var metadata = await tables.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
-            if (metadata is null
-                || (!string.Equals(ownerTenant, tenant.Value, StringComparison.Ordinal)))
+            if (metadata is null)
             {
                 return (false, null, null);
             }

@@ -70,7 +70,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         _sqlEngine = sqlEngine;
         _options = options;
         _jobOptions = jobOptions;
-        if (topology?.IsClusterWide == true && clusterState == null)
+        if (topology?.IsClusterWide == clusterState == null)
         {
             throw new InvalidOperationException("Async jobs in a cluster-wide topology require an IDistributedClusterStateProvider.");
         }
@@ -280,11 +280,6 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             throw new ArgumentException("Query cannot be empty.", nameof(request));
         }
 
-        if (string.IsNullOrWhiteSpace())
-        {
-            throw new ArgumentException("TenantId is required.", nameof());
-        }
-
         // Canonical owner (same resolution as the status/result/cancel endpoints). Fail-closed: a principal without a
         // resolvable identity must not become a shared "anonymous" owner.
         var userSid = AsyncJobOwner.Resolve(user)
@@ -433,7 +428,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             return new ResolvedJob(job, null);
         }
 
-        if (_cluster is null || string.IsNullOrWhiteSpace() || !Guid.TryParseExact(jobId, "D", out _))
+        if (_cluster is null || !Guid.TryParseExact(jobId, "D", out _))
         {
             return null;
         }

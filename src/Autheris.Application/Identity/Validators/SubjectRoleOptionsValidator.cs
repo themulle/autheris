@@ -75,8 +75,7 @@ public sealed class SubjectRoleOptionsValidator(ILogger<SubjectRoleOptionsValida
         }
 
         var hasFixedTenant = !string.IsNullOrWhiteSpace(config.FixedTenantId)
-            && TenantId.TryParse(config.FixedTenantId, out var fixedTenant)
-            && !TenantId.IsReserved(fixedTenant);
+            && TenantId.TryParse(config.FixedTenantId, out var fixedTenant);
         if (!hasFixedTenant)
         {
             failures.Add($"{prefix}:SubjectRoles requires a valid FixedTenantId (fixed tenant binding only).");

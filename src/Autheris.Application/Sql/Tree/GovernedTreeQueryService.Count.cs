@@ -94,7 +94,7 @@ public sealed partial class GovernedTreeQueryService
         }
         var treeAccess = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [root.Table] = new TreeTableAccess(access.Metadata, access.Decision, tenantColumn)
+            [root.Table] = new TreeTableAccess(access.Metadata, access.Decision)
         };
 
         TreeSqlCompiler.Validate(countRoot, treeAccess, dialect, _options.IsColumnMaskingDisabled);

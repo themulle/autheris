@@ -36,9 +36,7 @@ public readonly record struct DocAccessScope
     /// Like <see cref="ForTenant(string?)"/>, but a document writer also sees the documents it may write that are hidden from discovery.
     /// </summary>
     public static DocAccessScope ForTenant(bool hiddenOfficialVisible, bool hiddenTenantVisible) =>
-        string.IsNullOrWhiteSpace()
-            ? new DocAccessScope(hiddenOfficialVisible, false)
-            : new DocAccessScope(hiddenOfficialVisible, hiddenTenantVisible);
+        new DocAccessScope(hiddenOfficialVisible, hiddenTenantVisible);
 
     public bool CanSee(DocChunk chunk)
     {
@@ -47,8 +45,7 @@ public readonly record struct DocAccessScope
             return !chunk.DiscoveryHidden || HiddenOfficialVisible;
         }
 
-        return string.Equals(chunk.TenantId, TenantId, StringComparison.Ordinal) &&
-               (!chunk.DiscoveryHidden || HiddenTenantVisible);
+        return (!chunk.DiscoveryHidden || HiddenTenantVisible);
     }
 }
 

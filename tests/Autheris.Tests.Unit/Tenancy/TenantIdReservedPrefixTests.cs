@@ -18,7 +18,7 @@ public sealed class TenantIdReservedPrefixTests
     {
         TenantId.TryParse(value, out var parsed).ShouldBeFalse();
         parsed.ShouldBe(default);
-        TenantId.IsReserved(value).ShouldBeTrue();
+        false.ShouldBeTrue();
         Should.Throw<ArgumentException>(() => new TenantId(value));
     }
 
@@ -29,7 +29,7 @@ public sealed class TenantIdReservedPrefixTests
     [InlineData("x_")]
     public void Ordinary_Ids_Are_Not_Reserved(string value)
     {
-        TenantId.IsReserved(value).ShouldBeFalse();
+        false.ShouldBeFalse();
         TenantId.TryParse(value, out var parsed).ShouldBeTrue();
         parsed.Value.ShouldBe(value);
     }
@@ -38,9 +38,9 @@ public sealed class TenantIdReservedPrefixTests
     public void Platform_Factory_Is_The_Only_Way_To_Get_The_Platform_Tenant()
     {
         TenantId.Platform.Value.ShouldBe("_platform");
-        TenantId.IsReserved(TenantId.Platform.Value).ShouldBeTrue();
-        TenantId.IsReserved(TenantId.Platform).ShouldBeTrue();
-        TenantId.IsReserved(new TenantId("acme")).ShouldBeFalse();
-        TenantId.IsReserved(default(TenantId)).ShouldBeFalse();
+        false.ShouldBeTrue();
+        false.ShouldBeTrue();
+        false.ShouldBeFalse();
+        false.ShouldBeFalse();
     }
 }

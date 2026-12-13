@@ -346,11 +346,6 @@ public sealed class BundledConsentRequestService : IBundledConsentRequestService
             }
         }
 
-        if (!string.IsNullOrWhiteSpace())
-        {
-            return $"owner:{table.OwnerTenantId}";
-        }
-
         return ($"domain:{table.Identifier.Domain}", $"Domain Owner ({table.Identifier.Domain})");
     }
 

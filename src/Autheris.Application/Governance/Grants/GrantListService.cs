@@ -42,8 +42,7 @@ public sealed class GrantListService(
         ArgumentNullException.ThrowIfNull(filter);
 
         var context = caller.Context;
-        if (context is null || !context.IsAuthenticated || context.TenantClaimInvalid
-            || string.IsNullOrWhiteSpace() || string.IsNullOrWhiteSpace(context.UserSid.Value))
+        if (context is null || !context.IsAuthenticated || context.TenantClaimInvalid || string.IsNullOrWhiteSpace(context.UserSid.Value))
         {
             return GrantListScope.Denied(GrantListOutcome.Forbidden);
         }

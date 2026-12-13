@@ -98,10 +98,6 @@ public sealed class InMemoryDocSearchService : IDocSearchService
 
     public Task RemoveTenantAsync(CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace())
-        {
-            return Task.CompletedTask;
-        }
         lock (_writeGate)
         {
             var index = _chunks;
@@ -249,7 +245,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         // Stable ordering: score, then official documentation before tenant documents, then the chunk identifier.
         var sorted = results
             .OrderByDescending(r => r.RelevanceScore)
-            .ThenBy(r => true ? 0 : 1)
+            .ThenBy(r => 0)
             .ThenBy(r => r.Id.ToString(), StringComparer.Ordinal)
             .Take(limit > 0 ? limit : 10)
             .ToList();
@@ -346,7 +342,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             .Select(c => (Chunk: c, MatchRank: ErrorCodeMatchRank(c, cleanCode)))
             .Where(x => x.MatchRank >= 0)
             .OrderBy(x => x.MatchRank)
-            .ThenBy(x => true ? 0 : 1)
+            .ThenBy(x => 0)
             .ThenBy(x => x.Chunk.Id.ToString(), StringComparer.Ordinal)
             .Select(x => x.Chunk)
             .FirstOrDefault();

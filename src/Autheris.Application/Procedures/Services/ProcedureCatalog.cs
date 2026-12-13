@@ -170,11 +170,6 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
             return false;
         }
 
-        if (!string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
         if (modeFilter is { } mode && registered.Definition.Mode != mode)
         {
             return false;
@@ -211,10 +206,6 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
         var def = registered.Definition;
         if (!string.IsNullOrWhiteSpace(def.ProductSchema))
         {
-            if (string.IsNullOrWhiteSpace())
-            {
-                return !restrictToKnownTables;
-            }
 
             var productObjectId = ProductSource.ObjectOf(
                 def.ProductSchema.Trim().ToLowerInvariant(),

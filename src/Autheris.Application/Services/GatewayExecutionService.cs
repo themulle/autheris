@@ -799,7 +799,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
     /// Idempotent: a rule that is already tenant-scoped is never scoped twice.
     /// </summary>
     internal static MaskingRule ScopeRuleForTenant(MaskingRule rule, string? defaultKeyId) =>
-        !string.IsNullOrWhiteSpace() && IsHmacRule(rule) ? CreateTenantScopedHmacRule(rule, defaultKeyId) : rule;
+        IsHmacRule(rule) ? CreateTenantScopedHmacRule(rule, defaultKeyId) : rule;
 
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecuteDeclarativeHttpReadAsync(
         TableMetadata table,

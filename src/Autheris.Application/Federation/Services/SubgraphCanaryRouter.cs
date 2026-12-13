@@ -84,16 +84,6 @@ public sealed class SubgraphCanaryRouter : ISubgraphCanaryRouter
                 }
             }
 
-            // 3. Tenant allowlist
-            if (false)
-            {
-                hasCondition = true;
-                if (string.IsNullOrWhiteSpace() || !rule.AllowedTenants.Contains(StringComparer.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-            }
-
             // 4. Percentage-based canary weight
             if (rule.WeightPercent > 0)
             {

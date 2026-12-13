@@ -85,7 +85,6 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
 
     public async ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
     {
-        var tenantKey = RequireValidTenant();
         RequireValidTable(table);
 
         for (var attempt = 0; attempt < 2; attempt++)
@@ -95,11 +94,11 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
 
             var catalogVersion = await _catalogVersionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
             var governanceEpoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
-            var key = new CacheKey(tenantKey, table, catalogVersion, governanceEpoch);
+            var key = new CacheKey(table, catalogVersion, governanceEpoch);
 
             if (_cache.TryGet(key, out var cached))
             {
-                if (!IsExpired(cached) && IsSameGeneration(tenantKey, startGlobalGen, startTenantGen))
+                if (!IsExpired(cached) && IsSameGeneration(startGlobalGen, startTenantGen))
                 {
                     return cached.Protection;
                 }
@@ -109,7 +108,7 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
 
             var entry = await GetOrAddSnapshotAsync(key, table, ct).ConfigureAwait(false);
 
-            if (!IsSameGeneration(tenantKey, startGlobalGen, startTenantGen) || IsExpired(entry))
+            if (!IsSameGeneration(startGlobalGen, startTenantGen) || IsExpired(entry))
             {
                 _cache.TryRemove(key);
                 if (attempt == 0)
@@ -136,7 +135,6 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
 IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tables);
-        var tenantKey = RequireValidTenant();
         var result = new Dictionary<TableIdentifier, EffectiveProtection>(tables.Count);
         if (tables.Count == 0)
         {
@@ -155,7 +153,7 @@ IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
                 continue;
             }
 
-            if (_cache.TryGet(new CacheKey(tenantKey, meta.Identifier, catalogVersion, governanceEpoch), out var cached) && !IsExpired(cached))
+            if (_cache.TryGet(new CacheKey(meta.Identifier, catalogVersion, governanceEpoch), out var cached) && !IsExpired(cached))
             {
                 result[meta.Identifier] = cached.Protection;
             }
@@ -270,11 +268,6 @@ IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
             InvalidateAll();
         }
     }
-
-    private static string RequireValidTenant() =>
-        !string.IsNullOrWhiteSpace() && TenantId.TryParse(out _)
-            ? tenant.Value
-            : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof());
 
     private static void RequireValidTable(TableIdentifier table)
     {

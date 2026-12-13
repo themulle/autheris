@@ -122,7 +122,7 @@ public static class AttributeTableQuery
             tenantOrdinal = select.Count;
             select.Add(TextColumn(spec.TenantColumn));
             where.Add($"{TextColumn(spec.TenantColumn)}{Ordinal()} = {Marker(TenantParameter)}");
-            parameters.Add(new(dialect.FormatParameterName(TenantParameter)));
+            parameters.Add(new());
         }
 
         if (spec.IssuerColumn is not null)

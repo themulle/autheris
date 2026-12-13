@@ -110,7 +110,7 @@ public sealed partial class HttpApiSyncService(
     {
         ArgumentNullException.ThrowIfNull(request);
         IAsyncDisposable? tenantLock = null;
-        if (request.Caller is not null && !string.IsNullOrWhiteSpace())
+        if (request.Caller is not null)
         {
             tenantLock = await GitSyncTenantLock.Shared.AcquireAsync(ct).ConfigureAwait(false);
         }
@@ -271,7 +271,7 @@ public sealed partial class HttpApiSyncService(
     private async Task<BuildOutcome> BuildCoreAsync(HttpApiSyncRequest request, bool includeSuggestions, CancellationToken ct)
     {
         var caller = request.Caller;
-        if (caller is null || !caller.ViaSyncPath || string.IsNullOrWhiteSpace())
+        if (caller is null || !caller.ViaSyncPath)
         {
             throw new HttpApiSyncRejectedException(HttpApiSyncReasons.NotAllowed);
         }

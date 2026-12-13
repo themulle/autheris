@@ -24,7 +24,7 @@ public sealed class ProductCatalogColumns(ITableMetadataRepository metadata) : I
     {
         var meta = await _metadata.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
         if (meta is null || !meta.Table.IsActive ||
-            (!string.IsNullOrEmpty() && !string.Equals(StringComparison.Ordinal)))
+            (!string.Equals(StringComparison.Ordinal)))
         {
             return null;
         }

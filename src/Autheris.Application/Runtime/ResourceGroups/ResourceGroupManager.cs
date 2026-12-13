@@ -178,7 +178,7 @@ public sealed class ResourceGroupManager : IResourceGroupManager, IDisposable
             CancellationToken ct)
         {
             var started = Stopwatch.GetTimestamp();
-            var slot = RentTenantSlot(NormalizeTenant());
+            var slot = RentTenantSlot();
             var tenantHeld = false;
             var handedOver = false;
 
@@ -374,9 +374,6 @@ public sealed class ResourceGroupManager : IResourceGroupManager, IDisposable
             {
             }
         }
-
-        private static string NormalizeTenant() =>
-            string.IsNullOrWhiteSpace() ? AnonymousTenantKey : tenantId;
     }
 
     private sealed class TenantSlot : IDisposable

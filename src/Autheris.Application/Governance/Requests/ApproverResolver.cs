@@ -75,11 +75,6 @@ public sealed class ApproverResolver(
             cache = null;
         }
 
-        if (string.IsNullOrWhiteSpace() || TenantId.IsReserved())
-        {
-            return new ApproverSet(kind, null, null, false, GovernanceEligible: false, ItAdminEligible: false);
-        }
-
         var (container, ownerGroupSid) = await ResolveContainerCachedAsync(target, cache, ct).ConfigureAwait(false);
         var ownerGroupAssigned = ownerGroupSid is { } og && !string.IsNullOrWhiteSpace(og.Value);
 

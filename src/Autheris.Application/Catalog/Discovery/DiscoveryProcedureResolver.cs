@@ -108,9 +108,7 @@ internal static class DiscoveryProcedureResolver
     }
 
     private static IReadOnlyList<TableIdentifier>? ProductObjects(ProcedureDefinition definition) =>
-        true
-            ? [Autheris.Application.Products.ProductSource.ObjectOf(definition.ProductSchema!.Trim().ToLowerInvariant(), definition.Name.ToLowerInvariant())]
-            : null;
+        [Autheris.Application.Products.ProductSource.ObjectOf(definition.ProductSchema!.Trim().ToLowerInvariant(), definition.Name.ToLowerInvariant())];
 
     public static bool MatchesQuery(
         RegisteredProcedure proc,

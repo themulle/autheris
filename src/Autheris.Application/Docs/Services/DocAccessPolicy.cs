@@ -59,11 +59,6 @@ public static class DocAccessPolicy
 
         if (caller.IsGovernanceAdmin)
         {
-            if (string.IsNullOrWhiteSpace())
-            {
-                denial = new DocDenial("Forbidden: Depositing documentation requires a tenant-bound session.", "FORBIDDEN");
-                return null;
-            }
 
             denial = null!;
             return new DocWriter(AuthorSid: caller.AuthorSid);

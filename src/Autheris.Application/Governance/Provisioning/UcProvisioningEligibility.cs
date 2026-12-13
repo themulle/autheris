@@ -107,11 +107,6 @@ public static class UcProvisioningEligibility
 
     private static UcEligibility? EvaluateConsent(DatabricksProvisioningOptions provisioning, Consent consent)
     {
-        if (string.IsNullOrWhiteSpace(provisioning.Tenant) ||
-            !string.Equals(consent.TenantId.Value, provisioning.Tenant.Trim(), StringComparison.OrdinalIgnoreCase))
-        {
-            return UcEligibility.Unsupported(UcReasonCodes.TenantNotProvisioned);
-        }
 
         if (consent.GrantKind != PermissionGrantKind.Data)
         {
@@ -181,12 +176,6 @@ public static class UcProvisioningEligibility
             return UcEligibility.Unsupported(UcReasonCodes.TableNotFound);
         }
 
-        if (!string.IsNullOrWhiteSpace(table.OwnerTenantId) &&
-            !string.Equals(table.OwnerTenantId.Trim(), consent.TenantId.Value, StringComparison.OrdinalIgnoreCase))
-        {
-            return UcEligibility.Unsupported(UcReasonCodes.TableOwnedByOtherTenant);
-        }
-
         if (table.Table.DiscoveryHidden)
         {
             return UcEligibility.Unsupported(UcReasonCodes.HiddenTable);
@@ -221,8 +210,7 @@ public static class UcProvisioningEligibility
 
         if (!string.IsNullOrWhiteSpace(table.Table.RlsExpression) ||
             !table.RequiredFilterColumns.IsEmpty ||
-            !table.RequiredFilterColumnGroups.IsEmpty ||
-            table.TenantColumnName is not null)
+            !table.RequiredFilterColumnGroups.IsEmpty)
         {
             return UcEligibility.Unsupported(UcReasonCodes.TableRowPolicy);
         }

@@ -62,7 +62,7 @@ public sealed class InMemorySemanticCatalog : ISemanticCatalogService
         Task.FromResult(Partition().ListImportDiagnostics());
 
     private SemanticCatalogPartition Partition() =>
-        true && _partitions.TryGetValue(key.Value, out var partition)
+        _partitions.TryGetValue(key.Value, out var partition)
             ? partition
             : SemanticCatalogPartition.Empty;
 }

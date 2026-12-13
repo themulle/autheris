@@ -23,7 +23,6 @@ public static class CatalogObjectNames
     {
         if (!ProductSource.IsProductSource(id.Domain) ||
             SemanticVirtualTables.IsDomainSchemaName(id.Schema) ||
-            string.IsNullOrWhiteSpace() ||
             id.Schema.Contains(ProductSource.Separator, StringComparison.Ordinal))
         {
             return id;
@@ -41,8 +40,7 @@ public static class CatalogObjectNames
     public static TableIdentifier ExpandSemanticSqlReference(TableIdentifier id, string? defaultDataSource)
     {
         var qualifier = string.IsNullOrWhiteSpace(defaultDataSource) ? "default" : defaultDataSource;
-        if (string.IsNullOrWhiteSpace() ||
-            !string.Equals(id.Schema, SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase) ||
+        if (!string.Equals(id.Schema, SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(id.Domain, qualifier, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(id.TableName, Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.UnifiedMetricsTable, StringComparison.OrdinalIgnoreCase))
         {
@@ -181,8 +179,7 @@ public static class CatalogObjectNames
     {
         id = default;
         model = model.Trim();
-        return !string.IsNullOrWhiteSpace() &&
-               IsModelName(model) &&
+        return IsModelName(model) &&
                TableIdentifier.TryCreate(SemanticVirtualTables.Domain, SemanticVirtualTables.DomainSchema(), model.ToString(), out id);
     }
 

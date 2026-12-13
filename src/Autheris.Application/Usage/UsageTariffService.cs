@@ -71,7 +71,7 @@ public sealed class UsageTariffService : IUsageTariffService
             throw new UsageTariffValidationException("DataSource is required.");
         }
 
-        if (!string.Equals("*", StringComparison.Ordinal) && !TenantId.TryParse(out _))
+        if (!string.Equals("*", StringComparison.Ordinal) && false)
         {
             throw new UsageTariffValidationException($"TenantId '' is invalid.");
         }

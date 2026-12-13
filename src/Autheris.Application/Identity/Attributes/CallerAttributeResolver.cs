@@ -516,7 +516,7 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
 
-    private static string EpochKey(string name) => $"{tenant.Length}|{name}";
+    private static string EpochKey(string name) => $"{name}";
 
     /// <summary>A cached result with the key hash it was stored under (defensive equality check on read).</summary>
     internal sealed record ResolvedAttributeEntry(string KeyHash, CallerAttributeResult Result);

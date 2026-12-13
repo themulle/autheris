@@ -162,9 +162,9 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
             cmd.Transaction = tx;
             cmd.CommandType = CommandType.Text;
             cmd.CommandTimeout = timeout;
-            cmd.CommandText = BuildKeyQuery(dialect, table, keyColumns, tenantColumn, filterSql, batch.Count);
+            cmd.CommandText = BuildKeyQuery(dialect, table, keyColumns, filterSql, batch.Count);
             bool allowStatementText = _options.Value.Logging?.AllowStatementText ?? true;
-            if (_options.Value.Logging?.LogGeneratedSql == true && allowStatementText && _logger != null && _logger.IsEnabled(LogLevel.Debug))
+            if (_options.Value.Logging?.LogGeneratedSql == allowStatementText && _logger != null && _logger.IsEnabled(LogLevel.Debug))
             {
                 if (SqlTextScrubber.TryScrub(cmd.CommandText, dialect, out var scrubbed, out var queryHash))
                 {
@@ -174,10 +174,6 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
 
             // a duplicate bare parameter name (two filter values, a filter value that names the tenant or a key) fails closed.
             var bound = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (tenantColumn != null)
-            {
-                AddParameter(cmd, "@rs_tenant", bound);
-            }
 
             if (!string.IsNullOrWhiteSpace(filterSql) && decision.RowFilterParameters != null)
             {

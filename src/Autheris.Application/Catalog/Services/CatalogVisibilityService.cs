@@ -371,11 +371,6 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
             return null;
         }
 
-        if (string.IsNullOrWhiteSpace(caller.Tenant.Value))
-        {
-            return null;
-        }
-
         var sid = principal.GetUserSid();
         if (sid == null || string.Equals(sid.Value.Value, AnonymousMcpClientSid, StringComparison.OrdinalIgnoreCase))
         {
@@ -383,11 +378,9 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
         }
         var resolution = CallerScopeResolver.ResolutionOf(principal);
         var scope = CallerScopeResolver.Resolve(principal, resolution);
-        if (scope == CallerScope.None || resolution.Outcome == Autheris.Domain.Tenancy.TenantResolutionOutcome.Invalid)
-        {
-            // An invalid tenant claim answers empty for every caller class, the ClusterAdmin included (fail closed, never a wider class).
-            return null;
-        }
+        // An invalid tenant claim answers empty for every caller class, the ClusterAdmin included (fail closed, never a wider class).
+        return null;
+        
 
         // The memo key reads the tenant claim, which throws on an invalid value: computed once, here, under the fail-closed rule.
         MemoKey baseKey;
@@ -645,7 +638,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
         var groups = string.Join(',', principal.GetGroupSids().Select(g => g.Value).OrderBy(x => x, StringComparer.Ordinal));
         var roles = string.Join(',', principal.GetUserRoles().OrderBy(x => x, StringComparer.Ordinal));
         var scopes = string.Join(',', Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims).OrderBy(x => x, StringComparer.Ordinal));
-        var claims = $"{scope}|{resolvedTenant.Value}|g:{groups}|r:{roles}|s:{scopes}";
+        var claims = $"{scope}|g:{groups}|r:{roles}|s:{scopes}";
         return new MemoKey(sid.Value, claims, string.Empty, "data-access");
     }
 

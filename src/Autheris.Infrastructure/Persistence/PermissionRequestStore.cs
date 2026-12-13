@@ -273,8 +273,7 @@ public sealed class PermissionRequestStore(
             // epoch must be taken before the effect, never after the event lock.
             if (decision.IsFinal
                 && string.Equals(decision.StepDecision, "APPROVED", StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrWhiteSpace(req.TenantId.Value)
-                && !TenantId.IsReserved(req.TenantId))
+                && !string.IsNullOrWhiteSpace(req.TenantId.Value))
             {
                 await BumpGovernanceEpochInTxAsync(conn, tx, decision.DecidedAt, ct)
                     .ConfigureAwait(false);

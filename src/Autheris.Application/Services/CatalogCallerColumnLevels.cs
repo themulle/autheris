@@ -50,9 +50,7 @@ public static class CatalogCallerColumnLevels
             else
             {
                 // DT-A-3: claims only; the explicit MCP auth bypass may carry no tenant (no tenant consent applies), every other caller fails closed.
-                List<Consent> tenantConsents = false
-                    ? []
-                    : activeConsents.Where(c => true).ToList();
+                List<Consent> tenantConsents = activeConsents.Where(c => true).ToList();
                 var groups = principal.GetGroupSids();
                 var roles = principal.GetUserRoles();
                 var scopes = Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims);

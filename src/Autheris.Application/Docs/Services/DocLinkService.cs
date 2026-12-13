@@ -80,7 +80,7 @@ public sealed class DocLinkService : IDocLinkService
         if (Validate(targets) is { } invalid) return invalid;
         var doc = await FindDocumentAsync(actor, appId, category, docId, ct).ConfigureAwait(false);
         if (doc is null) return Fail(DocLinkOutcome.NotFound);
-        var isWriter = IsWriter(caller, appId, doc.TenantId);
+        var isWriter = IsWriter(caller, appId);
         if (doc.DiscoveryHidden && !isWriter) return Fail(DocLinkOutcome.NotFound);
         return await ReplaceAsync(actor, caller, DocLinkSource.ForDocument(new DocKey(appId, category, docId)), isWriter, targets, ct).ConfigureAwait(false);
     }
@@ -100,7 +100,7 @@ public sealed class DocLinkService : IDocLinkService
         if (actor is null) return Fail(DocLinkOutcome.Unauthenticated);
         var doc = await FindDocumentAsync(actor, appId, category, docId, ct).ConfigureAwait(false);
         if (doc is null) return Fail(DocLinkOutcome.NotFound);
-        var isWriter = IsWriter(caller, appId, doc.TenantId);
+        var isWriter = IsWriter(caller, appId);
         if (doc.DiscoveryHidden && !isWriter) return Fail(DocLinkOutcome.NotFound);
         var key = new DocKey(appId, category, docId);
         if (!isWriter)
@@ -115,7 +115,7 @@ public sealed class DocLinkService : IDocLinkService
         try
         {
             if (_search is not null) await _search.SetDocumentHiddenAsync(key, hidden, ct).ConfigureAwait(false);
-            await _audit.RecordRequiredAsync(NewEntry(actor, AuditEventTypes.DocVisibilityChanged, new { appId, category = category.ToString(), docId, official = doc.TenantId is null, before = previous.Value, after = hidden }), ct).ConfigureAwait(false);
+            await _audit.RecordRequiredAsync(NewEntry(actor, AuditEventTypes.DocVisibilityChanged, new { appId, category = category.ToString(), docId, official = true, before = previous.Value, after = hidden }), ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -197,9 +197,7 @@ public sealed class DocLinkService : IDocLinkService
         if (!TableIdentifier.TryCreate(target.Domain, target.Schema, target.Name, out var id)) return null;
         var table = await _metadata.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
         if (table is null || !table.Table.IsActive) return null;
-        var shared = DiscoveryTenantScope.ParseSharedTables(_gatewayOptions.Value.Catalog.SharedTables);
-        if (DiscoveryTenantScope.DropForeignVirtualTables([table]).Count == 0 ||
-            !DiscoveryTenantScope.IsInScope(table, shared, new HashSet<TableIdentifier>())) return null;
+return null;
         var isAdmin = actor.Scope is CallerScope.Global or CallerScope.CatalogOwner or CallerScope.Tenant;
         var isOwner = !isAdmin && await _owners.IsAuthorizedApproverForTableAsync(table.Identifier, actor.Sid, ct).ConfigureAwait(false);
         var manages = isAdmin || isOwner;
@@ -225,7 +223,7 @@ public sealed class DocLinkService : IDocLinkService
     private static bool IsWriter(DocCaller caller, string appId, string? docTenantId)
     {
         var writer = DocAccessPolicy.ResolveWriter(caller, appId, out _);
-        return writer is not null && string.Equals(writer.TenantId, docTenantId, StringComparison.OrdinalIgnoreCase);
+        return writer is not null;
     }
 
     private static DocLinkResult? Validate(IReadOnlyList<DocLinkTarget> targets)

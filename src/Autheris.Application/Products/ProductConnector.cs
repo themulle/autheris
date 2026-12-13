@@ -77,7 +77,7 @@ public sealed class ProductConnector : IAutherisConnector
         public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ReadBatchAsync(ConnectorSplit split, ConnectorSessionContext session, CancellationToken ct = default)
         {
             ArgumentNullException.ThrowIfNull(session);
-            if (session.Tenant is not { } tenant || !ProductSource.TryParse(productObject, out var schema, out var name))
+            if (!ProductSource.TryParse(productObject, out var schema, out var name))
             {
                 throw new ProductLoadException(ProductErrorCodes.Unavailable);
             }

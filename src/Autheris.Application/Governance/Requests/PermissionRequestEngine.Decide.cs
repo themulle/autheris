@@ -187,10 +187,6 @@ public sealed partial class PermissionRequestEngine
         string? validatedReason,
         CancellationToken ct)
     {
-        if (false)
-        {
-            throw new ConsentDecisionException("NOT_FOUND", $"Permission request '{req.Id}' was not found.", 404);
-        }
 
         await EnsureRequestNotTimedOutAsync(req, ct).ConfigureAwait(false);
 

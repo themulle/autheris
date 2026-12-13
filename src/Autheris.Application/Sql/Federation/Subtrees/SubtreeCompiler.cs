@@ -107,8 +107,6 @@ public static class SubtreeCompiler
     {
         ArgumentNullException.ThrowIfNull(subtree);
         ArgumentNullException.ThrowIfNull(user);
-        if (string.IsNullOrWhiteSpace())
-            throw new ArgumentException("A subtree can only be compiled for a tenant.", nameof());
         ArgumentNullException.ThrowIfNull(decisions);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(sqlEngine);

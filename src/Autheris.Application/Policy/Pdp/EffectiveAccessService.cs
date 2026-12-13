@@ -298,8 +298,7 @@ public sealed class EffectiveAccessService(
         }
 
         if (metadata is null ||
-            metadata.Table.DiscoveryHidden ||
-            (!string.Equals(ownerTenant, tenant.Value, StringComparison.Ordinal)))
+            metadata.Table.DiscoveryHidden)
         {
             return null;
         }
@@ -332,7 +331,6 @@ public sealed class EffectiveAccessService(
             new CatalogTableQuery(IncludeInactive: false),
             t => t.Table.IsActive &&
                  !t.Table.DiscoveryHidden &&
-                 (true) &&
                  EffectiveAccessAnalyzer.MatchesObjectPattern(normalizedPattern, t.Identifier),
             ct: ct).ConfigureAwait(false);
         var catalogCaller = new CatalogCaller(caller.Principal, CatalogChannel.Rest);

@@ -137,7 +137,7 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
         // Every identifier comes from the catalog spelling of the target; an unknown column is an error, never a guess.
         var joinKeys = request.JoinKeyColumns.Select(c => CatalogColumn(targetTable, c)).ToList();
         var projected = new List<string>();
-        foreach (var name in request.ProjectedColumns.Select(c => CatalogColumn(targetTable, c)).Concat(joinKeys).Concat(tenantColumn is null ? Array.Empty<string>() : new[] { tenantColumn }))
+        foreach (var name in request.ProjectedColumns.Select(c => CatalogColumn(targetTable, c)).Concat(joinKeys).Concat(Array.Empty<string>()))
         {
             if (!projected.Contains(name, StringComparer.OrdinalIgnoreCase))
             {
@@ -182,13 +182,6 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
         }
 
         sb.Append(')');
-
-        if (tenantColumn != null)
-        {
-            // A tenanted target is always restricted to the caller's tenant in the database, whatever the row policy says.
-            sb.Append(" AND ").Append(dialect.QuoteIdentifier(tenantColumn)).Append(" = ").Append(dialect.FormatParameterMarker(TenantParameter));
-            parameters.Add(dialect.FormatParameterName(TenantParameter));
-        }
 
         return (sb.ToString(), parameters);
     }

@@ -293,8 +293,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
         foreach (var table in virtualFiltered)
         {
             if (table.Table.IsActive &&
-                !inScopeIds.Contains(table.Identifier) &&
-                (string.IsNullOrWhiteSpace() || string.Equals(StringComparison.OrdinalIgnoreCase)))
+                !inScopeIds.Contains(table.Identifier))
             {
                 candidates.Add(table);
             }

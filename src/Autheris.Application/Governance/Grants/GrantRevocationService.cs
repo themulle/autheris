@@ -94,10 +94,6 @@ public sealed class GrantRevocationService : IGrantRevocationService
 
     public async Task<GrantRevocationResult> RevokeAllForSubjectAsync(Sid subject, string reason, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace() || TenantId.IsReserved())
-        {
-            throw new ArgumentException("A valid tenant is required.", nameof());
-        }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(subject.Value);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);

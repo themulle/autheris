@@ -126,7 +126,7 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
         }
 
         var userSid = principal.GetUserSid();
-        if (string.IsNullOrWhiteSpace() || (userSid is null && !isAppOnly))
+        if ((userSid is null && !isAppOnly))
         {
             return ContainerVisibilitySnapshot.Unavailable(isGovernance, isItAdmin);
         }
@@ -145,11 +145,11 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
                 var startGlobalGen = Volatile.Read(ref _globalGeneration);
                 var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
                 var epoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
-                var key = new CacheKey(tenantKey, subjectKey, isGovernance, isItAdmin, groupsComplete, epoch);
+                var key = new CacheKey(subjectKey, isGovernance, isItAdmin, groupsComplete, epoch);
 
                 if (_cache.TryGet(key, out var cached))
                 {
-                    if (!IsExpired(cached) && IsSameGeneration(tenantKey, startGlobalGen, startTenantGen))
+                    if (!IsExpired(cached) && IsSameGeneration(startGlobalGen, startTenantGen))
                     {
                         return cached.Snapshot;
                     }
@@ -158,7 +158,7 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
                 }
 
                 var entry = await LoadAsync(subjects, groupsComplete, isGovernance, isItAdmin, ct).ConfigureAwait(false);
-                if (!IsSameGeneration(tenantKey, startGlobalGen, startTenantGen))
+                if (!IsSameGeneration(startGlobalGen, startTenantGen))
                 {
                     if (attempt == 0)
                     {

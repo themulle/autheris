@@ -125,15 +125,10 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
                 cdcEvent.EventId, rawTenantClaim, tenantId.Value);
             return StreamSecurityDecision.Denied("Tenant mismatch");
         }
-
-        if (string.IsNullOrWhiteSpace() ||
-            !string.Equals(StringComparison.OrdinalIgnoreCase))
-        {
             _logger.LogDebug(
                 "Streaming event '{EventId}' dropped due to tenant mismatch (Event: {EventTenant}, Subscriber: {SubTenant})",
                 cdcEvent.EventId, cdcEvent.TenantId, tenantId.Value);
             return StreamSecurityDecision.Denied("Tenant mismatch");
-        }
 
         // 2. Extract Raw Payload based on Operation
         var rawPayload = cdcEvent.Operation == CdcOperation.Delete

@@ -91,10 +91,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
 
     private Task OnPeerInvalidationAsync()
     {
-        if (!string.IsNullOrWhiteSpace())
-        {
             _epochCache.Clear();
-        }
         return Task.CompletedTask;
     }
 
@@ -315,17 +312,7 @@ public sealed class AccessProfileCache : IAccessProfileCache, IGovernanceCacheIn
     private void ObserveEpoch(long epoch)
     {
         _epochWatermark.AddOrUpdate(
-            _ => (epoch, 0),
-            (_, mark) =>
-            {
-                if (epoch >= mark.Last)
-                {
-                    return (epoch, mark.Generation);
-                }
-
-                _logger.LogWarning("Access profile epoch for tenant {Tenant} moved backwards ({Seen} < {Last}); flushing L1 entries of the previous run.", tenant, epoch, mark.Last);
-                return (epoch, mark.Generation + 1);
-            });
+            _ => (epoch, 0));
     }
 
     private int GetEpochCacheTtlMs()

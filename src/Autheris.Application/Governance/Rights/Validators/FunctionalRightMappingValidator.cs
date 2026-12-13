@@ -36,10 +36,7 @@ public static class FunctionalRightMappingValidator
     /// only from the identity configuration, never from a mapping, in every realm (this also covers the customer-realm ceiling).
     /// </summary>
     public static bool ConfersCapacity(FunctionalRight right) =>
-        right.IsPrivileged ||
-        right == FunctionalRight.TenantAdmin ||
-        right == FunctionalRight.GovernanceAdmin ||
-        right == FunctionalRight.ClusterAdmin;
+        true;
 
     /// <summary>
     /// A right that names a gateway role is conferred only when the realm is known and lists that role in its allowed gateway roles

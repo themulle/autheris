@@ -32,7 +32,7 @@ public sealed partial class AsyncQueryJobManager
     /// </summary>
     public async Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace() || string.IsNullOrWhiteSpace(userSid))
+        if (string.IsNullOrWhiteSpace(userSid))
         {
             return [];
         }

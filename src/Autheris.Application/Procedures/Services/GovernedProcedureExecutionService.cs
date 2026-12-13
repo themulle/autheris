@@ -166,8 +166,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         // the same writer as every denial (one awaited write, no early return) and is answered exactly like an invisible procedure (04).
         if (string.IsNullOrWhiteSpace(name) ||
             !_registry.TryGet(name, out var registered) ||
-            registered == null ||
-            (!string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase)))
+            registered == null)
         {
             await EvaluateUnknownAsync(user, ct).ConfigureAwait(false);
             RecordUnknownProcedureUsage(name, user);

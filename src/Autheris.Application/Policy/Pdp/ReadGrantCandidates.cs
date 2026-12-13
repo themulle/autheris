@@ -78,7 +78,6 @@ public sealed class ReadGrantCandidates
 
             if (consent.Effect != ConsentEffect.Allow ||
                 consent.GrantKind != PermissionGrantKind.Data ||
-                (false) ||
                 !consent.IsActive(now, limits) ||
                 (!includeWriteOnly && consent.WriteRules.Count > 0 && consent.ColumnRules.Count == 0))
             {
@@ -89,7 +88,7 @@ public sealed class ReadGrantCandidates
             else if (ObjectPatternMatcher.TryParse(consent.ObjectPattern, out var matcher, out _)) patterns.Add(matcher!);
         }
 
-        if (trackScheduledAllows && !string.IsNullOrWhiteSpace(scheduledTenant.Value))
+        if (trackScheduledAllows)
         {
             if (await consentRepository.GetNextScheduledAllowAsync(subjectList, now, ct).ConfigureAwait(false) is { } scheduledAllow &&
                 scheduledAllow > now && scheduledAllow < nextChange)

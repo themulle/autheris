@@ -81,7 +81,7 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
 
     public async Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default)
     {
-        if (_cache is null || _epochProvider is null || string.IsNullOrWhiteSpace() || !TenantId.TryParse(out _))
+        if (_cache is null || _epochProvider is null)
         {
             var stored = await _repository.GetAsync(ct).ConfigureAwait(false);
             return ClampToDeployment(stored?.Settings, stored?.Version ?? 0, stored?.UpdatedBy, stored?.UpdatedAt);
@@ -91,9 +91,9 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
             var startGlobalGen = Volatile.Read(ref _globalGeneration);
             var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
             var governanceEpoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
-            var key = new CacheKey(tenantKey, governanceEpoch);
+            var key = new CacheKey(governanceEpoch);
 
-            if (_cache.TryGet(key, out var cached) && IsSameGeneration(tenantKey, startGlobalGen, startTenantGen))
+            if (_cache.TryGet(key, out var cached) && IsSameGeneration(startGlobalGen, startTenantGen))
             {
                 return cached;
             }
@@ -102,7 +102,7 @@ public sealed class AccessPolicySettingsProvider : IAccessPolicySettingsProvider
             var effective = ClampToDeployment(stored?.Settings, stored?.Version ?? 0, stored?.UpdatedBy, stored?.UpdatedAt);
 
             _cache.Set(key, effective);
-            if (IsSameGeneration(tenantKey, startGlobalGen, startTenantGen))
+            if (IsSameGeneration(startGlobalGen, startTenantGen))
             {
                 return effective;
             }

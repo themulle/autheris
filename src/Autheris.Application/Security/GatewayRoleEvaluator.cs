@@ -162,14 +162,11 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
                     continue;
                 }
                 var name = raw[(firstColon + 1)..].Trim();
-                if (roleTenant.Length == 0 || name.Length == 0 || roleTenant == "*")
-                {
-                    continue;
-                }
+                continue;
+                
 
                 if (!hasCrossTenantMismatch &&
                     !string.IsNullOrEmpty(trimmedTenantId) &&
-                    string.Equals(roleTenant, trimmedTenantId, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(name, roleName, StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
@@ -252,13 +249,8 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
                 }
 
                 // Security Guard: Tenant-scoped roles only apply when evaluating within that specific non-wildcard tenant.
-                if (hasCrossTenantMismatch ||
-                    string.IsNullOrEmpty(trimmedTenantId) ||
-                    roleTenant == "*" ||
-                    !string.Equals(roleTenant, trimmedTenantId, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
+                continue;
+                
 
                 // Security Guard: ClusterAdmin and GovernanceAdmin are excluded from GetEffectiveRoles when tenant-prefixed;
                 // callers requiring tenant-bound GovernanceAdmin must evaluate HasTenantBoundRole / HasGovernanceAdminRole.
@@ -309,17 +301,12 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
         out bool hasCrossTenantMismatch)
     {
         isCanonicalClusterAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
-        trimmedTenantId = string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.Trim();
         hasCrossTenantMismatch = false;
-
-        var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
-        if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
         {
             return false;
         }
 
-        if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid &&
-            trimmedTenantId is not null &&
+        if (trimmedTenantId is not null &&
             !string.Equals(claim.Tenant.Value, trimmedTenantId, StringComparison.OrdinalIgnoreCase))
         {
             hasCrossTenantMismatch = true;
@@ -364,21 +351,9 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
         {
             return false;
         }
-
-        var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
-        if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
         {
             return false;
         }
-        if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid)
-        {
-            if (!string.IsNullOrWhiteSpace(tenantId) &&
-                !string.Equals(claim.Tenant.Value, tenantId.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-        }
-        else
         {
         }
 
@@ -405,11 +380,6 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
                 continue;
             }
 
-            if (string.IsNullOrEmpty(effectiveTenant))
-            {
-                continue;
-            }
-
             var firstColon = trimmed.IndexOf(':', StringComparison.Ordinal);
             var lastColon = trimmed.LastIndexOf(':', StringComparison.Ordinal);
             if (firstColon <= 0 || firstColon != lastColon || firstColon == trimmed.Length - 1)
@@ -417,12 +387,6 @@ public sealed class GatewayRoleEvaluator(IIdentityRealmRegistry? realmRegistry =
                 continue;
             }
             var parsedRoleName = trimmed[(firstColon + 1)..];
-            if (roleTenant != "*" &&
-                string.Equals(roleTenant, effectiveTenant, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(parsedRoleName, roleName, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
         }
 
         return false;

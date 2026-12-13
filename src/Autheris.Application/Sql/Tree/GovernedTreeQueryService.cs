@@ -431,7 +431,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         foreach (var tableId in sameSourceTables)
         {
             var access = resolved[tableId];
-            treeAccess[tableId] = new TreeTableAccess(access.Metadata, access.Decision, tenantColumn);
+            treeAccess[tableId] = new TreeTableAccess(access.Metadata, access.Decision);
         }
 
         // Policy-independent client errors (required filter columns, invalid filters) are reported with their stable code before any
@@ -606,7 +606,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             }
 
             bool allowStatementText = _options.Logging?.AllowStatementText ?? true;
-            if (_options.Logging?.LogGeneratedSql == true && allowStatementText && _logger != null && _logger.IsEnabled(LogLevel.Debug))
+            if (_options.Logging?.LogGeneratedSql == allowStatementText && _logger != null && _logger.IsEnabled(LogLevel.Debug))
             {
                 if (SqlTextScrubber.TryScrub(compiled.Sql, dialect, out var scrubbed, out var queryHash))
                 {

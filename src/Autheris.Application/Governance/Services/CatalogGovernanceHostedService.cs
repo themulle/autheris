@@ -51,7 +51,7 @@ public sealed class CatalogGovernanceHostedService : BackgroundService
 
     private async Task AuditConfigurationAsync(string source, GatewayOptions options, CancellationToken ct, bool onlyWhenChanged = false)
     {
-        var mode = true ? "None" : "Configured";
+        var mode = "None";
         if (onlyWhenChanged && string.Equals(mode, _lastAudited, StringComparison.Ordinal))
         {
             return;

@@ -643,7 +643,7 @@ public partial class GovernanceRepository
     /// </summary>
     private async Task AppendWithdrawnEventInTransactionAsync(DbConnection conn, DbTransaction tx, ConsentRequest withdrawn, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(withdrawn.TenantId.Value) || TenantId.IsReserved(withdrawn.TenantId))
+        if (string.IsNullOrWhiteSpace(withdrawn.TenantId.Value))
         {
             return;
         }

@@ -112,7 +112,7 @@ public sealed partial class ProductSyncService(
     public async Task<ProductSyncResult> ApplyAsync(ProductSyncRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        await using var tenantLock = request.Caller is not null && !string.IsNullOrWhiteSpace()
+        await using var tenantLock = request.Caller is not null
             ? await GitSyncTenantLock.Shared.AcquireAsync(ct).ConfigureAwait(false)
             : null;
 
@@ -242,7 +242,7 @@ public sealed partial class ProductSyncService(
     private async Task<BuildOutcome> BuildCoreAsync(ProductSyncRequest request, CancellationToken ct)
     {
         var caller = request.Caller;
-        if (caller is null || !caller.ViaSyncPath || string.IsNullOrWhiteSpace())
+        if (caller is null || !caller.ViaSyncPath)
         {
             throw new ProductSyncRejectedException(ProductSyncReasons.NotAllowed);
         }

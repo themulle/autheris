@@ -54,14 +54,6 @@ public static class DiscoveryCallerGate
                 "A non-anonymous authenticated subject SID is required for catalog discovery.");
         }
 
-        if (string.IsNullOrWhiteSpace())
-        {
-            throw new DiscoveryStatusException(
-                DiscoveryFailureKind.Unauthenticated,
-                "UNAUTHORIZED",
-                "A resolved tenant is required for catalog discovery.");
-        }
-
         settings = discoveryOptions.Discovery ?? new CatalogDiscoverySettings();
         var (requiredRoles, requiredScopes) = ResolveRequirements(settings);
 

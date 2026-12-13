@@ -30,7 +30,7 @@ public static class ProductSource
     public static bool TryParse(TableIdentifier id, out string schema, out string name)
     {
         schema = name = string.Empty;
-        if (!IsProductSource(id.Domain) || string.IsNullOrWhiteSpace() ||
+        if (!IsProductSource(id.Domain) ||
             !string.Equals(id.Schema, SemanticVirtualTables.DomainSchema(), StringComparison.OrdinalIgnoreCase))
         {
             return false;

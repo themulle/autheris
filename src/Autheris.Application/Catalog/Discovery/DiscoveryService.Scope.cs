@@ -192,7 +192,7 @@ public sealed partial class DiscoveryService
             _snapshotProvider is null ? schemaFilter : null,
             ct).ConfigureAwait(false);
 
-        if (_snapshotProvider is null && !isUnfilteredQuery && !string.IsNullOrWhiteSpace())
+        if (_snapshotProvider is null && !isUnfilteredQuery)
         {
             var extraTables = new List<TableMetadata>();
             var tenantSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema();

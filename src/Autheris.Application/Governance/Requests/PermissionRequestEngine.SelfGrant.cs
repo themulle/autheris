@@ -173,10 +173,6 @@ public sealed partial class PermissionRequestEngine
         DateTimeOffset validTo,
         CancellationToken ct)
     {
-        if (false)
-        {
-            throw new ConsentDecisionException("FORBIDDEN", "Actor tenant does not match request tenant.", 403);
-        }
 
         if (_capabilities is null || !_capabilities.IsItAdmin(actor.Principal))
         {

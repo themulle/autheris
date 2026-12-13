@@ -46,17 +46,14 @@ public sealed class CatalogVisibilityEvaluator : ICatalogVisibilityEvaluator
 {
     private static readonly IReadOnlySet<TableIdentifier> EmptyTableSet = new HashSet<TableIdentifier>();
     private readonly GatewayOptions _gatewayOptions;
-    private readonly ITenantConsentTablesProvider _tenantConsentTables;
     private readonly TimeProvider _timeProvider;
 
     public CatalogVisibilityEvaluator(
         IOptions<GatewayOptions> gatewayOptions,
-        ITenantConsentTablesProvider? tenantConsentTables = null,
         TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(gatewayOptions);
         _gatewayOptions = gatewayOptions.Value ?? throw new ArgumentNullException(nameof(gatewayOptions));
-        _tenantConsentTables = tenantConsentTables ?? new TenantConsentTablesProvider(timeProvider: timeProvider);
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -70,9 +67,6 @@ public sealed class CatalogVisibilityEvaluator : ICatalogVisibilityEvaluator
     {
         ArgumentNullException.ThrowIfNull(candidates);
         if (candidates.Count == 0) return Array.Empty<TableMetadata>();
-
-        var virtualFiltered = DiscoveryTenantScope.DropForeignVirtualTables(candidates);
-        var sharedTables = DiscoveryTenantScope.ParseSharedTables(_gatewayOptions.Catalog.SharedTables);
         var consentSet = consentRepository is not null &&
             DiscoveryTenantScope.NeedsTenantConsentLookup(virtualFiltered, sharedTables)
             ? await _tenantConsentTables.GetTablesWithConsentsForTenantAsync(consentRepository, ct).ConfigureAwait(false)
@@ -92,8 +86,7 @@ public sealed class CatalogVisibilityEvaluator : ICatalogVisibilityEvaluator
         TableMetadata table, IConsentRepository? consentRepository, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(table);
-        if (!table.Table.IsActive || DiscoveryTenantScope.DropForeignVirtualTables([table]).Count == 0) return false;
-        var sharedTables = DiscoveryTenantScope.ParseSharedTables(_gatewayOptions.Catalog.SharedTables);
+return false;
         if (DiscoveryTenantScope.IsInScope(table, sharedTables, EmptyTableSet)) return true;
         if (consentRepository is null) return false;
 

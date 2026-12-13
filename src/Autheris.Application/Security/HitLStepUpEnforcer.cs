@@ -147,8 +147,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         {
             return false;
         }
-
-        var resolved = !string.IsNullOrWhiteSpace() ? tenantId.Trim() : ResolveSafeTenantId(principal);
         return await IsTableStepUpRestrictedAsync(target.Table, target.Decision, target.Metadata, ct).ConfigureAwait(false);
     }
 

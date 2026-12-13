@@ -68,7 +68,7 @@ internal static class StructuredFilterKeyQueryBuilder
 
         if (where.Any(w => w.Contains(TenantParameter, StringComparison.Ordinal)))
         {
-            parameters.Add(new KeyValuePair<string, object>(TenantParameter));
+            parameters.Add(new KeyValuePair<string, object>());
         }
 
         var keys = filter.KeyColumns.Select(k => dialect.QuoteQualifiedColumn(k)).ToList();

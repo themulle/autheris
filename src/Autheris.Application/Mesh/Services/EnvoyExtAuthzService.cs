@@ -114,7 +114,7 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
         }
 
         // DT-A-3: a caller without a resolvable tenant (invalid claim, none, or selected by header) is denied, never given a default.
-        if (subject.TenantClaimInvalid || subject.ResolvedTenant is not { } tenantId || subject.TenantSelectedByHeader)
+        if (subject.TenantClaimInvalid || subject.TenantSelectedByHeader)
         {
             _logger.LogWarning("ext_authz denied: the caller has no claim-resolved tenant.");
             return EnvoyCheckResponse.Deny(403, "Forbidden: tenant unresolved.");
@@ -168,10 +168,10 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
         {
             var reason = decision.DeniedReasons.Count > 0
                 ? string.Join("; ", decision.DeniedReasons)
-                : $"Access to resource '{resourceName}' denied for subject '{principal}' in tenant '{tenantStr}'.";
+                : $"Access to resource '{resourceName}' denied for subject '{principal}' in tenant ''.";
 
             _logger.LogWarning("Envoy ext_authz DENIED: Subject '{Principal}', Tenant '{Tenant}', Resource '{Resource}', Method '{Method}' - Reason: {Reason}",
-                ForLog(principal), ForLog(tenantStr), ForLog(resourceName), ForLog(method), ForLog(reason));
+                ForLog(principal), ForLog(), ForLog(resourceName), ForLog(method), ForLog(reason));
 
             // Security review: the denied reasons describe policy internals; they stay in the log, the caller gets a generic message.
             return EnvoyCheckResponse.Deny(403, DeniedByPolicyMessage);
@@ -183,7 +183,7 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
         if (IsRestricted(decision))
         {
             _logger.LogWarning("Envoy ext_authz DENIED: Subject '{Principal}', Tenant '{Tenant}', Resource '{Resource}', Method '{Method}' - the decision requires row filtering or column restrictions that ext_authz cannot enforce. Reasons: {Reasons}",
-                ForLog(principal), ForLog(tenantStr), ForLog(resourceName), ForLog(method), ForLog(string.Join("; ", decision.DeniedReasons)));
+                ForLog(principal), ForLog(), ForLog(resourceName), ForLog(method), ForLog(string.Join("; ", decision.DeniedReasons)));
             return EnvoyCheckResponse.Deny(403, RestrictedMessage);
         }
 
@@ -193,7 +193,6 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
         {
             var snapshot = await _virtualFilters.GetAsync(ct).ConfigureAwait(false);
             var covering = snapshot.Profiles.FirstOrDefault(p =>
-                p.TenantId == tenantId &&
                 Autheris.Application.Policy.GranteeMatcher.MatchesRestriction(p.GranteeType, p.GranteeSid, userSid, subject.GroupSids) &&
                 ObjectPattern.Parse(p.Scope).MatchesObject(targetTable));
             if (covering != null)
@@ -205,7 +204,7 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
         }
 
         _logger.LogInformation("Envoy ext_authz ALLOWED: Subject '{Principal}', Tenant '{Tenant}', Resource '{Resource}'",
-            ForLog(principal), ForLog(tenantStr), ForLog(resourceName));
+            ForLog(principal), ForLog(), ForLog(resourceName));
 
         // SEC C-1: Do not leak raw CombinedRowFilterSql in header response
         return EnvoyCheckResponse.Allow(principal);

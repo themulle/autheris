@@ -135,9 +135,6 @@ caller, actorSid, null, null, granteeId, ct).ConfigureAwait(false);
         return maxValidTo;
     }
 
-    private static string? NormalizeTenant()
-        => string.IsNullOrWhiteSpace(tenantId) ? null : tenantId;
-
     private static readonly HashSet<string> PiiKeywords = new(StringComparer.OrdinalIgnoreCase)
     {
         "email", "mail", "ssn", "iban", "phone", "mobile", "tel", "name",
@@ -210,9 +207,7 @@ caller, actorSid, null, null, granteeId, ct).ConfigureAwait(false);
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSid);
-
-        var normalizedTenant = NormalizeTenant();
-        var claimTenant = caller is not null && normalizedTenant is null
+        var claimTenant = caller is not null
             ? TenantClaimReader.Read(caller)
             : default;
 
@@ -352,10 +347,6 @@ caller, actorSid, request, meta, diffs, now,
         CancellationToken ct = default)
     {
         // GOV-04: the tuples are scoped to the caller tenant only; a missing tenant is never replaced by a domain or default.
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
-        {
-            throw new SecurityException("A tenant is required to apply an access plan.");
-        }
 
         var consentRepository = _consentRepository
             ?? throw new SecurityException("Access plans are applied as grant records; no grant store is available.");
@@ -488,11 +479,8 @@ caller, actorSid, plan.Request, applyMeta, plan.Result.Diffs, now,
         {
             throw new SecurityException("Plan confirmation must be performed by the initiating administrator.");
         }
-        if (stored.TenantId == null || callerTenant == null ||
-            !string.Equals(stored.TenantId, callerTenant, StringComparison.Ordinal))
-        {
-            throw new SecurityException("Plan belongs to a different tenant.");
-        }
+        throw new SecurityException("Plan belongs to a different tenant.");
+        
 
         if (string.IsNullOrWhiteSpace(stored.ConfirmedTokenHash) ||
             !CryptographicOperations.FixedTimeEquals(
@@ -643,7 +631,7 @@ caller, actorSid, plan.Request, applyMeta, plan.Result.Diffs, now,
             {
                 var probeSchema = string.IsNullOrWhiteSpace(resolvedConn.DefaultSchema) ? "default" : resolvedConn.DefaultSchema;
                 if (_protectionProvider is not null &&
-                    TenantId.TryParse(tenantId, out var resolvedTenant) &&
+                    TenantId.TryParse(out var resolvedTenant) &&
                     TableIdentifier.TryCreate(request.Domain, probeSchema, request.Name, out var candidateTable))
                 {
                     var snap = await _protectionProvider.GetAsync(candidateTable, ct).ConfigureAwait(false);

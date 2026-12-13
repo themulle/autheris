@@ -190,10 +190,6 @@ public sealed class SeparationOfDutiesService(
         var members = new HashSet<Sid>(decider.GroupSids);
         if (request.RequestedGranteeType == GranteeType.Group && _groupStore is not null)
         {
-            if (string.IsNullOrWhiteSpace())
-            {
-                return SodDecision.Deny(SodViolationKind.SelfApproval, "Separation of duties violated: tenant context is required for group membership verification; denied fail-closed.");
-            }
 
             var realmId = ResolveRealmId(decider.Principal, decider.UserSid, decider, _realmRegistry);
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -297,8 +293,6 @@ ClaimsPrincipal? principal, Sid actorSid, SecurityPrincipalContext? callerContex
             return SodDecision.Deny(SodViolationKind.SelfApproval, "Separation of duties violated: a member of the requested target group cannot approve the request.");
 
         if (_groupStoreAccess is null) return SodDecision.Allow();
-        if (string.IsNullOrWhiteSpace())
-            return SodDecision.Deny(SodViolationKind.SelfApproval, "Separation of duties violated: tenant context is required for group membership verification; denied fail-closed.");
 
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (lookupKeys is { Count: > 0 })

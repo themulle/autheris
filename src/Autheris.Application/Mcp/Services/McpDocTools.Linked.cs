@@ -140,7 +140,7 @@ public static partial class McpDocTools
         string? column,
         CancellationToken ct)
     {
-        if (linkReader is null || sessionContext is null || string.IsNullOrWhiteSpace() ||
+        if (linkReader is null || sessionContext is null ||
             McpProtocolHandler.BuildPrincipalFromSession(sessionContext) is not { } principal ||
             !Autheris.Domain.Common.DatasetId.TryParse(dataset, out var tableId))
         {
@@ -178,7 +178,7 @@ public static partial class McpDocTools
         McpSessionContext? sessionContext,
         CancellationToken ct)
     {
-        if (linkReader is null || sessionContext is null || string.IsNullOrWhiteSpace() ||
+        if (linkReader is null || sessionContext is null ||
             McpProtocolHandler.BuildPrincipalFromSession(sessionContext) is not { } principal ||
             node["results"] is not JsonArray array)
         {

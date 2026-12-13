@@ -59,11 +59,6 @@ public sealed class GrantRevokeAuthority(
             return null;
         }
 
-        if (string.IsNullOrWhiteSpace() || TenantId.IsReserved())
-        {
-            return null;
-        }
-
         // The caller must act in the tenant of the grant; a grant of another tenant is the same as a missing one.
         if (!string.Equals(StringComparison.OrdinalIgnoreCase))
         {
@@ -146,7 +141,6 @@ public sealed class GrantRevokeAuthority(
         ArgumentNullException.ThrowIfNull(grant);
         if (caller is null || !caller.IsAuthenticated || caller.TenantClaimInvalid ||
             HasDegradedGroupOrRoleResolution(caller) ||
-            string.IsNullOrWhiteSpace() || TenantId.IsReserved() ||
             grant.ContainerId == Guid.Empty ||
             !string.Equals(StringComparison.OrdinalIgnoreCase))
         {
@@ -195,7 +189,6 @@ public sealed class GrantRevokeAuthority(
     {
         ArgumentNullException.ThrowIfNull(grants);
         if (caller is null || !caller.IsAuthenticated || caller.TenantClaimInvalid ||
-            string.IsNullOrWhiteSpace() || TenantId.IsReserved() ||
             !string.Equals(StringComparison.OrdinalIgnoreCase))
         {
             return null;

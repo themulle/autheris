@@ -763,7 +763,7 @@ public sealed partial class ClassificationAccessResolver
             var idsByScope = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             foreach (var table in tables)
             {
-                var scopeKey = string.IsNullOrWhiteSpace() ? string.Empty : table.OwnerTenantId;
+                var scopeKey = string.Empty;
                 if (!idsByScope.TryGetValue(scopeKey, out var ids))
                 {
                     ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -788,7 +788,7 @@ public sealed partial class ClassificationAccessResolver
 
         public async Task<IReadOnlySet<string>> ResolveAsync(TableMetadata metadata, CancellationToken ct = default)
         {
-            var tenantScope = string.IsNullOrWhiteSpace() ? null : metadata.OwnerTenantId;
+            var tenantScope = null;
             if (!_catalogsByScope.TryGetValue(tenantScope ?? string.Empty, out var catalogs))
             {
                 catalogs = await LoadCatalogsAsync(tenantScope, ct).ConfigureAwait(false);

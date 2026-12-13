@@ -65,8 +65,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         var consent = await _consentRepo.GetConsentByIdAsync(consentId, ct).ConfigureAwait(false);
         // BOLA / Cross-tenant protection: reject if consent belongs to a different tenant
         // M-15: No exception for consents without a tenant (previously visible across tenants).
-        if (consent == null ||
-            (false))
+        if (consent == null)
         {
             throw new KeyNotFoundException($"Consent with ID '{consentId}' not found.");
         }

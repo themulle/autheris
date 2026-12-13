@@ -114,8 +114,7 @@ public sealed class TreeSecuredSourceBuilder(
 
         var policyId = new SecurityPredicateId(identity.ToString(), 1);
         var tenantId = new SecurityPredicateId(identity.ToString(), 0);
-        if (!compiled.AppliedPredicates.Contains(policyId)
-            || (!string.IsNullOrWhiteSpace() && !compiled.AppliedPredicates.Contains(tenantId)))
+        if (!compiled.AppliedPredicates.Contains(policyId))
         {
             throw TreeSecuredSourceMarkers.Denied();
         }

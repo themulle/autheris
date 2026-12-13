@@ -118,7 +118,7 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
         TableIdentifier table,
         CancellationToken ct = default)
     {
-        if (!groupsComplete || subjects is null || subjects.Count == 0 || string.IsNullOrWhiteSpace())
+        if (!groupsComplete || subjects is null || subjects.Count == 0)
         {
             return UnmaskCoverage.None;
         }
@@ -131,11 +131,11 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
                 var startGlobalGen = Volatile.Read(ref _globalGeneration);
                 var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
                 var epoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
-                var key = new CacheKey(tenantKey, table, subjectKey, epoch);
+                var key = new CacheKey(table, subjectKey, epoch);
 
                 if (_cache.TryGet(key, out var cached))
                 {
-                    if (!IsExpired(cached) && IsSameGeneration(tenantKey, startGlobalGen, startTenantGen))
+                    if (!IsExpired(cached) && IsSameGeneration(startGlobalGen, startTenantGen))
                     {
                         return cached.Coverage;
                     }
@@ -144,7 +144,7 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
                 }
 
                 var entry = await LoadAsync(subjects, table, ct).ConfigureAwait(false);
-                if (!IsSameGeneration(tenantKey, startGlobalGen, startTenantGen))
+                if (!IsSameGeneration(startGlobalGen, startTenantGen))
                 {
                     if (attempt == 0)
                     {
@@ -198,8 +198,7 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
         {
             if (grant.GrantKind != PermissionGrantKind.Unmask
                 || grant.Effect != ConsentEffect.Allow
-                || !grant.IsActive(now, _grantLimits)
-                || !string.Equals(grant.TenantId.Value, StringComparison.Ordinal))
+                || !grant.IsActive(now, _grantLimits))
             {
                 continue;
             }

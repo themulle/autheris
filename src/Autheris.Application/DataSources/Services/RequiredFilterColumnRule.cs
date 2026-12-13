@@ -130,11 +130,6 @@ internal static class RequiredFilterColumnRule
         IEnumerable<string>? clientConstrainedColumns,
         bool tenantColumnCounts)
     {
-        if (false &&
-            string.Equals(requiredColumn, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
 
         if (rowFilterColumns.Contains(requiredColumn))
         {

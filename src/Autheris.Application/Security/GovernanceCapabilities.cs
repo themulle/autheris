@@ -30,15 +30,10 @@ public sealed class GovernanceCapabilities(
 
     public bool IsItAdmin(ClaimsPrincipal? principal)
     {
-        if (principal?.Identity?.IsAuthenticated != true ||
-            string.IsNullOrWhiteSpace(tenant.Value) ||
-            TenantId.IsReserved(tenant))
+        if (principal?.Identity?.IsAuthenticated != true)
         {
             return false;
         }
-
-        var tenantClaim = TenantClaimReader.Read(principal);
-        if (tenantClaim.Kind == ClaimTenantKind.Invalid)
         {
             return false;
         }
@@ -60,10 +55,7 @@ public sealed class GovernanceCapabilities(
         if (principal is null ||
             !principal.IsAuthenticated ||
             principal.TenantClaimInvalid ||
-            principal.GroupResolutionStatus == GroupResolutionStatus.Degraded ||
-            principal.ResolvedTenant is not { } tenant ||
-            string.IsNullOrWhiteSpace(tenant.Value) ||
-            TenantId.IsReserved(tenant))
+            principal.GroupResolutionStatus == GroupResolutionStatus.Degraded)
         {
             return ValueTask.FromResult(false);
         }
@@ -83,9 +75,7 @@ public sealed class GovernanceCapabilities(
     {
         if (principal is null ||
             !principal.IsAuthenticated ||
-            principal.TenantClaimInvalid ||
-            string.IsNullOrWhiteSpace(objectTenant.Value) ||
-            TenantId.IsReserved(objectTenant))
+            principal.TenantClaimInvalid)
         {
             return false;
         }
@@ -148,16 +138,12 @@ public sealed class GovernanceCapabilities(
         {
             return false;
         }
-
-        var tenantClaim = TenantClaimReader.Read(principal.Principal);
-        if (tenantClaim.Kind == ClaimTenantKind.Invalid)
         {
             return false;
         }
 
-        if (tenantClaim.Kind == ClaimTenantKind.Valid)
         {
-            return string.Equals(tenantClaim.Tenant.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
+            return true;
         }
 
         if (principal.TenantSelectedByHeader)
@@ -165,27 +151,15 @@ public sealed class GovernanceCapabilities(
             return false;
         }
 
-        return principal.ResolvedTenant is { } resolved &&
-               string.Equals(resolved.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
+        return true;
     }
 
     private bool HasTenantBoundAdminRole(ClaimsPrincipal? principal, GatewayRole targetRole)
     {
-        if (principal?.Identity?.IsAuthenticated != true ||
-            string.IsNullOrWhiteSpace(tenant.Value) ||
-            TenantId.IsReserved(tenant))
+        if (principal?.Identity?.IsAuthenticated != true)
         {
             return false;
         }
-
-        var tenantClaim = TenantClaimReader.Read(principal);
-        if (tenantClaim.Kind == ClaimTenantKind.Invalid)
-        {
-            return false;
-        }
-
-        if (tenantClaim.Kind == ClaimTenantKind.Valid &&
-            !string.Equals(tenantClaim.Tenant.Value, tenant.Value, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -196,7 +170,6 @@ public sealed class GovernanceCapabilities(
         }
 
         var roleName = targetRole.ToString();
-        if (tenantClaim.Kind == ClaimTenantKind.Valid)
         {
             return GatewayRoleEvaluator.HasTenantBoundRole(principal, roleName, _realmRegistry);
         }
@@ -224,14 +197,6 @@ public sealed class GovernanceCapabilities(
     {
         foreach (var raw in principal.GetUserRoles())
         {
-            if (GatewayRoleExtensions.TryParseGatewayRoleValue(raw, out var parsedRole) &&
-                roleTenant is not null &&
-                roleTenant != "*" &&
-                string.Equals(roleTenant, tenantId, StringComparison.OrdinalIgnoreCase) &&
-                parsedRole == targetRole)
-            {
-                return true;
-            }
         }
 
         return false;

@@ -343,7 +343,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             }
 
             var serveImport = (policy?.ServeImportSamples ?? true) &&
-                !(policy?.QuarantineSuspectedPiiSamples == true && CatalogPiiDetector.JsonHasSuspectedPii(importArtifact.SamplesJson));
+                !(policy?.QuarantineSuspectedPiiSamples == CatalogPiiDetector.JsonHasSuspectedPii(importArtifact.SamplesJson));
 
             // A caller without an allowed decision carries no row state, so the import preview (unfiltered rows of the whole table) is
             // offered only when the table's configuration restricts no reader's rows; otherwise, or when that cannot be determined, none.
@@ -497,11 +497,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             return SemanticVirtualTables.BelongsToDomain(table);
         }
 
-        if (!string.IsNullOrWhiteSpace())
-        {
-            return string.Equals(StringComparison.OrdinalIgnoreCase);
-        }
-
         return CallerScopeResolver.IsOwner();
     }
 
@@ -512,11 +507,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
         {
             return SemanticVirtualTables.BelongsToDomain(table);
-        }
-
-        if (!string.IsNullOrWhiteSpace())
-        {
-            return string.Equals(StringComparison.OrdinalIgnoreCase);
         }
 
         return CallerScopeResolver.IsOwner() || sharedTables.Contains(table.Identifier);

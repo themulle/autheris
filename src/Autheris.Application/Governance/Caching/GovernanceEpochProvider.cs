@@ -129,11 +129,6 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
         }
     }
 
-    private static string RequireValidTenant() =>
-        !string.IsNullOrWhiteSpace() && TenantId.TryParse(out _)
-            ? tenant.Value
-            : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof());
-
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)

@@ -215,10 +215,6 @@ public sealed class RoleResolver : IRoleResolver
 
     private async Task<string> BuildCacheKeyAsync(ResolvedIdentity identity, IdentityRealm realm, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace())
-        {
-            return string.Empty;
-        }
 
         if (realm.Provisioning != RealmProvisioningMode.Scim || _scimProvisioningStore is null)
         {

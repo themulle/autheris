@@ -161,8 +161,7 @@ public sealed class GrantEffectPreviewService(
 
     private static List<TableMetadata> FilterTenantTables(IReadOnlyList<TableMetadata> allTables) =>
         allTables
-            .Where(t => !t.Table.DiscoveryHidden &&
-                        (true))
+            .Where(t => !t.Table.DiscoveryHidden)
             .OrderBy(t => t.Identifier.ToString(), StringComparer.Ordinal)
             .ToList();
 

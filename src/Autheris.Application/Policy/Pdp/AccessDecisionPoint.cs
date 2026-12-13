@@ -173,9 +173,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             return PreconditionDenied(table, "IDENTITY_INCOMPLETE", "Identity", null, "Access denied: caller identity is incomplete.");
         }
 
-        if (subject.TenantClaimInvalid
-            || subject.ResolvedTenant is not { Value: { Length: > 0 } resolvedTenant }
-            || string.IsNullOrWhiteSpace(resolvedTenant))
+        if (subject.TenantClaimInvalid)
         {
             return PreconditionDenied(table, "TENANT_UNRESOLVED", "Identity", null, "Access denied: tenant could not be resolved.");
         }
@@ -255,7 +253,6 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             {
                 ColumnRowPrefetch = request.ColumnRowPrefetch,
                 ConsentPrefetch = request.ConsentPrefetch,
-                TenantPolicyPrefetch = request.TenantPolicyPrefetch,
                 AllowOnly = request.AllowOnly
             };
 
@@ -539,7 +536,6 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                     {
                         ColumnRowPrefetch = rowPrefetch,
                         ConsentPrefetch = consentPrefetch,
-                        TenantPolicyPrefetch = policyPrefetch,
                         ProtectionPrefetch = protectionPrefetch
                     };
                     results[op].Add(await DecideAsync(req, ct).ConfigureAwait(false));
@@ -556,7 +552,6 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
     private async ValueTask<(
         Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch?,
         Autheris.Application.Policy.ConsentBatchPrefetch?,
-        Autheris.Application.Policy.TenantPolicyPrefetch?,
         Autheris.Application.Policy.ProtectionBatchPrefetch?)> PrefetchBlockAsync(
         SecurityPrincipalContext subject,
         IReadOnlyList<TableMetadata> block,
@@ -575,7 +570,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             ? await _policy.PrefetchColumnRowsAsync(block, ct).ConfigureAwait(false)
             : null;
 
-        if (!subject.IsAuthenticated || string.IsNullOrWhiteSpace(subject.TenantId.Value))
+        if (!subject.IsAuthenticated)
         {
             return (rowPrefetch, null, null, null);
         }
@@ -618,10 +613,9 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
         var allowed = new List<AllowOnlyDecision>(objects.Count);
         Autheris.Application.Policy.ConsentBatchPrefetch? consents = null;
-        Autheris.Application.Policy.TenantPolicyPrefetch? policyPrefetch = null;
         Autheris.Application.Policy.ProtectionBatchPrefetch? protectionPrefetch = null;
         var consentPrefetchEnabled = _policy != null && objects.Count > 1;
-        var gatePrefetchEnabled = _policy != null && objects.Count > 1 && !string.IsNullOrWhiteSpace(subject.TenantId.Value);
+        var gatePrefetchEnabled = _policy != null && objects.Count > 1;
         var protectionPrefetchEnabled = gatePrefetchEnabled && _protectionProvider is not null;
         var sinceLoad = 0;
         var maxHalfAge = Autheris.Application.Policy.ConsentBatchPrefetch.MaxAge / 2;
@@ -660,7 +654,6 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             var request = new AccessRequest(subject, obj, AccessOperation.Discover, AccessTransport.Discovery)
             {
                 ConsentPrefetch = consents,
-                TenantPolicyPrefetch = policyPrefetch,
                 ProtectionPrefetch = protectionPrefetch,
                 AllowOnly = true
             };
@@ -671,30 +664,11 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
         return allowed;
     }
 
-    private async ValueTask<Autheris.Application.Policy.TenantPolicyPrefetch?> PrefetchTenantPolicyAsync(
-        CancellationToken ct)
-    {
-        if (_accessPolicySettings is null || string.IsNullOrWhiteSpace(tenantId.Value))
-        {
-            return null;
-        }
-
-        try
-        {
-            return await Autheris.Application.Policy.TenantPolicyPrefetch.LoadAsync(
-                _accessPolicySettings, _timeProvider.GetUtcNow(), ct).ConfigureAwait(false);
-        }
-        catch (Exception) when (!ct.IsCancellationRequested)
-        {
-            return null;
-        }
-    }
-
     private async ValueTask<Autheris.Application.Policy.ProtectionBatchPrefetch?> PrefetchProtectionAsync(
         IReadOnlyList<TableMetadata> block,
         CancellationToken ct)
     {
-        if (_protectionProvider is null || string.IsNullOrWhiteSpace(tenantId.Value))
+        if (_protectionProvider is null)
         {
             return null;
         }
@@ -720,8 +694,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             _options.Value.IsConsentBypassed ||
             !subject.IsAuthenticated ||
             string.IsNullOrWhiteSpace(subject.UserSid.Value) ||
-            subject.GroupResolutionStatus != GroupResolutionStatus.Complete ||
-            string.IsNullOrWhiteSpace(subject.TenantId.Value))
+            subject.GroupResolutionStatus != GroupResolutionStatus.Complete)
         {
             return null;
         }

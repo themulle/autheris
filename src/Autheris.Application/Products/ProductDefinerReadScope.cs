@@ -70,12 +70,6 @@ internal sealed class ProductDefinerReadScope : IDisposable
             return false;
         }
 
-        if (!string.IsNullOrEmpty() &&
-            !string.Equals(StringComparison.Ordinal))
-        {
-            return false;
-        }
-
         if (ProductSource.IsProductSource(table.Identifier.Domain))
         {
             return false;

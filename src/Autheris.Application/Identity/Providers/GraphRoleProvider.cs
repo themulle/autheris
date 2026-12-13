@@ -135,9 +135,6 @@ public sealed class GraphRoleProvider : IRoleProvider
 
     public void ResetCircuitBreaker() => _breakers.Clear();
 
-    private static string TenantKey() =>
-        string.IsNullOrWhiteSpace() ? "__default__" : tenantId.Value;
-
     private static string? FirstClaimValue(IReadOnlyList<System.Security.Claims.Claim> claims, string type) =>
         claims.FirstOrDefault(c => string.Equals(c.Type, type, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(c.Value))?.Value;
 

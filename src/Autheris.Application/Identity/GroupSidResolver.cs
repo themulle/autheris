@@ -400,9 +400,7 @@ public sealed class GroupSidResolver : IGroupSidResolver
         CancellationToken ct)
     {
         var realmId = realm.Id;
-        var cacheKey = !string.IsNullOrWhiteSpace()
-            ? $"scim:te{epoch}:{scimUserKey}"
-            : string.Empty;
+        var cacheKey = $"scim:te{epoch}:{scimUserKey}";
         if (_roleCache is not null && cacheKey.Length > 0)
         {
             var cached = await _roleCache.GetAsync(realmId, cacheKey, ct).ConfigureAwait(false);

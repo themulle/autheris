@@ -45,7 +45,7 @@ public partial class GovernanceRepository
     /// </summary>
     private async Task<bool> IsContainerOwnerGroupInternalAsync(TableIdentifier table, Sid approverSid, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant) || string.IsNullOrWhiteSpace(approverSid.Value))
+        if (string.IsNullOrWhiteSpace(tenant.Value) || string.IsNullOrWhiteSpace(approverSid.Value))
         {
             return false;
         }

@@ -272,8 +272,7 @@ public sealed partial class AccessDecisionPoint
         }
 
         var authOpt = _options.Value.Plugins?.Auth;
-        if (authOpt?.Enabled == true
-            && authOpt.AllowAuthorizationHooks
+        if (authOpt?.Enabled == authOpt.AllowAuthorizationHooks
             && _authPluginHost != null
             && _authPluginHost.HasAuthorizationHooks)
         {
@@ -705,7 +704,7 @@ public sealed partial class AccessDecisionPoint
         }
 
         {
-            claims.Add(new Claim("tenant_id", resolvedTenant));
+            claims.Add(new Claim("tenant_id"));
         }
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "AccessDecisionPoint"));

@@ -36,14 +36,7 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
         ArgumentNullException.ThrowIfNull(definition);
         // A (re)registered declaration is always Pending until the validator confirms it (fail-closed).
         var entry = new RegisteredProcedure(definition, ProcedureState.Pending, null, null, null);
-        if (string.IsNullOrWhiteSpace())
-        {
             _items[definition.Name] = entry;
-        }
-        else
-        {
-            _tenantItems[KeyFor(definition.Name)] = entry;
-        }
     }
 
     public bool TryGet(string name, out RegisteredProcedure? procedure)
@@ -86,15 +79,11 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
 
     public IReadOnlyList<RegisteredProcedure> GetForTenant()
     {
-        if (string.IsNullOrWhiteSpace())
-        {
             return [.. _items.Values];
-        }
         var result = new List<RegisteredProcedure>(_items.Count);
         result.AddRange(_items.Values);
         foreach (var kv in _tenantItems)
         {
-            if (string.Equals(trimmedTenant, StringComparison.OrdinalIgnoreCase))
             {
                 result.Add(kv.Value);
             }
@@ -209,8 +198,6 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
 
     private bool TryUpdate(ProcedureDefinition expected, Func<RegisteredProcedure, RegisteredProcedure> update)
     {
-        if (string.IsNullOrWhiteSpace())
-        {
             while (_items.TryGetValue(expected.Name, out var current))
             {
                 if (!ReferenceEquals(current.Definition, expected))
@@ -225,7 +212,6 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
             }
 
             return false;
-        }
 
         var key = KeyFor(expected.Name);
         while (_tenantItems.TryGetValue(key, out var current))
