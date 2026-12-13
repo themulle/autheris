@@ -98,7 +98,7 @@ public sealed class AccessDecisionPointMigrationSecurityTests
         var service = new GovernedAggregationService(MetaRepo(), AuditRepo(), pdp);
         var task = (Task<TableAccessDecision>)typeof(GovernedAggregationService)
             .GetMethod("ResolveDecisionAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(service, [User(), new Sid(UserSidValue), Tenant, Meta(), query ?? new AggregationQuery(Orders), CancellationToken.None])!;
+            .Invoke(service, [User(), new Sid(UserSidValue), Meta(), query ?? new AggregationQuery(Orders), CancellationToken.None])!;
         return await task;
     }
 
@@ -113,7 +113,7 @@ public sealed class AccessDecisionPointMigrationSecurityTests
             new Dictionary<string, string> { ["model"] = "m" });
         var task = (Task<(TableAccessDecision Decision, bool HasMetricConsent)>)typeof(SemanticMetricQueryService)
             .GetMethod("ResolveMetricAndTableDecisionAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(service, [User(), new Sid(UserSidValue), Tenant, Meta(), new List<DbtMetric> { metric }, CancellationToken.None])!;
+            .Invoke(service, [User(), new Sid(UserSidValue), Meta(), new List<DbtMetric> { metric }, CancellationToken.None])!;
         return await task;
     }
 
@@ -348,7 +348,7 @@ public sealed class AccessDecisionPointMigrationSecurityTests
 
         // The contextHash is part of the real key; the fake keys on tenant, subject and table and ignores the hash on purpose so a
         // seeded entry would be served if the policy asked for it.
-        private static string Key(Sid sid, TableIdentifier table, string? hash) => $"{tenant.Value}|{sid.Value}|{table}";
+        private static string Key(Sid sid, TableIdentifier table, string? hash) => $"{sid.Value}|{table}";
 
         public Task<TableAccessDecision?> GetCachedDecisionAsync(Sid userSid, TableIdentifier table, string? contextHash = null, CancellationToken ct = default)
         {

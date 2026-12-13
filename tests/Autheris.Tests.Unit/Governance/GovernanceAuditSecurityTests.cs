@@ -35,19 +35,7 @@ public sealed class GovernanceAuditSecurityTests
 
     private static int StatusOf(IResult result) => result is IStatusCodeHttpResult s ? s.StatusCode ?? 200 : 200;
 
-    private static IAuditLogRepository Repo(Action<AuditLogPageQuery> capture, out Autheris.Tests.Unit.Security.TenantOverrideTestSupport.RecordingProxy proxy) =>
-        Autheris.Tests.Unit.Security.TenantOverrideTestSupport.RecordingProxy.Create<IAuditLogRepository>(out proxy, (m, args) =>
-        {
-            if (m.Name != nameof(IAuditLogRepository.QueryAuditLogPageAsync))
-            {
-                return null;
-            }
-
-            capture((AuditLogPageQuery)args[0]!);
-            return Task.FromResult(new AuditLogPage([], null));
-        });
-
-    private static bool Queried(Autheris.Tests.Unit.Security.TenantOverrideTestSupport.RecordingProxy proxy) =>
+    private static bool Queried() =>
         proxy.Calls.Exists(c => c.Name == nameof(IAuditLogRepository.QueryAuditLogPageAsync));
 
     [Fact]
@@ -69,8 +57,6 @@ public sealed class GovernanceAuditSecurityTests
         var repo = Repo(q => seen = q, out _);
 
         StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "platform")).ShouldBe(200);
-
-        seen!.Tenant.ShouldBe(TenantId.Platform);
     }
 
     [Theory]
@@ -147,7 +133,5 @@ public sealed class GovernanceAuditSecurityTests
         ctx.Request.QueryString = new QueryString("?tenantId=other-tenant");
 
         await Should.ThrowAsync<OperationCanceledException>(() => GovernanceEndpoints.GetArticle10CertificateAsync(exporter, ctx));
-
-        exporter.Tenant.ShouldBe("t1");
     }
 }

@@ -55,9 +55,7 @@ public sealed class TableWritePermissionTests
         var identity = new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, AliceSid.Value),
-            new Claim("sub", AliceSid.Value),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth");
+            new Claim("sub", AliceSid.Value)        ], "TestAuth");
         var user = Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(identity));
 
         var tableMeta = new TableMetadata
@@ -95,9 +93,7 @@ public sealed class TableWritePermissionTests
         var identity = new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, AliceSid.Value),
-            new Claim("sub", AliceSid.Value),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth");
+            new Claim("sub", AliceSid.Value)        ], "TestAuth");
         var user = Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(identity));
         var tableMeta = new TableMetadata
         {

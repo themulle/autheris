@@ -68,7 +68,7 @@ public sealed class CrossSourceOptionsValidatorTests
     {
         Validate(new GatewayOptions { DuckDbOlap = new DuckDbOlapOptions { MaxStagedRowsPerTable = 0 } }).Failed.ShouldBeTrue();
         Validate(new GatewayOptions { DuckDbOlap = new DuckDbOlapOptions { MaxConcurrentQueries = 0 } }).Failed.ShouldBeTrue();
-        Validate(new GatewayOptions { DuckDbOlap = new DuckDbOlapOptions { MaxConcurrentQueriesPerTenant = 0 } }).Failed.ShouldBeTrue();
+        Validate(new GatewayOptions { DuckDbOlap = new DuckDbOlapOptions { } }).Failed.ShouldBeTrue();
         Validate(new GatewayOptions { DuckDbOlap = new DuckDbOlapOptions { MaxThreads = 9 } }).Failed.ShouldBeTrue();
         Validate(new GatewayOptions { DuckDbOlap = new DuckDbOlapOptions { MaxMemory = "lots" } }).Failed.ShouldBeTrue();
         Validate(new GatewayOptions { DuckDbOlap = new DuckDbOlapOptions { MaxTempDirectorySize = "1 bucket" } }).Failed.ShouldBeTrue();

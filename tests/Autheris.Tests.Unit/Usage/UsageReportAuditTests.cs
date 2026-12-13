@@ -42,7 +42,6 @@ public sealed class UsageReportAuditTests
         ctx.Response.Headers.CacheControl.ToString().ShouldBe("no-store");
         harness.Audit.Entries.Count.ShouldBe(1);
         harness.Audit.Entries[0].EventType.ShouldBe(AuditEventTypes.UsageReportRead);
-        harness.Audit.Entries[0].TenantId.Value.ShouldBe("tenant-a");
     }
 
     [Fact]
@@ -126,7 +125,7 @@ public sealed class UsageReportAuditTests
             {
                 new(ClaimTypes.PrimarySid, sid),
                 new("sub", sid),
-                new("tenant_id", tenantId),
+                new("tenant_id"),
                 new(ClaimTypes.Role, role)
             };
             var ctx = new DefaultHttpContext

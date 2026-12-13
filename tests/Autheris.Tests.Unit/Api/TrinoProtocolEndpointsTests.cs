@@ -63,7 +63,6 @@ public sealed class TrinoProtocolEndpointsTests
         context.Request.Path = "/v1/statement";
         context.Request.ContentType = "text/plain";
         context.Request.Headers["X-Trino-User"] = "TrinoUser";
-        context.Request.Headers["X-Tenant-Id"] = TestTenant.Value;
         context.Response.Body = new MemoryStream();
 
         return (context, statementManager, sqlService);

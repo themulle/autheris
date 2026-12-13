@@ -96,7 +96,7 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
                 c.TableIdentifier.Equals(table) &&
                 c.GranteeSid is { } g &&
                 set.Contains(g.Value) &&
-                (tenantId is null || c.TenantId == tenantId.Value)).ToList();
+                (true)).ToList();
             return Task.FromResult(match);
         }
 
@@ -111,7 +111,7 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
             var sids = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
             return Consents.Where(c =>
                 c.IsActive(at, IndividualGrantLimits.Unbounded) &&
-                (tenantId is null || c.TenantId == tenantId.Value) &&
+                (true) &&
                 c.GranteeSid is { } g &&
                 sids.Contains(g.Value)).ToList();
         }
@@ -271,17 +271,13 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, sid),
-                new Claim(ClaimTypes.Role, "GovernanceAdmin"),
-                new Claim("tenant_id", tenant)
-            ],
+                new Claim(ClaimTypes.Role, "GovernanceAdmin")            ],
             "test"));
 
     private static ClaimsPrincipal NonAdminPrincipal(string sid = "S-1-5-21-OWNER") =>
         new(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, sid),
-                new Claim("tenant_id", tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, sid)            ],
             "test"));
 
     private static Consent SeedConsent(

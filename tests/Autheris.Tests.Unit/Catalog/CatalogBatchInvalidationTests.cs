@@ -36,13 +36,12 @@ public sealed class CatalogBatchInvalidationTests
 
         results.Count.ShouldBe(tableCount);
         invalidator.TableCalls.Count.ShouldBe(1, "one invalidation (and one broadcast) per chunk, not per table");
-        invalidator.TableCalls[0].Tenant.ShouldBeNull("catalog rows are not tenant-owned: the broadcast stays a full invalidation");
         invalidator.TableCalls[0].Tables.ShouldBe(batch.Select(t => t.Identifier), ignoreOrder: true);
     }
 
     private sealed class RecordingWriteInvalidator : IGovernanceWriteInvalidator
     {
-        public List<(TenantId? Tenant, IReadOnlyList<TableIdentifier> Tables)> TableCalls { get; } = [];
+        public List<IReadOnlyList<TableIdentifier>> TableCalls { get; } = [];
 
         public Task InvalidateTablesAsync(
             IEnumerable<TableIdentifier> tables,
@@ -50,7 +49,7 @@ public sealed class CatalogBatchInvalidationTests
             Action<string>? metadataInvalidator = null,
             CancellationToken ct = default)
         {
-            TableCalls.Add((tenant, tables.ToArray()));
+            TableCalls.Add(tables.ToArray());
             return Task.CompletedTask;
         }
 

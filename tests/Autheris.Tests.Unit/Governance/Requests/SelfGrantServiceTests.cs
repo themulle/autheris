@@ -122,7 +122,7 @@ public sealed class SelfGrantServiceTests
     {
         var h = new H();
         await h.Service.SelfGrantAsync(H.Command(H.Actor("user:it")));
-        h.Notifications.Messages.ShouldContain(m => m.EventType == AuditEventTypes.SelfGrant && m.TenantId == H.Tenant.Value);
+        h.Notifications.Messages.ShouldContain(m => m.EventType == AuditEventTypes.SelfGrant);
         h.DataApplier.Applied.ShouldBe(1);
     }
 

@@ -42,7 +42,7 @@ public sealed class DeputyRelationServiceTests
     private static IIdentityRealmRegistry Realms(params string[] ids) =>
         NullFake.Create<IIdentityRealmRegistry>((m, args) => m.Name switch
         {
-            nameof(IIdentityRealmRegistry.GetAllRealms) => (IReadOnlyList<IdentityRealm>)ids.Select(id => new IdentityRealm(id, IdentityRealmKind.Customer, TenantBindingSpecification.Fixed())).ToList(),
+            nameof(IIdentityRealmRegistry.GetAllRealms) => (IReadOnlyList<IdentityRealm>)ids.Select(id => new IdentityRealm(id, IdentityRealmKind.Customer)).ToList(),
             nameof(IIdentityRealmRegistry.TryGetRealm) => ids.Contains((string)args![0]!),
             _ => NullFake.UseDefault
         });
@@ -71,7 +71,7 @@ public sealed class DeputyRelationServiceTests
 
         _relations.Rows.ShouldContain(other);
         _relations.Rows.ShouldContain(foreign);
-        _relations.Rows.Count(r => r.Source == "hr" && r.TenantId == TenantA).ShouldBe(1);
+        _relations.Rows.Count(r => r.Source == "hr").ShouldBe(1);
 
         var again = await service.ReconcileAsync(SyncIdentity(), true, "hr", [Entry("1", Alice, Bob, toDays: 20)], dryRun: false);
         (again.Created.Count + again.Updated.Count + again.Ended.Count).ShouldBe(0, "reconciliation is idempotent");
@@ -106,7 +106,6 @@ public sealed class DeputyRelationServiceTests
         updated.RootElement.GetProperty("externalId").GetString().ShouldBe("1");
         updated.RootElement.GetProperty("before").GetProperty("validTo").GetDateTimeOffset().ShouldBe(Now.AddDays(10));
         updated.RootElement.GetProperty("after").GetProperty("validTo").GetDateTimeOffset().ShouldBe(Now.AddDays(30));
-        _relations.Audit[2].TenantId.ShouldBe(TenantA);
     }
 
     [Fact]
@@ -298,8 +297,6 @@ public sealed class DeputyRelationServiceTests
         (await service.EndAllForSubjectAsync(new Sid(Alice.Reference), "deprovisioned")).ShouldBe(1);
         (await service.EndAllForSubjectAsync(new Sid(Realm + "|" + Dave.ObjectSid), "deprovisioned")).ShouldBe(1);
         (await service.EndAllForSubjectAsync(new Sid(Dave.UserKey), "bare forms are ignored")).ShouldBe(0);
-
-        _relations.Rows.ShouldHaveSingleItem().TenantId.ShouldBe(TenantB);
         _relations.Audit.ShouldAllBe(a => a.EventType == AuditEventTypes.DeputyRelationEnded && a.ActorSid.Value == "SYSTEM:DEPROVISIONING");
     }
 

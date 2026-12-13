@@ -97,7 +97,6 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
         curatedPrincipal.Identity!.AuthenticationType.ShouldBe("McpAuth");
 
         curatedContext.UserSid.ShouldBe(new Sid("S-1-5-21-GOV-USER"));
-        curatedContext.TenantId.ShouldBe(new TenantId("tenant-a"));
         curatedContext.GroupSids.ShouldBe([new Sid("S-1-5-21-1-2-3-5001")]);
         curatedContext.Roles.ShouldContain("GovernanceAdmin");
         curatedContext.Roles.ShouldContain("ClusterAdmin");
@@ -156,11 +155,9 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
         gqlPrincipal.GetGroupSids().ShouldBeEmpty();
         gqlContext.UserSid.ShouldBe(new Sid("app-spn-42"));
         gqlContext.GroupSids.ShouldBeEmpty();
-        gqlContext.TenantId.ShouldBe(new TenantId("tenant-a"));
         gqlContext.IsGovernanceAdmin.ShouldBeFalse();
         gqlContext.IsClusterAdmin.ShouldBeFalse();
         approvalRepo.LastRequesterSid.ShouldBe(new Sid("app-spn-42"));
-        approvalRepo.LastTenantId.ShouldBe(new TenantId("tenant-a"));
     }
 
     [Fact]

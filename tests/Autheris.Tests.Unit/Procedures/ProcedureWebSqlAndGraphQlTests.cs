@@ -48,7 +48,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         {
             new(ClaimTypes.PrimarySid, sid),
             new("sub", sid),
-            new("tid", TestTenant.Value)
+            new("tid")
         };
         var identity = new ClaimsIdentity(claims, "TestAuth");
         if (readOnly)
@@ -149,7 +149,6 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
             RequestServices = sp,
             User = user ?? AuthenticatedUser()
         };
-        ctx.Items["TenantId"] = TestTenant;
         ctx.Request.Method = HttpMethods.Post;
         ctx.Request.ContentType = "application/json";
         ctx.Request.QueryString = new QueryString(queryString);
@@ -460,7 +459,6 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         fakeProc.CallCount.ShouldBe(1);
         fakeProc.LastProcedureName.ShouldBe("get_orders");
         fakeProc.LastTransport.ShouldBe(ProcedureCallTransport.Unspecified);
-        fakeProc.LastTenantId.ShouldBe(TestTenant);
         fakeProc.LastInputs!["customer_id"].ShouldBe(42);
         fakeProc.LastInputs!["status"].ShouldBe("open");
         fakeProc.LastInputs!["limit"].ShouldBe(10);
@@ -576,7 +574,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
     // ---------- Lightweight Hand-Rolled Fakes ----------
 
     private sealed class FakeProcedureExecutionService(
-        Func<string, IReadOnlyDictionary<string, object?>?, ClaimsPrincipal, TenantId, Task<GovernedProcedureResult>> handler)
+        Func<string, IReadOnlyDictionary<string, object?>?, ClaimsPrincipal, Task<GovernedProcedureResult>> handler)
         : IProcedureExecutionService
     {
         public int CallCount { get; private set; }
@@ -594,7 +592,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
             LastProcedureName = name;
             LastInputs = rawInputs;
             LastTransport = ProcedureCallScope.Transport;
-            return handler(name, rawInputs, user, tenantId);
+            return handler(name, rawInputs, user);
         }
 
         public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default) =>

@@ -388,7 +388,6 @@ public sealed class BoundedRowWriteIdempotencyTests
                 TableName = "report_params",
                 IsActive = true
             },
-            TenantColumnName = "tenant_id",
             PrimaryKeyColumns = ["param_id"],
             Columns =
             [
@@ -475,7 +474,7 @@ public sealed class BoundedRowWriteIdempotencyTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, AliceSid),
-            new("tenant_id", TenantA.Value),
+            new("tenant_id"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
         };
@@ -538,7 +537,7 @@ public sealed class BoundedRowWriteIdempotencyTests
     private sealed class SinglePolicyRepository(TableWritePolicy policy) : ITableWritePolicyRepository
     {
         public Task<TableWritePolicy?> GetAsync(Guid tableId, CancellationToken ct = default) =>
-            Task.FromResult<TableWritePolicy?>(tenant == policy.Tenant && tableId == policy.TableId ? policy : null);
+            Task.FromResult<TableWritePolicy?>(tableId == policy.TableId ? policy : null);
         public Task<IReadOnlyList<TableWritePolicy>> ListAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableWritePolicy>>([policy]);
         public Task<TableWritePolicy> UpsertAsync(TableWritePolicy p, CancellationToken ct = default) => Task.FromResult(p);

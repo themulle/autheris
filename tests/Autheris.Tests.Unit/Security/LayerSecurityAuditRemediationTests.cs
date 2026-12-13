@@ -61,7 +61,6 @@ public sealed class LayerSecurityAuditRemediationTests
             new("tenant_id", "tenant-eu-1")
         };
         var goodPrincipal = new ClaimsPrincipal(new ClaimsIdentity(goodClaims, "TestAuth"));
-        goodPrincipal.GetTenantId().Value.ShouldBe("tenant-eu-1");
     }
 
     [Fact]

@@ -162,7 +162,7 @@ public sealed class CatalogCallerMigrationBatch4Tests
         new FakeDiscoveryOwnershipRepository(),
         new FakeDiscoveryArtifactStore(),
         new FakeAuditWriter(),
-        Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+        Options.Create(new GatewayOptions { }),
         Options.Create(new CatalogDiscoveryOptions()));
 
     private static CatalogCaller CallerOf() => DiscoveryTestBuilder.Caller(

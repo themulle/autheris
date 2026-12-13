@@ -213,7 +213,7 @@ public sealed class X1StartupTests
                 [Filter("p_bad", $"from main.orders o where [o].[name] = '{SecretValue}'")],
                 [])));
         var log = new CapturingLogger<DeniedTablesStartupReporter>();
-        var reporter = new DeniedTablesStartupReporter(tables, profiles, virtualFilters, Microsoft.Extensions.Options.Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }), log);
+        var reporter = new DeniedTablesStartupReporter(tables, profiles, virtualFilters, Microsoft.Extensions.Options.Options.Create(new GatewayOptions { }), log);
 
         await reporter.StartAsync(CancellationToken.None);
         await reporter.ExecuteTask!;   // the listing runs in the background

@@ -58,7 +58,6 @@ public sealed class WebSqlMaxOffsetBoundaryTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim("sub", sid),
-            new Claim("tenant_id", tenant),
         ], "TestAuth")));
 
     private static TableMetadata ItemsTable(IReadOnlyList<string>? primaryKey = null, string schema = "dbo", string source = "erp") => new()

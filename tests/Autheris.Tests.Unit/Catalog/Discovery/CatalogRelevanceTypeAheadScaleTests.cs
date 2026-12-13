@@ -511,7 +511,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
                 });
 
                 // A caller with many group grants: by default two of three tables are granted, the rest are discoverable without access.
-                if (ownerTenant == Tenant.Value && isGranted(i))
+                if (isGranted(i))
                 {
                     granted.Add(id);
                     consents.Active.Add(AllowConsent(id, now));
@@ -525,7 +525,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
 
             var repo = new CatalogSearchScale4500Tests.FakeTableRepo(tables);
             var pdp = new CountingPdp(granted, refDenied);
-            var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+            var gatewayOptions = Options.Create(new GatewayOptions { });
             var discoveryOptions = Options.Create(new CatalogDiscoveryOptions());
             var searchEngine = new CatalogSearchEngine(
                 new CatalogSearchScale4500Tests.NoopEmbeddingGenerator(),

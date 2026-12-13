@@ -40,7 +40,6 @@ public sealed class RealmRoleOriginTests
         new(
             id,
             kind,
-            TenantBindingSpecification.Fixed(),
             groupSource: groupSource,
             resolverChain: ["static-mapping"],
             provisioning: RealmProvisioningMode.None,

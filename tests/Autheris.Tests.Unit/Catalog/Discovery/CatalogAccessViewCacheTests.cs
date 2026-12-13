@@ -463,7 +463,7 @@ public sealed class CatalogAccessViewCacheTests
             accessViewCache: Cache);
 
         // Default plugin options: hooks enabled and allowed; whether hooks exist is the plugin host's answer.
-        private static GatewayOptions Gateway() => new() { Tenancy = TenancyShape.Multi.Options() };
+        private static GatewayOptions Gateway() => new() { };
 
         public CatalogCaller CallerOf(string sid, string[]? groups = null, string scopes = "Autheris.Catalog.Read")
         {
@@ -555,7 +555,7 @@ public sealed class CatalogAccessViewCacheTests
 
             var now = f.Time.GetUtcNow();
             var granted = f.Consents.Active.Any(c =>
-                c.Effect == ConsentEffect.Allow && c.TableIdentifier == table.Identifier && c.TenantId == subject.TenantId && c.IsActive(now, IndividualGrantLimits.Unbounded) &&
+                c.Effect == ConsentEffect.Allow && c.TableIdentifier == table.Identifier && c.IsActive(now, IndividualGrantLimits.Unbounded) &&
                 c.GranteeSid is { } g && (g == subject.UserSid || subject.GroupSids.Contains(g)));
             var denied = Deny.Contains(index) || (DenyFrom.TryGetValue(index, out var from) && now >= from);
             return granted && !denied

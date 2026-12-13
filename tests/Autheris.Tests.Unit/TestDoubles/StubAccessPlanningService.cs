@@ -10,7 +10,7 @@ namespace Autheris.Tests.Unit.TestDoubles;
 internal sealed class StubAccessPlanningService : IAccessPlanningService
 {
     public Func<string, string, string, Task<AdminConfirmPlanResult>>? OnConfirmPlan { get; init; }
-    public Func<AdminApplyAccessRequest, string, TenantId, ClaimsPrincipal?, Task<AdminApplyAccessResult>>? OnApplyAccess { get; init; }
+    public Func<AdminApplyAccessRequest, string, ClaimsPrincipal?, Task<AdminApplyAccessResult>>? OnApplyAccess { get; init; }
 
     public Task<AdminPlanAccessResult> PlanAccessAsync(
         AdminPlanAccessRequest request,
@@ -31,7 +31,7 @@ internal sealed class StubAccessPlanningService : IAccessPlanningService
         string adminSid,
         ClaimsPrincipal? caller = null,
         CancellationToken ct = default)
-        => OnApplyAccess is not null ? OnApplyAccess(request, adminSid, tenantId, caller) : throw new NotSupportedException();
+        => OnApplyAccess is not null ? OnApplyAccess(request, adminSid, caller) : throw new NotSupportedException();
 
     public Task<AdminPlanAccessResult> PlanAdminOperationAsync(
         string operation,

@@ -64,7 +64,6 @@ public sealed class GovernanceWriteInvalidatorTests
         logSet.ShouldContain("lake.sales.orders");
         (await epochs.GetCurrentEpochAsync(table)).ShouldBeGreaterThan(1L);
         notifier.Events.Count.ShouldBe(1);
-        notifier.Events[0].TenantId.ShouldBe("acme");
         notifier.Events[0].IsFullInvalidation.ShouldBeFalse();
         cacheTarget.Tenants.ShouldBe(["acme"]);
     }
@@ -97,7 +96,6 @@ public sealed class GovernanceWriteInvalidatorTests
         profileInvalidations.ShouldBe(["acme"]);
         notifier.Events.Count.ShouldBe(1);
         notifier.Events[0].Epoch.ShouldBe(17);
-        notifier.Events[0].TenantId.ShouldBe("acme");
         cacheTarget.Tenants.ShouldBe(["acme"]);
     }
 
@@ -141,7 +139,6 @@ public sealed class GovernanceWriteInvalidatorTests
         var invalidator = new GovernanceWriteInvalidator(changeNotifier: notifier, cacheInvalidators: () => [cacheTarget]);
 
         await invalidator.InvalidateTablesAsync(
-            TenantId.Platform,
             [new TableIdentifier("lake", "sales", "orders")]);
 
         notifier.Events.Count.ShouldBe(1);
@@ -196,7 +193,6 @@ public sealed class GovernanceWriteInvalidatorTests
             Status = "PENDING",
             RequestedAt = FixedNow.AddHours(-1),
             RequestedValidTo = FixedNow.AddDays(30),
-            TenantId = tenant,
             Version = 1,
             RequestKind = ConsentRequestKind.Data
         };
@@ -212,7 +208,6 @@ public sealed class GovernanceWriteInvalidatorTests
             Status = "PENDING",
             RequestedAt = FixedNow.AddHours(-1),
             RequestedValidTo = FixedNow.AddDays(30),
-            TenantId = tenant,
             Version = 1,
             RequestKind = ConsentRequestKind.ProfileAssignment,
             ProfileId = Guid.NewGuid()
@@ -238,7 +233,6 @@ public sealed class GovernanceWriteInvalidatorTests
                     RequestedAt = req.RequestedAt,
                     RequestedValidTo = req.RequestedValidTo,
                     DecidedAt = FixedNow,
-                    TenantId = req.TenantId,
                     Version = req.Version + 1,
                     RequestKind = req.RequestKind,
                     ProfileId = req.ProfileId
@@ -264,13 +258,12 @@ public sealed class GovernanceWriteInvalidatorTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, approver.Value),
-            new Claim("tenant_id", tenant.Value),
+            new Claim("tenant_id"),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
         var caller = new SecurityPrincipalContext
         {
             UserSid = approver,
-            TenantId = tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             Roles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
@@ -311,7 +304,6 @@ public sealed class GovernanceWriteInvalidatorTests
         await invalidator.InvalidateWideAsync(new TenantId("acme"), governanceEpoch: 9);
 
         observed.Count.ShouldBe(1);
-        observed[0].TenantId.ShouldBe("acme");
         observed[0].Epoch.ShouldBe(9);
     }
 
@@ -335,18 +327,18 @@ public sealed class GovernanceWriteInvalidatorTests
 
     private sealed class RecordingWriteInvalidator : IGovernanceWriteInvalidator
     {
-        public List<(TenantId? Tenant, TableIdentifier Table)> TableCalls { get; } = [];
-        public List<(TenantId? Tenant, bool InvalidateAccessProfiles)> WideCalls { get; } = [];
+        public List<TableIdentifier> TableCalls { get; } = [];
+        public List<bool> WideCalls { get; } = [];
 
-        public Task InvalidateTablesAsync(TenantId? tenant, IEnumerable<TableIdentifier> tables, CatalogVersion? catalogVersion = null, Action<string>? metadataInvalidator = null, CancellationToken ct = default)
+        public Task InvalidateTablesAsync(IEnumerable<TableIdentifier> tables, CatalogVersion? catalogVersion = null, Action<string>? metadataInvalidator = null, CancellationToken ct = default)
         {
-            TableCalls.AddRange(tables.Select(t => (tenant, t)));
+            TableCalls.AddRange(tables.Select(t => t));
             return Task.CompletedTask;
         }
 
-        public Task InvalidateWideAsync(TenantId? tenant, CatalogVersion? catalogVersion = null, long governanceEpoch = 0, Guid? tableId = null, DateTimeOffset? occurredAtUtc = null, bool invalidateAccessProfiles = false, CancellationToken ct = default)
+        public Task InvalidateWideAsync(CatalogVersion? catalogVersion = null, long governanceEpoch = 0, Guid? tableId = null, DateTimeOffset? occurredAtUtc = null, bool invalidateAccessProfiles = false, CancellationToken ct = default)
         {
-            WideCalls.Add((tenant, invalidateAccessProfiles));
+            WideCalls.Add(invalidateAccessProfiles);
             return Task.CompletedTask;
         }
 

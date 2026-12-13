@@ -71,7 +71,7 @@ public sealed class Issue390OutputDirectionTests
             Options.Create(new GatewayOptions()), Substitute.For<IGraphQlCatalogMap>(),
             visibilityService: Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(metadata.ServeSingleReadsFromCatalog(), consents));
         var user = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "MCP"));
 
         return await catalog.DescribeDatasetAsync(user, "sales.public.readings");
     }
@@ -133,7 +133,7 @@ public sealed class Issue390OutputDirectionTests
         var repo = Substitute.For<ITableMetadataRepository>();
         repo.GetTableMetadataAsync(Readings, Arg.Any<CancellationToken>()).Returns(table);
         var consents = Substitute.For<IConsentRepository>();
-        var options = Wp0.Options(Autheris.Tests.Common.TenancyShape.Single);
+        var options = Wp0.Options();
         var service = new CatalogDiscoveryService(
             repo,
             global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()),

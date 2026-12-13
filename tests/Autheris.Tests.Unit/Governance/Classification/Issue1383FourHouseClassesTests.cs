@@ -221,7 +221,7 @@ public sealed class Issue1383FourHouseClassesTests
         domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Confidential);
         domainRepo.ColumnProtections["salary"].Class.ShouldBe(ProtectionClass.Secret);
         domainRepo.ColumnProtections["department"].Class.ShouldBe(ProtectionClass.Confidential);
-        cacheInvalidator.InvalidatedTenants.ShouldContain(TenantA.Value);
+        cacheInvalidator.InvalidatedTenants.ShouldContain();
 
         // Axis 2: salary gets FINANCIAL only (never CREDENTIALS), department gets nothing (no masking)
         classRepo.ColumnClassifications.Where(c => c.TableColumnId == salaryColId.ToString())

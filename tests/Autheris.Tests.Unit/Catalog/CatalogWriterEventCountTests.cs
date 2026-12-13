@@ -302,7 +302,7 @@ public sealed class OpenMetadataSyncCatalogEventCountTests
     {
         var options = Options.Create(new GatewayOptions
         {
-            OpenMetadata = new OpenMetadataOptions { Enabled = true, DefaultTenantId = "default-tenant" }
+            OpenMetadata = new OpenMetadataOptions { Enabled = true}
         });
 
         return new OpenMetadataSyncService(
@@ -364,7 +364,7 @@ public sealed class SemanticManifestCatalogEventCountTests
     [Fact]
     public async Task IngestManySemanticModels_ProducesSingleVersionBump()
     {
-        var single = SemanticCatalogTestKit.Mode(TenancyShape.Single);
+        var single = SemanticCatalogTestKit.Mode();
         var catalog = new InMemorySemanticCatalog(single);
         var repo = new ProtocolMetadataRepository();
         var dirty = new CatalogDirtyFlag();
@@ -388,7 +388,7 @@ public sealed class SemanticManifestCatalogEventCountTests
     [Fact]
     public async Task IngestWithoutScopeFactory_PublishesPerTable()
     {
-        var single = SemanticCatalogTestKit.Mode(TenancyShape.Single);
+        var single = SemanticCatalogTestKit.Mode();
         var catalog = new InMemorySemanticCatalog(single);
         var repo = new ProtocolMetadataRepository();
         var service = new DbtSemanticManifestIngestionService(

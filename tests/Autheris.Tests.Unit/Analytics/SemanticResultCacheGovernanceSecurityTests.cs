@@ -486,7 +486,6 @@ public sealed class SemanticResultCacheGovernanceSecurityTests
             var user = new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim("sub", userSid),
-                new Claim("tenant_id", DefaultTenant.Value),
                 new Claim(ClaimTypes.Role, role)
             ], "TestAuth"));
 

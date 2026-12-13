@@ -70,7 +70,6 @@ public sealed class AuthPluginRoleProviderTests
         {
             UserSid = new Sid(user),
             GroupSids = new HashSet<Sid> { new("group-base") },
-            ExistingTenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Analyst" },
             Claims = [new Claim("sub", user)],
             AuthenticationScheme = "Bearer"
         };

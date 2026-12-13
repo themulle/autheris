@@ -69,9 +69,7 @@ public sealed class Issue1098PolicyAndGrantsTests
             new Claim(ClaimTypes.PrimarySid, UserSid.Value),
             new Claim("oid", AltUserSid.Value),
             IdentityClaimIssuers.CreateGroupSidClaim(GroupSid.Value),
-            IdentityClaimIssuers.CreateGroupSidClaim(OtherGroupSid.Value),
-            new Claim("tenant_id", TenantA.Value)
-        ], "Bearer");
+            IdentityClaimIssuers.CreateGroupSidClaim(OtherGroupSid.Value)        ], "Bearer");
         var principal = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(identity));
         var subject = SecurityPrincipalContext.FromPrincipal(principal, "Bearer");
 
@@ -324,7 +322,6 @@ public sealed class Issue1098PolicyAndGrantsTests
         var classStore = new TestInMemoryClassificationStore();
         classStore.Definitions["LEGACY_INACTIVE"] = new DataClassification
         {
-            Scope = TenantA.Value,
             Code = "LEGACY_INACTIVE",
             DisplayName = "Inactive Legacy Code",
             RestrictionRank = 90,
@@ -359,7 +356,6 @@ public sealed class Issue1098PolicyAndGrantsTests
         {
             Identifier = DomainBOrders,
             PrimaryKeyColumns = ["id"],
-            TenantColumnName = "tenant_id",
             Table = new Table
             {
                 Id = tableGuid,
@@ -534,7 +530,7 @@ public sealed class Issue1098PolicyAndGrantsTests
         {
             new(ClaimTypes.PrimarySid, userSid.Value),
             new("sub", userSid.Value),
-            new("tenant_id", TenantA.Value)
+            new("tenant_id")
         };
         if (groupSid.HasValue)
         {
@@ -614,12 +610,12 @@ public sealed class Issue1098PolicyAndGrantsTests
             var set = subjects.ToHashSet();
             return Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c =>
                 !c.IsPatternGrant && c.TableIdentifier.Equals(table) && c.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
-                (tenantId is null || c.TenantId == tenantId.Value) &&
+                (true) &&
                 c.GranteeSid is { } sid && set.Contains(sid)).ToList());
         }
 
         public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.IsPatternGrant && c.TenantId == tenantId && c.IsActive(atTime, IndividualGrantLimits.Unbounded)).ToList());
+            Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.IsPatternGrant && c.IsActive(atTime, IndividualGrantLimits.Unbounded)).ToList());
 
         public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
             GetActivePatternConsentsAsync(atTime, ct);

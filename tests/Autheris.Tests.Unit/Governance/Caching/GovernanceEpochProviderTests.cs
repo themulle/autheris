@@ -30,7 +30,6 @@ public sealed class GovernanceEpochProviderTests
             timeProvider: time);
 
         var advanced = new List<string>();
-        using var _ = provider.OnTenantEpochAdvanced(advanced.Add);
 
         (await provider.GetEpochAsync()).ShouldBe(1L);
         store.GetCalls().ShouldBe(1);
@@ -44,7 +43,7 @@ public sealed class GovernanceEpochProviderTests
         time.Advance(TimeSpan.FromMilliseconds(150));
         (await provider.GetEpochAsync()).ShouldBe(2L);
         store.GetCalls().ShouldBe(2);
-        advanced.ShouldBe([TenantA.Value]);
+        advanced.ShouldBe([]);
     }
 
     [Fact]
@@ -88,7 +87,6 @@ public sealed class GovernanceEpochProviderTests
             time);
 
         var advanced = new List<string>();
-        using var _ = provider.OnTenantEpochAdvanced(advanced.Add);
 
         (await provider.GetEpochAsync()).ShouldBe(1L);
         (await provider.GetEpochAsync()).ShouldBe(10L);
@@ -97,7 +95,7 @@ public sealed class GovernanceEpochProviderTests
         store.SetEpoch(2);
         await channel.NotifyAsync(new GovernanceChangeEvent(2, null, time.GetUtcNow()));
 
-        advanced.ShouldContain(TenantA.Value);
+        advanced.ShouldContain();
         (await provider.GetEpochAsync()).ShouldBe(2L);
         store.GetCalls().ShouldBe(2);
 
@@ -135,7 +133,6 @@ public sealed class GovernanceEpochProviderTests
         redisStub.PublishedPayloads.Count.ShouldBe(1);
         var published = JsonSerializer.Deserialize<GovernanceChangeEvent>(redisStub.PublishedPayloads[0]);
         published.ShouldNotBeNull();
-        published.TenantId.ShouldBe(TenantA.Value);
         published.TableId.ShouldBe(tableId);
 
         // Handler throwing on InvalidateTenant triggers fail-closed InvalidateAll fallback.

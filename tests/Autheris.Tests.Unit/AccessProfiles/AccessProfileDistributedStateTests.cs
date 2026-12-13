@@ -328,8 +328,7 @@ public sealed class AccessProfileDistributedStateTests
         await auditRepo.Received(1).RecordAuditEventAsync(
             Arg.Is<AuditLogEntry>(e =>
                 e.EventType == "PROFILE_INVALIDATION_FAILED" &&
-                e.Decision == "DENY" &&
-                e.TenantId == TenantTest),
+                e.Decision == "DENY"),
             Arg.Any<CancellationToken>());
     }
 

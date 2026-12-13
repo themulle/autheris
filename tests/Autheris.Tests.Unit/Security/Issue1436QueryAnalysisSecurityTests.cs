@@ -20,7 +20,7 @@ public sealed class Issue1436QueryAnalysisSecurityTests
 {
 
     private static ClaimsPrincipal Caller() =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new("tenant_id", tenant.Value)], "Bearer"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "Bearer"));
 
     private static TableMetadata Table(string domain, string schema, string name, bool isActive = true) => new()
     {

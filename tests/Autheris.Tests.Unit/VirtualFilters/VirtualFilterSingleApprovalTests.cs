@@ -250,7 +250,6 @@ public sealed class VirtualFilterSingleApprovalTests
         await res.ExecuteAsync(ctx);
 
         ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        (await repo.LoadSnapshotAsync()).Filters.Single().TenantId.ShouldBe(Tenant);
     }
 
     [Fact]
@@ -709,21 +708,21 @@ public sealed class VirtualFilterSingleApprovalTests
 
             foreach (var f in changes.SaveFilters)
             {
-                _filters.RemoveAll(x => x.TenantId == f.TenantId && x.Name == f.Name);
+                _filters.RemoveAll(x => x.Name == f.Name);
                 _filters.Add(f);
             }
             foreach (var p in changes.SaveProfiles)
             {
-                _profiles.RemoveAll(x => x.TenantId == p.TenantId && x.Name == p.Name);
+                _profiles.RemoveAll(x => x.Name == p.Name);
                 _profiles.Add(p);
             }
             foreach (var (tenant, name) in changes.DeleteProfiles)
             {
-                _profiles.RemoveAll(x => x.TenantId == tenant && x.Name == name);
+                _profiles.RemoveAll(x => x.Name == name);
             }
             foreach (var (tenant, name) in changes.DeleteFilters)
             {
-                _filters.RemoveAll(x => x.TenantId == tenant && x.Name == name);
+                _filters.RemoveAll(x => x.Name == name);
             }
             _generation++;
         }

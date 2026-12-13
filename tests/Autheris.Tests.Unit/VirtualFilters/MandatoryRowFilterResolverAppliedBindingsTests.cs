@@ -120,7 +120,6 @@ public sealed class MandatoryRowFilterResolverAppliedBindingsTests
         outcome.PredicateSql.ShouldNotBeNull().ShouldContain("EXISTS");
         var pair = outcome.AppliedBindings.ShouldHaveSingleItem();
         pair.Filter.ShouldBeSameAs(FilterA);
-        pair.Key.TenantId.ShouldBe(Tenant);
         pair.Key.FilterDefinitionHash.ShouldBe(FilterA.ComputeDefinitionHash());
     }
 

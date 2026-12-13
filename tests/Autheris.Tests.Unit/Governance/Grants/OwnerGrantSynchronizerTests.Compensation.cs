@@ -133,7 +133,6 @@ public sealed partial class OwnerGrantSynchronizerTests
         critical.ShouldContain(GroupB.Value);
         critical.ShouldNotContain("consent store down");
         var entry = audit.Entries.Single(e => e.EventType == AuditEventTypes.ProductOwnerGrantReconciliationFailed);
-        entry.TenantId.ShouldBe(TenantA);
         entry.DetailsJson.ShouldContain(created.Id.ToString());
         entry.DetailsJson.ShouldNotContain("consent store down");
     }

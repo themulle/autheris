@@ -131,7 +131,7 @@ public sealed class ProviderErrorDiagnosticsLogTests
             builder.AddOpenTelemetry(logging =>
             {
                 logging.IncludeFormattedMessage = false;
-                logging.AddProcessor(new LogRedactionProcessor(includeTenant: false));
+                logging.AddProcessor(new LogRedactionProcessor());
                 logging.AddProcessor(new AttributeCapture(records));
             });
         });

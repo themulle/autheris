@@ -64,8 +64,6 @@ public sealed partial class GrantRevokeAuthorityTests
         verified.ShouldNotBeNull();
         verified.Capacity.ShouldBe(GrantRevokeCapacity.ContainerOwner);
         verified.Authority.VerifiedCapacity.ShouldBe(nameof(GrantRevokeCapacity.ContainerOwner));
-        verified.Authority.CanAccessTenant().ShouldBeTrue();
-        verified.Authority.CanAccessTenant().ShouldBeFalse();
         (await authority.AuthorizeAsync(ContextFor("user:mallory"), grant)).ShouldBeNull();
     }
 

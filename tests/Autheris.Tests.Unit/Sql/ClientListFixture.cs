@@ -186,7 +186,6 @@ internal sealed class ClientListFixture : IAsyncDisposable
         return Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LIST-USER"),
-                new Claim("tenant_id", tenant),
                 new Claim(ClaimTypes.Role, writer ? WriterRole : "Reader"),
                 new Claim("scp", "Sql.Write")
             ],

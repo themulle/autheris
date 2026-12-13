@@ -45,12 +45,12 @@ internal sealed class FakeContainerDomainRepository : IGovernanceDomainRepositor
             return Task.FromException<IReadOnlyList<GovernanceDomain>>(failure);
         }
 
-        IReadOnlyList<GovernanceDomain> result = _domains.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList();
+        IReadOnlyList<GovernanceDomain> result = _domains.Where(d => true).Skip(offset).Take(limit).ToList();
         return Task.FromResult(result);
     }
 
     public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
-        Task.FromResult(_domains.FirstOrDefault(d => d.Tenant == tenant && d.Id == domainId));
+        Task.FromResult(_domains.FirstOrDefault(d => d.Id == domainId));
 
     public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
         throw new NotSupportedException();
@@ -61,7 +61,7 @@ internal sealed class FakeContainerDomainRepository : IGovernanceDomainRepositor
     public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default)
     {
         var now = DateTimeOffset.UtcNow;
-        return Task.FromResult(_domains.FirstOrDefault(d => d.Tenant == tenant && d.IsSystemUnassigned)
+        return Task.FromResult(_domains.FirstOrDefault(d => d.IsSystemUnassigned)
             ?? new GovernanceDomain(
                 Guid.NewGuid(), "Unassigned", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, true, 1, now, now));
     }
@@ -117,7 +117,7 @@ IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, CancellationToken ct =
 
         var set = subjects.ToHashSet();
         IReadOnlyList<CatalogVisibilityGrant> result = _grants
-            .Where(g => g.TenantId == tenantId && set.Contains(g.GranteeSid) && g.IsActive(atTime))
+            .Where(g => set.Contains(g.GranteeSid) && g.IsActive(atTime))
             .ToList();
         return Task.FromResult(result);
     }

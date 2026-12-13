@@ -230,7 +230,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
         select.CommandText.ShouldContain("r.tenant_id = @tenantId");
         select.CommandText.ShouldContain("'PENDING_EXTERNAL_APPROVAL'");
         select.CommandText.ShouldContain("r.requested_grantee_ref = @sub");
-        select.Parameters.ShouldContain(p => p.Name == "@tenantId" && Equals(p.Value, Tenant.Value));
+        select.Parameters.ShouldContain(p => p.Name == "@tenantId" && Equals(p.Value));
     }
 
     [Theory]

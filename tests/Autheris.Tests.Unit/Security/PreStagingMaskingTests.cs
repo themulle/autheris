@@ -32,9 +32,7 @@ public sealed class PreStagingMaskingTests
     private static ClaimsPrincipal CreateUser() =>
         new(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1"),
-                new Claim("tenant_id", Tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1")            ],
             "Test"));
 
     private static TableMetadata CreateCustomerTable()

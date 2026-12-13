@@ -507,7 +507,7 @@ public sealed partial class OwnerGrantSynchronizerTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", TenantA.Value),
+            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer")));
@@ -523,7 +523,7 @@ public sealed partial class OwnerGrantSynchronizerTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", TenantA.Value)
+            new("tenant_id")
         };
         foreach (var g in groups)
         {
@@ -562,10 +562,10 @@ public sealed partial class OwnerGrantSynchronizerTests
         private readonly Dictionary<Guid, Guid> _tableToDomain = [];
 
         public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => true).Skip(offset).Take(limit).ToList());
 
         public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(_domains.TryGetValue(domainId, out var d) && d.Tenant == tenant ? d : null);
+            Task.FromResult(_domains.TryGetValue(domainId, out var d) ? d : null);
 
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
@@ -578,7 +578,7 @@ public sealed partial class OwnerGrantSynchronizerTests
 
         public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default)
         {
-            if (!_domains.TryGetValue(domainId, out var d) || d.Tenant != tenant || d.Version != expectedVersion)
+            if (!_domains.TryGetValue(domainId, out var d) || d.Version != expectedVersion)
             {
                 return Task.FromResult(false);
             }

@@ -26,7 +26,7 @@ public sealed class DiscoverySourceEnablementTests
         new FakeDiscoveryOwnershipRepository(),
         new FakeDiscoveryArtifactStore(),
         new FakeAuditWriter(),
-        Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+        Options.Create(new GatewayOptions { }),
         Options.Create(new CatalogDiscoveryOptions()),
         sourceResolver: resolver);
 

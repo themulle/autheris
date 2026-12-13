@@ -31,9 +31,7 @@ public sealed class GovernancePolicyFactoryTests
     private static readonly RowPolicyFactory RowPolicies = new(Renderer);
     private readonly FastSqlEngine _engine = new();
 
-    private static TableCatalogEntry Entry(TableIdentity id, string tenantType = "TEXT") => new(id, ImmutableArray.Create(
-        new CatalogColumn("id", "INTEGER"), new CatalogColumn("tenant_id", tenantType), new CatalogColumn("region", "TEXT"),
-        new CatalogColumn("email", "TEXT")), "tenant_id", 1);
+    private static TableCatalogEntry Entry(TableIdentity id, string tenantType = "TEXT") => new(id, "tenant_id", 1);
 
     private static ITableCatalog Catalog(params TableCatalogEntry[] entries) => new InMemoryTableCatalog(entries, "main");
 
@@ -238,8 +236,6 @@ public sealed class GovernancePolicyFactoryTests
         var request = await AssembleAsync(new Dictionary<TableIdentity, TableAccessDecision> { [Orders] = Allowed(OrdersId, RegionPolicy()) });
 
         var compiled = _engine.Compile("SELECT id FROM orders".AsMemory(), request, CancellationToken.None);
-
-        request.Policy.Tenant.ParameterName.ShouldBe(RowPolicyFactory.TenantParameterName);
         compiled.Parameters.Select(p => p.Value).ShouldContain("acme");
         compiled.Sql.ShouldNotContain("acme");
     }
@@ -360,7 +356,7 @@ public sealed class GovernancePolicyFactoryTests
 
     private static GatewayOptions RequireTenant(params string[] exempt) => new()
     {
-        DataSources = new SqlDataSourceOptions { RequireTenantColumn = true, TenantColumnExemptTables = exempt.ToList() }
+        DataSources = new SqlDataSourceOptions { }
     };
 
     private async Task<GovernancePolicy> AssembleDependentAsync(GatewayOptions options, bool withTenant, bool active = true)

@@ -76,7 +76,6 @@ public sealed class GovernanceClassificationEndpointsReviewerTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, OwnerSid.Value),
-            new Claim("tenant_id", TenantA.Value),
             new Claim(ClaimTypes.Role, "Consumer")
         ], "Bearer"));
 

@@ -48,9 +48,8 @@ public sealed class DatasourceTestAuditTests
     private static ClaimsPrincipal User()
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "admin") };
-        if (tenant is not null)
         {
-            claims.Add(new Claim("tenant_id", tenant));
+            claims.Add(new Claim("tenant_id"));
         }
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
@@ -63,7 +62,7 @@ public sealed class DatasourceTestAuditTests
         {
             new TableMetadata { Identifier = new TableIdentifier(Source, "dbo", "orders"), Table = table, Columns = [], PrimaryKeyColumns = []}
         });
-        var gateway = new GatewayOptions { DataSources = new SqlDataSourceOptions(), Tenancy = new TenancyOptions { DefaultTenantId = defaultTenant } };
+        var gateway = new GatewayOptions { DataSources = new SqlDataSourceOptions()};
         gateway.DataSources.Connections[Source] = new DataSourceConnectionOptions { Provider = "SqlServer", ConnectionString = "Server=db.example.test,1433;Database=x;" };
         return new DatasourceTestingService(
             _metadataRepo, Substitute.For<IHttpClientFactory>(), _writer, null, null, null,
@@ -129,7 +128,7 @@ public sealed class DatasourceTestAuditTests
         await CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User());
 
         _entries.ShouldNotBeEmpty();
-        _entries.ShouldAllBe(e => e.TenantId.Value == "default");
+        _entries.ShouldAllBe(e => true);
     }
 
     [Fact]

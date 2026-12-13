@@ -82,16 +82,16 @@ internal sealed class TestInMemoryConsentRepository(IReadOnlyList<Consent> conse
         return Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c =>
             !c.IsRevoked && (c.IsPatternGrant || c.TableIdentifier.Equals(table)) &&
             c.ValidFrom <= atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > atTime &&
-            (tenantId is null || c.TenantId == tenantId.Value) &&
+            (true) &&
             (c.GranteeSid is null || sids.Contains(c.GranteeSid.Value))).ToList());
     }
 
     public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.IsPatternGrant && c.TenantId == tenantId && c.IsActive(atTime, IndividualGrantLimits.Unbounded)).ToList());
+        Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.IsPatternGrant && c.IsActive(atTime, IndividualGrantLimits.Unbounded)).ToList());
 
     public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c =>
-            c.IsPatternGrant && c.TenantId == tenantId &&
+            c.IsPatternGrant &&
             (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());
 
     public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
@@ -101,8 +101,7 @@ internal sealed class TestInMemoryConsentRepository(IReadOnlyList<Consent> conse
     {
         var sids = subjects.ToHashSet();
         var next = consents
-            .Where(c => !c.IsRevoked && c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data &&
-                        c.TenantId == tenantId && c.ValidFrom > atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > c.ValidFrom &&
+            .Where(c => !c.IsRevoked && c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data && c.ValidFrom > atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > c.ValidFrom &&
                         c.GranteeSid is { } g && sids.Contains(g))
             .Select(static c => (DateTimeOffset?)c.ValidFrom)
             .OrderBy(static d => d)

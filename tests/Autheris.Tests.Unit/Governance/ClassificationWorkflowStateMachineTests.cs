@@ -28,7 +28,6 @@ public sealed class ClassificationWorkflowStateMachineTests
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim("tenant_id", TenantA.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
 

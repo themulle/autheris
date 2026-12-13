@@ -137,7 +137,7 @@ public sealed class DiscoveryArtifactServingTests
             new FakeDiscoveryOwnershipRepository(),
             audit,
             new GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings { MaxSampleRows = 2 } }),
             decisionPoint: allowAllPdp);
 
@@ -185,7 +185,7 @@ public sealed class DiscoveryArtifactServingTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeAuditWriter(),
             new GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             decisionPoint: allowAllPdp);
 
@@ -298,7 +298,6 @@ public sealed class DiscoveryArtifactServingTests
         var artifactStore = new CapturingArtifactStore();
         var options = new GatewayOptions
         {
-            Tenancy = TenancyShape.Single.Options(),
             DataSources = new SqlDataSourceOptions
             {
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
@@ -489,7 +488,7 @@ public sealed class DiscoveryArtifactServingTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeAuditWriter(),
             new GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             decisionPoint: pdp,
             restrictedScopes: restrictedPolicy);
@@ -647,7 +646,7 @@ public sealed class DiscoveryArtifactServingTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeAuditWriter(),
             new GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             decisionPoint: pdp);
         var resWithPdp = await withPdp.GetSamplesAsync(restrictedUser, secrets.Identifier.ToString());
@@ -661,7 +660,7 @@ public sealed class DiscoveryArtifactServingTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeAuditWriter(),
             new GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()));
         var resWithoutPdp = await withoutPdp.GetSamplesAsync(restrictedUser, secrets.Identifier.ToString());
         resWithoutPdp.Payload!.Available.ShouldBeFalse();

@@ -191,7 +191,6 @@ public sealed class QueryAnalysisSqlCompileParityTests
         var realm = new Autheris.Domain.Identity.IdentityRealm(
             "workforce-ad",
             Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce,
-            new Autheris.Domain.Identity.TenantBindingSpecification(Autheris.Domain.Identity.TenantBindingKind.Fixed),
             Autheris.Domain.Identity.RealmGroupSource.Resolver);
         var registry = Substitute.For<Autheris.Application.Identity.IIdentityRealmRegistry>();
         registry.GetDefaultRealm().Returns(realm);
@@ -224,7 +223,6 @@ public sealed class QueryAnalysisSqlCompileParityTests
         var realm = new Autheris.Domain.Identity.IdentityRealm(
             "workforce-ad",
             Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce,
-            new Autheris.Domain.Identity.TenantBindingSpecification(Autheris.Domain.Identity.TenantBindingKind.Fixed),
             Autheris.Domain.Identity.RealmGroupSource.Resolver);
         var registry = Substitute.For<Autheris.Application.Identity.IIdentityRealmRegistry>();
         registry.GetDefaultRealm().Returns(realm);

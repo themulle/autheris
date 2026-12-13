@@ -54,7 +54,7 @@ public sealed class LegacyDocFileImporterTests : IDisposable
         return path;
     }
 
-    private static string TenantFile(string body) => $"---\nautheris-tenant: {tenant}\nautheris-author: S-1-5-21-1\n---\n{body}";
+    private static string TenantFile(string body) => $"---\nautheris-tenant: \nautheris-author: S-1-5-21-1\n---\n{body}";
 
     [Fact]
     public async Task Imports_official_and_tenant_files_by_provenance()
@@ -112,7 +112,7 @@ public sealed class LegacyDocFileImporterTests : IDisposable
         Write("app/guide/a.md", TenantFile("# A\n\nvisible<!-- hidden note -->text‮end"));
         Write("app/guide/b.md", TenantFile("# B"));
         Write("app/guide/huge.md", "x" + new string('y', 3000));
-        var options = new DocsOptions { MaxDocumentBytes = 1000, Quota = { MaxDocumentsPerTenant = 1 } };
+        var options = new DocsOptions { MaxDocumentBytes = 1000, Quota = { } };
 
         var result = await CreateImporter(_source, options).RunAsync(CancellationToken.None);
 

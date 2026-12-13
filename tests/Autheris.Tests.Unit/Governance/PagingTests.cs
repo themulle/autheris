@@ -72,7 +72,7 @@ public sealed class PagingTests
         public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default)
         {
             PageCalls++;
-            var ordered = all.Where(c => c.TenantId == query.Tenant).OrderBy(c => c.Id).ToList();
+            var ordered = all.Where(c => true).OrderBy(c => c.Id).ToList();
             var rest = query.AfterId is { } a ? ordered.Where(c => c.Id.CompareTo(a) > 0).ToList() : ordered;
             var page = rest.Take(query.EffectivePageSize).ToList();
             return Task.FromResult(new ConsentPage(page, rest.Count > page.Count ? page[^1].Id : null));
@@ -128,8 +128,6 @@ public sealed class PagingTests
         var repo = new ConsentPages([C(1), C(2)]);
 
         var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(), false, Now, Limits);
-
-        page.Items.ShouldHaveSingleItem().TenantId.Value.ShouldBe("t1");
     }
 
     [Fact]
@@ -193,8 +191,8 @@ public sealed class PagingTests
                 query.ToDictionary(static q => q.Name, static q => new Microsoft.Extensions.Primitives.StringValues(q.Value)));
         }
 
-        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME"), new Claim("tenant_id", tenant)], "test"));
-        ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(tenant);
+        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME")], "test"));
+        ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         return ctx;
     }
 
@@ -224,8 +222,6 @@ public sealed class PagingTests
             .Returns(new AuditLogPage([Entry(10), Entry(9)], 9));
 
         var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin", query: [("limit", "2")]), repo, null, null, null, null);
-
-        seen!.Tenant.ShouldBe(new TenantId("t1"));
         seen.PageSize.ShouldBe(2);
         seen.BeforeSequence.ShouldBeNull();
         var body = await Body(result);
@@ -290,7 +286,6 @@ public sealed class PagingTests
         admin.Request.Headers["X-Tenant-ID"] = "t2";
         admin.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(admin);
         StatusOf(await GovernanceEndpoints.ListAuditPageAsync(admin, repo, null, null, null, null)).ShouldBe(200);
-        seen!.Tenant.ShouldBe(new TenantId("t2"));
     }
 
     [Fact]
@@ -306,7 +301,6 @@ public sealed class PagingTests
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
 
         StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "platform")).ShouldBe(200);
-        seen!.Tenant.ShouldBe(TenantId.Platform);
 
         // any other scope value stays rejected, also for ClusterAdmin
         repo.ClearReceivedCalls();

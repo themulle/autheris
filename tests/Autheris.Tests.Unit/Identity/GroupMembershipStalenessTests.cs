@@ -103,7 +103,6 @@ public sealed class GroupMembershipStalenessTests
         var scimRealm = new IdentityRealm(
             RealmId,
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(),
             RealmGroupSource.Token,
             RealmProvisioningMode.Scim,
             issuers: [TokenIssuer]);
@@ -168,7 +167,6 @@ public sealed class GroupMembershipStalenessTests
         var realm = new IdentityRealm(
             RealmId,
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(),
             RealmGroupSource.Token,
             RealmProvisioningMode.None,
             issuers: [TokenIssuer]);

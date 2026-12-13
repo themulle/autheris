@@ -99,9 +99,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.Name, sid),
-            new Claim(ClaimTypes.Role, "Analyst"),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth")));
 
     private static GovernedSqlQueryRequest Request(string sql, params (string Name, object? Value)[] parameters) =>
         new(sql, Parameters: parameters.Length == 0 ? null : parameters.ToDictionary(p => p.Name, p => p.Value), Transport: SqlTransports.WebSql);
@@ -376,7 +374,6 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
         {
             var opts = Options.Create(new GatewayOptions
             {
-                Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
                 WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "pg" }
             });
 

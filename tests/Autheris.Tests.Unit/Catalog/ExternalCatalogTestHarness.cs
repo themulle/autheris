@@ -125,7 +125,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
 
         var gatewayOptions = new GatewayOptions
         {
-            Tenancy = multiTenant ? TenancyShape.Multi.Options() : TenancyShape.Single.Options(),
             RestApi = new RestApiOptions { BulkStream = new BulkStreamOptions { SigningKey = cursorSigningKey ?? DefaultCursorSigningKey } },
             GraphQL = maxResponseBytes is null
                 ? new GraphQLOptions()
@@ -270,9 +269,8 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             new("azp", clientId),
             new(ClaimTypes.NameIdentifier, clientId)
         };
-        if (tenantId is not null)
         {
-            claims.Add(new Claim("tenant_id", tenantId));
+            claims.Add(new Claim("tenant_id"));
         }
 
         foreach (var role in roles)
@@ -297,9 +295,8 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(
                 Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         };
-        if (tenantId is not null)
         {
-            claims.Add(new Claim("tenant_id", tenantId));
+            claims.Add(new Claim("tenant_id"));
         }
 
         if (!string.IsNullOrWhiteSpace(scopes))
@@ -580,7 +577,7 @@ internal sealed class InMemoryExternalConsentRepository : IConsentRepository, IC
                 && !c.IsRevoked
                 && c.ValidFrom <= atTime
                 && c.ValidTo > atTime
-                && (!tenantId.HasValue || c.TenantId == tenantId.Value)
+                && (true)
                 && (c.GranteeSid is not null && sidSet.Contains(c.GranteeSid.Value)))
             .ToList();
         return Task.FromResult<IReadOnlyList<Consent>>(list);
@@ -597,7 +594,7 @@ internal sealed class InMemoryExternalConsentRepository : IConsentRepository, IC
         var list = Consents.Where(c =>
                 !c.IsRevoked
                 && (!atTime.HasValue || (c.ValidFrom <= atTime.Value && c.ValidTo > atTime.Value))
-                && (!tenantId.HasValue || c.TenantId == tenantId.Value)
+                && (true)
                 && c.GranteeSid is not null && sidSet.Contains(c.GranteeSid.Value))
             .ToList();
         return Task.FromResult<IReadOnlyList<Consent>>(list);
@@ -606,20 +603,19 @@ internal sealed class InMemoryExternalConsentRepository : IConsentRepository, IC
     public Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
     {
         var sids = subjects.Select(static s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return Task.FromResult(Consents.Where(c => !c.IsRevoked && c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data &&
-            c.TenantId == tenantId && c.ValidFrom > atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > c.ValidFrom && c.GranteeSid is { } g && sids.Contains(g.Value))
+        return Task.FromResult(Consents.Where(c => !c.IsRevoked && c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data && c.ValidFrom > atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > c.ValidFrom && c.GranteeSid is { } g && sids.Contains(g.Value))
             .Select(static c => (DateTimeOffset?)c.ValidFrom).OrderBy(static d => d).FirstOrDefault());
     }
 
     public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default)
     {
-        var filtered = Consents.Where(c => c.TenantId == query.Tenant && (query.IncludeInactive || !c.IsRevoked)).ToList();
+        var filtered = Consents.Where(c => (query.IncludeInactive || !c.IsRevoked)).ToList();
         return Task.FromResult(new ConsentPage(filtered, null));
     }
 
     public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(CancellationToken ct = default)
     {
-        var list = Consents.Where(c => c.TenantId == tenantId && !c.IsRevoked).Select(c => c.TableIdentifier).Distinct().ToList();
+        var list = Consents.Where(c => !c.IsRevoked).Select(c => c.TableIdentifier).Distinct().ToList();
         return Task.FromResult<IReadOnlyList<TableIdentifier>>(list);
     }
 
@@ -637,7 +633,7 @@ internal sealed class InMemoryExternalApprovalRepository : IConsentApprovalRepos
     public List<ConsentRequest> Requests { get; } = [];
 
     public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (r.TenantId == default || r.TenantId == tenantId) && (status is null || r.Status == status)).ToList());
+        Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (true) && (status is null || r.Status == status)).ToList());
 
     public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
@@ -712,9 +708,9 @@ internal sealed class InMemoryExternalWorkflowRepository : IConsentWorkflowConfi
         Task.FromResult<ConsentWorkflowRoute?>(null);
 
     public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>
-        Task.FromResult(Systems.FirstOrDefault(s => s.TenantId == tenantId && s.Id == systemId));
+        Task.FromResult(Systems.FirstOrDefault(s => s.Id == systemId));
 
     public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(string clientId, CancellationToken ct = default) =>
         Task.FromResult(Systems.FirstOrDefault(s =>
-            s.TenantId == tenantId && string.Equals(s.ClientId, clientId, StringComparison.OrdinalIgnoreCase)));
+            string.Equals(s.ClientId, clientId, StringComparison.OrdinalIgnoreCase)));
 }

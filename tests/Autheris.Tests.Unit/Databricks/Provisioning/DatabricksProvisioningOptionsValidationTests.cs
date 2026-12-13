@@ -92,9 +92,7 @@ public sealed class DatabricksProvisioningOptionsValidationTests
         var withTenants = new DatabricksAuthOptions
         {
             ClientId = "prov-sp",
-            ClientSecretRef = "kv://prov",
-            Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions> { ["acme"] = new() { ClientId = "x", ClientSecretRef = "kv://x" } }
-        };
+            ClientSecretRef = "kv://prov"        };
         Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(Options(Provisioning(auth: withTenants))));
 
         var withFallback = new DatabricksAuthOptions { ClientId = "prov-sp", ClientSecretRef = "kv://prov", FallbackToGlobalPrincipal = true };
@@ -215,9 +213,7 @@ public sealed class DatabricksProvisioningOptionsValidationTests
         new DatabricksAuthOptions
         {
             ClientId = "q-sp",
-            ClientSecretRef = "kv://q",
-            Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions> { ["acme"] = new() { PatRef = "kv://tenant-pat" } }
-        }
+            ClientSecretRef = "kv://q"        }
     };
 
     [Theory]
@@ -336,10 +332,6 @@ public sealed class DatabricksProvisioningOptionsValidationTests
                             Mode = DatabricksAuthMode.OAuthM2M,
                             ClientId = "sp-id",
                             ClientSecretRef = "kv://dbx-sp-secret",
-                            Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions>(StringComparer.OrdinalIgnoreCase)
-                            {
-                                ["acme"] = new() { ClientId = "tenant-sp", ClientSecretRef = "kv://tenant-sp" }
-                            },
                             FallbackToGlobalPrincipal = true
                         },
                         Provisioning = provisioning

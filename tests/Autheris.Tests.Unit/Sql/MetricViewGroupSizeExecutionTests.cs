@@ -143,9 +143,7 @@ public sealed class MetricViewGroupSizeExecutionTests
                 {
                     Catalog = catalog,
                     RowFilters = new AllowAllPolicyProvider(),
-                    Masks = new NoMaskProvider(),
-                    Tenant = new TenantBinding("__autheris_tenant", Tenant, SqlParameterType.String)
-                }
+                    Masks = new NoMaskProvider()                }
             },
             CancellationToken.None);
 
@@ -188,7 +186,7 @@ public sealed class MetricViewGroupSizeExecutionTests
             MetricViewMinGroupSize: 5);
 
         var principal = Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MV"), new Claim("tenant_id", Tenant)], "Test")));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MV")], "Test")));
 
         var collectedCols = new List<string>();
         var collectedRows = new List<Dictionary<string, object?>>();
@@ -249,7 +247,6 @@ public sealed class MetricViewGroupSizeExecutionTests
         var mv = new TableMetadata
         {
             Identifier = new TableIdentifier("dbx", "analytics", "sales_mv"),
-            TenantColumnName = "tenant_id",
             Table = new Table
             {
                 Id = Guid.NewGuid(),

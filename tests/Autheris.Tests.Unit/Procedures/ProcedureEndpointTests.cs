@@ -363,7 +363,7 @@ public class ProcedureEndpointTests
         await f.Invoker.Received(1).ExecuteReadAsync(
             Arg.Any<ProcedureDefinition>(),
             Arg.Is<IReadOnlyDictionary<string, object?>>(v => (int)v["customer_id"]! == 7 && v.Count == 1),
-            Arg.Is<ProcedureSecurityContext>(c => c.TenantId == "tenant-a" && c.UserSid == "S-1-5-21-1001"),
+            Arg.Is<ProcedureSecurityContext>(c => c.UserSid == "S-1-5-21-1001"),
             Arg.Any<int>(),
             Arg.Any<CancellationToken>());
     }

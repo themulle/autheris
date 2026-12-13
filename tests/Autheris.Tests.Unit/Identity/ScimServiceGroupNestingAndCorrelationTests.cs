@@ -49,8 +49,8 @@ public sealed class ScimServiceGroupNestingAndCorrelationTests
                 ObjectSid: ValidGroupSid));
 
         created.ObjectSid.ShouldBe(ValidGroupSid);
-        store.UserMemberships.ShouldContain((Tenant.Value, Realm, "g-parent", "u-1"));
-        store.NestingEdges.ShouldContain((Tenant.Value, Realm, "g-parent", "g-child"));
+        store.UserMemberships.ShouldContain((Realm, "g-parent", "u-1"));
+        store.NestingEdges.ShouldContain((Realm, "g-parent", "g-child"));
 
         var loaded = await service.GetGroupAsync(Realm, "g-parent");
         loaded.ShouldNotBeNull();
@@ -106,9 +106,9 @@ Realm,
                 ]));
 
         patched.ShouldNotBeNull();
-        store.NestingEdges.ShouldNotContain((Tenant.Value, Realm, "g-parent", "g-old"));
-        store.NestingEdges.ShouldContain((Tenant.Value, Realm, "g-parent", "g-new"));
-        store.UserMemberships.ShouldContain((Tenant.Value, Realm, "g-parent", "u-new"));
+        store.NestingEdges.ShouldNotContain((Realm, "g-parent", "g-old"));
+        store.NestingEdges.ShouldContain((Realm, "g-parent", "g-new"));
+        store.UserMemberships.ShouldContain((Realm, "g-parent", "u-new"));
     }
 
     [Fact]
@@ -135,7 +135,7 @@ Realm,
 
         created.UserPrincipalName.ShouldBe("alice.smith@corp.example");
         created.EntraObjectId.ShouldBe("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
-        store.Users[(Tenant.Value, Realm, "u-1")].UserPrincipalName.ShouldBe("alice.smith@corp.example");
+        store.Users[(Realm, "u-1")].UserPrincipalName.ShouldBe("alice.smith@corp.example");
     }
 
     [Fact]
@@ -238,7 +238,7 @@ Realm,
         public Dictionary<(string Tenant, string Realm, string UserKey), ScimLock> Locks { get; } = [];
 
         public Task<ScimUser?> GetUserAsync(string realmId, string userKey, CancellationToken ct = default) =>
-            Task.FromResult(Users.GetValueOrDefault((tenantId.Value, realmId, userKey)));
+            Task.FromResult(Users.GetValueOrDefault((realmId, userKey)));
 
         public Task<ScimUser?> GetUserByExternalIdAsync(string realmId, string externalId, CancellationToken ct = default) =>
             Task.FromResult(Users.Values.FirstOrDefault(u => u.ExternalId == externalId));
@@ -250,7 +250,7 @@ Realm,
         {
             foreach (var entry in Users)
             {
-                if (entry.Key.Tenant == tenantId.Value && entry.Key.Realm == realmId)
+                if (entry.Key.Realm == realmId)
                 {
                     yield return entry.Value;
                 }
@@ -294,19 +294,19 @@ Realm,
 
         public Task UpsertUserAsync(ScimUser user, string realmId, CancellationToken ct = default)
         {
-            Users[(tenantId.Value, realmId, user.UserKey)] = user;
+            Users[(realmId, user.UserKey)] = user;
             return Task.CompletedTask;
         }
 
         public Task CreateUserAsync(string realmId, ScimUser user, CancellationToken ct = default)
         {
-            var scoped = Users.Where(kv => kv.Key.Tenant == tenantId.Value && kv.Key.Realm == realmId && kv.Key.Id != user.UserKey).Select(kv => kv.Value).ToList();
+            var scoped = Users.Where(kv => kv.Key.Realm == realmId && kv.Key.Id != user.UserKey).Select(kv => kv.Value).ToList();
             if (user.ObjectSid is not null && scoped.Any(u => u.ObjectSid == user.ObjectSid))
             {
                 throw new ScimUniquenessConflictException("objectSid", "Duplicate objectSid.");
             }
 
-            Users[(tenantId.Value, realmId, user.UserKey)] = user;
+            Users[(realmId, user.UserKey)] = user;
             return Task.CompletedTask;
         }
 
@@ -317,40 +317,40 @@ Realm,
 
         public Task DeleteUserAsync(string realmId, string userKey, CancellationToken ct = default)
         {
-            Users.Remove((tenantId.Value, realmId, userKey));
+            Users.Remove((realmId, userKey));
             return Task.CompletedTask;
         }
 
         public Task<IReadOnlyList<ScimUser>> ListUsersAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ScimUser>>(Users.Where(kv => kv.Key.Tenant == tenantId.Value && kv.Key.Realm == realmId).Select(kv => kv.Value).ToList());
+            Task.FromResult<IReadOnlyList<ScimUser>>(Users.Where(kv => kv.Key.Realm == realmId).Select(kv => kv.Value).ToList());
 
         public Task<ScimGroup?> GetGroupAsync(string realmId, string groupId, CancellationToken ct = default) =>
-            Task.FromResult(Groups.GetValueOrDefault((tenantId.Value, realmId, groupId)));
+            Task.FromResult(Groups.GetValueOrDefault((realmId, groupId)));
 
         public Task<ScimGroup?> GetGroupByExternalIdAsync(string realmId, string externalId, CancellationToken ct = default) =>
             Task.FromResult(Groups.Values.FirstOrDefault(g => g.ExternalId == externalId));
 
         public Task<ScimGroup?> GetGroupByObjectSidAsync(string realmId, string objectSid, CancellationToken ct = default) =>
-            Task.FromResult(Groups.Where(kv => kv.Key.Tenant == tenantId.Value && kv.Key.Realm == realmId).Select(kv => kv.Value).FirstOrDefault(g => g.ObjectSid == objectSid));
+            Task.FromResult(Groups.Where(kv => kv.Key.Realm == realmId).Select(kv => kv.Value).FirstOrDefault(g => g.ObjectSid == objectSid));
 
         public Task<EffectiveScimGroupsResult> GetEffectiveGroupSidsForUserAsync(string realmId, string userKey, int maxDepth = 32, CancellationToken ct = default) =>
             Task.FromResult(new EffectiveScimGroupsResult(new HashSet<string>(StringComparer.OrdinalIgnoreCase), false));
 
         public Task UpsertGroupAsync(ScimGroup group, string realmId, CancellationToken ct = default)
         {
-            Groups[(tenantId.Value, realmId, group.GroupId)] = group;
+            Groups[(realmId, group.GroupId)] = group;
             return Task.CompletedTask;
         }
 
         public Task CreateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default)
         {
-            var scoped = Groups.Where(kv => kv.Key.Tenant == tenantId.Value && kv.Key.Realm == realmId && kv.Key.Id != group.GroupId).Select(kv => kv.Value).ToList();
+            var scoped = Groups.Where(kv => kv.Key.Realm == realmId && kv.Key.Id != group.GroupId).Select(kv => kv.Value).ToList();
             if (group.ObjectSid is not null && scoped.Any(g => g.ObjectSid == group.ObjectSid))
             {
                 throw new ScimUniquenessConflictException("objectSid", "Duplicate group objectSid.");
             }
 
-            Groups[(tenantId.Value, realmId, group.GroupId)] = group;
+            Groups[(realmId, group.GroupId)] = group;
             return Task.CompletedTask;
         }
 
@@ -359,74 +359,74 @@ Realm,
 
         public Task<IReadOnlyList<string>> DeleteGroupAsync(string realmId, string groupId, CancellationToken ct = default)
         {
-            var members = UserMemberships.Where(m => m.Tenant == tenantId.Value && m.Realm == realmId && m.GroupId == groupId).Select(m => m.UserKey).ToList();
-            UserMemberships.RemoveWhere(m => m.Tenant == tenantId.Value && m.Realm == realmId && m.GroupId == groupId);
-            NestingEdges.RemoveWhere(e => e.Tenant == tenantId.Value && e.Realm == realmId && (e.ParentGroupId == groupId || e.ChildGroupId == groupId));
-            Groups.Remove((tenantId.Value, realmId, groupId));
+            var members = UserMemberships.Where(m => m.Realm == realmId && m.GroupId == groupId).Select(m => m.UserKey).ToList();
+            UserMemberships.RemoveWhere(m => m.Realm == realmId && m.GroupId == groupId);
+            NestingEdges.RemoveWhere(e => e.Realm == realmId && (e.ParentGroupId == groupId || e.ChildGroupId == groupId));
+            Groups.Remove((realmId, groupId));
             return Task.FromResult<IReadOnlyList<string>>(members);
         }
 
         public Task<IReadOnlyList<ScimGroup>> ListGroupsAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ScimGroup>>(Groups.Where(kv => kv.Key.Tenant == tenantId.Value && kv.Key.Realm == realmId).Select(kv => kv.Value).ToList());
+            Task.FromResult<IReadOnlyList<ScimGroup>>(Groups.Where(kv => kv.Key.Realm == realmId).Select(kv => kv.Value).ToList());
 
         public Task AddGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default)
         {
-            UserMemberships.Add((tenantId.Value, realmId, groupId, userKey));
+            UserMemberships.Add((realmId, groupId, userKey));
             return Task.CompletedTask;
         }
 
         public Task RemoveGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default)
         {
-            UserMemberships.Remove((tenantId.Value, realmId, groupId, userKey));
+            UserMemberships.Remove((realmId, groupId, userKey));
             return Task.CompletedTask;
         }
 
         public Task<IReadOnlyList<string>> GetGroupMembershipsForUserAsync(string realmId, string userKey, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<string>>(UserMemberships.Where(m => m.Tenant == tenantId.Value && m.Realm == realmId && m.UserKey == userKey).Select(m => m.GroupId).ToList());
+            Task.FromResult<IReadOnlyList<string>>(UserMemberships.Where(m => m.Realm == realmId && m.UserKey == userKey).Select(m => m.GroupId).ToList());
 
         public Task<IReadOnlyList<string>> GetGroupMembersAsync(string realmId, string groupId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<string>>(UserMemberships.Where(m => m.Tenant == tenantId.Value && m.Realm == realmId && m.GroupId == groupId).Select(m => m.UserKey).ToList());
+            Task.FromResult<IReadOnlyList<string>>(UserMemberships.Where(m => m.Realm == realmId && m.GroupId == groupId).Select(m => m.UserKey).ToList());
 
         public Task AddGroupNestingEdgeAsync(string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default)
         {
-            NestingEdges.Add((tenantId.Value, realmId, parentGroupId, childGroupId));
+            NestingEdges.Add((realmId, parentGroupId, childGroupId));
             return Task.CompletedTask;
         }
 
         public Task RemoveGroupNestingEdgeAsync(string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default)
         {
-            NestingEdges.Remove((tenantId.Value, realmId, parentGroupId, childGroupId));
+            NestingEdges.Remove((realmId, parentGroupId, childGroupId));
             return Task.CompletedTask;
         }
 
         public Task<IReadOnlyList<string>> GetChildGroupIdsAsync(string realmId, string parentGroupId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<string>>(NestingEdges.Where(e => e.Tenant == tenantId.Value && e.Realm == realmId && e.ParentGroupId == parentGroupId).Select(e => e.ChildGroupId).ToList());
+            Task.FromResult<IReadOnlyList<string>>(NestingEdges.Where(e => e.Realm == realmId && e.ParentGroupId == parentGroupId).Select(e => e.ChildGroupId).ToList());
 
         public Task<IReadOnlyList<ScimGroupNestingEdge>> ListGroupNestingEdgesAsync(string realmId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ScimGroupNestingEdge>>(NestingEdges.Where(e => e.Tenant == tenantId.Value && e.Realm == realmId).Select(e => new ScimGroupNestingEdge(e.ParentGroupId, e.ChildGroupId)).ToList());
+            Task.FromResult<IReadOnlyList<ScimGroupNestingEdge>>(NestingEdges.Where(e => e.Realm == realmId).Select(e => new ScimGroupNestingEdge(e.ParentGroupId, e.ChildGroupId)).ToList());
 
         public Task<ScimRealmSyncState?> GetRealmSyncStateAsync(string realmId, CancellationToken ct = default) =>
-            Task.FromResult(SyncStates.GetValueOrDefault((tenantId.Value, realmId)));
+            Task.FromResult(SyncStates.GetValueOrDefault(realmId));
 
         public Task UpsertRealmSyncStateAsync(string realmId, DateTimeOffset lastContactAt, DateTimeOffset? lastWriteAt, CancellationToken ct = default)
         {
-            var prev = SyncStates.GetValueOrDefault((tenantId.Value, realmId));
-            SyncStates[(tenantId.Value, realmId)] = new ScimRealmSyncState(realmId, lastContactAt, lastWriteAt ?? prev?.LastWriteAt, prev?.DeprovisionEpoch ?? 0);
+            var prev = SyncStates.GetValueOrDefault(realmId);
+            SyncStates[realmId] = new ScimRealmSyncState(realmId, lastContactAt, lastWriteAt ?? prev?.LastWriteAt, prev?.DeprovisionEpoch ?? 0);
             return Task.CompletedTask;
         }
 
         public Task<long> IncrementRealmDeprovisionEpochAsync(string realmId, CancellationToken ct = default)
         {
-            var prev = SyncStates.GetValueOrDefault((tenantId.Value, realmId));
+            var prev = SyncStates.GetValueOrDefault(realmId);
             var next = (prev?.DeprovisionEpoch ?? 0) + 1;
-            SyncStates[(tenantId.Value, realmId)] = new ScimRealmSyncState(realmId, prev?.LastContactAt, prev?.LastWriteAt, next);
+            SyncStates[realmId] = new ScimRealmSyncState(realmId, prev?.LastContactAt, prev?.LastWriteAt, next);
             return Task.FromResult(next);
         }
 
-        public Task AddLockAsync(ScimLock lockEntry, CancellationToken ct = default) { Locks[(lockEntry.TenantId.Value, lockEntry.RealmId, lockEntry.UserKey)] = lockEntry; return Task.CompletedTask; }
-        public Task<bool> IsSubjectLockedAsync(string realmId, string userKey, CancellationToken ct = default) => Task.FromResult(Locks.ContainsKey((tenantId.Value, realmId, userKey)));
+        public Task AddLockAsync(ScimLock lockEntry, CancellationToken ct = default) { Locks[(lockEntry.RealmId, lockEntry.UserKey)] = lockEntry; return Task.CompletedTask; }
+        public Task<bool> IsSubjectLockedAsync(string realmId, string userKey, CancellationToken ct = default) => Task.FromResult(Locks.ContainsKey((realmId, userKey)));
         public Task<IReadOnlyList<ScimLock>> GetLocksAsync(string realmId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ScimLock>>(Locks.Values.ToList());
         public Task<ScimLockWindow> CountLocksSinceAsync(string realmId, IReadOnlyList<string> sources, DateTimeOffset sinceUtc, int cap, CancellationToken ct = default) => Task.FromResult(new ScimLockWindow(0, null));
-        public Task RemoveLockAsync(string realmId, string userKey, CancellationToken ct = default) { Locks.Remove((tenantId.Value, realmId, userKey)); return Task.CompletedTask; }
+        public Task RemoveLockAsync(string realmId, string userKey, CancellationToken ct = default) { Locks.Remove((realmId, userKey)); return Task.CompletedTask; }
     }
 }

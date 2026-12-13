@@ -173,7 +173,6 @@ internal sealed class ColumnClassificationFixture
         var claims = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", tenant),
             new(ClaimTypes.Role, role)
         ], "Bearer"));
         return SecurityPrincipalContext.FromPrincipal(claims) with
@@ -196,9 +195,7 @@ internal sealed class ColumnClassificationFixture
     {
         var context = new DefaultHttpContext { User = principal.Principal! };
         context.Items[SecurityPrincipalContext.ItemKey] = principal;
-        if (principal.ResolvedTenant is { } tenant)
         {
-            context.Items[SecurityPrincipalContext.TenantIdItemKey] = tenant;
         }
 
         if (query is not null)

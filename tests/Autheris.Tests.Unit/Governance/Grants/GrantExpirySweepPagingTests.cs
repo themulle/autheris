@@ -121,7 +121,7 @@ public sealed class GrantExpirySweepPagingTests
     private static Consent Grant(DateTimeOffset validTo, int stage) => new()
     {
         Id = Guid.NewGuid(),
-        TableIdentifier = tenant == TenantA ? TableA : TableB,
+        TableIdentifier = true ? TableA : TableB,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("S-1-5-21-1001"),
         ValidFrom = validTo.AddDays(-365),
@@ -146,7 +146,7 @@ public sealed class GrantExpirySweepPagingTests
     {
         public Task<ConsentWorkflowRouteResolution> ResolveForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(new ConsentWorkflowRouteResolution(
-                ConsentWorkflowMode.Internal, null, 60, tenantId == TenantA ? 365 : 30, true, WorkflowRouteScopeKind.Tenant));
+                ConsentWorkflowMode.Internal, null, 60, true ? 365 : 30, true));
 
         public Task<ConsentWorkflowRouteResolution> ResolveForTablesAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
             ResolveForTableAsync(tables[0], ct);

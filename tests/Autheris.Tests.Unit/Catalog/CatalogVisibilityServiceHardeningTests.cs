@@ -24,7 +24,6 @@ public sealed class CatalogVisibilityServiceHardeningTests
 {
     private static GatewayOptions Opts() => new()
     {
-        Tenancy = TenancyShape.Multi.Options(),
         Catalog = new DataCatalogOptions { SharedTables = [] }
     };
 

@@ -34,9 +34,6 @@ public sealed class SqlFilterCompilerNestedQueryTests
         craneTenanted ? Table("md", "crane", "id", "client_id", "tenant_id") : Table("md", "crane", "id", "client_id")
     ];
 
-    private static VirtualFilterTenantContext Context() =>
-        new(id => id.TableName == "client" ? "tenant_id" : null);
-
     private const string Prefix = "from conf.client client where client.tenant_id = '{{tenant}}' and ";
 
     [Fact]

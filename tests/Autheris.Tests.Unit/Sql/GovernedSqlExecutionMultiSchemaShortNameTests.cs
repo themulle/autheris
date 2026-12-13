@@ -31,7 +31,6 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1"),
-                new Claim("tenant_id", Tenant),
                 new Claim(ClaimTypes.Role, "Admin")
             ],
             "Test")));
@@ -94,7 +93,6 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
             DataSources = new SqlDataSourceOptions
             {
                 Allowlist = [DataSource],
-                TenantColumnExemptTables = [archiveId.ToString(), archiveId.ToQualifiedName()],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     [DataSource] = new() { Provider = "PostgreSql", ConnectionString = "Host=localhost;Database=testdb" }

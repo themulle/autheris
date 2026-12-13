@@ -26,7 +26,6 @@ public sealed class ExplicitRealmsTests
 
     private static GatewayOptions Gateway(string scheme) => new()
     {
-        Tenancy = new TenancyOptions { DefaultTenantId = defaultTenant },
         Authentication = scheme switch
         {
             "EntraId" => new AuthenticationOptions { EntraId = new EntraIdAuthOptions { Enabled = true } },
@@ -40,7 +39,7 @@ public sealed class ExplicitRealmsTests
     private static IdentityRealmsOptions Realms(IdentityRealmKind kind)
     {
         var options = new IdentityRealmsOptions();
-        options.Realms["explicit"] = new IdentityRealmConfigOptions { Kind = kind, FixedTenantId = fixedTenant };
+        options.Realms["explicit"] = new IdentityRealmConfigOptions { Kind = kind};
         return options;
     }
 

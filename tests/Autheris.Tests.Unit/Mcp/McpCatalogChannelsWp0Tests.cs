@@ -79,7 +79,7 @@ public sealed class McpCatalogChannelsWp0Tests
     [Fact]
     public async Task CatalogSummaryResource_FollowsTheCallerClassOfThePrincipal()
     {
-        var h = Create(Wp0.Options(TenancyShape.Multi), AllowA("S-A-USER"));
+        var h = Create(Wp0.Options(), AllowA("S-A-USER"));
 
         var consented = await ReadAsync(h, Session("S-A-USER"), "autheris://catalog/summary");
         consented.ShouldContain("orders_a");
@@ -102,7 +102,7 @@ public sealed class McpCatalogChannelsWp0Tests
     [Fact]
     public async Task SchemaResource_UnconsentedTable_IsNotFound_ConsentedShowsOnlyConsentedColumns()
     {
-        var h = Create(Wp0.Options(TenancyShape.Multi), AllowA("S-A-USER"));
+        var h = Create(Wp0.Options(), AllowA("S-A-USER"));
         const string uri = "autheris://catalog/datasets/sales.dbo.orders_a/schema";
 
         var own = await ReadAsync(h, Session("S-A-USER"), uri);
@@ -115,7 +115,7 @@ public sealed class McpCatalogChannelsWp0Tests
     [Fact]
     public async Task AnonymousMcpClient_SeesNothing_EvenWithAConsentOnThatSid()
     {
-        var h = Create(Wp0.Options(TenancyShape.Multi), Wp0.Allow(OrdersA.Identifier, "ANONYMOUS_MCP_CLIENT"));
+        var h = Create(Wp0.Options(), Wp0.Allow(OrdersA.Identifier, "ANONYMOUS_MCP_CLIENT"));
 
         (await ReadAsync(h, Session("ANONYMOUS_MCP_CLIENT"), "autheris://catalog/summary")).ShouldNotContain("orders_a");
     }
@@ -123,7 +123,7 @@ public sealed class McpCatalogChannelsWp0Tests
     [Fact]
     public async Task InvokeApi_CatalogRoutes_UseThePrincipalOfTheContext_AndDefaultContextSeesNothing()
     {
-        var h = Create(Wp0.Options(TenancyShape.Multi), AllowA("S-A-USER"));
+        var h = Create(Wp0.Options(), AllowA("S-A-USER"));
         var user = Wp0.Context(Wp0.User("S-A-USER"));
 
         (await h.Dispatcher.InvokeApiAsync("/api/v1/catalog/datasets", "GET", context: user)).ShouldContain("orders_a");
@@ -138,7 +138,7 @@ public sealed class McpCatalogChannelsWp0Tests
     [Fact]
     public async Task InvokeApi_ListDatasources_AdminWithoutResolvableTenant_NamesTheDefaultTenantOption()
     {
-        var h = Create(Wp0.Options(TenancyShape.Multi), AllowA("S-A-USER"));
+        var h = Create(Wp0.Options(), AllowA("S-A-USER"));
         var noTenantAdmin = Wp0.Context(Wp0.User("S-ADM", ["GovernanceAdmin"]));
 
         var result = await h.Dispatcher.InvokeApiAsync("/api/v1/catalog/datasources", "GET", context: noTenantAdmin);
@@ -152,7 +152,7 @@ public sealed class McpCatalogChannelsWp0Tests
     [Fact]
     public async Task ListDatasources_AllChannels_AreAdminOnly()
     {
-        var h = Create(Wp0.Options(TenancyShape.Multi), AllowA("S-A-USER"));
+        var h = Create(Wp0.Options(), AllowA("S-A-USER"));
         var user = Session("S-A-USER");
         var cluster = Session("root", "ClusterAdmin");
         var claimlessAdmin = new McpSessionContext("s", "S-ADM", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-ADM", Roles: ["GovernanceAdmin"], GroupSids: []);
@@ -179,7 +179,7 @@ public sealed class McpCatalogChannelsWp0Tests
     [Fact]
     public async Task SearchAndCompactDescribeTools_ShowOnlyConsentedColumns_AndSameAnswerForUnknownAndUnconsented()
     {
-        var h = Create(Wp0.Options(TenancyShape.Multi), AllowA("S-A-USER"));
+        var h = Create(Wp0.Options(), AllowA("S-A-USER"));
         var user = Session("S-A-USER");
         var other = Session("S-B-USER");
 
@@ -201,7 +201,7 @@ public sealed class McpCatalogChannelsWp0Tests
     [Fact]
     public async Task TenantScopedGovernanceAdmin_Multi_HasNoCrossTenantMcpView()
     {
-        var h = Create(Wp0.Options(TenancyShape.Multi),
+        var h = Create(Wp0.Options(),
             Wp0.Allow(InvoicesB.Identifier, "S-B-OWNER"), Wp0.Allow(OrdersA.Identifier, "S-A-OWNER"));
         var adminB = Wp0.User("S-B-ADMIN", ["GovernanceAdmin"]);
 
@@ -217,7 +217,7 @@ public sealed class McpCatalogChannelsWp0Tests
     [Fact]
     public async Task DefaultTenant_GovernanceAdminWithoutTenantClaim_AndClusterAdmin_SeeEverything()
     {
-        var h = Create(Wp0.Options(TenancyShape.Single));
+        var h = Create(Wp0.Options());
 
         (await h.Datasets.ListDatasetsAsync(Wp0.User("gov", ["GovernanceAdmin"]))).Datasets.Count.ShouldBe(2);
         (await h.Datasets.ListDatasetsAsync(Wp0.User("root", ["ClusterAdmin"]))).Datasets.Count.ShouldBe(2);
@@ -228,7 +228,7 @@ public sealed class McpCatalogChannelsWp0Tests
     [Fact]
     public async Task ClaimlessGovernanceAdmin_Multi_IsNotAnAdministratorInTheDatasetTools()
     {
-        var h = Create(Wp0.Options(TenancyShape.Multi));
+        var h = Create(Wp0.Options());
 
         (await h.Datasets.ListDatasetsAsync(Wp0.User("gov", ["GovernanceAdmin"]))).Datasets.ShouldBeEmpty();
     }
@@ -237,7 +237,7 @@ public sealed class McpCatalogChannelsWp0Tests
     [Fact]
     public async Task ListDatasets_SearchForAHiddenColumnName_FindsNothing()
     {
-        var h = Create(Wp0.Options(TenancyShape.Multi), AllowA("S-A-USER"));
+        var h = Create(Wp0.Options(), AllowA("S-A-USER"));
         var user = Wp0.User("S-A-USER");
 
         (await h.Datasets.ListDatasetsAsync(user, search: "secret_note", domain: null)).Datasets.ShouldBeEmpty();
@@ -248,7 +248,7 @@ public sealed class McpCatalogChannelsWp0Tests
     [Fact]
     public async Task ForwardAuthClusterAdminClaim_ThroughRealMcpCallerResolution_TakesTheConsentPath()
     {
-        var h = Create(Wp0.Options(TenancyShape.Multi), AllowA("S-FWD"));
+        var h = Create(Wp0.Options(), AllowA("S-FWD"));
         var forwardAuth = Wp0.User("S-FWD", ["ClusterAdmin"], authType: "ForwardAuth");
         var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = forwardAuth };
 

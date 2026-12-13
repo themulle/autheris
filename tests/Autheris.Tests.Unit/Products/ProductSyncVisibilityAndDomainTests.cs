@@ -104,7 +104,6 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
 
         _gatewayOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             DataSources = new SqlDataSourceOptions
             {
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
@@ -541,9 +540,7 @@ ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: Regul
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, sid.Value),
-            new Claim("tenant_id", TenantA.Value)
-        ], "Bearer"));
+            new Claim(ClaimTypes.PrimarySid, sid.Value)        ], "Bearer"));
         principal.AddIdentity(new ClaimsIdentity(
             [GroupResolutionClaims.CreateMarker(), GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)],
             "Bearer"));
@@ -552,12 +549,12 @@ ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: Regul
 
     private sealed class InMemoryDomainRepo : IGovernanceDomainRepository, IGovernanceEpochStore
     {
-        private readonly Dictionary<(TenantId, Guid), GovernanceDomain> _domains = [];
-        private readonly Dictionary<(TenantId, Guid), Guid> _tableToDomain = [];
+        private readonly Dictionary<Guid, GovernanceDomain> _domains = [];
+        private readonly Dictionary<Guid, Guid> _tableToDomain = [];
 
         public Task SeedAsync(GovernanceDomain domain)
         {
-            _domains[(domain.Tenant, domain.Id)] = domain;
+            _domains[domain.Id] = domain;
             return Task.CompletedTask;
         }
 
@@ -565,27 +562,27 @@ ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: Regul
         public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
 
         public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => true).Skip(offset).Take(limit).ToList());
 
         public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(_domains.GetValueOrDefault((tenant, domainId)));
+            Task.FromResult(_domains.GetValueOrDefault(domainId));
 
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
             var stored = domain with { Version = expectedVersion + 1 };
-            _domains[(domain.Tenant, domain.Id)] = stored;
+            _domains[domain.Id] = stored;
             return Task.FromResult(new GovernanceDomainUpsertResult(expectedVersion == 0 ? GovernanceDomainWriteStatus.Created : GovernanceDomainWriteStatus.Updated, stored));
         }
 
         public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
-            Task.FromResult(_domains.Remove((tenant, domainId)));
+            Task.FromResult(_domains.Remove(domainId));
 
         public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default)
         {
-            if (!_domains.TryGetValue((tenant, Guid.Empty), out var d))
+            if (!_domains.TryGetValue(Guid.Empty, out var d))
             {
                 d = new GovernanceDomain(Guid.Empty, "Unassigned", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, true, 1, Now, Now);
-                _domains[(tenant, Guid.Empty)] = d;
+                _domains[Guid.Empty] = d;
             }
 
             return Task.FromResult(d);
@@ -595,7 +592,7 @@ ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: Regul
         {
             foreach (var tableId in tableIds)
             {
-                _tableToDomain[(tenant, tableId)] = domainId;
+                _tableToDomain[tableId] = domainId;
             }
 
             return Task.CompletedTask;
@@ -609,8 +606,8 @@ ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: Regul
 
         public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
-            if (_tableToDomain.TryGetValue((tenant, tableId), out var domainId) &&
-                _domains.TryGetValue((tenant, domainId), out var dom))
+            if (_tableToDomain.TryGetValue(tableId, out var domainId) &&
+                _domains.TryGetValue(domainId, out var dom))
             {
                 return Task.FromResult(new ContainerDefaults(
                     new ContainerRef(ContainerKind.Domain, dom.Id),
@@ -679,19 +676,19 @@ ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: Regul
         public bool FailOnUpsert { get; set; }
 
         public Task<SyncedProcedureDefinition?> GetAsync(string name, CancellationToken ct = default) =>
-            Task.FromResult(_rows.GetValueOrDefault((tenantId.Value, name.Trim().ToLowerInvariant())));
+            Task.FromResult(_rows.GetValueOrDefault(name.Trim().ToLowerInvariant()));
         public Task<IReadOnlyList<SyncedProcedureDefinition>> ListActiveAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<SyncedProcedureDefinition>>(_rows.Values.Where(r => r.State == SyncedProcedureStates.Active).ToList());
         public Task UpsertAsync(SyncedProcedureDefinition definition, CancellationToken ct = default)
         {
             if (FailOnUpsert) throw new InvalidOperationException("procedure repository down");
-            _rows[(definition.TenantId.Value, definition.Name.Trim().ToLowerInvariant())] = definition;
+            _rows[definition.Name.Trim().ToLowerInvariant()] = definition;
             return Task.CompletedTask;
         }
         public Task DeactivateByProductAsync(string productSchema, string productName, string commitSha, DateTimeOffset updatedAt, CancellationToken ct = default) => Task.CompletedTask;
         public Task DeleteAsync(string name, CancellationToken ct = default)
         {
-            _rows.Remove((tenantId.Value, name.Trim().ToLowerInvariant()));
+            _rows.Remove(name.Trim().ToLowerInvariant());
             return Task.CompletedTask;
         }
     }

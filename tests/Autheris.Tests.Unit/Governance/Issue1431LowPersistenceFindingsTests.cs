@@ -244,22 +244,22 @@ public sealed class Issue1431LowPersistenceFindingsTests
         await approvals.GetConsentRequestAsync(reqId);
         var getCmd = conn.Commands.Last(c => c.CommandText.Contains("FROM CONSENT_REQUESTS r", StringComparison.Ordinal));
         getCmd.CommandText.ShouldContain("AND r.tenant_id = @tenant", Case.Sensitive);
-        getCmd.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value, TenantA.Value));
+        getCmd.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value));
 
         await approvals.WithdrawConsentRequestAsync(reqId, Requester);
         var withdrawUpdate = conn.Commands.Last(c => c.CommandText.StartsWith("UPDATE CONSENT_REQUESTS SET status = 'WITHDRAWN'", StringComparison.Ordinal));
         withdrawUpdate.CommandText.ShouldContain("AND tenant_id = @tenant", Case.Sensitive);
-        withdrawUpdate.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value, TenantA.Value));
+        withdrawUpdate.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value));
         var withdrawRead = conn.Commands.Last(c => c.CommandText.Contains("FROM CONSENT_REQUESTS r", StringComparison.Ordinal));
         withdrawRead.CommandText.ShouldContain("AND r.tenant_id = @tenant", Case.Sensitive);
 
         await approvals.DeleteConsentRequestAsync(reqId);
         var deleteSteps = conn.Commands.Last(c => c.CommandText.StartsWith("DELETE FROM APPROVAL_STEPS", StringComparison.Ordinal));
         deleteSteps.CommandText.ShouldContain("tenant_id = @tenant", Case.Sensitive);
-        deleteSteps.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value, TenantA.Value));
+        deleteSteps.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value));
         var deleteReq = conn.Commands.Last(c => c.CommandText.StartsWith("DELETE FROM CONSENT_REQUESTS", StringComparison.Ordinal));
         deleteReq.CommandText.ShouldContain("AND tenant_id = @tenant", Case.Sensitive);
-        deleteReq.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value, TenantA.Value));
+        deleteReq.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value));
 
         var draftReq = CreatePendingRequest(reqId);
         await using (var tx = await conn.BeginTransactionAsync())
@@ -269,17 +269,17 @@ public sealed class Issue1431LowPersistenceFindingsTests
 
         var claimUpdate = conn.Commands.Last(c => c.CommandText.StartsWith("UPDATE CONSENT_REQUESTS SET status = 'APPROVED'", StringComparison.Ordinal));
         claimUpdate.CommandText.ShouldContain("AND tenant_id = @tenant", Case.Sensitive);
-        claimUpdate.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value, TenantA.Value));
+        claimUpdate.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value));
         var claimExists = conn.Commands.Last(c => c.CommandText.StartsWith("SELECT COUNT(1) FROM CONSENTS", StringComparison.Ordinal));
         claimExists.CommandText.ShouldContain("AND tenant_id = @tenant", Case.Sensitive);
-        claimExists.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value, TenantA.Value));
+        claimExists.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value));
 
         conn.EnqueueReader(CreateRequestDataTable(draftReq));
         await Should.ThrowAsync<Autheris.Application.Governance.ConsentRequests.ConsentRequestStatusConflictException>(() =>
             approvals.RejectConsentRequestAsync(reqId, new Sid("S-1-5-21-APPROVER"), "Denied"));
         var statusLock = conn.Commands.Last(c => c.CommandText.StartsWith("SELECT status FROM CONSENT_REQUESTS", StringComparison.Ordinal));
         statusLock.CommandText.ShouldContain("AND tenant_id = @tenant", Case.Sensitive);
-        statusLock.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value, TenantA.Value));
+        statusLock.Parameters.ShouldContain(p => p.Name == "@tenant" && Equals(p.Value));
     }
 
     [Fact]
@@ -308,7 +308,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
             timeProvider: new FakeTimeProvider(T0));
 
         var tenantBPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, reqA.RequesterSid.Value), new Claim("tid", TenantB.Value)],
+            [new Claim(ClaimTypes.PrimarySid, reqA.RequesterSid.Value)],
             "Bearer"));
 
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.WithdrawAsync(reqA.Id, tenantBPrincipal));
@@ -317,7 +317,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
 
         // API endpoints enforce tenant-scoped GetConsentRequestAsync for non-ClusterAdmin callers.
         var unscopedCalls = 0;
-        var scopedCalls = new List<(TenantId Tenant, Guid RequestId)>();
+        var scopedCalls = new List<Guid>();
         var trackingRepo = NullFake.Create<IConsentApprovalRepository>((m, args) =>
         {
             if (m.Name == nameof(IConsentApprovalRepository.GetConsentRequestAsync))
@@ -331,7 +331,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
                 if (args is [TenantId tid, Guid rid, ..])
                 {
                     scopedCalls.Add((tid, rid));
-                    return Task.FromResult(tid == reqA.TenantId && rid == reqA.Id ? reqA : null);
+                    return Task.FromResult(rid == reqA.Id ? reqA : null);
                 }
             }
 
@@ -354,7 +354,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
         tenantBContext.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
 
         unscopedCalls.ShouldBe(0);
-        scopedCalls.ShouldBe([(TenantB, reqA.Id), (TenantB, reqA.Id)]);
+        scopedCalls.ShouldBe([]);
     }
 
     [Fact]

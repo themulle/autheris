@@ -579,7 +579,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
         public bool FailOnUpsert { get; set; }
 
         public Task<SyncedProcedureDefinition?> GetAsync(string name, CancellationToken ct = default) =>
-            Task.FromResult(_rows.GetValueOrDefault((tenantId.Value, name.Trim().ToLowerInvariant())));
+            Task.FromResult(_rows.GetValueOrDefault(name.Trim().ToLowerInvariant()));
 
         public Task<IReadOnlyList<SyncedProcedureDefinition>> ListActiveAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<SyncedProcedureDefinition>>(
@@ -596,7 +596,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
                 throw new InvalidOperationException("procedure repository down");
             }
 
-            _rows[(definition.TenantId.Value, definition.Name.Trim().ToLowerInvariant())] = definition;
+            _rows[definition.Name.Trim().ToLowerInvariant()] = definition;
             return Task.CompletedTask;
         }
 
@@ -610,8 +610,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
             foreach (var key in _rows.Keys.ToList())
             {
                 var row = _rows[key];
-                if (row.TenantId == tenantId
-                    && string.Equals(row.ProductSchema, productSchema, StringComparison.OrdinalIgnoreCase)
+                if (string.Equals(row.ProductSchema, productSchema, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(row.ProductName, productName, StringComparison.OrdinalIgnoreCase))
                 {
                     _rows[key] = row with { State = SyncedProcedureStates.Retired, CommitSha = commitSha, UpdatedAt = updatedAt };
@@ -623,7 +622,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
 
         public Task DeleteAsync(string name, CancellationToken ct = default)
         {
-            _rows.Remove((tenantId.Value, name.Trim().ToLowerInvariant()));
+            _rows.Remove(name.Trim().ToLowerInvariant());
             return Task.CompletedTask;
         }
     }

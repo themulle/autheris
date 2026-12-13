@@ -11,7 +11,7 @@ public sealed class WebSqlDmlOptionsValidatorTests
     private static GatewayOptions Options(bool allowDml, bool requireTenantColumn, long maxAffectedRows) => new()
     {
         WebSql = new WebSqlOptions { AllowDml = allowDml, MaxAffectedRows = maxAffectedRows },
-        DataSources = new SqlDataSourceOptions { RequireTenantColumn = requireTenantColumn }
+        DataSources = new SqlDataSourceOptions { }
     };
 
     [Theory]
@@ -55,7 +55,7 @@ public sealed class WebSqlDmlOptionsValidatorTests
                 WriteRowsPerHour = writeRowsPerHour,
                 WriteIdempotencyTtlSeconds = writeIdempotencyTtlSeconds
             },
-            DataSources = new SqlDataSourceOptions { RequireTenantColumn = true }
+            DataSources = new SqlDataSourceOptions { }
         };
 
         new WebSqlDmlOptionsValidator().Validate(null, opts).Failed.ShouldBeTrue();

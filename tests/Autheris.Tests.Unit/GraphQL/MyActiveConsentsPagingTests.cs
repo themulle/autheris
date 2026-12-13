@@ -328,7 +328,6 @@ public sealed class MyActiveConsentsPagingTests
             requestContext: httpContext);
 
         var query = h.Grants.Queries.ShouldHaveSingleItem();
-        query.Tenant.Value.ShouldBe("tenant-o");
         query.Grantees.ShouldBe(["S-1-5-21-OVR"]);
         h.Codec.TryDecode(page.NextCursor, MyActiveConsentsHarness.Binding("S-1-5-21-OVR"), out _).ShouldBeTrue();
         h.Codec.TryDecode(page.NextCursor, MyActiveConsentsHarness.Binding(MyActiveConsentsHarness.UserSid), out _).ShouldBeFalse();

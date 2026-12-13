@@ -66,8 +66,8 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
     [Fact]
     public async Task List_ClusterAdminAndSingleModeGovernanceAdmin_SeeEverything()
     {
-        var (single, _) = Create(Wp0.Options(TenancyShape.Single));
-        var (multi, _) = Create(Wp0.Options(TenancyShape.Multi));
+        var (single, _) = Create(Wp0.Options());
+        var (multi, _) = Create(Wp0.Options());
 
         Names(await multi.Inner.ListDatasetsAsync(Wp0.Context(Wp0.User("root", ["ClusterAdmin"])))).Length.ShouldBe(3);
         Names(await single.Inner.ListDatasetsAsync(Wp0.Context(Wp0.User("gov", ["GovernanceAdmin"])))).Length.ShouldBe(3);
@@ -77,7 +77,7 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
     [Fact]
     public async Task TenantScopedGovernanceAdmin_Multi_ListDetailSearchDatasources_ShowNoForeignTenantTable()
     {
-        var (svc, _) = Create(Wp0.Options(TenancyShape.Multi, "ref.dbo.countries"),
+        var (svc, _) = Create(Wp0.Options("ref.dbo.countries"),
             consents: [Wp0.Allow(InvoicesB.Identifier, "S-B-OWNER"), Wp0.Allow(OrdersA.Identifier, "S-A-OWNER")]);
         var admin = Wp0.Context(Wp0.User("S-B-ADMIN", ["GovernanceAdmin"]));
 
@@ -94,8 +94,8 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
     [Fact]
     public async Task Datasources_NonAdminAndClaimlessAdmin_AreEmpty_ClusterAdminAndSingleAdminSeeAll()
     {
-        var (multi, _) = Create(Wp0.Options(TenancyShape.Multi));
-        var (single, _) = Create(Wp0.Options(TenancyShape.Single));
+        var (multi, _) = Create(Wp0.Options());
+        var (single, _) = Create(Wp0.Options());
 
         (await multi.Inner.ListDatasourcesAsync(Wp0.Context(Wp0.User("S-USER")))).ShouldBeEmpty();
         (await multi.Inner.ListDatasourcesAsync(Wp0.Context(Wp0.User("S-ADM", ["GovernanceAdmin"])))).ShouldBeEmpty();
@@ -112,7 +112,7 @@ public sealed class CatalogDiscoveryConsentVisibilityTests
         var logger = Substitute.For<ILogger<Autheris.Application.Catalog.Services.CatalogDiscoveryService>>();
         logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         var sid = "S-CLAIMLESS-" + Guid.NewGuid().ToString("N");
-        var (svc, _) = Create(Wp0.Options(TenancyShape.Multi), logger: logger, consents: [Wp0.Allow(Countries.Identifier, sid)]);
+        var (svc, _) = Create(Wp0.Options(), logger: logger, consents: [Wp0.Allow(Countries.Identifier, sid)]);
         var admin = Wp0.Context(Wp0.User(sid, ["GovernanceAdmin"]));
 
         Names(await svc.Inner.ListDatasetsAsync(admin)).ShouldBeEmpty();

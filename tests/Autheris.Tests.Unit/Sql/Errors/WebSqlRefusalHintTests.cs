@@ -42,8 +42,7 @@ public sealed class WebSqlRefusalHintTests
                     AllowedFunctions = SqlFunctionAllowlists.EffectiveWebSql(dialect, null),
                     Policy = new GovernancePolicy
                     {
-                        RowFilters = none, Masks = none, Catalog = catalog, Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
-                    },
+                        RowFilters = none, Masks = none, Catalog = catalog,                     },
                 },
                 CancellationToken.None);
             return null;

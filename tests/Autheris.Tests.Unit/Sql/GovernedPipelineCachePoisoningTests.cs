@@ -49,7 +49,7 @@ public sealed class GovernedPipelineCachePoisoningTests
 
     private static ClaimsPrincipal User(string sid) =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", Tenant), new Claim(ClaimTypes.Role, "Writer"), new Claim("scp", "Sql.Write")], "Test")));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid), new Claim(ClaimTypes.Role, "Writer"), new Claim("scp", "Sql.Write")], "Test")));
 
     private static Consent RegionConsent(string sid, string region, TableMetadata table) => new()
     {
@@ -156,9 +156,9 @@ public sealed class GovernedPipelineCachePoisoningTests
 
         _engine.CompileCache.Stats.Misses.ShouldBe(1);
         _engine.CompileCache.Stats.Hits.ShouldBe(2);                  // the variants share one template; the tenant is bound per request
-        lower.ValuesOf(ParameterOrigin.Tenant).ShouldBe(["acme"]);
-        upper.ValuesOf(ParameterOrigin.Tenant).ShouldBe(["ACME"]);   // 'ACME' never receives the cached 'acme'
-        lowerAgain.ValuesOf(ParameterOrigin.Tenant).ShouldBe(["acme"]);
+        lower.ValuesOf().ShouldBe(["acme"]);
+        upper.ValuesOf().ShouldBe(["ACME"]);   // 'ACME' never receives the cached 'acme'
+        lowerAgain.ValuesOf().ShouldBe(["acme"]);
     }
 
     [Fact]

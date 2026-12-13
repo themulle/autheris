@@ -76,7 +76,6 @@ public sealed class ClassificationAccessResolverTests
         {
             ["CUSTOM_INACTIVE"] = new DataClassification
             {
-                Scope = Tenant.Value,
                 Code = "CUSTOM_INACTIVE",
                 DisplayName = "Inactive Custom",
                 RestrictionRank = 50,
@@ -116,7 +115,6 @@ public sealed class ClassificationAccessResolverTests
         {
             ["CUSTOM_GOV"] = new DataClassification
             {
-                Scope = Tenant.Value,
                 Code = "CUSTOM_GOV",
                 DisplayName = "Custom Gov",
                 RestrictionRank = 45,
@@ -126,7 +124,6 @@ public sealed class ClassificationAccessResolverTests
             }
         };
         var withDefaultCatalog = new ClassificationPolicyCatalog(
-            Tenant.Value,
             defs,
             new Dictionary<string, ClassificationMaskRule>(StringComparer.Ordinal)
             {
@@ -144,19 +141,18 @@ public sealed class ClassificationAccessResolverTests
         var grant = BaseGrant();
         var withDefault = resolver.ResolveColumnForGrant(
             grant, "gov_id", "TEXT", ColumnAccessLevel.Clear,
-            [ColClass("CUSTOM_GOV", Tenant.Value)], [], withDefaultCatalog, TargetSqlDialect.PostgreSql);
+            [], [], withDefaultCatalog, TargetSqlDialect.PostgreSql);
         withDefault.AccessLevel.ShouldBe(ColumnAccessLevel.Mask);
         withDefault.WinningMaskFunction.ShouldBe(MaskFunction.Nullify);
         withDefault.MaskSpec.ShouldNotBeNull();
         withDefault.MaskSpec!.Kind.ShouldBe(MaskKind.Nullify);
 
         var withoutDefaultCatalog = new ClassificationPolicyCatalog(
-            Tenant.Value,
             defs,
             new Dictionary<string, ClassificationMaskRule>(StringComparer.Ordinal));
         var noDefault = resolver.ResolveColumnForGrant(
             grant, "gov_id", "INTEGER", ColumnAccessLevel.Clear,
-            [ColClass("CUSTOM_GOV", Tenant.Value)], [], withoutDefaultCatalog, TargetSqlDialect.PostgreSql);
+            [], [], withoutDefaultCatalog, TargetSqlDialect.PostgreSql);
         noDefault.AccessLevel.ShouldBe(ColumnAccessLevel.Mask);
         noDefault.WinningMaskFunction.ShouldBe(MaskFunction.TypeSafeRedact);
         noDefault.MaskSpec!.Kind.ShouldBe(MaskKind.Redact);
@@ -250,7 +246,6 @@ public sealed class ClassificationAccessResolverTests
         var resolver = CreateResolver(timeProvider: new AdjustableClassificationTimeProvider(FixedNow));
         DataClassification MakeDef(string code, short rank) => new()
         {
-            Scope = Tenant.Value,
             Code = code,
             DisplayName = code,
             RestrictionRank = rank,
@@ -260,7 +255,6 @@ public sealed class ClassificationAccessResolverTests
         };
         ClassificationMaskRule MakeRule(string code, MaskFunction fn, string? paramsJson = null) => new()
         {
-            Scope = Tenant.Value,
             Code = code,
             MaskFunction = fn,
             ParamsJson = paramsJson,
@@ -280,13 +274,13 @@ public sealed class ClassificationAccessResolverTests
         var grant = BaseGrant();
         var higherRankWins = resolver.ResolveColumnForGrant(
             grant, "val", "TEXT", ColumnAccessLevel.Clear,
-            [ColClass("CLASS_A", Tenant.Value), ColClass("CLASS_B", Tenant.Value)],
+            [],
             [], catalog, TargetSqlDialect.PostgreSql);
         higherRankWins.WinningClassificationCode.ShouldBe("CLASS_B");
 
         var equalRankTieBreak = resolver.ResolveColumnForGrant(
             grant, "val", "TEXT", ColumnAccessLevel.Clear,
-            [ColClass("CLASS_C", Tenant.Value), ColClass("CLASS_B", Tenant.Value)],
+            [],
             [], catalog, TargetSqlDialect.PostgreSql);
         equalRankTieBreak.WinningClassificationCode.ShouldBe("CLASS_B");
     }
@@ -409,17 +403,14 @@ public sealed class ClassificationAccessResolverTests
         ColumnMaskOverride[] overrides =
         [
             Ov(ClassificationScopes.Global, null, MaskFunction.RoundNumber),
-            Ov(Tenant.Value, null, MaskFunction.Hash, "test-hmac-key"),
-            Ov(ClassificationScopes.Global, ClassificationScopes.PiiCode, MaskFunction.Tokenize, "test-hmac-key"),
-            Ov(Tenant.Value, ClassificationScopes.PiiCode, MaskFunction.Nullify)
-        ];
+            Ov(ClassificationScopes.Global, ClassificationScopes.PiiCode, MaskFunction.Tokenize, "test-hmac-key")        ];
         var grant = BaseGrant();
         var keyedTenantWins = resolver.ResolveColumnForGrant(
             grant, "card", "TEXT", ColumnAccessLevel.Clear,
             [ColClass(ClassificationScopes.PiiCode, colId: colId)], overrides, catalog, TargetSqlDialect.PostgreSql);
         keyedTenantWins.WinningMaskFunction.ShouldBe(MaskFunction.Nullify);
 
-        ColumnMaskOverride[] piiOnlyKeyed = [Ov(Tenant.Value, ClassificationScopes.PiiCode, MaskFunction.Partial)];
+        ColumnMaskOverride[] piiOnlyKeyed = [];
         var finOutcome = resolver.ResolveColumnForGrant(
             grant, "balance", "TEXT", ColumnAccessLevel.Clear,
             [ColClass(ClassificationScopes.FinancialCode, colId: colId)], piiOnlyKeyed, catalog, TargetSqlDialect.PostgreSql);
@@ -427,9 +418,7 @@ public sealed class ClassificationAccessResolverTests
 
         ColumnMaskOverride[] unkeyedOnly =
         [
-            Ov(ClassificationScopes.Global, null, MaskFunction.Partial),
-            Ov(Tenant.Value, null, MaskFunction.Hash, "test-hmac-key")
-        ];
+            Ov(ClassificationScopes.Global, null, MaskFunction.Partial)        ];
         var unkeyedTenantWins = resolver.ResolveColumnForGrant(
             grant, "email", "TEXT", ColumnAccessLevel.Clear,
             [ColClass(ClassificationScopes.PiiCode, colId: colId)], unkeyedOnly, catalog, TargetSqlDialect.PostgreSql);
@@ -500,7 +489,6 @@ public sealed class ClassificationAccessResolverTests
 
         repo.MaskRules[ClassificationScopes.PiiCode] = new ClassificationMaskRule
         {
-            Scope = Tenant.Value,
             Code = ClassificationScopes.PiiCode,
             MaskFunction = MaskFunction.Hash,
             KeyRef = "test-hmac-key",
@@ -511,9 +499,7 @@ public sealed class ClassificationAccessResolverTests
 
         var principal = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, UserSid.Value),
-            new Claim("tenant_id", Tenant.Value)
-        ], "Bearer")));
+            new Claim(ClaimTypes.PrimarySid, UserSid.Value)        ], "Bearer")));
 
         var req = new AccessRequest(
             SecurityPrincipalContext.FromPrincipal(principal, "Bearer"),
@@ -547,7 +533,6 @@ public sealed class ClassificationAccessResolverTests
 
         await repo.UpsertClassificationMaskRuleAsync(new ClassificationMaskRule
         {
-            Scope = Tenant.Value,
             Code = ClassificationScopes.PiiCode,
             MaskFunction = MaskFunction.Nullify,
             UpdatedBy = ApproverSid.Value,

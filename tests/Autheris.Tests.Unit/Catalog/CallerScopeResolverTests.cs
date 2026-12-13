@@ -34,9 +34,7 @@ public sealed class CallerScopeResolverTests
     }
 
     [Theory]
-    [InlineData(TenancyShape.Multi)]
-    [InlineData(TenancyShape.Single)]
-    public void Resolve_CanonicalClusterAdmin_IsGlobalInBothModes(TenancyShape mode)
+    public void Resolve_CanonicalClusterAdmin_IsGlobalInBothModes()
         => CallerScopeResolver.Resolve(Wp0.User("root", ["ClusterAdmin"])).ShouldBe(CallerScope.Global);
 
     [Theory]
@@ -53,7 +51,7 @@ public sealed class CallerScopeResolverTests
 
     [Fact]
     public void Resolve_Multi_GovernanceAdminWithTenantClaim_IsTenant()
-        => CallerScopeResolver.Resolve(Wp0.User("a", ["GovernanceAdmin"])).ShouldBe(CallerScope.Tenant);
+        => CallerScopeResolver.Resolve(Wp0.User("a", ["GovernanceAdmin"])).ShouldBe();
 
     [Fact]
     public void Resolve_Multi_PrincipalWithoutTenantClaim_IsNoneEvenWithGovernanceAdmin()
@@ -72,16 +70,14 @@ public sealed class CallerScopeResolverTests
 
     [Fact]
     public void Resolve_Single_GovernanceAdminWithRealTenantClaim_IsTenantNotCatalogOwner()
-        => CallerScopeResolver.Resolve(Wp0.User("a", ["GovernanceAdmin"])).ShouldBe(CallerScope.Tenant);
+        => CallerScopeResolver.Resolve(Wp0.User("a", ["GovernanceAdmin"])).ShouldBe();
 
     [Fact]
     public void Resolve_Single_PlainUser_IsSubject()
         => CallerScopeResolver.Resolve(Wp0.User("a")).ShouldBe(CallerScope.Subject);
 
     [Theory]
-    [InlineData(TenancyShape.Multi)]
-    [InlineData(TenancyShape.Single)]
-    public void Resolve_InvalidTenantClaim_IsNoneNeverWider(TenancyShape mode)
+    public void Resolve_InvalidTenantClaim_IsNoneNeverWider()
         => CallerScopeResolver.Resolve(Wp0.User("a", ["GovernanceAdmin"])).ShouldBe(CallerScope.None);
 
     [Fact]
@@ -105,7 +101,7 @@ public sealed class CallerScopeResolverTests
         CallerScopeDiagnostics.ReportIfClaimlessAdmin(logger, admin, CallerScope.None, now);
         CallerScopeDiagnostics.ReportIfClaimlessAdmin(logger, admin, CallerScope.None, now + 10);
         CallerScopeDiagnostics.ReportIfClaimlessAdmin(logger, plain, CallerScope.None, now);
-        CallerScopeDiagnostics.ReportIfClaimlessAdmin(logger, admin, CallerScope.Tenant, now);
+        CallerScopeDiagnostics.ReportIfClaimlessAdmin(logger, admin, now);
         logger.ReceivedCalls().Count(c => c.GetMethodInfo().Name == "Log").ShouldBe(1);
 
         // After the window the same principal is reported again.
@@ -117,12 +113,12 @@ public sealed class CallerScopeResolverTests
     public void Resolve_SupportsTenantPrefixedGovernanceAdmin_AndRejectsWildcardOrCrossTenant()
     {
         CallerScopeResolver.Resolve(Wp0.User("a", ["tenant-a:GovernanceAdmin"]))
-            .ShouldBe(CallerScope.Tenant);
+            .ShouldBe();
         CallerScopeResolver.Resolve(Wp0.User("a", ["tenant-b:GovernanceAdmin"]))
             .ShouldBe(CallerScope.Subject);
         CallerScopeResolver.Resolve(Wp0.User("a", ["*:GovernanceAdmin"]))
             .ShouldBe(CallerScope.Subject);
-        CallerScopeResolver.Resolve(Wp0.User("a", [$"{TenancyShape.Single.Owner()!.Value.Value}:GovernanceAdmin"]))
+        CallerScopeResolver.Resolve(Wp0.User("a", []))
             .ShouldBe(CallerScope.CatalogOwner);
     }
 }

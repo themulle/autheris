@@ -72,9 +72,7 @@ public sealed class GovernedAggregationAndMetricsTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.Name, sid),
-            new Claim(ClaimTypes.Role, role),
-            new Claim("tenant_id", tenant)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.Role, role)        ], "TestAuth")));
 
     private sealed class InMemoryRowExecutor(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows) : IDataSourceExecutor
     {

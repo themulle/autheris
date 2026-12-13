@@ -352,9 +352,8 @@ public sealed class ModuleEndpointTests
             claims.Add(new Claim(ClaimTypes.Role, role));
         }
 
-        if (tenantId is not null)
         {
-            claims.Add(new Claim("tenant_id", tenantId));
+            claims.Add(new Claim("tenant_id"));
         }
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType: "TestAuth"));
@@ -397,7 +396,6 @@ public sealed class ModuleEndpointTests
             statusCode.ShouldBe(StatusCodes.Status200OK);
             auditWriter.Entries.Count.ShouldBe(1);
             auditWriter.Entries[0].ActorSid.Value.ShouldBe("S-1-5-21-777");
-            auditWriter.Entries[0].TenantId.Value.ShouldBe("tenant-audit");
             auditWriter.Entries[0].Decision.ShouldBe("ALLOW");
         }
     }

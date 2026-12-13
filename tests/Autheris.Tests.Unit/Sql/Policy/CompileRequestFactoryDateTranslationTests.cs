@@ -26,7 +26,6 @@ public sealed class CompileRequestFactoryDateTranslationTests
                 RowFilters = new Empty(),
                 Masks = new Empty(),
                 Catalog = new InMemoryTableCatalog([], "main"),
-                Tenant = new TenantBinding("t", "acme", SqlParameterType.String),
                 Dml = DmlGuardOptions.Strict
             },
             TargetSqlDialect.PostgreSql,

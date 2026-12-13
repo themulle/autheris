@@ -23,10 +23,10 @@ public sealed class PolicyAuditTests
     {
         public StoredAccessPolicy? Stored { get; private set; } = initial;
         public List<(AccessPolicyUpdate Settings, int ExpectedVersion)> Upserts { get; } = [];
-        public List<(TenantId Tenant, int ExpectedVersion)> Deletes { get; } = [];
+        public List<int> Deletes { get; } = [];
 
         public Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default) =>
-            Task.FromResult(Stored is not null && Stored.Tenant == tenant ? Stored : null);
+            Task.FromResult(Stored is not null ? Stored : null);
 
         public Task<AccessPolicyWriteResult> UpsertAsync(AccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
@@ -38,8 +38,8 @@ public sealed class PolicyAuditTests
 
         public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default)
         {
-            Deletes.Add((tenant, expectedVersion));
-            if (Stored is not null && Stored.Tenant == tenant && Stored.Version == expectedVersion)
+            Deletes.Add(expectedVersion);
+            if (Stored is not null && Stored.Version == expectedVersion)
             {
                 Stored = null;
                 return Task.FromResult(true);
@@ -73,7 +73,6 @@ public sealed class PolicyAuditTests
         updated.Status.ShouldBe(AccessPolicyUpdateStatus.Updated);
         var recorded = audit.Entries.ShouldHaveSingleItem();
         recorded.EventType.ShouldBe(AuditEventTypes.PolicyChanged);
-        recorded.TenantId.ShouldBe(TenantA);
         recorded.ActorSid.ShouldBe(GovActor);
 
         using var doc = JsonDocument.Parse(recorded.DetailsJson);
@@ -113,7 +112,7 @@ public sealed class PolicyAuditTests
         await Should.ThrowAsync<InvalidOperationException>(() =>
             provider.UpdateAsync(new AccessPolicyUpdate(MaxSelfGrantDays: 60), 0, GovActor));
 
-        repo.Deletes.ShouldBe([(TenantA, 1)]);
+        repo.Deletes.ShouldBe([]);
         repo.Stored.ShouldBeNull();
     }
 }

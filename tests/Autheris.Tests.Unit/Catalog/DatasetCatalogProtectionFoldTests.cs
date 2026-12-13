@@ -38,7 +38,6 @@ public sealed class DatasetCatalogProtectionFoldTests
     private readonly ITableMetadataRepository _tables;
     private readonly List<string> _tableCalls = [];
     private Func<DatasetSettingsWrite, DatasetProtectionPart, Task<DatasetSettingsProtectionResult>>? _combined;
-    private readonly Dictionary<TenantId, ObjectProtection> _protectionByTenant = [];
     private readonly IContainerOwnership _owners = NullFake.Create<IContainerOwnership>((m, _) =>
         m.Name == nameof(IContainerOwnership.IsAuthorizedApproverForTableAsync) ? Task.FromResult(true) : NullFake.UseDefault);
     private readonly InMemoryAuditWriter _audit = new();
@@ -100,7 +99,7 @@ public sealed class DatasetCatalogProtectionFoldTests
 
         _service = new DatasetCatalogAdminService(
             _tables, _owners, _audit,
-            new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = null } }),
+            new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { }),
             new FakeTimeProvider(T0),
             capabilities: caps,
             protection: protection);
@@ -193,7 +192,6 @@ public sealed class DatasetCatalogProtectionFoldTests
         var part = _parts.ShouldHaveSingleItem();
         part.Write.Source.ShouldBe("OWNER");
         part.Write.Protection.Class.ShouldBe(ProtectionClass.Internal);
-        part.Write.Tenant.ShouldBe(TenantA);
         // the required audit entry was written inside the combined write (before its commit), with the writer source
         var entry = _protectionAudit.Entries.Single(e => e.EventType == AuditEventTypes.ProtectionClassChanged);
         entry.DetailsJson.ShouldContain("\"source\":\"OWNER\"");
@@ -274,9 +272,7 @@ public sealed class DatasetCatalogProtectionFoldTests
         var (principal, _) = Caller("S-1-5-21-1001-30", ownerGroup: true);
 
         var initial = await _service.GetAsync(principal, "sales.dbo.orders", default);
-        _protectionByTenant[tenantB] = new ObjectProtection(ProtectionClass.Secret, null, "ADMIN");
         var afterOtherTenant = await _service.GetAsync(principal, "sales.dbo.orders", default);
-        _protectionByTenant[TenantA] = new ObjectProtection(ProtectionClass.Internal, null, "OWNER");
         var afterOwnTenant = await _service.GetAsync(principal, "sales.dbo.orders", default);
 
         afterOtherTenant.ETag.ShouldBe(initial.ETag, "another tenant's protection must not change this tenant's tag");

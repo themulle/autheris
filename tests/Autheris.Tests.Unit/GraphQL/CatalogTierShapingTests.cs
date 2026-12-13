@@ -43,9 +43,8 @@ public sealed class CatalogTierShapingTests
         Tier("hid_t", "internal")
     ];
 
-    private static GatewayOptions Opts(TenancyShape mode) => new()
+    private static GatewayOptions Opts() => new()
     {
-        Tenancy = mode.Options(),
         Catalog = new DataCatalogOptions { SharedTables = Shared }
     };
 
@@ -73,9 +72,9 @@ public sealed class CatalogTierShapingTests
     {
         var (mode, principal) = admin switch
         {
-            "global" => (TenancyShape.Multi, Wp0.User("root", ["ClusterAdmin"])),
-            "tenant" => (TenancyShape.Multi, Wp0.User("gov", ["GovernanceAdmin"])),
-            _ => (TenancyShape.Single, Wp0.User("gov", ["GovernanceAdmin"]))
+            "global" => Wp0.User("root", ["ClusterAdmin"]),
+            "tenant" => Wp0.User("gov", ["GovernanceAdmin"]),
+            _ => Wp0.User("gov", ["GovernanceAdmin"])
         };
 
         var result = await Catalog(principal, Opts(mode));
@@ -96,7 +95,7 @@ public sealed class CatalogTierShapingTests
 
         var hiddenTables = Wp0.Tables(hiddenOnly);
         var hiddenConsents = Wp0.Consents();
-        var hiddenOptions = Opts(TenancyShape.Multi);
+        var hiddenOptions = Opts();
         var run = () => new Query().GetCatalogAsync(null, null, null, null, null, hiddenTables, hiddenConsents, null, null, accessor, Options.Create(hiddenOptions),
             CatalogVisibilityTestFactory.Create(hiddenTables, hiddenConsents, hiddenOptions));
 
@@ -130,7 +129,7 @@ public sealed class CatalogTierShapingTests
         // An invalid tenant claim resolves to the None class and is refused outright.
         var none = Wp0.User("S-USER");
 
-        await Should.ThrowAsync<GraphQLException>(() => Catalog(none, Opts(TenancyShape.Multi)));
+        await Should.ThrowAsync<GraphQLException>(() => Catalog(none, Opts()));
     }
 
 
@@ -138,14 +137,13 @@ public sealed class CatalogTierShapingTests
     public async Task Claimless_GovernanceAdmin_Multi_NeverFullOutput()
     {
         // DT-A-3: a claimless caller has no tenant; the GraphQL catalog refuses it (UNAUTHORIZED), never a default tenant or a full output.
-        var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(() => Catalog(Wp0.User("gov", ["GovernanceAdmin"]), Opts(TenancyShape.Multi)));
+        var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(() => Catalog(Wp0.User("gov", ["GovernanceAdmin"]), Opts()));
 
         ex.Errors.ShouldContain(e => e.Code == "UNAUTHORIZED");
     }
 
     [Theory]
-    [InlineData(TenancyShape.Single, 3)]
-    public async Task Shaping_IsAdmin_ComesFromSameResolverAsListFilter(TenancyShape mode, int expected)
+    public async Task Shaping_IsAdmin_ComesFromSameResolverAsListFilter(int expected)
     {
         var result = await Catalog(Wp0.User("gov", ["GovernanceAdmin"]), Opts(mode));
 

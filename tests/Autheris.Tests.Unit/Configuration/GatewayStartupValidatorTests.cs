@@ -111,7 +111,6 @@ public sealed class GatewayStartupValidatorTests
     public void TenantEntryNotEnabled_WarnsNotFails()
     {
         var gateway = Gateway("main", "hidden");
-        gateway.WebSql.TenantDataSourceAllowlist["tenant_a"] = ["hidden"];
         var logger = new CapturingLogger();
 
         Should.NotThrow(() => GatewayStartupValidator.ValidateDataSourceMappings(gateway, logger));

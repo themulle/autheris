@@ -161,14 +161,11 @@ public sealed class Issue270CrossChannelParityTests
             HmacKeyId = "tenant-master-salt"
         };
 
-        var ruleTenantA = MaskingRule.CreateTenantScopedHmacRule(baseRule);
-        var ruleTenantB = MaskingRule.CreateTenantScopedHmacRule(baseRule);
-
         const long rawId = 9876543210L;
 
         // Compute WebSQL outputs for Tenant A and Tenant B
-        var webSqlHashA = (string)_maskingProvider.MaskValue("account_id", rawId, ruleTenantA)!;
-        var webSqlHashB = (string)_maskingProvider.MaskValue("account_id", rawId, ruleTenantB)!;
+        var webSqlHashA = (string)_maskingProvider.MaskValue("account_id", rawId)!;
+        var webSqlHashB = (string)_maskingProvider.MaskValue("account_id", rawId)!;
 
         webSqlHashA.Length.ShouldBe(64);
         webSqlHashB.Length.ShouldBe(64);
@@ -188,7 +185,6 @@ public sealed class Issue270CrossChannelParityTests
             PrimaryKeyColumns = ["account_id"],
             ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
             {
-                ["account_id"] = ruleTenantA
             }
         };
 
@@ -217,7 +213,7 @@ public sealed class Issue270CrossChannelParityTests
                 Arg.Any<CancellationToken>())
             .Returns(_ => ResponseDocA());
 
-        var principalA = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", tenantA.Value)], "TestAuth"));
+        var principalA = new ClaimsPrincipal(new ClaimsIdentity([], "TestAuth"));
         var executorA = await CreateExecutorAsync(metaTenantA, principalA);
 
         var resA = await executorA.ExecuteAsync("{ hr_dbo_employees { account_id } }");

@@ -216,7 +216,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
         {
             new("idtyp", "app"),
             new("azp", clientId),
-            new("tenant_id", tenantId),
+            new("tenant_id"),
             new(ClaimTypes.PrimarySid, sid),
             new(ClaimTypes.NameIdentifier, sid),
             GroupResolutionClaims.CreateMarker(),
@@ -263,7 +263,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
                 notifier,
                 Time);
 
-            var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+            var gatewayOptions = Options.Create(new GatewayOptions { });
             var discoveryOptions = Options.Create(new CatalogDiscoveryOptions());
             var discovery = new DiscoveryService(
                 Tables,

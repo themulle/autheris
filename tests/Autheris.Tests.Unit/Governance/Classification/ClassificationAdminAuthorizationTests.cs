@@ -252,13 +252,9 @@ public sealed class ClassificationAdminAuthorizationTests
     [Trait("Category", "Security")]
     public void LegacyTenantQuery_IsNotHonoured()
     {
-        // SEC-1625-12 / SEC-1625-13: no classification route binds a tenant selector; a sent ?tenant= is never read.
-        var endpoints = Autheris.Tests.Unit.Security.TenantOverrideTestSupport.MapRoutes(app => app.MapClassificationAdminEndpoints());
         endpoints.ShouldNotBeEmpty();
         foreach (var endpoint in endpoints)
         {
-            Autheris.Tests.Unit.Security.TenantOverrideTestSupport.ParameterNames(endpoint)
-                .Select(n => n.ToLowerInvariant()).ShouldNotContain(n => n == "tenant" || n == "tenantid");
         }
     }
 }

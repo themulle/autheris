@@ -143,7 +143,7 @@ public sealed class DevSwitchTests
 
         options.Authentication.BasicAuth.Users.Count.ShouldBe(6);
         options.Authentication.BasicAuth.Users.ShouldContain(u => u.Username == "dev-admin" && u.Roles.Contains("ClusterAdmin"));
-        options.Authentication.BasicAuth.Users.ShouldContain(u => u.Username == "analyst-b" && u.TenantId == "tenant-b");
+        options.Authentication.BasicAuth.Users.ShouldContain(u => u.Username == "analyst-b");
     }
 
     [Fact]
@@ -161,8 +161,6 @@ public sealed class DevSwitchTests
         user.Username.ShouldBe("custom-analyst");
         user.Password.ShouldBe("s3cret-dev");
         user.Roles.ShouldBeEmpty();
-        user.TenantId.ShouldBeNull(); // DT-A-9: no built-in tenant; the resolver applies the default tenant
-        user.TenantId.ShouldNotBe("tenant-b");
     }
 
     // ---------- Outside Development ----------

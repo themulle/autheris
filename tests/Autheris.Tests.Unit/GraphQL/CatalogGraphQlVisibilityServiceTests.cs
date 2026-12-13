@@ -31,9 +31,8 @@ public sealed class CatalogGraphQlVisibilityServiceTests
 
     private static TableMetadata Full(string name) => Wp0.Table("sales", name, "d " + name, ["id", "secret"]) with { CatalogView = CatalogView.Granted };
 
-    private static GatewayOptions Opts(TenancyShape mode) => new()
+    private static GatewayOptions Opts() => new()
     {
-        Tenancy = mode.Options()
     };
 
     private static Task<IReadOnlyList<TableMetadataDto>> Catalog(
@@ -60,7 +59,7 @@ public sealed class CatalogGraphQlVisibilityServiceTests
         var admin = Wp0.User("S-GOV", ["GovernanceAdmin"]);
         var tables = Wp0.Tables(Orders, Invoices);
         var consents = Wp0.Consents();
-        var options = Opts(TenancyShape.Single);
+        var options = Opts();
         var service = CatalogVisibilityTestFactory.Create(tables, consents, options);
 
         var graphQl = await Catalog(admin, tables, consents, options, service: service);
@@ -78,7 +77,7 @@ public sealed class CatalogGraphQlVisibilityServiceTests
         var user = Wp0.User("S-USER");
         var tables = Wp0.Tables(Orders, Invoices);
         var serviceConsents = Wp0.Consents(Wp0.Allow(Orders.Identifier, "S-USER", "id"));
-        var options = Opts(TenancyShape.Multi);
+        var options = Opts();
 
         // The status load sees different consents than the service: it must not add or remove rows.
         var broader = Wp0.Consents(
@@ -99,7 +98,7 @@ public sealed class CatalogGraphQlVisibilityServiceTests
 
         var result = await new Query().GetCatalogAsync(
             null, null, null, null, null, Wp0.Tables(Orders), Wp0.Consents(Wp0.Allow(Orders.Identifier, "S-USER", "id")),
-            null, null, accessor, Options.Create(Opts(TenancyShape.Multi)));
+            null, null, accessor, Options.Create(Opts()));
 
         result.ShouldBeEmpty();
     }
@@ -115,7 +114,7 @@ public sealed class CatalogGraphQlVisibilityServiceTests
         var nameOnly = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.Name, "alice"), new Claim(ClaimTypes.Role, role), new Claim("tenant_id", "tenant-a")], "Bearer"));
 
-        var ex = await Should.ThrowAsync<GraphQLException>(() => Catalog(nameOnly, tables, consents, Opts(TenancyShape.Multi)));
+        var ex = await Should.ThrowAsync<GraphQLException>(() => Catalog(nameOnly, tables, consents, Opts()));
 
         ex.Errors[0].Code.ShouldBe("UNAUTHORIZED");
         await tables.DidNotReceiveWithAnyArgs().GetAllTablesAsync(default);
@@ -131,7 +130,7 @@ public sealed class CatalogGraphQlVisibilityServiceTests
         service.GetVisibleAsync(Arg.Any<CatalogCaller>(), Arg.Any<Autheris.Application.Governance.Contracts.SchemaContractDefinition?>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<CatalogVisibleSet>(new CatalogVisibleSet([unmarked], CallerScope.Subject, isAdminView: false)));
 
-        (await Catalog(user, Wp0.Tables(unmarked), Wp0.Consents(), Opts(TenancyShape.Multi), service: service)).ShouldBeEmpty();
+        (await Catalog(user, Wp0.Tables(unmarked), Wp0.Consents(), Opts(), service: service)).ShouldBeEmpty();
     }
 
 }

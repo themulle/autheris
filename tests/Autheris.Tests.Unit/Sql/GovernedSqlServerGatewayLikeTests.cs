@@ -63,7 +63,7 @@ public sealed class GovernedSqlServerGatewayLikeTests
 
     private static ClaimsPrincipal User() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L5"), new Claim("tenant_id", Tenant)], "Test")));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L5")], "Test")));
 
     private static GovernedSqlQueryRequest Planned(string sql, string value) =>
         new(sql, null, "default", Transport: SqlTransports.Rest, PlannedTableRead: true)

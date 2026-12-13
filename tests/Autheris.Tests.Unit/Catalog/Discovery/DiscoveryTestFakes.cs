@@ -34,9 +34,8 @@ internal static class DiscoveryTestBuilder
         string authType = "Bearer")
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.NameIdentifier, sid) };
-        if (tenant != null)
         {
-            claims.Add(new Claim("tenant_id", tenant));
+            claims.Add(new Claim("tenant_id"));
         }
 
         if (!string.IsNullOrWhiteSpace(scopes))
@@ -78,7 +77,7 @@ internal static class DiscoveryTestBuilder
                 DiscoveryHidden = c.Hidden
             }).ToList();
 
-        var effectiveSchema = virtualTable && ownerTenantId != null
+        var effectiveSchema = virtualTable
             ? SemanticVirtualTables.SchemaFor()
             : schema;
         var effectiveDomain = virtualTable ? SemanticVirtualTables.Domain : domain;
@@ -129,7 +128,7 @@ internal static class DiscoveryTestBuilder
             owners ?? new FakeDiscoveryOwnershipRepository(),
             artifacts ?? new FakeDiscoveryArtifactStore(),
             audit ?? new FakeAuditWriter(),
-            Options.Create(gatewayOptions ?? new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(gatewayOptions ?? new GatewayOptions { }),
             Options.Create(discoveryOptions ?? new CatalogDiscoveryOptions()),
             rateLimiter,
             logger: NullLogger<DiscoveryService>.Instance,
@@ -252,8 +251,7 @@ internal sealed class FakeDiscoveryConsentRepository : IConsentRepository
     {
         var sids = subjects.ToHashSet();
         var next = Active
-            .Where(c => !c.IsRevoked && c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data &&
-                        c.TenantId == tenantId && c.ValidFrom > atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > c.ValidFrom &&
+            .Where(c => !c.IsRevoked && c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data && c.ValidFrom > atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > c.ValidFrom &&
                         c.GranteeSid is { } g && sids.Contains(g))
             .Select(static c => (DateTimeOffset?)c.ValidFrom)
             .OrderBy(static d => d)
@@ -263,7 +261,7 @@ internal sealed class FakeDiscoveryConsentRepository : IConsentRepository
 
     // As the SQL repository: active consents of the subjects, plus not-yet-valid Deny consents (fail closed).
     private static bool IsSubjectConsent(Consent c, HashSet<Sid> sids, DateTimeOffset at) =>
-        c.GranteeSid is { } g && sids.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) &&
+        c.GranteeSid is { } g && sids.Contains(g) && (true) &&
         (c.IsActive(at, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at));
     public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default)
     {
@@ -284,7 +282,7 @@ internal sealed class FakeDiscoveryConsentRepository : IConsentRepository
     public List<Consent> PatternConsents { get; } = [];
 
     public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<Consent>>(PatternConsents.Where(c => c.TenantId == tenantId).ToList());
+        Task.FromResult<IReadOnlyList<Consent>>(PatternConsents.Where(c => true).ToList());
 
     public Task<Autheris.Application.Governance.Paging.ConsentPage> GetConsentPageAsync(Autheris.Application.Governance.Paging.ConsentPageQuery query, CancellationToken ct = default)
     {
@@ -305,7 +303,7 @@ internal sealed class FakeDiscoveryApprovalRepository : IConsentApprovalReposito
 {
     public List<ConsentRequest> Requests { get; } = [];
     public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default)
-        => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (r.TenantId == default || r.TenantId == tenantId) && (status == null || r.Status == status)).ToList());
+        => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (true) && (status == null || r.Status == status)).ToList());
     public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => throw new NotSupportedException();

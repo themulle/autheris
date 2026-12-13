@@ -224,7 +224,7 @@ public sealed class ProcedureExistenceTimingOracleTests
 
     private static ClaimsPrincipal User() =>
         PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001"), DefaultTenantCaller.Claim], "test")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001")], "test")));
 
     private static Dictionary<string, object?> Inputs() => new() { ["customer_id"] = 7 };
 

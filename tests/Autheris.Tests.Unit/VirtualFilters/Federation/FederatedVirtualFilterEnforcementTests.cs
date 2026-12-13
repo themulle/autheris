@@ -260,7 +260,7 @@ public sealed class FederatedVirtualFilterEnforcementTests
 
     private static ClaimsPrincipal UserWithoutSid() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "nobody"), new Claim("tenant_id", Tenant.Value)], "Test")));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "nobody")], "Test")));
 
     private static (StubTableConnector Crm, FederatedServiceHarness.Pipeline Pipeline) BypassSetup(
         IMandatoryRowFilterResolver? resolver = null, VirtualFilterSnapshot? snapshot = null)

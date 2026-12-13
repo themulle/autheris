@@ -77,8 +77,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim("sub", sid),
-            new Claim("tid", TenantA.Value),
-            new Claim("tenant_id", TenantA.Value),
             new Claim(ClaimTypes.Role, "Analyst"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
@@ -117,7 +115,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
             RequestServices = sp,
             User = user
         };
-        ctx.Items["TenantId"] = TenantA;
         ctx.Request.Method = HttpMethods.Post;
         ctx.Request.ContentType = "application/json";
         ctx.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(requestJson));
@@ -229,7 +226,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
 
         var gwOpts = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "salesdb" },
             Mcp = new McpOptions { Enabled = true },
             DataSources = new SqlDataSourceOptions
@@ -363,7 +359,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
 
         var gwOpts = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions { Enabled = true },
             Mcp = new McpOptions { Enabled = true },
             SqlEndpoints = new SqlEndpointsOptions { Procedures = new ProcedureEndpointsOptions { Enabled = true } }
@@ -511,7 +506,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
 
         var gwOpts = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "analytics", ResultCacheMaxMegabytes = 16 },
             Mcp = new McpOptions { Enabled = true },
             DataSources = new SqlDataSourceOptions

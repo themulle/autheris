@@ -86,7 +86,7 @@ public sealed class MediumsGroupBTests
     }
 
     private static DeltaDataFile File(string path) =>
-        new(path, new Dictionary<string, string> { ["tenantId"] = tenant }, 1, 0, true);
+        new(path, new Dictionary<string, string> { }, 1, 0, true);
 
     [Fact]
     public async Task E15_Delta_ForeignTenantFilesYieldNoRowsEvenIfPruningLetsThemThrough()
@@ -125,7 +125,7 @@ public sealed class MediumsGroupBTests
         // LakehouseLocationGuard is internal to the extensions assembly; reach it through reflection.
         var type = typeof(LakehouseDataSourceExecutor).Assembly.GetType("Autheris.Extensions.Lakehouse.Services.LakehouseLocationGuard")!;
         var method = type.GetMethod("RowBelongsToTenant", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-        return (bool)method.Invoke(null, [row, "tenantId", tenant])!;
+        return (bool)method.Invoke(null, [row, "tenantId"])!;
     }
 
     // ---------------------------------------------------------------- R3-4

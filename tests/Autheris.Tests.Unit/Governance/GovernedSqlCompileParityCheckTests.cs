@@ -54,7 +54,6 @@ public sealed class GovernedSqlCompileParityCheckTests
 
         failure.ShouldBeNull();
         execution.LastDataSource.ShouldBe("demo");
-        execution.LastTenant.ShouldBe(new TenantId("tenant-a"));
     }
 
     [Fact]

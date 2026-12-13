@@ -94,7 +94,6 @@ public sealed class ConsentGrantSqlCoreGoldenTests
 
         target.ShouldNotBeNull();
         target.Value.Table.ShouldBe(Table);
-        target.Value.TenantRaw.ShouldBe("not-a-valid-tenant!"); // unparsed: parsing (divergence D2) stays in the dialect repository
         target.Value.IsGranteeSelf.ShouldBe(expectSelf);
         target.Value.AlreadyRevoked.ShouldBe(expectAlreadyRevoked);
     }

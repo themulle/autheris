@@ -78,7 +78,6 @@ public sealed class PdpPreconditionAndExplainTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim("sub", UserSid.Value),
-            new Claim("tenant_id", Tenant.Value),
             new Claim("groups", GroupSid.Value)
         ], "Bearer"));
 

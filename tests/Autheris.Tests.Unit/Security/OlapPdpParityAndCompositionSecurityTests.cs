@@ -59,9 +59,7 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
             new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, UserSid.Value),
-                new Claim("sub", UserSid.Value),
-                new Claim("tenant_id", Tenant.Value)
-            ], "Bearer")));
+                new Claim("sub", UserSid.Value)            ], "Bearer")));
 
     private static TableMetadata OrdersMetadataWithoutColumnClassifications() => new()
     {
@@ -275,23 +273,23 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
     // Helper types placed after all [Fact]/[Theory] methods so SecurityTestInventoryTests records outer class FQN cleanly.
     private sealed class InMemoryProtectionDomainRepository : IGovernanceDomainRepository, IGovernanceEpochStore
     {
-        private readonly Dictionary<(TenantId, Guid), GovernanceDomain> _domains = [];
-        private readonly Dictionary<(TenantId, Guid), Guid> _tableToDomain = [];
-        private readonly Dictionary<(TenantId, Guid), ObjectProtection> _tableProtections = [];
-        private readonly Dictionary<(TenantId, Guid), Dictionary<string, ObjectProtection>> _columnProtections = [];
+        private readonly Dictionary<Guid, GovernanceDomain> _domains = [];
+        private readonly Dictionary<Guid, Guid> _tableToDomain = [];
+        private readonly Dictionary<Guid, ObjectProtection> _tableProtections = [];
+        private readonly Dictionary<Guid, Dictionary<string, ObjectProtection>> _columnProtections = [];
 
         public Task SeedAsync(GovernanceDomain domain)
         {
-            _domains[(domain.Tenant, domain.Id)] = domain;
+            _domains[domain.Id] = domain;
             return Task.CompletedTask;
         }
 
         public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
         public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
         public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => true).Skip(offset).Take(limit).ToList());
         public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(_domains.GetValueOrDefault((tenant, domainId)));
+            Task.FromResult(_domains.GetValueOrDefault(domainId));
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
@@ -303,7 +301,7 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
         {
             foreach (var tableId in tableIds)
             {
-                _tableToDomain[(tenant, tableId)] = domainId;
+                _tableToDomain[tableId] = domainId;
             }
             return Task.CompletedTask;
         }
@@ -311,8 +309,8 @@ public sealed class OlapPdpParityAndCompositionSecurityTests
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
 Guid tableId, CancellationToken ct = default)
         {
-            _tableProtections.TryGetValue((tenant, tableId), out var tbl);
-            IReadOnlyDictionary<string, ObjectProtection> cols = _columnProtections.TryGetValue((tenant, tableId), out var map)
+            _tableProtections.TryGetValue(tableId, out var tbl);
+            IReadOnlyDictionary<string, ObjectProtection> cols = _columnProtections.TryGetValue(tableId, out var map)
                 ? map
                 : new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase);
             return Task.FromResult((tbl, cols));
@@ -320,10 +318,10 @@ Guid tableId, CancellationToken ct = default)
 
         public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
         {
-            if (!_columnProtections.TryGetValue((tenant, tableId), out var map))
+            if (!_columnProtections.TryGetValue(tableId, out var map))
             {
                 map = new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase);
-                _columnProtections[(tenant, tableId)] = map;
+                _columnProtections[tableId] = map;
             }
             map[column] = protection;
             return Task.CompletedTask;
@@ -331,14 +329,14 @@ Guid tableId, CancellationToken ct = default)
 
         public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
         {
-            _tableProtections[(tenant, tableId)] = protection;
+            _tableProtections[tableId] = protection;
             return Task.CompletedTask;
         }
 
         public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
-            if (_tableToDomain.TryGetValue((tenant, tableId), out var domainId) &&
-                _domains.TryGetValue((tenant, domainId), out var dom))
+            if (_tableToDomain.TryGetValue(tableId, out var domainId) &&
+                _domains.TryGetValue(domainId, out var dom))
             {
                 return Task.FromResult(new ContainerDefaults(
                     new ContainerRef(ContainerKind.Domain, dom.Id),

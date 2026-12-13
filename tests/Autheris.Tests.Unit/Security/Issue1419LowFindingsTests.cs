@@ -51,9 +51,7 @@ public sealed class Issue1419LowFindingsTests
     private static ClaimsPrincipal CallerPrincipal() =>
         new(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER"),
-            new Claim("tenant_id", Tenant)
-        ],
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER")        ],
         "MCP"));
 
     [Fact]

@@ -49,7 +49,7 @@ public sealed partial class AdvisoryRegressionTests
 
     private static HttpContext Http(params string[] roles)
     {
-        var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "admin"), new("tenant_id", tenant) };
+        var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "admin"), new("tenant_id") };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
         return new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth")) };
     }
@@ -438,7 +438,7 @@ public sealed partial class AdvisoryRegressionTests
             new Autheris.Tests.Unit.Catalog.Discovery.FakeDiscoveryOwnershipRepository(),
             new Autheris.Tests.Unit.Catalog.Discovery.FakeAuditWriter(),
             new Autheris.Application.Security.GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = Autheris.Tests.Common.TenancyShapeExtensions.Options(Autheris.Tests.Common.TenancyShape.Multi) }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             decisionPoint: pdp);
         var samples = await withPdp.GetSamplesAsync(normalUser, orders.Identifier.ToString());
@@ -452,7 +452,7 @@ public sealed partial class AdvisoryRegressionTests
             new Autheris.Tests.Unit.Catalog.Discovery.FakeDiscoveryOwnershipRepository(),
             new Autheris.Tests.Unit.Catalog.Discovery.FakeAuditWriter(),
             new Autheris.Application.Security.GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = Autheris.Tests.Common.TenancyShapeExtensions.Options(Autheris.Tests.Common.TenancyShape.Multi) }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()));
         var failClosed = await withoutPdp.GetSamplesAsync(normalUser, orders.Identifier.ToString());
         failClosed.Payload!.Available.ShouldBeFalse();
@@ -467,7 +467,7 @@ public sealed partial class AdvisoryRegressionTests
         var realm = new Autheris.Domain.Identity.IdentityRealm(
             "forward-realm",
             Autheris.Domain.Identity.IdentityRealmKind.ForwardAuth,
-            new Autheris.Domain.Identity.TenantBindingSpecification(Autheris.Domain.Identity.TenantBindingKind.Fixed),
+            new Autheris.Domain.Identity.TenantBindingSpecification(),
             groupSource: Autheris.Domain.Identity.RealmGroupSource.Resolver,
             allowedGatewayRoles: new HashSet<Autheris.Domain.Security.GatewayRole>
             {

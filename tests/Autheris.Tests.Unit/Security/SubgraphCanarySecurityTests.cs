@@ -111,9 +111,7 @@ public sealed class SubgraphCanarySecurityTests
             VariantName: "v2-secure",
             TargetUrl: canaryUri,
             HeaderValueMatch: "v2-secure",
-            RequiredRole: "OrderAdmin",
-            AllowedTenants: ["tenant-prod-a"]
-        ));
+            RequiredRole: "OrderAdmin"        ));
 
         var authorizedPrincipal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "OrderAdmin")], "Bearer"));
         var unauthorizedPrincipal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "User")], "Bearer"));

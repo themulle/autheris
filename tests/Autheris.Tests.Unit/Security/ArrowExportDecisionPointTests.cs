@@ -69,7 +69,7 @@ public sealed class ArrowExportDecisionPointTests
     private static DefaultHttpContext CreateContext(IServiceProvider services, string body)
     {
         var context = new DefaultHttpContext { RequestServices = services };
-        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, User), new Claim("tenant_id", Tenant)], "TestAuth"));
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, User)], "TestAuth"));
         context.Request.Method = "POST";
         context.Request.ContentType = "application/json";
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));

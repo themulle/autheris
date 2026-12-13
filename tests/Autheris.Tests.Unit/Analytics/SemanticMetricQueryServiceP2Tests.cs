@@ -42,7 +42,8 @@ public sealed class SemanticMetricQueryServiceP2Tests
     {
         var claims = new List<Claim> { new(ClaimTypes.Name, "u"), new(ClaimTypes.Role, role) };
         if (sid) claims.Add(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-U1"));
-        if (tenant != null) claims.Add(new Claim("tenant_id", tenant));
+        {claims.Add(new Claim("tenant_id"));
+}
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
@@ -53,7 +54,6 @@ public sealed class SemanticMetricQueryServiceP2Tests
     private static async Task<Rig> NewRigAsync(
         IEnumerable<DbtMetric>? metrics = null,
         bool allow = true,
-        TenancyShape mode = TenancyShape.Multi,
         IEnumerable<DbtMeasure>? measures = null,
         ISemanticCatalogService? catalogOverride = null)
     {

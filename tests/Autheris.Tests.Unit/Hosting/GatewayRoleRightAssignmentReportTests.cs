@@ -80,6 +80,6 @@ public sealed class GatewayRoleRightAssignmentReportTests
 
     private static IdentityRealm Realm(string id)
     {
-        return new IdentityRealm(id, IdentityRealmKind.EntraWorkforce, new TenantBindingSpecification(TenantBindingKind.Fixed));
+        return new IdentityRealm(id, IdentityRealmKind.EntraWorkforce, new TenantBindingSpecification());
     }
 }

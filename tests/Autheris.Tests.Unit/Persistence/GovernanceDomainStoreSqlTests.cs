@@ -59,7 +59,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         result.ShouldBeEmpty();
         var cmd = conn.Commands.Last();
         cmd.CommandText.ShouldBe(dialectName == "SqlServer" ? GovernanceDomainStore.ListSsSql : GovernanceDomainStore.ListPgSql);
-        cmd.Parameters.ShouldContain(p => p.Name == "@tenantId" && Equals(p.Value, TenantA.Value));
+        cmd.Parameters.ShouldContain(p => p.Name == "@tenantId" && Equals(p.Value));
         cmd.Parameters.ShouldContain(p => p.Name == "@limit" && Equals(p.Value, IGovernanceDomainRepository.MaxPageSize));
         cmd.Parameters.ShouldContain(p => p.Name == "@offset" && Equals(p.Value, 10));
     }
@@ -106,7 +106,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         created.Domain.Version.ShouldBe(1);
 
         var insertCmd = conn.Commands.First(c => c.CommandText == GovernanceDomainStore.InsertDomainSql);
-        insertCmd.Parameters.ShouldContain(p => p.Name == "@tenantId" && Equals(p.Value, TenantA.Value));
+        insertCmd.Parameters.ShouldContain(p => p.Name == "@tenantId" && Equals(p.Value));
         insertCmd.Parameters.ShouldContain(p => p.Name == "@id" && Equals(p.Value, domainId.ToString("D")));
         insertCmd.Parameters.ShouldContain(p => p.Name == "@name" && Equals(p.Value, "Human Resources"));
         insertCmd.Parameters.ShouldContain(p => p.Name == "@defaultClass" && Equals(p.Value, "CONFIDENTIAL"));
@@ -424,7 +424,6 @@ public sealed partial class GovernanceDomainStoreSqlTests
         bumped.ShouldBe(1L);
         conn.Commands.ShouldContain(c => c.TransactionSet && c.CommandText == BumpSql(dialectName));
         notifier.Events.Count.ShouldBe(1);
-        notifier.Events[0].TenantId.ShouldBe(TenantA.Value);
         notifier.Events[0].Epoch.ShouldBe(1L);
         notifier.Events[0].TableId.ShouldBeNull();
 
@@ -441,7 +440,6 @@ public sealed partial class GovernanceDomainStoreSqlTests
         conn.NonQueryResult = 1;
         await store.SetTableProtectionAsync(tableId, new ObjectProtection(ProtectionClass.Secret), null, Actor);
         notifier.Events.Count.ShouldBe(2);
-        notifier.Events[1].TenantId.ShouldBe(TenantA.Value);
         notifier.Events[1].Epoch.ShouldBe(1L);
         notifier.Events[1].TableId.ShouldBe(tableId);
     }

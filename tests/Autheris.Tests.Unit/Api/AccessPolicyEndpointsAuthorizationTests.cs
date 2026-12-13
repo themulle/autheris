@@ -31,7 +31,6 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
         var context = new DefaultHttpContext { User = principal };
         var sec = SecurityPrincipalContext.FromPrincipal(principal);
         context.Items[SecurityPrincipalContext.ItemKey] = sec;
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = TenantA;
         if (ifMatch is not null)
         {
             context.Request.Headers.IfMatch = ifMatch;
@@ -45,7 +44,7 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, "S-1-5-21-TEST"),
-            new("tenant_id", TenantA.Value)
+            new("tenant_id")
         };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));

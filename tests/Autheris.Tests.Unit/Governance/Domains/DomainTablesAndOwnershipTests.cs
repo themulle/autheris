@@ -38,7 +38,7 @@ public sealed class DomainTablesAndOwnershipTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", tenant.Value),
+            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -152,7 +152,6 @@ public sealed class DomainTablesAndOwnershipTests
             User = sec.Principal!
         };
         http.Items[SecurityPrincipalContext.ItemKey] = sec;
-        http.Items[SecurityPrincipalContext.TenantIdItemKey] = TenantA;
         http.Response.Body = new MemoryStream();
 
         var result = await GovernanceDomainEndpoints.GetDomainAsync(http, domainId, service, CancellationToken.None);

@@ -72,7 +72,6 @@ internal sealed class TestCompileEnv
             RowFilters = _policies,
             Masks = _policies,
             Catalog = new InMemoryTableCatalog(_tables, DefaultSchema),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String),
             TablesWithConsentRowFilter = consentTables ?? new HashSet<string>()
         }
     };

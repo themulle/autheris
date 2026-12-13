@@ -165,12 +165,7 @@ public sealed class DatabricksSourceCostCollectorTests
                         WarehouseId = "wh-1",
                         Auth = new DatabricksAuthOptions
                         {
-                            Mode = DatabricksAuthMode.OAuthM2M,
-                            Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions>(StringComparer.OrdinalIgnoreCase)
-                            {
-                                [Tenant.Value] = new() { ClientId = "c1", ClientSecretRef = "env:S1" }
-                            }
-                        }
+                            Mode = DatabricksAuthMode.OAuthM2M                        }
                     }
                 }
             }

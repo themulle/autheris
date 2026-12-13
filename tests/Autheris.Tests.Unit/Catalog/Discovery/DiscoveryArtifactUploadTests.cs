@@ -80,7 +80,7 @@ public sealed class DiscoveryArtifactUploadTests
             owners,
             audit,
             new GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions { Discovery = settings }));
 
         return (service, tables, store, owners, audit);

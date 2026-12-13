@@ -39,7 +39,7 @@ public sealed class PerScopeRateLimiterSecurityTests
         var claims = new List<Claim>
         {
             new("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier", userSid),
-            new("http://schemas.microsoft.com/identity/claims/tenantid", tenantId)
+            new("http://schemas.microsoft.com/identity/claims/tenantid")
         };
 
         if (!string.IsNullOrWhiteSpace(clientId))

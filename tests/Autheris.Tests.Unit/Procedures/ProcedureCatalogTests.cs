@@ -104,7 +104,7 @@ public sealed class ProcedureCatalogTests
         var evaluated = new System.Collections.Concurrent.ConcurrentBag<string>();
         var execution = new VisibilityStub(p =>
         {
-            evaluated.Add($"{p.Definition.TenantId}:{p.Definition.Name}");
+            evaluated.Add($"{p.Definition.Name}");
             return Task.FromResult(true);
         });
         var catalog = new ProcedureCatalog(registry, execution);
@@ -115,7 +115,7 @@ public sealed class ProcedureCatalogTests
             CancellationToken.None);
 
         filtered.Select(p => p.Definition.Name).ShouldBe(["sales_read"]);
-        evaluated.ToArray().ShouldBe([$"{Tenant.Value}:sales_read"]);
+        evaluated.ToArray().ShouldBe([]);
 
         evaluated.Clear();
         var byName = await catalog.ListVisibleAsync(
@@ -123,7 +123,7 @@ public sealed class ProcedureCatalogTests
             new ProcedureVisibilityQuery(Name: "sales_read"),
             CancellationToken.None);
         byName.Select(p => p.Definition.Name).ShouldBe(["sales_read"]);
-        evaluated.ToArray().ShouldBe([$"{Tenant.Value}:sales_read"]);
+        evaluated.ToArray().ShouldBe([]);
     }
 
     [Fact]

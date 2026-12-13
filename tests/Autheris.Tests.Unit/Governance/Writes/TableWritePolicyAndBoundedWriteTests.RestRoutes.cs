@@ -104,7 +104,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         ClaimsPrincipal? user = null)
     {
         var context = new DefaultHttpContext { User = user ?? CreateUserPrincipal() };
-        context.Items["TenantId"] = TenantA;
         if (body is not null)
         {
             context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
@@ -357,7 +356,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         where.ShouldContain("tenant_id");
         where.ShouldContain("department_id");
         command.Parameters.ShouldContain("foreign_key");
-        command.Parameters.ShouldContain(TenantA.Value);
+        command.Parameters.ShouldContain();
 
         // A row outside the caller's row policy cannot be inserted either: the pre-execution check refuses before the database.
         var outside = ShouldBeProblem(await PostAsync(h, RestContext(
@@ -534,7 +533,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
     {
         var h = await CreateRestHarnessAsync(provider: "Databricks");
         var context = new DefaultHttpContext { User = CreateUserPrincipal() };
-        context.Items["TenantId"] = TenantA;
 
         var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(() => new Mutation().UpsertDatasetRowAsync(
             ParamsTable.ToString(),

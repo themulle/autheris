@@ -43,7 +43,7 @@ public sealed class AsyncJobCostMeteringTests : IDisposable
     private IOptions<GatewayOptions> Opts(int maxQueued = 10) => Options.Create(new GatewayOptions
     {
         WebSql = new WebSqlOptions { Cost = new WebSqlCostOptions { MaxStatementCost = 2000 } },
-        AsyncJobs = new AsyncJobOptions { MaxQueuedJobsPerTenant = maxQueued, MaxTimeoutSeconds = 60, DefaultTimeoutSeconds = 20, ScratchDirectory = _dir }
+        AsyncJobs = new AsyncJobOptions { MaxTimeoutSeconds = 60, DefaultTimeoutSeconds = 20, ScratchDirectory = _dir }
     });
 
     private static ClaimsPrincipal User() => new(new ClaimsIdentity(

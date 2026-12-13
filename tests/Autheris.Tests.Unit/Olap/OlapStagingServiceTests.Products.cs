@@ -52,7 +52,7 @@ public sealed partial class OlapStagingServiceTests
         TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
 
     private static ClaimsPrincipal UserWithSid(string sid) =>
-        new(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim("user_sid", sid)], "Bearer"));
+        new(new ClaimsIdentity([new Claim("user_sid", sid)], "Bearer"));
 
     private sealed class ProductFixture : IDisposable
     {

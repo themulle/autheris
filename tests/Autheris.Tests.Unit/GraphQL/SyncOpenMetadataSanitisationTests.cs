@@ -28,9 +28,8 @@ public sealed class SyncOpenMetadataSanitisationTests
     private static IHttpContextAccessor Accessor(string authType, params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-SYNC") };
-        if (tenant is not null)
         {
-            claims.Add(new("tenant_id", tenant));
+            claims.Add(new("tenant_id"));
         }
 
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));

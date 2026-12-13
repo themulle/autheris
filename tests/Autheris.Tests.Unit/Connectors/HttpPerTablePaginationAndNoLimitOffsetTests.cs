@@ -87,7 +87,7 @@ public sealed class HttpPerTablePaginationAndNoLimitOffsetTests
         var repo = new InMemoryTableMetadataRepository();
         repo.UpsertTableMetadataAsync(table).GetAwaiter().GetResult();
 
-        var gatewayOptions = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var gatewayOptions = new GatewayOptions { };
         var accessPoint = new FakeAccessDecisionPoint(_ =>
             TableAccessDecision.Allowed(
                 table.Identifier,
@@ -181,7 +181,7 @@ public sealed class HttpPerTablePaginationAndNoLimitOffsetTests
             ]
         });
 
-        var gwOptions = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var gwOptions = new GatewayOptions { };
         var catalog = new McpDatasetCatalog(
             repo,
             consents,

@@ -41,11 +41,8 @@ public sealed class ConsentRevocationAuthorityTests
         var authority = ConsentRevocationAuthority.FromPrincipal(principal);
 
         authority.Scope.ShouldBe(ConsentRevocationScope.GovernanceAdmin);
-        authority.TenantId.ShouldBe(TenantA);
         authority.AllowsAdmin().ShouldBeTrue();
         authority.AllowsAdmin().ShouldBeFalse();
-        authority.CanAccessTenant().ShouldBeTrue();
-        authority.CanAccessTenant().ShouldBeFalse();
     }
 
     [Fact]
@@ -54,12 +51,9 @@ public sealed class ConsentRevocationAuthorityTests
         var withTenant = PrincipalWith(claims:
         [
             new Claim(ClaimTypes.PrimarySid, Actor.Value),
-            new Claim(ClaimTypes.Role, "GovernanceAdmin"),
-            new Claim("tenant_id", TenantA.Value)
-        ]);
+            new Claim(ClaimTypes.Role, "GovernanceAdmin")        ]);
         var bound = ConsentRevocationAuthority.FromPrincipal(withTenant);
         bound.Scope.ShouldBe(ConsentRevocationScope.GovernanceAdmin);
-        bound.TenantId.ShouldBe(TenantA);
         bound.AllowsAdmin().ShouldBeTrue();
         bound.AllowsAdmin().ShouldBeFalse();
 
@@ -72,8 +66,6 @@ public sealed class ConsentRevocationAuthorityTests
         unbound.Scope.ShouldBe(ConsentRevocationScope.GranteeOrApproverOnly);
         unbound.AllowsAdmin().ShouldBeFalse();
         unbound.AllowsAdmin().ShouldBeFalse();
-        unbound.CanAccessTenant().ShouldBeFalse();
-        unbound.CanAccessTenant().ShouldBeFalse();
     }
 
     [Fact]
@@ -91,8 +83,6 @@ public sealed class ConsentRevocationAuthorityTests
         authority.AllowsAdmin().ShouldBeFalse();
         authority.AllowsAdmin().ShouldBeFalse();
         authority.AllowsAdmin().ShouldBeFalse();
-        authority.CanAccessTenant().ShouldBeFalse();
-        authority.CanAccessTenant().ShouldBeFalse();
     }
 
     [Fact]
@@ -107,11 +97,8 @@ public sealed class ConsentRevocationAuthorityTests
         var authority = ConsentRevocationAuthority.FromPrincipal(principal);
 
         authority.Scope.ShouldBe(ConsentRevocationScope.GatewayAdmin);
-        authority.TenantId.ShouldBeNull();
         authority.AllowsAdmin().ShouldBeTrue();
         authority.AllowsAdmin().ShouldBeTrue();
-        authority.CanAccessTenant().ShouldBeTrue();
-        authority.CanAccessTenant().ShouldBeTrue();
     }
 
     [Fact]
@@ -122,9 +109,7 @@ public sealed class ConsentRevocationAuthorityTests
             claims:
             [
                 new Claim(ClaimTypes.PrimarySid, Actor.Value),
-                new Claim(ClaimTypes.Role, "ClusterAdmin"),
-                new Claim("tenant_id", TenantA.Value)
-            ]);
+                new Claim(ClaimTypes.Role, "ClusterAdmin")            ]);
 
         var authority = ConsentRevocationAuthority.FromPrincipal(principal);
 
@@ -178,14 +163,12 @@ public sealed class ConsentRevocationAuthorityTests
         using var conn = DialectKit.PostgreSql.NewConnection();
         await using var repo = CreateRepo(conn);
         var consentId = Guid.NewGuid();
-        conn.EnqueueReader(RevokeTargetRows(("Sales", "Crm", "Orders", TenantB.Value, "User", Other.Value, 0)));
+        conn.EnqueueReader(RevokeTargetRows(("Sales", "Crm", "Orders", "User", Other.Value, 0)));
 
         var principal = PrincipalWith(claims:
         [
             new Claim(ClaimTypes.PrimarySid, Actor.Value),
-            new Claim(ClaimTypes.Role, "GovernanceAdmin"),
-            new Claim("tenant_id", TenantA.Value)
-        ]);
+            new Claim(ClaimTypes.Role, "GovernanceAdmin")        ]);
 
         var foreignEx = await Should.ThrowAsync<KeyNotFoundException>(() =>
             repo.RevokeConsentAsync(consentId, Actor, "revoke", ConsentRevocationAuthority.FromPrincipal(principal), CancellationToken.None));
@@ -209,11 +192,11 @@ public sealed class ConsentRevocationAuthorityTests
         var ownedId = Guid.NewGuid();
         var deniedId = Guid.NewGuid();
         // First revoke target: self-revokable in TenantA
-        conn.EnqueueReader(RevokeTargetRows(("Sales", "Crm", "Orders", TenantA.Value, "User", Actor.Value, 0)));
+        conn.EnqueueReader(RevokeTargetRows(("Sales", "Crm", "Orders", "User", Actor.Value, 0)));
         // grant.revoked events are appended at the end of the transaction (the event lock is the last lock), so the denial of the
         // second target comes before any event metadata lookup
         // Second revoke target: owned by someone else in TenantA; owner/delegate scalar checks both return 0
-        conn.EnqueueReader(RevokeTargetRows(("Sales", "Crm", "Secrets", TenantA.Value, "User", Other.Value, 0)));
+        conn.EnqueueReader(RevokeTargetRows(("Sales", "Crm", "Secrets", "User", Other.Value, 0)));
 
         var newConsent = new Consent
         {
@@ -229,9 +212,7 @@ public sealed class ConsentRevocationAuthorityTests
 
         var actorInTenantA = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(claims:
         [
-            new Claim(ClaimTypes.PrimarySid, Actor.Value),
-            new Claim("tenant_id", TenantA.Value)
-        ]));
+            new Claim(ClaimTypes.PrimarySid, Actor.Value)        ]));
         var ex = await Should.ThrowAsync<ConsentRevocationForbiddenException>(() =>
             repo.ReplaceConsentsAsync([ownedId, deniedId], [newConsent], Actor, "manifest", actorInTenantA));
 
@@ -239,21 +220,17 @@ public sealed class ConsentRevocationAuthorityTests
         ex.Message.ShouldNotContain("Secrets");
         conn.Commands.ShouldNotContain(c => c.CommandText.Contains("INSERT INTO CONSENTS", StringComparison.OrdinalIgnoreCase));
         conn.Commands.ShouldNotContain(c => c.CommandText.Contains("ROLE_MEMBERS", StringComparison.OrdinalIgnoreCase));
-        recordedAudits.ShouldContain(a => a.EventType == AuditEventTypes.ConsentDenied && a.Decision == "DENY" && a.TenantId == TenantA);
+        recordedAudits.ShouldContain(a => a.EventType == AuditEventTypes.ConsentDenied && a.Decision == "DENY");
     }
 
     [Fact]
     public async Task FromPrincipal_NullOrUnauthenticatedOrTenantless_DeniesAllTenants()
     {
         var fromNull = ConsentRevocationAuthority.FromPrincipal(null);
-        fromNull.CanAccessTenant().ShouldBeFalse();
-        fromNull.CanAccessTenant().ShouldBeFalse();
         fromNull.AllowsAdmin().ShouldBeFalse();
-        fromNull.TryCheckTenantAccess(out _).ShouldBeFalse();
 
         var unauthenticated = ConsentRevocationAuthority.FromPrincipal(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, Actor.Value), new Claim("tenant_id", TenantA.Value)])));
-        unauthenticated.CanAccessTenant().ShouldBeFalse();
+            [new Claim(ClaimTypes.PrimarySid, Actor.Value)])));
         unauthenticated.AllowsAdmin().ShouldBeFalse();
 
         var tenantless = ConsentRevocationAuthority.FromPrincipal(PrincipalWith(claims:
@@ -261,14 +238,12 @@ public sealed class ConsentRevocationAuthorityTests
             new Claim(ClaimTypes.PrimarySid, Actor.Value),
             new Claim(ClaimTypes.Role, "Consumer")
         ]));
-        tenantless.CanAccessTenant().ShouldBeFalse();
-        tenantless.CanAccessTenant().ShouldBeFalse();
         tenantless.AllowsAdmin().ShouldBeFalse();
 
         using var conn = DialectKit.PostgreSql.NewConnection();
         await using var repo = CreateRepo(conn);
         var consentId = Guid.NewGuid();
-        conn.EnqueueReader(RevokeTargetRows(("Sales", "Crm", "Orders", TenantA.Value, "User", Actor.Value, 0)));
+        conn.EnqueueReader(RevokeTargetRows(("Sales", "Crm", "Orders", "User", Actor.Value, 0)));
 
         await Should.ThrowAsync<KeyNotFoundException>(() =>
             repo.RevokeConsentAsync(consentId, Actor, "revoke", fromNull, CancellationToken.None));

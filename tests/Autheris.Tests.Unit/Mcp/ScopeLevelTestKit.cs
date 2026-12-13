@@ -69,17 +69,6 @@ internal static class ScopeLevelTestKit
 
     public static Consent Allow(params ConsentColumnRule[] rules) => Allow(rules);
 
-    public static Consent Allow(params ConsentColumnRule[] rules) => new()
-    {
-        TableIdentifier = Orders,
-        Effect = ConsentEffect.Allow,
-        GranteeType = GranteeType.User,
-        GranteeSid = new Sid(UserSid),
-        ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
-        ValidTo = DateTimeOffset.UtcNow.AddDays(1),
-        ColumnRules = rules
-    };
-
     /// <summary>Deny-effect consent; without rules it is an unconditional table Deny.</summary>
     public static Consent DenyEffect(params ConsentColumnRule[] rules) => new()
     {
@@ -110,7 +99,7 @@ internal static class ScopeLevelTestKit
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, UserSid),
-            new("tenant_id", tenant)
+            new("tenant_id")
         };
 
         if (scopeClaimType != null && scopes != null)

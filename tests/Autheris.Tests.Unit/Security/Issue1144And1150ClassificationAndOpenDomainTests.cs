@@ -194,7 +194,7 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
             new(ClaimTypes.PrimarySid, userSid.Value),
             new("oid", Guid.NewGuid().ToString("D")),
             IdentityClaimIssuers.CreateGroupSidClaim(groupSid.Value),
-            new("tenant_id", Tenant.Value),
+            new("tenant_id"),
             new("scp", "Apps.Read")
         };
         if (includeRealmKind)
@@ -241,7 +241,7 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
         public TestHarness(CatalogVisibilityMode visibilityMode, ProtectionClass tableClass)
         {
             _tableClass = tableClass;
-            var opts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+            var opts = Options.Create(new GatewayOptions { });
             var discoveryOpts = Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings() });
             _consents = new AttributeValidatingConsentRepository(_rawConsents, new NoOpMaterializationGuard());
             _domain = _domains.Add("demo", visibilityMode);

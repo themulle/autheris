@@ -34,7 +34,7 @@ public sealed class CdcStreamCryptoTests
 
     private CdcStreamCrypto Crypto(CdcStreamKeyring? keyring = null) => new(keyring ?? Keyring(), NullLogger<CdcStreamCrypto>.Instance);
 
-    private static CdcStreamEventRecord Record(CdcProtectedBlob blob, long offset = 1, CdcTenantScope scope = CdcTenantScope.Row, string? prior = null, CdcStreamId? stream = null) =>
+    private static CdcStreamEventRecord Record(CdcProtectedBlob blob, long offset = 1, string? prior = null, CdcStreamId? stream = null) =>
         new(stream ?? Stream, offset, 7, CdcStreamEventKind.Change, CdcOperation.Update, scope, prior, blob, _timeStatic);
 
     private static readonly DateTimeOffset _timeStatic = DateTimeOffset.UnixEpoch;
@@ -45,7 +45,7 @@ public sealed class CdcStreamCryptoTests
     public async Task Event_RoundTrips_AndCiphertextHidesPlaintext()
     {
         var crypto = Crypto();
-        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
         Encoding.UTF8.GetString(blob.Data).ShouldNotContain("row value");
         (await crypto.UnprotectEventAsync(Record(blob))).ShouldBe(Plain);
     }
@@ -54,8 +54,8 @@ public sealed class CdcStreamCryptoTests
     public async Task EachEncryption_UsesAFreshNonce()
     {
         var crypto = Crypto();
-        var a = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
-        var b = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var a = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
+        var b = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
         a.Data.AsSpan(0, 12).SequenceEqual(b.Data.AsSpan(0, 12)).ShouldBeFalse();
     }
 
@@ -75,7 +75,7 @@ public sealed class CdcStreamCryptoTests
         listener.Start();
 
         var crypto = Crypto();
-        var blob = await crypto.ProtectEventAsync(Stream, 5, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var blob = await crypto.ProtectEventAsync(Stream, 5, CdcStreamEventKind.Change, null, Plain);
         // The wrong-stream case needs the DEK under the other stream id: copy the key rows so only the AAD differs.
         lock (_store.Keys) foreach (var k in _store.Keys.ToList()) _store.Keys.Add(k with { StreamId = OtherStream });
 
@@ -85,7 +85,7 @@ public sealed class CdcStreamCryptoTests
             "stream" => Record(blob, offset: 5, stream: OtherStream),
             "tenant" => Record(blob, offset: 5),
             "prior" => Record(blob, offset: 5, prior: "globex"),
-            _ => Record(blob, offset: 5, scope: CdcTenantScope.Shared)
+            _ => Record(blob, offset: 5)
         };
 
         await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () => await crypto.UnprotectEventAsync(tampered));
@@ -97,7 +97,7 @@ public sealed class CdcStreamCryptoTests
     public async Task FlippedCiphertextBit_FailsClosed()
     {
         var crypto = Crypto();
-        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
         blob.Data[^1] ^= 0x01;
         await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () => await crypto.UnprotectEventAsync(Record(blob)));
         await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () => await crypto.UnprotectEventAsync(Record(new CdcProtectedBlob(blob.DekId, new byte[5]))));
@@ -107,7 +107,7 @@ public sealed class CdcStreamCryptoTests
     public async Task UnknownDek_FailsClosed()
     {
         var crypto = Crypto();
-        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
         await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () =>
             await crypto.UnprotectEventAsync(Record(new CdcProtectedBlob(Guid.NewGuid().ToString("N"), blob.Data))));
     }
@@ -117,7 +117,7 @@ public sealed class CdcStreamCryptoTests
     public async Task Unprotect_TamperedCiphertext_SetsIntegrityFailure()
     {
         var crypto = Crypto();
-        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
         blob.Data[^1] ^= 0x01;
         var ex = await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () => await crypto.UnprotectEventAsync(Record(blob)));
         ex.IsIntegrityFailure.ShouldBeTrue();
@@ -129,7 +129,7 @@ public sealed class CdcStreamCryptoTests
     public async Task Unprotect_ShortBlob_SetsIntegrityFailure()
     {
         var crypto = Crypto();
-        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
         var ex = await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () =>
             await crypto.UnprotectEventAsync(Record(new CdcProtectedBlob(blob.DekId, new byte[5]))));
         ex.IsIntegrityFailure.ShouldBeTrue();
@@ -140,7 +140,7 @@ public sealed class CdcStreamCryptoTests
     public async Task Unprotect_MissingDek_IsNotIntegrityFailure()
     {
         var crypto = Crypto();
-        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
         var ex = await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () =>
             await crypto.UnprotectEventAsync(Record(new CdcProtectedBlob(Guid.NewGuid().ToString("N"), blob.Data))));
         ex.IsIntegrityFailure.ShouldBeFalse();
@@ -157,7 +157,7 @@ public sealed class CdcStreamCryptoTests
         var crypto = Crypto();
         var fp = await crypto.FingerprintAsync(Stream, [1]);
         var blob = await crypto.ProtectImageAsync(Stream, fp, Plain);
-        var rec = new CdcRowImageRecord(fp, CdcTenantScope.Row, blob, 1);
+        var rec = new CdcRowImageRecord(fp, blob, 1);
         (await crypto.UnprotectImageAsync(Stream, rec)).ShouldBe(Plain);
 
         var otherFp = await crypto.FingerprintAsync(Stream, [2]);
@@ -189,7 +189,7 @@ public sealed class CdcStreamCryptoTests
         var blobs = new List<CdcProtectedBlob>();
         for (var i = 1; i <= 7; i++)
         {
-            blobs.Add(await crypto.ProtectEventAsync(Stream, i, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain));
+            blobs.Add(await crypto.ProtectEventAsync(Stream, i, CdcStreamEventKind.Change, null, Plain));
         }
 
         blobs.Select(b => b.DekId).Distinct().Count().ShouldBe(3);
@@ -207,12 +207,12 @@ public sealed class CdcStreamCryptoTests
     {
         _opts = new GatewayOptions { CdcStream = new CdcStreamOptions { Encryption = new CdcStreamEncryptionOptions { DekRotationHours = 24 } } };
         var crypto = Crypto();
-        var first = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
-        var same = await crypto.ProtectEventAsync(Stream, 2, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var first = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
+        var same = await crypto.ProtectEventAsync(Stream, 2, CdcStreamEventKind.Change, null, Plain);
         same.DekId.ShouldBe(first.DekId);
 
         _time.Advance(TimeSpan.FromHours(24));
-        var rotated = await crypto.ProtectEventAsync(Stream, 3, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var rotated = await crypto.ProtectEventAsync(Stream, 3, CdcStreamEventKind.Change, null, Plain);
         rotated.DekId.ShouldNotBe(first.DekId);
         (await crypto.UnprotectEventAsync(Record(first, offset: 1))).ShouldBe(Plain);
     }
@@ -221,7 +221,7 @@ public sealed class CdcStreamCryptoTests
     public async Task PersistedKeys_AreWrappedOnly_AndRestartedNodeCanRead()
     {
         var crypto = Crypto();
-        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
         _store.Keys.ShouldAllBe(k => k.KekId == "k1" && k.WrappedKey.Length == 12 + 16 + 32);
 
         var other = Crypto(Keyring()); // fresh process, empty cache, same store and KEK
@@ -232,13 +232,13 @@ public sealed class CdcStreamCryptoTests
     public async Task KeyLoss_FailsClosed_ForReadAndWrite()
     {
         var crypto = Crypto();
-        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
 
         _keks.Remove("k1");
         var fresh = Crypto(Keyring());
         await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () => await fresh.UnprotectEventAsync(Record(blob)));
         await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () =>
-            await fresh.ProtectEventAsync(Stream, 2, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain));
+            await fresh.ProtectEventAsync(Stream, 2, CdcStreamEventKind.Change, null, Plain));
     }
 
     [Fact]
@@ -249,7 +249,7 @@ public sealed class CdcStreamCryptoTests
         monitor.CurrentValue.Returns(_ => _opts);
         var crypto = new CdcStreamCrypto(new CdcStreamKeyring(_store, keks, monitor, _time), NullLogger<CdcStreamCrypto>.Instance);
         var ex = await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () =>
-            await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain));
+            await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain));
         ex.Message.ShouldBe(CdcActivationCodes.KeyUnavailable);
     }
 
@@ -258,13 +258,13 @@ public sealed class CdcStreamCryptoTests
     {
         _store.FailReads = true;
         await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () =>
-            await Crypto().ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain));
+            await Crypto().ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain));
     }
 
     [Fact]
     public async Task WrappedDek_MovedToAnotherStream_IsRejected()
     {
-        await Crypto().ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        await Crypto().ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
         var stolen = _store.Keys.First(k => k.Purpose == CdcKeyPurpose.Payload) with { StreamId = OtherStream };
         _store.Keys.Add(stolen);
         await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () => await Keyring().GetDekAsync(OtherStream, stolen.DekId));
@@ -275,7 +275,7 @@ public sealed class CdcStreamCryptoTests
     {
         var keyring = Keyring();
         var crypto = Crypto(keyring);
-        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
         await crypto.FingerprintAsync(Stream, [1]);
 
         _keks.Add("k2");
@@ -287,7 +287,7 @@ public sealed class CdcStreamCryptoTests
         (await Crypto(Keyring()).UnprotectEventAsync(Record(blob))).ShouldBe(Plain);
 
         // New keys are wrapped under the new active KEK.
-        var next = await Crypto(Keyring()).ProtectEventAsync(OtherStream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var next = await Crypto(Keyring()).ProtectEventAsync(OtherStream, 1, CdcStreamEventKind.Change, null, Plain);
         _store.Keys.First(k => k.DekId == next.DekId).KekId.ShouldBe("k2");
     }
 
@@ -295,7 +295,7 @@ public sealed class CdcStreamCryptoTests
     public async Task Rewrap_LeavesKeysOfARemovedKekUntouched()
     {
         var keyring = Keyring();
-        await Crypto(keyring).ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        await Crypto(keyring).ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
         _keks.Add("k2");
         _keks.Remove("k1");
         (await keyring.RewrapAsync(Stream)).ShouldBe(0);
@@ -309,9 +309,9 @@ public sealed class CdcStreamCryptoTests
         var other = Crypto(Keyring());
         _store.RejectNextAdd = true;
         _store.OnRejectedAdd = async () =>
-            winnerBlob = await other.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+            winnerBlob = await other.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, null, Plain);
 
-        var blob = await Crypto(Keyring()).ProtectEventAsync(Stream, 2, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain);
+        var blob = await Crypto(Keyring()).ProtectEventAsync(Stream, 2, CdcStreamEventKind.Change, null, Plain);
 
         blob.DekId.ShouldBe(winnerBlob!.DekId);
         _store.Keys.Count(k => k.Purpose == CdcKeyPurpose.Payload).ShouldBe(1);
@@ -328,7 +328,7 @@ public sealed class CdcStreamCryptoTests
         for (var i = 0; i < 5; i++)
         {
             var sid = new CdcStreamId(Guid.NewGuid().ToString("N"));
-            blobs.Add((sid, await crypto.ProtectEventAsync(sid, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, Plain)));
+            blobs.Add((sid, await crypto.ProtectEventAsync(sid, 1, CdcStreamEventKind.Change, null, Plain)));
         }
 
         foreach (var (sid, blob) in blobs)
@@ -348,13 +348,13 @@ public sealed class CdcStreamCryptoTests
         newId.ShouldNotBe(old.DekId);
         var fresh = await crypto.ProtectImageAsync(Stream, fp, Plain);
         fresh.DekId.ShouldBe(newId);
-        (await crypto.UnprotectImageAsync(Stream, new CdcRowImageRecord(fp, CdcTenantScope.Row, old, 1))).ShouldBe(Plain);
+        (await crypto.UnprotectImageAsync(Stream, new CdcRowImageRecord(fp, old, 1))).ShouldBe(Plain);
     }
 
     [Fact]
     public void Aad_ContainsEveryBoundComponent()
     {
-        var aad = Encoding.UTF8.GetString(CdcStreamCrypto.EventAad(Stream, 9, CdcStreamEventKind.Change, CdcTenantScope.Row, "globex"));
+        var aad = Encoding.UTF8.GetString(CdcStreamCrypto.EventAad(Stream, 9, CdcStreamEventKind.Change, "globex"));
         aad.ShouldBe($"cdc-evt|v1|{Stream.Value}|9|1|1|acme|globex");
         Encoding.UTF8.GetString(CdcStreamCrypto.ImageAad(Stream, [0xAB, 0x01])).ShouldBe($"cdc-img|v1|{Stream.Value}|ab01");
         Encoding.UTF8.GetString(CdcStreamKeyring.DekAad(Stream, CdcKeyPurpose.Payload, "d1")).ShouldBe($"cdc-dek|{Stream.Value}|payload|d1");

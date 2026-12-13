@@ -29,7 +29,7 @@ public sealed class IdentityPipelineTests
         var realm = new IdentityRealm(
             "test-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             groupSource: source);
         registry.GetDefaultRealm().Returns(realm);
         registry.GetRealm("test-realm").Returns(realm);
@@ -218,7 +218,7 @@ public sealed class IdentityPipelineTests
         var scimRealm = new IdentityRealm(
             "scim-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             groupSource: RealmGroupSource.Token);
         registry.GetRealm("scim-realm").Returns(scimRealm);
         var pipeline = TestIdentityPipeline.Create(registry);
@@ -229,7 +229,6 @@ public sealed class IdentityPipelineTests
         var result = await pipeline.ProcessAsync(raw, GatewayAuthSchemes.Scim, null, CancellationToken.None);
 
         result.FindAll("autheris:realm").Select(c => c.Value).ShouldBe(["scim-realm"]);
-        result.GetTenantId().Value.ShouldBe("tenant-s");
         GatewayPolicies.IsScimProvisioner(result).ShouldBeTrue();
     }
 
@@ -240,7 +239,7 @@ public sealed class IdentityPipelineTests
         var other = new IdentityRealm(
             "scim-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             groupSource: RealmGroupSource.Token);
         registry.GetRealm("scim-realm").Returns(other);
         var pipeline = TestIdentityPipeline.Create(registry);

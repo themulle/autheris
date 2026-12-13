@@ -187,7 +187,6 @@ public sealed class ExternalCatalogSurfaceParityTests
         var consentRepo = Substitute.For<IConsentRepository>();
         var options = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = "tenant-owner" },
             Catalog = new DataCatalogOptions { SharedTables = ["ref.dbo.shared_tbl"] }
         });
         var evaluator = new CatalogVisibilityEvaluator(options);
@@ -287,7 +286,7 @@ public sealed class ExternalCatalogSurfaceParityTests
 
         var wfRepo = Substitute.For<Autheris.Application.ConsentRequests.IConsentWorkflowConfigRepository>();
         var changeStore = new InMemoryCatalogChangeStore();
-        var options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = null } });
+        var options = Options.Create(new GatewayOptions { });
         var reader = new ExternalCatalogReader(
             repo,
             Substitute.For<IDiscoveryService>(),
@@ -346,7 +345,7 @@ public sealed class ExternalCatalogSurfaceParityTests
             });
 
         var changeStore = new InMemoryCatalogChangeStore();
-        var options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = null } });
+        var options = Options.Create(new GatewayOptions { });
         var indexer = new CatalogChangeIndexerHostedService(
             repo, new FakeDiscoveryConsentRepository(), new FakeDiscoveryOwnershipRepository(),
             changeStore, options, artifacts, protectionProvider: protection);

@@ -110,7 +110,6 @@ public partial class ProcedureExecutionSecurityTests
         unknown.AuditEntries.Count.ShouldBe(1);
         unknown.AuditEntries[0].EventType.ShouldBe(hidden.AuditEntries[0].EventType);
         unknown.AuditEntries[0].Decision.ShouldBe(hidden.AuditEntries[0].Decision);
-        unknown.AuditEntries[0].TenantId.ShouldBe(hidden.AuditEntries[0].TenantId);
         unknown.AuditEntries[0].ActorSid.ShouldBe(hidden.AuditEntries[0].ActorSid);
     }
 }

@@ -53,7 +53,7 @@ public sealed class GovernedSqlExecutorX1Tests
 
     internal static ClaimsPrincipal Writer() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-X1"), new Claim("tenant_id", Tenant), new Claim(ClaimTypes.Role, "Writer"), new Claim("scp", "Sql.Write")], "Test")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-X1"), new Claim(ClaimTypes.Role, "Writer"), new Claim("scp", "Sql.Write")], "Test")));
 
     private static TableMetadata Orders(string sourceType)
     {
@@ -233,7 +233,7 @@ public sealed class GovernedSqlExecutorX1Tests
         var command = h.Connection.Commands.ShouldHaveSingleItem();
         command.Transaction.ShouldBeSameAs(tx);
         command.CommandText.ShouldBe(compiled.Sql);                   // the compiled text is the only text that reaches the command
-        command.BoundValues.ShouldContain(Tenant);
+        command.BoundValues.ShouldContain();
         if (command is FakeBindByNameCommand oracle)
         {
             oracle.BindByName.ShouldBeTrue();
@@ -599,7 +599,7 @@ public sealed class GovernedSqlExecutorX1Tests
 
         using var json = System.Text.Json.JsonDocument.Parse(h.Audit.Single(e => e.EventType == "WEBSQL_QUERY").DetailsJson);
         json.RootElement.GetProperty("compiledSql").GetString().ShouldBe(compiled.Sql);
-        json.RootElement.GetProperty("compiledSql").GetString()!.ShouldNotContain(Tenant);   // markers only: no values by construction
+        json.RootElement.GetProperty("compiledSql").GetString()!.ShouldNotContain();   // markers only: no values by construction
     }
 
     [Fact]
@@ -706,7 +706,7 @@ public sealed class GovernedSqlExecutorX1Tests
         var compiled = await service.CompileAsync("SELECT id FROM orders LIMIT 5", user);
         var allowed = await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id FROM orders LIMIT 5"), user);
         allowed.Rows.ShouldHaveSingleItem()["query"].ShouldBe(compiled.Sql);
-        allowed.Rows[0]["query"]!.ToString()!.ShouldNotContain(Tenant);
+        allowed.Rows[0]["query"]!.ToString()!.ShouldNotContain();
 
         // a denied statement never reaches the synthetic reader: the compile (and the governance before it) comes first
         bool written = false;

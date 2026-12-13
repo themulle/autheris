@@ -39,7 +39,6 @@ public sealed class ScimSecurityTests
         var realm = new IdentityRealm(
             "realm-1",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(),
             RealmGroupSource.Token,
             RealmProvisioningMode.Scim,
             issuers: ["https://issuer.example.org"]);

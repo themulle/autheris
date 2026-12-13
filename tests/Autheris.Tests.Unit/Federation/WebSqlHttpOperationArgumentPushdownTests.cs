@@ -41,9 +41,7 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
     private static ClaimsPrincipal Caller() =>
         PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"),
-            new Claim("tenant_id", Tenant)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")        ], "TestAuth")));
 
     private static TableMetadata CreateTasksTable(bool includeJobIdColumn, bool completeResponse = true)
     {
@@ -113,7 +111,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
         var options = new GatewayOptions
         {
             DataSources = new SqlDataSourceOptions { Allowlist = ["jobs"] },
-            Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions { Enabled = true, CrossSource = new CrossSourceOptions { Enabled = true } }
         };
 

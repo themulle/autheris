@@ -65,7 +65,7 @@ public sealed class AnalyticsMetricsDiscoverabilityTests
         InMemorySemanticCatalog catalog, ClaimsPrincipal user, Autheris.Application.Catalog.Discovery.IDiscoveryService? discovery)
     {
         var ctx = Kit.Context(user);
-        var result = await AnalyticsEndpoints.HandleListMetricsCachedAsync(ctx, catalog, Tenancy(), discovery);
+        var result = await AnalyticsEndpoints.HandleListMetricsCachedAsync(ctx, catalog, discovery);
         var (status, body) = await Kit.RunAsync(result, ctx);
         return (status, body, ctx.Response.Headers.ETag.ToString());
     }
@@ -94,7 +94,7 @@ public sealed class AnalyticsMetricsDiscoverabilityTests
         MetricNames(rest.Body).ShouldBe(["open_metric"]);
         MetricNames(mcp).ShouldBe(MetricNames(rest.Body));
         JsonDocument.Parse(rest.Body).RootElement.GetProperty("total").GetInt32().ShouldBe(1);
-        discovery.Callers.ShouldContain(c => c.Channel == CatalogChannel.Rest && c.Tenant == TenantA);
+        discovery.Callers.ShouldContain(c => c.Channel == CatalogChannel.Rest);
     }
 
     [Fact]

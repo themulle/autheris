@@ -265,7 +265,7 @@ public sealed class DatasetSizeClassTests
 
         // 2. Through McpDatasetCatalog and CatalogDiscoveryService
         var metadataRepo = new InMemoryTableMetadataRepository(table);
-        var options = Wp0.Options(Autheris.Tests.Common.TenancyShape.Single);
+        var options = Wp0.Options();
         var consents = new FakeConsentRepository();
         var visibility = Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(
             metadataRepo, consents, options);

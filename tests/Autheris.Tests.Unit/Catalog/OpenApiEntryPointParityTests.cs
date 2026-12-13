@@ -171,7 +171,6 @@ public sealed class OpenApiEntryPointParityTests
         new(new ClaimsIdentity(
             [
                 new Claim("user_sid", "S-1-5-21-ADMIN"),
-                new Claim("tenant_id", tenant),
                 new Claim(ClaimTypes.Role, role)
             ],
             "Test",

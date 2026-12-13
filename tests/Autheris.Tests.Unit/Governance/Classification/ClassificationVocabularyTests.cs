@@ -14,9 +14,6 @@ public sealed class ClassificationVocabularyTests
     public void Star_scope_not_a_valid_tenant()
     {
         Should.Throw<ArgumentException>(() => new TenantId("*"));
-        ClassificationScopes.IsValidTenantScope("*").ShouldBeFalse();
-        ClassificationScopes.IsValidTenantScope("_platform").ShouldBeFalse();
-        ClassificationScopes.IsValidTenantScope("tenant-a").ShouldBeTrue();
 
         Should.Throw<ArgumentException>(() => ClassificationScopes.ValidateScope("*", allowGlobal: false));
         ClassificationScopes.ValidateScope("*", allowGlobal: true).ShouldBe("*");

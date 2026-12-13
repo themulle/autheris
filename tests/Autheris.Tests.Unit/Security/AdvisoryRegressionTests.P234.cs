@@ -27,7 +27,7 @@ public sealed partial class AdvisoryRegressionTests
     public async Task Ghsa_p234_gqh2_regression(string bullet)
     {
         var repo = new InMemoryDocumentRepository();
-        var options = new DocsOptions { Quota = { MaxDocumentsPerTenant = 2, MaxBytesPerTenant = 4096 } };
+        var options = new DocsOptions { Quota = { } };
         var store = new GovernanceDocStore(repo, new InMemoryDocSearchService(), new MarkdownDocIngestor(), NullLogger<GovernanceDocStore>.Instance, Options.Create(options));
         var a = new DocWriter("S-A");
         var b = new DocWriter("S-B");

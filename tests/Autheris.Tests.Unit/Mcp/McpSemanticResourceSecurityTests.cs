@@ -38,7 +38,7 @@ public sealed class McpSemanticResourceSecurityTests
     };
 
     private static ClaimsPrincipal User() =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER")], "MCP"));
 
     private static IConsentRepository AllowAll(IEnumerable<TableIdentifier> tables)
     {

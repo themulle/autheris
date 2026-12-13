@@ -89,9 +89,7 @@ public sealed partial class EgressProtectionTests
         PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim(ClaimTypes.NameIdentifier, sid),
-            new Claim("tenant_id", Tenant.Value)
-        ], "Bearer")));
+            new Claim(ClaimTypes.NameIdentifier, sid)        ], "Bearer")));
 
     [Fact]
     public async Task Stream_terminates_on_revoke()
@@ -102,7 +100,7 @@ public sealed partial class EgressProtectionTests
 
         var consents = new FakeConsentRepository();
         var protectionProvider = new MutableProtectionProvider(Protection(ProtectionClass.Public));
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = Tenant.Value } });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
 
         var pdp = new AccessDecisionPoint(
             gatewayOptions,
@@ -208,7 +206,7 @@ public sealed partial class EgressProtectionTests
                 new AsyncQueryJobRequest("SELECT id FROM sales.dbo.orders", Format: "json"),
                 user);
 
-            var tenantDir = Path.Combine(tempDir, Tenant.Value);
+            var tenantDir = Path.Combine(tempDir);
             Directory.CreateDirectory(tenantDir);
             var filePath = Path.Combine(tenantDir, $"{job.JobId}.json");
             await File.WriteAllTextAsync(filePath, "[{\"id\":1}]");
@@ -290,7 +288,7 @@ public sealed partial class EgressProtectionTests
 
         keyEpoch1.ShouldNotBe(keyEpoch2);
         keyEpoch2.ShouldNotBe(keyPrincipalB);
-        keyEpoch1.ShouldNotContain(Tenant.Value);
+        keyEpoch1.ShouldNotContain();
     }
 
     [Fact]

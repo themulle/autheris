@@ -297,7 +297,6 @@ public sealed class DiscoveryWriteStateTests
             new Claim(ClaimTypes.PrimarySid, sid.Value),
             new Claim(ClaimTypes.NameIdentifier, sid.Value),
             new Claim(ClaimTypes.Name, sid.Value),
-            new Claim("tenant_id", Tenant.Value!),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
         ], "TestAuth"));
@@ -307,7 +306,7 @@ public sealed class DiscoveryWriteStateTests
         IRowPolicyDependencyIndex? policyDeps = null,
         bool allowDeleteGrants = false)
     {
-        var options = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var options = Options.Create(new GatewayOptions { });
         var evaluator = new WriteGrantEvaluator(consentRepo, policyDeps, allowDeleteGrants: allowDeleteGrants);
         return new AccessDecisionPoint(
             options,
@@ -332,7 +331,7 @@ public sealed class DiscoveryWriteStateTests
             ownership,
             artifactStore: null,
             auditWriter: new NullAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             logger: NullLogger<DiscoveryService>.Instance);
     }
@@ -420,7 +419,7 @@ public sealed class DiscoveryWriteStateTests
                             c.GranteeSid.HasValue &&
                             subjectSet.Contains(c.GranteeSid.Value) &&
                             c.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
-                            (!tenantId.HasValue || c.TenantId == tenantId.Value))
+                            (true))
                 .ToList());
         }
 
@@ -458,7 +457,7 @@ public sealed class DiscoveryWriteStateTests
             => Task.FromResult(Requests.FirstOrDefault(r => r.Id == requestId));
 
         public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (r.TenantId == default || r.TenantId == tenantId)).ToList());
+            => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (true)).ToList());
 
         public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
 

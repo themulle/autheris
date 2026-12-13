@@ -32,9 +32,7 @@ public sealed class SemanticBackendsAndPlannersReviewTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.Name, sid),
-            new Claim(ClaimTypes.Role, "Analyst"),
-            new Claim("tenant_id", DefaultTenant.Value)
-        ], "TestAuth"));
+            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth"));
 
     // ------------------------------------------------------------------ 1. Single-model WHERE rewrite & Governance
 

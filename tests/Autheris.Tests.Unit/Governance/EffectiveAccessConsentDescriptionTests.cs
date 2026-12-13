@@ -40,7 +40,7 @@ public sealed class EffectiveAccessConsentDescriptionTests
 
     private static ClaimsPrincipal Caller(string[]? roles = null, string[]? groups = null)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid), new("tenant_id", Tenant) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid), new("tenant_id") };
         claims.AddRange((roles ?? []).Select(r => new Claim(ClaimTypes.Role, r)));
         claims.AddRange((groups ?? []).Select(g => Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim(g)));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "MCP"));

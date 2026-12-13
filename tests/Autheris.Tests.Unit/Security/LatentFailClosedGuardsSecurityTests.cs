@@ -279,9 +279,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.NameIdentifier, userSid.Value),
-            new Claim(ClaimTypes.PrimarySid, userSid.Value),
-            new Claim("tenant_id", tenant.Value)
-        ], "Test"));
+            new Claim(ClaimTypes.PrimarySid, userSid.Value)        ], "Test"));
 
         var report = await analysis.AnalyzeQueriesAsync(
             [QueryAnalysisItem.FromSql("SELECT c.id FROM sales.dbo.customers c JOIN hr.dbo.employees e ON c.id = e.cust_id WHERE c.EMAIL = 'x@y.z'")],
@@ -357,7 +355,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
             prop.SetMethod!.IsPublic.ShouldBeFalse($"{propName} must not have a public init/set accessor.");
         }
 
-        var tenantProp = typeof(Consent).GetProperty(nameof(Consent.TenantId))!;
+        var tenantProp = typeof(Consent).GetProperty(nameof())!;
         var setMethod = tenantProp.SetMethod!;
         var isInitOnly = setMethod.ReturnParameter.GetRequiredCustomModifiers()
             .Any(m => m.FullName == "System.Runtime.CompilerServices.IsExternalInit");

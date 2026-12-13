@@ -67,12 +67,12 @@ public sealed class SubgraphFieldMaskingExecutorTests
 
     private static ClaimsPrincipal CreateNonAdminUser() =>
         new(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, "Reader"), new Claim("tenant_id", tenant), new Claim(ClaimTypes.PrimarySid, "S-1-USER")],
+            [new Claim(ClaimTypes.Role, "Reader"), new Claim(ClaimTypes.PrimarySid, "S-1-USER")],
             "TestAuth"));
 
     private static ClaimsPrincipal CreateAdminUser() =>
         new(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim("tenant_id", tenant), new Claim(ClaimTypes.PrimarySid, "S-1-ADMIN")],
+            [new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim(ClaimTypes.PrimarySid, "S-1-ADMIN")],
             "TestAuth"));
 
     [Fact]

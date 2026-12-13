@@ -383,7 +383,6 @@ internal sealed class CdcProducerHarness
             CdcStream = cdcStream ?? new CdcStreamOptions(),
             DataSources = new SqlDataSourceOptions
             {
-                RequireTenantColumn = requireTenantColumn,
                 Connections = { ["erp"] = new DataSourceConnectionOptions { Provider = "SqlServer", ConnectionString = "Server=fake;Database=erp" } }
             }
         };
@@ -425,9 +424,7 @@ internal sealed class CdcProducerHarness
     public static FakeChangeSource.Change Change(long version, string op, int id, string? name = null)
     {
         var values = new Dictionary<string, object?> { ["Id"] = id, ["Name"] = name ?? "row" + id };
-        if (tenant is not null)
         {
-            values["TenantId"] = tenant;
         }
 
         return new FakeChangeSource.Change(version, op, values);

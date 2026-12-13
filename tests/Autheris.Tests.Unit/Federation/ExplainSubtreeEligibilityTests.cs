@@ -35,7 +35,6 @@ public sealed class ExplainSubtreeEligibilityTests
     private static ClaimsPrincipal Caller(string sid = "user-1") =>
         new(new ClaimsIdentity(
         [
-            DefaultTenantCaller.Claim,
             new Claim(ClaimTypes.NameIdentifier, sid),
             new Claim("sid", sid)
         ],

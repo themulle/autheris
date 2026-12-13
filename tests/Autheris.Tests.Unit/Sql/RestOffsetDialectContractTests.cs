@@ -19,7 +19,7 @@ public sealed class RestOffsetDialectContractTests
 
     private static ClaimsPrincipal User() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AST"), new Claim("tenant_id", Tenant)], "Test")));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AST")], "Test")));
 
     [Theory]
     [InlineData("PostgreSQL", "LIMIT", "OFFSET")]

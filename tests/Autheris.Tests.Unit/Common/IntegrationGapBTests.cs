@@ -336,6 +336,6 @@ public sealed class IntegrationGapBTests
         return new SubgraphResultMasker(provider, options, NullLogger<SubgraphResultMasker>.Instance);
     }
 
-    private static readonly ClaimsPrincipal Reader = new(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.Role, "Reader")], "TestAuth"));
+    private static readonly ClaimsPrincipal Reader = new(new ClaimsIdentity([new Claim(ClaimTypes.Role, "Reader")], "TestAuth"));
 
 }

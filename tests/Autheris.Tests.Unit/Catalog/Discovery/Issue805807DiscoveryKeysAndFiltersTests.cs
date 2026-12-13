@@ -93,7 +93,7 @@ public sealed class Issue805807DiscoveryKeysAndFiltersTests
         var rest = new CatalogDiscoveryService(
             repo,
             audit,
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             logger: NullLogger<CatalogDiscoveryService>.Instance,
             discoveryService: discovery);
         return (mcp, rest, new RequestContext(user), user);
@@ -363,7 +363,7 @@ public sealed class Issue805807DiscoveryKeysAndFiltersTests
             ValidTo = DateTimeOffset.UtcNow.AddDays(30)
         };
         var consents = new TestInMemoryConsentRepository([consent], filterWindow: false);
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var options = new GatewayOptions { };
         var rest = new CatalogDiscoveryService(
             repo,
             new FakeAuditWriter(),

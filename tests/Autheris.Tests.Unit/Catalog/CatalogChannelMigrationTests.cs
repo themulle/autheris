@@ -31,9 +31,8 @@ public sealed class CatalogChannelMigrationTests
     private static readonly TableMetadata Inactive = Wp0.Table("sales", "inactive_t", "Inactive", ["id"], active: false);
     private static readonly TableMetadata Foreign = Wp0.Table("sales", "foreign_t", "Other tenant", ["id"]);
 
-    private static GatewayOptions Opts(TenancyShape mode = TenancyShape.Multi) => new()
+    private static GatewayOptions Opts() => new()
     {
-        Tenancy = mode.Options()
     };
 
     private static IConsentRepository ConsentsFor(string sid, params TableMetadata[] tables) =>
@@ -147,7 +146,7 @@ public sealed class CatalogChannelMigrationTests
     {
         var unmarked = Wp0.Table("sales", "unmarked_t", "U", ["id"]) with { CatalogView = CatalogView.Unmarked };
         var spy = Substitute.For<ICatalogVisibilityService>();
-        var options = new GatewayOptions { Tenancy = Opts().Tenancy, Insecure = new InsecureGettingStartedOptions { danger_bypass_mcp_auth = true } };
+        var options = new GatewayOptions { Insecure = new InsecureGettingStartedOptions { danger_bypass_mcp_auth = true } };
         var mcp = new McpDatasetCatalog(
             Wp0.Tables(Ok, unmarked), Wp0.Consents(), Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
             options: Options.Create(options), visibilityService: spy);

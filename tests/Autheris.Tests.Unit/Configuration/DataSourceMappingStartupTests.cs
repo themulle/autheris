@@ -238,7 +238,6 @@ public sealed class DataSourceMappingStartupTests
     public void TenantDataSourceAllowlist_WhenNonEmpty_DefaultDenyUnlisted_LogsInformationWithoutWarning()
     {
         var gateway = Gateway(new(), "pgdata");
-        gateway.WebSql.TenantDataSourceAllowlist["tenant_a"] = ["pgdata"];
         var logger = new CapturingLogger();
 
         GatewayStartupValidator.ValidateDataSourceMappings(gateway, logger);
@@ -261,13 +260,7 @@ public sealed class DataSourceMappingStartupTests
             },
             WebSql = new WebSqlOptions
             {
-                Enabled = true,
-                TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted,
-                TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["tenant_a"] = ["pgdata"]
-                }
-            }
+                Enabled = true            }
         };
         var logger = new CapturingLogger();
 
@@ -283,9 +276,7 @@ public sealed class DataSourceMappingStartupTests
         {
             WebSql = new WebSqlOptions
             {
-                Enabled = true,
-                TenantDataSourceAllowlistMode = (TenantDataSourceAllowlistMode)999
-            }
+                Enabled = true            }
         };
 
         Should.Throw<ValidationException>(() => GatewayStartupValidator.ValidateDataSourceMappings(gateway));

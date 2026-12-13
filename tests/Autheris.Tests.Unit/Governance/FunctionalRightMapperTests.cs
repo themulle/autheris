@@ -36,7 +36,7 @@ public sealed class FunctionalRightMapperTests
     private static IdentityRealm WorkforceRealm(string realmId, params GatewayRole[] allowed) => new(
         realmId,
         IdentityRealmKind.EntraWorkforce,
-        new TenantBindingSpecification(TenantBindingKind.Fixed),
+        new TenantBindingSpecification(),
         RealmGroupSource.Resolver,
         RealmProvisioningMode.Scim,
         issuers: ["https://sts.windows.net/test"],
@@ -181,7 +181,7 @@ public sealed class FunctionalRightMapperTests
         var realm = new IdentityRealm(
             "ext-realm",
             kind,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim,
             issuers: ["https://ext.example.com"]);
@@ -195,8 +195,7 @@ public sealed class FunctionalRightMapperTests
             Autheris.Application.Governance.Rights.Validators.FunctionalRightMappingValidator.ValidateCreation(privilegedMapping, realm));
 
         var tenantAdminMapping = new FunctionalRightMapping(
-"ext-realm", "external-users", FunctionalRight.TenantAdmin,
-            ApprovedBy: null, ApprovedAt: null, RecertClass: "Privileged",
+"ext-realm", "external-users",             ApprovedBy: null, ApprovedAt: null, RecertClass: "Privileged",
             CreatedBy: "admin", CreatedAt: DateTimeOffset.UtcNow);
 
         Should.Throw<SecurityException>(() =>
@@ -244,7 +243,7 @@ realmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
         var hasExport = await _sut.HasRightAsync(principal, realmId, FunctionalRight.DataExport);
         hasExport.ShouldBeTrue();
 
-        var hasTenantAdmin = await _sut.HasRightAsync(principal, realmId, FunctionalRight.TenantAdmin);
+        var hasTenantAdmin = await _sut.HasRightAsync(principal, realmId);
         hasTenantAdmin.ShouldBeFalse();
     }
 
@@ -256,7 +255,6 @@ realmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
         var customerRealm = new IdentityRealm(
             customerRealmId,
             IdentityRealmKind.AzureAdB2C,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
             RealmGroupSource.Token,
             RealmProvisioningMode.None);
 
@@ -269,8 +267,7 @@ customerRealmId, "b2c-users", FunctionalRight.DataExport,
             CreatedAt: DateTimeOffset.UtcNow);
 
         var escalatedAdminMapping = new FunctionalRightMapping(
-customerRealmId, "b2c-users", FunctionalRight.TenantAdmin,
-            ApprovedBy: "bob", ApprovedAt: DateTimeOffset.UtcNow,
+customerRealmId, "b2c-users",             ApprovedBy: "bob", ApprovedAt: DateTimeOffset.UtcNow,
             RecertClass: "Privileged", CreatedBy: "alice",
             CreatedAt: DateTimeOffset.UtcNow);
 
@@ -283,7 +280,7 @@ customerRealmId, ["b2c-users"]);
 
         // DataExport is allowed; TenantAdmin is filtered by customer realm ceiling
         rights.ShouldContain(FunctionalRight.DataExport);
-        rights.ShouldNotContain(FunctionalRight.TenantAdmin);
+        rights.ShouldNotContain();
     }
 
     [Fact]

@@ -103,7 +103,6 @@ public sealed class WebhookSubscriptionResolverTests
             Id: Guid.NewGuid().ToString("N"),
             Source: WebhookSubscriptionSource.Configured,
             SubscriptionId: "sub-acme",
-            EventTenantId: "Acme",
             EventId: Guid.NewGuid().ToString("N"),
             EventType: "governance.consent.approved",
             EventSource: "/governance",
@@ -119,8 +118,8 @@ public sealed class WebhookSubscriptionResolverTests
             LastErrorCode: null,
             CreatedAt: now);
 
-        var wrongEventCase = wrongOwnerCase with { EventTenantId = "acme" };
-        var exactMatch = wrongOwnerCase with { EventTenantId = "Acme" };
+        var wrongEventCase = wrongOwnerCase with { };
+        var exactMatch = wrongOwnerCase with { };
 
         (await resolver.ResolveAsync(wrongOwnerCase, default)).ShouldBeNull();
         (await resolver.ResolveAsync(wrongEventCase, default)).ShouldBeNull();

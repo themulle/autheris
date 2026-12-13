@@ -38,7 +38,7 @@ public sealed class WebSqlDmlRefusalAuditTests
     private const string InsertSql = "INSERT INTO controlling.iud_write_test (id, value, updated_at) VALUES (1, '" + SecretValue + "', NULL)";
 
     private static ClaimsPrincipal User(params Claim[] extra) =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1710"), new Claim("tenant_id", Tenant), .. extra], "Test"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1710"), .. extra], "Test"));
 
     private static async Task<(int Status, JsonElement Body, string Raw, InMemoryAuditWriter Audit)> PostAsync(
         ClaimsPrincipal user,
@@ -209,7 +209,7 @@ public sealed class WebSqlDmlRefusalAuditTests
     [Fact]
     public async Task ReadOnlyMarking_WinsOverWriteScopeInTheScopeClaim()
     {
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1710"), new Claim("tenant_id", Tenant), new Claim("scope", "openid Sql.Write")], "Test");
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1710"), new Claim("scope", "openid Sql.Write")], "Test");
         TokenAccessScope.MarkReadOnly(identity);
         var service = new StubGovernedSqlExecutionService();
 

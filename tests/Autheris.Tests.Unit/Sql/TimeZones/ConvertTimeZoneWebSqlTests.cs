@@ -82,9 +82,7 @@ public sealed class ConvertTimeZoneWebSqlTests
         {
             RowFilters = new NoRowFilters(),
             Masks = new NoMasks(),
-            Catalog = new TrinoSqlEngine.Governance.InMemoryTableCatalog([], "dbo"),
-            Tenant = new TrinoSqlEngine.Governance.TenantBinding("__autheris_tenant", "t", SqlParameterType.String)
-        };
+            Catalog = new TrinoSqlEngine.Governance.InMemoryTableCatalog([], "dbo")        };
         var options = new WebSqlOptions();
         var functions = new HashSet<string> { "lower" };
 

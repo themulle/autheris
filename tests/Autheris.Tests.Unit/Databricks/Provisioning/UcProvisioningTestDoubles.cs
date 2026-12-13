@@ -12,7 +12,7 @@ internal sealed class FakeUcStore : IUcProvisioningStore
 {
     public List<Consent> Consents { get; } = [];
     public Dictionary<(string Source, UcPrivilegeKey Key), UcLedgerEntry> Ledger { get; } = [];
-    public Dictionary<(TenantId Tenant, Guid Consent), UcGrantFeedback> Feedback { get; } = [];
+    public Dictionary<Guid, UcGrantFeedback> Feedback { get; } = [];
     public List<AuditLogEntry> Audit { get; } = [];
     public List<string> Writes { get; } = [];
     public List<string> FenceClaims { get; } = [];
@@ -141,11 +141,11 @@ internal sealed class FakeUcStore : IUcProvisioningStore
     }
 
     public Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(string dataSource, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<UcGrantFeedback>>(Feedback.Values.Where(f => f.Tenant == tenant && f.DataSource == dataSource).ToList());
+        Task.FromResult<IReadOnlyList<UcGrantFeedback>>(Feedback.Values.Where(f => f.DataSource == dataSource).ToList());
 
     public Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(IReadOnlyCollection<Guid> consentIds, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<Guid, UcGrantFeedback>>(Feedback.Values
-            .Where(f => f.Tenant == tenant && consentIds.Contains(f.ConsentId))
+            .Where(f => consentIds.Contains(f.ConsentId))
             .ToDictionary(f => f.ConsentId));
 
     public List<UcFeedbackEvent> Events { get; } = [];
@@ -154,7 +154,7 @@ internal sealed class FakeUcStore : IUcProvisioningStore
 string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
         IReadOnlyList<UcFeedbackEvent> events, CancellationToken ct)
     {
-        if (rows.Any(r => r.Tenant != tenant))
+        if (rows.Any(r => false))
         {
             throw new ArgumentException("Every feedback row must belong to the tenant.", nameof(rows));
         }
@@ -163,14 +163,14 @@ string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IRead
         EnforceFence(dataSource, fencingToken);
         foreach (var row in rows)
         {
-            Feedback[(tenant, row.ConsentId)] = row;
+            Feedback[row.ConsentId] = row;
         }
 
         Audit.AddRange(audit);
         return Task.CompletedTask;
     }
 
-    public UcGrantFeedback FeedbackOf(Consent consent) => Feedback[(consent.TenantId, consent.Id)];
+    public UcGrantFeedback FeedbackOf(Consent consent) => Feedback[consent.Id];
 }
 
 /// <summary>An in-memory Unity Catalog: direct privileges per securable and principal, SCIM principals and effective catalog access.</summary>
@@ -325,7 +325,7 @@ internal sealed class FakeUcContext : IUcTableContextSource
     public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset now, CancellationToken ct) =>
         ++PatternCalls >= FailPatternCallsFrom
             ? Task.FromException<IReadOnlyList<Consent>>(new InvalidOperationException("pattern read failed"))
-            : Task.FromResult<IReadOnlyList<Consent>>(PatternConsents.Where(c => c.TenantId == tenant).ToList());
+            : Task.FromResult<IReadOnlyList<Consent>>(PatternConsents.Where(c => true).ToList());
 
     public Task<bool> HasMandatoryRowFiltersAsync(CancellationToken ct) => Task.FromResult(VirtualFilters);
 }
@@ -350,8 +350,7 @@ internal static class UcProvisioningScenario
     public const string OtherOid = "0f9d7c11-1b2a-4f9d-9a5e-8b0c4b5e6f0e";
 
     public static GatewayOptions Options(
-        DatabricksProvisioningMode mode = DatabricksProvisioningMode.Enforce, DatabricksDriftMode drift = DatabricksDriftMode.Report,         string? queryClientId = null,
-        IReadOnlyDictionary<string, DatabricksTenantPrincipalOptions>? queryTenants = null) => new()
+        DatabricksProvisioningMode mode = DatabricksProvisioningMode.Enforce, DatabricksDriftMode drift = DatabricksDriftMode.Report,         string? queryClientId = null) => new()
     {
         DataSources = new SqlDataSourceOptions
         {
@@ -368,9 +367,7 @@ internal static class UcProvisioningScenario
                         Auth = new DatabricksAuthOptions
                         {
                             ClientId = queryClientId,
-                            ClientSecretRef = queryClientId is null ? null : "kv://query",
-                            Tenants = queryTenants ?? new Dictionary<string, DatabricksTenantPrincipalOptions>()
-                        },
+                            ClientSecretRef = queryClientId is null ? null : "kv://query"                        },
                         Provisioning = new DatabricksProvisioningOptions
                         {
                             Mode = mode,

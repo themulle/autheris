@@ -118,7 +118,6 @@ public sealed class PermissionAuditEventTests
             new(ClaimTypes.PrimarySid, "sp:worker-approver"),
             new("appid", "worker-approver"),
             new("idtyp", "app"),
-            new("tenant_id", TenantA.Value),
             new(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
 

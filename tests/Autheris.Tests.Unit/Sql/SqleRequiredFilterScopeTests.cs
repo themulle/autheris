@@ -33,9 +33,7 @@ public sealed class SqleRequiredFilterScopeTests
             {
                 RowFilters = new ScopeDictPolicyProvider(),
                 Masks = new ScopeDictMaskProvider(),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
     }
 

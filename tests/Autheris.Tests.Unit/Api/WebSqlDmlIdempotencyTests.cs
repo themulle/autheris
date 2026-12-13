@@ -154,7 +154,7 @@ public sealed class WebSqlDmlIdempotencyTests
             context.Request.Headers["X-Trino-User"] = sub;
         }
 
-        var identity = new ClaimsIdentity([new Claim("sub", sub), new Claim("tenant_id", tenant)], "Test");
+        var identity = new ClaimsIdentity([new Claim("sub", sub)], "Test");
         if (scope != null)
         {
             identity.AddClaim(new Claim("scp", scope));
@@ -167,7 +167,7 @@ public sealed class WebSqlDmlIdempotencyTests
 
         context.User = authenticated
             ? new ClaimsPrincipal(identity)
-            : new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", tenant)], "Test"));
+            : new ClaimsPrincipal(new ClaimsIdentity([], "Test"));
         context.Response.Body = new MemoryStream();
         return context;
     }

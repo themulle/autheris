@@ -355,7 +355,7 @@ public sealed partial class SecretFourEyesApprovalTests
 
     private static SecurityPrincipalContext Actor(string sid, string role, IEnumerable<Sid>? groups = null, IEnumerable<Claim>? extraClaims = null)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", Tenant.Value), new(ClaimTypes.Role, role) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id"), new(ClaimTypes.Role, role) };
         claims.AddRange(extraClaims ?? []);
         return new SecurityPrincipalContext
         {

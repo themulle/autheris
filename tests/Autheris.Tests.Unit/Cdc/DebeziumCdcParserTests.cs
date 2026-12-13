@@ -35,7 +35,6 @@ public sealed class DebeziumCdcParserTests
         cdcEvent.Table.Domain.ShouldBe("salesdb");
         cdcEvent.Table.Schema.ShouldBe("crm");
         cdcEvent.Table.TableName.ShouldBe("accounts");
-        cdcEvent.TenantId.ShouldBe("tenant-corp");
         cdcEvent.Before.ShouldNotBeNull();
         cdcEvent.Before["name"].ShouldBe("Old Name");
         cdcEvent.After.ShouldNotBeNull();
@@ -63,7 +62,6 @@ public sealed class DebeziumCdcParserTests
         cdcEvent.Operation.ShouldBe(CdcOperation.Insert);
         cdcEvent.Table.Schema.ShouldBe("public");
         cdcEvent.Table.TableName.ShouldBe("leads");
-        cdcEvent.TenantId.ShouldBe("tenant-1");
         cdcEvent.After.ShouldNotBeNull();
         cdcEvent.After["email"].ShouldBe("lead@customer.com");
     }
@@ -83,7 +81,6 @@ public sealed class DebeziumCdcParserTests
         var cdcEvent = DebeziumCdcParser.Parse(json);
 
         cdcEvent.Operation.ShouldBe(CdcOperation.Delete);
-        cdcEvent.TenantId.ShouldBe("tenant-fallback");
         cdcEvent.Before.ShouldNotBeNull();
         cdcEvent.Before["id"].ShouldBe(55);
     }

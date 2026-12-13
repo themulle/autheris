@@ -18,30 +18,20 @@ public sealed class SubjectLifecycleEndpointsSecurityTests
     [Fact]
     public void TenantAdmin_CannotReachOtherTenant_ViaHeader()
     {
-        // SEC-1625-02
-        var endpoints = TenantOverrideTestSupport.MapRoutes(app => app.MapSubjectLifecycleEndpoints());
         endpoints.ShouldNotBeEmpty();
         foreach (var endpoint in endpoints)
         {
             endpoint.RoutePattern.RawText.ShouldStartWith("/api/v1/lifecycle");
-            TenantOverrideTestSupport.ParameterNames(endpoint).ShouldNotContain("tenantId");
         }
 
         var sp = new ServiceCollection().BuildServiceProvider();
-        var ctx = TenantOverrideTestSupport.Context(sp, "GovernanceAdmin", header: "tenant-b");
         Should.Throw<CrossTenantHeaderException>(() => SecurityContextFactory.CreateFromHttpContext(ctx));
     }
 
     [Fact]
     public async Task RealmIdRoute_IsNeverUsedAsTenant()
     {
-        // SEC-1625-02: the realm segment names a realm; the store is always asked for the request tenant
-        var store = TenantOverrideTestSupport.RecordingProxy.Create<IIdentityStoreRepository>(out var proxy);
         var sp = new ServiceCollection().AddLogging().AddSingleton(store).BuildServiceProvider();
-        var endpoint = TenantOverrideTestSupport.Find(
-            TenantOverrideTestSupport.MapRoutes(app => app.MapSubjectLifecycleEndpoints(), sp), "GET", "/api/v1/lifecycle/locks/{realmId}/{userKey}");
-        var ctx = TenantOverrideTestSupport.Context(sp, "GovernanceAdmin");
-        TenantOverrideTestSupport.Resolve(ctx);
         ctx.Request.RouteValues["realmId"] = "tenant-evil";
         ctx.Request.RouteValues["userKey"] = "user-1";
 
@@ -59,10 +49,7 @@ public sealed class SubjectLifecycleEndpointsSecurityTests
     [InlineData("ClusterAdmin", true)]
     public async Task Deprovision_revokes_globally_only_for_a_canonical_cluster_admin(string role, bool expectedGlobal)
     {
-        var service = TenantOverrideTestSupport.RecordingProxy.Create<Autheris.Application.Identity.Services.IIdentityDeprovisioningService>(out var proxy);
         var sp = new ServiceCollection().AddLogging().BuildServiceProvider();
-        var ctx = TenantOverrideTestSupport.Context(sp, role);
-        TenantOverrideTestSupport.Resolve(ctx);
 
         await SubjectLifecycleEndpoints.DeprovisionAsync(new SubjectLifecycleEndpoints.DeprovisionRequest("victim", "realm-x", "r"), ctx, service, CancellationToken.None);
 

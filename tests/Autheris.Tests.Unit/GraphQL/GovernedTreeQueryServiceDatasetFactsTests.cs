@@ -40,7 +40,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
     private static ResolvedTableAccess Access(TableMetadata m, Func<TableAccessDecision, TableAccessDecision>? tweak = null)
     {
         var decision = TableAccessDecision.Allowed(m.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-        return new ResolvedTableAccess(m, tweak?.Invoke(decision) ?? decision, new Sid("S-1-5-21-DAVID"), DefaultTenantCaller.Principal());
+        return new ResolvedTableAccess(m, tweak?.Invoke(decision) ?? decision, new Sid("S-1-5-21-DAVID"));
     }
 
     private static GovernedTreeQueryService Create(Dictionary<TableIdentifier, ResolvedTableAccess> access)
@@ -78,7 +78,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
     {
         var service = Create(access);
         var opId = Guid.NewGuid().ToString("N");
-        using var _ = await service.ExecuteAsync(DefaultTenantCaller.Principal(), Tree(), null, opId);
+        using var _ = await service.ExecuteAsync(Tree(), null, opId);
         return (service, opId);
     }
 
@@ -87,7 +87,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
     {
         var (service, opId) = await ExecutedAsync(Tables());
 
-        var facts = service.GetDatasetFacts(DefaultTenantCaller.Principal(), Tree(), opId);
+        var facts = service.GetDatasetFacts(Tree(), opId);
 
         facts.Count.ShouldBe(2);
         facts[0].Table.ShouldBe(Authors);
@@ -101,7 +101,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
     {
         var (service, opId) = await ExecutedAsync(Tables(authors: d => d.WithAdditionalRowPolicy(TypedTreeRowPolicy.Int("id", BinaryOperator.GreaterThan, 1))));
 
-        var facts = service.GetDatasetFacts(DefaultTenantCaller.Principal(), Tree(), opId);
+        var facts = service.GetDatasetFacts(Tree(), opId);
 
         facts[0].RowFilterApplied.ShouldBeTrue();
         facts[0].RowFilterDescriptions.ShouldBe([EffectiveAccessExplanationService.RowFilterDescription]);
@@ -115,7 +115,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
             [[new ConsentRowFilter { ColumnName = "id", Operator = "IN", ValueSource = "USER_ATTRIBUTE", UserAttribute = "secret_attribute_name" }]], []);
         var (service, opId) = await ExecutedAsync(Tables(authors: d => d.WithAdditionalRowPolicy(TypedTreeRowPolicy.Int("id", BinaryOperator.GreaterThan, 1)) with { ConsentFilterRecipe = recipe }));
 
-        var facts = service.GetDatasetFacts(DefaultTenantCaller.Principal(), Tree(), opId);
+        var facts = service.GetDatasetFacts(Tree(), opId);
 
         facts[0].RowFilterDescriptions.ShouldBe([EffectiveAccessExplanationService.AttributeRowFilterDescription]);
     }
@@ -125,7 +125,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
     {
         var (service, opId) = await ExecutedAsync(Tables());
 
-        service.GetDatasetFacts(DefaultTenantCaller.Principal(), Tree(), opId).ShouldAllBe(f => !f.RowFilterApplied && f.RowFilterDescriptions.Count == 0);
+        service.GetDatasetFacts(Tree(), opId).ShouldAllBe(f => !f.RowFilterApplied && f.RowFilterDescriptions.Count == 0);
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
             .WithAdditionalRowPolicy(TypedTreeRowPolicy.Int("id", BinaryOperator.GreaterThan, 41))
             .WithMandatoryPredicate(TypedTreeRowPolicy.Int("id", BinaryOperator.LessThan, 41), ["vf-secret-name"])));
 
-        var facts = service.GetDatasetFacts(DefaultTenantCaller.Principal(), Tree(), opId);
+        var facts = service.GetDatasetFacts(Tree(), opId);
 
         facts[0].RowFilterDescriptions.ShouldBe([EffectiveAccessExplanationService.RowFilterDescription]);
         string.Join(' ', facts.SelectMany(f => f.RowFilterDescriptions)).ShouldNotContain("vf-secret-name");
@@ -149,7 +149,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
     {
         var (service, opId) = await ExecutedAsync(Tables(authors: d => d.WithMandatoryPredicate(TypedTreeRowPolicy.Int("id", BinaryOperator.LessThan, 41), ["vf-secret-name"])));
 
-        var facts = service.GetDatasetFacts(DefaultTenantCaller.Principal(), Tree(), opId);
+        var facts = service.GetDatasetFacts(Tree(), opId);
 
         // Same as describe_my_access: a Virtual Filter is composed into the combined filter but is never reported (no flag, no description).
         facts[0].RowFilterApplied.ShouldBeFalse();
@@ -162,7 +162,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
     {
         var (service, opId) = await ExecutedAsync(Tables(authors: d => d.WithAdditionalRowPolicy(TypedTreeRowPolicy.Text("name", BinaryOperator.Equal, "param-secret-value"))));
 
-        var text = string.Join(' ', service.GetDatasetFacts(DefaultTenantCaller.Principal(), Tree(), opId).SelectMany(f => f.RowFilterDescriptions));
+        var text = string.Join(' ', service.GetDatasetFacts(Tree(), opId).SelectMany(f => f.RowFilterDescriptions));
 
         text.ShouldNotContain("name");
         text.ShouldNotContain("param-secret-value");
@@ -175,7 +175,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
         var access = Tables();
         var service = Create(access);
         var opId = Guid.NewGuid().ToString("N");
-        using (await service.ExecuteAsync(DefaultTenantCaller.Principal(), Tree(), null, opId))
+        using (await service.ExecuteAsync(Tree(), null, opId))
         {
         }
 
@@ -184,19 +184,19 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
         {
             Relations = [new TreeRelationNode("x", ["id"], ["id"], true, new TreeQueryNode(new TableIdentifier("blog", "main", "unseen"), ["id"]))]
         };
-        service.GetDatasetFacts(DefaultTenantCaller.Principal(), unseen, opId).ShouldBeEmpty();
+        service.GetDatasetFacts(unseen, opId).ShouldBeEmpty();
         access[Articles] = access[Articles] with { Decision = TableAccessDecision.Denied(Articles, "no consent") };
         var service2 = Create(access);
         var opId2 = Guid.NewGuid().ToString("N");
-        await Should.ThrowAsync<Exception>(() => service2.ExecuteAsync(DefaultTenantCaller.Principal(), Tree(), null, opId2));
-        service2.GetDatasetFacts(DefaultTenantCaller.Principal(), Tree(), opId2).ShouldBeEmpty();
+        await Should.ThrowAsync<Exception>(() => service2.ExecuteAsync(Tree(), null, opId2));
+        service2.GetDatasetFacts(Tree(), opId2).ShouldBeEmpty();
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public void WithoutPrecedingExecute_ReturnsEmpty()
     {
-        Create(Tables()).GetDatasetFacts(DefaultTenantCaller.Principal(), Tree(), "never-executed").ShouldBeEmpty();
+        Create(Tables()).GetDatasetFacts(Tree(), "never-executed").ShouldBeEmpty();
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
 
         service.ClearOperation(opId);
 
-        service.GetDatasetFacts(DefaultTenantCaller.Principal(), Tree(), opId).ShouldBeEmpty();
+        service.GetDatasetFacts(Tree(), opId).ShouldBeEmpty();
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public sealed class GovernedTreeQueryServiceDatasetFactsTests
     public async Task DifferentPrincipalOrTenant_ReturnsEmpty()
     {
         var (service, opId) = await ExecutedAsync(Tables());
-        var other = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-OTHER")], "test"));
+        var other = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-OTHER")], "test"));
         var otherTenant = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "another-tenant"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-DAVID")], "test"));
 
         service.GetDatasetFacts(other, Tree(), opId).ShouldBeEmpty();

@@ -40,7 +40,6 @@ public sealed class QueryConsentAndCatalogPagingTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.NameIdentifier, sid),
-            new Claim("tenant_id", TenantA.Value),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         ], "TestAuth"));
@@ -152,7 +151,7 @@ public sealed class QueryConsentAndCatalogPagingTests
         public Task<bool> IsClassificationReferencedAsync(string scope, string code, CancellationToken ct = default) => Task.FromResult(false);
     }
 
-    private sealed class FixedVisibilityService(IReadOnlyList<TableMetadata> tables, CallerScope scope = CallerScope.Tenant) : ICatalogVisibilityService
+    private sealed class FixedVisibilityService(IReadOnlyList<TableMetadata> tables) : ICatalogVisibilityService
     {
         public ValueTask<CatalogVisibleSet> GetVisibleAsync(CatalogCaller caller, Autheris.Application.Governance.Contracts.SchemaContractDefinition? contract = null, CancellationToken ct = default) =>
             ValueTask.FromResult(new CatalogVisibleSet(tables, scope, isAdminView: false));

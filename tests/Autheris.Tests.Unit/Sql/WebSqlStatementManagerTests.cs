@@ -301,9 +301,9 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
     [Fact]
     public async Task TwoOidcUsersWithoutPrimarySid_CannotReadEachOthersStatement()
     {
-        var u1 = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim("sub", "oidc-user-1")], "TestAuth"));
+        var u1 = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "oidc-user-1")], "TestAuth"));
         var owner1 = new Sid("oidc-user-1");
-        var u2 = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim("sub", "oidc-user-2")], "TestAuth"));
+        var u2 = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "oidc-user-2")], "TestAuth"));
         var owner2 = new Sid("oidc-user-2");
 
         var tcs = new TaskCompletionSource<GovernedSqlResult>();
@@ -327,9 +327,9 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
             maxSessionsPerUser: 1,
             maxTotalSessions: 10);
 
-        var u1 = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim("sub", "oidc-user-1")], "TestAuth"));
+        var u1 = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "oidc-user-1")], "TestAuth"));
         var owner1 = new Sid("oidc-user-1");
-        var u2 = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim("sub", "oidc-user-2")], "TestAuth"));
+        var u2 = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "oidc-user-2")], "TestAuth"));
         var owner2 = new Sid("oidc-user-2");
 
         var tcs1 = new TaskCompletionSource<GovernedSqlResult>();
@@ -349,9 +349,9 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
     [Fact]
     public async Task Cancel_ByOtherCanonicalSid_Throws()
     {
-        var u1 = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "user-1")], "TestAuth"));
+        var u1 = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user-1")], "TestAuth"));
         var owner1 = new Sid("user-1");
-        var u2 = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "user-2")], "TestAuth"));
+        var u2 = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user-2")], "TestAuth"));
         var owner2 = new Sid("user-2");
 
         var tcs = new TaskCompletionSource<GovernedSqlResult>();
@@ -586,7 +586,7 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
             initial = Enumerable.Range(1, 3)
                 .Select(i =>
                 {
-                    var u = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, $"user-{i}")], "TestAuth"));
+                    var u = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, $"user-{i}")], "TestAuth"));
                     var sid = new Sid($"user-{i}");
                     return Task.Run(() => smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest($"SELECT {i}"), u, sid, TimeSpan.FromSeconds(5), ct: testCts.Token));
                 })
@@ -594,7 +594,7 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
 
             await allSlotsEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-            var extraUser = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "user-extra")], "TestAuth"));
+            var extraUser = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user-extra")], "TestAuth"));
             await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewayThrottledException>(() =>
                 smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 99"), extraUser, new Sid("user-extra"), TimeSpan.FromSeconds(5), ct: testCts.Token)
                     .WaitAsync(TimeSpan.FromSeconds(5)));

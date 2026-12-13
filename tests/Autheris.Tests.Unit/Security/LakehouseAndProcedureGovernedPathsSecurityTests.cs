@@ -457,7 +457,6 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         var entry = audit.Entries.Single(e => e.EventType == "OLAP_QUERY");
-        entry.TenantId.ShouldBe(Tenant1);
         entry.ActorSid.Value.ShouldBe("S-1-U1");
         entry.DetailsJson.ShouldContain(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes("SELECT 1"))));
         entry.DetailsJson.ShouldNotContain("SELECT 1");

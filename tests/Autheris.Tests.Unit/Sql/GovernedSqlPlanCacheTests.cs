@@ -27,9 +27,7 @@ public sealed class GovernedSqlPlanCacheTests
     private static ClaimsPrincipal CreateUser() =>
         new(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-R4-USER"),
-                new Claim("tenant_id", Tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-R4-USER")            ],
             "Test"));
 
     private static TableMetadata CreateTable(string tableName, string sourceType = "PostgreSQL") => new()

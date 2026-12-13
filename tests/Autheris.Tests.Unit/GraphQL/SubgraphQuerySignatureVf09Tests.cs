@@ -27,7 +27,6 @@ public sealed class SubgraphQuerySignatureVf09Tests
                 EnableZeroTrustContextForwarding = true,
                 SignContextHeaders = true,
                 SigningKey = Secret,
-                TenantHeaderName = "X-Tenant-ID",
                 SubjectHeaderName = "X-Gateway-Subject"
             }
         };

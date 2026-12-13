@@ -112,13 +112,10 @@ public sealed class WebSqlMaskedFlagTests
             [decision.ColumnAccess["ssn"] != ColumnAccessLevel.Clear, decision.ColumnAccess["city"] != ColumnAccessLevel.Clear]);
 
         var httpContext = new DefaultHttpContext();
-        httpContext.Items[SecurityPrincipalContext.TenantIdItemKey] = tenant;
         httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, user.Value),
-            new Claim("sub", user.Value),
-            new Claim("tenant_id", tenant.Value)
-        ], "TestAuth"));
+            new Claim("sub", user.Value)        ], "TestAuth"));
         httpContext.Request.ContentType = "application/json";
         httpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new WebSqlEndpoints.WebSqlRequestDto("SELECT ssn, city FROM patients", null, "crm"))));
         httpContext.Response.Body = new MemoryStream();

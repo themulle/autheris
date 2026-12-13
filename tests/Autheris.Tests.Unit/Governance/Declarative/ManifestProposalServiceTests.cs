@@ -37,7 +37,7 @@ public sealed class ManifestProposalServiceTests
     private bool _sensitive;
 
     private static ClaimsPrincipal Caller(string sid, string role, params Claim[] extra) => new(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, sid), new Claim(ClaimTypes.Role, role), .. extra], "test"));
+        [new Claim(ClaimTypes.PrimarySid, sid), new Claim(ClaimTypes.Role, role), .. extra], "test"));
 
     private static ClaimsPrincipal It(params Claim[] extra) => Caller(ItSid, "TenantAdmin", extra);
 
@@ -565,7 +565,7 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
     public Task<IReadOnlyList<Guid>> CreateAsync(ManifestProposal proposal, CancellationToken ct = default)
     {
         var superseded = _rows.Values
-            .Where(p => p.TenantId == proposal.TenantId && p.ScopeName == proposal.ScopeName && p.Status == ManifestProposalStatus.Pending)
+            .Where(p => p.ScopeName == proposal.ScopeName && p.Status == ManifestProposalStatus.Pending)
             .ToList();
         foreach (var p in superseded)
         {
@@ -578,7 +578,7 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
     }
 
     public Task<ManifestProposal?> GetAsync(Guid id, CancellationToken ct = default) =>
-        Task.FromResult(_rows.TryGetValue(id, out var p) && p.TenantId == tenantId ? Copy(p) : null);
+        Task.FromResult(_rows.TryGetValue(id, out var p) ? Copy(p) : null);
 
     public Task<bool> TryTransitionAsync(
 Guid id, ManifestProposalStatus from, ManifestProposalStatus to, Sid? decidedBy, DateTimeOffset? decidedAt, string? rejectReason, CancellationToken ct = default)
@@ -586,7 +586,7 @@ Guid id, ManifestProposalStatus from, ManifestProposalStatus to, Sid? decidedBy,
         var hook = BeforeTransition;
         BeforeTransition = null;
         hook?.Invoke();
-        if (!_rows.TryGetValue(id, out var p) || p.TenantId != tenantId || p.Status != from)
+        if (!_rows.TryGetValue(id, out var p) || p.Status != from)
         {
             return Task.FromResult(false);
         }
@@ -600,7 +600,7 @@ Guid id, ManifestProposalStatus from, ManifestProposalStatus to, Sid? decidedBy,
 
     public Task<bool> UpdateDiffAsync(Guid id, string diffJson, string stateHash, CancellationToken ct = default)
     {
-        if (!_rows.TryGetValue(id, out var p) || p.TenantId != tenantId || p.Status != ManifestProposalStatus.Pending)
+        if (!_rows.TryGetValue(id, out var p) || p.Status != ManifestProposalStatus.Pending)
         {
             return Task.FromResult(false);
         }
@@ -625,7 +625,7 @@ DateTimeOffset now, int max, (DateTimeOffset SubmittedAt, Guid Id)? after = null
     {
         ListPendingCalls++;
         return Task.FromResult<IReadOnlyList<ManifestProposalSummary>>(_rows.Values
-            .Where(p => p.TenantId == tenantId && p.Status == ManifestProposalStatus.Pending && p.ExpiresAt > now)
+            .Where(p => p.Status == ManifestProposalStatus.Pending && p.ExpiresAt > now)
             .Where(p => after is not { } k || p.SubmittedAt < k.SubmittedAt || (p.SubmittedAt == k.SubmittedAt && p.Id.CompareTo(k.Id) > 0))
             .OrderByDescending(p => p.SubmittedAt)
             .ThenBy(p => p.Id)

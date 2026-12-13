@@ -77,9 +77,7 @@ public sealed class ScimEndpointHardeningTests
         httpContext.Request.RouteValues["realmId"] = "realm-a";
         httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim("autheris:realm", "realm-a"),
-            new Claim("tenant_id", Tenant.Value)
-        ], GatewayAuthSchemes.Scim));
+            new Claim("autheris:realm", "realm-a")        ], GatewayAuthSchemes.Scim));
         httpContext.Response.Body = new MemoryStream();
 
         var rejected = await ScimEndpointGuard.EnforceBeforeExecutionAsync(httpContext, CancellationToken.None);
@@ -268,7 +266,6 @@ public sealed class ScimEndpointHardeningTests
 
         validA.Succeeded.ShouldBeTrue();
         validA.Principal!.FindFirstValue("autheris:realm").ShouldBe("realm-a");
-        validA.Principal!.GetTenantId().ShouldBe(Tenant);
     }
 
     private static ScimService CreateScimService(ScimDeprovisioningTests.SharedDeprovisionStore store, RecordingAuditWriter audit)
@@ -290,7 +287,6 @@ public sealed class ScimEndpointHardeningTests
             ["realm-a"] = new()
             {
                 Provisioning = RealmProvisioningMode.Scim,
-                FixedTenantId = Tenant.Value,
                 Scim = new ScimRealmSecretOptions
                 {
                     PrimarySecret = RealmASecret,
@@ -300,7 +296,6 @@ public sealed class ScimEndpointHardeningTests
             ["realm-b"] = new()
             {
                 Provisioning = RealmProvisioningMode.Scim,
-                FixedTenantId = "tenant-b",
                 Scim = new ScimRealmSecretOptions
                 {
                     PrimarySecret = RealmBSecret

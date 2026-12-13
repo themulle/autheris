@@ -343,8 +343,7 @@ public sealed class McpQueryGuideSqlExamplesTests
                     AllowedFunctions = SqlFunctionAllowlists.EffectiveWebSql(dialect, null),
                     Policy = new GovernancePolicy
                     {
-                        RowFilters = policies, Masks = policies, Catalog = catalog, Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
-                    },
+                        RowFilters = policies, Masks = policies, Catalog = catalog,                     },
                 },
                 CancellationToken.None);
             return Ok;

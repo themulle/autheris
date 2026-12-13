@@ -53,7 +53,6 @@ public sealed class McpResourceProviderTests
             "|---|---|---|---|---|---|---|\n" +
             "| `sales.public.orders` | sales | public | orders | Sql | Internal | - |\n");
         seen.ShouldNotBeNull();
-        seen!.TenantId.ShouldBe(new TenantId("tenant-1"));
     }
 
     [Fact]

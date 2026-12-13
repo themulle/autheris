@@ -47,7 +47,7 @@ public sealed class CdcStreamResyncDiscardFailClosedTests : IDisposable
     private async Task AddReadableKeyAsync()
     {
         var crypto = new CdcStreamCrypto(_keyring, Microsoft.Extensions.Logging.Abstractions.NullLogger<CdcStreamCrypto>.Instance);
-        await crypto.ProtectEventAsync(Id, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, null, new byte[] { 1 });
+        await crypto.ProtectEventAsync(Id, 1, CdcStreamEventKind.Change, null, new byte[] { 1 });
     }
 
     private async Task AssertNothingDiscardedAsync()

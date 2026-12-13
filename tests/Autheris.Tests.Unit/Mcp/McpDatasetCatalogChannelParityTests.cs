@@ -65,7 +65,7 @@ public sealed class McpDatasetCatalogChannelParityTests
     public async Task SetCatalog_StateOnForeignTenantTable_NotFound()
     {
 
-        var result = await Run(Confirmed("""{"dataset":"sales.dbo.orders","state":"quarantined"}"""), _h.Service(TenancyShape.Multi));
+        var result = await Run(Confirmed("""{"dataset":"sales.dbo.orders","state":"quarantined"}"""), _h.Service());
 
         result.IsSuccess.ShouldBeFalse();
         result.ErrorMessage.ShouldBe("NOT_FOUND");

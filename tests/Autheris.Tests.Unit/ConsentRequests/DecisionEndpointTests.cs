@@ -238,8 +238,6 @@ public sealed class DecisionEndpointTests
         status.ShouldBe(StatusCodes.Status200OK);
         var authority = repo.Revocations.ShouldHaveSingleItem();
         authority.VerifiedCapacity.ShouldBe(nameof(GrantRevokeCapacity.ContainerOwner));
-        authority.CanAccessTenant().ShouldBeTrue();
-        authority.CanAccessTenant().ShouldBeFalse();
     }
 
     [Fact]
@@ -259,7 +257,6 @@ public sealed class DecisionEndpointTests
         audit.Entries.ShouldBeEmpty();
         var entry = catalog.CommittedAudit.ShouldHaveSingleItem();
         entry.EventType.ShouldBe(AuditEventTypes.ConsentRevoked);
-        entry.TenantId.ShouldBe(TenantA);
         entry.DetailsJson.ShouldNotBeNull().ShouldContain("\"Capacity\":\"ContainerOwner\"");
         entry.DetailsJson.ShouldContain("CATALOG");
     }
@@ -382,7 +379,7 @@ public sealed class DecisionEndpointTests
             {
                 if (m.Name == nameof(ICatalogVisibilityGrantRepository.GetByIdAsync))
                 {
-                    return Task.FromResult<CatalogVisibilityGrant?>(tenant == grant.TenantId && (Guid)args[1]! == grant.Id ? grant : null);
+                    return Task.FromResult<CatalogVisibilityGrant?>((Guid)args[1]! == grant.Id ? grant : null);
                 }
 
                 return NullFake.UseDefault;

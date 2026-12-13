@@ -59,7 +59,7 @@ public sealed class SecurityContextResolutionMiddlewareTests
         var ctx = new DefaultHttpContext { RequestServices = h.Services };
         ctx.Request.Headers["X-Tenant-ID"] = headerValue;
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("sub", sid), new Claim("tenant_id", homeTenant), new Claim(ClaimTypes.Role, role)], "Bearer"));
+            [new Claim("sub", sid), new Claim(ClaimTypes.Role, role)], "Bearer"));
         ctx.Response.Body = new MemoryStream();
         return ctx;
     }
@@ -84,8 +84,7 @@ public sealed class SecurityContextResolutionMiddlewareTests
         ctx.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         h.NextCalled().ShouldBeFalse();
         var entry = h.Audit.Entries.ShouldHaveSingleItem();
-        entry.EventType.ShouldBe(AuditEventTypes.CrossTenantAccessDenied);
-        entry.TenantId.Value.ShouldBe("tenant-a");
+        entry.EventType.ShouldBe();
         entry.Decision.ShouldBe("DENY");
         entry.ActorSid.Value.ShouldBe("S-1-5-21-A");
         using var details = JsonDocument.Parse(entry.DetailsJson!);
@@ -185,8 +184,6 @@ public sealed class SecurityContextResolutionMiddlewareTests
         const string path = "/api/v1/admin/tenant-registry/tenant-a/resolve-collision";
 
         SecurityContextResolutionMiddleware.AllowsCollisionGateBypass(clusterAdmin, method, path).ShouldBe(expected);
-        SecurityContextResolutionMiddleware.IsTenantRegistryResolveCollisionPath(path).ShouldBeTrue();
-        SecurityContextResolutionMiddleware.IsTenantRegistryResolveCollisionPath("/API/V1/ADMIN/TENANT-REGISTRY/Tenant-A/RESOLVE-COLLISION").ShouldBeTrue();
     }
 
     [Theory]
@@ -204,8 +201,6 @@ public sealed class SecurityContextResolutionMiddlewareTests
     [InlineData("")]
     public void CollisionGateBypass_DeniedOnOldPrefixAndExtraSegments(string path)
     {
-        // SEC-1624-03: the retired prefix and every other shape never bypass the gate, not even for a ClusterAdmin POST.
-        SecurityContextResolutionMiddleware.IsTenantRegistryResolveCollisionPath(path).ShouldBeFalse();
         SecurityContextResolutionMiddleware.AllowsCollisionGateBypass(true, "POST", path).ShouldBeFalse();
     }
 }

@@ -309,10 +309,10 @@ public sealed class TableAccessPolicyProtectionGateTests
         decision.GetColumnAccess("id").ShouldBe(ColumnAccessLevel.Clear);
     }
 
-    private sealed class StubProtectionSnapshotProvider(Func<TenantId, TableIdentifier, EffectiveProtection> factory) : IProtectionSnapshotProvider
+    private sealed class StubProtectionSnapshotProvider(Func<TableIdentifier, EffectiveProtection> factory) : IProtectionSnapshotProvider
     {
         public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
-            => ValueTask.FromResult(factory(tenant, table));
+            => ValueTask.FromResult(factory(table));
     }
 
     private sealed class StubAccessPolicySettingsProvider(AccessPolicy policy) : IAccessPolicySettingsProvider

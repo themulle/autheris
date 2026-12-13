@@ -30,7 +30,7 @@ public sealed class CatalogDiscoveryWiringTests
             Wp0.Table("sales", "orders_a", "Orders", ["id"]),
             Wp0.Table("sales", "invoices_b", "Invoices", ["id"])));
         services.AddAuditWriterOver(Substitute.For<IAuditLogRepository>());
-        services.AddSingleton<IOptions<GatewayOptions>>(Options.Create(options ?? Wp0.Options(TenancyShape.Multi)));
+        services.AddSingleton<IOptions<GatewayOptions>>(Options.Create(options ?? Wp0.Options()));
         if (withConsentRepository)
         {
             services.AddSingleton(Wp0.Consents(Wp0.Allow(new Autheris.Domain.Common.TableIdentifier("sales", "dbo", "orders_a"), "S-A-USER")));

@@ -31,9 +31,7 @@ public sealed class ProcedureDeclaredOnlyTests
     private static ClaimsPrincipal Caller() => new(new ClaimsIdentity(
     [
         new Claim("sub", "user-1"),
-        new Claim("sid", "S-1-5-21-1"),
-        new Claim("tenant_id", Tenant.Value)
-    ], "TestAuth"));
+        new Claim("sid", "S-1-5-21-1")    ], "TestAuth"));
 
     [Theory]
     [Trait("Category", "Security")]

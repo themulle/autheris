@@ -47,7 +47,6 @@ public sealed class DatasetCatalogPrivacyEditTests
         => new(_tables, _owners, _audit,
             new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions
             {
-                Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" },
                 Catalog = new DataCatalogOptions { MaxTagsPerDataset = 32 }
             }),
             TimeProvider.System);

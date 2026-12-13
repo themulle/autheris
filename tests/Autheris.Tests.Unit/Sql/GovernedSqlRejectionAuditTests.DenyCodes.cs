@@ -24,7 +24,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
 
     private static ClaimsPrincipal Caller(params Claim[] extra) =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L4"), new Claim("tenant_id", Tenant), new Claim(ClaimTypes.Role, "Writer"), .. extra], "Test")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L4"), new Claim(ClaimTypes.Role, "Writer"), .. extra], "Test")));
 
     private static WebSqlOptions DmlWebSql(bool allowDml = true) =>
         new() { Enabled = true, AllowDml = allowDml, DefaultDataSourceName = DataSource, DefaultMaxRows = 100, MaxAllowedRows = 500 };
@@ -129,7 +129,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
             "INSERT INTO controlling.iud_write_test (id, value, updated_at) VALUES (1, @v, NULL)",
             Writer(),
             table: PlainTable(),
-            dataSources: new SqlDataSourceOptions { RequireTenantColumn = true, TenantColumnExemptTables = ["default.controlling.iud_write_test"] },
+            dataSources: new SqlDataSourceOptions { },
             writeRules: [new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "value", "updated_at"], WriteRowScope.AllRows)]);
 
         error.ShouldBeAssignableTo<WebSqlPolicyException>().Code.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyViolation);
@@ -144,7 +144,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
             "INSERT INTO controlling.iud_write_test (id, value, updated_at) VALUES (1, @v, NULL)",
             Writer(),
             table: PlainTable(sourceName: "lwe_dap_dev"),
-            dataSources: new SqlDataSourceOptions { RequireTenantColumn = true, TenantColumnExemptTables = ["controlling.iud_write_test"] },
+            dataSources: new SqlDataSourceOptions { },
             writeRules: [new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "value", "updated_at"], WriteRowScope.AllRows)]);
 
         error.ShouldBeOfType<WebSqlTableDeniedException>();
@@ -174,7 +174,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
     {
         var (service, audit) = CreateService(
             tableOverride: PlainTable(),
-            dataSources: new SqlDataSourceOptions { RequireTenantColumn = true, TenantColumnExemptTables = ["controlling.iud_write_test"] },
+            dataSources: new SqlDataSourceOptions { },
             writeRules: [new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "value", "updated_at"], WriteRowScope.AllRows)]);
 
         await service.ExecuteQueryBufferedAsync(

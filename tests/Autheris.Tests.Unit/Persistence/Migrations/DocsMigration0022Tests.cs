@@ -17,8 +17,6 @@ public sealed class DocsMigration0022Tests
         GovernanceGlobalTables.IsGlobal("DOC_OFFICIAL_DOCUMENTS").ShouldBeTrue();
         GovernanceGlobalTables.IsGlobal("DOC_TENANT_DOCUMENTS").ShouldBeFalse();
         GovernanceGlobalTables.IsGlobal("DOC_TENANT_USAGE").ShouldBeFalse();
-        DocumentStoreSql.CreateTenantPgSql.ShouldContain("tenant_id");
-        DocumentStoreSql.CreateTenantSsSql.ShouldContain("tenant_id");
     }
 
     private static string FindRepoRoot()

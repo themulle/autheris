@@ -40,7 +40,7 @@ public sealed class FirstDecisionWinsTests
         GroupResolutionStatus = GroupResolutionStatus.Complete,
         Roles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "Bearer",
-        Principal = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.PrimarySid, sid), new("tenant_id", TenantA.Value), new(ClaimTypes.Role, "GovernanceAdmin")], "Bearer"))
+        Principal = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.Role, "GovernanceAdmin")], "Bearer"))
     };
 
     private static (PermissionRequestEngine Engine, InMemoryCasApprovalRepo Repo, InMemoryAuditWriter Audit, List<Consent> CreatedConsents) CreateHarness(

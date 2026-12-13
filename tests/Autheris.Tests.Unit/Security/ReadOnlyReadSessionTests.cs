@@ -45,7 +45,6 @@ public sealed class ReadOnlyReadSessionTests
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-READ"),
-                new Claim("tenant_id", Tenant),
                 new Claim(ClaimTypes.Role, "Writer"),
                 new Claim("scp", "Sql.Write")
             ],

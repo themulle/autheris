@@ -39,9 +39,7 @@ public sealed class GovernedSqlExecutorStatementDeadlineTests
     private static ClaimsPrincipal CreateUser() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LOW1433"),
-            new Claim("tenant_id", Tenant)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LOW1433")        ], "TestAuth")));
 
     private static GatewayOptions Gateway() => new()
     {

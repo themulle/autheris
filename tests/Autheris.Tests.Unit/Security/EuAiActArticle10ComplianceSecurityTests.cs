@@ -35,7 +35,6 @@ public sealed class EuAiActArticle10ComplianceSecurityTests
 
         // Assert
         certificate.ShouldNotBeNull();
-        certificate.TenantId.ShouldBe(tenantId);
         certificate.Specification.ShouldBe("EU AI Act Article 10 (Data Governance & Privacy-Preserving AI)");
         certificate.AuditChainTailHash.ShouldBe(auditTailHash);
         certificate.IntegritySealSha256.ShouldNotBeNullOrWhiteSpace();

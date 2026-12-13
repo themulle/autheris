@@ -85,7 +85,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
     }
 
     private static ClaimsPrincipal Caller() =>
-        new(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.Name, "Alice")], "TestAuth"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "Alice")], "TestAuth"));
 
     private static ITableAccessResolver AllowingResolver(ClaimsPrincipal principal, List<TableIdentifier>? resolved = null) =>
         new StubTableAccessResolver((_, id) =>
@@ -209,7 +209,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
         var principal = Caller();
         var json = await ExecuteAsync(
             "{ salesOrders { id } }",
-            QuarantinedOnly(new TableIdentifier(TestTenants.DefaultId, "default", "orders")),
+            QuarantinedOnly(new TableIdentifier("default", "orders")),
             AllowingResolver(principal),
             principal);
 
@@ -223,7 +223,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
         // A model "status" is quarantined under its fallback key; selecting the column "status" of a healthy table reads no such model.
         var principal = Caller();
         var circuitBreaker = QuarantinedOnly(
-            new TableIdentifier(TestTenants.DefaultId, "default", "status"),
+            new TableIdentifier("default", "status"),
             new TableIdentifier("default", "default", "status"));
 
         var json = await ExecuteAsync("{ customers { id status } salesOrders { status } }", circuitBreaker, AllowingResolver(principal), principal);
@@ -240,7 +240,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
         var principal = Caller();
         var json = await ExecuteAsync(
             "mutation { customers(table: \"orders\") }",
-            QuarantinedOnly(new TableIdentifier(TestTenants.DefaultId, "default", "orders")),
+            QuarantinedOnly(new TableIdentifier("default", "orders")),
             AllowingResolver(principal),
             principal);
 
@@ -272,8 +272,8 @@ public class DbtHealthExecutionMiddlewareCatalogTests
             new Dictionary<string, IReadOnlyList<string>>());
         var principal = Caller();
         var circuitBreaker = QuarantinedOnly(
-            new TableIdentifier(TestTenants.DefaultId, "default", "orders"),
-            new TableIdentifier(TestTenants.DefaultId, "default", "salesOrders"));
+            new TableIdentifier("default", "orders"),
+            new TableIdentifier("default", "salesOrders"));
 
         var json = await ExecuteAsync("{ salesOrders { id } }", circuitBreaker, AllowingResolver(principal), principal, targetMap);
 

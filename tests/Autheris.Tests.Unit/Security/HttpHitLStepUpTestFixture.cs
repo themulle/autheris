@@ -102,7 +102,6 @@ internal sealed class HitLHttpTestFixture
             },
             DataSources = new SqlDataSourceOptions
             {
-                RequireTenantColumn = false,
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["pg"] = new()

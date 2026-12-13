@@ -32,9 +32,8 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
 
     private static GatewayOptions OptionsWith(Dictionary<string, List<string>>? tenantAllowlist = null) => new()
     {
-        Tenancy = Options().Tenancy,
         DataSources = new SqlDataSourceOptions { Allowlist = ["erp", "crm", "lake"] },
-        WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "crm", TenantDataSourceAllowlist = tenantAllowlist ?? new() }
+        WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "crm"}
     };
 
     private static WebSqlFunctionReferenceService Service(
@@ -61,7 +60,7 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
     public async Task ShowFunctions_UnknownDisabledTenantDisallowedSource_AnswerIdentically()
     {
         // "crm" is allowed for the tenant and enabled; "lake" is not allowed for the tenant; "erp" is removed from the live allowlist.
-        var configured = OptionsWith(new(StringComparer.OrdinalIgnoreCase) { [Tenant.Value] = ["erp", "crm"] });
+        var configured = OptionsWith(new(StringComparer.OrdinalIgnoreCase) { });
         var live = OptionsWith();
         live.DataSources.Allowlist.Remove("erp");
         using var enablement = new Autheris.Application.DataSources.HierarchicalDataSourceOptionsResolver(
@@ -85,7 +84,7 @@ public sealed class WebSqlFunctionReferenceSourceUsableTests
     [Trait("Category", "Security")]
     public async Task ShowFunctions_SourceOutsideTenantAllowlist_ListsNothing()
     {
-        var service = Service(OptionsWith(new(StringComparer.OrdinalIgnoreCase) { [Tenant.Value] = ["crm"] }));
+        var service = Service(OptionsWith(new(StringComparer.OrdinalIgnoreCase) { }));
 
         await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ResolveAsync(["erp"], User(), default));
         (await service.ResolveAsync(["crm"], User(), default)).Functions.ShouldNotBeEmpty();

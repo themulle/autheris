@@ -150,7 +150,7 @@ public sealed class ExternalCatalogOneSearchTests
         var t2 = DiscoveryTestBuilder.MakeTable("hr", "mitarbeiter", columns: [("personal_id", false, false)]);
         tables.Tables.AddRange([t1, t2]);
 
-        var opts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var opts = Options.Create(new GatewayOptions { });
         var consents = new FakeDiscoveryConsentRepository();
         var discovery = new DiscoveryService(
             tables,
@@ -185,7 +185,7 @@ public sealed class ExternalCatalogOneSearchTests
         emptyReadyIndex.IsIndexReady.Returns(true);
         emptyReadyIndex.IndexedTableCount.Returns(0);
 
-        var opts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var opts = Options.Create(new GatewayOptions { });
         var consents = new FakeDiscoveryConsentRepository();
         var discovery = new DiscoveryService(
             tables,
@@ -355,7 +355,7 @@ public sealed class ExternalCatalogOneSearchTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             searchEngine: staleIndex,
             logger: NullLogger<DiscoveryService>.Instance);

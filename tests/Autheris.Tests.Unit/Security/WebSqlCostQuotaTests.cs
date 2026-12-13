@@ -46,9 +46,7 @@ public sealed class WebSqlCostQuotaTests
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, sid),
-                new Claim("sub", sid),
-                new Claim("tenant_id", tenant)
-            ],
+                new Claim("sub", sid)            ],
             "TestAuth"));
 
     private static (QueryCostQuota Quota, InMemoryRateLimiterService Limiter, GatewayOptions Options) CreateQuotaService(

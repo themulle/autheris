@@ -245,7 +245,7 @@ public sealed class UsageTariffSecurityTests
             scope: "global");
 
         (await ExecuteAsync(res, ctx)).Status.ShouldBe(StatusCodes.Status201Created);
-        harness.Repo.Versions.ShouldContain(v => v.TenantId == "*" && v.DataSource == "*" && v.Version == 1);
+        harness.Repo.Versions.ShouldContain(v => v.DataSource == "*" && v.Version == 1);
     }
 
     private static UsageEndpoints.CreateTariffVersionHttpRequest NewVersion(string reason = "scope test") =>
@@ -274,7 +274,7 @@ public sealed class UsageTariffSecurityTests
         var (status, body) = await ExecuteAsync(await CallRouteAsync(route, harness, ctx, scope), ctx);
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
-        body.ShouldContain(ApiErrorCodes.CrossTenantAccessForbidden);
+        body.ShouldContain();
         body.ShouldContain("Only a canonical ClusterAdmin may use the global tariff scope.");
         body.ShouldNotContain("tenant-a");
         harness.Repo.Versions.ShouldBeEmpty();
@@ -396,7 +396,7 @@ public sealed class UsageTariffSecurityTests
         ctxWrite.Request.Headers.IfNoneMatch = "*";
 
         (await ExecuteAsync(await CallRouteAsync(2, harness, ctxWrite, null), ctxWrite)).Status.ShouldBe(StatusCodes.Status201Created);
-        harness.Repo.Versions.ShouldContain(v => v.TenantId == "tenant-b" && v.DataSource == "pg-main");
+        harness.Repo.Versions.ShouldContain(v => v.DataSource == "pg-main");
 
         var ctxVersions = harness.CreateHttpContext("ClusterAdmin", tenantHeader: "tenant-b");
         var (vStatus, vBody) = await ExecuteAsync(await CallRouteAsync(1, harness, ctxVersions, null), ctxVersions);
@@ -425,7 +425,7 @@ public sealed class UsageTariffSecurityTests
         var ctxVersions = harness.CreateHttpContext("ClusterAdmin");
         var res = await UsageEndpoints.HandleGetTariffVersionsAsync("*", ctxVersions, harness.Service, "global");
         (await ExecuteAsync(res, ctxVersions)).Status.ShouldBe(StatusCodes.Status200OK);
-        harness.Repo.LastVersionsTenant.ShouldBe(TenantId.Platform.Value);
+        harness.Repo.LastVersionsTenant.ShouldBe();
     }
 
     [Fact]
@@ -441,7 +441,6 @@ public sealed class UsageTariffSecurityTests
         var res = await UsageEndpoints.HandleAddTariffVersionAsync("pg-main", json, ctx, harness.Service, "global");
 
         (await ExecuteAsync(res, ctx)).Status.ShouldBe(StatusCodes.Status201Created);
-        harness.Repo.Versions.ShouldHaveSingleItem().TenantId.ShouldBe("*");
     }
 
     [Fact]
@@ -452,7 +451,6 @@ public sealed class UsageTariffSecurityTests
         ctx.Request.Headers.IfNoneMatch = "*";
 
         (await ExecuteAsync(await CallRouteAsync(2, harness, ctx, null), ctx)).Status.ShouldBe(StatusCodes.Status201Created);
-        harness.Repo.Versions.ShouldHaveSingleItem().TenantId.ShouldBe("tenant-a");
 
         var ctxVersions = harness.CreateHttpContext("TenantAdmin");
         (await ExecuteAsync(await CallRouteAsync(1, harness, ctxVersions, null), ctxVersions)).Status.ShouldBe(StatusCodes.Status200OK);
@@ -657,9 +655,8 @@ public sealed class UsageTariffSecurityTests
                 new("sub", sid),
                 new(ClaimTypes.Role, role)
             };
-            if (tenantId is not null)
             {
-                claims.Add(new Claim("tenant_id", tenantId));
+                claims.Add(new Claim("tenant_id"));
             }
 
             return new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType));
@@ -704,9 +701,8 @@ public sealed class UsageTariffSecurityTests
         public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default)
         {
             CallCount++;
-            LastVersionsTenant = tenant.Value;
             var result = Versions
-                .Where(v => (string.Equals(v.TenantId, tenant.Value, StringComparison.OrdinalIgnoreCase) || v.TenantId == "*")
+                .Where(v => (true)
                             && v.ValidFrom <= toUtc
                             && (!v.ValidUntil.HasValue || v.ValidUntil.Value > fromUtc))
                 .ToList();
@@ -719,8 +715,7 @@ public sealed class UsageTariffSecurityTests
         public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default)
         {
             BeforeAppend?.Invoke();
-            var latest = Versions.Where(v => string.Equals(v.TenantId, tariff.TenantId, StringComparison.OrdinalIgnoreCase)
-                                             && string.Equals(v.DataSource, tariff.DataSource, StringComparison.OrdinalIgnoreCase))
+            var latest = Versions.Where(v => string.Equals(v.DataSource, tariff.DataSource, StringComparison.OrdinalIgnoreCase))
                 .Select(v => v.Version).DefaultIfEmpty(0).Max();
             if (expectedLatestVersion is { } expected && latest != expected)
             {

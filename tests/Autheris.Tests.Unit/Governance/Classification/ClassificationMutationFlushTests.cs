@@ -210,7 +210,7 @@ internal sealed class InMemoryClassificationRepository : IClassificationReposito
         string? tenantScope, bool includeInactive = false, CancellationToken ct = default)
     {
         IReadOnlyList<DataClassification> result = _classifications
-            .Where(c => (c.Scope == "*" || c.Scope == validTenant) && (includeInactive || c.IsActive))
+            .Where(c => (true) && (includeInactive || c.IsActive))
             .OrderBy(c => c.RestrictionRank)
             .ThenBy(c => c.Code, StringComparer.Ordinal)
             .ToList();
@@ -231,7 +231,7 @@ internal sealed class InMemoryClassificationRepository : IClassificationReposito
     public Task<IReadOnlyList<ClassificationMaskRule>> GetClassificationMaskRulesAsync(string? tenantScope, CancellationToken ct = default)
     {
         IReadOnlyList<ClassificationMaskRule> result = _rules
-            .Where(r => r.Scope == "*" || r.Scope == validTenant)
+            .Where(r => true)
             .ToList();
         return Task.FromResult(result);
     }
@@ -251,7 +251,7 @@ internal sealed class InMemoryClassificationRepository : IClassificationReposito
         string tableColumnId, string? tenantScope = null, CancellationToken ct = default)
     {
         IReadOnlyList<ColumnClassification> result = _columnClassifications
-            .Where(c => c.TableColumnId == tableColumnId && (c.Scope == "*" || c.Scope == validTenant))
+            .Where(c => c.TableColumnId == tableColumnId && (true))
             .ToList();
         return Task.FromResult(result);
     }
@@ -280,7 +280,7 @@ internal sealed class InMemoryClassificationRepository : IClassificationReposito
         string tableColumnId, string? tenantScope = null, CancellationToken ct = default)
     {
         IReadOnlyList<ColumnMaskOverride> result = _overrides
-            .Where(o => o.TableColumnId == tableColumnId && (o.Scope == "*" || o.Scope == validTenant))
+            .Where(o => o.TableColumnId == tableColumnId && (true))
             .ToList();
         return Task.FromResult(result);
     }

@@ -188,7 +188,7 @@ public sealed class DiscoveryServiceProcedureOptimizationTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             procedureCatalog: procedureCatalog,
             logger: NullLogger<DiscoveryService>.Instance);
@@ -219,7 +219,7 @@ public sealed class DiscoveryServiceProcedureOptimizationTests
         RegisterActive(registry, MakeDefinition("tenant_b_proc", "sales", "dbo.orders"), "dbo.orders");
 
         var pdp = new ThreadSafeAllowAllPdp();
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var execution = new GovernedProcedureExecutionService(
             registry,
             new NoopProcedureInvoker(),

@@ -48,8 +48,7 @@ public sealed class GovernedTreeQueryServiceProductTests
     private static ResolvedTableAccess Allowed(TableMetadata metadata) => new(
         metadata,
         TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-        new Sid("S-1-5-21-DAVID"),
-        DefaultTenantCaller.Principal());
+        new Sid("S-1-5-21-DAVID"));
 
     private sealed class CountingGate : ITableReadConcurrencyGate
     {
@@ -196,8 +195,6 @@ public sealed class GovernedTreeQueryServiceProductTests
         new("SELECT planned", [], rows, rows.Length, 1);
 
     private static TreeQueryNode ProductRoot() => new(Orders, ["id", "name"]) { OrderBy = [new TreeOrder("id")] };
-
-    private static ClaimsPrincipal Caller() => DefaultTenantCaller.Principal();
 
     [Fact]
     public async Task Product_root_reads_through_governed_sql_with_rest_transport_and_planned_read()

@@ -204,7 +204,7 @@ public sealed class TableStreamEndpointsTests
     }
 
     private static ClaimsPrincipal CreatePrincipal(string sub) =>
-        new(new ClaimsIdentity([new Claim("sub", sub), new Claim("tenant", tenant)], "Bearer"));
+        new(new ClaimsIdentity([new Claim("sub", sub)], "Bearer"));
 
     private static void SetJsonBody(DefaultHttpContext context, string json)
     {
@@ -337,9 +337,9 @@ public sealed class TableStreamEndpointsTests
 
     private sealed class RecordingUsageRecorder : IUsageRecorder
     {
-        public List<(UsageFact Fact, TenantId Tenant, Sid Actor)> Recorded { get; } = [];
+        public List<(UsageFact Fact, Sid Actor)> Recorded { get; } = [];
 
-        public void Record(in UsageFact fact, Sid actor) => Recorded.Add((fact, tenant, actor));
+        public void Record(in UsageFact fact, Sid actor) => Recorded.Add((fact, actor));
     }
 
     private sealed record SliceRun(DefaultHttpContext Context, StubRateLimiterService Limiter, RecordingUsageRecorder Recorder, StubClientTierResolver Resolver, ClaimsPrincipal Principal, string Body, List<int> Reserved);

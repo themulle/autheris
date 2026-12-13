@@ -66,7 +66,7 @@ public class Issue175SecurityConditionsTests
 
     private static ClaimsPrincipal ReadOnlyPrincipal()
     {
-        var identity = new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim("oid", "33333333-3333-3333-3333-333333333333")], "Bearer");
+        var identity = new ClaimsIdentity([new Claim("oid", "33333333-3333-3333-3333-333333333333")], "Bearer");
         TokenAccessScope.MarkReadOnly(identity);
         return new ClaimsPrincipal(identity);
     }

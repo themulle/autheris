@@ -177,9 +177,7 @@ public sealed class DeclarativeHttpDataSourceExecutorTests
         var descriptor = new HttpEndpointDescriptor
         {
             BaseUrl = "https://api.crm.example.com",
-            PathTemplate = "/v1/customers",
-            TenantIdHeaderName = "X-Tenant-ID"
-        };
+            PathTemplate = "/v1/customers"        };
         var metadata = CreateTestMetadata(descriptor);
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
@@ -211,9 +209,7 @@ public sealed class DeclarativeHttpDataSourceExecutorTests
         var descriptor = new HttpEndpointDescriptor
         {
             BaseUrl = "https://api.crm.example.com",
-            PathTemplate = "/v1/customers",
-            TenantIdQueryParam = "tid"
-        };
+            PathTemplate = "/v1/customers"        };
         var metadata = CreateTestMetadata(descriptor);
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(

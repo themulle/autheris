@@ -91,8 +91,6 @@ internal sealed class KeySourceStubFixture
     {
         DataSources = new SqlDataSourceOptions
         {
-            RequireTenantColumn = requireTenantColumn,
-            TenantColumnExemptTables = exempt?.ToList() ?? [],
             Connections = { [Domain] = new DataSourceConnectionOptions { Provider = "PostgreSql", ConnectionString = connectionString ?? "Host=stub;Database=vf_keys" } }
         },
         VirtualFilters = new VirtualFilterOptions { Federation = new VirtualFilterFederationOptions { MaxAuthorizedKeys = maxKeys } }

@@ -26,7 +26,7 @@ public sealed class CallerAttributeProviderErrorHygieneTests
     [Fact]
     public void BC_129_16_AStatementWithoutCallerValuesOrLists_KeepsLoggingTheDriverError()
     {
-        var tenant = new BoundParameter("@p0", "p0", 0, "tenant_a", SqlParameterType.String, ParameterOrigin.Tenant, "__tenant");
+        var tenant = new BoundParameter("@p0", "p0", 0, "tenant_a", SqlParameterType.String, "__tenant");
         GovernedSqlExecutor.BindsValueFromTheCaller(Compiled(tenant), new Dictionary<string, object?>()).ShouldBeFalse();
     }
 }

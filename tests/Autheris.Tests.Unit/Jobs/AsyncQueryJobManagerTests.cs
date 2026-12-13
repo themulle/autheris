@@ -59,7 +59,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         {
             new Claim(ClaimTypes.NameIdentifier, userSid),
             new Claim("sub", userSid),
-            new Claim("tenant_id", tenantId)
+            new Claim("tenant_id")
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
@@ -78,7 +78,6 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         // Assert
         descriptor.ShouldNotBeNull();
         descriptor.JobId.ShouldNotBeNullOrWhiteSpace();
-        descriptor.TenantId.ShouldBe("tenant-a");
         descriptor.SubmittedByUserId.ShouldBe("alice");
         descriptor.Query.ShouldBe("SELECT * FROM sales.orders");
         descriptor.Format.ShouldBe("json");
@@ -322,13 +321,11 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         deny.EventType.ShouldBe("ASYNC_JOB_ACCESS_DENIED");
         deny.TargetTable.ShouldBe($"job:{descriptor.JobId}");
         deny.ActorSid.Value.ShouldBe("mallory");
-        deny.TenantId.Value.ShouldBe("tenant-a");
         deny.DetailsJson.ShouldNotContain("alice");
 
         recorded.Clear();
         (await manager.GetJobAsync(descriptor.JobId, "alice")).ShouldBeNull();
         var crossTenant = recorded.ShouldHaveSingleItem();
-        crossTenant.TenantId.Value.ShouldBe("tenant-b");
         crossTenant.DetailsJson.ShouldNotContain("tenant-a");
     }
 
@@ -353,7 +350,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         {
             new Claim(ClaimTypes.PrimarySid, primarySid),
             new Claim("sub", sub),
-            new Claim("tenant_id", tenantId)
+            new Claim("tenant_id")
         }, "TestAuth"));
 
     [Fact]

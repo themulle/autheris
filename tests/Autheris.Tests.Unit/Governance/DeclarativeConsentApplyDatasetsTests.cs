@@ -17,7 +17,7 @@ namespace Autheris.Tests.Unit.Governance;
 public sealed class DeclarativeConsentApplyDatasetsTests
 {
     private static readonly ClaimsPrincipal Caller = new(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
+        [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
 
     private readonly IDatasetCatalogAdminService _datasets = Substitute.For<IDatasetCatalogAdminService>();
     private readonly IConsentRepository _consents = new InMemoryConsentRepository();

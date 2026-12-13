@@ -41,9 +41,7 @@ public sealed class SqlaDataSourceAllowlistTests
         DataSources = new SqlDataSourceOptions { Allowlist = ["ds1", "ds2", "default"] },
         WebSql = new WebSqlOptions
         {
-            DefaultDataSourceName = "default",
-            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { [TenantA] = [.. tenantAllowed] }
-        }
+            DefaultDataSourceName = "default"        }
     };
 
     private static CrossSourceQueryRouter Router(GatewayOptions web, params TableMetadata[] metas)

@@ -79,12 +79,7 @@ public sealed class DataSourceAllowlistSrH06Tests
         DataSources = new SqlDataSourceOptions { Allowlist = ["ds1", "ds2"] },
         WebSql = new WebSqlOptions
         {
-            DefaultDataSourceName = "default",
-            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-            {
-                [TenantA] = [.. allowed]
-            }
-        }
+            DefaultDataSourceName = "default"        }
     };
 
     [Fact]
@@ -114,13 +109,7 @@ public sealed class DataSourceAllowlistSrH06Tests
             DataSources = new SqlDataSourceOptions { Allowlist = ["ds1", "ds2"] },
             WebSql = new WebSqlOptions
             {
-                DefaultDataSourceName = "default",
-                TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted,
-                TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-                {
-                    [TenantA] = ["ds1"]
-                }
-            }
+                DefaultDataSourceName = "default"            }
         };
         var router = Router(web, Table("ds1", "a"), Table("ds2", "b"));
 
@@ -149,13 +138,7 @@ public sealed class DataSourceAllowlistSrH06Tests
             DataSources = new SqlDataSourceOptions { Allowlist = ["ds1", "ds2"] },
             WebSql = new WebSqlOptions
             {
-                DefaultDataSourceName = "default",
-                TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-                {
-                    [TenantA] = ["ds1"],
-                    ["*"] = ["ds1", "ds2"]
-                }
-            }
+                DefaultDataSourceName = "default"            }
         };
         var router = Router(web, Table("ds1", "a"), Table("ds2", "b"));
 

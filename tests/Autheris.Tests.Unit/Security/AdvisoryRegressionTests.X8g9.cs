@@ -66,15 +66,15 @@ public sealed partial class AdvisoryRegressionTests
                 using var fixture = new AttributeFixture(bus);
                 await fixture.ResolveAsync();
                 handler.ShouldNotBeNull();
-                await handler($"A|{Tenant.Value}|cost_center");
+                await handler($"A|cost_center");
                 await fixture.ResolveAsync();
                 fixture.Provider.Calls.ShouldBe(2);
                 await handler("garbage");
-                await handler($"A|{Tenant.Value}|");
+                await handler($"A|");
                 await fixture.ResolveAsync();
                 fixture.Provider.Calls.ShouldBe(2);
                 fixture.Resolver.InvalidateAttribute("cost_center");
-                await bus.Received().PublishAsync(CallerAttributeResolver.InvalidationChannel, $"A|{Tenant.Value}|cost_center", Arg.Any<CancellationToken>());
+                await bus.Received().PublishAsync(CallerAttributeResolver.InvalidationChannel, $"A|cost_center", Arg.Any<CancellationToken>());
                 break;
             }
             case "case_05":

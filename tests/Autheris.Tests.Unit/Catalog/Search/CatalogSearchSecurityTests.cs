@@ -91,7 +91,7 @@ public sealed class CatalogSearchSecurityTests
             Wp0.Allow(PaymentsWithDeniedColumn.Identifier, Sid, "id", "invoice_ref"),
             Wp0.Allow(LedgerWithDeniedColumn.Identifier, Sid, "id")
         };
-        var service = Wp0.Service(Wp0.Tables(catalog), Wp0.Consents(consents), Wp0.Options(TenancyShape.Multi), engine);
+        var service = Wp0.Service(Wp0.Tables(catalog), Wp0.Consents(consents), Wp0.Options(), engine);
         var context = Wp0.Context(Wp0.User(Sid));
         return await service.SearchCatalogDetailedAsync(new CatalogSearchQuery(term, Mode: CatalogSearchMode.KeywordBm25, Limit: 10), context);
     }

@@ -40,7 +40,7 @@ public sealed class DiscoveryArtifactProvenanceTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeAuditWriter(),
             new GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings() }));
 
         return (service, orders, store);

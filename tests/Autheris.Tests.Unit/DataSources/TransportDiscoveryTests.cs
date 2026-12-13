@@ -153,7 +153,7 @@ public sealed class TransportDiscoveryTests
         var consents = Wp0.Consents(
             Wp0.Allow(new TableIdentifier("corp", "sales", "a"), "S-USER", "id"),
             Wp0.Allow(new TableIdentifier("corp", "sales", "b"), "S-USER", "id"));
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var options = new GatewayOptions { };
         return new CatalogVisibilityService(
             tables, consents, Options.Create(options), NullLogger<CatalogVisibilityService>.Instance,
             ingress, resolver);

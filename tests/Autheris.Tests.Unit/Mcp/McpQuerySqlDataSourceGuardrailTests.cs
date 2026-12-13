@@ -31,12 +31,7 @@ public sealed class McpQuerySqlDataSourceGuardrailTests
         WebSql = new WebSqlOptions
         {
             Enabled = true,
-            DefaultDataSourceName = "sales",
-            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["tenant-a"] = ["sales", "other"]
-            }
-        }
+            DefaultDataSourceName = "sales"        }
     };
 
     private static (McpErrorTestRig Rig, List<TableIdentifier> Decided) Rig()

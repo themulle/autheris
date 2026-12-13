@@ -71,8 +71,6 @@ public sealed class McpQuerySqlCostQuotaTests
                 new Claim(ClaimTypes.NameIdentifier, userSid),
                 new Claim(ClaimTypes.Role, "Consumer"),
                 new Claim("client_id", "agent-client"),
-                new Claim("tenant_id", tenantId),
-                new Claim("tid", tenantId),
                 Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
                 Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
             ],

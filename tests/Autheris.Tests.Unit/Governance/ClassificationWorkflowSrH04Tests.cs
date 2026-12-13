@@ -63,7 +63,6 @@ public sealed class ClassificationWorkflowSrH04Tests
             Caller: new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, sid),
-                new Claim("tenant_id", TenantA.Value),
                 new Claim(ClaimTypes.Role, "GovernanceAdmin")
             ], "Bearer")));
 

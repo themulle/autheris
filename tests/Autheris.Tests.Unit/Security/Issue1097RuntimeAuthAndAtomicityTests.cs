@@ -264,7 +264,7 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             // Verify degraded groups or narrowed role/scope at download also fail closed even if PDP returns Allow.
             currentDecision = clearDecision;
             var degradedUser = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.PrimarySid, AliceSid.Value), new Claim("tenant_id", TenantA.Value), new Claim("scp", "sql:read")], "Bearer"));
+                [new Claim(ClaimTypes.PrimarySid, AliceSid.Value), new Claim("scp", "sql:read")], "Bearer"));
             await Should.ThrowAsync<GatewayForbiddenException>(() =>
                 manager.GetJobResultStreamAsync(jobUnmask.JobId, degradedUser, pdp, tables));
 
@@ -286,7 +286,6 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         var epochProvider = new GovernanceEpochProvider(epochStore);
         var options = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             GraphQL = new GraphQLOptions { MaxSubscriptionsPerSubject = 10, SubscriptionRevalidationSeconds = 60 },
             // Step-up off: this test covers revalidation only; cdc_all step-up filtering (#1720) needs the enforcer it does not register.
             HitLStepUp = new HitLStepUpOptions { Enabled = false }
@@ -337,7 +336,6 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         var adminPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, AliceSid.Value),
-            new Claim("tenant_id", TenantA.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin"),
             new Claim("exp", DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds().ToString())
         ], "Bearer"));
@@ -416,7 +414,6 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         var govAdmin = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, AliceSid.Value),
-            new Claim("tenant_id", TenantA.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
         var govSecCtx = SecurityPrincipalContext.FromPrincipal(govAdmin) with { GroupResolutionStatus = GroupResolutionStatus.Complete };
@@ -505,7 +502,7 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", TenantA.Value),
+            new("tenant_id"),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete),
             new(Autheris.Domain.Identity.GroupResolutionClaims.ExpiresAtClaimType, T0.AddHours(1).ToString("O"))
@@ -530,7 +527,7 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
 
     private static string CreateCompletedFile(string root, string jobId, string content)
     {
-        var dir = Path.Combine(root, tenant);
+        var dir = Path.Combine(root);
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, $"{jobId}.json");
         File.WriteAllText(path, content);

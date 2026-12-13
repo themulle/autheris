@@ -257,7 +257,7 @@ public sealed class ConsentOnlyTokenTests
 
         DefaultHttpContext BuildContext(string sid, Sid[] groups)
         {
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", tenant.Value)], "Bearer");
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid)], "Bearer");
             TokenAccessScope.MarkConsentOnly(identity);
             var principal = new ClaimsPrincipal(identity);
             var security = new SecurityPrincipalContext

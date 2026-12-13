@@ -35,7 +35,6 @@ public sealed class ManifestProposalEndpointTests
     private static ClaimsPrincipal Principal(string sid, params string[] roles) => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim("tenant_id", Tenant),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete),
             .. roles.Select(r => new Claim(ClaimTypes.Role, r))
@@ -52,7 +51,7 @@ public sealed class ManifestProposalEndpointTests
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body ?? Body));
         context.Request.ContentType = "application/json";
         context.Response.Body = new MemoryStream();
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
+        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }

@@ -52,7 +52,6 @@ public sealed class CloudEventWebhookSecurityTests
         envelope.Id.ShouldBe("evt-12345");
         envelope.Source.ShouldBe("/autheris/cdc/sales/public/orders");
         envelope.Type.ShouldBe("autheris.cdc.insert");
-        envelope.TenantId.ShouldBe("tenant-acme");
         envelope.DataContentType.ShouldBe("application/json");
         envelope.Data.ShouldBe(maskedData);
     }
@@ -95,7 +94,7 @@ public sealed class CloudEventWebhookSecurityTests
         var matchedB = await store.GetSubscriptionsAsync("orders", CdcOperation.Insert);
         matchedB.Count.ShouldBe(1);
         matchedB.ShouldContain(s => s.Id == "sub-2");
-        matchedB.ShouldNotContain(s => s.TenantId == "tenant-A");
+        matchedB.ShouldNotContain(s => true);
     }
 
     private static CloudEventEnvelope Envelope(string id = "evt-update-99") => new(
@@ -186,8 +185,6 @@ public sealed class CloudEventWebhookSecurityTests
 
         row.Source.ShouldBe(WebhookSubscriptionSource.CloudEvent);
         row.SubscriptionId.ShouldBe("sub-valid");
-        row.OwnerTenantId.ShouldBe("tenant-A");
-        row.EventTenantId.ShouldBe("tenant-A");
         row.EventId.ShouldBe("evt-update-99");
         row.State.ShouldBe(WebhookOutboxState.Pending);
         row.NextAttemptAt.ShouldBe(now);

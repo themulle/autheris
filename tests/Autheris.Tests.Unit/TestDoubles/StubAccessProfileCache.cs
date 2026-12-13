@@ -10,7 +10,7 @@ namespace Autheris.Tests.Unit.TestDoubles;
 
 internal sealed class StubAccessProfileCache : IAccessProfileCache
 {
-    public Func<TenantId, CancellationToken, Task>? OnInvalidateTenant { get; set; }
+    public Func<CancellationToken, Task>? OnInvalidateTenant { get; set; }
 
     public ValueTask<IReadOnlyList<AccessProfile>> GetProfilesAsync(string subject, CancellationToken ct = default)
         => ValueTask.FromResult<IReadOnlyList<AccessProfile>>([]);
@@ -24,7 +24,6 @@ internal sealed class StubAccessProfileCache : IAccessProfileCache
 
     public Task InvalidateTenantAsync(CancellationToken ct = default)
     {
-        InvalidatedTenants.Add(tenantId);
-        return OnInvalidateTenant is not null ? OnInvalidateTenant(tenantId, ct) : Task.CompletedTask;
+        return OnInvalidateTenant is not null ? OnInvalidateTenant(ct) : Task.CompletedTask;
     }
 }

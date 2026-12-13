@@ -72,7 +72,6 @@ public sealed class WebSqlResultCacheKeyBuilderTests
         a.Hash.ShouldBe(b.Hash);
         a.Hash.Length.ShouldBe(64);
         a.Hash.ShouldBe(a.Hash.ToLowerInvariant());
-        a.Tenant.Value.ShouldBe("tenant1");
         a.UserSid.ShouldBe("S-1-5-21-1");
         a.Tables.ShouldBe([Orders]);
     }

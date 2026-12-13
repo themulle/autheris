@@ -38,7 +38,7 @@ public sealed class DiscoveryDocumentLinkTests
             new DocQuota(100, 1_000_000)).GetAwaiter().GetResult();
         var owners = new FakeDiscoveryOwnershipRepository();
         var audit = new FakeAuditWriter();
-        var service = new DocLinkService(tables, owners, links, docs, audit, Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }));
+        var service = new DocLinkService(tables, owners, links, docs, audit, Options.Create(new GatewayOptions { }));
         return new Harness(service, links, docs, tables, owners, audit);
     }
 

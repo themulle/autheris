@@ -86,9 +86,9 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         {
             new(ClaimTypes.PrimarySid, "S-1-5-21-TEST-USER"),
         };
-        if (!string.IsNullOrWhiteSpace(tenantId))
+        if (!string.IsNullOrWhiteSpace())
         {
-            claims.Add(new Claim("tenant_id", tenantId));
+            claims.Add(new Claim("tenant_id"));
         }
 
         foreach (var role in roles)
@@ -105,9 +105,9 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         {
             User = principal,
         };
-        if (!string.IsNullOrWhiteSpace(resolvedTenant))
+        if (!string.IsNullOrWhiteSpace())
         {
-            context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(resolvedTenant);
+            context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
             context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(
                 principal);
         }
@@ -249,9 +249,9 @@ public sealed class GatewayPoliciesRoleConsolidationTests
             ctx.Request.QueryString = new QueryString(query);
         }
 
-        if (!string.IsNullOrWhiteSpace(resolvedTenant))
+        if (!string.IsNullOrWhiteSpace())
         {
-            ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(resolvedTenant);
+            ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
             ctx.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(
                 principal);
         }

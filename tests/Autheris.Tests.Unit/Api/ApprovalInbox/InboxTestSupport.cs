@@ -35,7 +35,7 @@ internal static class InboxTestSupport
         {
             new(ClaimTypes.PrimarySid, sid),
             new("sub", sid),
-            new("tenant_id", Tenant),
+            new("tenant_id"),
             new(ClaimTypes.Role, "GovernanceAdmin"),
         };
         if (extra is not null)
@@ -57,7 +57,7 @@ internal static class InboxTestSupport
     {
         var ctx = Context(Alice, null, query);
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("tenant_id", Tenant), new Claim("idtyp", "app"), new Claim("azp", "client-1"), new Claim(ClaimTypes.NameIdentifier, "client-1")], "Test"));
+            [new Claim("idtyp", "app"), new Claim("azp", "client-1"), new Claim(ClaimTypes.NameIdentifier, "client-1")], "Test"));
         return ctx;
     }
 

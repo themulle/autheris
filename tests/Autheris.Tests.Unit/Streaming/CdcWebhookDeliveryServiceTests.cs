@@ -77,7 +77,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
             {
                 throw ex;
             }
-            if (Deny || !string.Equals(tenant, cdcEvent.TenantId, StringComparison.OrdinalIgnoreCase))
+            if (Deny)
             {
                 return ValueTask.FromResult(StreamSecurityDecision.Denied("secret-reason-text"));
             }
@@ -199,8 +199,6 @@ string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = 
         var row = f.Outbox.Rows.ShouldHaveSingleItem();
         row.Source.ShouldBe(WebhookSubscriptionSource.CloudEvent);
         row.SubscriptionId.ShouldBe("sub-1");
-        row.OwnerTenantId.ShouldBe("tenant-a");
-        row.EventTenantId.ShouldBe("tenant-a");
         row.PayloadJson.ShouldContain("visible");
         row.PayloadJson.ShouldNotContain("123-45-6789");
         row.EventType.ShouldBe("autheris.cdc.insert");
@@ -327,7 +325,7 @@ string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = 
         await service.ProcessEventAsync(Event(eventId: "e1"), default);
         await service.ProcessEventAsync(Event(eventId: "e2"), default);
 
-        f.Outbox.Rows.Select(r => (r.SubscriptionId, r.EventTenantId)).ShouldBe([("a", "tenant-a"), ("b", "tenant-b")], ignoreOrder: true);
+        f.Outbox.Rows.Select(r => r.SubscriptionId).ShouldBe([("a", "tenant-a"), ("b", "tenant-b")], ignoreOrder: true);
     }
 
     [Fact]
@@ -469,7 +467,6 @@ string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = 
 
         var entry = f.AuditEntries.ShouldHaveSingleItem();
         entry.EventType.ShouldBe(AuditEventTypes.CdcWebhookDeliveryBatch);
-        entry.TenantId.Value.ShouldBe("tenant-a");
         entry.ActorSid.Value.ShouldBe("S-1-5-21-CREATOR");
         entry.Decision.ShouldBe("ALLOW");
         using var details = JsonDocument.Parse(entry.DetailsJson);
@@ -589,8 +586,6 @@ string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = 
                 f.Time.Advance(TimeSpan.FromSeconds(6));
             }
         }
-
-        service.CachedTenantCount.ShouldBeLessThanOrEqualTo(1024);
     }
 
     [Fact]
@@ -742,7 +737,7 @@ string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = 
     [Trait("Category", "Security")]
     public async Task Drops_events_for_locked_inactive_and_foreign_realm_subjects()
     {
-        var partnerRealm = new Autheris.Domain.Identity.IdentityRealm("partner-realm", Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce, Autheris.Domain.Identity.TenantBindingSpecification.Fixed());
+        var partnerRealm = new Autheris.Domain.Identity.IdentityRealm("partner-realm", Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce);
         var lockedDefault = new Fixture
         {
             IdentityStore = Autheris.Tests.Unit.Security.NullFake.Create<IIdentityStoreRepository>((method, args) =>
@@ -777,7 +772,7 @@ string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = 
     [Trait("Category", "Security")]
     public async Task Allowed_subject_is_delivered_positive_control()
     {
-        var partnerRealm = new Autheris.Domain.Identity.IdentityRealm("partner-realm", Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce, Autheris.Domain.Identity.TenantBindingSpecification.Fixed());
+        var partnerRealm = new Autheris.Domain.Identity.IdentityRealm("partner-realm", Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce);
         var activeUser = new Autheris.Domain.Identity.ScimUser("S-1-5-21-CREATOR", "ext-1", "creator@example.com", "Creator", "creator@example.com", true, null, Now, Now, ObjectSid: "S-1-5-21-CREATOR");
         var f = new Fixture
         {

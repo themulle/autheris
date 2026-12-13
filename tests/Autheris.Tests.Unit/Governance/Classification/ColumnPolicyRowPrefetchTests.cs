@@ -62,7 +62,7 @@ public sealed class ColumnPolicyRowPrefetchTests
     {
         var store = new TestInMemoryClassificationStore();
         store.ColumnClassifications.Add(new ColumnClassification { TableColumnId = SsnColumn.ToString(), Scope = ClassificationScopes.Global, Code = ClassificationScopes.PiiCode, Source = "manual", AssignedBy = "owner", AssignedAt = FixedNow });
-        store.ColumnClassifications.Add(new ColumnClassification { TableColumnId = MailColumn.ToString(), Scope = Tenant.Value, Code = ClassificationScopes.ConfidentialCode, Source = "manual", AssignedBy = "owner", AssignedAt = FixedNow });
+        store.ColumnClassifications.Add(new ColumnClassification { TableColumnId = MailColumn.ToString(), Code = ClassificationScopes.ConfidentialCode, Source = "manual", AssignedBy = "owner", AssignedAt = FixedNow });
         store.ColumnMaskOverrides.Add(new ColumnMaskOverride { TableColumnId = SsnColumn.ToString(), Scope = ClassificationScopes.Global, MaskFunction = MaskFunction.Nullify, UpdatedBy = "owner", UpdatedAt = FixedNow });
         return store;
     }
@@ -178,7 +178,6 @@ public sealed class ColumnPolicyRowPrefetchTests
 
         await store.UpsertClassificationMaskRuleAsync(new ClassificationMaskRule
         {
-            Scope = Tenant.Value,
             Code = ClassificationScopes.PiiCode,
             MaskFunction = MaskFunction.Nullify,
             UpdatedBy = "owner",

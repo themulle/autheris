@@ -237,7 +237,7 @@ public sealed class DuplicatePendingRequestTests
             GrantValidityPolicy.CreateDefault(),
             Array.Empty<IGrantEffectApplier>(),
             rateLimiter: limiter,
-            gatewayOptions: Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }));
+            gatewayOptions: Options.Create(new GatewayOptions { }));
         var context = new DefaultHttpContext { User = Wp0.User("S-1") };
         context.RequestServices = new ServiceCollection().AddLogging().AddOptions().AddProblemDetails().BuildServiceProvider();
         context.Response.Body = new System.IO.MemoryStream();

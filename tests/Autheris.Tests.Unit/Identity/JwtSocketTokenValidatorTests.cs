@@ -33,7 +33,7 @@ public sealed class JwtSocketTokenValidatorTests
         var realm = new IdentityRealm(
             "test-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             groupSource: groupSource);
         return new Autheris.Tests.Unit.Security.FakeIdentityRealmRegistry(realm);
     }

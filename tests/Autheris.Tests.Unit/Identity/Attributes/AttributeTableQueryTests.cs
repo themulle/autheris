@@ -18,7 +18,7 @@ public sealed class AttributeTableQueryTests
             ["dataSource"] = "hr_db", ["table"] = table, ["subjectKeyKind"] = "EntraObjectId", ["subjectKeyColumn"] = key, ["valueColumn"] = value
         };
         if (schema is not null) config["schema"] = schema;
-        if (tenant is not null) config["tenantColumn"] = tenant;
+        {}
         if (issuer is not null) config["issuerColumn"] = issuer;
         return config;
     }
@@ -51,7 +51,6 @@ public sealed class AttributeTableQueryTests
         q.Sql.ShouldContain("CAST(\"issuer\" AS text) COLLATE \"C\" = @ca_issuer");
         q.Parameters.Select(p => p.Key).ShouldBe(["@ca_subject", "@ca_issuer"]);
         q.IssuerOrdinal.ShouldBe(1);
-        q.TenantOrdinal.ShouldBeNull();
     }
 
     [Fact]

@@ -501,9 +501,7 @@ public sealed class AggregationPrivacyHardeningTests
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-" + role),
             new Claim(ClaimTypes.Name, role),
-            new Claim(ClaimTypes.Role, role),
-            new Claim("tenant_id", tenant)
-        ], "TestAuth"));
+            new Claim(ClaimTypes.Role, role)        ], "TestAuth"));
 
     [Fact]
     public void SemanticMetricCatalogProjection_NonAdmin_GetsOnlyDescriptiveFields()
@@ -545,7 +543,7 @@ public sealed class AggregationPrivacyHardeningTests
     [Fact]
     public async Task InMemorySemanticCatalog_SingleTenancy_TenantsAreIsolated_DefaultTenantIncluded()
     {
-        var options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } });
+        var options = Options.Create(new GatewayOptions { });
         var catalog = new Autheris.Application.Catalog.Semantic.InMemorySemanticCatalog(options);
         await catalog.RegisterManifestAsync(new DbtSemanticManifest([], [MetricWithFilter("legacy_metric")], "1.0"));
 

@@ -36,7 +36,7 @@ public sealed class PermissionRequestEngineSubmitTests
 
     private static ClaimsPrincipal UserPrincipal(string sid = "user:alice", bool authenticated = true)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", TenantA.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id") };
         var identity = authenticated ? new ClaimsIdentity(claims, "Bearer") : new ClaimsIdentity(claims);
         return new ClaimsPrincipal(identity);
     }
@@ -46,9 +46,7 @@ public sealed class PermissionRequestEngineSubmitTests
         [
             new(ClaimTypes.PrimarySid, $"sp:{clientId}"),
             new("appid", clientId),
-            new("idtyp", "app"),
-            new("tenant_id", TenantA.Value)
-        ], "Bearer"));
+            new("idtyp", "app")        ], "Bearer"));
 
     private static PermissionRequestEngine CreateEngine(
         IConsentApprovalRepository approvals,
@@ -112,7 +110,6 @@ public sealed class PermissionRequestEngineSubmitTests
         var created = events.ShouldHaveSingleItem();
         created.EventType.ShouldBe(Autheris.Application.ConsentRequests.Events.ConsentEventTypes.RequestCreated);
         created.SubjectId.ShouldBe(res.Request.Id.ToString("D"));
-        created.TenantId.ShouldBe(TenantA.Value);
         created.ExternalSystemId.ShouldBe(systemId);
     }
 
@@ -519,7 +516,7 @@ public sealed class PermissionRequestEngineSubmitTests
     {
         var engine = CreateEngine(NullFake.Create<IConsentApprovalRepository>());
         var unauthenticated = UserPrincipal(authenticated: false);
-        var anonymous = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "anonymous"), new Claim("tenant_id", TenantA.Value)], "Bearer"));
+        var anonymous = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "anonymous")], "Bearer"));
 
         (await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
             new PermissionRequestSubmission(unauthenticated, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),

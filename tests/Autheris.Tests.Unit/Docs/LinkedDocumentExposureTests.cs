@@ -46,7 +46,7 @@ public sealed class LinkedDocumentExposureTests
             Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "orders", columns: [("id", false, false), ("secret", true, true), ("amount", false, false)]));
             Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "hidden_tbl", hidden: true));
             Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("other", "foreign"));
-            var options = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+            var options = Options.Create(new GatewayOptions { });
             Reader = new DocLinkDiscoveryReader(Links, Docs, Store);
             Discovery = new DiscoveryService(
                 Tables, denyAmount ? DenyAmountColumn() : FakeAccessDecisionPoint.AllowAll(), new FakeDiscoveryConsentRepository(), new FakeDiscoveryApprovalRepository(),
@@ -67,10 +67,10 @@ public sealed class LinkedDocumentExposureTests
             await Store.RefreshIndexAsync();
         }
 
-        public Task LinkAsync(string docId, string? docTenant, string domain, string name, string? column = null, string linkTenant = Tenant) =>
+        public Task LinkAsync(string docId, string? docTenant, string domain, string name, string? column = null) =>
             Links.ReplaceForSourceAsync(
                 DocLinkSource.ForDocument(new DocKey(App, DocCategory.Runbook, docId)),
-                [.. Links.Snapshot().Where(l => l.Source.DocId == docId && l.TenantId == linkTenant).Select(l => l.Target),
+                [.. Links.Snapshot().Where(l => l.Source.DocId == docId).Select(l => l.Target),
                     new DocLinkTarget(column is null ? DocLinkTargetKind.Table : DocLinkTargetKind.Column, domain, "dbo", name, column)],
                 "S-W");
 
@@ -99,12 +99,12 @@ public sealed class LinkedDocumentExposureTests
     public async Task DescribeDataset_ReturnsLinkedDocumentsApplicationsAndColumnDocuments()
     {
         var h = new Harness();
-        await h.SeedAsync(Tenant, "orders-guide");
+        await h.SeedAsync("orders-guide");
         await h.SeedAsync(null, "official-guide", title: "Official orders", daysAgo: 1);
-        await h.SeedAsync(Tenant, "amount-note", title: "Amount note");
-        await h.LinkAsync("orders-guide", Tenant, "sales", "orders");
+        await h.SeedAsync("amount-note", title: "Amount note");
+        await h.LinkAsync("orders-guide", "sales", "orders");
         await h.LinkAsync("official-guide", null, "sales", "orders");
-        await h.LinkAsync("amount-note", Tenant, "sales", "orders", "amount");
+        await h.LinkAsync("amount-note", "sales", "orders", "amount");
         await h.Links.ReplaceForSourceAsync(DocLinkSource.ForApplication(App), [new DocLinkTarget(DocLinkTargetKind.Table, "sales", "dbo", "orders")], "S-W");
 
         var obj = await h.DescribeAsync("sales", "orders");
@@ -126,8 +126,8 @@ public sealed class LinkedDocumentExposureTests
         var h = new Harness();
         for (var i = 0; i < 12; i++)
         {
-            await h.SeedAsync(Tenant, $"doc-{i:D2}", daysAgo: i);
-            await h.LinkAsync($"doc-{i:D2}", Tenant, "sales", "orders");
+            await h.SeedAsync($"doc-{i:D2}", daysAgo: i);
+            await h.LinkAsync($"doc-{i:D2}", "sales", "orders");
         }
 
         var obj = await h.DescribeAsync("sales", "orders");
@@ -143,10 +143,10 @@ public sealed class LinkedDocumentExposureTests
     public async Task LinkedDocument_HiddenDocument_IsOmittedFromDiscovery()
     {
         var h = new Harness();
-        await h.SeedAsync(Tenant, "visible");
-        await h.SeedAsync(Tenant, "secret-doc", hidden: true);
-        await h.LinkAsync("visible", Tenant, "sales", "orders");
-        await h.LinkAsync("secret-doc", Tenant, "sales", "orders");
+        await h.SeedAsync("visible");
+        await h.SeedAsync("secret-doc", hidden: true);
+        await h.LinkAsync("visible", "sales", "orders");
+        await h.LinkAsync("secret-doc", "sales", "orders");
 
         var asUser = await h.DescribeAsync("sales", "orders");
         var asAdmin = await h.DescribeAsync("sales", "orders", ["GovernanceAdmin"]);
@@ -175,9 +175,9 @@ public sealed class LinkedDocumentExposureTests
     public async Task LinkedDocument_TargetNotDiscoverable_IsOmitted()
     {
         var h = new Harness();
-        await h.SeedAsync(Tenant, "guide");
-        await h.LinkAsync("guide", Tenant, "sales", "hidden_tbl");
-        await h.LinkAsync("guide", Tenant, "other", "foreign", linkTenant: "tenant-b");
+        await h.SeedAsync("guide");
+        await h.LinkAsync("guide", "sales", "hidden_tbl");
+        await h.LinkAsync("guide", "other", "foreign");
 
         var hidden = await h.DescribeAsync("sales", "hidden_tbl", ["GovernanceAdmin"]);
 
@@ -194,8 +194,8 @@ public sealed class LinkedDocumentExposureTests
     public async Task LinkedDocument_HiddenColumnTarget_IsOmitted()
     {
         var h = new Harness();
-        await h.SeedAsync(Tenant, "secret-col-doc", title: "About the secret column");
-        await h.LinkAsync("secret-col-doc", Tenant, "sales", "orders", "secret");
+        await h.SeedAsync("secret-col-doc", title: "About the secret column");
+        await h.LinkAsync("secret-col-doc", "sales", "orders", "secret");
 
         var obj = await h.DescribeAsync("sales", "orders");
 
@@ -209,8 +209,8 @@ public sealed class LinkedDocumentExposureTests
     public async Task SearchDocs_HiddenDocument_NotReturnedToNonWriter()
     {
         var h = new Harness();
-        await h.SeedAsync(Tenant, "shown", title: "Shown quarterly report", content: "# Shown\n\nquarterly figures");
-        await h.SeedAsync(Tenant, "hid", title: "Hidden quarterly report", content: "# Hidden\n\nquarterly figures", hidden: true);
+        await h.SeedAsync("shown", title: "Shown quarterly report", content: "# Shown\n\nquarterly figures");
+        await h.SeedAsync("hid", title: "Hidden quarterly report", content: "# Hidden\n\nquarterly figures", hidden: true);
         await h.SeedAsync(null, "official-hid", title: "Hidden official quarterly", content: "# Official\n\nquarterly figures", hidden: true);
 
         var user = await McpDocTools.ExecuteSearchDocsAsync(h.Search, """{ "query": "quarterly" }""", Session());
@@ -233,11 +233,11 @@ public sealed class LinkedDocumentExposureTests
     public async Task SearchDocs_DatasetFilter_RestrictsToLinkedDocuments_AndHiddenDatasetReturnsEmpty()
     {
         var h = new Harness();
-        await h.SeedAsync(Tenant, "linked", title: "Linked report", content: "# Linked\n\nreport text");
-        await h.SeedAsync(Tenant, "unlinked", title: "Unlinked report", content: "# Unlinked\n\nreport text");
-        await h.SeedAsync(Tenant, "on-hidden", title: "Hidden table report", content: "# H\n\nreport text");
-        await h.LinkAsync("linked", Tenant, "sales", "orders");
-        await h.LinkAsync("on-hidden", Tenant, "sales", "hidden_tbl");
+        await h.SeedAsync("linked", title: "Linked report", content: "# Linked\n\nreport text");
+        await h.SeedAsync("unlinked", title: "Unlinked report", content: "# Unlinked\n\nreport text");
+        await h.SeedAsync("on-hidden", title: "Hidden table report", content: "# H\n\nreport text");
+        await h.LinkAsync("linked", "sales", "orders");
+        await h.LinkAsync("on-hidden", "sales", "hidden_tbl");
 
         var filtered = JsonDocument.Parse(await McpDocTools.ExecuteSearchDocsAsync(h.Search, """{ "query": "report", "dataset": "sales.dbo.orders" }""", Session(), h.CallerView));
         var onHidden = JsonDocument.Parse(await McpDocTools.ExecuteSearchDocsAsync(h.Search, """{ "query": "report", "dataset": "sales.dbo.hidden_tbl" }""", Session(), h.CallerView));
@@ -256,7 +256,7 @@ public sealed class LinkedDocumentExposureTests
     public async Task ReadDocument_HiddenOrForeign_SameNotFoundAsUnknown()
     {
         var h = new Harness();
-        await h.SeedAsync(Tenant, "hid", hidden: true);
+        await h.SeedAsync("hid", hidden: true);
         await h.SeedAsync("tenant-b", "foreign");
         await h.SeedAsync(null, "official-hid", hidden: true);
 
@@ -280,7 +280,7 @@ public sealed class LinkedDocumentExposureTests
     {
         // #1822: the category of read_document follows the UPPER_SNAKE wire rule; the earlier PascalCase input keeps working
         var h = new Harness();
-        await h.SeedAsync(Tenant, "wire-doc");
+        await h.SeedAsync("wire-doc");
 
         var json = JsonDocument.Parse(await McpDocTools.ExecuteReadDocumentAsync(h.Store, $$"""{ "appId": "{{App}}", "category": "{{category}}", "docId": "wire-doc" }""", Session())).RootElement;
 
@@ -310,7 +310,7 @@ public sealed class LinkedDocumentExposureTests
     public async Task ReadDocument_WrapsUntrustedMarkdown()
     {
         var h = new Harness();
-        await h.SeedAsync(Tenant, "tenant-doc", title: "Tenant​ title", content: "# Guide\n\nHello‮ world <script>alert(1)</script>");
+        await h.SeedAsync("tenant-doc", title: "Tenant​ title", content: "# Guide\n\nHello‮ world <script>alert(1)</script>");
         await h.SeedAsync(null, "official-doc", content: "# Official\n\nFine.");
 
         var tenantJson = JsonDocument.Parse(await McpDocTools.ExecuteReadDocumentAsync(h.Store, $$"""{ "appId": "{{App}}", "category": "Runbook", "docId": "tenant-doc" }""", Session())).RootElement;
@@ -355,8 +355,8 @@ public sealed class LinkedDocumentExposureTests
     public async Task SearchDocs_ColumnFilter_DeniedColumn_ReturnsEmpty()
     {
         var h = new Harness(denyAmount: true);
-        await h.SeedAsync(Tenant, "amount-note", title: "Amount note", content: "# Amount\n\nreport text");
-        await h.LinkAsync("amount-note", Tenant, "sales", "orders", "amount");
+        await h.SeedAsync("amount-note", title: "Amount note", content: "# Amount\n\nreport text");
+        await h.LinkAsync("amount-note", "sales", "orders", "amount");
 
         var denied = JsonDocument.Parse(await McpDocTools.ExecuteSearchDocsAsync(h.Search, """{ "query": "report", "dataset": "sales.dbo.orders", "column": "amount" }""", Session(), h.CallerView));
 
@@ -369,9 +369,9 @@ public sealed class LinkedDocumentExposureTests
     public async Task SearchDocs_LinkedTargets_OmitDeniedColumn()
     {
         var h = new Harness(denyAmount: true);
-        await h.SeedAsync(Tenant, "note", title: "Note", content: "# Note\n\nreport text");
-        await h.LinkAsync("note", Tenant, "sales", "orders", "amount");
-        await h.LinkAsync("note", Tenant, "sales", "orders", "id");
+        await h.SeedAsync("note", title: "Note", content: "# Note\n\nreport text");
+        await h.LinkAsync("note", "sales", "orders", "amount");
+        await h.LinkAsync("note", "sales", "orders", "id");
 
         var json = await McpDocTools.ExecuteSearchDocsAsync(h.Search, """{ "query": "report" }""", Session(), h.CallerView);
 
@@ -384,10 +384,10 @@ public sealed class LinkedDocumentExposureTests
     public async Task Discovery_DeniedColumn_HasNoLinkedDocuments()
     {
         var h = new Harness(denyAmount: true);
-        await h.SeedAsync(Tenant, "note", title: "Note");
-        await h.SeedAsync(Tenant, "table-note", title: "Table note");
-        await h.LinkAsync("note", Tenant, "sales", "orders", "amount");
-        await h.LinkAsync("table-note", Tenant, "sales", "orders");
+        await h.SeedAsync("note", title: "Note");
+        await h.SeedAsync("table-note", title: "Table note");
+        await h.LinkAsync("note", "sales", "orders", "amount");
+        await h.LinkAsync("table-note", "sales", "orders");
 
         var obj = await h.DescribeAsync("sales", "orders");
 
@@ -402,8 +402,8 @@ public sealed class LinkedDocumentExposureTests
     public async Task SearchDocs_ReaderFailure_ReturnsNoDocuments_AndNoError()
     {
         var h = new Harness();
-        await h.SeedAsync(Tenant, "linked", title: "Linked report", content: "# Linked\n\nreport text");
-        await h.LinkAsync("linked", Tenant, "sales", "orders");
+        await h.SeedAsync("linked", title: "Linked report", content: "# Linked\n\nreport text");
+        await h.LinkAsync("linked", "sales", "orders");
         var failing = new ThrowingCallerView();
 
         var filtered = JsonDocument.Parse(await McpDocTools.ExecuteSearchDocsAsync(h.Search, """{ "query": "report", "dataset": "sales.dbo.orders" }""", Session(), failing));
@@ -421,14 +421,14 @@ public sealed class LinkedDocumentExposureTests
         var h = new Harness();
         for (var i = 0; i < 10; i++)
         {
-            await h.SeedAsync(Tenant, $"doc-{i:D2}", daysAgo: i);
-            await h.LinkAsync($"doc-{i:D2}", Tenant, "sales", "orders");
+            await h.SeedAsync($"doc-{i:D2}", daysAgo: i);
+            await h.LinkAsync($"doc-{i:D2}", "sales", "orders");
         }
 
         var before = await h.DescribeAsync("sales", "orders");
-        await h.SeedAsync(Tenant, "hidden-one", hidden: true);
+        await h.SeedAsync("hidden-one", hidden: true);
         await h.SeedAsync("tenant-b", "foreign-one");
-        await h.LinkAsync("hidden-one", Tenant, "sales", "orders");
+        await h.LinkAsync("hidden-one", "sales", "orders");
         await h.LinkAsync("foreign-one", "tenant-b", "sales", "orders");
         var after = await h.DescribeAsync("sales", "orders");
 
@@ -443,11 +443,11 @@ public sealed class LinkedDocumentExposureTests
     public async Task HiddenDocuments_AbsentFromErrorCodeProcedureAndApplicationCounts_ButVisibleToWriter()
     {
         var h = new Harness();
-        await h.SeedAsync(Tenant, "visible", content: "# Visible\n\ntext");
+        await h.SeedAsync("visible", content: "# Visible\n\ntext");
         await h.Docs.CreateAsync(
             new DocRecord(App, DocCategory.ErrorCode, "err-hid", "Err hidden", "# ERR_HIDDEN_42\n\nSymptom text", "sha", 20, [], "ERR_HIDDEN_42", "S-W", 1, DateTimeOffset.UtcNow, null, true),
             new DocQuota(1000, 100_000_000));
-        await h.SeedAsync(Tenant, "hid", content: "# Hidden\n\nsecret text", hidden: true);
+        await h.SeedAsync("hid", content: "# Hidden\n\nsecret text", hidden: true);
 
         var lookupUser = await McpDocTools.ExecuteLookupErrorCodeAsync(h.Search, """{ "errorCode": "ERR_HIDDEN_42" }""", Session());
         var lookupAdmin = await McpDocTools.ExecuteLookupErrorCodeAsync(h.Search, """{ "errorCode": "ERR_HIDDEN_42" }""", Session(admin: true));
@@ -469,7 +469,7 @@ public sealed class LinkedDocumentExposureTests
     public async Task HiddenDocuments_ReadOnlyAdminSession_AndOtherTenantAdmin_NeverSeeThem()
     {
         var h = new Harness();
-        await h.SeedAsync(Tenant, "hid", title: "Hidden quarterly", content: "# Hidden\n\nquarterly text", hidden: true);
+        await h.SeedAsync("hid", title: "Hidden quarterly", content: "# Hidden\n\nquarterly text", hidden: true);
         await h.SeedAsync(null, "official-hid", title: "Official quarterly", content: "# Official\n\nquarterly text", hidden: true);
         var readOnlyAdmin = Session(admin: true) with { IsReadOnly = true };
         var otherTenantAdmin = Session(admin: true);
@@ -484,7 +484,7 @@ public sealed class LinkedDocumentExposureTests
         DocAccessPolicy.ResolveReader(new DocCaller(false, true, "S", true, true)).HiddenTenantVisible.ShouldBeFalse();
         DocAccessPolicy.ResolveReader(new DocCaller(true, false, "S", true, true)).HiddenOfficialVisible.ShouldBeFalse();
         DocAccessPolicy.ResolveReader(new DocCaller(false, true, "S", true, false)).CanSee(
-            (await h.Search.SnapshotVisibleChunksAsync(DocAccessScope.ForTenant(false, true))).First(c => c.TenantId == Tenant)).ShouldBeFalse();
+            (await h.Search.SnapshotVisibleChunksAsync(DocAccessScope.ForTenant(false, true))).First(c => true)).ShouldBeFalse();
     }
 
     [Fact]
@@ -492,8 +492,8 @@ public sealed class LinkedDocumentExposureTests
     public async Task RestScopes_HiddenDocuments_AbsentFromSearchListAndGet_ForNonWriter()
     {
         var h = new Harness();
-        await h.SeedAsync(Tenant, "shown", content: "# Shown\n\nquarterly text");
-        await h.SeedAsync(Tenant, "hid", content: "# Hidden\n\nquarterly text", hidden: true);
+        await h.SeedAsync("shown", content: "# Shown\n\nquarterly text");
+        await h.SeedAsync("hid", content: "# Hidden\n\nquarterly text", hidden: true);
         var nonWriter = DocAccessScope.ForTenant();
         var writer = DocAccessScope.ForTenant(hiddenOfficialVisible: false, hiddenTenantVisible: true);
         var hiddenId = new DocChunkIdentifier(App, "Runbook", "hid", "hidden");
@@ -512,7 +512,7 @@ public sealed class LinkedDocumentExposureTests
     {
         var h = new Harness();
         var content = "# Big\n\n" + string.Concat(Enumerable.Repeat("0123456789abcdef\n", 6000)) + "tail\u202E<script>x</script>";
-        await h.SeedAsync(Tenant, "big", content: content);
+        await h.SeedAsync("big", content: content);
 
         var huge = JsonDocument.Parse(await McpDocTools.ExecuteReadDocumentAsync(h.Store, $$"""{ "appId": "{{App}}", "category": "Runbook", "docId": "big", "offset": 2147483647 }""", Session())).RootElement;
         var first = JsonDocument.Parse(await McpDocTools.ExecuteReadDocumentAsync(h.Store, $$"""{ "appId": "{{App}}", "category": "Runbook", "docId": "big" }""", Session())).RootElement;

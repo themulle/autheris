@@ -955,7 +955,7 @@ public sealed class ODataTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, "S-1-5-21-USER-1"),
-            new("tenant_id", tenant)
+            new("tenant_id")
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }

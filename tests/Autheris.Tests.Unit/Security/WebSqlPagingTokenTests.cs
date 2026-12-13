@@ -30,9 +30,7 @@ public sealed partial class WebSqlPagingTokenTests
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, sid),
-                new Claim("sub", sid),
-                new Claim("tenant_id", tenant)
-            ],
+                new Claim("sub", sid)            ],
             "TestAuth"));
 
     private static (WebSqlPageTokenCodec Codec, CompiledSqlAuditDigester Digester, GatewayOptions Options) CreateCodec(byte[]? auditKey = null)

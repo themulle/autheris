@@ -300,7 +300,6 @@ public sealed class AuditChainIntegrityMonitorTests
         var entry = ConsentApprovalPolicy.BuildStepAudit(req, new Sid("S-APPROVER"), "CONSENT_APPROVAL_STEP", "APPROVED", "APPROVED", null, "EXT-123");
 
         entry.ActorSid.Value.ShouldBe("S-APPROVER");
-        entry.TenantId.Value.ShouldBe("tenant-a");
         entry.EventType.ShouldBe("CONSENT_APPROVAL_STEP");
         entry.DetailsJson.ShouldContain("EXT-123");
     }

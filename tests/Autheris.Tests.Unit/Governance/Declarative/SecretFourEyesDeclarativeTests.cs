@@ -40,7 +40,7 @@ public sealed class SecretFourEyesDeclarativeTests
     private readonly HashSet<string> _inactiveTables = new(StringComparer.OrdinalIgnoreCase);
 
     private static ClaimsPrincipal Caller(string sid, string role) => new(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, sid), new Claim(ClaimTypes.Role, role)], "test"));
+        [new Claim(ClaimTypes.PrimarySid, sid), new Claim(ClaimTypes.Role, role)], "test"));
 
     private static ClaimsPrincipal It() => Caller(ItSid, "TenantAdmin");
 

@@ -28,7 +28,6 @@ public sealed partial class SecretFourEyesApprovalTests
         var (entry, transaction) = h.Events.Appended.ShouldHaveSingleItem();
         entry.EventType.ShouldBe(ConsentEventTypes.RequestDecided);
         entry.SubjectId.ShouldBe(result.Request.Id.ToString("D"));
-        entry.TenantId.ShouldBe(Tenant.Value);
         entry.ExternalSystemId.ShouldBeNull();
         transaction.ShouldBeSameAs(h.Store.Transaction);
         RecordingConsentEventOutbox.ReadThinRequestPayload(entry).ShouldBe(("APPROVED", 2, "INTERNAL"));

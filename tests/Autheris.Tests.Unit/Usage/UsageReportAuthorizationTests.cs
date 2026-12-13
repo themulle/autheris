@@ -218,7 +218,6 @@ public sealed class UsageReportAuthorizationTests
 
     private static DefaultHttpContext WithTenantHeader(DefaultHttpContext ctx)
     {
-        ctx.Request.Headers["X-Tenant-ID"] = tenant;
         ctx.Items[SecurityPrincipalContext.ItemKey] = SecurityContextFactory.CreateFromHttpContext(ctx);
         return ctx;
     }
@@ -355,7 +354,7 @@ public sealed class UsageReportAuthorizationTests
         {
             new(ClaimTypes.PrimarySid, sid),
             new("sub", sid),
-            new("tenant_id", tenantId),
+            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         if (groupSids is { Count: > 0 })

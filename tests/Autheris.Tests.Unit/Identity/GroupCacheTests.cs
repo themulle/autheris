@@ -27,7 +27,6 @@ public sealed class GroupCacheTests
     private static IdentityRealm WorkforceRealm() => new(
         RealmId,
         IdentityRealmKind.EntraWorkforce,
-        TenantBindingSpecification.Fixed(),
         RealmGroupSource.Resolver,
         RealmProvisioningMode.None,
         resolverChain: [CountingRoleProvider.Id],

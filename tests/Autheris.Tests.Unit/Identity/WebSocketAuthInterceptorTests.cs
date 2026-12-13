@@ -325,7 +325,6 @@ public sealed class WebSocketAuthInterceptorTests
         registry.RegisterRealm(new IdentityRealm(
             realmId,
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(),
             groupSource: groupSource,
             provisioning: RealmProvisioningMode.Scim,
             issuers: ["https://sts.example.com/"]));

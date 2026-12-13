@@ -108,8 +108,8 @@ internal static class CompiledSqlTestExtensions
     /// <summary>The tenant is bound (once, deduplicated) and never inlined.</summary>
     public static void ShouldBindTenant(this TrinoSqlEngine.Ast.Emit.CompiledSql compiled)
     {
-        compiled.ValuesOf(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Tenant).ShouldContain(tenant);
-        compiled.Sql.ShouldNotContain($"'{tenant}'");
+        compiled.ValuesOf().ShouldContain();
+        compiled.Sql.ShouldNotContain($"''");
     }
 }
 

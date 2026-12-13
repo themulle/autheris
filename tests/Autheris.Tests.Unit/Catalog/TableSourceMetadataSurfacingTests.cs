@@ -177,7 +177,7 @@ public sealed class TableSourceMetadataSurfacingTests
             ValidTo = DateTimeOffset.UtcNow.AddDays(30),
             ColumnRules = [new ConsentColumnRule { ColumnName = "*", AccessLevel = ColumnAccessLevel.Clear }]
         });
-        var gwOpts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gwOpts = Options.Create(new GatewayOptions { });
         var visibility = CatalogVisibilityTestFactory.Create(repo, consents, gwOpts.Value);
         var discovery = DiscoveryTestBuilder.CreateService(tables: repo, consents: consents, gatewayOptions: gwOpts.Value);
 
@@ -260,7 +260,7 @@ public sealed class TableSourceMetadataSurfacingTests
             ValidTo = DateTimeOffset.UtcNow.AddDays(30),
             ColumnRules = [new ConsentColumnRule { ColumnName = "*", AccessLevel = ColumnAccessLevel.Clear }]
         });
-        var gwOpts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gwOpts = Options.Create(new GatewayOptions { });
         var catalogService = new CatalogDiscoveryService(
             repo,
             new FakeAuditWriter(),

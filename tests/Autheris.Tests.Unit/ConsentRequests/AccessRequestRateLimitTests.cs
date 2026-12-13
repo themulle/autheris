@@ -36,7 +36,7 @@ public sealed class AccessRequestRateLimitTests
         GrantValidityPolicy.CreateDefault(),
         Array.Empty<IGrantEffectApplier>(),
         rateLimiter: limiter,
-        gatewayOptions: Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }));
+        gatewayOptions: Options.Create(new GatewayOptions { }));
 
     private static IRateLimiterService Denying(int retryAfter)
     {

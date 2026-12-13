@@ -16,7 +16,6 @@ public sealed class RequestCatalogNamesTests
     private static HttpContext Request()
     {
         var context = new DefaultHttpContext();
-        if (tenant is { } t)
         {
             context.Items[SecurityPrincipalContext.TenantIdItemKey] = t;
         }

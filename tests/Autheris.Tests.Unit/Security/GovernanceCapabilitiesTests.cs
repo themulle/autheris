@@ -29,9 +29,9 @@ public sealed class GovernanceCapabilitiesTests
             new(ClaimTypes.PrimarySid, "S-1-5-21-TEST-USER")
         };
 
-        if (!string.IsNullOrWhiteSpace(tenantId))
+        if (!string.IsNullOrWhiteSpace())
         {
-            claims.Add(new Claim("tenant_id", tenantId));
+            claims.Add(new Claim("tenant_id"));
         }
 
         foreach (var role in roles)

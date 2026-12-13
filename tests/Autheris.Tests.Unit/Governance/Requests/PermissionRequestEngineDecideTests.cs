@@ -39,7 +39,6 @@ public sealed class PermissionRequestEngineDecideTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", TenantA.Value),
             new(ClaimTypes.Role, role)
         ], "Bearer"));
         return new SecurityPrincipalContext
@@ -174,7 +173,7 @@ public sealed class PermissionRequestEngineDecideTests
             Array.Empty<IGrantEffectApplier>(),
             timeProvider: new FakeTimeProvider(Now));
         var owner = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "user:alice"), new Claim("tenant_id", TenantA.Value)], "Bearer"));
+            [new Claim(ClaimTypes.PrimarySid, "user:alice")], "Bearer"));
 
         await Should.ThrowAsync<AuditUnavailableException>(() => engine.WithdrawAsync(req.Id, owner));
 
@@ -218,7 +217,7 @@ public sealed class PermissionRequestEngineDecideTests
         var withdrawn = false;
         var engine = WithdrawEngine(req, () => withdrawn = true);
         var attacker = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "user:mallory"), new Claim("tenant_id", TenantA.Value)], "Bearer"));
+            [new Claim(ClaimTypes.PrimarySid, "user:mallory")], "Bearer"));
 
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.WithdrawAsync(req.Id, attacker));
 
@@ -239,7 +238,7 @@ public sealed class PermissionRequestEngineDecideTests
         var withdrawn = false;
         var engine = WithdrawEngine(req, () => withdrawn = true);
         var owner = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "user:alice"), new Claim("tenant_id", TenantA.Value)], "Bearer"));
+            [new Claim(ClaimTypes.PrimarySid, "user:alice")], "Bearer"));
 
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.WithdrawAsync(req.Id, owner));
 
@@ -277,7 +276,7 @@ public sealed class PermissionRequestEngineDecideTests
             Array.Empty<IGrantEffectApplier>(),
             timeProvider: new FakeTimeProvider(Now));
         var owner = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "user:alice"), new Claim("tenant_id", TenantA.Value)], "Bearer"));
+            [new Claim(ClaimTypes.PrimarySid, "user:alice")], "Bearer"));
 
         await Should.ThrowAsync<InvalidOperationException>(() => engine.WithdrawAsync(req.Id, owner));
 
@@ -320,7 +319,7 @@ public sealed class PermissionRequestEngineDecideTests
     }
 
     private static ClaimsPrincipal RequesterAlice() => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, "user:alice"), new Claim("tenant_id", TenantA.Value)], "Bearer"));
+        [new Claim(ClaimTypes.PrimarySid, "user:alice")], "Bearer"));
 
     [Theory]
     [InlineData("PENDING")]
@@ -352,7 +351,7 @@ public sealed class PermissionRequestEngineDecideTests
         var foreign = PendingRequest();
         var (foreignEngine, foreignEvents, _) = WithdrawEventEngine(foreign);
         var mallory = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "user:mallory"), new Claim("tenant_id", TenantA.Value)], "Bearer"));
+            [new Claim(ClaimTypes.PrimarySid, "user:mallory")], "Bearer"));
         await Should.ThrowAsync<ConsentRequestException>(() => foreignEngine.WithdrawAsync(foreign.Id, mallory));
         foreignEvents.Appended.ShouldBeEmpty();
 
@@ -499,7 +498,7 @@ public sealed class PermissionRequestEngineDecideTests
         public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTableAsync(
 TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(new Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution(
-                ConsentWorkflowMode.Internal, null, 60, timeoutDays, true, WorkflowRouteScopeKind.Tenant));
+                ConsentWorkflowMode.Internal, null, 60, timeoutDays, true));
 
         public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTablesAsync(
 IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>

@@ -58,7 +58,6 @@ public sealed class CatalogGrantApplierTests
         refs[0].ContainerKind.ShouldBe(ContainerKind.Domain);
         refs[0].ContainerId.ShouldBe(containerId);
         saved.ShouldNotBeNull();
-        saved.TenantId.ShouldBe(new TenantId("tenant-a"));
         saved.ContainerKind.ShouldBe(ContainerKind.Domain);
         saved.ContainerId.ShouldBe(containerId);
         saved.ApproverCapacity.ShouldBe(ApproverCapacity.ItAdmin);

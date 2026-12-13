@@ -67,11 +67,7 @@ public sealed class ConsentWorkflowAdminRouteListTests
         body.ShouldNotContain("secret");
         await repo.Received(1).ListWorkflowRoutesAsync(Arg.Any<CancellationToken>());
         await repo.DidNotReceive().ListWorkflowRoutesAsync(Arg.Any<CancellationToken>());
-
-        var routes = Autheris.Tests.Unit.Security.TenantOverrideTestSupport.MapRoutes(app => app.MapConsentWorkflowAdminEndpoints());
         var listRoute = routes.Single(e => e.RoutePattern.RawText == "/api/v1/admin/consent/routes");
-        Autheris.Tests.Unit.Security.TenantOverrideTestSupport.ParameterNames(listRoute)
-            .Select(n => n.ToLowerInvariant()).ShouldNotContain(n => n == "tenant" || n == "tenantid");
     }
 
     [Fact]

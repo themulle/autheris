@@ -196,7 +196,6 @@ public sealed partial class HttpApiSyncTests
         repo.Tables[customerId].Table.HttpEndpoint!.BaseUrl.ShouldBe("https://crm-v2.example.com");
 
         audit.Entries.Count(e => e.EventType == AuditEventTypes.HttpApiSyncApplied).ShouldBe(3);
-        audit.Entries.Last().TenantId.ShouldBe(TenantA);
         audit.Entries.Last().ActorSid.ShouldBe(SyncSid);
         audit.Entries.Last().DetailsJson.ShouldContain(NextCommit);
     }

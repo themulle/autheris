@@ -235,7 +235,6 @@ public sealed class CacheSecurityTests
         var key = CatalogVisibilityCacheKey.From(principal, "domain1", 1, 1, 1);
 
         key.SubjectSid.ShouldBe("S-1-5-21-42");
-        key.TenantId.ShouldBe("tenant-alpha");
         key.Groups!.ShouldContain("S-1-5-32-544");
         key.Roles!.ShouldContain("CatalogViewer");
         key.Scopes!.ShouldContain("catalog.read");

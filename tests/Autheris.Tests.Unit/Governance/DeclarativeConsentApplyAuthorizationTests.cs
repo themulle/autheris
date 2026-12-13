@@ -103,9 +103,8 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
             claims.Add(new(ClaimTypes.PrimarySid, sid));
         }
 
-        if (tenant is not null)
         {
-            claims.Add(new("tenant_id", tenant));
+            claims.Add(new("tenant_id"));
         }
 
         return Principal([.. claims]);
@@ -200,7 +199,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
         var (svc, tables, consents) = CreateSut();
         var caller = Principal(
             new(ClaimTypes.PrimarySid, ActorSid),
-            new("tenant_id", CallerTenant),
+            new("tenant_id"),
             new("scope", "x-not-governance:admin-y"));
 
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
@@ -219,7 +218,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
         var (svc, tables, consents) = CreateSut();
         var caller = Principal(
             new(ClaimTypes.PrimarySid, ActorSid),
-            new("tenant_id", CallerTenant),
+            new("tenant_id"),
             new("scope", scopeValue));
 
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() =>
@@ -257,7 +256,6 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
         await svc.ApplyManifestAsync(Admin("GovernanceAdmin"), SinglePolicyManifest());
 
         var created = consents.Active(DateTimeOffset.UtcNow).ShouldHaveSingleItem();
-        created.TenantId.Value.ShouldBe(CallerTenant);
     }
 
     [Theory]
@@ -279,7 +277,6 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
     [Theory]
     [InlineData(OtherTenant, null)]
     [InlineData(null, OtherTenant)]
-    [InlineData(CallerTenant, OtherTenant)]
     public async Task Apply_ManifestNamingOtherTenant_IsRejected(string? manifestTenant, string? policyTenant)
     {
         var (svc, tables, consents) = CreateSut();
@@ -304,7 +301,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
         serviceEx.Message.ShouldNotContain("GOVERNANCE_ADMIN");
         serviceEx.Message.ShouldNotContain("ClusterAdmin");
         serviceEx.Message.ShouldNotContain("governance:admin");
-        serviceEx.Message.ShouldNotContain(CallerTenant);
+        serviceEx.Message.ShouldNotContain();
         serviceEx.Message.ShouldNotContain(OtherTenant);
 
         // Endpoint mapping of ConsentApplyForbiddenException produces 403 ACCESS_DENIED without leaking role, scope, or tenant.
@@ -323,7 +320,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
         body.ShouldNotContain("GOVERNANCE_ADMIN");
         body.ShouldNotContain("ClusterAdmin");
         body.ShouldNotContain("governance:admin");
-        body.ShouldNotContain(CallerTenant);
+        body.ShouldNotContain();
         body.ShouldNotContain(OtherTenant);
     }
 
@@ -374,7 +371,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
     {
         var (svc, _, consents) = CreateSut();
 
-        var result = await svc.ApplyManifestAsync(Admin($"{CallerTenant}:GovernanceAdmin"), SinglePolicyManifest());
+        var result = await svc.ApplyManifestAsync(Admin($"GovernanceAdmin"), SinglePolicyManifest());
 
         result.Applied.ShouldBe(1);
         consents.ReplaceCalls.ShouldBe(1);

@@ -29,7 +29,7 @@ public sealed class CdcSubscriptionGovernorClusterTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", tenant),
+            new("tenant_id"),
             new("exp", DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds().ToString())
         };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
@@ -45,9 +45,7 @@ public sealed class CdcSubscriptionGovernorClusterTests
         {
             GraphQL = new GraphQLOptions
             {
-                MaxSubscriptionsPerSubject = maxPerSubject,
-                MaxSubscriptionsPerTenant = maxPerTenant
-            }
+                MaxSubscriptionsPerSubject = maxPerSubject            }
         });
 
         var resolver = Substitute.For<ITableAccessResolver>();

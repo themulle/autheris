@@ -204,9 +204,7 @@ public sealed class CatalogCallerMigrationBatch2Tests
 
     private static ClaimsPrincipal UserWithSid(string sid = "S-1-5-21-TEST") => new(new ClaimsIdentity(
     [
-        new Claim(ClaimTypes.PrimarySid, sid),
-        new Claim("tenant_id", TestTenants.Default.Value)
-    ], "Bearer"));
+        new Claim(ClaimTypes.PrimarySid, sid)    ], "Bearer"));
 
     [Fact]
     public async Task GatewayHealthCheckService_Fallback_CallsQueryTablesLimit1_NeverGetAllTablesAsync()
@@ -422,7 +420,7 @@ public sealed class CatalogCallerMigrationBatch2Tests
         };
         var consents = new StubConsentRepository([consent]);
 
-        var visibility = new CatalogVisibilityService(repo, consents, Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }));
+        var visibility = new CatalogVisibilityService(repo, consents, Options.Create(new GatewayOptions { }));
         var visible = await visibility.GetVisibleAsync(new CatalogCaller(UserWithSid(), CatalogChannel.Rest));
         visible.Tables.Select(t => t.Identifier).ShouldBe([orders.Identifier]);
 

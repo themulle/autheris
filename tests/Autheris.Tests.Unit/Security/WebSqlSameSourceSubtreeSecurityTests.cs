@@ -76,9 +76,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
     private static ClaimsPrincipal CreateUser() =>
         new(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-SEC-123"),
-                new Claim("tenant_id", Tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-SEC-123")            ],
             "TestAuth"));
 
     private static FederationBudget CreateBudget(int maxRows = 1000) =>

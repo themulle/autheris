@@ -72,7 +72,7 @@ public sealed class ConsentEventPayloadTests
 
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        root.GetProperty("tenantId").GetString().ShouldBe(Tenant.Value);
+        root.GetProperty("tenantId").GetString().ShouldBe();
         root.GetProperty("requestId").GetGuid().ShouldBe(request.Id);
         root.GetProperty("objectId").GetString().ShouldBe("erp.dbo.salaries");
         root.GetProperty("status").GetString().ShouldBe("APPROVED");

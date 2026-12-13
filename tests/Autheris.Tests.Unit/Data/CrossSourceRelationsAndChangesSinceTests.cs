@@ -32,7 +32,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.NameIdentifier, sid),
             new Claim("sub", sid),
-            new Claim("tenant_id", tenant)
+            new Claim("tenant_id")
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }

@@ -56,8 +56,7 @@ public sealed class CatalogVirtualTableVisibilityTests
     private static IReadOnlyList<TableMetadata> Real() => [Wp0.Table("sales", "real_table")];
 
     private static async Task<List<string>> VisibleAsync(
-        ClaimsPrincipal user, IEnumerable<TableMetadata> tables, IConsentRepository consents,
-        TenancyShape mode = TenancyShape.Multi, IEnumerable<string>? shared = null)
+        ClaimsPrincipal user, IEnumerable<TableMetadata> tables, IConsentRepository consents, IEnumerable<string>? shared = null)
     {
         var visible = await CatalogVisibility.VisibleTablesAsync(
             tables.ToList(), user, consents, contract: null, shared);
@@ -136,7 +135,7 @@ public sealed class CatalogVirtualTableVisibilityTests
         var single = VirtualTable();
         var consents = Wp0.Consents(Wp0.Allow(single.Identifier, "S-USER", "id"));
 
-        (await VisibleAsync(Wp0.User("S-USER"), [single], consents, TenancyShape.Single)).ShouldBe([Id(single)]);
+        (await VisibleAsync(Wp0.User("S-USER"), [single], consents)).ShouldBe([Id(single)]);
     }
 
     [Fact]
@@ -170,10 +169,8 @@ public sealed class CatalogVirtualTableVisibilityTests
         var allConsents = new[] { Wp0.Allow(foreign.Identifier, "S-USER", "id"), Wp0.Allow(own.Identifier, "S-USER", "id") };
 
         var subject = CatalogVisibility.FilterForSubject([foreign, own], allConsents);
-        var tenant = CatalogVisibility.FilterToTenant([foreign, own], [foreign.Identifier, own.Identifier], [foreign.Identifier.ToString()]);
 
         subject.Select(Id).ShouldBe([Id(own)]);
-        tenant.Select(Id).ShouldBe([Id(own)]);
     }
 
     [Fact]
@@ -213,7 +210,7 @@ public sealed class CatalogVirtualTableVisibilityTests
             Wp0.Allow(own.Identifier, "S-USER", "id"),
             Wp0.Allow(foreign.Identifier, "S-USER", "id"));
         var user = Wp0.User("S-USER");
-        var options = Wp0.Options(TenancyShape.Multi, foreign.Identifier.ToString());
+        var options = Wp0.Options(foreign.Identifier.ToString());
 
         foreach (var sql in new[]
         {
@@ -247,7 +244,7 @@ public sealed class CatalogVirtualTableVisibilityTests
         var consents = Wp0.Consents(Wp0.Allow(real.Identifier, "S-USER", "id"));
 
         var result = await TrinoMetadataQueryHandler.TryExecuteAsync(
-            "SELECT table_schema, table_name, table_type FROM information_schema.tables", Wp0.User("S-USER"), repo, consents, Wp0.Options(TenancyShape.Multi), null, TrinoMetadataVisibilityFakes.AllowAll(real));
+            "SELECT table_schema, table_name, table_type FROM information_schema.tables", Wp0.User("S-USER"), repo, consents, Wp0.Options(), null, TrinoMetadataVisibilityFakes.AllowAll(real));
 
         result!.Rows.Single()["table_type"].ShouldBe("BASE TABLE");
     }
@@ -258,7 +255,7 @@ public sealed class CatalogVirtualTableVisibilityTests
         var foreign = VirtualTable();
         var consents = Wp0.Consents(Wp0.Allow(foreign.Identifier, "S-USER", "id"));
         var repo = Wp0.Tables(foreign);
-        var options = Wp0.Options(TenancyShape.Multi, foreign.Identifier.ToString());
+        var options = Wp0.Options(foreign.Identifier.ToString());
         var service = CatalogVisibilityTestFactory.Create(repo, consents, options);
         var mcp = new McpDatasetCatalog(
             repo, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
@@ -300,7 +297,7 @@ public sealed class CatalogVirtualTableVisibilityTests
             Wp0.Allow(a.Identifier, "S-USER", "id"), Wp0.Allow(b.Identifier, "S-USER", "id"),
             Wp0.Allow(a.Identifier, "S-USER", "id"), Wp0.Allow(b.Identifier, "S-USER", "id"));
         var tables = Wp0.Tables(a, b);
-        var options = Wp0.Options(TenancyShape.Multi);
+        var options = Wp0.Options();
         var service = CatalogVisibilityTestFactory.Create(tables, consents, options);
 
         var rest = new CatalogDiscoveryService(tables, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()), Options.Create(options), service);

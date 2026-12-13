@@ -66,7 +66,7 @@ internal static class OriginVisibilityTestSupport
             new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             logger: NullLogger<DiscoveryService>.Instance,
             productRepository: products,

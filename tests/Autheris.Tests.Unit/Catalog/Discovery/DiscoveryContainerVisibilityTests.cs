@@ -371,7 +371,7 @@ public sealed class DiscoveryContainerVisibilityTests
             new FakeDiscoveryConsentRepository(),
             new FakeDiscoveryOwnershipRepository(),
             changeStore,
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             protectionProvider: protections,
             domainRepository: domains);
 
@@ -437,7 +437,6 @@ public sealed class DiscoveryContainerVisibilityTests
             new FakeAuditWriter(),
             Options.Create(new GatewayOptions
             {
-                Tenancy = new TenancyOptions { DefaultTenantId = defaultTenantId },
                 Catalog = new DataCatalogOptions { SharedTables = [.. sharedTables ?? []] }
             }),
             Options.Create(new CatalogDiscoveryOptions()),
@@ -536,7 +535,7 @@ public sealed class DiscoveryContainerVisibilityTests
     {
         public ValueTask<ContainerVisibilitySnapshot> GetAsync(ClaimsPrincipal principal, CancellationToken ct = default)
         {
-            if (!available || tenant != TenantA)
+            if (!available)
             {
                 return ValueTask.FromResult(ContainerVisibilitySnapshot.Unavailable());
             }

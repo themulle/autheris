@@ -41,10 +41,9 @@ public sealed class CatalogVisibilityServiceTests
     private static IConsentRepository ConsentsFor(IEnumerable<TableMetadata> tables, string sid = "S-USER") =>
         Wp0.Consents(tables.Select(t => Wp0.Allow(t.Identifier, sid, "id")).ToArray());
 
-    private static GatewayOptions Opts(TenancyShape mode = TenancyShape.Multi) =>
+    private static GatewayOptions Opts() =>
         new()
         {
-            Tenancy = mode.Options(),
             Catalog = new DataCatalogOptions { SharedTables = [] }
         };
 
@@ -107,9 +106,8 @@ public sealed class CatalogVisibilityServiceTests
     {
         _ = label;
         var claims = new List<Claim> { new(ClaimTypes.Name, "alice") };
-        if (tenant != null)
         {
-            claims.Add(new Claim("tenant_id", tenant));
+            claims.Add(new Claim("tenant_id"));
         }
 
         if (role.Length > 0)
@@ -120,7 +118,7 @@ public sealed class CatalogVisibilityServiceTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         var tables = Wp0.Tables(Row(T1));
         var consents = Wp0.Consents();
-        var mode = tenant == null ? TenancyShape.Single : TenancyShape.Multi;
+        var mode = false ? TenancyShape.Single : TenancyShape.Multi;
         var service = Svc(tables, consents, Opts(mode));
 
         CallerScopeResolver.Resolve(principal).ShouldBe(CallerScope.None);
@@ -303,7 +301,7 @@ public sealed class CatalogVisibilityServiceTests
         var consents = Wp0.Consents(Wp0.Allow(T1, "S-GOV", "id"));
         var claimless = Wp0.User("S-GOV", ["GovernanceAdmin"]);
 
-        var set = await Svc(Wp0.Tables(rows), consents, options: Opts(TenancyShape.Multi)).GetVisibleAsync(Caller(claimless));
+        var set = await Svc(Wp0.Tables(rows), consents, options: Opts()).GetVisibleAsync(Caller(claimless));
 
         set.Scope.ShouldBe(CallerScope.None);
         set.IsAdminView.ShouldBeFalse();
@@ -316,7 +314,7 @@ public sealed class CatalogVisibilityServiceTests
         var rows = new[] { Row(T1), Row(T2) };
         var admin = Wp0.User("S-GOV", ["GovernanceAdmin"]);
 
-        var set = await Svc(Wp0.Tables(rows), Wp0.Consents(), options: Opts(TenancyShape.Single)).GetVisibleAsync(Caller(admin));
+        var set = await Svc(Wp0.Tables(rows), Wp0.Consents(), options: Opts()).GetVisibleAsync(Caller(admin));
 
         set.Scope.ShouldBe(CallerScope.CatalogOwner);
         set.Tables.Count.ShouldBe(2);

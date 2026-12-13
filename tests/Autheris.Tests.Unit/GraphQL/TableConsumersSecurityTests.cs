@@ -32,7 +32,7 @@ public sealed class TableConsumersSecurityTests
     {
         var identity = new ClaimsIdentity("TestAuth");
         identity.AddClaim(new Claim(ClaimTypes.PrimarySid, userSid));
-        identity.AddClaim(new Claim("tenant_id", tenantId));
+        identity.AddClaim(new Claim("tenant_id"));
 
         if (roles != null)
         {
@@ -54,7 +54,7 @@ public sealed class TableConsumersSecurityTests
         {
             User = new ClaimsPrincipal(identity)
         };
-        context.Items["TenantId"] = new TenantId(tenantId);
+        context.Items["TenantId"] = new TenantId();
 
         var accessor = Substitute.For<IHttpContextAccessor>();
         accessor.HttpContext.Returns(context);

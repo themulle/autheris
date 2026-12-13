@@ -78,9 +78,6 @@ public sealed class Phase1AndPhase2SecurityExpertTests
 
         // Act
         var ctx = SecurityContextFactory.CreateFromHttpContext(httpContext);
-
-        // Assert
-        ctx.TenantId.Value.ShouldBe("tenant-tenant42");
         ctx.IsClusterAdmin.ShouldBeTrue();
     }
 

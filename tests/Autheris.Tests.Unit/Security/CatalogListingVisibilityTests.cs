@@ -33,8 +33,8 @@ public sealed class CatalogListingVisibilityTests
 {
     private const string AnalystSid = "S-1-5-21-ANALYST";
 
-    private static readonly TableIdentifier OrdersId = new(Tenant, "raw", "orders");
-    private static readonly TableIdentifier SalariesId = new(Tenant, "hr", "salaries");
+    private static readonly TableIdentifier OrdersId = new("raw", "orders");
+    private static readonly TableIdentifier SalariesId = new("hr", "salaries");
 
     private static TableMetadata Lakehouse(TableIdentifier id) => new()
     {
@@ -44,7 +44,7 @@ public sealed class CatalogListingVisibilityTests
     };
 
     private static ClaimsPrincipal User(params string[] roles) => new(new ClaimsIdentity(
-        new[] { new Claim(ClaimTypes.PrimarySid, AnalystSid), new Claim("tenant_id", Tenant) }
+        new[] { new Claim(ClaimTypes.PrimarySid, AnalystSid), new Claim("tenant_id") }
             .Concat(roles.Select(r => new Claim(ClaimTypes.Role, r))),
         "Bearer"));
 
@@ -77,7 +77,7 @@ public sealed class CatalogListingVisibilityTests
 
     private static IcebergRestCatalogFederationService Iceberg(IConsentRepository? consents)
     {
-        var options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } });
+        var options = Options.Create(new GatewayOptions { });
         var metaRepo = Tables();
         var adp = new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
             options,
@@ -98,9 +98,9 @@ public sealed class CatalogListingVisibilityTests
     {
         var service = Iceberg(Consents(AllowOrders()));
 
-        (await service.ListNamespacesAsync(Tenant, User())).ShouldBe(["raw"]);
-        (await service.ListTablesAsync(Tenant, "raw", User())).ShouldBe(["orders"]);
-        (await service.ListTablesAsync(Tenant, "hr", User())).ShouldBeEmpty();
+        (await service.ListNamespacesAsync(User())).ShouldBe(["raw"]);
+        (await service.ListTablesAsync("raw", User())).ShouldBe(["orders"]);
+        (await service.ListTablesAsync("hr", User())).ShouldBeEmpty();
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class CatalogListingVisibilityTests
     {
         var service = Iceberg(Consents());
 
-        (await service.ListNamespacesAsync(Tenant, User())).ShouldBeEmpty();
+        (await service.ListNamespacesAsync(User())).ShouldBeEmpty();
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public sealed class CatalogListingVisibilityTests
     {
         var service = Iceberg(null);
 
-        (await service.ListTablesAsync(Tenant, "raw", User())).ShouldBeEmpty();
+        (await service.ListTablesAsync("raw", User())).ShouldBeEmpty();
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class CatalogListingVisibilityTests
         var service = Iceberg(Consents());
 
         var ex = await Should.ThrowAsync<SecurityException>(() =>
-            service.LoadTableAsync(Tenant, "raw", "does_not_exist", User()).AsTask());
+            service.LoadTableAsync("raw", "does_not_exist", User()).AsTask());
 
         ex.Message.ShouldBe("Access to table 'raw.does_not_exist' denied by policy.");
     }

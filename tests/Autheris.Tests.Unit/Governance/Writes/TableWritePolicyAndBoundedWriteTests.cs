@@ -58,7 +58,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             TableName = "report_params",
             IsActive = true
         },
-        TenantColumnName = withTenantColumn ? "tenant_id" : null,
         PrimaryKeyColumns = ["param_id"],
         Columns =
         [
@@ -95,7 +94,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", TenantA.Value)
+            new("tenant_id")
         };
         if (!string.IsNullOrEmpty(groupSid))
         {
@@ -301,7 +300,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             new("owner_group_sid", FinanceGroupSid),
             new("param_id", "p-42"),
             new("param_value", "0.19"),
-            new("tenant_id", TenantA.Value)
+            new("tenant_id")
         };
         var protectedCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "param_id", "department_id", "tenant_id" };
 
@@ -499,7 +498,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
 
         // Regular authenticated user succeeds
         var okCtx = new DefaultHttpContext { User = CreateUserPrincipal() };
-        okCtx.Items["TenantId"] = TenantA;
         httpAccessor.HttpContext = okCtx;
         var payload = await mutation.UpsertDatasetRowAsync(
             ParamsTable.ToString(),
@@ -663,19 +661,19 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         private readonly ConcurrentDictionary<(string Tenant, Guid TableId), TableWritePolicy> _store = new();
 
         public Task<TableWritePolicy?> GetAsync(Guid tableId, CancellationToken ct = default) =>
-            Task.FromResult(_store.TryGetValue((tenant.Value, tableId), out var p) ? p : null);
+            Task.FromResult(_store.TryGetValue(tableId, out var p) ? p : null);
 
         public Task<IReadOnlyList<TableWritePolicy>> ListAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TableWritePolicy>>(_store.Values.Where(v => v.Tenant == tenant).ToList());
+            Task.FromResult<IReadOnlyList<TableWritePolicy>>(_store.Values.Where(v => true).ToList());
 
         public Task<TableWritePolicy> UpsertAsync(TableWritePolicy policy, CancellationToken ct = default)
         {
-            _store[(policy.Tenant.Value, policy.TableId)] = policy;
+            _store[policy.TableId] = policy;
             return Task.FromResult(policy);
         }
 
         public Task<bool> DeleteAsync(Guid tableId, CancellationToken ct = default) =>
-            Task.FromResult(_store.TryRemove((tenant.Value, tableId), out _));
+            Task.FromResult(_store.TryRemove(tableId, out _));
     }
 
     private sealed class InMemoryIdempotencyStore : IIdempotencyStore

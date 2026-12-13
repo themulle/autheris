@@ -455,7 +455,6 @@ public sealed class ClassificationIngestionSyncTests
 
         var omOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" },
             OpenMetadata = new OpenMetadataOptions { Enabled = true, ServiceDatabaseToDomainMap = new() { ["crm.crm"] = "crm" } }
         });
         var omSvc = new OpenMetadataSyncService(

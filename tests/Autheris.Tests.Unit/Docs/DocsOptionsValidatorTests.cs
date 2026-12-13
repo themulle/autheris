@@ -35,8 +35,6 @@ public sealed class DocsOptionsValidatorTests
             TombstoneRetentionHours = nonPositive,
             Quota = new DocsQuotaOptions
             {
-                MaxDocumentsPerTenant = nonPositive,
-                MaxBytesPerTenant = nonPositive
             }
         };
 
@@ -63,7 +61,6 @@ public sealed class DocsOptionsValidatorTests
             MaxDocumentBytes = 10_000_000,
             Quota = new DocsQuotaOptions
             {
-                MaxBytesPerTenant = 5_000_000
             }
         };
 

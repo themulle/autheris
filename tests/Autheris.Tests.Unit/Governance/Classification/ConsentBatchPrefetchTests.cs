@@ -286,13 +286,13 @@ public sealed class ConsentBatchPrefetchTests
         public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default)
         {
             UnfilteredPatternCalls++;
-            return Task.FromResult<IReadOnlyList<Consent>>(allConsents.Where(c => c.IsPatternGrant && c.TenantId == tenantId && c.IsActive(atTime, IndividualGrantLimits.Unbounded)).ToList());
+            return Task.FromResult<IReadOnlyList<Consent>>(allConsents.Where(c => c.IsPatternGrant && c.IsActive(atTime, IndividualGrantLimits.Unbounded)).ToList());
         }
 
         public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(DateTimeOffset atTime, CancellationToken ct = default)
         {
             UnfilteredPatternCalls++;
-            return Task.FromResult<IReadOnlyList<Consent>>(allConsents.Where(c => c.IsPatternGrant && c.TenantId == tenantId && (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());
+            return Task.FromResult<IReadOnlyList<Consent>>(allConsents.Where(c => c.IsPatternGrant && (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());
         }
 
         public Task<IReadOnlyList<Consent>> GetPatternConsentsForSubjectsWithPendingDeniesAsync(
@@ -301,7 +301,7 @@ public sealed class ConsentBatchPrefetchTests
             SubjectFilteredPatternCalls++;
             var set = subjects.ToHashSet();
             return Task.FromResult<IReadOnlyList<Consent>>(allConsents.Where(c =>
-                c.IsPatternGrant && c.TenantId == tenantId &&
+                c.IsPatternGrant &&
                 c.GrantKind == PermissionGrantKind.Data &&
                 c.GranteeSid is { } sid && set.Contains(sid) &&
                 (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());

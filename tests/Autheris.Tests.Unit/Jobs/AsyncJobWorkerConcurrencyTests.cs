@@ -47,7 +47,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
     }
 
     internal static ClaimsPrincipal User(string sid = "alice") => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.NameIdentifier, sid), new Claim("sub", sid), new Claim("tenant_id", tenant)], "Test"));
+        [new Claim(ClaimTypes.NameIdentifier, sid), new Claim("sub", sid)], "Test"));
 
     internal static IServiceScopeFactory Scopes(IGovernedSqlExecutionService sql)
     {
@@ -208,10 +208,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
         var channel = Channel.CreateUnbounded<AsyncJobExecutionItem>();
         var slow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var bDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var scheduler = new AsyncJobScheduler(4, 1, async (item, _) =>
-        {
-            if (item.Job.TenantId == "a") await slow.Task; else bDone.TrySetResult();
-        }, NullLogger.Instance);
+        using var scheduler = new AsyncJobScheduler(4, 1, NullLogger.Instance);
         using var cts = new CancellationTokenSource();
         var loop = scheduler.RunAsync(channel.Reader, cts.Token);
 
@@ -231,11 +228,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
         var channel = Channel.CreateUnbounded<AsyncJobExecutionItem>();
         var gateA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var started = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        using var scheduler = new AsyncJobScheduler(2, 1, async (item, _) =>
-        {
-            started.Enqueue(item.Job.TenantId);
-            if (item.Job.TenantId == "a") await gateA.Task;
-        }, NullLogger.Instance);
+        using var scheduler = new AsyncJobScheduler(2, 1, NullLogger.Instance);
         using var cts = new CancellationTokenSource();
         var loop = scheduler.RunAsync(channel.Reader, cts.Token);
 
@@ -259,9 +252,9 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
     {
         var validator = new AsyncJobOptionsValidator();
 
-        validator.Validate(null, new AsyncJobOptions { MaxConcurrentJobs = 2, MaxConcurrentJobsPerTenant = 3 }).Failed.ShouldBeTrue();
+        validator.Validate(null, new AsyncJobOptions { MaxConcurrentJobs = 2}).Failed.ShouldBeTrue();
         validator.Validate(null, new AsyncJobOptions { MaxConcurrentJobs = 0 }).Failed.ShouldBeTrue();
-        validator.Validate(null, new AsyncJobOptions { MaxQueuedJobsPerTenant = 0 }).Failed.ShouldBeTrue();
+        validator.Validate(null, new AsyncJobOptions { }).Failed.ShouldBeTrue();
         validator.Validate(null, new AsyncJobOptions { DefaultTimeoutSeconds = 100, MaxTimeoutSeconds = 50 }).Failed.ShouldBeTrue();
         validator.Validate(null, new AsyncJobOptions { ScratchDirectory = "relative/dir" }).Failed.ShouldBeTrue();
         validator.Validate(null, new AsyncJobOptions()).Succeeded.ShouldBeTrue();
@@ -270,7 +263,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
     [Fact]
     public async Task Submit_AboveQueuedPerTenantCap_IsRejected()
     {
-        var jobOptions = Options.Create(new AsyncJobOptions { MaxQueuedJobsPerTenant = 2 });
+        var jobOptions = Options.Create(new AsyncJobOptions { });
         var manager = new AsyncQueryJobManager(_audit, environment: _env, jobOptions: jobOptions);
 
         await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User());
@@ -297,7 +290,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
 
     private static string PlaceFile(string scratch, string id, string ext, TimeSpan age)
     {
-        var dir = Path.Combine(scratch, tenant);
+        var dir = Path.Combine(scratch);
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, $"{id}.{ext}");
         File.WriteAllText(path, "[]");
@@ -379,11 +372,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
         var channel = Channel.CreateUnbounded<AsyncJobExecutionItem>();
         using var gate = new SemaphoreSlim(0);
         var started = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        using var scheduler = new AsyncJobScheduler(4, 2, async (item, ct) =>
-        {
-            started.Enqueue(item.Job.TenantId);
-            if (item.Job.TenantId != "c") await gate.WaitAsync(ct);
-        }, NullLogger.Instance);
+        using var scheduler = new AsyncJobScheduler(4, 2, NullLogger.Instance);
         using var cts = new CancellationTokenSource();
         var loop = scheduler.RunAsync(channel.Reader, cts.Token);
         for (var i = 0; i < 10; i++) channel.Writer.TryWrite(Item());
@@ -413,11 +402,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
     {
         var channel = Channel.CreateUnbounded<AsyncJobExecutionItem>();
         var order = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        using var scheduler = new AsyncJobScheduler(2, 1, async (item, ct) =>
-        {
-            order.Enqueue(item.Job.TenantId);
-            await Task.Delay(40, ct);
-        }, NullLogger.Instance);
+        using var scheduler = new AsyncJobScheduler(2, 1, NullLogger.Instance);
         using var cts = new CancellationTokenSource();
         var loop = scheduler.RunAsync(channel.Reader, cts.Token);
         for (var i = 0; i < 6; i++) channel.Writer.TryWrite(Item());
@@ -443,13 +428,13 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
     public async Task JobsQueuedAtShutdown_AreMarkedCancelled()
     {
         var manager = new AsyncQueryJobManager(_audit, environment: _env,
-            jobOptions: Options.Create(new AsyncJobOptions { MaxConcurrentJobs = 1, MaxConcurrentJobsPerTenant = 1 }));
+            jobOptions: Options.Create(new AsyncJobOptions { MaxConcurrentJobs = 1}));
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sql = Substitute.For<IGovernedSqlExecutionService>();
         sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(async call => { started.TrySetResult(); await Autheris.Tests.Common.Hang.UntilCancelledAsync(call.Arg<CancellationToken>()); return EmptyResult(); });
         var worker = new AsyncQueryJobBackgroundWorker(manager, manager, Scopes(sql), _audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance,
-            jobOptions: Options.Create(new AsyncJobOptions { MaxConcurrentJobs = 1, MaxConcurrentJobsPerTenant = 1 }));
+            jobOptions: Options.Create(new AsyncJobOptions { MaxConcurrentJobs = 1}));
         var first = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User());
         var second = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 2"), User());
         var third = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 3"), User("alice"));
@@ -471,7 +456,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
     public async Task Submit_WhenChannelIsFull_IsRejectedAndLeavesNothingBehind()
     {
         var manager = new AsyncQueryJobManager(_audit, environment: _env,
-            jobOptions: Options.Create(new AsyncJobOptions { MaxQueuedJobsPerTenant = 10_000, MaxActiveJobsPerUser = 10_000 }));
+            jobOptions: Options.Create(new AsyncJobOptions { MaxActiveJobsPerUser = 10_000 }));
         for (var i = 0; i < 1000; i++)
         {
             await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User("alice"));
@@ -499,11 +484,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
         var channel = Channel.CreateUnbounded<AsyncJobExecutionItem>();
         using var gate = new SemaphoreSlim(0);
         var started = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        using var scheduler = new AsyncJobScheduler(2, 1, async (item, ct) =>
-        {
-            started.Enqueue(item.Job.TenantId);
-            if (item.Job.TenantId == "a") await gate.WaitAsync(ct); else await Task.Delay(5, ct);
-        }, NullLogger.Instance);
+        using var scheduler = new AsyncJobScheduler(2, 1, NullLogger.Instance);
         using var cts = new CancellationTokenSource();
         var loop = scheduler.RunAsync(channel.Reader, cts.Token);
         channel.Writer.TryWrite(Item());
@@ -527,12 +508,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
     {
         var channel = Channel.CreateUnbounded<AsyncJobExecutionItem>();
         var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var scheduler = new AsyncJobScheduler(1, 1, (item, _) =>
-        {
-            if (item.Job.TenantId == "bad") throw new InvalidOperationException("boom");
-            second.TrySetResult();
-            return Task.CompletedTask;
-        }, NullLogger.Instance);
+        using var scheduler = new AsyncJobScheduler(1, 1, NullLogger.Instance);
         using var cts = new CancellationTokenSource();
         var loop = scheduler.RunAsync(channel.Reader, cts.Token);
         channel.Writer.TryWrite(Item());
@@ -570,7 +546,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
     public async Task Submit_WhenChannelIsFull_WritesDenyAudit()
     {
         var manager = new AsyncQueryJobManager(_audit, environment: _env,
-            jobOptions: Options.Create(new AsyncJobOptions { MaxQueuedJobsPerTenant = 10_000, MaxActiveJobsPerUser = 10_000 }));
+            jobOptions: Options.Create(new AsyncJobOptions { MaxActiveJobsPerUser = 10_000 }));
         for (var i = 0; i < 1000; i++)
         {
             await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User("alice"));
@@ -588,7 +564,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
     public async Task Submit_WhenUserLimitExceeded_ThrowsQueueLimitExceeded()
     {
         var manager = new AsyncQueryJobManager(_audit, environment: _env,
-            jobOptions: Options.Create(new AsyncJobOptions { MaxQueuedJobsPerTenant = 100, MaxActiveJobsPerUser = 2 }));
+            jobOptions: Options.Create(new AsyncJobOptions { MaxActiveJobsPerUser = 2 }));
 
         var user = User("alice");
         await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), user);

@@ -120,7 +120,7 @@ public sealed class ProcedureTransportGateTests
     }
 
     internal static ClaimsPrincipal Caller() =>
-        Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001"), DefaultTenantCaller.Claim], "test")));
+        Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001")], "test")));
 
     [Theory]
     [Trait("Category", "Security")]

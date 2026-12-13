@@ -269,7 +269,6 @@ public sealed class ConsentReviewerRoleTests
                 ["workforce"] = new IdentityRealmConfigOptions
                 {
                     Kind = IdentityRealmKind.EntraWorkforce,
-                    FixedTenantId = TenantA,
                     GroupSource = RealmGroupSource.Resolver,
                     Issuers = ["https://login.microsoftonline.com/tenant/v2.0"],
                     AllowedGatewayRoles = ["ConsentReviewer"]
@@ -286,7 +285,6 @@ public sealed class ConsentReviewerRoleTests
                 ["workload"] = new IdentityRealmConfigOptions
                 {
                     Kind = IdentityRealmKind.GenericOidc,
-                    FixedTenantId = TenantA,
                     GroupSource = RealmGroupSource.Resolver,
                     ResolverChain = ["subject-roles"],
                     UserKeyClaim = "sub",

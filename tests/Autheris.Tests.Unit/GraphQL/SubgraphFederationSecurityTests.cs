@@ -32,7 +32,6 @@ public sealed class SubgraphFederationSecurityTests
                 EnableZeroTrustContextForwarding = true,
                 SignContextHeaders = true,
                 SigningKey = Secret,
-                TenantHeaderName = "X-Tenant-ID",
                 SubjectHeaderName = "X-Gateway-Subject"
             }
         };

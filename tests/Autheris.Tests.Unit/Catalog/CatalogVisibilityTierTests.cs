@@ -50,7 +50,7 @@ public sealed class CatalogVisibilityTierTests
 
     private static IReadOnlyList<TableMetadata> Filter(
         IEnumerable<TableMetadata> tables, IEnumerable<Consent>? consents = null,
-        string[]? shared = null, TenancyShape mode = TenancyShape.Multi) =>
+        string[]? shared = null) =>
         CatalogVisibility.FilterForSubject(tables, consents ?? [], null);
 
     // ---- Discovery column handling ----
@@ -137,9 +137,8 @@ public sealed class CatalogVisibilityTierTests
             new("sub", "S-1-USER"),
             new("http://schemas.microsoft.com/ws/2008/06/identity/claims/primarysid", "S-1-USER")
         };
-        if (tenant != null)
         {
-            claims.Add(new("tenant_id", tenant));
+            claims.Add(new("tenant_id"));
         }
 
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));

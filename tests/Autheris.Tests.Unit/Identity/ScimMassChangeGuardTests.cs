@@ -184,7 +184,6 @@ Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<DateTimeOffset>(), 
         await _audit.Received(1).RecordRequiredAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>());
         var entry = (AuditLogEntry)_audit.ReceivedCalls().Single().GetArguments()[0]!;
         entry.EventType.ShouldBe("SCIM_MASS_CHANGE_BLOCKED");
-        entry.TenantId.ShouldBe(Tenant);
         entry.DetailsJson.ShouldNotContain(User);
         using var doc = JsonDocument.Parse(entry.DetailsJson);
         doc.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n).ShouldBe(["count", "limit", "realm_id", "tenant_id", "window_minutes"]);

@@ -370,7 +370,7 @@ public sealed class McpDatasetCatalogScopeLevelTests
     {
         var table = CreateTable();
         var catalog = CreateCatalog(table, [Allow(), DenyEffect(Rule("grade", ColumnAccessLevel.Deny))],
-            gatewayOptions: Autheris.Tests.Unit.Catalog.Wp0.Options(Autheris.Tests.Common.TenancyShape.Multi, "sales.public.orders"));
+            gatewayOptions: Autheris.Tests.Unit.Catalog.Wp0.Options("sales.public.orders"));
 
         var forwardAuth = Principal(authenticationType: "ForwardAuth", roles: ["ClusterAdmin"]);
         Grade(await DescribeAsync(catalog, forwardAuth))?.ValueProfile.ShouldBeNull();

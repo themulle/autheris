@@ -35,7 +35,6 @@ public sealed class InternalAudienceResolverTests
         new(
             id: "entra-workforce",
             kind: IdentityRealmKind.EntraWorkforce,
-            tenantBinding: TenantBindingSpecification.Fixed(),
             issuers: [$"https://login.microsoftonline.com/{TrustedTenantUpper}/v2.0"],
             audiences: ["api://autheris-gw"],
             allowedClientIds: allowedClient is null ? null : [allowedClient]);
@@ -118,7 +117,6 @@ public sealed class InternalAudienceResolverTests
         var genericRealm = new IdentityRealm(
             id: "keycloak-oidc",
             kind: IdentityRealmKind.GenericOidc,
-            tenantBinding: TenantBindingSpecification.Fixed(),
             issuers: [$"https://login.microsoftonline.com/{TrustedTenantUpper}/v2.0"],
             audiences: ["api://autheris-gw"]);
 

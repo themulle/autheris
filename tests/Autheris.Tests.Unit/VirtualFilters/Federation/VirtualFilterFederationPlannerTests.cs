@@ -83,7 +83,6 @@ public sealed class VirtualFilterFederationPlannerTests
         plan.Table.ShouldBe(Customers.Identifier);
         plan.Enforcement.Bindings.ShouldHaveSingleItem().Filter.Name.ShouldBe("vf_customers");
         plan.Enforcement.Apply([Row(("id", "1")), Row(("id", "2")), Row(("id", "3"))]).Select(r => r["id"]).ShouldBe(["1", "3"]);
-        keys.Calls.ShouldHaveSingleItem().Tenant.ShouldBe(Tenant);
         keys.Calls[0].KeyTypes.ShouldBe([VirtualFilterKeyType.Text]);
     }
 

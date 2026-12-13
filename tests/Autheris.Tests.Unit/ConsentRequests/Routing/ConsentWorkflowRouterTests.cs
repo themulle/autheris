@@ -62,7 +62,7 @@ public sealed class ConsentWorkflowRouterTests
         var domainSystemId = Guid.NewGuid();
         var routes = new List<ConsentWorkflowRoute>
         {
-            new(WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.External, Guid.NewGuid(), 90, 30, true, "admin", FixedNow),
+            new("*", ConsentWorkflowMode.External, Guid.NewGuid(), 90, 30, true, "admin", FixedNow),
             new(WorkflowRouteScopeKind.Domain, DomainId.ToString("D"), ConsentWorkflowMode.External, domainSystemId, 14, 7, true, "admin", FixedNow)
         };
 
@@ -144,8 +144,8 @@ public sealed class ConsentWorkflowRouterTests
     public async Task Domain_Max_Above_Tenant_IsRejected()
     {
         var adminRepo = Substitute.For<IConsentWorkflowAdminRepository>();
-        adminRepo.GetWorkflowRouteAsync(WorkflowRouteScopeKind.Tenant, "*", Arg.Any<CancellationToken>())
-            .Returns(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.Internal, null, 30, 14, true, "admin", FixedNow));
+        adminRepo.GetWorkflowRouteAsync("*", Arg.Any<CancellationToken>())
+            .Returns(new ConsentWorkflowRoute("*", ConsentWorkflowMode.Internal, null, 30, 14, true, "admin", FixedNow));
 
         var configRepo = Substitute.For<IConsentWorkflowConfigRepository>();
         var body = new ConsentWorkflowAdminEndpoints.UpsertWorkflowRouteRequest(
@@ -159,7 +159,6 @@ public sealed class ConsentWorkflowRouterTests
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
             User = new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim("tenant_id", Tenant.Value),
                 new Claim("sub", "S-1-5-21-1001"),
                 new Claim(ClaimTypes.Role, "GovernanceAdmin")
             ], "Test"))

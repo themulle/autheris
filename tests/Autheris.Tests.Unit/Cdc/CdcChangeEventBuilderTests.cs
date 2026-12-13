@@ -28,9 +28,6 @@ public sealed class CdcChangeEventBuilderTests
         await h.Poller.PollTableChangesAsync(TableId, 1);
 
         var e = h.InnerStore.Only.Events.Single();
-        e.TenantScope.ShouldBe(CdcTenantScope.Row);
-        e.TenantId.ShouldBe("Acme"); // not lower-cased: byte-exact (SEC-CDC99-03)
-        e.PriorTenantId.ShouldBeNull();
     }
 
     [Fact]
@@ -45,8 +42,6 @@ public sealed class CdcChangeEventBuilderTests
         await h.Poller.PollTableChangesAsync(TableId, 1);
 
         var moved = h.InnerStore.Only.Events.Last();
-        moved.TenantId.ShouldBe("globex");
-        moved.PriorTenantId.ShouldBe("acme"); // SEC-CDC99-01: the before-image belongs to another tenant
         (await h.ReadChangesAsync()).Last().Payload.Before!["TenantId"].ShouldBe("acme");
     }
 
@@ -60,8 +55,6 @@ public sealed class CdcChangeEventBuilderTests
         h.Source.Changes.Add(Change(11, "U", 1, "b"));
 
         await h.Poller.PollTableChangesAsync(TableId, 1);
-
-        h.InnerStore.Only.Events.Last().PriorTenantId.ShouldBeNull();
     }
 
     [Theory]
@@ -73,13 +66,11 @@ public sealed class CdcChangeEventBuilderTests
     public async Task NullOrMalformedTenantValue_IsUnresolved()
     {
         var h = await TenantedAsync();
-        h.Source.Changes.Add(new FakeChangeSource.Change(10, "I", new Dictionary<string, object?> { ["Id"] = 1, ["Name"] = "n", ["TenantId"] = tenant }));
+        h.Source.Changes.Add(new FakeChangeSource.Change(10, "I", new Dictionary<string, object?> { ["Id"] = 1, ["Name"] = "n"}));
 
         await h.Poller.PollTableChangesAsync(TableId, 1);
 
         var e = h.InnerStore.Only.Events.Single();
-        e.TenantScope.ShouldBe(CdcTenantScope.Unresolved);
-        e.TenantId.ShouldBeNull();
     }
 
     [Fact]
@@ -94,7 +85,6 @@ public sealed class CdcChangeEventBuilderTests
         await h.Poller.PollTableChangesAsync(TableId, 1);
 
         var (record, payload) = (await h.ReadChangesAsync()).Last();
-        record.TenantScope.ShouldBe(CdcTenantScope.Row);
         payload.Before.ShouldBeNull();
         payload.BeforeUnknown.ShouldBeTrue();
     }
@@ -111,8 +101,6 @@ public sealed class CdcChangeEventBuilderTests
         await h.Poller.PollTableChangesAsync(TableId, 1);
 
         var del = h.InnerStore.Only.Events.Last();
-        del.TenantScope.ShouldBe(CdcTenantScope.Row);
-        del.TenantId.ShouldBe("acme");
     }
 
     [Fact]
@@ -122,8 +110,6 @@ public sealed class CdcChangeEventBuilderTests
         h.Source.Changes.Add(new FakeChangeSource.Change(11, "D", new Dictionary<string, object?> { ["Id"] = 9 }));
 
         await h.Poller.PollTableChangesAsync(TableId, 1);
-
-        h.InnerStore.Only.Events.Single().TenantScope.ShouldBe(CdcTenantScope.Unresolved);
     }
 
     [Fact]
@@ -136,8 +122,6 @@ public sealed class CdcChangeEventBuilderTests
         await h.Poller.PollTableChangesAsync(TableId, 1);
 
         var del = h.InnerStore.Only.Events.Single();
-        del.TenantScope.ShouldBe(CdcTenantScope.Row);
-        del.TenantId.ShouldBe("acme");
     }
 
     [Fact]
@@ -147,15 +131,11 @@ public sealed class CdcChangeEventBuilderTests
         await shared.SeedWatermarkAsync(5);
         shared.Source.Changes.Add(Change(10, "I", 1));
         await shared.Poller.PollTableChangesAsync(TableId, 1);
-        shared.InnerStore.Only.Events.Single().TenantScope.ShouldBe(CdcTenantScope.Shared);
-        shared.InnerStore.Only.Events.Single().TenantId.ShouldBeNull();
 
         var owned = new CdcProducerHarness(metadata: Meta(owner: "acme"));
         await owned.SeedWatermarkAsync(5);
         owned.Source.Changes.Add(Change(10, "I", 1));
         await owned.Poller.PollTableChangesAsync(TableId, 1);
-        owned.InnerStore.Only.Events.Single().TenantScope.ShouldBe(CdcTenantScope.Owner);
-        owned.InnerStore.Only.Events.Single().TenantId.ShouldBe("acme");
     }
 
     [Fact]

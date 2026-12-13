@@ -29,7 +29,6 @@ public sealed class ScimIdentityCorrelatorTests
     private static IdentityRealm ScimRealm(bool allowUpn = false, bool requireCorrelation = true) => new(
         "realm-1",
         IdentityRealmKind.EntraWorkforce,
-        TenantBindingSpecification.Fixed(),
         RealmGroupSource.Token,
         RealmProvisioningMode.Scim,
         issuers: ["https://issuer.example.org"])

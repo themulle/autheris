@@ -31,7 +31,7 @@ using Xunit;
 
 public sealed class SemanticMcpDispatchAndTrinoMetadataTests
 {
-    private static readonly IOptions<GatewayOptions> SingleMode = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } });
+    private static readonly IOptions<GatewayOptions> SingleMode = Options.Create(new GatewayOptions { });
 
     private static readonly DbtMetric SampleMetric = new(
         Name: "monthly_recurring_revenue",
@@ -272,9 +272,7 @@ public sealed class SemanticMcpDispatchAndTrinoMetadataTests
 
         var user = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, userSid.Value),
-            new Claim("tid", tenantId.Value)
-        ], "Bearer"));
+            new Claim(ClaimTypes.PrimarySid, userSid.Value)        ], "Bearer"));
 
         var visibility = TrinoMetadataVisibilityFakes.AllowAll(visibleTable, hiddenTable);
 

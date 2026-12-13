@@ -135,7 +135,7 @@ public sealed class UsageGroupNameResolverTests
         public Task<string?> GetGroupDisplayNameBySidAsync(Sid groupSid, CancellationToken ct = default)
         {
             Calls++;
-            return Task.FromResult(TryGetValue((tenant.Value, groupSid.Value), out var val) ? val : null);
+            return Task.FromResult(TryGetValue(groupSid.Value, out var val) ? val : null);
         }
 
         public Task CreateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default) => Task.CompletedTask;

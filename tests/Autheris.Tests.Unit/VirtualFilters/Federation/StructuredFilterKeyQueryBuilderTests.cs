@@ -96,6 +96,6 @@ public sealed class StructuredFilterKeyQueryBuilderTests
     public void UnsupportedDialect_Throws()
     {
         Should.Throw<System.NotSupportedException>(() =>
-            StructuredFilterKeyQueryBuilder.Build(David(), DatabaseDialect.Oracle, NoTenantColumns, 10));
+            StructuredFilterKeyQueryBuilder.Build(David(), DatabaseDialect.Oracle, 10));
     }
 }

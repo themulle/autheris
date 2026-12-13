@@ -204,7 +204,7 @@ public sealed class CatalogChangeIndexerStartupPerfTests
         var ownership = new ContainerOwnership(metaRepo, domains);
         var changeStore = new InMemoryCatalogChangeStore();
         var snapshotProvider = new StaticSnapshotProvider([table], new CatalogVersion(2, 1));
-        var options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value } });
+        var options = Options.Create(new GatewayOptions { });
 
         using var indexer = new CatalogChangeIndexerHostedService(
             metaRepo,

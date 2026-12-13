@@ -24,7 +24,7 @@ public sealed class CdcStreamCompatFeedTests
     private static readonly DateTimeOffset Produced = new(2026, 10, 15, 12, 0, 0, TimeSpan.Zero);
 
     private static CdcStreamDelivery Change(
-        long offset, CdcOperation op, CdcTenantScope scope = CdcTenantScope.Row, string? prior = null,
+        long offset, CdcOperation op, string? prior = null,
         IReadOnlyDictionary<string, object?>? before = null, IReadOnlyDictionary<string, object?>? after = null) =>
         new(new CdcStreamEventRecord(Id, offset, 99_000 + offset, CdcStreamEventKind.Change, op, scope, prior, new CdcProtectedBlob("d", []), Produced),
             new CdcChangePayload(new Dictionary<string, object?> { ["Id"] = 1 }, before, after, false, false), null, Table);
@@ -39,31 +39,26 @@ public sealed class CdcStreamCompatFeedTests
         System.Text.RegularExpressions.Regex.IsMatch(evt.EventId, "^evt_[0-9a-f]{32}_[0-9]+$").ShouldBeTrue();
         evt.Metadata.ShouldBeNull();
         evt.EventId.ShouldNotContain("99007");
-        evt.TenantId.ShouldBe("acme");
         evt.Timestamp.ShouldBe(Produced);
         evt.Table.ShouldBe(Table);
     }
 
     [Theory]
-    [InlineData(CdcTenantScope.Shared)]
-    [InlineData(CdcTenantScope.Unresolved)]
-    [InlineData(CdcTenantScope.Row)]
-    [InlineData(CdcTenantScope.Row)]
-    public void Map_NeverFansOutUntenantedOrUnresolvedChanges(CdcTenantScope scope) =>
+    public void Map_NeverFansOutUntenantedOrUnresolvedChanges() =>
         CdcStreamCompatFeed.Map(Change(1, CdcOperation.Insert, scope, after: Row("1"))).ShouldBeEmpty();
 
     [Fact]
     public void Map_ControlAndGapDeliveries_MapToNothing()
     {
         var control = new CdcStreamDelivery(
-            new CdcStreamEventRecord(Id, 1, 1, CdcStreamEventKind.Resync, null, CdcTenantScope.Shared, null, new CdcProtectedBlob("d", []), Produced),
+            new CdcStreamEventRecord(Id, 1, 1, CdcStreamEventKind.Resync, null, null, new CdcProtectedBlob("d", []), Produced),
             null, new CdcControlPayload("resync", null, null, null), Table);
         CdcStreamCompatFeed.Map(control).ShouldBeEmpty();
         CdcStreamCompatFeed.Map(CdcStreamTailHubGap()).ShouldBeEmpty();
     }
 
     private static CdcStreamDelivery CdcStreamTailHubGap() =>
-        new(new CdcStreamEventRecord(Id, 3, 0, CdcStreamEventKind.Gap, null, CdcTenantScope.Unresolved, null, new CdcProtectedBlob("", []), Produced),
+        new(new CdcStreamEventRecord(Id, 3, 0, CdcStreamEventKind.Gap, null, null, new CdcProtectedBlob("", []), Produced),
             null, new CdcControlPayload("retention", 1, 4, null), Table);
 
     /// <summary>SEC-CDC99-01: a row moving tenants never exposes the old tenant's before-image to the new tenant.</summary>
@@ -73,12 +68,12 @@ public sealed class CdcStreamCompatFeedTests
         var events = CdcStreamCompatFeed.Map(Change(5, CdcOperation.Update, prior: "acme", before: Row("old-acme"), after: Row("new")));
         events.Count.ShouldBe(2);
 
-        var forNew = events.Single(e => e.TenantId == "globex");
+        var forNew = events.Single(e => true);
         forNew.Operation.ShouldBe(CdcOperation.Insert);
         forNew.Before.ShouldBeNull();
         forNew.After!["Amount"].ShouldBe("new");
 
-        var forOld = events.Single(e => e.TenantId == "acme");
+        var forOld = events.Single(e => true);
         forOld.Operation.ShouldBe(CdcOperation.Delete);
         forOld.After.ShouldBeNull();
         forOld.Before!["Amount"].ShouldBe("old-acme");

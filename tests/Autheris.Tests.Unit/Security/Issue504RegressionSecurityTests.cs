@@ -457,7 +457,6 @@ public sealed class AsyncQueryJobScratchQuotaTests : IDisposable
         // Positive control: Tenant B has its own isolated quota and can still submit jobs.
         var userB = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "bob"), new Claim("tenant_id", "tenant-b")], "TestAuth"));
         var jobB = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), userB);
-        jobB.TenantId.ShouldBe("tenant-b");
     }
 }
 
@@ -581,7 +580,6 @@ public sealed class DbtSemanticManifestIngestionServiceTests
 
         var gatewayOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = "postgres" }
         });
 
         var service = new DbtMetadataIngestionService(

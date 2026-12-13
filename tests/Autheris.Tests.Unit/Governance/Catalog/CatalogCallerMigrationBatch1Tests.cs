@@ -125,9 +125,7 @@ public sealed class CatalogCallerMigrationBatch1Tests
 
     private static ClaimsPrincipal UserWithSid(string sid = "S-1-5-21-TEST") => new(new ClaimsIdentity(
     [
-        new Claim(ClaimTypes.PrimarySid, sid),
-        new Claim("tenant_id", TestTenants.Default.Value)
-    ], "Bearer"));
+        new Claim(ClaimTypes.PrimarySid, sid)    ], "Bearer"));
 
     [Fact]
     public async Task PageReader_FailsClosed_OnStalledCursorOrNullPageOrBoundOverflow()

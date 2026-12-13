@@ -74,7 +74,6 @@ public sealed class AuthzMigrationTests
         var grant = created.ShouldHaveSingleItem();
         grant.Effect.ShouldBe(ConsentEffect.Allow);
         grant.GranteeSid!.Value.Value.ShouldBe(Grantee);
-        grant.TenantId.Value.ShouldBe(Tenant);
         grant.ValidTo.ShouldBe(validUntil);
         grant.ColumnRules.Select(r => (r.ColumnName, r.AccessLevel)).ShouldBe([("id", ColumnAccessLevel.Clear)]);
     }

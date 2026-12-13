@@ -281,7 +281,7 @@ public sealed class DiscoveryAccessStatusFilterTests
         var service = new DiscoveryService(
             CopyOf(f.Tables), f.Pdp, f.Consents, new FakeDiscoveryApprovalRepository(), new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(), new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             searchEngine: engine);
         engine.IsIndexReady.ShouldBeTrue();
@@ -335,7 +335,7 @@ public sealed class DiscoveryAccessStatusFilterTests
         var approvals = new FakeDiscoveryApprovalRepository();
         approvals.Requests.Add(new ConsentRequest { Id = Guid.NewGuid(), TableIdentifier = Id("pending"), RequesterSid = new Sid(Caller), Status = "PENDING" });
 
-        var options = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var options = Options.Create(new GatewayOptions { });
         var pdp = new AccessDecisionPoint(options, new ConsentResolutionService(), consents);
         var service = new DiscoveryService(
             repo, pdp, consents, approvals, new FakeDiscoveryOwnershipRepository(), new FakeDiscoveryArtifactStore(), new FakeAuditWriter(),

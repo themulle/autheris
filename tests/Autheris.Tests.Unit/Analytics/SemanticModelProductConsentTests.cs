@@ -44,9 +44,7 @@ public sealed class SemanticModelProductConsentTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.Name, sid),
-            new Claim(ClaimTypes.Role, "Analyst"),
-            new Claim("tenant_id", (tenant ?? TenantA).Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth")));
 
     private static TableMetadata MakeMartTable(
         bool? nonPersonal = true,

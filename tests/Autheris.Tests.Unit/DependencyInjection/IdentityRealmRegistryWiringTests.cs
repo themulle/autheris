@@ -34,9 +34,7 @@ public sealed class IdentityRealmRegistryWiringTests
         services.AddLogging();
         var options = new GatewayOptions
         {
-            GovernanceDb = new GovernanceDbOptions { Provider = "PostgreSql", ConnectionString = Autheris.Tests.Common.Governance.GovernanceTestConnectionStrings.NonConnectingPostgreSql },
-            Tenancy = new TenancyOptions { DefaultTenantId = DefaultTenant }
-        };
+            GovernanceDb = new GovernanceDbOptions { Provider = "PostgreSql", ConnectionString = Autheris.Tests.Common.Governance.GovernanceTestConnectionStrings.NonConnectingPostgreSql }        };
         services.AddSingleton(Options.Create(options));
         services.AddSingleton<IOptionsMonitor<GatewayOptions>>(new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(options));
         services.AddSingleton(Options.Create(realms));
@@ -52,14 +50,12 @@ public sealed class IdentityRealmRegistryWiringTests
     private static IdentityRealmsOptions Realms()
     {
         var realms = new IdentityRealmsOptions();
-        realms.Realms["fixed"] = new IdentityRealmConfigOptions { Kind = IdentityRealmKind.Basic, FixedTenantId = "tenant-fixed" };
+        realms.Realms["fixed"] = new IdentityRealmConfigOptions { Kind = IdentityRealmKind.Basic};
         realms.Realms["unbound"] = new IdentityRealmConfigOptions { Kind = IdentityRealmKind.Basic };
         realms.Realms["scim-realm"] = new IdentityRealmConfigOptions
         {
             Kind = IdentityRealmKind.Basic,
-            Provisioning = RealmProvisioningMode.Scim,
-            FixedTenantId = "tenant-scim"
-        };
+            Provisioning = RealmProvisioningMode.Scim        };
         return realms;
     }
 
@@ -85,7 +81,7 @@ public sealed class IdentityRealmRegistryWiringTests
 
         var resolution = provider.GetRequiredService<ITenantResolver>().Resolve(RealmPrincipal("fixed"));
 
-        resolution.Outcome.ShouldBe(TenantResolutionOutcome.FromRealm);
+        resolution.Outcome.ShouldBe();
         resolution.Tenant!.Value.Value.ShouldBe("tenant-fixed");
     }
 
@@ -96,7 +92,7 @@ public sealed class IdentityRealmRegistryWiringTests
 
         var resolution = provider.GetRequiredService<ITenantResolver>().Resolve(RealmPrincipal("unbound"));
 
-        resolution.Outcome.ShouldBe(TenantResolutionOutcome.DefaultAssigned);
+        resolution.Outcome.ShouldBe();
         resolution.Tenant!.Value.Value.ShouldBe(DefaultTenant);
     }
 
@@ -107,7 +103,7 @@ public sealed class IdentityRealmRegistryWiringTests
 
         var resolution = provider.GetRequiredService<ITenantResolver>().Resolve(RealmPrincipal("scim-realm"));
 
-        resolution.Outcome.ShouldBe(TenantResolutionOutcome.FromRealm);
+        resolution.Outcome.ShouldBe();
         resolution.Tenant!.Value.Value.ShouldBe("tenant-scim");
     }
 
@@ -117,6 +113,6 @@ public sealed class IdentityRealmRegistryWiringTests
         using var provider = Build(Realms());
 
         provider.GetRequiredService<ITenantResolver>().Resolve(RealmPrincipal("nope")).Outcome
-            .ShouldBe(TenantResolutionOutcome.Invalid);
+            .ShouldBe();
     }
 }

@@ -150,9 +150,7 @@ public sealed class CatalogGovernanceRatchetTests
         MinGroupSize = 7,
         SmallGroupStrategy = SmallGroupStrategy.Suppress,
         NonPersonal = true,
-        DeletedKeyPolicy = DeletedKeyPolicy.AllDeletedKeys,
-        TenantColumnName = "tenant_id"
-    };
+        DeletedKeyPolicy = DeletedKeyPolicy.AllDeletedKeys    };
 
     /// <summary>A stored DENY rule survives a sync that carries a weaker mask; a denied column must never become readable through a catalog merge.</summary>
     [Theory]
@@ -236,9 +234,6 @@ public sealed class CatalogGovernanceRatchetTests
         var colB = merged.Columns.Single(c => c.ColumnName == "b");
         colB.DisplayName.ShouldBe("Column B");
         colB.Role.ShouldBe(MetricViewColumnRole.Measure);
-
-        // Metadata-level settings survive.
-        merged.OwnerTenantId.ShouldBe("tenant-a");
         merged.ColumnMaskingRules["a"].RuleType.ShouldBe("REDACT");
         merged.PrimaryKeyColumns.ShouldBe(["a"]);
         merged.CatalogTags.ShouldBe(["dbt"]);
@@ -354,8 +349,6 @@ public sealed class CatalogGovernanceRatchetTests
         };
 
         var merged = CatalogGovernanceRatchet.Merge(incoming, existing);
-
-        merged.OwnerTenantId.ShouldBe("tenant-a");
         merged.DeletedKeyPolicy.ShouldBe(DeletedKeyPolicy.AllDeletedKeys);
     }
 

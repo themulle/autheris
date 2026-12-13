@@ -33,9 +33,7 @@ public sealed class FederatedExecutionParityAndQuotaTests
     private static ClaimsPrincipal Caller() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-1"),
-            new Claim("tenant_id", Tenant.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-1")        ], "TestAuth")));
 
     private static (GovernedSqlExecutionService Governed, FederatedDuckDbExecutionService Federated, CountingQueryCostQuota Quota) CreateHarness()
     {
@@ -89,11 +87,9 @@ public sealed class FederatedExecutionParityAndQuotaTests
         var connectors = new InMemoryConnectorRegistry();
         connectors.RegisterConnector("crm", new StubAutherisConnector("crm",
         [
-            new Dictionary<string, object?> { ["id"] = 101, ["tracking_id"] = "TRK-1", ["tenant_id"] = Tenant.Value }
         ]));
         connectors.RegisterConnector("logistics", new StubAutherisConnector("logistics",
         [
-            new Dictionary<string, object?> { ["id"] = "TRK-1", ["status"] = "IN_TRANSIT", ["tenant_id"] = Tenant.Value }
         ]));
 
         var gatewayOptions = new GatewayOptions

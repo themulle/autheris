@@ -118,7 +118,6 @@ public sealed class RedisCdcEventChannelTests
         await using var nodeB = CreateChannel(keys, "node-b");
         nodeB.TryOpen(published, out var opened).ShouldBe(RedisCdcEventChannel.OpenOutcome.Accepted);
         opened!.EventId.ShouldBe("evt-local-1");
-        opened.TenantId.ShouldBe("tenant-a");
     }
 
     [Fact]

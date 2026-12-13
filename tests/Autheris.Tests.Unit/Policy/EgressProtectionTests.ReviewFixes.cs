@@ -58,7 +58,7 @@ public sealed partial class EgressProtectionTests
             var claims = new List<Claim>
             {
                 new(ClaimTypes.PrimarySid, sid),
-                new("tenant_id", Tenant.Value),
+                new("tenant_id"),
                 new("autheris:realm", realmId),
                 new("autheris:realm_kind", realmKind, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline)
             };
@@ -92,7 +92,6 @@ public sealed partial class EgressProtectionTests
         var orders = new TableMetadata
         {
             Identifier = TableId,
-            TenantColumnName = "tenant_id",
             Table = new Table
             {
                 Id = Guid.NewGuid(),
@@ -118,7 +117,6 @@ public sealed partial class EgressProtectionTests
 
         var gatewayOpts = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = Tenant.Value },
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sales" },
             DataSources = new SqlDataSourceOptions
             {
@@ -151,9 +149,9 @@ public sealed partial class EgressProtectionTests
             accessDecisionPoint: pdp);
 
         var p1 = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-P1"), new Claim("tenant_id", Tenant.Value), new Claim("autheris:realm", "realm-1")], "Bearer")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-P1"), new Claim("autheris:realm", "realm-1")], "Bearer")));
         var p2 = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-P2"), new Claim("tenant_id", Tenant.Value), new Claim("autheris:realm", "realm-2")], "Bearer")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-P2"), new Claim("autheris:realm", "realm-2")], "Bearer")));
 
         await rewriter.CompileAsync("SELECT id FROM dbo.orders", p1, CancellationToken.None);
         await rewriter.CompileAsync("SELECT id FROM dbo.orders", p2, CancellationToken.None);
@@ -222,7 +220,7 @@ public sealed partial class EgressProtectionTests
             var user = CallerPrincipal();
 
             var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM sales.dbo.orders", Format: "json"), user);
-            var tenantDir = Path.Combine(tempDir, Tenant.Value);
+            var tenantDir = Path.Combine(tempDir);
             Directory.CreateDirectory(tenantDir);
             var filePath = Path.Combine(tenantDir, $"{job.JobId}.json");
             await File.WriteAllTextAsync(filePath, "[{\"id\":1}]");
@@ -290,7 +288,7 @@ public sealed partial class EgressProtectionTests
 
             var user = CallerPrincipal();
             var job = await nodeA.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM sales.dbo.orders", Format: "json"), user);
-            var tenantDir = Path.Combine(tempDir, Tenant.Value);
+            var tenantDir = Path.Combine(tempDir);
             Directory.CreateDirectory(tenantDir);
             var filePath = Path.Combine(tenantDir, $"{job.JobId}.json");
             await File.WriteAllTextAsync(filePath, "[{\"id\":1}]");
@@ -326,7 +324,7 @@ public sealed partial class EgressProtectionTests
         await tables.UpsertTableMetadataAsync(MakeOrdersTable());
         var consents = new FakeConsentRepository();
         var protectionProvider = new MutableProtectionProvider(Protection(ProtectionClass.Public));
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = Tenant.Value } });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
 
         var pdp = new AccessDecisionPoint(
             gatewayOptions,
@@ -351,7 +349,6 @@ public sealed partial class EgressProtectionTests
         [
             new Claim(ClaimTypes.PrimarySid, CallerSid.Value),
             new Claim(ClaimTypes.NameIdentifier, CallerSid.Value),
-            new Claim("tenant_id", Tenant.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer")));
 
@@ -388,7 +385,6 @@ public sealed partial class EgressProtectionTests
         var principal = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, CallerSid.Value),
-            new Claim("tenant_id", Tenant.Value),
             new Claim("exp", time.GetUtcNow().AddHours(2).ToUnixTimeSeconds().ToString()),
             GroupResolutionClaims.CreateExpiresAt(groupExpiry)
         ], "Bearer")));

@@ -211,7 +211,6 @@ public sealed class PerCellClassificationTests
 
         DataClassification Def(string code, short rank) => new()
         {
-            Scope = Tenant.Value,
             Code = code,
             DisplayName = code,
             RestrictionRank = rank,
@@ -221,7 +220,6 @@ public sealed class PerCellClassificationTests
         };
         ClassificationMaskRule Rule(string code, MaskFunction fn, string? paramsJson = null, string? keyRef = null) => new()
         {
-            Scope = Tenant.Value,
             Code = code,
             MaskFunction = fn,
             ParamsJson = paramsJson,
@@ -247,8 +245,6 @@ public sealed class PerCellClassificationTests
             {
                 ["ssn"] =
                 [
-                    new ColumnClassification { TableColumnId = "c1", Scope = Tenant.Value, Code = "TAG_LIGHT", Source = "manual", AssignedBy = "a", AssignedAt = FixedNow },
-                    new ColumnClassification { TableColumnId = "c1", Scope = Tenant.Value, Code = "TAG_STRICT", Source = "manual", AssignedBy = "a", AssignedAt = FixedNow }
                 ]
             }
         };

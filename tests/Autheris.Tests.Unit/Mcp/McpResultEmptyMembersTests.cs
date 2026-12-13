@@ -112,7 +112,7 @@ public sealed class McpResultEmptyMembersTests
         new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
 
     private static ClaimsPrincipal User() =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "MCP"));
 
     /// <summary>Paths of members whose value is null or an object without members (array elements and dictionary entries of rows excluded by the caller).</summary>
     private static List<string> NullOrEmptyMembers(JsonElement element, string path = "$")

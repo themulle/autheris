@@ -272,17 +272,7 @@ public sealed class UsageOptionsValidatorTests
                     Limit = 500m,
                     SoftLimitRatio = 0.85,
                     UnitLabel = "credits"
-                },
-                new UsageQuota
-                {
-                    Scope = UsageQuotaScope.Tenant,
-                    Subject = "*",
-                    Period = UsageQuotaPeriod.Day,
-                    Metric = UsageQuotaMetric.Requests,
-                    Limit = 10_000m,
-                    SoftLimitRatio = 0.8
-                }
-            ]
+                }            ]
         };
 
         var result = _validator.Validate(null, options);

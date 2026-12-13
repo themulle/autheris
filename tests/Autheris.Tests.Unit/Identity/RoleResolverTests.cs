@@ -26,7 +26,7 @@ public sealed class RoleResolverTests
         var realm = new IdentityRealm(
             realmId,
             IdentityRealmKind.Customer,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim,
             issuers: ["https://customer.auth.com"]);
@@ -63,7 +63,7 @@ public sealed class RoleResolverTests
         var realm = new IdentityRealm(
             realmId,
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim,
             issuers: ["https://login.microsoftonline.com/corp"]);

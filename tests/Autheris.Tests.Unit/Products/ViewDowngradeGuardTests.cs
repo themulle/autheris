@@ -64,7 +64,7 @@ public sealed class ViewDowngradeGuardTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", TenantA.Value),
+            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -163,7 +163,6 @@ public sealed class ViewDowngradeGuardTests
 
         var row = audit.Entries.Where(e => e.EventType == AuditEventTypes.ViewDowngraded).ShouldHaveSingleItem();
         row.ActorSid.ShouldBe(GovSid);
-        row.TenantId.ShouldBe(TenantA);
         row.Decision.ShouldBe("ALLOW");
         row.TargetTable.ShouldBe("products.sales.customer_summary");
         row.TargetColumn.ShouldBe("email");

@@ -41,9 +41,7 @@ public sealed class WebSqlPagingTests
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, sid),
-                new Claim("sub", sid),
-                new Claim("tenant_id", tenant)
-            ],
+                new Claim("sub", sid)            ],
             "TestAuth")));
 
     private static TableMetadata CustomersTable(string schema = "crm", string source = "crm") => new()

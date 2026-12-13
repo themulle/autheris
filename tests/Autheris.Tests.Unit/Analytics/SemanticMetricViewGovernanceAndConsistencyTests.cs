@@ -73,9 +73,7 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.Name, sid),
-            new Claim(ClaimTypes.Role, "Analyst"),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth")));
 
     private static DbtSemanticManifest BuildManifest(string? metricFilter = null) => new(
         SemanticModels:
@@ -244,7 +242,6 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
     {
         var gw = gatewayOverride ?? new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sqlsrv" }
         };
         var opts = Options.Create(gw);
@@ -367,7 +364,6 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
         var metaRepo = new InMemoryTableMetadataRepository(MakeOrdersTable(), MakeCustomersTable(), divergentMv);
         var opts = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value }
         });
         var catalog = new InMemorySemanticCatalog(opts);
         var importLogger = new ListLogger<DbtSemanticManifestIngestionService>();
@@ -416,7 +412,6 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
     {
         var opts = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             Dbt = new DbtOptions { ActivateNewTables = true, CreateMissingTables = true },
             DataSources = new SqlDataSourceOptions
             {
@@ -604,7 +599,6 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
     {
         var gw = new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sqlsrv", ResultCacheMaxMegabytes = 16 },
             DataSources = new SqlDataSourceOptions
             {

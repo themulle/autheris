@@ -81,7 +81,7 @@ public sealed class ProcedureCallNameTests
 
     private static ExternalCatalogReader BuildReader(FakeDiscoveryTableRepository tables, InMemoryProcedureRegistry registry)
     {
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var consents = new InMemoryExternalConsentRepository();
         var owners = new PerUserOwnershipRepository();
         var artifacts = new FakeDiscoveryArtifactStore();

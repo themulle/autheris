@@ -127,7 +127,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             searchEngine: engine);
         return (discovery, repo);
@@ -145,7 +145,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
         new TestInMemoryConsentRepository([], filterWindow: false),
         new FakeMcpGatewayExecution(),
         new FakeMcpAuditRepo(),
-        options: Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options(), Mcp = new McpOptions { Enabled = true } }),
+        options: Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } }),
         discoveryService: discovery);
 
     [Theory]
@@ -283,7 +283,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
     public async Task SearchCatalogDetailed_DeniedColumn_NoHitForAllTermsAndModes()
     {
         var (discovery, tables) = await CreateAsync(Caller.DenyOneColumn, BuildTable("patients"));
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var options = new GatewayOptions { };
         var consents = new TestInMemoryConsentRepository([], filterWindow: false);
         var service = new CatalogDiscoveryService(
             tables,
@@ -375,7 +375,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
             ValidTo = FixedNow.AddDays(30)
         };
         var consents = new TestInMemoryConsentRepository([consent], filterWindow: false);
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var options = new GatewayOptions { };
         var engine = new CatalogSearchEngine(
             new ConstantVectorGenerator(),
             Options.Create(new CatalogSearchOptions()),
@@ -455,7 +455,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
             ValidTo = FixedNow.AddDays(30)
         };
         var consents = new TestInMemoryConsentRepository([consent], filterWindow: false);
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var options = new GatewayOptions { };
         var engine = new CatalogSearchEngine(
             new ConstantVectorGenerator(),
             Options.Create(new CatalogSearchOptions()),

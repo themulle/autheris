@@ -152,7 +152,6 @@ public sealed class RowPolicyEvaluationTests
         {
             DataSources = new SqlDataSourceOptions
             {
-                RequireTenantColumn = false,
                 Connections = new Dictionary<string, DataSourceConnectionOptions>
                 {
                     ["source_a"] = new() { Provider = "PostgreSql", ConnectionString = "Host=stub;Database=db;" }

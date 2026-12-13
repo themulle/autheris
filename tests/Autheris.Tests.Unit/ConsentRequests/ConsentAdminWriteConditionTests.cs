@@ -33,7 +33,7 @@ public sealed class ConsentAdminWriteConditionTests
     private static readonly Guid UnknownSystemId = Guid.Parse("dddddddd-0000-0000-0000-000000001619");
 
     private static readonly ConsentWorkflowRoute StoredRoute = new(
-WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.Internal, null, 30, 14, true, "S-1-5-21-1001", FixedNow);
+"*", ConsentWorkflowMode.Internal, null, 30, 14, true, "S-1-5-21-1001", FixedNow);
 
     private static IConsentWorkflowAdminRepository AdminRepo(List<string> calls, ConsentWorkflowRoute? stored) =>
         NullFake.Create<IConsentWorkflowAdminRepository>((method, args) =>
@@ -73,7 +73,6 @@ WorkflowRouteScopeKind.Tenant, "*", ConsentWorkflowMode.Internal, null, 30, 14, 
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
             User = new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim("tenant_id", Tenant),
                 new Claim("sub", "S-1-5-21-1001"),
                 new Claim(ClaimTypes.Role, "GovernanceAdmin")
             ], "Test"))

@@ -91,8 +91,6 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
             [
                 new Claim(ClaimTypes.PrimarySid, userSid),
                 new Claim("sub", userSid),
-                new Claim("tid", tenant),
-                new Claim("tenant_id", tenant),
                 new Claim(ClaimTypes.Role, "DataAnalyst")
             ],
             "Bearer");
@@ -504,7 +502,7 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
     }
 
     private sealed class StubProcedureExecutionService(
-        Func<RegisteredProcedure, ClaimsPrincipal, TenantId, bool>? isVisible = null,
+        Func<RegisteredProcedure, ClaimsPrincipal, bool>? isVisible = null,
         Func<string, GovernedProcedureResult>? execute = null) : IProcedureExecutionService
     {
         public Task<GovernedProcedureResult> ExecuteAsync(
@@ -517,13 +515,13 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
                 : Task.FromResult(new GovernedProcedureResult([], [], 0, false, 0));
 
         public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default)
-            => Task.FromResult(isVisible?.Invoke(procedure, user, tenantId) ?? false);
+            => Task.FromResult(isVisible?.Invoke(procedure, user) ?? false);
     }
 
     private sealed class StubCatalogVisibilityService(params TableMetadata[] tables) : ICatalogVisibilityService
     {
         public ValueTask<CatalogVisibleSet> GetVisibleAsync(CatalogCaller caller, SchemaContractDefinition? contract = null, CancellationToken ct = default)
-            => ValueTask.FromResult(new CatalogVisibleSet(tables, CallerScope.Tenant, false));
+            => ValueTask.FromResult(new CatalogVisibleSet(tables, false));
 
         public ValueTask<CatalogVisibleRow?> FindVisibleAsync(CatalogCaller caller, TableIdentifier table, CancellationToken ct = default)
         {

@@ -32,7 +32,7 @@ public sealed class ProductNotificationTests
         var events = Events();
         events.Select(e => e.EventType).ShouldBe(
             [ProductEventTypes.Created, ProductEventTypes.Created, ProductEventTypes.Changed, ProductEventTypes.Retired], ignoreOrder: false);
-        events.ShouldAllBe(e => e.TenantId == ProductHarness.Tenant.Value && e.PayloadJson.Contains("definitionHash"));
+        events.ShouldAllBe(e => e.PayloadJson.Contains("definitionHash"));
         events.ShouldAllBe(e => !e.PayloadJson.Contains("SELECT", StringComparison.OrdinalIgnoreCase), "the payload is thin: no definition text");
         var created = _h.Audit.Entries.Single(e => e.EventType == AuditEventTypes.ProductCreated);
         created.DetailsJson.ShouldContain("\"baseOwnersNotified\":3");

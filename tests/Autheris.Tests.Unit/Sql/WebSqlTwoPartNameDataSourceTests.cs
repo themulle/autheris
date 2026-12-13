@@ -35,9 +35,7 @@ public sealed class WebSqlTwoPartNameDataSourceTests
     internal static ClaimsPrincipal CreateUser() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1"),
-                new Claim("tenant_id", Tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1")            ],
             "Test")));
 
     private static TableMetadata CreateTable(TableIdentifier id, string? sourceName = null) => new()

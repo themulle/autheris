@@ -117,7 +117,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
             context.Request.ContentType = "application/json";
             context.Response.Body = new MemoryStream();
             context.Features.Set(new AuditContext());
-            context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(tenant);
+            context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
             var security = SecurityPrincipalContext.FromPrincipal(principal);
             context.Items[SecurityPrincipalContext.ItemKey] = groups is null
                 ? security
@@ -140,7 +140,6 @@ public sealed class ProfileAssignmentDecisionEndpointTests
     private static ClaimsPrincipal CallerIn(string sid, params string[] roles) => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim("tenant_id", tenant),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete),
             .. roles.Select(r => new Claim(ClaimTypes.Role, r))
@@ -193,7 +192,6 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         body.ShouldContain("APPROVED");
         Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Approved);
         Stored(f).ApprovedBy.ShouldBe(Approver);
-        f.Cache.InvalidatedTenants.Count.ShouldBe(1);
         f.DecisionAudits.Single().EventType.ShouldBe(AuditEventTypes.ConsentApproved);
         context.Features.Get<AuditContext>()!.IsHandled.ShouldBeTrue();
     }
@@ -211,7 +209,6 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         body.ShouldContain("REJECTED");
         Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Rejected);
         Stored(f).RejectedBy.ShouldBe(Approver);
-        f.Cache.InvalidatedTenants.ShouldBeEmpty();
         var audit = f.DecisionAudits.Single();
         audit.EventType.ShouldBe(AuditEventTypes.ConsentDenied);
         audit.Decision.ShouldBe("ALLOW");
@@ -227,7 +224,6 @@ public sealed class ProfileAssignmentDecisionEndpointTests
 
         (await RunAsync(f, f.Context(Admin(Creator), ApproveBody))).Status.ShouldBe(StatusCodes.Status403Forbidden);
         Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
-        f.Cache.InvalidatedTenants.ShouldBeEmpty();
     }
 
     [Fact]
@@ -332,7 +328,6 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         (await RunAsync(f, f.Context(Admin(), ApproveBody))).Status.ShouldBe(StatusCodes.Status200OK);
 
         (await RunAsync(f, f.Context(Admin("S-1-5-21-OTHER"), ApproveBody))).Status.ShouldBe(StatusCodes.Status409Conflict);
-        f.Cache.InvalidatedTenants.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -602,7 +597,6 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
         Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
         Stored(f).ApprovedBy.ShouldBeNull();
-        f.Cache.InvalidatedTenants.ShouldBeEmpty();
         f.Audit.Entries.ShouldBeEmpty();
         var audit = context.Features.Get<AuditContext>()!;
         audit.Decision.ShouldBe("DENY");
@@ -621,7 +615,6 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
         Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
         Stored(f).RejectReason.ShouldBeNull();
-        f.Cache.InvalidatedTenants.ShouldBeEmpty();
     }
 
     [Fact]
@@ -654,7 +647,6 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         var entry = f.DecisionAudits.Single();
         entry.EventType.ShouldBe(expectedType);
         entry.ActorSid.Value.ShouldBe(Approver);
-        entry.TenantId.Value.ShouldBe(Tenant);
         entry.TargetTable.ShouldBe("sales.public.orders");
         using var json = System.Text.Json.JsonDocument.Parse(entry.DetailsJson);
         json.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal).ShouldBe(
@@ -727,7 +719,6 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         (await RunAsync(f, f.Context(Admin(), ApproveBody))).Status.ShouldBe(StatusCodes.Status409Conflict);
 
         f.Audit.Entries.ShouldBeEmpty();
-        f.Cache.InvalidatedTenants.Count.ShouldBe(1);
     }
 
     [Theory]

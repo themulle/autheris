@@ -103,7 +103,7 @@ public sealed class Batch5SecurityTestsA
         {
             new(ClaimTypes.NameIdentifier, callerSid),
             new("sub", callerSid),
-            new("tenant_id", tenant)
+            new("tenant_id")
         };
         foreach (var r in roles)
         {
@@ -448,9 +448,7 @@ public sealed class Batch5SecurityTestsA
                 BytesProduced: 1500));
 
             var userPrincipalA = new ClaimsPrincipal(new ClaimsIdentity([
-                new Claim(ClaimTypes.NameIdentifier, "user-a"),
-                new Claim("tenant_id", TenantA.Value)
-            ], "Bearer"));
+                new Claim(ClaimTypes.NameIdentifier, "user-a")            ], "Bearer"));
 
             // Act & Assert 1: Submitting a job for Tenant A must SUCCEED because Tenant A has 0 bytes used
             var descriptorA = await manager.SubmitJobAsync(
@@ -512,9 +510,7 @@ public sealed class Batch5SecurityTestsA
                 BytesProduced: 1500));
 
             var userPrincipalA = new ClaimsPrincipal(new ClaimsIdentity([
-                new Claim(ClaimTypes.NameIdentifier, "user-a"),
-                new Claim("tenant_id", TenantA.Value)
-            ], "Bearer"));
+                new Claim(ClaimTypes.NameIdentifier, "user-a")            ], "Bearer"));
 
             // While job has 1500 bytes, new submit should fail
             await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() =>

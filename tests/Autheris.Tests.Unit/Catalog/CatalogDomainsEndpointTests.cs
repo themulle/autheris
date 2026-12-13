@@ -25,7 +25,7 @@ public sealed class CatalogDomainsEndpointTests
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "orders", schema: "dbo"));
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "refunds", schema: "analytics"));
         var hiddenForeign = DiscoveryTestBuilder.MakeTable("foreign", "secret");
-        var options = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var options = Options.Create(new GatewayOptions { });
         var catalogService = new CatalogDiscoveryService(
             repo,
             new FakeAuditWriter(),
@@ -53,7 +53,7 @@ public sealed class CatalogDomainsEndpointTests
             CatalogCaller caller,
             Autheris.Application.Governance.Contracts.SchemaContractDefinition? contract = null,
             CancellationToken ct = default)
-            => ValueTask.FromResult(new CatalogVisibleSet(permittedTables, CallerScope.Tenant, isAdminView: false, allTables));
+            => ValueTask.FromResult(new CatalogVisibleSet(permittedTables, isAdminView: false, allTables));
 
         public ValueTask<CatalogVisibleRow?> FindVisibleAsync(CatalogCaller caller, TableIdentifier table, CancellationToken ct = default)
             => ValueTask.FromResult<CatalogVisibleRow?>(null);

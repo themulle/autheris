@@ -208,7 +208,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         {
             lock (Calls)
             {
-                Calls.Add((table, tenantId));
+                Calls.Add(table);
             }
 
             return Throw is { } ex ? throw ex : ValueTask.FromResult(StepUpTables.Contains(table));

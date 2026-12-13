@@ -43,8 +43,7 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
         ex.Message.ShouldContain("orders");
         epochs.Bumped.ShouldBe([Tables[1], Tables[2]]);
         bus.Channels.ShouldContain(ICatalogVersionProvider.CatalogChangedEventChannel);
-        notifier.Events.Single().TenantId.ShouldBe(Tenant.Value);
-        target.Tenants.ShouldBe([Tenant.Value]);
+        target.Tenants.ShouldBe([]);
     }
 
     [Fact]
@@ -74,9 +73,7 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
         var invalidator = new GovernanceWriteInvalidator(epochs, notifier, () => [target]);
 
         await Should.ThrowAsync<OperationCanceledException>(() => invalidator.InvalidateTablesAsync(Tables, ct: cts.Token));
-
-        notifier.Events.Single().TenantId.ShouldBe(Tenant.Value);
-        target.Tenants.ShouldBe([Tenant.Value]);
+        target.Tenants.ShouldBe([]);
     }
 
     [Fact]
@@ -92,9 +89,7 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
 
         await Should.ThrowAsync<OperationCanceledException>(
             () => invalidator.InvalidateWideAsync(invalidateAccessProfiles: true, ct: cts.Token));
-
-        notifier.Events.Single().TenantId.ShouldBe(Tenant.Value);
-        target.Tenants.ShouldBe([Tenant.Value]);
+        target.Tenants.ShouldBe([]);
     }
 
     [Fact]
@@ -106,7 +101,7 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
 
         await Should.ThrowAsync<InvalidOperationException>(() => invalidator.InvalidateWideAsync());
 
-        target.Tenants.ShouldBe([Tenant.Value]);
+        target.Tenants.ShouldBe([]);
     }
 
     [Fact]

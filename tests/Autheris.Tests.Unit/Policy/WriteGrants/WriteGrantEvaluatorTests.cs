@@ -32,7 +32,7 @@ public sealed class WriteGrantEvaluatorTests
         var claims = new List<Claim>();
         var sid = userSid ?? UserSid;
         claims.Add(new Claim(ClaimTypes.PrimarySid, sid.Value));
-        claims.Add(new Claim("tenant_id", TestTenant.Value));
+        claims.Add(new Claim("tenant_id"));
 
         if (groupResolution.HasValue)
         {
@@ -623,7 +623,7 @@ public sealed class WriteGrantEvaluatorTests
             var subjectSet = subjects.ToHashSet();
             IReadOnlyList<Consent> result = _consents
                 .Where(c => c.TableIdentifier.Equals(table) &&
-                            (tenantId == null || c.TenantId == tenantId.Value) &&
+                            (true) &&
                             c.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
                             c.GranteeSid.HasValue && subjectSet.Contains(c.GranteeSid.Value))
                 .ToList();

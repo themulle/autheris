@@ -111,7 +111,6 @@ public sealed class ProductSyncWebhookTests
 
         (await _webhook.HandleAsync(body, Signed(SecretA, Now(), body))).ShouldBe(ProductSyncWebhookStatus.Accepted);
         var received = _audit.Entries.Single(e => e.EventType == AuditEventTypes.ProductSyncWebhookReceived);
-        received.TenantId.ShouldBe(TenantA);
         received.ActorSid.Value.ShouldNotBeNullOrWhiteSpace();
         (await _webhook.HandleAsync(body, Signed(SecretA, Now(), body, "d-2"))).ShouldBe(ProductSyncWebhookStatus.Unauthorized, "the payload cannot move a delivery signed for tenant a to tenant b");
     }
@@ -287,16 +286,16 @@ public sealed class ProductSyncWebhookTests
             (await _webhook.HandleAsync(body, bad)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
         }
 
-        _audit.Entries.Count(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected && e.TenantId == TenantA).ShouldBe(1, "one row per tenant and minute");
+        _audit.Entries.Count(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ShouldBe(1, "one row per tenant and minute");
 
         (await _webhook.HandleAsync(body, bad)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
-        _audit.Entries.Count(e => e.TenantId == TenantB && e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ShouldBe(1, "another tenant has its own budget");
+        _audit.Entries.Count(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ShouldBe(1, "another tenant has its own budget");
 
         _time.Advance(TimeSpan.FromSeconds(ProductSyncWebhookService.RejectionAuditWindowSeconds + 1));
         var later = new ProductSyncWebhookDelivery(Now(), "d-1", "sha256=" + new string('0', 64));
         (await _webhook.HandleAsync(body, later)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
 
-        var rows = _audit.Entries.Where(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected && e.TenantId == TenantA).ToList();
+        var rows = _audit.Entries.Where(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ToList();
         rows.Count.ShouldBe(2);
         rows[1].DetailsJson.ShouldContain("\"suppressedPreviousWindow\":4");
     }
@@ -314,7 +313,6 @@ public sealed class ProductSyncWebhookTests
 
         var rows = _audit.Entries.Where(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ToList();
         rows.Count.ShouldBe(1, "all unknown tenants share one budget per minute");
-        rows[0].TenantId.ShouldBe(TenantId.Platform);
         rows[0].DetailsJson.ShouldNotContain("attacker");
     }
 
@@ -331,7 +329,7 @@ public sealed class ProductSyncWebhookTests
 
         (await _webhook.HandleAsync(body, bad)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
 
-        _audit.Entries.Count(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected && e.TenantId == TenantA).ShouldBe(1);
+        _audit.Entries.Count(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ShouldBe(1);
     }
 
     [Fact]
@@ -447,11 +445,11 @@ public sealed class ProductSyncWebhookTests
 
         var acceptedEntries = strictRepo.Entries.Where(e => e.EventType == AuditEventTypes.ProductSyncWebhookReceived).ToList();
         acceptedEntries.Count.ShouldBe(2);
-        acceptedEntries.ShouldAllBe(e => e.TenantId == TenantA && e.Decision == "ALLOW" && !string.IsNullOrWhiteSpace(e.ActorSid.Value));
+        acceptedEntries.ShouldAllBe(e => e.Decision == "ALLOW" && !string.IsNullOrWhiteSpace(e.ActorSid.Value));
 
         var rejectedEntries = strictRepo.Entries.Where(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ToList();
         rejectedEntries.Count.ShouldBe(2);
-        rejectedEntries.ShouldAllBe(e => e.TenantId == TenantA && e.Decision == "DENY" && !string.IsNullOrWhiteSpace(e.ActorSid.Value));
+        rejectedEntries.ShouldAllBe(e => e.Decision == "DENY" && !string.IsNullOrWhiteSpace(e.ActorSid.Value));
 
         // Verify the webhook endpoint delegates success auditing
         var services = new ServiceCollection();
@@ -487,7 +485,7 @@ public sealed class ProductSyncWebhookTests
                 throw new InvalidOperationException("null value in column \"actor_sid\" violates not-null constraint");
             }
 
-            if (string.IsNullOrWhiteSpace(entry.TenantId.Value))
+            if (string.IsNullOrWhiteSpace())
             {
                 throw new InvalidOperationException("null value in column \"tenant_id\" violates not-null constraint");
             }

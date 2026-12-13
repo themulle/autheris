@@ -74,9 +74,8 @@ public sealed class WebSocketClaimsTransformationTests
             new("sub", sub)
         };
 
-        if (tenantId != null)
         {
-            claims.Add(new Claim("tenant_id", tenantId));
+            claims.Add(new Claim("tenant_id"));
         }
 
         if (additionalClaims != null)
@@ -111,7 +110,7 @@ public sealed class WebSocketClaimsTransformationTests
         var corpRealm = new IdentityRealm(
             "corp-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             groupSource: RealmGroupSource.Token,
             issuers: new[] { issuer });
         var realmRegistry = new FakeIdentityRealmRegistry(corpRealm);
@@ -147,7 +146,7 @@ public sealed class WebSocketClaimsTransformationTests
         var resolverRealm = new IdentityRealm(
             "resolver-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             groupSource: RealmGroupSource.Resolver,
             issuers: new[] { issuer });
         var realmRegistry = new FakeIdentityRealmRegistry(resolverRealm);
@@ -240,7 +239,6 @@ public sealed class WebSocketClaimsTransformationTests
             {
                 ["tenant-realm"] = new()
                 {
-                    FixedTenantId = "tenant-xyz"
                 }
             }
         });

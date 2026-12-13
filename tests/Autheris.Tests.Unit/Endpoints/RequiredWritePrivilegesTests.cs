@@ -241,7 +241,6 @@ public sealed class RequiredWritePrivilegesTests
         User = new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-CALLER"),
-                new Claim("tenant_id", Tenant),
                 new Claim(ClaimTypes.Role, role)
             ],
             "TestAuth")),
@@ -281,7 +280,7 @@ public sealed class RequiredWritePrivilegesTests
         public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default) => Task.FromResult(false);
         public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default)
         {
-            var items = consents.Where(c => c.TenantId == query.Tenant).Take(query.EffectivePageSize).ToList();
+            var items = consents.Where(c => true).Take(query.EffectivePageSize).ToList();
             return Task.FromResult(new ConsentPage(items, null));
         }
         public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => Task.CompletedTask;

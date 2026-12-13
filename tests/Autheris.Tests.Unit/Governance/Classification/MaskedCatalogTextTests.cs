@@ -142,7 +142,7 @@ public sealed partial class MaskedCatalogTextTests
             }
         }
 
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var options = new GatewayOptions { };
         var maskProvider = new SqlDataMaskingProvider(Options.Create(options), new FakeClassificationSecretProvider(), timeProvider: time);
         var resolver = new ClassificationAccessResolver(maskProvider, classStore, time);
         var rowFactory = new RowPolicyFactory(new PolicyPredicateRenderer());
@@ -189,7 +189,7 @@ public sealed partial class MaskedCatalogTextTests
             new FakeDiscoveryOwnershipRepository(),
             artifactStore,
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(discoveryOptions ?? new CatalogDiscoveryOptions()),
             classificationRepository: classStore);
     }
@@ -222,7 +222,7 @@ public sealed partial class MaskedCatalogTextTests
                 new TestInMemoryConsentRepository(consents, filterWindow: false),
                 new FakeMcpGatewayExecution(),
                 new FakeMcpAuditRepo(),
-                options: Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options(), Mcp = new McpOptions { Enabled = true } }),
+                options: Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } }),
                 discoveryService: discovery);
             var desc = await mcp.DescribeDatasetAsync(principal, "crm.dbo.customers", language: null, brief: channel == "mcp-brief");
             var ssn = desc.Columns.Single(c => c.Name == "ssn");
@@ -283,7 +283,7 @@ public sealed partial class MaskedCatalogTextTests
             new TestInMemoryConsentRepository(consents, filterWindow: false),
             new FakeMcpGatewayExecution(),
             new FakeMcpAuditRepo(),
-            options: Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options(), Mcp = new McpOptions { Enabled = true } }),
+            options: Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } }),
             discoveryService: discovery);
         var desc = await mcp.DescribeDatasetAsync(principal, "crm.dbo.customers", language: null, brief: false);
 
@@ -373,7 +373,7 @@ public sealed partial class MaskedCatalogTextTests
         var classStore = await HiddenRuleStoreAsync();
         var tables = new FakeDiscoveryTableRepository { Tables = { table } };
         var consentRepo = new TestInMemoryConsentRepository(consents, filterWindow: false);
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var options = new GatewayOptions { };
         var service = new CatalogDiscoveryService(
             tables,
             new FakeAuditWriter(),
@@ -403,7 +403,7 @@ public sealed partial class MaskedCatalogTextTests
         var discovery = CreateDiscovery(table, policy, classStore, consents);
         var principal = DiscoveryTestBuilder.User(UserSid.Value);
 
-        var opts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options(), Mcp = new McpOptions { Enabled = true } });
+        var opts = Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } });
         var golden = new GoldenQueryService(opts, NullLogger<GoldenQueryService>.Instance);
         golden.RegisterGoldenQuery(new GoldenQuery("q-ssn", "crm", "customers", "Lookup SSN", "Selects SSN", "SELECT id, ssn FROM crm.dbo.customers", null, [], FixedNow));
         golden.RegisterGoldenQuery(new GoldenQuery("q-safe", "crm", "customers", "List IDs", "Selects ID only", "SELECT id FROM crm.dbo.customers", null, [], FixedNow));
@@ -608,7 +608,7 @@ public sealed partial class MaskedCatalogTextTests
         }
 
         // 3. MCP describe_dataset (full & brief), list_datasets, and examples
-        var opts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options(), Mcp = new McpOptions { Enabled = true } });
+        var opts = Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } });
         var golden = new GoldenQueryService(opts, NullLogger<GoldenQueryService>.Instance);
         golden.RegisterGoldenQuery(new GoldenQuery("q-ssn", "crm", "customers", "Lookup SSN", "Selects SSN", "SELECT id, ssn FROM crm.dbo.customers", null, [], FixedNow));
         golden.RegisterGoldenQuery(new GoldenQuery("q-safe", "crm", "customers", "List IDs", "Selects ID only", "SELECT id FROM crm.dbo.customers", null, [], FixedNow));

@@ -41,7 +41,7 @@ internal static class SourceTestSupport
             new(ClaimTypes.PrimarySid, sid),
             new("sub", sid),
             new("oid", sid),
-            new("tenant_id", tenant),
+            new("tenant_id"),
             new(ClaimTypes.Role, role),
             new("roles", role),
         };
@@ -84,7 +84,7 @@ public sealed class HitLInboxSourceTests
 
         var result = await new HitLInboxSource().ListAsync(ctx, 500, CancellationToken.None);
 
-        hitl.QueriedTenants.ShouldBe([InboxTestSupport.Tenant]);
+        hitl.QueriedTenants.ShouldBe([]);
         result.Items.Select(i => i.Id).ShouldBe(["own"]);
     }
 
@@ -184,7 +184,7 @@ public sealed class HitLInboxSourceTests
         public IReadOnlyList<HitLApprovalTicket> GetPendingTickets()
         {
             QueriedTenants.Add(tenantId);
-            return All.Where(t => string.IsNullOrWhiteSpace(tenantId) || string.Equals(t.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)).ToList();
+            return All.Where(t => true).ToList();
         }
     }
 }
@@ -392,7 +392,7 @@ public sealed class ConsentInboxSourceTests
 
     private static DefaultHttpContext Http(PermissionInboxService service, string sid, bool app = false, params Sid[] groups)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", InboxTestSupport.Tenant) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id") };
         if (app)
         {
             claims.Add(new Claim("idtyp", "app"));

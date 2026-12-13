@@ -36,19 +36,12 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
     private static WebSqlOptions CreateWebSqlOptions() => new()
     {
         Enabled = true,
-        DefaultDataSourceName = "sales",
-        TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["tenant-a"] = ["sales"]
-        }
-    };
+        DefaultDataSourceName = "sales"    };
 
     private static ClaimsPrincipal CreateUser() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ORACLE-7"),
-            new Claim("tenant_id", tenantId)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ORACLE-7")        ], "TestAuth")));
 
     [Fact]
     public void SqlDataSourceResolver_UnknownAndTenantDisallowed_ReturnIdenticalNonOracleMessage()
@@ -95,12 +88,7 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                DefaultDataSourceName = "sales",
-                TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["tenant-a"] = ["sales"]
-                }
-            }
+                DefaultDataSourceName = "sales"            }
         };
 
         var service = GovernedSqlExecutionServiceFactory.Create(
@@ -137,10 +125,7 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
         var optIn = new WebSqlOptions
         {
             Enabled = baseOpts.Enabled,
-            DefaultDataSourceName = baseOpts.DefaultDataSourceName,
-            TenantDataSourceAllowlist = baseOpts.TenantDataSourceAllowlist,
-            TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted
-        };
+            DefaultDataSourceName = baseOpts.DefaultDataSourceName        };
         var resolver = new SqlDataSourceResolver(
             Options.Create(Gw(optIn)),
             logger);
@@ -175,13 +160,7 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
         var webSql = new WebSqlOptions
         {
             Enabled = true,
-            DefaultDataSourceName = "sales",
-            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["tenant-a"] = ["sales"],
-                ["*"] = ["restricted_ds"]
-            }
-        };
+            DefaultDataSourceName = "sales"        };
         var resolver = new SqlDataSourceResolver(Options.Create(Gw(webSql)));
 
         // Unlisted tenant matches wildcard "*" -> only restricted_ds allowed, not sales

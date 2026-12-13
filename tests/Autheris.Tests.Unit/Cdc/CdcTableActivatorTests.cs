@@ -122,9 +122,7 @@ public sealed class CdcTableActivatorTests
     public async Task RequiredTenantColumnMissing_IsTenantColumnMissing_UnlessExempt()
     {
         var h = new CdcProducerHarness(requireTenantColumn: true);
-        (await h.Activator.EnsureActiveAsync(Settings(h))).Code.ShouldBe(CdcActivationCodes.TenantColumnMissing);
-
-        h.Options.DataSources.TenantColumnExemptTables.Add("dbo.invoices");
+        (await h.Activator.EnsureActiveAsync(Settings(h))).Code.ShouldBe();
         h.Activator.Invalidate();
         (await h.Activator.EnsureActiveAsync(Settings(h))).IsActive.ShouldBeTrue();
     }

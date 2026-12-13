@@ -37,7 +37,6 @@ public sealed class FederationTests
                 EnableZeroTrustContextForwarding = true,
                 SigningKey = "test-federation-signing-key-32bytes!!",
                 SubjectHeaderName = "X-Gateway-Subject",
-                TenantHeaderName = "X-Tenant-ID",
                 RolesHeaderName = "X-Gateway-Roles"
             }
         });

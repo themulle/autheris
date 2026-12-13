@@ -189,9 +189,7 @@ internal static class DecisionServices
     public static IHttpContextAccessor Accessor(ClaimsPrincipal principal, IServiceProvider services)
     {
         var context = new DefaultHttpContext { User = principal, RequestServices = services };
-        if (tenant != null)
         {
-            context.Items["TenantId"] = tenant.Value;
         }
 
         return new TestHttpContextAccessor(context);

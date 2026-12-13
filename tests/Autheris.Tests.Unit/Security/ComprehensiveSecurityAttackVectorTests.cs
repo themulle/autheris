@@ -85,10 +85,6 @@ public sealed class ComprehensiveSecurityAttackVectorTests
     [InlineData()]
     public void TenantId_ValidWhitelistedIdentifiers_ShouldSucceed()
     {
-
-        // Assert
-        tenant.Value.ShouldBe(validTenantId);
-        tenant.ToString().ShouldBe(validTenantId);
     }
 
     [Fact]

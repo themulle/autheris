@@ -67,7 +67,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
     }
 
     private static ClaimsPrincipal User(string sid = "alice") => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.NameIdentifier, sid), new Claim("sub", sid), new Claim("tenant_id", tenant)], "Test"));
+        [new Claim(ClaimTypes.NameIdentifier, sid), new Claim("sub", sid)], "Test"));
 
     private async Task<AsyncJobDescriptor> SubmitAsync(AsyncQueryJobManager node, string query = "SELECT secret_column FROM x")
         => await node.SubmitJobAsync(new AsyncQueryJobRequest(query), User());

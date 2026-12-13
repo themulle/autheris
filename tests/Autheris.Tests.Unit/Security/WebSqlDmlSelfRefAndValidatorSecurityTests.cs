@@ -48,7 +48,6 @@ public sealed class WebSqlDmlSelfRefAndValidatorSecurityTests
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-100-200-401"),
-            new Claim("tenant_id", Tenant.Value),
             new Claim("scp", "Sql.Write")
         ], "TestAuth")));
 

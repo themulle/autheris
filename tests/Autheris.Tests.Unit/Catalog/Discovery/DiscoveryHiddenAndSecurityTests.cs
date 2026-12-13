@@ -57,7 +57,7 @@ public sealed class DiscoveryHiddenAndSecurityTests
         var catalogAppService = new CatalogDiscoveryService(
             repo,
             audit,
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             logger: NullLogger<CatalogDiscoveryService>.Instance,
             discoveryService: discovery);
 

@@ -67,7 +67,7 @@ public sealed class ConnectorSecurityAttestationTests
 
     private static ConnectorSessionContext CreateSession(TableAccessDecision decision) => new(
         Principal: PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"), new Claim("tenant_id", Tenant.Value)],
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")],
             "TestAuth"))),
         AccessDecision: decision,
         ProjectedColumns: ["id", "region", "email"],
@@ -271,9 +271,7 @@ public sealed class ConnectorSecurityAttestationTests
 
         var user = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"),
-            new Claim("tenant_id", Tenant.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")        ], "TestAuth")));
 
         var page = await service.ExecuteTablePageAsync(user, OrdersId, new TablePageRequest(10, 0));
 

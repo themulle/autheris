@@ -42,7 +42,6 @@ public sealed class GroupOverageFailClosedTests
     private static IdentityRealm EntraTokenRealm() => new(
         "entra-token",
         IdentityRealmKind.EntraWorkforce,
-        TenantBindingSpecification.Fixed(),
         RealmGroupSource.Token,
         RealmProvisioningMode.None,
         issuers: ["https://login.microsoftonline.com/tenant/v2.0"]);
@@ -50,7 +49,6 @@ public sealed class GroupOverageFailClosedTests
     private static IdentityRealm ResolverRealm(params string[] chain) => new(
         "entra-resolver",
         IdentityRealmKind.EntraWorkforce,
-        TenantBindingSpecification.Fixed(),
         RealmGroupSource.Resolver,
         RealmProvisioningMode.None,
         issuers: ["https://login.microsoftonline.com/tenant/v2.0"],

@@ -41,9 +41,7 @@ public sealed class AstCompilerBindLimitTests
             {
                 RowFilters = policies,
                 Masks = policies,
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
     }
 

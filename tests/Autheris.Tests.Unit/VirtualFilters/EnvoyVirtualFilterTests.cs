@@ -29,7 +29,7 @@ public sealed class EnvoyVirtualFilterTests
     }
 
     private static ClaimsPrincipal Caller(string sid) => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", MandatoryRowFilterResolverTests.Tenant.Value)], "MeshTls"));
+        [new Claim(ClaimTypes.PrimarySid, sid)], "MeshTls"));
 
     // The path /api/v1/air1 addresses the table default.public.air1 (ExtractResourceFromPath).
     private static VirtualFilterAccessProfile DavidProfile(string scope = "default.*.*") =>

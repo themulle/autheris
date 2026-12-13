@@ -49,7 +49,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", tenant.Value)
+            new("tenant_id")
         };
         foreach (var role in roles)
         {

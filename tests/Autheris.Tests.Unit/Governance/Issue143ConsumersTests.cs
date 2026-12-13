@@ -172,7 +172,7 @@ public sealed class Issue143ConsumersTests
             consentResolution: new ConsentResolutionService(null, resolverPolicy),
             restrictedScopes: analysisPolicy);
         var simulator = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-AUDITOR"), new Claim("tenant_id", Tenant), new Claim(ClaimTypes.Role, "governance:simulate")], "MCP"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-AUDITOR"), new Claim(ClaimTypes.Role, "governance:simulate")], "MCP"));
         return service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id, grade FROM sales.public.orders", name: "q")], simulator, Principal());
     }
 

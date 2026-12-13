@@ -22,14 +22,14 @@ internal sealed class InMemoryDataProductRepository : IDataProductRepository, IO
     public Task<DataProduct?> GetProductAsync(string schema, string name, CancellationToken ct = default)
     {
         GetProductCalls++;
-        return Task.FromResult(_products.GetValueOrDefault((tenant.Value, schema, name)));
+        return Task.FromResult(_products.GetValueOrDefault((schema, name)));
     }
 
     public Task<DataProduct?> GetProductByIdAsync(Guid productId, CancellationToken ct = default) =>
-        Task.FromResult(_products.Values.FirstOrDefault(p => p.Tenant == tenant && p.Id == productId));
+        Task.FromResult(_products.Values.FirstOrDefault(p => p.Id == productId));
 
     public Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<DataProduct>>(_products.Values.Where(p => p.Tenant == tenant)
+        Task.FromResult<IReadOnlyList<DataProduct>>(_products.Values.Where(p => true)
             .OrderBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal)
             .Where(p => afterKey is null || string.CompareOrdinal($"{p.Schema}/{p.Name}", afterKey) > 0).Take(limit).ToList());
 
@@ -37,7 +37,7 @@ internal sealed class InMemoryDataProductRepository : IDataProductRepository, IO
     {
         var ordered = _products.Values.Where(p => p.Kind == DataProductKind.View && p.Load.Mode == LoadMode.Schedule && p.Status != DataProductStatus.Retired)
             .OrderBy(p => p.Tenant.Value, StringComparer.Ordinal).ThenBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal);
-        var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Tenant.Value}/{p.Schema}/{p.Name}", $"{after.Tenant.Value}/{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
+        var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Tenant.Value}/{p.Schema}/{p.Name}", $"{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
         return Task.FromResult<IReadOnlyList<DataProduct>>(page);
     }
 
@@ -45,25 +45,25 @@ internal sealed class InMemoryDataProductRepository : IDataProductRepository, IO
     {
         var ordered = _products.Values.Where(p => p.Kind == DataProductKind.View && p.Load.Mode == LoadMode.OnDemand && p.Status != DataProductStatus.Retired)
             .OrderBy(p => p.Tenant.Value, StringComparer.Ordinal).ThenBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal);
-        var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Tenant.Value}/{p.Schema}/{p.Name}", $"{after.Tenant.Value}/{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
+        var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Tenant.Value}/{p.Schema}/{p.Name}", $"{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
         return Task.FromResult<IReadOnlyList<DataProduct>>(page);
     }
 
     public Task<ProductWriteOutcome> CreateProductAsync(DataProduct product, DataProductVersion firstRevision, CancellationToken ct = default)
     {
-        var key = (product.Tenant.Value, product.Schema, product.Name);
+        var key = (product.Schema, product.Name);
         if (!_products.TryAdd(key, product))
         {
             return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.AlreadyExists));
         }
 
-        _versions[(product.Tenant.Value, product.Id)] = [firstRevision];
+        _versions[product.Id] = [firstRevision];
         return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.Created, product));
     }
 
     public Task<ProductWriteOutcome> ReplaceProductAsync(DataProduct product, int expectedVersion, DataProductVersion? definitionRevision, CancellationToken ct = default)
     {
-        var key = (product.Tenant.Value, product.Schema, product.Name);
+        var key = (product.Schema, product.Name);
         if (!_products.TryGetValue(key, out var current))
         {
             return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.NotFound));
@@ -78,25 +78,25 @@ internal sealed class InMemoryDataProductRepository : IDataProductRepository, IO
         _products[key] = stored;
         if (definitionRevision is not null)
         {
-            _versions[(product.Tenant.Value, product.Id)].Add(definitionRevision with { Version = stored.Version });
+            _versions[product.Id].Add(definitionRevision with { Version = stored.Version });
         }
 
         return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.Replaced, stored));
     }
 
     public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(Guid productId, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<DataProductVersion>>(_versions.GetValueOrDefault((tenant.Value, productId)) ?? []);
+        Task.FromResult<IReadOnlyList<DataProductVersion>>(_versions.GetValueOrDefault(productId) ?? []);
 
     public Task<bool> DeleteCreatedProductAsync(Guid productId, int expectedVersion, CancellationToken ct = default)
     {
-        var match = _products.FirstOrDefault(kv => kv.Key.Tenant == tenant.Value && kv.Value.Id == productId && kv.Value.Version == expectedVersion && kv.Value.Status != DataProductStatus.Retired);
+        var match = _products.FirstOrDefault(kv => kv.Value.Id == productId && kv.Value.Version == expectedVersion && kv.Value.Status != DataProductStatus.Retired);
         if (match.Value is null)
         {
             return Task.FromResult(false);
         }
 
         _products.Remove(match.Key);
-        _versions.Remove((tenant.Value, productId));
+        _versions.Remove(productId);
         return Task.FromResult(true);
     }
 
@@ -110,14 +110,14 @@ internal sealed class InMemoryDataProductRepository : IDataProductRepository, IO
             throw new InvalidOperationException("product store down");
         }
 
-        var key = (tenant.Value, previous.Schema, previous.Name);
+        var key = (previous.Schema, previous.Name);
         if (!_products.TryGetValue(key, out var current) || current.Id != previous.Id || current.Version != expectedVersion)
         {
             return Task.FromResult(false);
         }
 
         _products[key] = previous with { };
-        if (removeVersion is { } versionToDelete && _versions.TryGetValue((tenant.Value, previous.Id), out var list))
+        if (removeVersion is { } versionToDelete && _versions.TryGetValue(previous.Id, out var list))
         {
             list.RemoveAll(v => v.Version == versionToDelete);
         }

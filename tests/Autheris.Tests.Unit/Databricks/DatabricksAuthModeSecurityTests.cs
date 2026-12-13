@@ -292,11 +292,6 @@ public sealed class DatabricksAuthModeSecurityTests
             {
                 Mode = DatabricksAuthMode.Pat,
                 PatRef = "kv://global-pat",
-                Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions>
-                {
-                    ["tenant-a"] = new() { PatRef = "kv://pat-a" },
-                    ["tenant-b"] = new() { PatRef = "kv://pat-b" }
-                },
                 FallbackToGlobalPrincipal = false
             }
         };
@@ -336,7 +331,6 @@ public sealed class DatabricksAuthModeSecurityTests
             {
                 Mode = db.Auth.Mode,
                 PatRef = db.Auth.PatRef,
-                Tenants = db.Auth.Tenants,
                 FallbackToGlobalPrincipal = true
             }
         };
@@ -364,10 +358,6 @@ public sealed class DatabricksAuthModeSecurityTests
             {
                 Mode = DatabricksAuthMode.Pat,
                 PatRef = "kv://global-pat",
-                Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions>
-                {
-                    ["tenant-a"] = new() { PatRef = "kv://pat-a" }
-                },
                 FallbackToGlobalPrincipal = false
             }
         };
@@ -381,10 +371,6 @@ public sealed class DatabricksAuthModeSecurityTests
                 Mode = DatabricksAuthMode.OAuthM2M,
                 ClientId = "global-sp",
                 ClientSecretRef = "kv://global-sp-secret",
-                Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions>
-                {
-                    ["tenant-a"] = new() { ClientId = "sp-a", ClientSecretRef = "kv://sp-a-secret" }
-                },
                 FallbackToGlobalPrincipal = false
             }
         };
@@ -404,10 +390,10 @@ public sealed class DatabricksAuthModeSecurityTests
         using var http = new System.Net.Http.HttpClient(handler);
         var provider = new DatabricksOboTokenProvider(http, null, vault, Env("Production"), new DatabricksTokenCache());
 
-        var patResolveEx = Should.Throw<DatabricksProviderException>(() => DatabricksOboTokenProvider.ResolvePrincipal(patDb, blankTenant));
+        var patResolveEx = Should.Throw<DatabricksProviderException>(() => DatabricksOboTokenProvider.ResolvePrincipal(patDb));
         patResolveEx.Code.ShouldBe(DatabricksErrorCodes.Configuration);
 
-        var m2mResolveEx = Should.Throw<DatabricksProviderException>(() => DatabricksOboTokenProvider.ResolvePrincipal(m2mDb, blankTenant));
+        var m2mResolveEx = Should.Throw<DatabricksProviderException>(() => DatabricksOboTokenProvider.ResolvePrincipal(m2mDb));
         m2mResolveEx.Code.ShouldBe(DatabricksErrorCodes.Configuration);
 
         // AcquireTokenAsync with null DelegationContext must also fail closed without falling back to the global principal.
@@ -427,7 +413,6 @@ public sealed class DatabricksAuthModeSecurityTests
             {
                 Mode = DatabricksAuthMode.Pat,
                 PatRef = "kv://global-pat",
-                Tenants = patDb.Auth.Tenants,
                 FallbackToGlobalPrincipal = true
             }
         };

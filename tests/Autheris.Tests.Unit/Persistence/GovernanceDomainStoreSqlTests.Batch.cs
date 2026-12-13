@@ -36,7 +36,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         var batchCommands = conn.Commands.Where(static c => c.CommandText.StartsWith(GovernanceDomainStore.GetProtectionBatchSqlPrefix, StringComparison.Ordinal)).ToList();
         batchCommands.Count.ShouldBe(2);
         batchCommands.ShouldAllBe(c => c.CommandText.EndsWith(GovernanceDomainStore.GetProtectionBatchSqlSuffix, StringComparison.Ordinal));
-        batchCommands.ShouldAllBe(c => c.Parameters.Any(p => p.Name == "@tenantId" && Equals(p.Value, TenantA.Value)));
+        batchCommands.ShouldAllBe(c => c.Parameters.Any(p => p.Name == "@tenantId" && Equals(p.Value)));
         batchCommands.Sum(static c => c.Parameters.Count(static p => p.Name.StartsWith("@tid", StringComparison.Ordinal))).ShouldBe(501);
         batchCommands.ShouldAllBe(c => !c.CommandText.Contains('\''));
 
@@ -86,7 +86,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         result[unassigned].IsValid.ShouldBeTrue();
 
         conn.Commands.ShouldContain(c => c.CommandText == GovernanceDomainStore.GetUnassignedContainerSql
-            && c.Parameters.Any(p => p.Name == "@tenantId" && Equals(p.Value, TenantA.Value)));
+            && c.Parameters.Any(p => p.Name == "@tenantId" && Equals(p.Value)));
     }
 
     [Theory]

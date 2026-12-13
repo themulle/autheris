@@ -92,7 +92,7 @@ public sealed class ConsentCacheInvalidationScopeTests
         await notifier.NotifyAsync(new GovernanceChangeEvent(1, null, clock.GetUtcNow()));
 
         // Every InvalidateTenant run increments the tenant's cluster generation once.
-        redis.HashValue("t1097:consent:gen", TenantA.Value).ShouldBe(1);
+        redis.HashValue("t1097:consent:gen").ShouldBe(1);
         (await node.GetCachedDecisionAsync(User, Orders)).ShouldBeNull();
     }
 

@@ -56,7 +56,6 @@ public sealed class ConnectionEnforcementModePropagationTests
 
     private static GatewayOptions OptionsWithConnectionMode(EnforcementMode mode) => new()
     {
-        Tenancy = TenancyShape.Multi.Options(),
         DataSources = new SqlDataSourceOptions
         {
             Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)

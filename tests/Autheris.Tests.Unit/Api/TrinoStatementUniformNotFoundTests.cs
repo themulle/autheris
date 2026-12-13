@@ -25,7 +25,7 @@ public class TrinoStatementUniformNotFoundTests
             .ThrowsAsync(new System.Security.SecurityException("Cross-tenant access forbidden."));
 
         var context = new DefaultHttpContext();
-        context.User = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "user-1")], "TestAuth"));
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user-1")], "TestAuth"));
         context.Response.Body = new MemoryStream();
 
         await TrinoProtocolEndpoints.HandleTrinoPoll("stmt-foreign-tenant", 0, context, statementManager, NullLoggerFactory.Instance);
@@ -44,7 +44,7 @@ public class TrinoStatementUniformNotFoundTests
             .ThrowsAsync(new System.Security.SecurityException("Cross-tenant access forbidden."));
 
         var context = new DefaultHttpContext();
-        context.User = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "user-1")], "TestAuth"));
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user-1")], "TestAuth"));
         context.Request.Headers["X-Trino-User"] = "user-1";
 
         await TrinoProtocolEndpoints.HandleTrinoCancel("stmt-foreign-tenant", 0, context, statementManager);

@@ -63,8 +63,8 @@ public sealed class AsyncJobListEndpointTests : IDisposable
     {
         var services = new ServiceCollection().AddLogging().AddGatewayHttpJson().AddSingleton<IListCursorCodec>(Codec).BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
-        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", tenant)], "test"));
-        ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(tenant);
+        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid)], "test"));
+        ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         var values = new Dictionary<string, StringValues>(StringComparer.Ordinal);
         foreach (var group in query.GroupBy(q => q.Key, StringComparer.Ordinal))
         {

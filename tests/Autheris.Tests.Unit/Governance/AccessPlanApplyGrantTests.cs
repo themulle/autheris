@@ -105,7 +105,6 @@ public sealed class AccessPlanApplyGrantTests
         var consent = _created.ShouldHaveSingleItem();
         consent.Effect.ShouldBe(ConsentEffect.Allow);
         consent.GranteeSid!.Value.Value.ShouldBe(Grantee);
-        consent.TenantId.Value.ShouldBe(Tenant);
         consent.TableIdentifier.ShouldBe(new TableIdentifier("sales", "public", "orders"));
         consent.ColumnRules.ShouldHaveSingleItem().ColumnName.ShouldBe("id");
         consent.ColumnRules[0].AccessLevel.ShouldBe(ColumnAccessLevel.Clear);

@@ -48,7 +48,6 @@ public sealed class WebhookDeliveryClientTests
         Id: "row-1",
         Source: WebhookSubscriptionSource.Configured,
         SubscriptionId: "sub-1",
-        EventTenantId: tenant,
         EventId: eventId,
         EventType: "autheris.cdc.insert",
         EventSource: "/autheris/cdc/t",

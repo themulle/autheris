@@ -41,7 +41,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", TenantA.Value),
+            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -52,7 +52,6 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };
         context.Items[SecurityPrincipalContext.ItemKey] = sec;
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = TenantA;
         if (ifMatch is not null)
         {
             context.Request.Headers.IfMatch = ifMatch;

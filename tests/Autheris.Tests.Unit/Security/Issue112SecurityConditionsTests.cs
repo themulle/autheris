@@ -242,7 +242,6 @@ public sealed class Issue112SecurityConditionsTests
     [Trait("Category", "Security")]
     public void T_SEC_DATA112_11_TenantIsolationForSemanticManifest()
     {
-        tenantA.ShouldNotBe(tenantB);
 
         var schemaA = SemanticVirtualTables.DomainSchema();
         var schemaB = SemanticVirtualTables.DomainSchema();

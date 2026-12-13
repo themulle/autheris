@@ -32,7 +32,7 @@ public sealed class GroupSidResolverWiringTests
         var realm = new IdentityRealm(
             "wiring-realm",
             kind,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             groupSource: source,
             resolverChain: chain.Length == 0 ? null : chain);
         registry.GetDefaultRealm().Returns(realm);
@@ -113,6 +113,5 @@ public sealed class GroupSidResolverWiringTests
         context.UserSid.Value.ShouldBe(UserSid);
         context.GroupSids.Select(g => g.Value).ShouldBe([GroupA, GroupB], ignoreOrder: true);
         context.GroupResolutionStatus.ShouldBe(GroupResolutionStatus.Complete);
-        context.TenantId.Value.ShouldBe("tenant-a");
     }
 }

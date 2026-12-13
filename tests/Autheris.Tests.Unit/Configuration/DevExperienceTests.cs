@@ -79,7 +79,6 @@ public sealed class DevExperienceTests
         personas[0].Sid.ShouldBe("S-1-5-21-1000-1000-1000-1001");
         personas[0].LoginUrl.ShouldBe("/api/v1/dev/login/owner");
         personas[1].Sid.ShouldBe("S-1-5-21-BASIC-ANALYST-B");
-        personas[1].Tenant.ShouldBe("tenant-b");
         JsonSerializer.Serialize(personas).ShouldNotContain("s3cret-pw");
     }
 

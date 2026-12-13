@@ -149,9 +149,7 @@ public class GraphQLTests
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-TEST"),
-            new Claim("tenant_id", TestTenants.Default.Value)
-        ], "TestAuth"));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-TEST")        ], "TestAuth"));
         var accessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = principal } };
 
         var payload = await new Query().GetTableAsync("finance", "orders", "dbo", first: 2, offset: 0, exec, accessor);
@@ -165,9 +163,7 @@ public class GraphQLTests
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-TEST"),
-            new Claim("tenant_id", TestTenants.Default.Value)
-        ], "TestAuth"));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-TEST")        ], "TestAuth"));
         var accessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = principal } };
 
         var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(() =>

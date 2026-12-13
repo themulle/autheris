@@ -190,7 +190,7 @@ string clientId, bool enabled, ExternalWorkflowSystemRole role = ExternalWorkflo
         string[]? scopes = null,
         string[]? groupSids = null)
     {
-        var claims = new List<Claim> { new("tenant_id", tenantId) };
+        var claims = new List<Claim> { new("tenant_id") };
         if (mode == "app")
         {
             claims.Add(new Claim("idtyp", "app"));
@@ -637,7 +637,7 @@ internal sealed class RecordingDenialRecorder : IConsentDecisionDenialRecorder
 
     public Task RecordAsync(ClaimsPrincipal? principal, string reasonClass, CancellationToken ct = default)
     {
-        Denials.Add((reasonClass, tenantId.Value));
+        Denials.Add(reasonClass);
         return Task.CompletedTask;
     }
 }
@@ -682,7 +682,7 @@ internal sealed class HarnessExternalDecisionService(InMemoryConsentStore store,
     public async Task<PermissionDecisionResult> DecideAsync(ExternalDecisionEnvelope envelope, CancellationToken ct = default)
     {
         var existing = store.Requests.FirstOrDefault(r => r.Id == envelope.RequestId);
-        if (existing is null || existing.TenantId != tenant)
+        if (existing is null)
         {
             throw new ConsentDecisionException("NOT_FOUND", "Permission request was not found.", 404);
         }

@@ -601,7 +601,7 @@ public sealed class EffectiveAccessReportTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, userSid.Value),
-            new("tid", tenant.Value)
+            new("tid")
         };
         if (groupSids is not null)
         {
@@ -654,7 +654,7 @@ public sealed class EffectiveAccessReportTests
         public void Register(string sid, SecurityPrincipalContext ctx) => _map[sid] = ctx;
 
         public ValueTask<SecurityPrincipalContext?> ResolveAsync(string? sid, string? upn, CancellationToken ct) =>
-            ValueTask.FromResult(sid is not null && _map.TryGetValue(sid, out var found) && found.TenantId == tenant ? found : null);
+            ValueTask.FromResult(sid is not null && _map.TryGetValue(sid, out var found) ? found : null);
     }
 
     private sealed class FakeAuditWriter : IAuditWriter
@@ -727,7 +727,7 @@ public sealed class EffectiveAccessReportTests
         {
             var set = subjects.ToHashSet();
             return Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c =>
-                (tenantId is null || c.TenantId == tenantId.Value) &&
+                (true) &&
                 c.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
                 ConsentResolutionService.IsTableTargetMatch(c, table) &&
                 c.GranteeSid is { } gs && set.Contains(gs)).ToList());
@@ -738,7 +738,7 @@ public sealed class EffectiveAccessReportTests
             var set = subjects.ToHashSet();
             var now = atTime ?? FixedNow;
             return Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c =>
-                (tenantId is null || c.TenantId == tenantId.Value) &&
+                (true) &&
                 c.IsActive(now, IndividualGrantLimits.Unbounded) &&
                 c.GranteeSid is { } gs && set.Contains(gs)).ToList());
         }

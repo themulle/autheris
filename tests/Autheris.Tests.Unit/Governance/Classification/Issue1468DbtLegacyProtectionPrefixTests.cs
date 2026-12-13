@@ -291,7 +291,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         domainRepo.ColumnProtections["internal_col"].Class.ShouldBe(ProtectionClass.Internal);
         domainRepo.ColumnProtections["confidential_col"].Class.ShouldBe(ProtectionClass.Confidential);
         domainRepo.ColumnProtections["secret_col"].Class.ShouldBe(ProtectionClass.Secret);
-        cacheInvalidator.InvalidatedTenants.ShouldContain(TenantA.Value);
+        cacheInvalidator.InvalidatedTenants.ShouldContain();
 
         classRepo.ColumnClassifications.Select(c => c.Code).ShouldBe([ClassificationScopes.FinancialCode]);
     }

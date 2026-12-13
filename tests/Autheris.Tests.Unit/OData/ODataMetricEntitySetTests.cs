@@ -31,7 +31,7 @@ using Xunit;
 public sealed class ODataMetricEntitySetTests
 {
     private const string Root = "https://gateway.example/odata/v4";
-    private static readonly TableIdentifier Orders = new(Tenant, "public", "orders");
+    private static readonly TableIdentifier Orders = new("public", "orders");
 
     private static TableMetadata OrdersTable(TableIdentifier? id = null) => new()
     {
@@ -67,7 +67,7 @@ public sealed class ODataMetricEntitySetTests
         "v1");
 
     private static ClaimsPrincipal Caller(string sid = "S-1-5-21-4242") => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", tenant)], "TestAuth"));
+        [new Claim(ClaimTypes.PrimarySid, sid)], "TestAuth"));
 
     private sealed class FakeMetricQueryService : ISemanticMetricQueryService
     {
@@ -106,12 +106,11 @@ public sealed class ODataMetricEntitySetTests
     private static async Task<Fixture> CreateAsync(
         Func<TableMetadata, TableAccessDecision>? decide = null,
         DbtSemanticManifest? manifest = null,
-        string manifestTenant = Tenant,
         ChannelRowLimitOptions? limits = null,
         Func<ClaimsPrincipal, TableMetadata, TableAccessDecision>? decideFor = null,
         params TableMetadata[] extraTables)
     {
-        var repo = new InMemoryTableMetadataRepository(OrdersTable(new TableIdentifier(tenant, "public", "orders")));
+        var repo = new InMemoryTableMetadataRepository(OrdersTable(new TableIdentifier("public", "orders")));
         foreach (var extra in extraTables)
         {
             repo.Add(extra);
@@ -133,7 +132,6 @@ public sealed class ODataMetricEntitySetTests
             new TestHostEnvironment(Environments.Production),
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions { SizeLimit = 10 * 1024 * 1024 }),
             StaticCatalogVersionProvider.Instance,
-            new Autheris.Application.Tenancy.TenantResolver(() => new TenancyOptions(), null, Microsoft.Extensions.Logging.Abstractions.NullLogger<Autheris.Application.Tenancy.TenantResolver>.Instance),
             PermissiveDataSourceOptionsResolver.Instance,
             new Autheris.Application.DataSources.IngressTransportContext(),
             enforcer)
@@ -198,7 +196,7 @@ public sealed class ODataMetricEntitySetTests
     [Trait("Category", "Security")]
     public async Task Metadata_MetricOfAnotherTenant_IsAbsent()
     {
-        var f = await CreateAsync(manifestTenant: "finance");
+        var f = await CreateAsync();
 
         (await f.Handler.GetMetadataCsdlAsync(Caller())).ShouldNotContain("metric__");
         (await f.Handler.ResolveMetricEntitySetAsync(Caller(), "metric__revenue")).ShouldBeNull();
@@ -223,9 +221,9 @@ public sealed class ODataMetricEntitySetTests
     [Trait("Category", "Security")]
     public async Task Metadata_TableWithSameName_WinsOverMetric()
     {
-        var shadow = OrdersTable(new TableIdentifier(tenant, "_x", "revenue"));
+        var shadow = OrdersTable(new TableIdentifier("_x", "revenue"));
         ODataEntityNames.BaseName(shadow.Identifier).ShouldBe("metric__x_revenue");
-        var f = await CreateAsync(manifest: Manifest("x_revenue", $"{tenant}.public.orders"), extraTables: shadow);
+        var f = await CreateAsync(manifest: Manifest("x_revenue", $"public.orders"), extraTables: shadow);
 
         var csdl = await f.Handler.GetMetadataCsdlAsync(Caller());
 
@@ -273,7 +271,7 @@ public sealed class ODataMetricEntitySetTests
     [Trait("Category", "Security")]
     public async Task Metadata_MetricFilterJoiningHiddenTable_IsAbsent()
     {
-        var customers = new TableIdentifier(Tenant, "public", "customers");
+        var customers = new TableIdentifier("public", "customers");
         var customersTable = new TableMetadata
         {
             Identifier = customers,
@@ -517,7 +515,7 @@ public sealed class ODataMetricEntitySetTests
         ODataMetricEntitySets.EntitySetNameOf(metric).ShouldBe(expected);
     }
 
-    private static readonly TableIdentifier Customers = new(Tenant, "public", "customers");
+    private static readonly TableIdentifier Customers = new("public", "customers");
 
     private static TableMetadata CustomersTable() => new()
     {

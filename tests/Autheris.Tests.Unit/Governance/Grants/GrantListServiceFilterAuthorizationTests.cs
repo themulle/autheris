@@ -251,8 +251,6 @@ public sealed class GrantListServiceFilterAuthorizationTests
         var caller = Caller(Context(role: "GovernanceAdmin"));
 
         var scope = await h.AuthorizeAsync(caller, new GrantListFilter(GranteeId: new Sid("user:bob")));
-
-        scope.Query!.Tenant.ShouldBe(TenantA);
         scope.Query.Grantee.ShouldBe("user:bob");
     }
 
@@ -303,7 +301,6 @@ public sealed class GrantListServiceFilterAuthorizationTests
         var query = h.Queries.ShouldHaveSingleItem();
         query.AfterId.ShouldBe(after);
         query.PageSize.ShouldBe(25);
-        query.Tenant.ShouldBe(TenantA);
         query.Table.ShouldBe(Orders);
         query.GrantKind.ShouldBe(PermissionGrantKind.Unmask);
         query.IncludeInactive.ShouldBeTrue();

@@ -183,7 +183,6 @@ public sealed class DatabricksStartupValidationTests
                         Mode = DatabricksAuthMode.OAuthObo,
                         Obo = new DatabricksOboOptions
                         {
-                            TenantId = tenantId,
                             ClientId = "obo-id",
                             ClientSecretRef = "kv://dbx-obo-secret",
                             Authority = authority,

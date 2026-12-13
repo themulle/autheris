@@ -25,7 +25,6 @@ public sealed class CdcSubscriptionGovernorTransportTests
     private static ClaimsPrincipal User(bool admin) => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-USER"),
-            new Claim("tenant_id", Tenant.Value),
             new Claim(ClaimTypes.Role, admin ? "GovernanceAdmin" : "Analyst")
         ],
         "Bearer"));

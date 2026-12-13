@@ -27,7 +27,7 @@ public sealed class SubgraphResultMaskerCatalogTests
     private static readonly ClaimsPrincipal Reader = ReaderFor();
 
     private static ClaimsPrincipal ReaderFor() => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.Role, "Reader"), new Claim("tenant_id", tenant)], "TestAuth"));
+        [new Claim(ClaimTypes.Role, "Reader")], "TestAuth"));
 
     private static IFederatedMaskingCatalog CatalogWith(params string[] sensitiveNormalizedNames)
     {
@@ -36,7 +36,6 @@ public sealed class SubgraphResultMaskerCatalogTests
             .Returns(ci =>
             {
                 var map = new Dictionary<string, MaskingRule>();
-                if (ci.Arg<TenantId>().Value == tenant)
                 {
                     foreach (var n in sensitiveNormalizedNames)
                     {

@@ -81,9 +81,7 @@ public sealed class ProductGraphQlNeutralNameSecurityTests
     [
         new Claim(ClaimTypes.Name, "alice"),
         new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-ALICE"),
-        new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ALICE"),
-        new Claim("tenant_id", tenant.Value)
-    ], "TestAuth"));
+        new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ALICE")    ], "TestAuth"));
 
     private async Task<(IRequestExecutor Executor, HttpContextAccessor Accessor)> BuildAsync(string environmentName, bool withShadow = false)
     {

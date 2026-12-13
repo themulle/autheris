@@ -20,7 +20,7 @@ public sealed class DiscoveryCallerGateTests
     public async Task EnsureAllowed_RejectsAnonymousAndAnonymousSids()
     {
         var dOpts = new CatalogDiscoveryOptions();
-        var gOpts = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var gOpts = new GatewayOptions { };
 
         var unauth = await Should.ThrowAsync<DiscoveryStatusException>(async () =>
             await DiscoveryCallerGate.EnsureAllowedAsync(
@@ -54,7 +54,7 @@ public sealed class DiscoveryCallerGateTests
                 }
             }
         };
-        var gOpts = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var gOpts = new GatewayOptions { };
 
         var missingRole = DiscoveryTestBuilder.User("S-1", roles: [], scopes: "Catalog.Read");
         var ex = await Should.ThrowAsync<DiscoveryStatusException>(async () =>
@@ -83,7 +83,7 @@ public sealed class DiscoveryCallerGateTests
         {
             Discovery = new CatalogDiscoverySettings { RequestsPerMinute = 2 }
         };
-        var gOpts = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var gOpts = new GatewayOptions { };
         var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-RL"));
 
         await DiscoveryCallerGate.EnsureAllowedAsync(caller, dOpts, gOpts, limiter);
@@ -118,7 +118,7 @@ public sealed class DiscoveryCallerGateTests
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero));
         var limiter = new InMemoryRateLimiterService(timeProvider: clock);
-        var gOpts = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var gOpts = new GatewayOptions { };
 
         // 30 RPM => 0.5 tokens/sec (1 token every 2 seconds).
         var opts30 = new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings { RequestsPerMinute = 30 } };

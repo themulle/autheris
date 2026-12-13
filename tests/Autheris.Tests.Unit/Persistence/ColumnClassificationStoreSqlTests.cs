@@ -222,7 +222,7 @@ public sealed class ColumnClassificationStoreSqlTests
         h.Conn.Commands.ShouldContain(c => c.CommandText.Contains("GOVERNANCE_EPOCHS", StringComparison.Ordinal));
         h.Writer.BumpCalls.ShouldBe(1);
         h.Writer.PublishCalls.ShouldBe(1);
-        h.Writer.LastScope.ShouldBe(TenantA.Value);
+        h.Writer.LastScope.ShouldBe();
         h.Notifier.Events.Count.ShouldBe(1);
         h.Notifier.Events[0].TableId.ShouldBe(Guid.Parse(TableId));
     }
@@ -532,7 +532,7 @@ public sealed class ColumnClassificationStoreSqlTests
         ProtectionEdit? protection = null,
         bool ownOnly = false,
         bool dryRun = false) =>
-        new(TenantA.Value, ColumnId, source, "system:test", set, add ?? [], remove ?? [], protection, ownOnly, dryRun, FixedNow);
+        new(ColumnId, source, "system:test", set, add ?? [], remove ?? [], protection, ownOnly, dryRun, FixedNow);
 
     private static IGovernanceSqlDialect Dialect(string dialect, RecordingDbConnection conn) =>
         dialect == "SqlServer" ? new SqlServerGovernanceDialect(() => conn) : new PostgreSqlGovernanceDialect(() => conn);

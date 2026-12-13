@@ -105,9 +105,9 @@ public sealed class Issue1110DatabricksTreeCompilerTests
 
         return new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Authors] = new(AuthorsMeta(), AllowDecision(Authors, authorsAccess, authorsPolicy), tenant == null ? null : "tenant_id"),
-            [Articles] = new(ArticlesMeta(), AllowDecision(Articles, articlesAccess, articlesPolicy), tenant == null ? null : "tenant_id"),
-            [Tags] = new(TagsMeta(), AllowDecision(Tags, tagsAccess, null), tenant == null ? null : "tenant_id")
+            [Authors] = new(AuthorsMeta(), AllowDecision(Authors, authorsAccess, authorsPolicy), false ? null : "tenant_id"),
+            [Articles] = new(ArticlesMeta(), AllowDecision(Articles, articlesAccess, articlesPolicy), false ? null : "tenant_id"),
+            [Tags] = new(TagsMeta(), AllowDecision(Tags, tagsAccess, null), false ? null : "tenant_id")
         };
     }
 
@@ -345,7 +345,7 @@ public sealed class Issue1110DatabricksTreeCompilerTests
                 existsWhere, null, null), null, null)), existsNamer.Values),
             TargetSqlDialect.Databricks,
             Renderer);
-        var resolved = new ResolvedTableAccess(ordersMeta, AllowDecision(ordersId, new Dictionary<string, ColumnAccessLevel>(), existsPolicy), new Sid("S-1-5-21-1"), DefaultTenantCaller.Principal());
+        var resolved = new ResolvedTableAccess(ordersMeta, AllowDecision(ordersId, new Dictionary<string, ColumnAccessLevel>(), existsPolicy), new Sid("S-1-5-21-1"));
 
         var secured = await builder.BuildAsync(resolved, "shop", DatabaseDialect.Databricks, CancellationToken.None);
         secured.Dialect.ShouldBe(TargetSqlDialect.Databricks);
@@ -389,7 +389,7 @@ public sealed class Issue1110DatabricksTreeCompilerTests
         };
         var resolver = Substitute.For<ITableAccessResolver>();
         resolver.ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal?>(), tableId, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())
-            .Returns(new ResolvedTableAccess(meta, TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true), new Sid("S-1-5-21-1"), DefaultTenantCaller.Principal()));
+            .Returns(new ResolvedTableAccess(meta, TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true), new Sid("S-1-5-21-1")));
 
         var connection = new DatabricksDbConnection(DatabricksTestSupport.Client(handler, dbxOptions), connOpts.Databricks!, "dbx");
         await connection.OpenAsync();
@@ -398,7 +398,6 @@ public sealed class Issue1110DatabricksTreeCompilerTests
 
         var service = new GovernedTreeQueryService(resolver, factory, Substitute.For<IAuditLogRepository>(), Substitute.For<IColumnMaskingProvider>(), Options.Create(dbxOptions));
         using var doc = await service.ExecuteAsync(
-            DefaultTenantCaller.Principal(),
             new TreeQueryNode(tableId, ["id"]) { Limit = 5, Where = new TreeComparison("id", TreeFilterOperator.Gt, 2) },
             null,
             "op-dbx-1");
@@ -413,6 +412,6 @@ public sealed class Issue1110DatabricksTreeCompilerTests
         var brokenOptions = DatabricksTestSupport.Options();
         brokenOptions.DataSources.Connections["dbx"] = new DataSourceConnectionOptions { Provider = "databricks" };
         var brokenService = new GovernedTreeQueryService(resolver, factory, Substitute.For<IAuditLogRepository>(), Substitute.For<IColumnMaskingProvider>(), Options.Create(brokenOptions));
-        await Should.ThrowAsync<GatewayForbiddenException>(() => brokenService.ExecuteAsync(DefaultTenantCaller.Principal(), new TreeQueryNode(tableId, ["id"]) { Limit = 5 }, null, "op-dbx-2"));
+        await Should.ThrowAsync<GatewayForbiddenException>(() => brokenService.ExecuteAsync(new TreeQueryNode(tableId, ["id"]) { Limit = 5 }, null, "op-dbx-2"));
     }
 }

@@ -87,13 +87,13 @@ public sealed class DatasetIndexVisibilityLeakTests
     }
 
     private static ClaimsPrincipal User() => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+        [new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "MCP"));
 
     private static CatalogDiscoveryService Rest(TableMetadata table)
     {
         var repo = new InMemoryTableMetadataRepository(table);
         var consents = new InMemoryConsentRepository();
-        var options = Wp0.Options(TenancyShape.Single);
+        var options = Wp0.Options();
         return new CatalogDiscoveryService(
             repo,
             AuditWriterTestServices.Over(new InMemoryAuditLogRepository()),
@@ -241,7 +241,7 @@ public sealed class DatasetIndexVisibilityLeakTests
         };
         var tables = Wp0.Tables(PlainTable());
         var consents = Wp0.Consents(consent);
-        var options = Wp0.Options(TenancyShape.Multi);
+        var options = Wp0.Options();
         var service = new CatalogDiscoveryService(
             tables,
             AuditWriterTestServices.Over(new InMemoryAuditLogRepository()),

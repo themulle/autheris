@@ -43,7 +43,7 @@ public sealed class GrantExpiryHostedServiceTests
 
         var router = Substitute.For<IConsentWorkflowRouter>();
         router.ResolveForTableAsync(Table, Arg.Any<CancellationToken>())
-            .Returns(new ConsentWorkflowRouteResolution(ConsentWorkflowMode.Internal, null, 60, 30, true, WorkflowRouteScopeKind.Tenant));
+            .Returns(new ConsentWorkflowRouteResolution(ConsentWorkflowMode.Internal, null, 60, 30, true));
 
         var service = new GrantExpiryHostedService(store, router, NullLogger<GrantExpiryHostedService>.Instance, timeProvider: clock);
 
@@ -123,7 +123,7 @@ public sealed class GrantExpiryHostedServiceTests
 
         var router = Substitute.For<IConsentWorkflowRouter>();
         router.ResolveForTableAsync(Table, Arg.Any<CancellationToken>())
-            .Returns(new ConsentWorkflowRouteResolution(ConsentWorkflowMode.Internal, null, 60, RequestTimeoutDays: 14, RequireResolvableApprover: true, MatchedScopeKind: WorkflowRouteScopeKind.Tenant));
+            .Returns(new ConsentWorkflowRouteResolution(ConsentWorkflowMode.Internal, null, 60, RequestTimeoutDays: 14, RequireResolvableApprover: true));
 
         var service = new GrantExpiryHostedService(store, router, NullLogger<GrantExpiryHostedService>.Instance, timeProvider: clock);
 

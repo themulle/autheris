@@ -27,9 +27,9 @@ public class SecurityReviewG3EndpointAuthzTests
     private static DefaultHttpContext Ctx(string[] roles, IContainerOwnership? repo = null)
     {
         var claims = roles.Select(r => new Claim(ClaimTypes.Role, r)).ToList();
-        if (!string.IsNullOrEmpty(tenant))
+        if (!string.IsNullOrEmpty())
         {
-            claims.Add(new Claim("tenant_id", tenant));
+            claims.Add(new Claim("tenant_id"));
         }
         claims.Add(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-OWNER"));
         var services = new ServiceCollection();

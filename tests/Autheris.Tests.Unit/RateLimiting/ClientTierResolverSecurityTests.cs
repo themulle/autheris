@@ -96,7 +96,7 @@ public sealed class ClientTierResolverSecurityTests
 
         context.Tier.ShouldBe(ClientTier.Enterprise);
         // SEC M-16: Subjekt = Tenant + Benutzer-SID
-        context.SubjectId.ShouldBe($"user:{Autheris.Tests.Common.TestTenants.Default.Value}:user-42");
+        context.SubjectId.ShouldBe($"user:user-42");
     }
 
     [Fact]
@@ -118,9 +118,7 @@ public sealed class ClientTierResolverSecurityTests
         var resolver = new ClientTierResolver(NullLogger<ClientTierResolver>.Instance, options);
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, "user-scope"),
-            new Claim("scp", "analytics:enterprise"),
-            DefaultTenantCaller.Claim
-        ], "Bearer"));
+            new Claim("scp", "analytics:enterprise")        ], "Bearer"));
 
         var context = await resolver.ResolveAsync(principal, null, null);
 
@@ -152,9 +150,7 @@ public sealed class ClientTierResolverSecurityTests
 
         ClaimsPrincipal Principal(string scopes) => new(new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, "user-42"),
-            new Claim("scp", scopes),
-            DefaultTenantCaller.Claim
-        ], "Bearer"));
+            new Claim("scp", scopes)        ], "Bearer"));
 
         var configuredOnly = await resolver.ResolveAsync(Principal("mcp:query"), null, null);
         var withOidcNoise = await resolver.ResolveAsync(Principal("mcp:query openid profile email offline_access"), null, null);

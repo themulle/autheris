@@ -592,7 +592,7 @@ public sealed class CustomQueryPollerSecurityTests : IDisposable
     {
         public ValueTask<byte[]> FingerprintAsync(CdcStreamId id, IReadOnlyList<object?> keyValues, CancellationToken ct = default)
             => ValueTask.FromResult(new byte[32]);
-        public ValueTask<CdcProtectedBlob> ProtectEventAsync(CdcStreamId id, long offset, CdcStreamEventKind kind, CdcTenantScope scope, string? priorTenantId, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default)
+        public ValueTask<CdcProtectedBlob> ProtectEventAsync(CdcStreamId id, long offset, CdcStreamEventKind kind, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default)
             => ValueTask.FromResult(new CdcProtectedBlob("dek1", plaintext.ToArray()));
         public ValueTask<CdcProtectedBlob> ProtectImageAsync(CdcStreamId id, byte[] fingerprint, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default)
             => ValueTask.FromResult(new CdcProtectedBlob("dek1", plaintext.ToArray()));

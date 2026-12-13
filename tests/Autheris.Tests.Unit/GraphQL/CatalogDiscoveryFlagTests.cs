@@ -26,13 +26,12 @@ public sealed class CatalogDiscoveryFlagTests
     private static readonly TableMetadata Orders = Wp0.Table("sales", "orders", columns: ["id", "amount", "secret_note"]);
     private static readonly TableMetadata Invoices = Wp0.Table("fin", "invoices", columns: ["id"]);
 
-    private static Task<IReadOnlyList<TableMetadataDto>> CatalogAsync(ClaimsPrincipal user, bool flag, TenancyShape mode = TenancyShape.Multi, params Consent[] consents)
+    private static Task<IReadOnlyList<TableMetadataDto>> CatalogAsync(ClaimsPrincipal user, bool flag, params Consent[] consents)
     {
         var accessor = Substitute.For<IHttpContextAccessor>();
         accessor.HttpContext.Returns(new DefaultHttpContext { User = user });
         var gateway = new GatewayOptions
         {
-            Tenancy = Wp0.Options(mode).Tenancy,
             Catalog = new DataCatalogOptions { AllowAuthenticatedCatalogDiscovery = flag }
         };
         var tables = Wp0.Tables(Orders, Invoices);
@@ -66,7 +65,7 @@ public sealed class CatalogDiscoveryFlagTests
     [Fact]
     public async Task FlagOn_SingleModeGovernanceAdminAndClusterAdmin_Unchanged()
     {
-        (await CatalogAsync(Wp0.User("S-ADM", ["GovernanceAdmin"]), flag: true, TenancyShape.Single)).Count.ShouldBe(2);
+        (await CatalogAsync(Wp0.User("S-ADM", ["GovernanceAdmin"]), flag: true)).Count.ShouldBe(2);
         (await CatalogAsync(Wp0.User("root", ["ClusterAdmin"]), flag: true)).Count.ShouldBe(2);
     }
 }

@@ -94,7 +94,6 @@ public sealed class HttpHitLStepUpMiddlewareAndTriggersSecurityTests
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "pg" },
             DataSources = new SqlDataSourceOptions
             {
-                RequireTenantColumn = false,
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["pg"] = new() { Provider = "PostgreSql", ConnectionString = "Host=localhost;Database=hr" }

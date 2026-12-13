@@ -31,7 +31,6 @@ public sealed class McpAppOnlySessionSecurityTests
         new(
             id: "entra-workforce",
             kind: IdentityRealmKind.EntraWorkforce,
-            tenantBinding: TenantBindingSpecification.Fixed(),
             issuers: [$"https://login.microsoftonline.com/{TrustedTenantGuid}/v2.0"],
             audiences: ["api://autheris-gw"],
             allowedClientIds: allowedClientId is null ? null : [allowedClientId]);

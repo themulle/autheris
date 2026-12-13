@@ -60,7 +60,6 @@ public sealed class ClassificationAdminListTests
         await repository.DidNotReceiveWithAnyArgs().GetClassificationsAsync(default, default, default);
 
         var tenantRoute = Routes().Single(e => e.RoutePattern.RawText == "/api/v1/governance/classifications");
-        var detailRoute = TenantOverrideTestSupport.Find(Routes(), "GET", "/api/v1/governance/classifications/{code}");
         PolicyOf(tenantRoute).ShouldBe(PolicyOf(detailRoute));
         PolicyOf(tenantRoute).ShouldBe("GovernanceAdmin");
     }
@@ -151,11 +150,7 @@ public sealed class ClassificationAdminListTests
 
         routes.Any(e => e.RoutePattern.RawText!.EndsWith("/mask-rule", StringComparison.Ordinal)
             && (e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.IHttpMethodMetadata>()?.HttpMethods.Contains("GET") ?? false)).ShouldBeFalse();
-        TenantOverrideTestSupport.Find(routes, "PUT", "/api/v1/governance/classifications/{code}/mask-rule").ShouldNotBeNull();
     }
-
-    private static List<Microsoft.AspNetCore.Routing.RouteEndpoint> Routes(IServiceProvider? sp = null) =>
-        TenantOverrideTestSupport.MapRoutes(app => app.MapClassificationAdminEndpoints(), sp);
 
     private static string? PolicyOf(Microsoft.AspNetCore.Routing.RouteEndpoint endpoint) =>
         endpoint.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>().Select(a => a.Policy).FirstOrDefault();
@@ -163,9 +158,6 @@ public sealed class ClassificationAdminListTests
     private static async Task<(int Status, string Body)> InvokeAsync(
         List<Microsoft.AspNetCore.Routing.RouteEndpoint> routes, string pattern, IServiceProvider services, Dictionary<string, string> routeValues)
     {
-        var endpoint = TenantOverrideTestSupport.Find(routes, "GET", pattern);
-        var context = TenantOverrideTestSupport.Context(services, "GovernanceAdmin");
-        TenantOverrideTestSupport.Resolve(context);
         foreach (var (key, value) in routeValues)
         {
             context.Request.RouteValues[key] = value;

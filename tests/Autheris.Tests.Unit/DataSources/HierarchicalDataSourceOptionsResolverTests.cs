@@ -299,9 +299,7 @@ public sealed class HierarchicalDataSourceOptionsResolverTests
         var webSql = new WebSqlOptions
         {
             DefaultDataSourceName = "main_db",
-            DataSourceMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["alias"] = "mapped_db" },
-            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { ["t1"] = ["tenant_db"] }
-        };
+            DataSourceMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["alias"] = "mapped_db" }        };
         var gatewayMonitor = new TestMonitor<GatewayOptions>(new GatewayOptions { WebSql = webSql, DataSources = new SqlDataSourceOptions { Allowlist = ["allowed_db", "explicit_src"] } });
 
         using var resolver = new HierarchicalDataSourceOptionsResolver(configMonitor, gatewayMonitor);

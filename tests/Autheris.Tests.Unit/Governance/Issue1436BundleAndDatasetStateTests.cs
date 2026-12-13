@@ -34,7 +34,7 @@ public sealed class Issue1436BundleAndDatasetStateTests
     private static readonly TableIdentifier ItemsId = new("sales", "dbo", "order_items");
 
     private static ClaimsPrincipal Caller() =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user:alice"), new("tenant_id", TenantA.Value)], "Bearer"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user:alice")], "Bearer"));
 
     private static TableMetadata MakeTable(TableIdentifier id, bool isActive = true) => new()
     {
@@ -267,7 +267,7 @@ public sealed class Issue1436BundleAndDatasetStateTests
             Task.FromResult<ConsentRequest?>(null);
 
         public Task<int> CountPendingRequestsForRequesterAsync(Sid requesterSid, CancellationToken ct = default) =>
-            Task.FromResult(Requests.Values.Count(r => r.TenantId == tenantId && r.RequesterSid == requesterSid && r.Status.StartsWith("PENDING", StringComparison.OrdinalIgnoreCase)));
+            Task.FromResult(Requests.Values.Count(r => r.RequesterSid == requesterSid && r.Status.StartsWith("PENDING", StringComparison.OrdinalIgnoreCase)));
 
         public Task<IReadOnlyList<ConsentRequest>> GetPendingApprovalsForTargetAsync(ConsentRequestKind kind, Sid granteeSid, PermissionTarget target, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConsentRequest>>([]);

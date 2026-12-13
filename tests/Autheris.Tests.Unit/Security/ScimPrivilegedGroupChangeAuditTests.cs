@@ -87,7 +87,6 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
 
         var privAudit = auditWriter.Entries.Single(e => e.EventType == AuditEventTypes.PrivilegedGroupMembershipChanged);
         privAudit.Decision.ShouldBe("ALLOW");
-        privAudit.TenantId.ShouldBe(Tenant);
         privAudit.TargetTable.ShouldBe("IDENTITY_GROUP_MEMBERS");
         using (var doc = JsonDocument.Parse(privAudit.DetailsJson!))
         {
@@ -97,11 +96,10 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
 
         dispatcher.Messages.Count.ShouldBe(1);
         dispatcher.Messages[0].EventType.ShouldBe(AuditEventTypes.PrivilegedGroupMembershipChanged);
-        dispatcher.Messages[0].TenantId.ShouldBe(Tenant.Value);
         dispatcher.Messages[0].RealmId.ShouldBe(RealmId);
         dispatcher.Messages[0].SubjectOrGroupId.ShouldBe("g-owner");
 
-        observedChanges.ShouldContain(c => c.TenantId == Tenant.Value && c.GroupId == "g-owner");
+        observedChanges.ShouldContain(c => c.GroupId == "g-owner");
 
         // Fail-closed ordering: privileged audit occurs BEFORE DB write, dispatch occurs AFTER DB write.
         var auditIndex = orderLog.IndexOf($"AUDIT:{AuditEventTypes.PrivilegedGroupMembershipChanged}");
@@ -284,7 +282,7 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
     {
         public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GovernanceDomain>>(
-                offset == 0 ? domains.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList() : []);
+                offset == 0 ? domains.Where(d => true).Skip(offset).Take(limit).ToList() : []);
 
         public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
             Task.FromResult<GovernanceDomain?>(null);
@@ -317,12 +315,12 @@ public sealed class ScimPrivilegedGroupChangeAuditTests
     private sealed class StubFunctionalRightRepository(IReadOnlyList<FunctionalRightMapping> mappings) : IFunctionalRightRepository
     {
         public Task<IReadOnlyList<FunctionalRightMapping>> GetMappingsAsync(string realmId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<FunctionalRightMapping>>(mappings.Where(m => m.TenantId == tenantId && m.RealmId == realmId).ToList());
+            Task.FromResult<IReadOnlyList<FunctionalRightMapping>>(mappings.Where(m => m.RealmId == realmId).ToList());
 
         public Task<IReadOnlyList<FunctionalRightMapping>> GetApprovedMappingsForGroupsAndRolesAsync(
 string realmId, IReadOnlyCollection<string> groupsAndRoles, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<FunctionalRightMapping>>(
-                mappings.Where(m => m.TenantId == tenantId && m.RealmId == realmId && m.ApprovedBy is not null && groupsAndRoles.Contains(m.GroupOrRole, StringComparer.OrdinalIgnoreCase)).ToList());
+                mappings.Where(m => m.RealmId == realmId && m.ApprovedBy is not null && groupsAndRoles.Contains(m.GroupOrRole, StringComparer.OrdinalIgnoreCase)).ToList());
 
         public Task<FunctionalRightMapping?> GetMappingAsync(string realmId, string groupOrRole, FunctionalRight functionalRight, CancellationToken ct = default) =>
             Task.FromResult<FunctionalRightMapping?>(null);

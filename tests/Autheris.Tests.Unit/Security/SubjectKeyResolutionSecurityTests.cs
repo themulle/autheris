@@ -51,7 +51,7 @@ public sealed class SubjectKeyResolutionSecurityTests
         var principal = await EntraBearerPrincipalAsync(issuedAt: DateTimeOffset.UtcNow);
         principal.FindFirst("oid").ShouldBeNull("the JwtBearer handler maps oid to the object identifier claim type");
         principal.FindFirst("sub").ShouldBeNull("the JwtBearer handler maps sub to the name identifier claim type");
-        var store = new LockStore((TenantA, EntraRealm, ObjectId));
+        var store = new LockStore((EntraRealm, ObjectId));
 
         var (context, nextCalled) = await InvokeMiddlewareAsync(principal, store.Repository, Realms());
 
@@ -64,7 +64,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     {
         var principal = await AdfsBearerPrincipalAsync();
         principal.FindFirst("sub").ShouldBeNull("the JwtBearer handler maps sub to the name identifier claim type");
-        var store = new LockStore((TenantA, AdfsRealm, AdfsSubject));
+        var store = new LockStore((AdfsRealm, AdfsSubject));
 
         var (context, nextCalled) = await InvokeMiddlewareAsync(principal, store.Repository, Realms());
 
@@ -76,7 +76,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     public async Task Lockout_denies_principal_locked_by_its_windows_sid()
     {
         var principal = await AdfsBearerPrincipalAsync();
-        var store = new LockStore((TenantA, AdfsRealm, WindowsSid));
+        var store = new LockStore((AdfsRealm, WindowsSid));
 
         var (context, nextCalled) = await InvokeMiddlewareAsync(principal, store.Repository, Realms());
 
@@ -88,13 +88,13 @@ public sealed class SubjectKeyResolutionSecurityTests
     public async Task Lockout_admits_unlocked_entra_bearer_principal_and_queries_the_canonical_key()
     {
         var principal = await EntraBearerPrincipalAsync(issuedAt: DateTimeOffset.UtcNow);
-        var store = new LockStore((TenantB, EntraRealm, ObjectId), (TenantA, "other-realm", ObjectId));
+        var store = new LockStore((EntraRealm, ObjectId), ("other-realm", ObjectId));
 
         var (context, nextCalled) = await InvokeMiddlewareAsync(principal, store.Repository, Realms());
 
         nextCalled.ShouldBeTrue();
         context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        store.QueriedKeys.ShouldContain((TenantA, EntraRealm, ObjectId));
+        store.QueriedKeys.ShouldContain((EntraRealm, ObjectId));
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     public async Task WebSocket_connection_init_rejects_locked_subject_after_anonymous_upgrade()
     {
         var principal = SocketPrincipal();
-        var store = new LockStore((TenantA, EntraRealm, ObjectId));
+        var store = new LockStore((EntraRealm, ObjectId));
 
         var result = await ConnectAsync(principal, store.Repository);
 
@@ -153,7 +153,7 @@ public sealed class SubjectKeyResolutionSecurityTests
     public async Task WebSocket_connection_init_admits_unlocked_subject()
     {
         var principal = SocketPrincipal();
-        var store = new LockStore((TenantB, EntraRealm, ObjectId));
+        var store = new LockStore((EntraRealm, ObjectId));
 
         var result = await ConnectAsync(principal, store.Repository);
 
@@ -213,7 +213,7 @@ public sealed class SubjectKeyResolutionSecurityTests
         var revocation = new InMemoryTokenRevocationService();
         // A principal that only carries the pipeline SID (no raw subject claims) is still covered by the realm-qualified key.
         var sidOnly = new ClaimsPrincipal(new ClaimsIdentity(
-            [IdentityClaimIssuers.CreatePrimarySidClaim($"{EntraRealm}|{ObjectId}"), new Claim("tenant_id", TenantA.Value)], "Bearer"));
+            [IdentityClaimIssuers.CreatePrimarySidClaim($"{EntraRealm}|{ObjectId}")], "Bearer"));
 
         await Service(revocation).DeprovisionAndLockSubjectAsync(EntraRealm, ObjectId, "left", "scim-client");
 
@@ -243,8 +243,6 @@ public sealed class SubjectKeyResolutionSecurityTests
 
     private static FakeIdentityRealmRegistry Realms() => new(
         [
-            new IdentityRealm(EntraRealm, IdentityRealmKind.EntraWorkforce, TenantBindingSpecification.Fixed()),
-            new IdentityRealm(AdfsRealm, IdentityRealmKind.Adfs, TenantBindingSpecification.Fixed(), userKeyClaim: "sub")
         ]);
 
     /// <summary>Validates a signed token with the JwtBearer default token handler (default inbound claim mapping), then adds the claims the identity pipeline stamps.</summary>
@@ -283,7 +281,7 @@ public sealed class SubjectKeyResolutionSecurityTests
             {
                 identity.AddClaim(new Claim("autheris:realm", EntraRealm));
                 identity.AddClaim(IdentityClaimIssuers.CreatePrimarySidClaim($"{EntraRealm}|{ObjectId}"));
-                identity.AddClaim(new Claim("tenant_id", tenant.Value));
+                identity.AddClaim(new Claim("tenant_id"));
             });
 
     private static Task<ClaimsPrincipal> AdfsBearerPrincipalAsync() =>
@@ -294,11 +292,11 @@ public sealed class SubjectKeyResolutionSecurityTests
             {
                 identity.AddClaim(new Claim("autheris:realm", AdfsRealm));
                 identity.AddClaim(IdentityClaimIssuers.CreatePrimarySidClaim(WindowsSid));
-                identity.AddClaim(new Claim("tenant_id", tenant.Value));
+                identity.AddClaim(new Claim("tenant_id"));
             });
 
     private static ClaimsPrincipal BasicPrincipal(string sid) => new(new ClaimsIdentity(
-        [IdentityClaimIssuers.CreatePrimarySidClaim(sid), new Claim("tenant_id", tenant.Value)], "Basic"));
+        [IdentityClaimIssuers.CreatePrimarySidClaim(sid)], "Basic"));
 
     private static ClaimsPrincipal ClusterAdminPrincipal(string sid) => new(new ClaimsIdentity(
         [IdentityClaimIssuers.CreatePrimarySidClaim(sid), new Claim("oid", sid), new Claim(ClaimTypes.Role, "ClusterAdmin")], "Negotiate"));
@@ -308,9 +306,7 @@ public sealed class SubjectKeyResolutionSecurityTests
         [
             new Claim("oid", ObjectId),
             new Claim("autheris:realm", EntraRealm),
-            IdentityClaimIssuers.CreatePrimarySidClaim($"{EntraRealm}|{ObjectId}"),
-            new Claim("tenant_id", tenant.Value)
-        ], "Bearer"));
+            IdentityClaimIssuers.CreatePrimarySidClaim($"{EntraRealm}|{ObjectId}")        ], "Bearer"));
 
     private static async Task<(HttpContext Context, bool NextCalled)> InvokeMiddlewareAsync(
         ClaimsPrincipal principal, IIdentityStoreRepository store, IIdentityRealmRegistry realms)
@@ -363,9 +359,9 @@ public sealed class SubjectKeyResolutionSecurityTests
     /// <summary>In-memory subject lock rows behind an <see cref="IIdentityStoreRepository"/> stand-in; every lookup is recorded.</summary>
     private sealed class LockStore
     {
-        private readonly HashSet<(TenantId, string, string)> _locks;
+        private readonly HashSet<(string, string)> _locks;
 
-        public LockStore(params (TenantId Tenant, string Realm, string Key)[] locks)
+        public LockStore(params (string Realm, string Key)[] locks)
         {
             _locks = [.. locks];
             Repository = NullFake.Create<IIdentityStoreRepository>((method, args) => method.Name switch
@@ -380,7 +376,7 @@ public sealed class SubjectKeyResolutionSecurityTests
 
         public bool Fail { get; init; }
 
-        public List<(TenantId, string, string)> QueriedKeys { get; } = [];
+        public List<(string, string)> QueriedKeys { get; } = [];
 
         private Task<bool> IsLocked(string realmId, string userKey)
         {
@@ -389,13 +385,13 @@ public sealed class SubjectKeyResolutionSecurityTests
                 return Task.FromException<bool>(new TimeoutException("store unavailable"));
             }
 
-            QueriedKeys.Add((tenantId, realmId, userKey));
-            return Task.FromResult(_locks.Contains((tenantId, realmId, userKey)));
+            QueriedKeys.Add((realmId, userKey));
+            return Task.FromResult(_locks.Contains((realmId, userKey)));
         }
 
         private Task AddLock(ScimLock lockEntry)
         {
-            _locks.Add((lockEntry.TenantId, lockEntry.RealmId, lockEntry.UserKey));
+            _locks.Add((lockEntry.RealmId, lockEntry.UserKey));
             return Task.CompletedTask;
         }
     }

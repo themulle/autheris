@@ -28,7 +28,7 @@ public sealed class ImportSamplePurgeTests
         var claims = new Claim[]
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", Tenant.Value),
+            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));

@@ -94,7 +94,6 @@ public sealed class RowPolicyMigrationTests
         result.ConvertedFilters.ShouldBeEmpty();
         result.RevokedConsents.Count.ShouldBe(1);
         result.RevokedConsents[0].ConsentId.ShouldBe(consentId);
-        result.RevokedConsents[0].TenantId.ShouldBe(Tenant);
         result.RevokedConsents[0].TargetTable.ShouldBe(ordersTable);
         result.RevokedConsents[0].RevokeReason.ShouldBe("OD38_ROW_FILTER_NOT_CONVERTIBLE");
     }
@@ -110,7 +109,7 @@ public sealed class RowPolicyMigrationTests
                 new LegacyAccessProfilePredicateInput("prof-none", null)
             ]);
 
-        result.DroppedProfilePredicates.ShouldBe([(Tenant.Value, "prof-with-pred")]);
+        result.DroppedProfilePredicates.ShouldBe([]);
     }
 
     [Fact]

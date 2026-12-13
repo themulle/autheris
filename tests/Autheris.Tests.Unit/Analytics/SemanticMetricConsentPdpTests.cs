@@ -75,7 +75,7 @@ public sealed class SemanticMetricConsentPdpTests
 
         var task = (Task<(TableAccessDecision Decision, bool HasMetricConsent)>)typeof(SemanticMetricQueryService)
             .GetMethod("ResolveMetricAndTableDecisionAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(service, [WithScopes(), new Sid(UserSid), new TenantId(Tenant), Meta, new List<DbtMetric> { Mrr }, CancellationToken.None])!;
+            .Invoke(service, [WithScopes(), new Sid(UserSid), Meta, new List<DbtMetric> { Mrr }, CancellationToken.None])!;
         var (decision, hasMetricConsent) = await task;
         return (decision, hasMetricConsent, pdp);
     }
@@ -185,7 +185,7 @@ public sealed class SemanticMetricConsentPdpTests
     {
         var task = (Task<TableAccessDecision>)typeof(GovernedAggregationService)
             .GetMethod("ResolveDecisionAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(service, [WithScopes(), new Sid(UserSid), new TenantId(Tenant), Meta, query, CancellationToken.None])!;
+            .Invoke(service, [WithScopes(), new Sid(UserSid), Meta, query, CancellationToken.None])!;
         return await task;
     }
 }

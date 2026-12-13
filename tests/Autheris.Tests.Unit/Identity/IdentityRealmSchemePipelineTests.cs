@@ -68,7 +68,6 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
         new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Gateway:Tenancy:DefaultTenantId"] = Tenant,
                 ["Gateway:Authentication:Mode"] = "Direct",
                 ["Gateway:Authentication:GroupCacheTtlMinutes"] = "5",
                 ["Gateway:Authentication:EntraId:Enabled"] = enableEntraId ? "true" : "false",
@@ -79,7 +78,6 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
                 [$"Authentication:Realms:Realms:{RealmId}:GroupSource"] = nameof(RealmGroupSource.Resolver),
                 [$"Authentication:Realms:Realms:{RealmId}:ResolverChain:0"] = "toggle-exit-provider",
                 [$"Authentication:Realms:Realms:{RealmId}:Provisioning"] = nameof(RealmProvisioningMode.None),
-                [$"Authentication:Realms:Realms:{RealmId}:FixedTenantId"] = Tenant,
                 [$"Authentication:Realms:Realms:{RealmId}:Jwks:File"] = jwksFile
             })
             .Build();
@@ -214,7 +212,6 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
         var firstCtx = SecurityPrincipalContext.FromPrincipal(first, timeProvider: time);
         firstCtx.IsAuthenticated.ShouldBeTrue();
         firstCtx.UserSid.Value.ShouldBe($"{RealmId}|{SubjectId}");
-        firstCtx.ResolvedTenant.ShouldBe(new TenantId(Tenant));
         firstCtx.GroupResolutionStatus.ShouldBe(GroupResolutionStatus.Complete);
         firstCtx.GroupSids.ShouldContain(new Sid(GroupSid));
         firstCtx.GroupsExpireAt.ShouldBe(time.GetUtcNow().AddMinutes(5));

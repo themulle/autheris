@@ -463,7 +463,7 @@ public sealed class AccessProfileTests
         {
             new(ClaimTypes.NameIdentifier, callerSid),
             new(ClaimTypes.Name, callerName),
-            new("tenant", tenant)
+            new("tenant")
         };
         foreach (var role in effectiveRoles)
         {
@@ -822,11 +822,10 @@ public sealed class AccessProfileTests
         // Verify audit log recorded Tier-A CONSENT_GRANTED
         auditRepo.Entries.Count(e =>
             e.EventType == "CONSENT_GRANTED" &&
-            e.Decision == "ALLOW" &&
-            e.TenantId == TenantLiebherr).ShouldBe(1);
+            e.Decision == "ALLOW").ShouldBe(1);
 
         // Verify cluster state epoch incremented
-        incrementCalls.Count(c => c.Key == $"profile_epoch:{TenantLiebherr.Value}" && c.Delta == 1).ShouldBe(1);
+        incrementCalls.Count(c => c.Key == $"profile_epoch" && c.Delta == 1).ShouldBe(1);
     }
 
     [Fact]
@@ -880,7 +879,6 @@ public sealed class AccessProfileTests
         decisionAudits.ShouldHaveSingleItem().EventType.ShouldBe(Autheris.Domain.Audit.AuditEventTypes.ConsentApproved);
         decisionAudits[0].DetailsJson.ShouldContain(stored.Id.ToString(), Case.Insensitive);
         context.Features.Get<Autheris.Domain.Audit.AuditContext>()!.IsHandled.ShouldBeTrue();
-        cache.InvalidatedTenants.ShouldBe([TenantLiebherr]);
     }
 
     [Fact]
@@ -894,7 +892,6 @@ public sealed class AccessProfileTests
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
         (await repo.GetProfileAsync("prof-map"))!.Assignments.Single().ApprovedBy.ShouldBeNull();
-        cache.InvalidatedTenants.ShouldBeEmpty();
     }
 
     [Fact]
@@ -986,11 +983,10 @@ public sealed class AccessProfileTests
         // Verify audit log recorded Tier-A CONSENT_REVOKED
         auditRepo.Entries.Count(e =>
             e.EventType == "CONSENT_REVOKED" &&
-            e.Decision == "DENY" &&
-            e.TenantId == TenantLiebherr).ShouldBe(1);
+            e.Decision == "DENY").ShouldBe(1);
 
         // Verify epoch increment
-        incrementCalls.Count(c => c.Key == $"profile_epoch:{TenantLiebherr.Value}" && c.Delta == 1).ShouldBe(1);
+        incrementCalls.Count(c => c.Key == $"profile_epoch" && c.Delta == 1).ShouldBe(1);
     }
 
     [Fact]

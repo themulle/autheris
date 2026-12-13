@@ -411,7 +411,7 @@ public sealed class RestDatasetPolicySpliceTests
         var options = new GatewayOptions
         {
             WebSql = new WebSqlOptions { Enabled = true, DefaultMaxRows = 100, MaxAllowedRows = 500 },
-            DataSources = new SqlDataSourceOptions { RequireTenantColumn = true }
+            DataSources = new SqlDataSourceOptions { }
         };
         var service = global::Autheris.Tests.Unit.TestDoubles.GovernedSqlExecutionServiceFactory.Create(
             Options.Create(options), global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, executionGuard: GovernedTestSupport.Guard, consentResolution: resolution, tableRepository: tableRepo, policyFactory: global::Autheris.Tests.Unit.GovernedTestSupport.PolicyFactory(tableRepo), typedPolicies: global::Autheris.Tests.Unit.GovernedTestSupport.TypedPolicies(),
@@ -421,7 +421,7 @@ public sealed class RestDatasetPolicySpliceTests
 
         rewritten.ShouldBindTenant();
         rewritten.Sql.ShouldNotContain("tenant_b");
-        rewritten.ValuesOf(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Tenant).ShouldNotContain("tenant_b");
+        rewritten.ValuesOf().ShouldNotContain("tenant_b");
     }
 
     [Theory]

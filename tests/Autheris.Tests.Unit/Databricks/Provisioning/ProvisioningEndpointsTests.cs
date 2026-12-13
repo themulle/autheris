@@ -34,7 +34,7 @@ public sealed class ProvisioningEndpointsTests
         var otherSource = new Consent { TableIdentifier = new TableIdentifier("pg", "sales", "orders")};
         var otherTenant = new Consent { TableIdentifier = TableId()};
         var pattern = new Consent { ObjectPattern = Source + ".sales.*", DataSource = Source};
-        _store.Feedback[(Tenant, provisioned.Id)] = new UcGrantFeedback(provisioned.Id, Source, UcGrantState.Provisioned, null, Now, Now);
+        _store.Feedback[provisioned.Id] = new UcGrantFeedback(provisioned.Id, Source, UcGrantState.Provisioned, null, Now, Now);
 
         var result = await ProvisioningEndpoints.LookupAsync([provisioned, pending, otherSource, otherTenant, pattern], Options(), _store, IndividualGrantLimits.Unbounded, CancellationToken.None);
 
@@ -89,14 +89,14 @@ public sealed class ProvisioningEndpointsTests
     private static HttpContext Context(string role)
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim("tenant_id", tenant), new Claim(ClaimTypes.Role, role)], "TestAuth"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, role)], "TestAuth"));
         var context = new DefaultHttpContext
         {
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
             User = principal,
             Response = { Body = new MemoryStream() }
         };
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(tenant);
+        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }

@@ -30,7 +30,7 @@ public sealed class AttributeTableProviderTests
     private readonly List<string> _logs = [];
 
     private void Row(string oid, object value) =>
-        _rows.Add(("person_attributes", oid, value, tenant, "iss"));
+        _rows.Add(("person_attributes", oid, value, "iss"));
 
     private void GlobalRow(string oid, object value, string issuer) =>
         _rows.Add(("global_attributes", oid, value, null, issuer));
@@ -47,7 +47,7 @@ public sealed class AttributeTableProviderTests
 
         var table = sql.Contains("global_attributes", StringComparison.Ordinal) ? "global_attributes" : "person_attributes";
         TryParam(parameters, AttributeTableQuery.SubjectParameter, out var subjectObj);
-        var hasTenant = TryParam(parameters, AttributeTableQuery.TenantParameter, out var tenantObj);
+        var hasTenant = TryParam(parameters, out var tenantObj);
         var hasIssuer = TryParam(parameters, AttributeTableQuery.IssuerParameter, out var issuerObj);
 
         var matched = _rows
@@ -80,7 +80,6 @@ public sealed class AttributeTableProviderTests
             CallerAttributes = Options(),
             DataSources = new SqlDataSourceOptions
             {
-                TenantColumnExemptTables = (exempt ?? []).ToList(),
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["hr_db"] = new() { Provider = provider, ConnectionString = "ignored", CallerAttributeLookupAllowed = lookupAllowed, CallerAttributeDedicatedLogin = dedicated, CallerAttributeSharedLoginAcknowledged = acknowledged }
@@ -101,7 +100,8 @@ public sealed class AttributeTableProviderTests
             ("dataSource", "hr_db"), ("table", table), ("subjectKeyKind", "EntraObjectId"), ("subjectKeyColumn", "person_oid"), ("valueColumn", "cost_center")
         };
         if (schema.Length > 0) config.Add(("schema", schema));
-        if (tenant is not null) config.Add(("tenantColumn", tenant));
+        {config.Add("tenantColumn");
+}
         if (issuer is not null) config.Add(("issuerColumn", issuer));
         return CallerAttributeTestSupport.Definition("cost_center", "attribute-table", CallerAttributeType.Text, cardinality, max, 60, config.ToArray());
     }
@@ -305,7 +305,6 @@ public sealed class AttributeTableDefinitionValidatorTests
     {
         DataSources = new SqlDataSourceOptions
         {
-            TenantColumnExemptTables = (exempt ?? []).ToList(),
             Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
             {
                 ["hr_db"] = new() { Provider = "PostgreSql", ConnectionString = "x", CallerAttributeLookupAllowed = lookup }

@@ -96,7 +96,6 @@ public sealed class WebSocketReadOnlyMutationSecurityTests
         var realm = new Autheris.Domain.Identity.IdentityRealm(
             "ws-realm",
             Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce,
-            Autheris.Domain.Identity.TenantBindingSpecification.Unbound(),
             Autheris.Domain.Identity.RealmGroupSource.None);
         return new Autheris.Tests.Unit.Security.FakeIdentityRealmRegistry(realm);
     }
@@ -174,7 +173,7 @@ public sealed class WebSocketReadOnlyMutationSecurityTests
     {
         // Setup upgrade user with ReadOnly mode
         var upgradeIdentity = new ClaimsIdentity("Bearer");
-        upgradeIdentity.AddClaim(DefaultTenantCaller.Claim);
+        upgradeIdentity.AddClaim();
         upgradeIdentity.AddClaim(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-user-1"));
         TokenAccessScope.MarkReadOnly(upgradeIdentity);
         var httpUser = new ClaimsPrincipal(upgradeIdentity);
@@ -182,7 +181,7 @@ public sealed class WebSocketReadOnlyMutationSecurityTests
         var httpContext = new DefaultHttpContext { User = httpUser };
 
         var tokenIdentity = new ClaimsIdentity("Bearer");
-        tokenIdentity.AddClaim(DefaultTenantCaller.Claim);
+        tokenIdentity.AddClaim();
         tokenIdentity.AddClaim(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-user-1"));
         var tokenPrincipal = new ClaimsPrincipal(tokenIdentity);
         tokenPrincipal.IsReadOnly().ShouldBeFalse(); // Token itself wasn't marked

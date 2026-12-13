@@ -327,7 +327,6 @@ public sealed class PerCellColumnStateTests
 
     private static ClaimsPrincipal Subscriber() => new(new ClaimsIdentity(
     [
-        new Claim("tenant_id", Tenant.Value),
         new Claim(ClaimTypes.PrimarySid, UserSid.Value)
     ]));
 
@@ -340,7 +339,6 @@ public sealed class PerCellColumnStateTests
             After: new Dictionary<string, object?>
             {
                 ["id"] = rowId,
-                ["tenant_id"] = Tenant.Value,
                 ["region"] = region,
                 ["tier"] = tier,
                 ["email"] = email,
@@ -587,7 +585,6 @@ public sealed class PerCellColumnStateTests
     private static TableCatalogEntry ToCatalogEntry(TableMetadata meta, TableIdentity id) => new(
         id,
         meta.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(),
-        meta.TenantColumnName,
         1L);
 
     private sealed class FixedSnapshotProvider(VirtualFilterSnapshot snapshot) : IVirtualFilterSnapshotProvider

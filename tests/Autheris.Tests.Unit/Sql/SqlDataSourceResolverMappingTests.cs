@@ -126,8 +126,6 @@ public sealed class SqlDataSourceResolverMappingTests
         {
             o.WebSql.DataSourceMappings["sales"] = "pgdata";
             o.DataSources.Allowlist.Add("sales");
-            o.WebSql.TenantDataSourceAllowlist["tenant_a"] = ["sales"];
-            o.WebSql.TenantDataSourceAllowlist["tenant_b"] = ["pgdata"];
         }, "pgdata");
 
         sut.TryResolveAllowedDataSource("sales", out _).ShouldBeTrue();

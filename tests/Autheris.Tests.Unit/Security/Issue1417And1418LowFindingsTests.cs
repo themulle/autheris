@@ -271,7 +271,7 @@ public sealed class Issue1417And1418LowFindingsTests
     private static IIdentityRealmRegistry Realms() =>
         NullFake.Create<IIdentityRealmRegistry>((m, args) => m.Name switch
         {
-            nameof(IIdentityRealmRegistry.GetAllRealms) => (IReadOnlyList<IdentityRealm>)[new IdentityRealm(Realm, IdentityRealmKind.Customer, TenantBindingSpecification.Fixed())],
+            nameof(IIdentityRealmRegistry.GetAllRealms) => (IReadOnlyList<IdentityRealm>)[],
             nameof(IIdentityRealmRegistry.TryGetRealm) => string.Equals((string?)args![0], Realm, StringComparison.OrdinalIgnoreCase),
             _ => NullFake.UseDefault
         });

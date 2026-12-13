@@ -162,9 +162,8 @@ public sealed class DocStoreCutoverTests
     private static ClaimsPrincipal Principal(params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-USER"), new("sub", "S-1-5-21-USER") };
-        if (tenant is not null)
         {
-            claims.Add(new Claim("tenant_id", tenant));
+            claims.Add(new Claim("tenant_id"));
         }
 
         if (roles.Contains("ClusterAdmin", StringComparer.OrdinalIgnoreCase))

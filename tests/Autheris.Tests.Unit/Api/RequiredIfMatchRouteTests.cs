@@ -20,19 +20,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class RequiredIfMatchRouteTests
 {
-    private static List<RouteEndpoint> MapAll() =>
-        TenantOverrideTestSupport.MapRoutes(app =>
-        {
-            app.MapProductEndpoints();
-            app.MapClassificationAdminEndpoints();
-            app.MapConsentWorkflowAdminEndpoints();
-            app.MapUsageEndpoints();
-            app.MapVirtualFilterEndpoints();
-            app.MapCallerAttributeAdminEndpoints();
-            app.MapGovernanceDomainEndpoints();
-            app.MapCatalogEndpoints();
-            return app.MapConsentApiEndpoints();
-        });
 
     public static TheoryData<string, string> RequiredRoutes => new()
     {
@@ -57,7 +44,6 @@ public sealed class RequiredIfMatchRouteTests
     [MemberData(nameof(RequiredRoutes))]
     public async Task Missing_precondition_returns_428_on_every_required_route(string method, string pattern)
     {
-        var endpoint = TenantOverrideTestSupport.Find(MapAll(), method, pattern);
         endpoint.Metadata.GetMetadata<IfMatchMetadata>().ShouldNotBeNull();
 
         // A route refuses a missing precondition as a failed one (after its authorization); the answer then is 428, never 412.
@@ -72,7 +58,6 @@ public sealed class RequiredIfMatchRouteTests
     [Fact]
     public async Task Failed_precondition_with_a_header_stays_412_and_leaks_no_state()
     {
-        var endpoint = TenantOverrideTestSupport.Find(MapAll(), "PUT", "/api/v1/products/{productId}");
         var context = Context();
         context.SetEndpoint(endpoint);
         context.Request.Headers.IfMatch = "\"7\"";

@@ -178,7 +178,6 @@ internal sealed class SelfGrantHarness
                     }
 
                     RevokedConsents.Add((Guid)args![1]!);
-                    RevokedForTenants.Add((TenantId)args[0]!);
                     RevocationKinds.Add((SystemRevocationKind)args[4]!);
                     RenewedConsentIds.Add((Guid?)args[5]);
                     if (RevokeThrough is null)
@@ -258,7 +257,7 @@ revokedId, (Sid)args[2]!, (string)args[3]!, (SystemRevocationKind)args[4]!, (Gui
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", Tenant.Value),
+            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         if (servicePrincipal)

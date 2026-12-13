@@ -21,7 +21,6 @@ public sealed class SubjectRoleOptionsValidatorTests
             Issuers = ["https://issuer.example"],
             Audiences = ["autheris"],
             UserKeyClaim = "sub",
-            FixedTenantId = "tenant-a",
             GroupSource = RealmGroupSource.Resolver,
             ResolverChain = ["subject-roles"],
             AllowedGatewayRoles = ["TenantAdmin", "GovernanceAdmin"],
@@ -105,9 +104,6 @@ public sealed class SubjectRoleOptionsValidatorTests
         Fails(Options(r => r.FixedTenantId = null)).ShouldBeTrue();
         Fails(Options(r =>
         {
-            r.FixedTenantId = null;
-            r.TenantClaimName = "tid";
-            r.TenantClaimMapping = new Dictionary<string, string> { ["x"] = "tenant-b" };
         })).ShouldBeTrue();
     }
 

@@ -291,13 +291,7 @@ public sealed class SourceCostCollectorSecurityTests
                                 FallbackToGlobalPrincipal = fallbackToGlobal,
                                 Obo = mode == DatabricksAuthMode.OAuthObo
                                     ? new DatabricksOboOptions { ClientId = "obo-client", ClientSecretRef = "env:OBO" }
-                                    : null,
-                                Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions>(StringComparer.OrdinalIgnoreCase)
-                                {
-                                    [TenantA.Value] = new() { ClientId = "client-a", ClientSecretRef = "env:SEC_A" },
-                                    [TenantB.Value] = new() { ClientId = "client-b", ClientSecretRef = "env:SEC_B" }
-                                }
-                            }
+                                    : null                            }
                         }
                     }
                 }

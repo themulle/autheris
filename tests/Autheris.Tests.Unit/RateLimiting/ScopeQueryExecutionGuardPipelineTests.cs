@@ -312,7 +312,6 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
             new TestHostEnvironment("Production"),
             memoryCache,
             StaticCatalogVersionProvider.Instance,
-            new TenantResolver(() => new TenancyOptions(), null, NullLogger<TenantResolver>.Instance),
             PermissiveDataSourceOptionsResolver.Instance,
             new IngressTransportContext(),
             new DelegatingODataQueryPolicyEnforcer((_, _, _, _) => ValueTask.FromResult(allowAllDecision)))
@@ -423,7 +422,6 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
             new TestHostEnvironment("Production"),
             memoryCache,
             StaticCatalogVersionProvider.Instance,
-            new TenantResolver(() => new TenancyOptions(), null, NullLogger<TenantResolver>.Instance),
             PermissiveDataSourceOptionsResolver.Instance,
             new IngressTransportContext(),
             new DelegatingODataQueryPolicyEnforcer((_, _, _, _) => ValueTask.FromResult(allowAllDecision)))

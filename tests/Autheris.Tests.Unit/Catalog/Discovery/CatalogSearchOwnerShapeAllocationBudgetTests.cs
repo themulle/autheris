@@ -200,7 +200,7 @@ public sealed class CatalogSearchOwnerShapeAllocationBudgetTests
 
             var repo = new CatalogSearchScale4500Tests.FakeTableRepo(tables);
             var pdp = new OwnerShapePdp(granted, restricted);
-            var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+            var gatewayOptions = Options.Create(new GatewayOptions { });
             var discoveryOptions = Options.Create(new CatalogDiscoveryOptions());
             var searchEngine = new CatalogSearchEngine(
                 new CatalogSearchScale4500Tests.NoopEmbeddingGenerator(),

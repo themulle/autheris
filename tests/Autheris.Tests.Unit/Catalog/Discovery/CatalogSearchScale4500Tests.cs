@@ -267,7 +267,7 @@ public sealed class CatalogSearchScale4500Tests
 
             var repo = new FakeTableRepo(tables);
             var pdp = new ScalePdp(grantedSet, restrictedHiddenColTables);
-            var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+            var gatewayOptions = Options.Create(new GatewayOptions { });
             var discoveryOptions = Options.Create(new CatalogDiscoveryOptions());
             var searchEngine = new CatalogSearchEngine(
                 new NoopEmbeddingGenerator(),

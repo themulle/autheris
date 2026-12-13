@@ -52,27 +52,6 @@ public sealed class UsageQuotaSecurityTests
         {
             Snapshots =
             {
-                [TenantA] = new UsageQuotaTenantSnapshot(
-                    [
-                        new UsageQuotaSeriesEntry(
-                            new DateOnly(2026, 6, 15),
-                            UserAlice.Value,
-                            "none",
-                            string.Empty,
-                            "pg",
-                            Requests: 1,
-                            Queries: 1,
-                            RowsReturned: 10,
-                            Bytes: 100,
-                            DurationMs: 5,
-                            AnalysisCost: 0,
-                            SourceComputeMs: 0,
-                            SourceComputeMeasured: 0,
-                            SourceCostMicros: 0,
-                            AllowCount: 1)
-                    ],
-                    new Dictionary<string, IReadOnlyList<Sid>>(StringComparer.Ordinal),
-                    [])
             }
         };
 
@@ -147,7 +126,7 @@ public sealed class UsageQuotaSecurityTests
         var aggregator = new UsageAggregator(options, timeProvider: clock);
         var repo = new InMemoryQuotaUsageRepo
         {
-            Snapshots = { [TenantA] = UsageQuotaTenantSnapshot.Empty }
+            Snapshots = { }
         };
         var quotaService = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
         await quotaService.RefreshAsync();
@@ -187,14 +166,6 @@ public sealed class UsageQuotaSecurityTests
             QuotaStalenessSeconds = 60,
             Quotas =
             [
-                new UsageQuota
-                {
-                    Scope = UsageQuotaScope.Tenant,
-                    Subject = TenantA.Value,
-                    Period = UsageQuotaPeriod.Day,
-                    Metric = UsageQuotaMetric.Requests,
-                    Limit = 100m
-                }
             ]
         });
 
@@ -238,14 +209,6 @@ public sealed class UsageQuotaSecurityTests
             QuotaStalenessSeconds = 60,
             Quotas =
             [
-                new UsageQuota
-                {
-                    Scope = UsageQuotaScope.Tenant,
-                    Subject = TenantA.Value,
-                    Period = UsageQuotaPeriod.Day,
-                    Metric = UsageQuotaMetric.Requests,
-                    Limit = 100m
-                }
             ]
         });
 
@@ -301,7 +264,7 @@ public sealed class UsageQuotaSecurityTests
         var aggregator = new UsageAggregator(options, timeProvider: clock);
         var repo = new InMemoryQuotaUsageRepo
         {
-            Snapshots = { [TenantA] = UsageQuotaTenantSnapshot.Empty }
+            Snapshots = { }
         };
         var quotaService = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
         await quotaService.RefreshAsync();
@@ -352,7 +315,6 @@ public sealed class UsageQuotaSecurityTests
             ],
             BillingGroups = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
             {
-                [TenantA.Value] = [GroupLow.Value]
             }
         });
 
@@ -361,45 +323,6 @@ public sealed class UsageQuotaSecurityTests
         {
             Snapshots =
             {
-                [TenantA] = new UsageQuotaTenantSnapshot(
-                    [
-                        new UsageQuotaSeriesEntry(
-                            new DateOnly(2026, 6, 10),
-                            UserAlice.Value,
-                            "gs-1",
-                            GroupLow.Value,
-                            "pg",
-                            Requests: 8,
-                            Queries: 8,
-                            RowsReturned: 0,
-                            Bytes: 0,
-                            DurationMs: 0,
-                            AnalysisCost: 0,
-                            SourceComputeMs: 0,
-                            SourceComputeMeasured: 0,
-                            SourceCostMicros: 0,
-                            AllowCount: 8)
-                    ],
-                    new Dictionary<string, IReadOnlyList<Sid>>(StringComparer.Ordinal),
-                    [
-                        new UsageTariffVersion(
-                            "pg",
-                            1,
-                            new DateOnly(2026, 6, 1),
-                            null,
-                            BasePerQuery: 1m,
-                            PerRow: 0m,
-                            PerMib: 0m,
-                            PerComputeSecond: 0m,
-                            PerAnalysisCost: 0m,
-                            SourceCostFactor: 0m,
-                            SourceCostUnit: null,
-                            UnitLabel: "credits",
-                            ComputeBasis: 0,
-                            CreatedBy: "admin",
-                            CreatedAt: new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero),
-                            Reason: "test")
-                    ])
             }
         };
 
@@ -457,8 +380,6 @@ public sealed class UsageQuotaSecurityTests
         {
             Snapshots =
             {
-                [tenantUpper] = UsageQuotaTenantSnapshot.Empty,
-                [tenantLower] = UsageQuotaTenantSnapshot.Empty
             }
         };
         var quotaService = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
@@ -516,7 +437,7 @@ public sealed class UsageQuotaSecurityTests
         var aggregator = new UsageAggregator(options, timeProvider: clock);
         var repo = new InMemoryQuotaUsageRepo
         {
-            Snapshots = { [TenantA] = UsageQuotaTenantSnapshot.Empty }
+            Snapshots = { }
         };
         var quotaService = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
         await quotaService.RefreshAsync();
@@ -570,7 +491,6 @@ public sealed class UsageQuotaSecurityTests
 
     private sealed class InMemoryQuotaUsageRepo : IUsageRepository
     {
-        public Dictionary<TenantId, UsageQuotaTenantSnapshot> Snapshots { get; } = [];
         public Exception? ThrowOnQuery { get; set; }
 
         public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(

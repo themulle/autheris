@@ -305,7 +305,7 @@ public sealed class CallerAttributeResolverTests : IDisposable
     [Fact]
     public async Task ST_129_07_SameKeyInTwoTenants_AreSeparateEntries()
     {
-        var provider = new FakeProvider { Behavior = (s, _, _) => Task.FromResult(Raw(s.Tenant.Value)) };
+        var provider = new FakeProvider { Behavior = (s, _, _) => Task.FromResult(Raw()) };
         var defA = Def();
         var defB = defA with { };
         var resolver = Create(null, Registry(defA, defB), provider);

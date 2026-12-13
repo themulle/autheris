@@ -70,7 +70,7 @@ public sealed class Issue807LegacyDescribeTests
             Options.Create(new GatewayOptions()), Substitute.For<IGraphQlCatalogMap>(),
             visibilityService: CatalogVisibilityTestFactory.Create(metadata.ServeSingleReadsFromCatalog(), consents));
         var user = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "MCP"));
 
         return await catalog.DescribeDatasetAsync(user, "sales.public.readings", language: null, brief);
     }

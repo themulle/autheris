@@ -515,9 +515,7 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim("sid", "S-1-5-21-1000"),
-            new Claim("tid", TenantA.Value)
-        ], "TestAuth"));
+            new Claim("sid", "S-1-5-21-1000")        ], "TestAuth"));
         return new DataSourceExecutionContext(
             domain,
             metadata,
@@ -554,7 +552,7 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
 
     private static SecurityPrincipalContext BuildSecurityContext(Sid sid, IEnumerable<Sid> groups)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid.Value), new("tenant_id", TenantA.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid.Value), new("tenant_id") };
         foreach (var g in groups)
         {
             claims.Add(IdentityClaimIssuers.CreateGroupSidClaim(g.Value));
@@ -570,7 +568,7 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
 
     private static TableAccessQuery CreateAccessQuery(Sid userSid, IEnumerable<Sid> groups, TableMetadata meta, EffectiveProtection protection)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, userSid.Value), new("tenant_id", TenantA.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, userSid.Value), new("tenant_id") };
         foreach (var g in groups)
         {
             claims.Add(IdentityClaimIssuers.CreateGroupSidClaim(g.Value));

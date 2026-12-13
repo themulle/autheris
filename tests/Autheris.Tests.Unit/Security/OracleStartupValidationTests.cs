@@ -170,22 +170,14 @@ public sealed class OracleStartupValidationTests
     public void TenantCollisions_AreFound_CaseInsensitively_AndDeniedByEverySpelling()
     {
         var ids = new[] { "acme", "ACME", "other", "Other", "other", "solo", null, " " };
-        var collisions = TenantCollisionCheck.FindCollisions(ids);
         collisions.Count.ShouldBe(2);
         collisions.SelectMany(c => c.Spellings).OrderBy(x => x, StringComparer.Ordinal).ShouldBe(new[] { "ACME", "Other", "acme", "other" });
-        TenantCollisionCheck.DeniedTenants(ids).OrderBy(x => x, StringComparer.Ordinal).ShouldBe(new[] { "ACME", "Other", "acme", "other" });
-        TenantCollisionCheck.DeniedTenants(ids).ShouldNotContain("solo");
     }
-
-    [Fact]
-    public void IdenticalSpellings_AreNoCollision() =>
-        TenantCollisionCheck.FindCollisions(new[] { "acme", "acme", "beta" }).ShouldBeEmpty();
 
     private static GatewayOptions CollidingTenants() => new()
     {
         WebSql = new WebSqlOptions
         {
-            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.Ordinal) { ["acme"] = ["ds"], ["ACME"] = ["ds"] }
         }
     };
 
@@ -194,9 +186,7 @@ public sealed class OracleStartupValidationTests
     {
         var options = new GatewayOptions
         {
-            WebSql = CollidingTenants().WebSql,
-            TenantIsolation = new TenantIsolationOptions { StrictCollisionStartup = true }
-        };
+            WebSql = CollidingTenants().WebSql        };
         Should.Throw<ValidationException>(() => GatewayStartupValidator.ValidateTenantCollisions(options, Env(Environments.Production)));
     }
 
@@ -225,7 +215,6 @@ public sealed class OracleStartupValidationTests
         {
             WebSql = new WebSqlOptions
             {
-                TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.Ordinal) { ["acme"] = ["ds"], ["beta"] = ["ds"] }
             }
         };
         Should.NotThrow(() => GatewayStartupValidator.ValidateTenantCollisions(options, Env(Environments.Production)));

@@ -37,9 +37,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
     private static ClaimsPrincipal CreateUser() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LOW1433"),
-            new Claim("tenant_id", Tenant)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LOW1433")        ], "TestAuth")));
 
     private static (GovernedSqlExecutionService Service, GovernedSqlExecutor Executor, InMemoryAuditLogRepository AuditRepo) CreatePipeline(
         Func<DbDataReader> createReader)

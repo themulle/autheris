@@ -74,9 +74,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
             repo, exec, NullLogger<ODataHandler>.Instance, policyEnforcer: policyEnforcer);
         var tenantUser = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, AliceSid.Value),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth"));
+            new Claim(ClaimTypes.PrimarySid, AliceSid.Value)        ], "TestAuth"));
         var csdl = await odataHandler.GetMetadataCsdlAsync(tenantUser);
         csdl.ShouldContain("invoices");
         csdl.ShouldNotContain("archived");
@@ -171,7 +169,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
         var owners = new PerUserOwnershipRepository();
         var changeStore = new InMemoryCatalogChangeStore();
         changeStore.ExtraTenantIds.Add(TenantA.Value);
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var indexer = new CatalogChangeIndexerHostedService(
             repo,
             consents,
@@ -179,7 +177,6 @@ public sealed class CatalogCallerMigrationBatch3Tests
             changeStore,
             gatewayOptions);
         await indexer.IndexOnceAsync();
-        await indexer.IndexTenantAsync(preloadedTables: null);
 
         var reader = new ExternalCatalogReader(
             repo,
@@ -192,9 +189,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
             environment: new Autheris.Tests.Common.TestHostEnvironment());
         var appUser = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, AliceSid.Value),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth"));
+            new Claim(ClaimTypes.PrimarySid, AliceSid.Value)        ], "TestAuth"));
         var listResult = await reader.ListObjectsAsync(appUser, new ExternalCatalogListQuery());
         listResult.IsSuccess.ShouldBeTrue();
 
@@ -235,9 +230,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
         {
             Principal = new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, userSid.Value),
-                new Claim("tid", tenant.Value)
-            ], "test")),
+                new Claim(ClaimTypes.PrimarySid, userSid.Value)            ], "test")),
             UserSid = userSid,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
@@ -309,7 +302,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
         private readonly Dictionary<string, SecurityPrincipalContext> _map = new(StringComparer.Ordinal);
         public void Register(string sid, SecurityPrincipalContext ctx) => _map[sid] = ctx;
         public ValueTask<SecurityPrincipalContext?> ResolveAsync(string? sid, string? upn, CancellationToken ct) =>
-            ValueTask.FromResult(sid is not null && _map.TryGetValue(sid, out var found) && found.TenantId == tenant ? found : null);
+            ValueTask.FromResult(sid is not null && _map.TryGetValue(sid, out var found) ? found : null);
     }
 
     private sealed class StubAuditWriter : IAuditWriter

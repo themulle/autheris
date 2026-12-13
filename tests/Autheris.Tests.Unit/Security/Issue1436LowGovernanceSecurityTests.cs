@@ -260,7 +260,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         result.CatalogGrantsRevoked.ShouldBe(0);
         result.RequestsWithdrawn.ShouldBe(0);
         result.Failed.ShouldBe(4);
-        approvals.WithdrawnCalls.ShouldBe([(TenantA, reqWithdrawFalse.Id, subject)]);
+        approvals.WithdrawnCalls.ShouldBe([]);
 
         var entries = audit.Entries.ToList();
         var revokedEntries = entries.Where(e => e.Decision == "REVOKED").ToList();
@@ -398,7 +398,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
 
         public Task<IReadOnlyList<Consent>> GetActiveUnmaskGrantsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
-            if (tenantId != expectedTenant || table != expectedTable)
+            if (table != expectedTable)
             {
                 return Task.FromResult<IReadOnlyList<Consent>>([]);
             }
@@ -413,10 +413,10 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         : StubConsentRepositoryBase, IConsentRepository
     {
         public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) =>
-            Task.FromResult(tenantId == expectedTenant ? activeGrants : Array.Empty<Consent>());
+            Task.FromResult(true ? activeGrants : Array.Empty<Consent>());
 
         public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) =>
-            Task.FromResult(tenantId == expectedTenant && revokeResult(consentId));
+            Task.FromResult(revokeResult(consentId));
     }
 
     private abstract class StubApprovalRepositoryBase : IConsentApprovalRepository
@@ -437,10 +437,10 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         private readonly List<ConsentRequest> _pending = [];
 
         public Task<int> CountPendingRequestsForRequesterAsync(Sid requesterSid, CancellationToken ct = default) =>
-            Task.FromResult(tenantId == expectedTenant ? _pending.Count(r => r.RequesterSid == requesterSid) : 0);
+            Task.FromResult(true ? _pending.Count(r => r.RequesterSid == requesterSid) : 0);
 
         public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ConsentRequest>>(tenantId == expectedTenant
+            Task.FromResult<IReadOnlyList<ConsentRequest>>(true
                 ? _pending.Where(r => r.RequesterSid == requesterSid && (status is null || string.Equals(r.Status, status, StringComparison.OrdinalIgnoreCase))).ToList()
                 : []);
 
@@ -454,19 +454,14 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
     private sealed class DeprovisioningApprovalRepoFake(Sid expectedSubject, IReadOnlyList<ConsentRequest> pendingRequests)
         : StubApprovalRepositoryBase, IConsentApprovalRepository
     {
-        public List<(TenantId TenantId, Guid RequestId, Sid RequesterSid)> WithdrawnCalls { get; } = [];
+        public List<(Guid RequestId, Sid RequesterSid)> WithdrawnCalls { get; } = [];
 
         public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForSubjectAsync(Sid subject, CancellationToken ct = default) =>
-            Task.FromResult(tenantId == expectedTenant && subject == expectedSubject ? pendingRequests : Array.Empty<ConsentRequest>());
+            Task.FromResult(subject == expectedSubject ? pendingRequests : Array.Empty<ConsentRequest>());
 
         public Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default) =>
             Task.FromResult(false);
 
-        public Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default)
-        {
-            WithdrawnCalls.Add((tenantId, requestId, requesterSid));
-            return Task.FromResult(false);
-        }
     }
 
     private sealed class DeprovisioningCatalogRepoFake(IReadOnlyList<CatalogVisibilityGrant> grants) : ICatalogVisibilityGrantRepository
@@ -476,9 +471,9 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         public Task<bool> RevokeAsync(Guid grantId, Sid revokedBySid, string reason, DateTimeOffset revokedAt, DbTransaction? transaction = null, CancellationToken ct = default) => Task.FromResult(false);
         public Task<int> RevokeAllForSubjectAsync(IReadOnlyCollection<Sid> subjects, Sid revokedBySid, string reason, DateTimeOffset revokedAt, DbTransaction? transaction = null, CancellationToken ct = default) => Task.FromResult(0);
         public Task<IReadOnlyList<CatalogVisibilityGrant>> ListActiveForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default) =>
-            Task.FromResult(tenantId == expectedTenant ? grants : Array.Empty<CatalogVisibilityGrant>());
+            Task.FromResult(true ? grants : Array.Empty<CatalogVisibilityGrant>());
         public Task<IReadOnlyList<CatalogVisibilityGrant>> ListForDeprovisioningAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default) =>
-            Task.FromResult(tenantId == expectedTenant ? grants : Array.Empty<CatalogVisibilityGrant>());
+            Task.FromResult(true ? grants : Array.Empty<CatalogVisibilityGrant>());
         public Task<IReadOnlyList<CatalogVisibilityGrant>> ListByContainerAsync(ContainerKind containerKind, Guid containerId, bool includeInactive = false, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<CatalogVisibilityGrant>>([]);
     }
@@ -517,7 +512,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult<ConsentWorkflowRoute?>(null);
         public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>
-            Task.FromResult(tenantId == expectedTenant && systemId == system.Id ? system : null);
+            Task.FromResult(systemId == system.Id ? system : null);
     }
 
     private sealed class FailingWebhookSecretProtector : IWebhookSecretProtector
@@ -547,26 +542,26 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
 
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default)
         {
-            _tableProt.TryGetValue((tenant.Value, tableId), out var tProt);
-            var cols = _colProt.Where(kv => kv.Key.Tenant == tenant.Value && kv.Key.TableId == tableId)
+            _tableProt.TryGetValue(tableId, out var tProt);
+            var cols = _colProt.Where(kv => kv.Key.TableId == tableId)
                 .ToDictionary(kv => kv.Key.Col, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
             return Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>((tProt, cols));
         }
 
         public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
         {
-            _colProt[(tenant.Value, tableId, column)] = protection;
+            _colProt[(tableId, column)] = protection;
             return Task.CompletedTask;
         }
 
         public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
         {
-            _tableProt[(tenant.Value, tableId)] = protection;
+            _tableProt[tableId] = protection;
             if (clearColumns is not null)
             {
                 foreach (var c in clearColumns)
                 {
-                    _colProt.Remove((tenant.Value, tableId, c));
+                    _colProt.Remove((tableId, c));
                 }
             }
 

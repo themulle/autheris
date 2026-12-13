@@ -47,7 +47,7 @@ public sealed class GovernedRewriteVirtualFilterKeysTests
             options, consentResolution: resolution, tableRepository: repo, consentRepository: consents,
             policyFactory: GovernedTestSupport.PolicyFactory(repo), typedPolicies: GovernedTestSupport.TypedPolicies());
         var user = Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L5"), new Claim("tenant_id", Tenant)], "Test")));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L5")], "Test")));
 
         var rewrite = await rewriter.RewriteCoreAsync(sql, user, dataSourceName: null, dmlContext: null, CancellationToken.None);
 

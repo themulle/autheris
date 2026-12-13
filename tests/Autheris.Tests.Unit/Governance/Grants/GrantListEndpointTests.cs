@@ -313,7 +313,6 @@ public sealed class GrantListEndpointTests
 
         status.ShouldBe(200);
         var query = h.Queries.ShouldHaveSingleItem();
-        query.Tenant.ShouldBe(GrantListHarness.TenantA);
         query.Grantees.ShouldBe(["user:alice"]);
     }
 

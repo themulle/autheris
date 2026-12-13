@@ -96,7 +96,7 @@ public sealed class StreamRlsCallerAttributeTests : IDisposable
 
     private ClaimsPrincipal Subscriber(string oid, DateTimeOffset? expires = null, params (string, string)[] extra)
     {
-        var claims = new List<(string, string)> { ("oid", oid), ("tenant_id", Tenant.Value) };
+        var claims = new List<(string, string)> { ("oid", oid), "tenant_id" };
         claims.Add(("exp", (expires ?? _time.GetUtcNow().AddHours(1)).ToUnixTimeSeconds().ToString()));
         claims.AddRange(extra);
         return CallerAttributeTestSupport.Principal(CallerAttributeTestSupport.Bearer, claims);
@@ -151,7 +151,7 @@ public sealed class StreamRlsCallerAttributeTests : IDisposable
     {
         var enforcer = Enforcer(Allow(Attr()), "1 = 0");
         var app = CallerAttributeTestSupport.Principal(CallerAttributeTestSupport.Bearer,
-            [("idtyp", "app"), ("appid", "aaaaaaaa-0000-0000-0000-000000000001"), ("tenant_id", Tenant.Value), ("oid", OidA)]);
+            [("idtyp", "app"), ("appid", "aaaaaaaa-0000-0000-0000-000000000001"), ("oid", OidA)]);
         (await enforcer.EvaluateAndMaskAsync(Event("CC100"), app)).IsAllowed.ShouldBeFalse();
     }
 

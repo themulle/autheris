@@ -299,9 +299,7 @@ public sealed class RequiredFilterColumnRuleTests
             {
                 RowFilters = new NoPolicyProvider(),
                 Masks = new NoMaskProvider(),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
 
         engine.Compile("SELECT id FROM orders WHERE region BETWEEN 'A' AND 'Z'".AsMemory(), req, default).ShouldNotBeNull();
@@ -346,7 +344,6 @@ public sealed class RequiredFilterColumnRuleTests
                 RowFilters = new NoPolicyProvider(),
                 Masks = new NoMaskProvider(),
                 Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
                 Write = new DmlWritePermit(
                     DmlWriteOperation.Update,
                     new HashSet<string>(["id", "region"], StringComparer.OrdinalIgnoreCase),

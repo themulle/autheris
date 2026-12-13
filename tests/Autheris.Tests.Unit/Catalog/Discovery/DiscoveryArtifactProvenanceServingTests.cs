@@ -55,7 +55,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
         tables.Tables.Add(orders);
 
         var store = new FakeDiscoveryArtifactStore();
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discoveryOptions = Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings() });
         var policy = AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions
         {

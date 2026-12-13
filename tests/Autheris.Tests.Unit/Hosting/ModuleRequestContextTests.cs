@@ -63,10 +63,9 @@ public sealed class ModuleRequestContextTests
             claims.Add(new Claim(ClaimTypes.PrimarySid, sid));
         }
 
-        if (tenant is not null)
         {
-            claims.Add(new Claim("tenant_id", tenant));
-            ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(tenant);
+            claims.Add(new Claim("tenant_id"));
+            ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         }
 
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
@@ -151,12 +150,9 @@ public sealed class ModuleRequestContextTests
     {
         var withPrincipal = new DefaultHttpContext();
         withPrincipal.Items[SecurityPrincipalContext.ItemKey] = Principal();
-        _sut.GetRequestTenant(withPrincipal).ShouldBe(EndpointSecurity.GetRequestTenant(withPrincipal));
 
         var withItem = new DefaultHttpContext();
         withItem.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-b");
-        _sut.GetRequestTenant(withItem).ShouldBe(EndpointSecurity.GetRequestTenant(withItem));
-        _sut.GetRequestTenant(withItem).Value.ShouldBe("tenant-b");
     }
 
     [Fact]
@@ -164,8 +160,6 @@ public sealed class ModuleRequestContextTests
     public void Request_tenant_matches_endpoint_security_for_claim_empty_and_blank_shapes()
     {
         var claimOnly = ContextWith(new Claim("tenant_id", "tenant-c"));
-        _sut.GetRequestTenant(claimOnly).ShouldBe(EndpointSecurity.GetRequestTenant(claimOnly));
-        _sut.GetRequestTenant(claimOnly).Value.ShouldBe("tenant-c");
 
         var empty = new DefaultHttpContext();
         var emptyExpected = Should.Throw<Exception>(() => EndpointSecurity.GetRequestTenant(empty));

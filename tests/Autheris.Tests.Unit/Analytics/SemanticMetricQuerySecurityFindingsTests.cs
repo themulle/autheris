@@ -276,7 +276,7 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
         {
             new(ClaimTypes.PrimarySid, sid),
             new(ClaimTypes.Name, sid),
-            new("tenant_id", TenantA.Value)
+            new("tenant_id")
         };
         if (scopes.Length > 0)
         {
@@ -419,7 +419,6 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
         {
             var opts = Options.Create(new GatewayOptions
             {
-                Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
                 WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "analytics" }
             });
             var catalog = new InMemorySemanticCatalog(opts);
@@ -508,7 +507,6 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
         {
             var opts = Options.Create(new GatewayOptions
             {
-                Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
                 WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "analytics" },
                 HitLStepUp = new HitLStepUpOptions
                 {

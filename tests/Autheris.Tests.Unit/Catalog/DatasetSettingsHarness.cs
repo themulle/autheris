@@ -56,12 +56,11 @@ internal sealed class DatasetSettingsHarness
     public void OwnedBy(string sid) => Owners.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
         .Returns(ci => ci.Arg<Sid>().Value == sid);
 
-    public DatasetCatalogAdminService Service(TenancyShape shape = TenancyShape.Single, bool withCapabilities = true, IAuditWriter? audit = null)
+    public DatasetCatalogAdminService Service(bool withCapabilities = true, IAuditWriter? audit = null)
         => new(
             Tables, Owners, audit ?? Audit,
             new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions
             {
-                Tenancy = shape.Options(),
                 Catalog = new DataCatalogOptions { MaxTagsPerDataset = 32 }
             }),
             TimeProvider.System,

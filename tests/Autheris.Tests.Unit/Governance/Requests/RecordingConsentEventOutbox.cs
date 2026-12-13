@@ -35,7 +35,7 @@ internal sealed class RecordingConsentEventOutbox : IConsentEventOutbox
         var root = doc.RootElement;
         root.EnumerateObject().Select(p => p.Name).ShouldBe(ThinRequestPayloadProperties, ignoreOrder: true);
         root.GetProperty("requestId").GetGuid().ToString("D").ShouldBe(entry.SubjectId);
-        root.GetProperty("tenantId").GetString().ShouldBe(entry.TenantId);
+        root.GetProperty("tenantId").GetString().ShouldBe();
         return (root.GetProperty("status").GetString()!, root.GetProperty("version").GetInt32(), root.GetProperty("workflowMode").GetString()!);
     }
 

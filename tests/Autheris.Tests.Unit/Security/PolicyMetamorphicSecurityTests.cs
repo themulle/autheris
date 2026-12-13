@@ -106,7 +106,7 @@ TestRealm, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
         // The realm allows the Consumer role, so the standard mapping is within its role bounds (a mapping never exceeds them).
         var customerRealm = new IdentityRealm(
             "ext-customer", customerKind,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             RealmGroupSource.Resolver, RealmProvisioningMode.None,
             issuers: ["https://customer.auth.com"],
             allowedGatewayRoles: new HashSet<Autheris.Domain.Security.GatewayRole> { Autheris.Domain.Security.GatewayRole.Consumer });
@@ -115,8 +115,7 @@ TestRealm, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
 
         // Poisoned database mappings attempt to give a customer group admin rights
         var adminMapping = new FunctionalRightMapping(
-"ext-customer", "S-1-5-21-1-2-3-1100", FunctionalRight.TenantAdmin,
-            ApprovedBy: "rogue-admin", ApprovedAt: DateTimeOffset.UtcNow,
+"ext-customer", "S-1-5-21-1-2-3-1100",             ApprovedBy: "rogue-admin", ApprovedAt: DateTimeOffset.UtcNow,
             RecertClass: "Privileged", CreatedBy: "rogue-admin",
             CreatedAt: DateTimeOffset.UtcNow);
 
@@ -145,7 +144,7 @@ TestRealm, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
         rights.ShouldContain(FunctionalRight.Consumer);
 
         // Metamorphic Security Invariance: Administrative rights MUST NEVER leak into customer realms
-        rights.ShouldNotContain(FunctionalRight.TenantAdmin);
+        rights.ShouldNotContain();
         rights.ShouldNotContain(FunctionalRight.ClusterAdmin);
         rights.ShouldNotContain(FunctionalRight.GovernanceAdmin);
         rights.ShouldNotContain(FunctionalRight.GovernanceApprove);

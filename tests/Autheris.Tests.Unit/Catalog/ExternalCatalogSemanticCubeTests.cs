@@ -374,7 +374,6 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         var notifier = new NoopChangeNotifier();
         var gatewayOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             Mcp = new McpOptions { Enabled = true },
             WebSql = new WebSqlOptions { Enabled = webSql }
         });
@@ -651,18 +650,18 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
-            return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => (c.TableIdentifier == table || c.IsPatternGrant) && c.GranteeSid is { } g && set.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) && (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());
+            return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => (c.TableIdentifier == table || c.IsPatternGrant) && c.GranteeSid is { } g && set.Contains(g) && (true) && (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());
         }
 
         public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
         {
             var at = atTime ?? FixedNow;
             var set = subjects.ToHashSet();
-            return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => c.GranteeSid is { } g && set.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) && (c.IsActive(at, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at))).ToList());
+            return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => c.GranteeSid is { } g && set.Contains(g) && (true) && (c.IsActive(at, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at))).ToList());
         }
 
         public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TableIdentifier>>(_items.Where(c => c.TenantId == tenantId && c.Effect == ConsentEffect.Allow && !c.IsRevoked).Select(static c => c.TableIdentifier).Distinct().ToList());
+            Task.FromResult<IReadOnlyList<TableIdentifier>>(_items.Where(c => c.Effect == ConsentEffect.Allow && !c.IsRevoked).Select(static c => c.TableIdentifier).Distinct().ToList());
 
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult(_items.FirstOrDefault(c => c.Id == consentId));
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) { _items.Add(consent); return Task.FromResult(consent); }
@@ -714,35 +713,35 @@ public sealed partial class ExternalCatalogSemanticCubeTests
 
     private sealed class TestDomainRepository : IGovernanceDomainRepository, IGovernanceEpochStore
     {
-        private readonly Dictionary<(TenantId, Guid), GovernanceDomain> _domains = [];
-        private readonly Dictionary<(TenantId, Guid), Guid> _tableToDomain = [];
+        private readonly Dictionary<Guid, GovernanceDomain> _domains = [];
+        private readonly Dictionary<Guid, Guid> _tableToDomain = [];
 
         public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
         public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
         public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => true).Skip(offset).Take(limit).ToList());
         public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(_domains.GetValueOrDefault((tenant, domainId)));
+            Task.FromResult(_domains.GetValueOrDefault(domainId));
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
             var stored = domain with { Version = expectedVersion + 1 };
-            _domains[(domain.Tenant, domain.Id)] = stored;
+            _domains[domain.Id] = stored;
             return Task.FromResult(new GovernanceDomainUpsertResult(expectedVersion == 0 ? GovernanceDomainWriteStatus.Created : GovernanceDomainWriteStatus.Updated, stored));
         }
         public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
-            Task.FromResult(_domains.Remove((tenant, domainId)));
+            Task.FromResult(_domains.Remove(domainId));
         public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default)
         {
-            if (!_domains.TryGetValue((tenant, Guid.Empty), out var d))
+            if (!_domains.TryGetValue(Guid.Empty, out var d))
             {
                 d = new GovernanceDomain(Guid.Empty, "Unassigned", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, true, 1, FixedNow, FixedNow);
-                _domains[(tenant, Guid.Empty)] = d;
+                _domains[Guid.Empty] = d;
             }
             return Task.FromResult(d);
         }
         public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
         {
-            foreach (var tableId in tableIds) _tableToDomain[(tenant, tableId)] = domainId;
+            foreach (var tableId in tableIds) _tableToDomain[tableId] = domainId;
             return Task.CompletedTask;
         }
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) =>
@@ -751,8 +750,8 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
         public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
-            if (_tableToDomain.TryGetValue((tenant, tableId), out var domainId) &&
-                _domains.TryGetValue((tenant, domainId), out var domain))
+            if (_tableToDomain.TryGetValue(tableId, out var domainId) &&
+                _domains.TryGetValue(domainId, out var domain))
             {
                 return Task.FromResult(new ContainerDefaults(
                     new ContainerRef(ContainerKind.Domain, domain.Id),

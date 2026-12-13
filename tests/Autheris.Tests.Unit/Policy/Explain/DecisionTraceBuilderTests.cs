@@ -23,7 +23,7 @@ public sealed class DecisionTraceBuilderTests
 
         var trace = await TraceFixtures.Builder(set).BuildAsync(TraceFixtures.Context(DecisionTraceAudience.Administrator), CancellationToken.None);
 
-        trace.Select(e => e.Mechanism).ShouldBe([DecisionTraceMechanism.RowFilter, DecisionTraceMechanism.TenantColumn, DecisionTraceMechanism.CostQuota]);
+        trace.Select(e => e.Mechanism).ShouldBe([DecisionTraceMechanism.RowFilter, DecisionTraceMechanism.CostQuota]);
         trace.Select(e => e.Order).ShouldBe([1, 2, 3]);
     }
 

@@ -199,7 +199,7 @@ public sealed class DiscoveryImportPreviewRowRestrictionTests
             new FakeDiscoveryOwnershipRepository(),
             audit,
             new GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings { MaxSampleRows = 5 } }),
             decisionPoint: pdp,
             rowRestrictionProbe: probe);

@@ -78,9 +78,7 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.Name, sid),
-            new Claim(ClaimTypes.Role, "Analyst"),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth")));
 
     private const string SemanticManifestJson = """
     {
@@ -333,7 +331,6 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
     {
         var opts = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sqlsrv" }
         });
 

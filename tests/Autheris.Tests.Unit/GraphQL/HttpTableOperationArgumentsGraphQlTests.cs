@@ -46,9 +46,7 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim(ClaimTypes.NameIdentifier, sid),
-            new Claim("tenant_id", tenant)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.NameIdentifier, sid)        ], "TestAuth")));
 
     private static TableMetadata CreateTasksHttpTable(
         bool includeJobIdColumn = true,
@@ -162,7 +160,6 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
 
         var options = Options.Create(new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions { CrossSource = new CrossSourceOptions { Enabled = crossSourceEnabled } },
             DataSources = new SqlDataSourceOptions
             {

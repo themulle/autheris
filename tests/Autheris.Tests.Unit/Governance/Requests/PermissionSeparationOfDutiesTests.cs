@@ -38,8 +38,8 @@ public sealed class PermissionSeparationOfDutiesTests
         const string sharedSub = "shared-subject-77";
         const string userKey = "scim-user-1";
 
-        var realmA = new IdentityRealm("realm-a", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed());
-        var realmB = new IdentityRealm("realm-b", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed());
+        var realmA = new IdentityRealm("realm-a", IdentityRealmKind.GenericOidc);
+        var realmB = new IdentityRealm("realm-b", IdentityRealmKind.GenericOidc);
         var registry = new FakeIdentityRealmRegistry([realmA, realmB], realmA);
 
         var queriedRealms = new List<string>();
@@ -185,7 +185,7 @@ principal: null, new Sid($"realm-b|{userKey}"), ctxInB, lookupKeys: null, "realm
     [Fact]
     public async Task Transitive_membership_detected()
     {
-        var realm = new IdentityRealm("default", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed());
+        var realm = new IdentityRealm("default", IdentityRealmKind.GenericOidc);
         var groupStore = NullFake.Create<IIdentityStoreRepository>((method, _) =>
         {
             if (method.Name == nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync))

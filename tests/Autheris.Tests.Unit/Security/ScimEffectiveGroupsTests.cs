@@ -38,7 +38,6 @@ public sealed class ScimEffectiveGroupsTests
         ScimStaleSyncBehavior staleBehavior = ScimStaleSyncBehavior.Degrade) => new(
         "realm-1",
         IdentityRealmKind.EntraWorkforce,
-        TenantBindingSpecification.Fixed(),
         source,
         RealmProvisioningMode.Scim,
         issuers: ["https://issuer.example.org"])
@@ -321,7 +320,7 @@ public sealed class ScimEffectiveGroupsTests
     {
         public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default)
         {
-            var items = consents.Where(c => c.TenantId == query.Tenant && (!query.GranteeType.HasValue || c.GranteeType == query.GranteeType.Value)).ToList();
+            var items = consents.Where(c => (!query.GranteeType.HasValue || c.GranteeType == query.GranteeType.Value)).ToList();
             return Task.FromResult(new ConsentPage(items, null));
         }
 

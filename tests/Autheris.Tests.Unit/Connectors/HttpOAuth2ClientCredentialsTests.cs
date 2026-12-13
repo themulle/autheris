@@ -82,9 +82,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim("sid", "S-1-5-21-1000"),
-            new Claim("tid", tenantId)
-        ], "TestAuth"));
+            new Claim("sid", "S-1-5-21-1000")        ], "TestAuth"));
 
         return new DataSourceExecutionContext(
             "ext",
@@ -688,7 +686,7 @@ public sealed class HttpOAuth2ClientCredentialsTests
         : IHttpOAuth2TokenProvider
     {
         public Task<string> GetAccessTokenAsync(HttpEndpointDescriptor descriptor, bool forceRefresh = false, CancellationToken ct = default)
-            => handler(descriptor, tenantId, forceRefresh, ct);
+            => handler(descriptor, forceRefresh, ct);
     }
 
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)

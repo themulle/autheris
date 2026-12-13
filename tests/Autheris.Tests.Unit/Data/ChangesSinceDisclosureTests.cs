@@ -62,7 +62,7 @@ public sealed class ChangesSinceDisclosureTests
     private static Dictionary<string, object?> Key(int id) => new() { ["id"] = id };
 
     private static SourceChangeRecord Delete(int id, long version, bool preImage = true) =>
-        new(Key(id), CdcOperation.Delete, version, preImage ? new Dictionary<string, object?> { ["id"] = id, ["tenant_id"] = tenant } : null);
+        new(Key(id), CdcOperation.Delete, version, preImage ? new Dictionary<string, object?> { ["id"] = id} : null);
 
     [Fact]
     public async Task ChangesSince_KnownKeyOfOtherTenant_NotInRemoved()

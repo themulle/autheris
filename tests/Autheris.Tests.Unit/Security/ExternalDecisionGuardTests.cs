@@ -55,7 +55,7 @@ bool enabled = true, string? secret = Secret, string clientId = ClientId) =>
     };
 
     private static ConsentWorkflowRouteResolution Route(Guid? systemId = null) =>
-        new(ConsentWorkflowMode.External, systemId ?? SystemId, 60, 30, true, WorkflowRouteScopeKind.Tenant);
+        new(ConsentWorkflowMode.External, systemId ?? SystemId, 60, 30, true);
 
     private static ClaimsPrincipal Caller(string clientId = ClientId) =>
         new(new ClaimsIdentity([new Claim("azp", clientId)], "OAuth"));
@@ -232,7 +232,7 @@ bool enabled = true, string? secret = Secret, string clientId = ClientId) =>
                 Roles = new HashSet<string>(),
                 AuthenticationScheme = "ExternalWorkflow",
                 Principal = new ClaimsPrincipal(new ClaimsIdentity(
-                    [new Claim(ClaimTypes.PrimarySid, "user:alice"), new Claim("tenant_id", tenant.Value)], "ExternalWorkflow"))
+                    [new Claim(ClaimTypes.PrimarySid, "user:alice")], "ExternalWorkflow"))
             });
     }
 

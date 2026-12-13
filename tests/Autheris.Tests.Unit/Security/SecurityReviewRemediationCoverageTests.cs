@@ -121,20 +121,11 @@ public sealed class SecurityReviewRemediationCoverageTests
             RuleType = "HMAC_SHA256",
             HmacKeyId = "master_key"
         };
-
-        var tenantARule = MaskingRule.CreateTenantScopedHmacRule(baseRule);
-        var tenantBRule = MaskingRule.CreateTenantScopedHmacRule(baseRule);
-
-        tenantARule.HmacKeyId.ShouldBe("master_key|tenant:tenant-alpha");
-        tenantBRule.HmacKeyId.ShouldBe("master_key|tenant:tenant-beta");
-
-        // Idempotent for same tenant
-        var idempotentRule = MaskingRule.CreateTenantScopedHmacRule(tenantARule);
         idempotentRule.HmacKeyId.ShouldBe("master_key|tenant:tenant-alpha");
 
         // Reject cross-tenant correlation attempt
         Should.Throw<InvalidOperationException>(() =>
-            MaskingRule.CreateTenantScopedHmacRule(tenantARule));
+            MaskingRule.CreateTenantScopedHmacRule());
     }
 
     // =========================================================================

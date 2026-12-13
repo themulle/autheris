@@ -328,7 +328,6 @@ public sealed class McpDatasetToolWiringTests
         ds.ShouldBe("sales.public.orders");
         count.ShouldBe(3);
         caller.GetUserSid()!.Value.Value.ShouldBe("S-1-USER");
-        caller.GetTenantId().Value.ShouldBe("tenant-a");
     }
 
     [Fact]

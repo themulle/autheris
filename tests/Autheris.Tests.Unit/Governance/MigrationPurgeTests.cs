@@ -50,7 +50,6 @@ public sealed class MigrationPurgeTests
 
         var entry = audit.Entries.ShouldHaveSingleItem();
         entry.EventType.ShouldBe(AuditEventTypes.MigrationGrantsPurged);
-        entry.TenantId.ShouldBe(TenantId.Platform);
         using var doc = JsonDocument.Parse(entry.DetailsJson);
         doc.RootElement.GetProperty("Step").GetString().ShouldBe(MigrationPurgeStore.PermissionRequestsPurgeStep);
         doc.RootElement.GetProperty("ArchivedHeadsCount").GetInt32().ShouldBe(1);

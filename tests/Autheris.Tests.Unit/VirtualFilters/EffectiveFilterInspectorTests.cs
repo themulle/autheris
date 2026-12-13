@@ -60,7 +60,6 @@ public sealed class EffectiveFilterInspectorTests
         var result = await sut.InspectAsync(Caller("GovernanceAdmin"), Query(), CancellationToken.None);
 
         result.Kind.ShouldBe(EffectiveFilterInspectionKind.SingleTable);
-        audit.Entries.Single(e => e.EventType == "VIRTUAL_FILTER_EFFECTIVE_INSPECTED").TenantId.ShouldBe(MandatoryRowFilterResolverTests.Tenant);
     }
 
     [Fact]

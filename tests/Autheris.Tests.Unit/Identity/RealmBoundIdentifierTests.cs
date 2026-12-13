@@ -40,28 +40,24 @@ public sealed class RealmBoundIdentifierTests
         var oidcA = new IdentityRealm(
             "oidc-partner-a",
             IdentityRealmKind.GenericOidc,
-            TenantBindingSpecification.Fixed(),
             groupSource: RealmGroupSource.None,
             provisioning: RealmProvisioningMode.None,
             issuers: [OidcIssuerA]);
         var oidcB = new IdentityRealm(
             "oidc-partner-b",
             IdentityRealmKind.GenericOidc,
-            TenantBindingSpecification.Fixed(),
             groupSource: RealmGroupSource.None,
             provisioning: RealmProvisioningMode.None,
             issuers: [OidcIssuerB]);
         var entraA = new IdentityRealm(
             "entra-corp-a",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(),
             groupSource: RealmGroupSource.None,
             provisioning: RealmProvisioningMode.None,
             issuers: [EntraIssuerA]);
         var entraB = new IdentityRealm(
             "entra-corp-b",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(),
             groupSource: RealmGroupSource.None,
             provisioning: RealmProvisioningMode.None,
             issuers: [EntraIssuerB]);
@@ -131,7 +127,6 @@ public sealed class RealmBoundIdentifierTests
         var oidcRealmA = new IdentityRealm(
             "oidc-realm-a",
             IdentityRealmKind.GenericOidc,
-            TenantBindingSpecification.Fixed(),
             groupSource: RealmGroupSource.Resolver,
             provisioning: RealmProvisioningMode.Scim,
             issuers: [OidcIssuerA],
@@ -140,7 +135,6 @@ public sealed class RealmBoundIdentifierTests
         var oidcRealmB = new IdentityRealm(
             "oidc-realm-b",
             IdentityRealmKind.GenericOidc,
-            TenantBindingSpecification.Fixed(),
             groupSource: RealmGroupSource.Resolver,
             provisioning: RealmProvisioningMode.Scim,
             issuers: [OidcIssuerB],
@@ -273,7 +267,7 @@ oidcRealmA.Id, new ScimGroup(new string('g', 175), null, "Too Long", null, null,
             return NullFake.UseDefault;
         });
 
-        var entraUpdRealm = new IdentityRealm("entra-upd", IdentityRealmKind.EntraWorkforce, TenantBindingSpecification.Fixed(), issuers: [EntraIssuerA]);
+        var entraUpdRealm = new IdentityRealm("entra-upd", IdentityRealmKind.EntraWorkforce, issuers: [EntraIssuerA]);
         var updGroupStore = NullFake.Create<IIdentityStoreRepository>((method, _) => method.Name switch
         {
             nameof(IScimGroupStore.GetGroupAsync) => Task.FromResult<ScimGroup?>(new ScimGroup("g-upd", "g-upd", "Admins", null, null, null, oldSid)),
@@ -307,35 +301,30 @@ oidcRealmA.Id, new ScimGroup(new string('g', 175), null, "Too Long", null, null,
         var tenantBoundEntra = new IdentityRealm(
             "entra-bound",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(),
             groupSource: RealmGroupSource.Token,
             provisioning: RealmProvisioningMode.Scim,
             issuers: [EntraIssuerA]);
         var tenantBoundExternalId = new IdentityRealm(
             "entra-ext-bound",
             IdentityRealmKind.EntraExternalId,
-            TenantBindingSpecification.Fixed(),
             groupSource: RealmGroupSource.Token,
             provisioning: RealmProvisioningMode.Scim,
             issuers: [$"https://ext.ciamlogin.com/{TenantBId}/v2.0"]);
         var genericOidc = new IdentityRealm(
             "oidc-token",
             IdentityRealmKind.GenericOidc,
-            TenantBindingSpecification.Fixed(),
             groupSource: RealmGroupSource.Token,
             provisioning: RealmProvisioningMode.None,
             issuers: [OidcIssuerA]);
         var commonWildcardEntra = new IdentityRealm(
             "entra-common",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(),
             groupSource: RealmGroupSource.Token,
             provisioning: RealmProvisioningMode.None,
             issuers: ["https://login.microsoftonline.com/common/v2.0"]);
         var emptyIssuerEntra = new IdentityRealm(
             "entra-empty",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(),
             groupSource: RealmGroupSource.Token,
             provisioning: RealmProvisioningMode.None,
             issuers: []);
@@ -369,15 +358,12 @@ oidcRealmA.Id, new ScimGroup(new string('g', 175), null, "Too Long", null, null,
         // Conflicting Entra tid claims fail closed, while valid tid alongside a business tenant_id succeeds
         var withBusinessTenant = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim("iss", EntraIssuerA), new Claim("tenant_id", "corp"), new Claim("tid", TenantAId), new Claim("oid", "user-1"), new Claim("groups", SharedOid)], "Bearer"));
-        TenantClaimReader.ReadEntraDirectoryId(withBusinessTenant).ShouldBe(TenantAId);
         var okWithBusinessTenant = await resolver.ResolveAsync(withBusinessTenant, tenantBoundEntra, "Bearer", CancellationToken.None);
         okWithBusinessTenant.Status.ShouldBe(GroupResolutionStatus.Complete);
         okWithBusinessTenant.GroupSids.Select(s => s.Value).ShouldBe([SharedCloudGroupSid]);
 
         var conflictingTid = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim("iss", EntraIssuerA), new Claim("tid", TenantAId), new Claim("http://schemas.microsoft.com/identity/claims/tenantid", TenantBId), new Claim("oid", "user-1"), new Claim("groups", SharedOid)], "Bearer"));
-        TenantClaimReader.ReadEntraDirectoryId(conflictingTid).ShouldBeNull();
-        TenantClaimReader.TryReadEntraDirectoryId(conflictingTid, out _).ShouldBeFalse();
         var degradedConflictingTid = await resolver.ResolveAsync(conflictingTid, tenantBoundEntra, "Bearer", CancellationToken.None);
         degradedConflictingTid.Status.ShouldBe(GroupResolutionStatus.Degraded);
         degradedConflictingTid.GroupSids.ShouldBeEmpty();
@@ -395,7 +381,6 @@ oidcRealmA.Id, new ScimGroup(new string('g', 175), null, "Too Long", null, null,
             var pathlessRealm = new IdentityRealm(
                 "entra-pathless",
                 IdentityRealmKind.EntraWorkforce,
-                TenantBindingSpecification.Fixed(),
                 groupSource: RealmGroupSource.Token,
                 provisioning: RealmProvisioningMode.None,
                 issuers: [pathlessIssuer]);

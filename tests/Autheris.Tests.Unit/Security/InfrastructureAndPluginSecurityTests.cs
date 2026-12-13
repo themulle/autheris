@@ -366,9 +366,8 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
     private static ClaimsPrincipal User()
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-777") };
-        if (tenant != null)
         {
-            claims.Add(new Claim("tenant_id", tenant));
+            claims.Add(new Claim("tenant_id"));
         }
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
     }
@@ -441,9 +440,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         var descriptor = new HttpEndpointDescriptor
         {
             BaseUrl = "https://api.example.com",
-            PathTemplate = "/v1/customers",
-            TenantIdQueryParam = "customerTenant"
-        };
+            PathTemplate = "/v1/customers"        };
         var args = new Dictionary<string, object?>
         {
             ["customerTenant"] = "victim-tenant",
@@ -466,9 +463,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         var descriptor = new HttpEndpointDescriptor
         {
             BaseUrl = "https://api.example.com",
-            PathTemplate = "/v1/customers",
-            TenantIdQueryParam = "tenantId"
-        };
+            PathTemplate = "/v1/customers"        };
 
         Should.Throw<SecurityException>(() => executor.BuildUrl(descriptor, new Dictionary<string, object?>()));
     }
@@ -480,9 +475,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         var descriptor = new HttpEndpointDescriptor
         {
             BaseUrl = "https://api.example.com",
-            PathTemplate = "/v1/customers",
-            TenantIdHeaderName = "X-Tenant-Key"
-        };
+            PathTemplate = "/v1/customers"        };
 
         await Should.ThrowAsync<SecurityException>(() => executor.ExecuteAsync(HttpContext(descriptor, User())));
         handler.Requests.ShouldBeEmpty();
@@ -495,9 +488,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         var descriptor = new HttpEndpointDescriptor
         {
             BaseUrl = "https://api.example.com",
-            PathTemplate = "/tenants/{tenantId}/customers",
-            TenantIdQueryParam = "tenantId"
-        };
+            PathTemplate = "/tenants/{tenantId}/customers"        };
 
         Should.Throw<SecurityException>(() =>
             executor.BuildUrl(descriptor, new Dictionary<string, object?> { ["tenantId"] = "victim-tenant" }));
@@ -529,7 +520,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
 
     private static ClaimsPrincipal McpPrincipal(string? sid, params string[] roles)
     {
-        var claims = new List<Claim> { new("tenant_id", tenant) };
+        var claims = new List<Claim> { new("tenant_id") };
         if (sid != null)
         {
             claims.Add(new Claim(ClaimTypes.PrimarySid, sid));
@@ -623,7 +614,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
                 SchemaName = "api",
                 TableName = "payment",
                 DataSourceType = DataSourceType.HttpDeclarative,
-                HttpEndpoint = new HttpEndpointDescriptor { BaseUrl = "https://payments.internal.corp", PathTemplate = "/api/v1/payments", TenantIdHeaderName = "X-Tenant" }
+                HttpEndpoint = new HttpEndpointDescriptor { BaseUrl = "https://payments.internal.corp", PathTemplate = "/api/v1/payments"}
             },
             Columns = [new TableColumn { ColumnName = "pan", DataType = "string" }],
             ColumnMaskingRules = new Dictionary<string, MaskingRule> { ["pan"] = new MaskingRule { RuleType = "REDACT" } }
@@ -662,7 +653,6 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         ClassificationMetadata.IsColumnSensitive(merged, "pan").ShouldBeTrue();
         merged.ColumnMaskingRules.ShouldContainKey("pan");
         merged.HttpEndpoint!.BaseUrl.ShouldBe("https://payments.internal.corp");
-        merged.HttpEndpoint!.TenantIdHeaderName.ShouldBe("X-Tenant");
         // SG-11: Bei bestehenden Tabellen keine neuen Phantomspalten zulassen
         merged.HasColumn("amount").ShouldBeFalse();
     }

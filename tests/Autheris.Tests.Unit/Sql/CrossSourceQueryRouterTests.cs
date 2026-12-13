@@ -57,9 +57,7 @@ public sealed class CrossSourceQueryRouterTests
         var webSql = new WebSqlOptions
         {
             Enabled = true,
-            DefaultDataSourceName = "crm",
-            TenantDataSourceAllowlist = tenantAllowlist ?? new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-        };
+            DefaultDataSourceName = "crm"        };
         return (new CrossSourceQueryRouter(repo, new CrossSourceOptions { Enabled = true }, new GatewayOptions { WebSql = webSql, DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "down"] } }), repo);
     }
 
@@ -81,7 +79,6 @@ public sealed class CrossSourceQueryRouterTests
     {
         var (router, _) = CreateRouter(new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
         {
-            [Tenant.Value] = ["down"]
         });
 
         await Should.ThrowAsync<WebSqlTableDeniedException>(() => Route(router, "SELECT id FROM crm.public.orders"));
@@ -117,7 +114,6 @@ public sealed class CrossSourceQueryRouterTests
     {
         var (router, _) = CreateRouter(new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
         {
-            [Tenant.Value] = ["crm"]
         });
 
         var unknownSource = await Should.ThrowAsync<Exception>(() => Route(router, "SELECT id FROM nosuch.public.orders"));

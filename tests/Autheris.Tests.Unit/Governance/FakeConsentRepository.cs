@@ -81,7 +81,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
 
         foreach (var u in descriptionUpdates ?? [])
         {
-            var existing = _consents.FirstOrDefault(c => c.Id == u.ConsentId && c.TenantId == u.Tenant && !c.IsRevoked);
+            var existing = _consents.FirstOrDefault(c => c.Id == u.ConsentId && !c.IsRevoked);
             if (existing is not null) existing.Description = u.Description;
         }
 
@@ -108,7 +108,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
         // Like GovernanceRepository, the read also returns the subjects' pattern grants of the whole domain (data source) of the table.
         IReadOnlyList<Consent> r = _consents.Where(c => c.IsActive(atTime, IndividualGrantLimits.Unbounded)
             && (c.TableIdentifier.Equals(table) || (c.IsPatternGrant && string.Equals(c.DataSource, table.Domain, StringComparison.OrdinalIgnoreCase)))
-            && c.GranteeSid is { } g && set.Contains(g.Value) && (tenantId is null || c.TenantId == tenantId.Value)).ToList();
+            && c.GranteeSid is { } g && set.Contains(g.Value) && (true)).ToList();
         return Task.FromResult(r);
     }
 
@@ -127,7 +127,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
 
         var set = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
         IReadOnlyList<Consent> r = _consents.Where(c => c.GrantKind == PermissionGrantKind.Unmask && c.IsActive(atTime, IndividualGrantLimits.Unbounded)
-            && c.TableIdentifier.Equals(table) && c.TenantId == tenantId
+            && c.TableIdentifier.Equals(table)
             && c.GranteeSid is { } g && set.Contains(g.Value)).ToList();
         return Task.FromResult(r);
     }
@@ -136,7 +136,7 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
     {
         var at = atTime ?? DateTimeOffset.UtcNow;
         var sids = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        IReadOnlyList<Consent> r = _consents.Where(c => c.IsActive(at, IndividualGrantLimits.Unbounded) && (tenantId is null || c.TenantId == tenantId.Value)
+        IReadOnlyList<Consent> r = _consents.Where(c => c.IsActive(at, IndividualGrantLimits.Unbounded) && (true)
             && c.GranteeSid is { } g && sids.Contains(g.Value)).ToList();
         return Task.FromResult(r);
     }

@@ -32,7 +32,7 @@ public sealed class LineageCallerContextTests
         {
             new(ClaimTypes.PrimarySid, sid),
             new(ClaimTypes.NameIdentifier, sid),
-            new("tenant_id", tenant)
+            new("tenant_id")
         };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
 

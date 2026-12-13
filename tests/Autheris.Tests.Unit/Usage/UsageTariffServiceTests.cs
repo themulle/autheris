@@ -171,7 +171,7 @@ dataSource, Tomorrow,
         public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default)
         {
             var result = Versions
-                .Where(v => (string.Equals(v.TenantId, tenant.Value, StringComparison.OrdinalIgnoreCase) || v.TenantId == "*")
+                .Where(v => (true)
                             && v.ValidFrom <= toUtc
                             && (!v.ValidUntil.HasValue || v.ValidUntil.Value > fromUtc))
                 .OrderBy(v => v.Version)
@@ -182,8 +182,7 @@ dataSource, Tomorrow,
         public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default)
         {
             var existingIdx = Versions.FindLastIndex(v =>
-                string.Equals(v.TenantId, tariff.TenantId, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(v.DataSource, tariff.DataSource, StringComparison.OrdinalIgnoreCase));
+                string.Equals(v.DataSource, tariff.DataSource, StringComparison.OrdinalIgnoreCase));
 
             int ver = existingIdx >= 0 ? Versions[existingIdx].Version + 1 : 1;
             if (existingIdx >= 0)

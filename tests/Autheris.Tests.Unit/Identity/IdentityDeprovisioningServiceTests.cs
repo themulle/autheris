@@ -81,7 +81,6 @@ public sealed class IdentityDeprovisioningServiceTests
 
         // 1. Lock in store
         capturedLock.ShouldNotBeNull();
-        capturedLock.TenantId.ShouldBe(tenantId);
         capturedLock.RealmId.ShouldBe(realmId);
         capturedLock.UserKey.ShouldBe(userKey);
         capturedLock.Reason.ShouldBe(reason);
@@ -92,18 +91,15 @@ public sealed class IdentityDeprovisioningServiceTests
 
         // 3. Token revocation (7 day sliding window), bound to the deprovisioning tenant, for the bare and the realm-qualified key
         await _tokenRevocation.Received(1).RevokeAsync(
-            TokenRevocationKeys.TenantScoped(userKey),
             Arg.Is<DateTimeOffset>(d => d > DateTimeOffset.UtcNow.AddDays(6) && d <= DateTimeOffset.UtcNow.AddDays(8)),
             Arg.Any<CancellationToken>());
         await _tokenRevocation.Received(1).RevokeAsync(
-            TokenRevocationKeys.TenantScoped($"{realmId}|{userKey}"),
             Arg.Is<DateTimeOffset>(d => d > DateTimeOffset.UtcNow.AddDays(6) && d <= DateTimeOffset.UtcNow.AddDays(8)),
             Arg.Any<CancellationToken>());
         await _tokenRevocation.DidNotReceive().RevokeAsync(userKey, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
 
         // 4. Redis pub/sub broadcast
         capturedPubSub.ShouldNotBeNull();
-        capturedPubSub.TenantId.ShouldBe(tenantId.Value);
         capturedPubSub.RealmId.ShouldBe(realmId);
         capturedPubSub.UserKey.ShouldBe(userKey);
         capturedPubSub.Reason.ShouldBe(reason);
@@ -113,7 +109,6 @@ public sealed class IdentityDeprovisioningServiceTests
 
         // 6. Audit entry
         capturedAudit.ShouldNotBeNull();
-        capturedAudit.TenantId.ShouldBe(tenantId);
         capturedAudit.EventType.ShouldBe("SECURITY_DEPROVISION_LOCKED");
         capturedAudit.ActorSid.Value.ShouldBe(source);
         capturedAudit.TargetTable.ShouldBe("IDENTITY_USERS");

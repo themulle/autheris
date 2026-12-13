@@ -752,7 +752,7 @@ public sealed class DatabricksStatementExecutionClientTests
                 {
                     Host = c.Databricks!.Host,
                     WarehouseId = c.Databricks.WarehouseId,
-                    Auth = new DatabricksAuthOptions { Mode = DatabricksAuthMode.Pat, PatRef = "kv://global-pat", Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions> { ["tenant-a"] = new() { PatRef = "kv://pat-a" } }, FallbackToGlobalPrincipal = false }
+                    Auth = new DatabricksAuthOptions { Mode = DatabricksAuthMode.Pat, PatRef = "kv://global-pat", FallbackToGlobalPrincipal = false }
                 }
             };
         });

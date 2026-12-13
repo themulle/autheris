@@ -33,7 +33,6 @@ public sealed class GovernedSqlAuditTests
             new(new ClaimsIdentity(
                 [
                     new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AUDIT-USER"),
-                    new Claim("tenant_id", Tenant),
                     new Claim(ClaimTypes.Role, "Analyst")
                 ],
                 "Test")));

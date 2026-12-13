@@ -118,7 +118,7 @@ internal sealed class GrantListHarness
         IEnumerable<Sid>? groups = null,
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", TenantA.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id") };
         if (role is not null)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));

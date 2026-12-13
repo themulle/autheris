@@ -104,7 +104,7 @@ public sealed partial class ProcedureProductCatalogTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", TenantA.Value)
+            new("tenant_id")
         };
         foreach (var role in roles)
         {
@@ -199,34 +199,34 @@ public sealed partial class ProcedureProductCatalogTests
 
     private sealed class InMemoryDomainRepo : IGovernanceDomainRepository, IGovernanceEpochStore
     {
-        private readonly Dictionary<(TenantId, Guid), GovernanceDomain> _domains = [];
-        private readonly Dictionary<(TenantId, Guid), Guid> _tableToDomain = [];
+        private readonly Dictionary<Guid, GovernanceDomain> _domains = [];
+        private readonly Dictionary<Guid, Guid> _tableToDomain = [];
 
         public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
         public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
 
         public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => true).Skip(offset).Take(limit).ToList());
 
         public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(_domains.GetValueOrDefault((tenant, domainId)));
+            Task.FromResult(_domains.GetValueOrDefault(domainId));
 
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
             var stored = domain with { Version = expectedVersion + 1 };
-            _domains[(domain.Tenant, domain.Id)] = stored;
+            _domains[domain.Id] = stored;
             return Task.FromResult(new GovernanceDomainUpsertResult(expectedVersion == 0 ? GovernanceDomainWriteStatus.Created : GovernanceDomainWriteStatus.Updated, stored));
         }
 
         public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
-            Task.FromResult(_domains.Remove((tenant, domainId)));
+            Task.FromResult(_domains.Remove(domainId));
 
         public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default)
         {
-            if (!_domains.TryGetValue((tenant, Guid.Empty), out var d))
+            if (!_domains.TryGetValue(Guid.Empty, out var d))
             {
                 d = new GovernanceDomain(Guid.Empty, "Unassigned", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, true, 1, Now, Now);
-                _domains[(tenant, Guid.Empty)] = d;
+                _domains[Guid.Empty] = d;
             }
 
             return Task.FromResult(d);
@@ -236,7 +236,7 @@ public sealed partial class ProcedureProductCatalogTests
         {
             foreach (var tableId in tableIds)
             {
-                _tableToDomain[(tenant, tableId)] = domainId;
+                _tableToDomain[tableId] = domainId;
             }
 
             return Task.CompletedTask;
@@ -253,8 +253,8 @@ public sealed partial class ProcedureProductCatalogTests
 
         public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
-            if (_tableToDomain.TryGetValue((tenant, tableId), out var domainId) &&
-                _domains.TryGetValue((tenant, domainId), out var domain))
+            if (_tableToDomain.TryGetValue(tableId, out var domainId) &&
+                _domains.TryGetValue(domainId, out var domain))
             {
                 return Task.FromResult(new ContainerDefaults(
                     new ContainerRef(ContainerKind.Domain, domain.Id),
@@ -320,7 +320,7 @@ public sealed partial class ProcedureProductCatalogTests
             new ContainerOwnerEntry { AdSid = ProductOwnerGroup, DisplayName = "Orders Product Team", Email = "orders-owner@example.com", IsActive = true }
         ];
 
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discovery = new DiscoveryService(
             tables,
             FakeAccessDecisionPoint.DenyAll(),
@@ -483,7 +483,7 @@ public sealed partial class ProcedureProductCatalogTests
         var registry = new InMemoryProcedureRegistry();
         registry.Register(procDef);
 
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discovery = new DiscoveryService(
             tables,
             FakeAccessDecisionPoint.DenyAll(),
@@ -560,7 +560,7 @@ public sealed partial class ProcedureProductCatalogTests
         registry.MarkActive(plainProcDef.Name, new ProcedureValidationResult(true, [], ["order_id"], ["dbo.orders"], new Dictionary<string, string>()));
         var procCatalog = new FakeProcedureCatalog([registry.GetAll().Single(p => p.Definition.Name == "plain_proc")]);
 
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discovery = new DiscoveryService(
             tables,
             FakeAccessDecisionPoint.DenyAll(),
@@ -631,7 +631,7 @@ public sealed partial class ProcedureProductCatalogTests
         registry.MarkActive(procDef.Name, new ProcedureValidationResult(true, [], ["order_id", "email", "note"], ["dbo.orders"], new Dictionary<string, string>()));
         var procCatalog = new FakeProcedureCatalog([registry.GetAll().Single()]);
 
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discovery = new DiscoveryService(
             tables,
             FakeAccessDecisionPoint.DenyAll(),
@@ -721,7 +721,7 @@ public sealed partial class ProcedureProductCatalogTests
         using var protectionProvider = new ProtectionSnapshotProvider(tables, domainsRepo, epochProvider, new StaticCatalogVersionProvider(), productRepository: products);
         using var containerVisibility = new ContainerVisibilitySnapshotProvider(domainsRepo, new EmptyVisibilityGrantRepo(), new FakeDiscoveryConsentRepository(), capabilities, epochProvider, products: products);
 
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discovery = new DiscoveryService(
             tables,
             FakeAccessDecisionPoint.DenyAll(),

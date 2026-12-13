@@ -202,7 +202,6 @@ public sealed class TotpReplayTests
         var approverPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, approverSid),
-            new Claim("tenant_id", tenantA.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
         var classResult = await workflow.TransitionAsync(

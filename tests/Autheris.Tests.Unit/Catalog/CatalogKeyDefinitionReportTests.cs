@@ -48,7 +48,7 @@ public sealed class CatalogKeyDefinitionReportTests
         var repo = Substitute.For<ITableMetadataRepository>();
         repo.GetTableMetadataAsync(Id, Arg.Any<CancellationToken>()).Returns(Table());
         var consents = Substitute.For<IConsentRepository>();
-        var options = Wp0.Options(Autheris.Tests.Common.TenancyShape.Single);
+        var options = Wp0.Options();
         var service = new CatalogDiscoveryService(
             repo,
             global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()),

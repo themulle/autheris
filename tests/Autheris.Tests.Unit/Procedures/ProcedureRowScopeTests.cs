@@ -159,7 +159,7 @@ public class ProcedureRowScopeTests
 
     private static ClaimsPrincipal User() => Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
         new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LWE-DAVID"), DefaultTenantCaller.Claim], "test")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LWE-DAVID")], "test")));
 
     private static Fixture Active(
         string header = Header,
@@ -231,7 +231,7 @@ public class ProcedureRowScopeTests
             Arg.Is<TableAccessDecision>(d => d.CombinedRowFilterSql!.Contains("is_delivered")),
             Arg.Is<IReadOnlyList<string>>(k => k.SequenceEqual(new[] { "serial_number" })),
             Arg.Is<IReadOnlyList<object?[]>>(c => c.Count == 4),
-            Arg.Is<ProcedureSecurityContext>(s => s.TenantId == "tenant-a" && s.UserSid == "S-1-5-21-LWE-DAVID"),
+            Arg.Is<ProcedureSecurityContext>(s => s.UserSid == "S-1-5-21-LWE-DAVID"),
             Arg.Any<CancellationToken>());
     }
 

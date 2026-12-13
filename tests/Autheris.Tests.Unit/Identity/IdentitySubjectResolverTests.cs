@@ -29,8 +29,6 @@ public sealed class IdentitySubjectResolverTests
         subject.Provider.ShouldBe(IdentityProviderType.EntraId);
         subject.Id.ShouldBe("87654321-4321-4321-4321-210987654321");
         subject.DisplayName.ShouldBe("ETL-Data-Pipeline");
-        subject.Tenant.ShouldNotBeNull();
-        subject.Tenant.Value.Value.ShouldBe("tenant-entra-prod");
         subject.Roles.ShouldNotBeNull();
         subject.Roles.ShouldContain("BatchReader");
     }
@@ -54,8 +52,6 @@ public sealed class IdentitySubjectResolverTests
         subject.Provider.ShouldBe(IdentityProviderType.EntraId);
         subject.Id.ShouldBe("11112222-3333-4444-5555-666677778888");
         subject.DisplayName.ShouldBe("alice.smith@corp.com");
-        subject.Tenant.ShouldNotBeNull();
-        subject.Tenant.Value.Value.ShouldBe("tenant-entra-prod");
     }
 
     [Fact]

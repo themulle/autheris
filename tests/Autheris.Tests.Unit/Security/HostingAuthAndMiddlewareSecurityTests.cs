@@ -330,7 +330,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         var consumer = User("S-1-5-21-DEV", "Consumer");
         var govAdmin = User("S-1-5-21-GOV", "GovernanceAdmin");
         var clusterAdmin = User("S-1-5-21-ADMIN", "ClusterAdmin");
-        var anonymousWithRoleClaim = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.Role, "ClusterAdmin")]));
+        var anonymousWithRoleClaim = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "ClusterAdmin")]));
 
         (await authz.AuthorizeAsync(consumer, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeFalse();
         (await authz.AuthorizeAsync(consumer, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeFalse();
@@ -345,7 +345,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
     [Fact]
     public void M03_HasAnyRole_AcceptsRawRolesClaim()
     {
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim("roles", "SecurityAuditor")], "Bearer"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("roles", "SecurityAuditor")], "Bearer"));
 
         GatewayPolicies.HasAnyRole(principal, GatewayPolicies.AuditReadRoles).ShouldBeTrue();
         GatewayPolicies.HasAnyRole(principal, GatewayPolicies.ClusterAdminRoles).ShouldBeFalse();
@@ -409,9 +409,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
     {
         var limiter = new PersistentConnectionLimiter(new ResourceGroupsOptions
         {
-            MaxPersistentConnectionsPerPrincipal = 2,
-            MaxPersistentConnectionsPerTenant = 3
-        });
+            MaxPersistentConnectionsPerPrincipal = 2        });
 
         var a1 = limiter.TryAcquire("sid:A");
         var a2 = limiter.TryAcquire("sid:A");
@@ -519,8 +517,6 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
     {
         var httpContext = new DefaultHttpContext();
         httpContext.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-a");
-
-        ResourceGroupMiddleware.ResolveTenantKey(httpContext).ShouldBe("tenant-a");
     }
 
     [Fact]

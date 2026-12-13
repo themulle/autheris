@@ -36,7 +36,7 @@ public sealed class ApproverEligibilityTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", TenantA.Value),
+            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -212,7 +212,7 @@ public sealed class ApproverEligibilityTests
             workflowConfigRepository: workflowConfig,
             timeProvider: time);
 
-        var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user:alice"), new Claim("tenant_id", TenantA.Value)], "Bearer"));
+        var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user:alice")], "Bearer"));
         var res = await engine.SubmitAsync(new PermissionRequestSubmission(
             caller,
             ConsentRequestKind.Data,

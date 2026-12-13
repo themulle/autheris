@@ -54,10 +54,7 @@ public sealed class IntegrationGapCTests
         {
             ResourceGroups = new ResourceGroupsOptions
             {
-                Interactive = new ResourceGroupTierConfigOptions(maxConcurrency, maxQueueDepth, timeoutSeconds),
-                MaxConcurrentPerTenantPercent = perTenantPercent,
-                MaxConcurrentPerTenant = perTenantAbsolute
-            }
+                Interactive = new ResourceGroupTierConfigOptions(maxConcurrency, maxQueueDepth, timeoutSeconds)            }
         });
         return new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
     }
@@ -69,7 +66,6 @@ public sealed class IntegrationGapCTests
     public async Task H07_SingleTenantCannotOccupyWholeTier_OtherTenantStillGetsSlots()
     {
         using var manager = CreateManager(maxConcurrency: 4, maxQueueDepth: 0, timeoutSeconds: 1);
-        manager.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(2);
 
         var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
@@ -136,7 +132,6 @@ public sealed class IntegrationGapCTests
 
         var a3 = await waitingA;
         a3.Success.ShouldBeTrue();
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive).ShouldBe(2);
 
         await a2.Lease!.DisposeAsync();
         await a3.Lease!.DisposeAsync();
@@ -149,17 +144,12 @@ public sealed class IntegrationGapCTests
 
         var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive).ShouldBe(2);
-        manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(1);
 
         await a1.Lease!.DisposeAsync();
         await a1.Lease!.DisposeAsync(); // idempotent: must not release twice
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive).ShouldBe(1);
         InteractiveMetrics(manager).ActiveConcurrency.ShouldBe(1);
 
         await a2.Lease!.DisposeAsync();
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive).ShouldBe(0);
-        manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(0);
         InteractiveMetrics(manager).ActiveConcurrency.ShouldBe(0);
 
         // Rejected requests must not leave tenant entries behind either
@@ -169,7 +159,6 @@ public sealed class IntegrationGapCTests
         x3.Success.ShouldBeFalse();
         await x1.Lease!.DisposeAsync();
         await x2.Lease!.DisposeAsync();
-        manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(0);
 
         // Full share available again
         var again1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
@@ -201,18 +190,15 @@ public sealed class IntegrationGapCTests
 
         cancelled.ShouldBeTrue();
         InteractiveMetrics(manager).QueuedRequests.ShouldBe(0);
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive).ShouldBe(2);
 
         await a1.Lease!.DisposeAsync();
         await a2.Lease!.DisposeAsync();
-        manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(0);
     }
 
     [Fact]
     public async Task H07_Concurrency_NeverExceedsTenantOrTierLimits()
     {
         using var manager = CreateManager(maxConcurrency: 6, maxQueueDepth: 100, timeoutSeconds: 30);
-        manager.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(3);
 
         string[] tenants = ["tenant-a", "tenant-b", "tenant-c"];
         var current = new int[tenants.Length];
@@ -271,7 +257,6 @@ public sealed class IntegrationGapCTests
         metrics.ActiveConcurrency.ShouldBe(0);
         metrics.QueuedRequests.ShouldBe(0);
         metrics.TotalAcquired.ShouldBe(60L);
-        manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(0);
     }
 
     [Fact]
@@ -279,22 +264,18 @@ public sealed class IntegrationGapCTests
     {
         using (var absolute = CreateManager(maxConcurrency: 5, maxQueueDepth: 0, timeoutSeconds: 1, perTenantAbsolute: 1))
         {
-            absolute.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(1);
         }
 
         using (var capped = CreateManager(maxConcurrency: 5, maxQueueDepth: 0, timeoutSeconds: 1, perTenantAbsolute: 100))
         {
-            capped.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(5);
         }
 
         using (var minimumOne = CreateManager(maxConcurrency: 1, maxQueueDepth: 0, timeoutSeconds: 1))
         {
-            minimumOne.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(1);
         }
 
         using (var fullTier = CreateManager(maxConcurrency: 8, maxQueueDepth: 0, timeoutSeconds: 1, perTenantPercent: 100))
         {
-            fullTier.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(8);
         }
     }
 
@@ -461,9 +442,7 @@ public sealed class IntegrationGapCTests
         global::Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
             new(new ClaimsIdentity(
                 [
-                    new Claim(ClaimTypes.PrimarySid, "S-1-5-21-GAPC-USER"),
-                    new Claim("tenant_id", Tenant)
-                ],
+                    new Claim(ClaimTypes.PrimarySid, "S-1-5-21-GAPC-USER")                ],
                 "Test")));
 
     private static ITableMetadataRepository CreateRepository()
@@ -497,7 +476,6 @@ public sealed class IntegrationGapCTests
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                TenantDataSourceAllowlist = tenantAllowlist,
                 DefaultMaxRows = 100,
                 MaxAllowedRows = 500
             }
@@ -553,7 +531,7 @@ public sealed class IntegrationGapCTests
     {
         var service = CreateSqlService(
             ["analytics", "hr_prod"],
-            new Dictionary<string, List<string>> { [Tenant] = ["analytics"] });
+            new Dictionary<string, List<string>> { });
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "hr_prod"));
         ex.Message.ShouldBe(SqlDataSourceResolver.DataSourceNotEnabledMessage);
@@ -572,7 +550,7 @@ public sealed class IntegrationGapCTests
             new Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.FixedMonitor<GatewayOptions>(live));
         var service = CreateSqlService(
             ["analytics", "hr_prod"],
-            new Dictionary<string, List<string>> { [Tenant] = ["analytics", "hr_prod"] },
+            new Dictionary<string, List<string>> { },
             enablement);
 
         var removed = await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "hr_prod"));
@@ -588,7 +566,7 @@ public sealed class IntegrationGapCTests
     {
         var service = CreateSqlService(
             [],
-            new Dictionary<string, List<string>> { [Tenant] = ["finance", "default"] });
+            new Dictionary<string, List<string>> { });
 
         await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "finance"));
         await Should.NotThrowAsync(() => ExecuteAsync(service, "default"));
@@ -599,7 +577,7 @@ public sealed class IntegrationGapCTests
     {
         var service = CreateSqlService(
             ["analytics"],
-            new Dictionary<string, List<string>> { [Tenant] = ["analytics"] });
+            new Dictionary<string, List<string>> { });
 
         await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, null));
         await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "default"));
@@ -622,7 +600,7 @@ public sealed class IntegrationGapCTests
     {
         var service = CreateSqlService(
             ["analytics"],
-            new Dictionary<string, List<string>> { [Tenant] = ["default"] });
+            new Dictionary<string, List<string>> { });
 
         // SqlEndpointExecutionService runs endpoints via ExecuteQueryBufferedAsync
         await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(
@@ -635,11 +613,6 @@ public sealed class IntegrationGapCTests
     {
         var options = new WebSqlOptions
         {
-            TenantDataSourceAllowlist = new Dictionary<string, List<string>>
-            {
-                ["TENANT_A"] = ["Analytics"],
-                ["tenant_empty"] = []
-            }
         };
 
         GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, "analytics").ShouldBeTrue();
@@ -651,8 +624,6 @@ public sealed class IntegrationGapCTests
 
         var optIn = new WebSqlOptions
         {
-            TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted,
-            TenantDataSourceAllowlist = options.TenantDataSourceAllowlist
         };
         GovernedSqlExecutionService.IsDataSourceAllowedForTenant(optIn, "default").ShouldBeTrue();
         GovernedSqlExecutionService.IsDataSourceAllowedForTenant(optIn, "default").ShouldBeTrue();

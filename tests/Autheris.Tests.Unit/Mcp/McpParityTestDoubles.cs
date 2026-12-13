@@ -94,13 +94,13 @@ internal sealed class StubChangeDetectionService(Func<ChangesSinceRequest, Chang
 /// <summary>Records job submissions and answers through <see cref="OnSubmit"/>; the other operations must not be reached.</summary>
 internal sealed class RecordingAsyncQueryJobManager(Func<AsyncQueryJobRequest, AsyncJobDescriptor>? onSubmit = null) : IAsyncQueryJobManager
 {
-    public List<(AsyncQueryJobRequest Request, ClaimsPrincipal User, TenantId TenantId, DataSourceTransportFlags Ingress)> Submissions { get; } = [];
+    public List<(AsyncQueryJobRequest Request, ClaimsPrincipal User, DataSourceTransportFlags Ingress)> Submissions { get; } = [];
 
     public Func<AsyncQueryJobRequest, AsyncJobDescriptor>? OnSubmit { get; } = onSubmit;
 
     public Task<AsyncJobDescriptor> SubmitJobAsync(AsyncQueryJobRequest request, ClaimsPrincipal user, DataSourceTransportFlags ingress = DataSourceTransportFlags.None, CancellationToken ct = default)
     {
-        Submissions.Add((request, user, tenantId, ingress));
+        Submissions.Add((request, user, ingress));
         return OnSubmit is null ? throw new NotSupportedException() : Task.FromResult(OnSubmit(request));
     }
 

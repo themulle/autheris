@@ -157,9 +157,7 @@ public sealed class SemanticMetricViewDiscoveryPaginationTests
         [
             new Claim(ClaimTypes.PrimarySid, CallerSid),
             new Claim(ClaimTypes.Name, CallerSid),
-            new Claim(ClaimTypes.Role, "Analyst"),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth")));
 
     private static void AddDummyTables(InMemoryTableMetadataRepository repo, int count, string namePrefix)
     {
@@ -326,7 +324,6 @@ public sealed class SemanticMetricViewDiscoveryPaginationTests
     {
         var opts = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sqlsrv" }
         });
 

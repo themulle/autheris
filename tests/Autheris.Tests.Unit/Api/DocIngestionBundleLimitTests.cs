@@ -87,7 +87,7 @@ public sealed class DocIngestionBundleLimitTests
             MaxBundleBytes = 10 * 1024 * 1024,
             MaxDocumentBytes = 4 * 1024 * 1024,
             MaxBundleUncompressedBytes = 20 * 1024 * 1024,
-            Quota = new DocsQuotaOptions { MaxDocumentsPerTenant = 100, MaxBytesPerTenant = 20 * 1024 * 1024 }
+            Quota = new DocsQuotaOptions { }
         });
         await using var _ = sp;
 

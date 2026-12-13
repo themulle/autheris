@@ -227,7 +227,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         var gwOpts = new GatewayOptions
         {
             DataSources = new SqlDataSourceOptions { Allowlist = ["erp"] },
-            Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions
             {
                 Enabled = true,

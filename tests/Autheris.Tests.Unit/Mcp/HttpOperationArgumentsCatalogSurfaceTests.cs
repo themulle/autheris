@@ -78,7 +78,6 @@ public sealed class HttpOperationArgumentsCatalogSurfaceTests
     {
         var opts = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             Mcp = new McpOptions { Enabled = true },
             Catalog = new DataCatalogOptions()
         };

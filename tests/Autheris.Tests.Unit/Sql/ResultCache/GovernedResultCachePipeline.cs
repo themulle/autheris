@@ -226,7 +226,7 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         {
             new(ClaimTypes.PrimarySid, sid),
             new("sub", sid),
-            new("tenant_id", Tenant.Value),
+            new("tenant_id"),
         };
         if (extraGroup is not null)
         {

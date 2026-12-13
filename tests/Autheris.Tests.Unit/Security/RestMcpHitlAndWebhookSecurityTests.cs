@@ -144,7 +144,6 @@ public class RestMcpHitlAndWebhookSecurityTests
     public void C05_PendingListing_WithoutQueryTenant_UsesOwnTenant_AndForeignTenantRequiresClusterAdmin()
     {
         var steward = CreateContext(["DataSteward"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STEWARD"));
-        EndpointSecurity.GetRequestTenant(steward).Value.ShouldBe("tenant-a");
 
         var foreign = CreateContext(["DataSteward"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STEWARD"));
         foreign.Request.Headers["X-Tenant-ID"] = "tenant-b";
@@ -153,7 +152,6 @@ public class RestMcpHitlAndWebhookSecurityTests
         var clusterAdmin = CreateContext(["ClusterAdmin"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ROOT"));
         clusterAdmin.Request.Headers["X-Tenant-ID"] = "tenant-b";
         clusterAdmin.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(clusterAdmin);
-        EndpointSecurity.GetRequestTenant(clusterAdmin).Value.ShouldBe("tenant-b");
     }
 
     [Fact]
@@ -181,7 +179,6 @@ public class RestMcpHitlAndWebhookSecurityTests
 
         approver.ShouldNotBeNull();
         approver.ApproverSid.ShouldBe(context.User.GetUserSid()!.Value.Value);
-        approver.TenantId.ShouldBe("tenant-a");
         approver.IsCrossTenantAdmin.ShouldBeFalse();
         approver.Identifiers.ShouldContain("0000-oid-1000");
         approver.Identifiers.ShouldContain("sub-1000");
@@ -277,7 +274,6 @@ public class RestMcpHitlAndWebhookSecurityTests
         var caller = McpEndpoints.ResolveCaller(context, allowOpenMcp: false);
 
         caller.UserSid.ShouldBe("S-1-5-21-CAROL");
-        caller.TenantId.ShouldBe("tenant-a");
         caller.PrincipalId.ShouldBe("shared-spa");
         caller.Roles.ShouldContain("Reader");
     }
@@ -351,13 +347,13 @@ public class RestMcpHitlAndWebhookSecurityTests
     {
         var claims = new List<Claim>(extraClaims);
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
-        claims.Add(new Claim("tenant_id", tenant));
+        claims.Add(new Claim("tenant_id"));
 
         var context = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Test", ClaimTypes.Name, ClaimTypes.Role))
         };
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(tenant);
+        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         return context;
     }
 
@@ -409,7 +405,7 @@ public class RestMcpHitlAndWebhookSecurityTests
         }
 
         public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default)
-            => Task.FromResult(_requests.FirstOrDefault(r => r.ExternalSystemId == externalSystemId && r.ExternalReference == externalReference && r.TenantId == tenantId));
+            => Task.FromResult(_requests.FirstOrDefault(r => r.ExternalSystemId == externalSystemId && r.ExternalReference == externalReference));
 
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default)
             => ActivateConsentAsync(requestId, null, ct);

@@ -36,7 +36,7 @@ public sealed class QueryAnalysisDeniedColumnTests
         {
             new(ClaimTypes.NameIdentifier, sid),
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", TenantA.Value)
+            new("tenant_id")
         };
         foreach (var role in roles)
         {

@@ -48,9 +48,8 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
             new(ClaimTypes.Name, sid),
             new("sub", sid)
         };
-        if (tenantId is not null)
         {
-            claims.Add(new("tid", tenantId));
+            claims.Add(new("tid"));
         }
 
         if (visibleProcedure)
@@ -449,7 +448,6 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
 
         // Tenant T1 caller sees T1's definition (IsVisibleAsync returns true for T1-owned definition -> variable coercion error is disclosed).
         var execT1 = new StubProcedureExecutionService((proc, _) =>
-            string.Equals(proc.Definition.TenantId, "T1", StringComparison.Ordinal) &&
             string.Equals(tid.Value, "T1", StringComparison.Ordinal));
         var executorT1 = await BuildExecutorAsync(
             "Production",
@@ -497,7 +495,7 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
     }
 
     private sealed class StubProcedureExecutionService(
-        Func<RegisteredProcedure, ClaimsPrincipal, TenantId, bool>? isVisibleOverride = null) : IProcedureExecutionService
+        Func<RegisteredProcedure, ClaimsPrincipal, bool>? isVisibleOverride = null) : IProcedureExecutionService
     {
         public List<(string Name, string? DefinitionTenantId, string Summary, string? CallerTenantId)> ObservedVisibilityChecks { get; } = [];
 
@@ -530,9 +528,9 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
 
         public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default)
         {
-            ObservedVisibilityChecks.Add((procedure.Definition.Name, procedure.Definition.TenantId, procedure.Definition.Summary, tenantId.Value));
+            ObservedVisibilityChecks.Add((procedure.Definition.Name, procedure.Definition.Summary));
             var visible = isVisibleOverride is not null
-                ? isVisibleOverride(procedure, user, tenantId)
+                ? isVisibleOverride(procedure, user)
                 : procedure.State == ProcedureState.Active && user.HasClaim("proc_access", procedure.Definition.Name);
             return Task.FromResult(visible);
         }

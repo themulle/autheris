@@ -26,18 +26,16 @@ internal static class Wp0
     /// <summary>The tenant claim of a Single-mode caller (DT-A-3: the claims transformation stamps it; the catalog services read claims only).</summary>
     public const string SingleTenantClaim = "default-tenant";
 
-    public static GatewayOptions Options(TenancyShape? mode = null, params string[] sharedTables) => new()
+    public static GatewayOptions Options(params string[] sharedTables) => new()
     {
-        Tenancy = (mode ?? TenancyShape.Multi).Options(),
         Catalog = new DataCatalogOptions { SharedTables = sharedTables }
     };
 
     public static ClaimsPrincipal User(string sid, string[]? roles = null, string authType = "Bearer", params Claim[] extra)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.NameIdentifier, sid) };
-        if (tenant != null)
         {
-            claims.Add(new Claim("tenant_id", tenant));
+            claims.Add(new Claim("tenant_id"));
         }
 
         claims.AddRange((roles ?? []).Select(r => new Claim(ClaimTypes.Role, r)));
@@ -144,11 +142,11 @@ internal static class Wp0
             {
                 var subjects = ci.ArgAt<IEnumerable<Sid>>(0).ToHashSet();
                 return Task.FromResult<IReadOnlyList<Consent>>(
-                    consents.Where(c => c.GranteeSid is { } g && subjects.Contains(g) && (tenant == null || c.TenantId == tenant)).ToList());
+                    consents.Where(c => c.GranteeSid is { } g && subjects.Contains(g)).ToList());
             });
         repo.GetTablesWithConsentsForTenantAsync(Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<TableIdentifier>>(
-                consents.Where(c => c.TenantId == ci.Arg<TenantId>()).Select(c => c.TableIdentifier).Distinct().ToList()));
+                consents.Where(c => true).Select(c => c.TableIdentifier).Distinct().ToList()));
         return repo;
     }
 
@@ -161,8 +159,8 @@ internal static class Wp0
         => new(
             tables,
             global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()),
-            Microsoft.Extensions.Options.Options.Create(options ?? Options(TenancyShape.Multi)),
-            Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(tables, consents, options ?? Options(TenancyShape.Multi)),
+            Microsoft.Extensions.Options.Options.Create(options ?? Options()),
+            Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(tables, consents, options ?? Options()),
             Substitute.For<IKeyVaultSecretProvider>(),
             Substitute.For<IOpenApiIngestionService>(),
             searchEngine,

@@ -41,7 +41,6 @@ public sealed class ODataRowLimitTests
             new TestHostEnvironment(Environments.Production),
             new MemoryCache(new MemoryCacheOptions { SizeLimit = 10 * 1024 * 1024 }),
             StaticCatalogVersionProvider.Instance,
-            new TenantResolver(() => new TenancyOptions(), null, NullLogger<TenantResolver>.Instance),
             PermissiveDataSourceOptionsResolver.Instance,
             new IngressTransportContext(),
             DenyAllODataQueryPolicyEnforcer.Instance)

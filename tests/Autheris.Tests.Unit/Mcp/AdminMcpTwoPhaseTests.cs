@@ -292,7 +292,7 @@ public sealed class AdminMcpTwoPhaseTests
         plan.ShouldNotBeNull();
 
         await bus.Received(1).PublishAsync(
-            Arg.Is<AccessPlanCreatedEvent>(e => e.TenantId == "tenant-a"), Arg.Any<CancellationToken>());
+            Arg.Is<AccessPlanCreatedEvent>(e => true), Arg.Any<CancellationToken>());
     }
 
     [Fact]

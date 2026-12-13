@@ -57,7 +57,7 @@ public sealed class UcProvisioningReconcilerTests
         _store.Ledger.Count.ShouldBe(2);
         _store.FeedbackOf(consent).State.ShouldBe(UcGrantState.Provisioned);
         _store.Audit.Count(a => a.EventType == AuditEventTypes.GrantProvisioned).ShouldBe(2);
-        _store.Audit.ShouldAllBe(a => a.TenantId == Tenant && a.DetailsJson.Contains(consent.Id.ToString()));
+        _store.Audit.ShouldAllBe(a => a.DetailsJson.Contains(consent.Id.ToString()));
 
         // The intent row is written before the add: the first ledger write of each privilege is "Pending".
         _store.Writes.First(w => w.EndsWith(Table, StringComparison.Ordinal)).ShouldBe("save:Pending:" + Table);
@@ -661,7 +661,7 @@ public sealed class UcProvisioningReconcilerTests
         await RunAsync();
         await RunAsync();
 
-        _store.Audit.Count(a => a.Decision == "ORPHANED" && a.TenantId == Autheris.Domain.Common.TenantId.Platform).ShouldBe(1);
+        _store.Audit.Count(a => a.Decision == "ORPHANED").ShouldBe(1);
     }
 
     [Fact]

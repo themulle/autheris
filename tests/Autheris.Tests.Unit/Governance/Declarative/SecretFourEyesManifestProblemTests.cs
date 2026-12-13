@@ -36,7 +36,6 @@ public sealed class SecretFourEyesManifestProblemTests
     private static ClaimsPrincipal Principal(string sid, string role) => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim("tenant_id", Tenant),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete),
             new Claim(ClaimTypes.Role, role)
@@ -53,7 +52,7 @@ public sealed class SecretFourEyesManifestProblemTests
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(Body(tables)));
         context.Request.ContentType = "application/json";
         context.Response.Body = new MemoryStream();
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
+        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }

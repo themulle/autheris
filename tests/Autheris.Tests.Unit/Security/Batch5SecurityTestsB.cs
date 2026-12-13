@@ -309,9 +309,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         {
             OpenMetadata = new OpenMetadataOptions
             {
-                Enabled = true,
-                DefaultTenantId = "tenant-b"
-            }
+                Enabled = true            }
         });
 
         var syncService = new OpenMetadataSyncService(
@@ -405,7 +403,6 @@ public sealed class Batch5SecurityTestsB : IDisposable
 
         var gatewayOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" }
         });
 
         var callerSid = new Sid("user-dataowner-unauthorized");
@@ -504,7 +501,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var realm = new IdentityRealm(
             "realm-entra",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             groupSource: RealmGroupSource.Resolver,
             allowedClientIds: ["authorized-client-1", "authorized-client-2"]);
 
@@ -597,7 +594,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var nonDefaultRealm = new IdentityRealm(
             "corp-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed));
+            new TenantBindingSpecification());
         realmRegistry.GetAllRealms().Returns([nonDefaultRealm]);
 
         var identityStore = Substitute.For<IIdentityStoreRepository>();

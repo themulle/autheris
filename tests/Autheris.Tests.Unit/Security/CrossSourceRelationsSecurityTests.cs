@@ -38,7 +38,7 @@ public sealed class CrossSourceRelationsSecurityTests
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.NameIdentifier, sid),
             new Claim("sub", sid),
-            new Claim("tenant_id", tenant)
+            new Claim("tenant_id")
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
@@ -335,7 +335,6 @@ public sealed class CrossSourceRelationsSecurityTests
         using var doc = await service.ExecuteAsync(callerUser, RootNode(), null, "op-sec75-04");
 
         resolver.LastRequest.ShouldNotBeNull();
-        resolver.LastRequest!.TenantId.ShouldBe(callerTenant);
         resolver.LastRequest.User.ShouldBeSameAs(callerUser);
         resolver.LastRequest.ParentRows.Count.ShouldBe(2);
 

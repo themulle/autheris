@@ -424,7 +424,6 @@ public sealed class MaskFunctionTests
                 RowFilters = new TestPolicyProvider(),
                 Masks = new TestMaskProvider(orders, "masked_col", new MaskSpec(MaskKind.EmailDomain, new MaskArguments(), FrozenDictionary<string, PolicyValue>.Empty)),
                 Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", TenantA.Value, SqlParameterType.String),
                 TablesWithMaskedColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "public.orders" }
             }
         };

@@ -138,7 +138,7 @@ public sealed class CatalogPagingScaleTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             procedureCatalog: procedureCatalog,
             logger: NullLogger<DiscoveryService>.Instance,
@@ -353,7 +353,7 @@ public sealed class CatalogPagingScaleTests
         var catalogService = new CatalogDiscoveryService(
             repo,
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             logger: NullLogger<CatalogDiscoveryService>.Instance,
             discoveryService: discovery);
 
@@ -405,7 +405,7 @@ public sealed class CatalogPagingScaleTests
             ownership.AuthorizedApproversByTable[t.Identifier] = ["S-OWNER-1"];
         }
 
-        var options = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var options = Options.Create(new GatewayOptions { });
         var pdp = new AccessDecisionPoint(
             options,
             new ConsentResolutionService(logger: NullLogger<ConsentResolutionService>.Instance),

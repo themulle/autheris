@@ -74,7 +74,7 @@ public sealed class McpDatasetCatalogKeyVisibilityTests
     {
         var catalog = Catalog();
         var user = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "MCP"));
 
         var result = await catalog.DescribeDatasetAsync(user, "sales.public.orders");
 
@@ -107,7 +107,7 @@ public sealed class McpDatasetCatalogKeyVisibilityTests
     }
 
     private static ClaimsPrincipal Caller() => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+        [new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "MCP"));
 
     [Fact]
     public async Task Describe_HiddenKeyColumn_ConnectionNoUsableKey_LikeKeysSection()

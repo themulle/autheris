@@ -80,7 +80,7 @@ public sealed class HttpUnpagedDatasetDisclosureTests
         var catalogService = new CatalogDiscoveryService(
             repo,
             new InMemoryAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             discoveryService: discovery,
             logger: NullLogger<CatalogDiscoveryService>.Instance);
 
@@ -131,7 +131,7 @@ public sealed class HttpUnpagedDatasetDisclosureTests
             });
         }
 
-        var gwOptions = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var gwOptions = new GatewayOptions { };
         var vis = CatalogVisibilityTestFactory.Create(repo, consents, gwOptions);
         var mcpCatalog = new McpDatasetCatalog(
             repo,

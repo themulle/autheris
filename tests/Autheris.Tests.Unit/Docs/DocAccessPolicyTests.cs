@@ -56,7 +56,6 @@ public sealed class DocAccessPolicyTests
         var writer = DocAccessPolicy.ResolveWriter(caller, "my-app", out var denial);
 
         writer.ShouldNotBeNull();
-        writer.TenantId.ShouldBeNull();
         writer.IsOfficial.ShouldBeTrue();
         writer.AuthorSid.ShouldBe("cluster-admin");
         denial.ShouldBeNull();
@@ -64,7 +63,6 @@ public sealed class DocAccessPolicyTests
         // ClusterAdmin can also write reserved global applications
         var globalWriter = DocAccessPolicy.ResolveWriter(caller, "autheris", out var globalDenial);
         globalWriter.ShouldNotBeNull();
-        globalWriter.TenantId.ShouldBeNull();
         globalWriter.IsOfficial.ShouldBeTrue();
         globalDenial.ShouldBeNull();
     }
@@ -83,7 +81,6 @@ public sealed class DocAccessPolicyTests
         var writer = DocAccessPolicy.ResolveWriter(caller, "tenant-app", out var denial);
 
         writer.ShouldNotBeNull();
-        writer.TenantId.ShouldBe("tenant-a");
         writer.IsOfficial.ShouldBeFalse();
         writer.AuthorSid.ShouldBe("gov-admin");
         denial.ShouldBeNull();
@@ -152,7 +149,6 @@ public sealed class DocAccessPolicyTests
             IsReadOnlySession: false);
 
         var tenantScope = DocAccessPolicy.ResolveReader(tenantCaller);
-        tenantScope.TenantId.ShouldBe("tenant-x");
 
         var clusterAdminWithTenant = new DocCaller(
             IsCanonicalClusterAdmin: true,
@@ -162,7 +158,6 @@ public sealed class DocAccessPolicyTests
             IsReadOnlySession: false);
 
         var clusterScope = DocAccessPolicy.ResolveReader(clusterAdminWithTenant);
-        clusterScope.TenantId.ShouldBe("tenant-admin");
 
         var clusterAdminWithoutTenant = new DocCaller(
             IsCanonicalClusterAdmin: true,
@@ -172,6 +167,5 @@ public sealed class DocAccessPolicyTests
             IsReadOnlySession: false);
 
         var officialOnlyScope = DocAccessPolicy.ResolveReader(clusterAdminWithoutTenant);
-        officialOnlyScope.TenantId.ShouldBeNull();
     }
 }

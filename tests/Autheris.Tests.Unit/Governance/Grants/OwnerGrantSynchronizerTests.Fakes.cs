@@ -40,8 +40,7 @@ public sealed partial class OwnerGrantSynchronizerTests
         {
             var set = subjects.ToHashSet();
             var list = _consents
-                .Where(c => c.TenantId == tenantId
-                            && c.GrantKind == PermissionGrantKind.Data
+                .Where(c => c.GrantKind == PermissionGrantKind.Data
                             && c.TableIdentifier == table
                             && c.GranteeSid is { } g && set.Contains(g)
                             && (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime)))
@@ -55,7 +54,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             var set = subjects.ToHashSet();
             var at = atTime ?? time.GetUtcNow();
             var list = _consents
-                .Where(c => c.TenantId == tenantId && c.GranteeSid is { } g && set.Contains(g) && c.IsActive(at, IndividualGrantLimits.Unbounded))
+                .Where(c => c.GranteeSid is { } g && set.Contains(g) && c.IsActive(at, IndividualGrantLimits.Unbounded))
                 .ToList();
             return Task.FromResult<IReadOnlyList<Consent>>(list);
         }
@@ -82,7 +81,7 @@ Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = Sys
                 FailRevokesAfter = budget - 1;
             }
 
-            var idx = _consents.FindIndex(c => c.Id == consentId && c.TenantId == tenantId && !c.IsRevoked);
+            var idx = _consents.FindIndex(c => c.Id == consentId && !c.IsRevoked);
             if (idx < 0 || RevokeReturnsFalse)
             {
                 return Task.FromResult(false);
@@ -155,8 +154,7 @@ Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = Sys
             }
 
             var rows = _consents
-                .Where(c => c.TenantId == query.Tenant
-                            && (query.Table is not { } t || c.TableIdentifier == t)
+                .Where(c => (query.Table is not { } t || c.TableIdentifier == t)
                             && (query.GranteeType is not { } gt || c.GranteeType == gt)
                             && (query.GrantKind is not { } gk || c.GrantKind == gk)
                             && (query.IncludeInactive || !c.IsRevoked)

@@ -48,7 +48,6 @@ public sealed class SqlFunctionCatalogExampleCompileTests
                 RowFilters = policies,
                 Masks = policies,
                 Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
             },
         };
     }

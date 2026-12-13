@@ -157,8 +157,6 @@ public sealed class DynamicMaskingAndConnectorGuardTests
             HmacKeyId = "customer-key"
         };
 
-        var scoped = GatewayExecutionService.CreateTenantScopedHmacRule(rule, "default");
-
         scoped.ShouldNotBeNull();
         scoped.RuleType.ShouldBe("HMAC_SHA256");
         scoped.HmacKeyId.ShouldBe("customer-key|tenant:tenant-t1");

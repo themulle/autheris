@@ -38,7 +38,6 @@ public sealed class WebSqlMaterializationTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.NameIdentifier, sid),
-            new Claim("tenant_id", tenant),
             new Claim(ClaimTypes.Role, role)
         ], "TestAuth"));
 

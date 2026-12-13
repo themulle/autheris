@@ -106,7 +106,7 @@ public sealed class DbtDatasetTagTests
             .Returns(ci => Task.FromResult(ci.Arg<TableMetadata>()));
         var service = new DbtSemanticManifestIngestionService(
             Substitute.For<ISemanticCatalogService>(), NullLogger<DbtSemanticManifestIngestionService>.Instance, tableRepo, _tags,
-            gatewayOptions: Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } }));
+            gatewayOptions: Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { }));
 
         await service.ParseAndIngestAsync("""
         { "semantic_models": [ { "name": "orders", "description": "d", "node_relation": { "relation_name": "a.b.orders" },

@@ -389,7 +389,7 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, "S-1-5-21-DML-WRITER"),
-            new("tenant_id", Tenant),
+            new("tenant_id"),
             new(ClaimTypes.Role, WriterRole)
         };
         if (withWriteScope)
@@ -414,8 +414,6 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
             },
             DataSources = new SqlDataSourceOptions
             {
-                RequireTenantColumn = requireTenantColumn,
-                TenantColumnExemptTables = (exemptTables ?? []).ToList(),
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["default"] = new DataSourceConnectionOptions { Provider = "PostgreSql", ConnectionString = fixture.ConnectionString, WriteConnectionString = fixture.ConnectionString, DefaultSchema = "public" }
@@ -609,7 +607,6 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
         entry.Decision.ShouldBe("DENY");
         entry.TargetTable.ShouldBe("orders");
         entry.ActorSid.Value.ShouldBe("S-1-5-21-DML-WRITER");
-        entry.TenantId.Value.ShouldBe(Tenant);
     }
 
     [Fact]

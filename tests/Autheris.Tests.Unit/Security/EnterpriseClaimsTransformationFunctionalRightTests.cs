@@ -27,7 +27,7 @@ public sealed class EnterpriseClaimsTransformationFunctionalRightTests
         var realm = new IdentityRealm(
             "resolver-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             groupSource: RealmGroupSource.Resolver);
         registry.GetDefaultRealm().Returns(realm);
         registry.GetRealm("resolver-realm").Returns(realm); // DT-A-3: the tenant resolver looks the stamped realm up by id

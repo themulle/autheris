@@ -43,7 +43,6 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1388"),
-            new Claim("tenant_id", TestTenants.Default.Value),
             new Claim(ClaimTypes.Role, "Analyst")
         ], "TestAuth"));
 
@@ -518,7 +517,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
         }
         """;
 
-        var opts = SemanticCatalogTestKit.Mode(TenancyShape.Single);
+        var opts = SemanticCatalogTestKit.Mode();
         var catalog = new InMemorySemanticCatalog(opts);
         var ingestion = new DbtSemanticManifestIngestionService(catalog, NullLogger<DbtSemanticManifestIngestionService>.Instance, gatewayOptions: opts);
 
@@ -529,7 +528,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
 
     private static async Task<(InMemorySemanticCatalog Catalog, SemanticMetricQueryService MetricService, SemanticWebSqlExecutionService WebSql, ConfigurablePdp Pdp)> BuildHarnessAsync()
     {
-        var opts = SemanticCatalogTestKit.Mode(TenancyShape.Single);
+        var opts = SemanticCatalogTestKit.Mode();
         var catalog = new InMemorySemanticCatalog(opts);
 
         var tables = CreateTables();

@@ -140,9 +140,7 @@ public abstract class ConsentDescriptionRepositoryContractBase : IAsyncLifetime
         Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, actor.Value),
-                new System.Security.Claims.Claim("tenant_id", tenant.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, actor.Value)            ], "test")));
 
     [Fact]
     public async Task Replace_DescriptionUpdate_ChangesOnlyTheDescription()

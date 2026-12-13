@@ -186,7 +186,7 @@ public sealed class CatalogSearchRelevanceTests(ITestOutputHelper output)
         var restricted = Wp0.Service(
             Wp0.Tables(tables),
             Wp0.Consents(Wp0.Allow(employees.Identifier, sid, visibleColumns)),
-            Wp0.Options(TenancyShape.Multi),
+            Wp0.Options(),
             engine);
         var restrictedContext = Wp0.Context(Wp0.User(sid));
 
@@ -197,7 +197,7 @@ public sealed class CatalogSearchRelevanceTests(ITestOutputHelper output)
         JsonSerializer.Serialize(visible).ShouldNotContain("salary_band");
         visible.Select(h => h.TableIdentifier).ShouldContain(employees.Identifier);
 
-        var admin = Wp0.Service(Wp0.Tables(tables), Wp0.Consents(), Wp0.Options(TenancyShape.Single), engine);
+        var admin = Wp0.Service(Wp0.Tables(tables), Wp0.Consents(), Wp0.Options(), engine);
         var adminHits = await admin.SearchCatalogDetailedAsync(
             new CatalogSearchQuery(hiddenTerm, Mode: mode, Limit: 10),
             Wp0.Context(Wp0.User("S-RELEVANCE-ADMIN", ["GovernanceAdmin"])));

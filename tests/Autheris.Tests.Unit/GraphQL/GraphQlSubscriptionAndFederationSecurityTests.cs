@@ -57,7 +57,7 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
             new(ClaimTypes.PrimarySid, sid),
             new(ClaimTypes.NameIdentifier, sid)
         };
-        claims.Add(new Claim("tenant_id", tenant ?? DefaultTenantCaller.Claim.Value));
+        claims.Add(new Claim("tenant_id"));
         if (clientId != null) claims.Add(new Claim("client_id", clientId));
         claims.AddRange(extra);
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));

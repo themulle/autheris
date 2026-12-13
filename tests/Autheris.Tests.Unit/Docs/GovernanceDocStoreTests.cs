@@ -53,7 +53,7 @@ public sealed class GovernanceDocStoreTests
     public async Task Bundle_is_all_or_nothing_when_quota_is_exceeded()
     {
         var repo = new InMemoryDocumentRepository();
-        var options = new DocsOptions { Quota = { MaxDocumentsPerTenant = 2 } };
+        var options = new DocsOptions { Quota = { } };
         var store = NewStore(repo, options);
         using var zip = Zip(("guide/a.md", "# A"), ("guide/b.md", "# B"), ("guide/c.md", "# C"));
 

@@ -36,9 +36,8 @@ public sealed class GraphQlCallerRoleTests
         params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-GQL-USER") };
-        if (tenantId is not null)
         {
-            claims.Add(new Claim("tenant_id", tenantId));
+            claims.Add(new Claim("tenant_id"));
         }
 
         foreach (var role in roles)

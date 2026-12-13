@@ -183,7 +183,6 @@ public sealed class DelegatedProtectionValidatorTests
 
         var options = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             DataSources = new SqlDataSourceOptions
             {
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
@@ -294,7 +293,7 @@ public sealed class DelegatedProtectionValidatorTests
 
         var govCaller = SecurityPrincipalContext.FromPrincipal(
             new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-GOV"), new Claim("tenant_id", tenant.Value), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
+                [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-GOV"), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
                 "Bearer"))) with
         { GroupResolutionStatus = GroupResolutionStatus.Complete };
 
@@ -326,14 +325,14 @@ public sealed class DelegatedProtectionValidatorTests
         await domains.DidNotReceiveWithAnyArgs().UpsertAsync(default!, default, default, default);
     }
 
-    private sealed class RecordingProtectionProvider(Func<TenantId, TableIdentifier, EffectiveProtection> factory) : IProtectionSnapshotProvider
+    private sealed class RecordingProtectionProvider(Func<TableIdentifier, EffectiveProtection> factory) : IProtectionSnapshotProvider
     {
         public List<TableIdentifier> RequestedTables { get; } = [];
 
         public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
         {
             RequestedTables.Add(table);
-            return ValueTask.FromResult(factory(tenant, table));
+            return ValueTask.FromResult(factory(table));
         }
     }
 

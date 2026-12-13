@@ -363,7 +363,7 @@ public sealed partial class ProtectionSnapshotProviderTests
         public int ProtectionReadCount { get; private set; }
 
         public void SetContainer(Guid tableId, ContainerDefaults defaults) =>
-            _containers[(tenant.Value, tableId)] = defaults;
+            _containers[tableId] = defaults;
 
         public Task<long> GetEpochAsync(CancellationToken ct = default) =>
             EpochFailure is { } ex
@@ -383,7 +383,7 @@ public sealed partial class ProtectionSnapshotProviderTests
                 return Task.FromException<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>(ex);
             }
 
-            if (_protection.TryGetValue((tenant.Value, tableId), out var entry))
+            if (_protection.TryGetValue(tableId, out var entry))
             {
                 return Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>(
                     (entry.Table, entry.Columns.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)));
@@ -395,10 +395,10 @@ public sealed partial class ProtectionSnapshotProviderTests
 
         public async Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
         {
-            var entry = _protection.GetOrAdd((tenant.Value, tableId), static _ => (null, new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase)));
+            var entry = _protection.GetOrAdd(tableId, static _ => (null, new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase)));
             if (column.Length == 0)
             {
-                _protection[(tenant.Value, tableId)] = (protection, entry.Columns);
+                _protection[tableId] = (protection, entry.Columns);
             }
             else
             {
@@ -416,7 +416,7 @@ public sealed partial class ProtectionSnapshotProviderTests
                 return Task.FromException<ContainerDefaults>(ex);
             }
 
-            return Task.FromResult(_containers.TryGetValue((tenant.Value, tableId), out var d) ? d : ContainerDefaults.Unassigned);
+            return Task.FromResult(_containers.TryGetValue(tableId, out var d) ? d : ContainerDefaults.Unassigned);
         }
 
         public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>

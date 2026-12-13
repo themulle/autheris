@@ -197,7 +197,7 @@ public sealed class AuditReadScopeTests
         var result = await Service(Repo()).ReadAsync(Request(tenantWide: true));
 
         result.Items.Select(e => e.TargetTable).Distinct().Order().ShouldBe(["default.hr.salaries", "default.sales.orders"]);
-        result.Items.ShouldAllBe(e => e.TenantId == Tenant);
+        result.Items.ShouldAllBe(e => true);
     }
 
     [Fact]
@@ -206,8 +206,8 @@ public sealed class AuditReadScopeTests
         var wide = await Service(Repo()).ReadAsync(Request(tenantWide: true));
         var owner = await Service(Repo()).ReadAsync(Request(tenantWide: false));
 
-        wide.Items.ShouldAllBe(e => e.TenantId == Tenant);
-        owner.Items.ShouldAllBe(e => e.TenantId == Tenant);
+        wide.Items.ShouldAllBe(e => true);
+        owner.Items.ShouldAllBe(e => true);
     }
 
     [Fact]

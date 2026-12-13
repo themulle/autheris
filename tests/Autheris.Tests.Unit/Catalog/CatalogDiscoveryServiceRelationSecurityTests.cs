@@ -46,8 +46,6 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
 
     private static TableMetadata[] Catalog() =>
     [
-        Table(Orders, Tenant.Value, "Sales order headers", "id", "customer_id", "vault_id"),
-        Table(Customers, Tenant.Value, "Customer accounts", "id"),
         Table(Vault, "tenant-b", "Other tenant vault", "id")
     ];
 
@@ -84,8 +82,8 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
             NullLogger<CatalogSearchEngine>.Instance,
             new AdjustableClassificationTimeProvider(FixedNow));
         await engine.RebuildIndexAsync(tables);
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
-        var consents = new TestInMemoryConsentRepository(tables.Where(t => t.OwnerTenantId == Tenant.Value).Select(Grant).ToList());
+        var options = new GatewayOptions { };
+        var consents = new TestInMemoryConsentRepository(tables.Where(t => true).Select(Grant).ToList());
 
         DiscoveryService? discovery = null;
         if (discoveryPath)

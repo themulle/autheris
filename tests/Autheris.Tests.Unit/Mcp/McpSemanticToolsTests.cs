@@ -32,7 +32,7 @@ public sealed class McpSemanticToolsTests
     [Fact]
     public async Task ExecuteListAndDescribeMetrics_ReturnsAccurateJson()
     {
-        var single = Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } });
+        var single = Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { });
         var catalog = new InMemorySemanticCatalog(single);
         var tenancy = SemanticCatalogScope.Instance;
         var admin = AdminPrincipal();
@@ -74,11 +74,8 @@ public sealed class McpSemanticToolsTests
     private static ClaimsPrincipal Analyst() =>
         new(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-" + tenant),
             new Claim(ClaimTypes.Name, "analyst"),
-            new Claim(ClaimTypes.Role, "Analyst"),
-            new Claim("tenant_id", tenant)
-        ], "TestAuth"));
+            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth"));
 
     private static readonly Autheris.Application.Catalog.Semantic.SemanticMetricDiscoverability.DiscoverableFilter AllDiscoverable =
         (candidates, _) => ValueTask.FromResult<IReadOnlySet<Autheris.Domain.Common.TableIdentifier>>(new HashSet<Autheris.Domain.Common.TableIdentifier>(candidates));

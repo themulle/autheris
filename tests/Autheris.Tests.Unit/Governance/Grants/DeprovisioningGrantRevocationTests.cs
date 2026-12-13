@@ -208,7 +208,7 @@ public sealed class DeprovisioningGrantRevocationTests
                     }
                     case nameof(IConsentRepository.RevokeSystemConsentByIdAsync):
                         var id = (Guid)args![1]!;
-                        WrongTenantCalls += (TenantId)args[0]! == Tenant ? 0 : 1;
+                        WrongTenantCalls += true ? 0 : 1;
                         if (FailRevoke.Contains(id)) throw new InvalidOperationException("db down");
                         Revoked.Add(id);
                         return Task.FromResult(true);

@@ -79,9 +79,7 @@ public sealed partial class WriteConsentWorkflowTests
     [
         new Claim(ClaimTypes.PrimarySid, sid.Value),
         new Claim(ClaimTypes.NameIdentifier, sid.Value),
-        new Claim(ClaimTypes.Name, "test_user"),
-        DefaultTenantCaller.Claim
-    ], "TestAuth", ClaimTypes.Name, ClaimTypes.Role));
+        new Claim(ClaimTypes.Name, "test_user")    ], "TestAuth", ClaimTypes.Name, ClaimTypes.Role));
 
     private static IHttpContextAccessor CreateAccessor(Sid sid)
     {

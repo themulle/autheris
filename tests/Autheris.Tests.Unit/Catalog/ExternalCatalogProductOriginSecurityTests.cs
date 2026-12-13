@@ -93,7 +93,7 @@ public sealed class ExternalCatalogProductOriginSecurityTests
             Name: name,
             Kind: kind,
             Definition: defText,
-            DefinitionHash: $"hash-{tenant.Value}-{schema}-{name}",
+            DefinitionHash: $"hash-{schema}-{name}",
             BaseObjects: [baseObj],
             Columns: [],
             CreatedBy: AdminSid,
@@ -176,7 +176,7 @@ public sealed class ExternalCatalogProductOriginSecurityTests
         var owners = new PerUserOwnershipRepository();
         var artifacts = new FakeDiscoveryArtifactStore();
         var audit = new FakeAuditWriter();
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discovery = new DiscoveryService(
             tables,
             pdp,
@@ -414,7 +414,7 @@ Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, "ledger_mode
         var consents = new InMemoryExternalConsentRepository();
         var owners = new PerUserOwnershipRepository();
         var artifacts = new FakeDiscoveryArtifactStore();
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discovery = new DiscoveryService(
             tables,
             FakeAccessDecisionPoint.AllowAll(),

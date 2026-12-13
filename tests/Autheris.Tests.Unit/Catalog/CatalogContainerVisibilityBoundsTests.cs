@@ -60,7 +60,6 @@ public sealed class CatalogContainerVisibilityBoundsTests
         var options = Wp0.Options();
         return new GatewayOptions
         {
-            Tenancy = options.Tenancy,
             Catalog = options.Catalog,
             Governance = new GovernanceOptions { AccessPolicy = new AccessPolicyOptions { MaxTablesPerAssignment = maxCandidates } },
         };

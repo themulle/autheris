@@ -23,7 +23,6 @@ public sealed class MetricViewStatementGuardTests
         new()
         {
             Identifier = new TableIdentifier("dbx", "analytics", "sales_mv"),
-            TenantColumnName = tenantColumn,
             Table = new Table
             {
                 Id = Guid.NewGuid(),
@@ -236,9 +235,7 @@ public sealed class MetricViewStatementGuardTests
                 {
                     RowFilters = filters,
                     Masks = EmptyMaskProvider.Instance,
-                    Catalog = catalog,
-                    Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-                }
+                    Catalog = catalog                }
             }, CancellationToken.None);
 
         compiled.Sql.ShouldContain("MEASURE(`revenue`)");

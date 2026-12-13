@@ -35,7 +35,7 @@ public sealed partial class PermissionInboxServiceTests
         Sid[]? groups = null,
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", TenantA.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id") };
         if (role is not null)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -142,7 +142,7 @@ public sealed partial class PermissionInboxServiceTests
 
                 RequestPageQueries++;
                 var query = (ConsentRequestPageQuery)args![0]!;
-                IEnumerable<ConsentRequest> rows = ordered.Where(r => r.TenantId == query.TenantId);
+                IEnumerable<ConsentRequest> rows = ordered.Where(r => true);
                 if (ConsentRequestCursor.TryDecode(query.Cursor, out var at, out var afterId))
                 {
                     rows = rows.Where(r =>

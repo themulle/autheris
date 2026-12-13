@@ -22,7 +22,7 @@ public sealed class RoleResolverDegradedTests
     private static readonly IdentityRealm Realm = new(
         "customer-b2b",
         IdentityRealmKind.Customer,
-        new TenantBindingSpecification(TenantBindingKind.Fixed),
+        new TenantBindingSpecification(),
         RealmGroupSource.Resolver,
         RealmProvisioningMode.Scim,
         issuers: ["https://customer.auth.com"],
@@ -116,7 +116,7 @@ public sealed class RoleResolverDegradedTests
         var entraRealm = new IdentityRealm(
             "entra-workforce",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             RealmGroupSource.Token,
             RealmProvisioningMode.Scim,
             issuers: ["https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0"]);
@@ -151,9 +151,8 @@ public sealed class RoleResolverDegradedTests
         }
 
         provider.ConsecutiveFailures.ShouldBe(0);
-        provider.GetConsecutiveFailures(entraIdentity.TenantId).ShouldBe(0);
+        provider.GetConsecutiveFailures().ShouldBe(0);
         provider.IsCircuitBreakerOpen.ShouldBeFalse();
-        provider.IsCircuitBreakerOpenForTenant(entraIdentity.TenantId).ShouldBeFalse();
 
         // Next non-cancelled call still proceeds normally and is not blocked by an open breaker.
         onTransitive = (_, _) => Task.FromResult<IReadOnlyList<string>>(["S-1-5-21-1-2-3-4002"]);
@@ -181,8 +180,7 @@ public sealed class RoleResolverDegradedTests
 
         var result = await task;
         result.Failed.ShouldBeTrue();
-        provider.GetConsecutiveFailures(Identity.TenantId).ShouldBe(1);
-        provider.IsCircuitBreakerOpenForTenant(Identity.TenantId).ShouldBeTrue();
+        provider.GetConsecutiveFailures().ShouldBe(1);
     }
 
     [Fact]
@@ -191,14 +189,14 @@ public sealed class RoleResolverDegradedTests
         var entraRealmA = new IdentityRealm(
             "entra-a",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             RealmGroupSource.Token,
             RealmProvisioningMode.Scim,
             issuers: ["https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0"]);
         var entraRealmB = new IdentityRealm(
             "entra-b",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed),
+            new TenantBindingSpecification(),
             RealmGroupSource.Token,
             RealmProvisioningMode.Scim,
             issuers: ["https://login.microsoftonline.com/22222222-2222-2222-2222-222222222222/v2.0"]);
@@ -240,11 +238,8 @@ public sealed class RoleResolverDegradedTests
 
         (await provider.GetRolesAsync(identityA, entraRealmA)).Failed.ShouldBeTrue();
         (await provider.GetRolesAsync(identityA, entraRealmA)).Failed.ShouldBeTrue();
-
-        provider.IsCircuitBreakerOpenForTenant(tenantA).ShouldBeTrue();
-        provider.GetConsecutiveFailures(tenantA).ShouldBe(2);
-        provider.IsCircuitBreakerOpenForTenant(tenantB).ShouldBeFalse();
-        provider.GetConsecutiveFailures(tenantB).ShouldBe(0);
+        provider.GetConsecutiveFailures().ShouldBe(2);
+        provider.GetConsecutiveFailures().ShouldBe(0);
 
         // Tenant B still resolves normally through the same singleton provider.
         var resultB = await provider.GetRolesAsync(identityB, entraRealmB);

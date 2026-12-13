@@ -112,8 +112,6 @@ public sealed partial class CatalogGraphQlConnectionTests
             filter: filter,
             select: select,
             keyDirections: [KeyColumnDirection.Ascending]);
-
-        context.TenantId.ShouldBe("tenant-a");
         context.DataSource.ShouldBe("sales");
         context.Schema.ShouldBe("dbo");
         context.TableName.ShouldBe("customers");

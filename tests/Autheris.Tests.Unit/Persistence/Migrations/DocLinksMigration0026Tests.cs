@@ -17,7 +17,6 @@ public sealed class DocLinksMigration0026Tests
         GovernanceGlobalTables.IsGlobal("DOC_LINKS").ShouldBeFalse();
         DocLinkOperations.ListSourceSql.ShouldContain("tenant_id = @tenant_id");
         DocLinkOperations.DeleteSourceSql.ShouldContain("tenant_id = @tenant_id");
-        DocLinkOperations.DeleteTenantSql.ShouldContain("tenant_id = @tenant_id");
         DocLinkOperations.InsertSql.ShouldContain("@tenant_id");
     }
 
@@ -25,7 +24,6 @@ public sealed class DocLinksMigration0026Tests
     public void Migration0026_DocumentDeleteAndPurgeRemoveLinksInTheSameTransaction()
     {
         DocLinkOperations.DeleteDeletedOfficialDocSql.ShouldContain("DOC_LINKS");
-        DocLinkOperations.DeleteDeletedTenantDocSql.ShouldContain("tenant_id = @tenant_id");
         var deleteSource = File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "Autheris.Infrastructure", "Persistence", "Docs", "DocumentStoreOperations.cs"));
         deleteSource.ShouldContain("DocLinkOperations.DeleteForDeletedDocumentAsync");
         deleteSource.ShouldContain("DocLinkOperations.DeleteForTenantAsync");

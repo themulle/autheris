@@ -103,8 +103,7 @@ public sealed class Issue271SecurityAuditVerificationTests
                     ValidUntil: DateTimeOffset.UtcNow.AddDays(30))
             ]);
 
-        var identity = new ClaimsIdentity([DefaultTenantCaller.Claim, 
-            new Claim(ClaimTypes.PrimarySid, actorSid),
+        var identity = new ClaimsIdentity([            new Claim(ClaimTypes.PrimarySid, actorSid),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "TestAuth");
         var caller = new ClaimsPrincipal(identity);
@@ -243,9 +242,7 @@ public sealed class Issue271SecurityAuditVerificationTests
             .Returns([denyConsent]);
 
         var identity = new ClaimsIdentity([
-            new Claim(ClaimTypes.PrimarySid, userSid.Value),
-            new Claim("tenant_id", tenantId.Value)
-        ], "TestAuth");
+            new Claim(ClaimTypes.PrimarySid, userSid.Value)        ], "TestAuth");
         var principal = new ClaimsPrincipal(identity);
 
         var result = await TrinoMetadataQueryHandler.TryExecuteAsync(

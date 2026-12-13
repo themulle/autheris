@@ -45,7 +45,7 @@ public sealed class LoggingRedactionDep8Tests
             builder.AddOpenTelemetry(logging =>
             {
                 logging.IncludeFormattedMessage = true;
-                logging.AddProcessor(new LogRedactionProcessor(includeTenant));
+                logging.AddProcessor(new LogRedactionProcessor());
                 logging.AddProcessor(new TestLogRecordProcessor(records));
             });
         });
@@ -269,7 +269,7 @@ public sealed class LoggingRedactionDep8Tests
             records.Count.ShouldBe(1);
             var record = records[0];
             record.Attributes.ShouldNotBeNull();
-            record.Attributes.Any(a => a.Key == TelemetryAttributes.AutherisTenantId && (string?)a.Value == "tenant-corp-123").ShouldBeTrue();
+            record.Attributes.Any(a => (string?)a.Value == "tenant-corp-123").ShouldBeTrue();
         }
     }
 

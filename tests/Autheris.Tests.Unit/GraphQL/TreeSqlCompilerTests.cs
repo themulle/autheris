@@ -60,7 +60,7 @@ public sealed class TreeSqlCompilerTests
             articlesRowFilter);
         return new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Authors] = new(AuthorsMeta(), authorsDecision, tenant == null ? null : "tenant_id"),
+            [Authors] = new(AuthorsMeta(), authorsDecision, false ? null : "tenant_id"),
             [Articles] = new(ArticlesMeta(), articlesDecision)
         };
     }

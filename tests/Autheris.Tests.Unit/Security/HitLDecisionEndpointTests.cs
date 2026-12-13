@@ -40,9 +40,7 @@ public sealed class HitLDecisionEndpointTests
             new Claim("sub", "S-1-5-21-STEWARD"),
             new Claim("oid", "S-1-5-21-STEWARD"),
             new Claim(ClaimTypes.Role, role),
-            new Claim("roles", role),
-            new Claim("tenant_id", tenant)
-        ], "TestAuth"));
+            new Claim("roles", role)        ], "TestAuth"));
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Request.ContentType = "application/json";
         context.Response.Body = new MemoryStream();

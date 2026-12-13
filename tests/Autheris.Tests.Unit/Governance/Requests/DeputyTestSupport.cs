@@ -131,7 +131,7 @@ internal static class DeputyTestSupport
 
     public static IGovernanceDomainRepository DomainRepository(Sid? ownerGroup = null) =>
         NullFake.Create<IGovernanceDomainRepository>((m, args) =>
-            m.Name == nameof(IGovernanceDomainRepository.GetAsync) && (TenantId)args![0]! == TenantA && (Guid)args[1]! == DomainId
+            m.Name == nameof(IGovernanceDomainRepository.GetAsync) && (Guid)args[1]! == DomainId
                 ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(
                     DomainId, "Sales", null, null, ownerGroup ?? OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1,
                     DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
@@ -157,7 +157,7 @@ internal sealed class InMemoryDeputyRelationRepository : IDeputyRelationReposito
             keys is null || values.Any(v => v is not null && keys.Contains(v));
 
         var rows = Rows
-            .Where(r => r.TenantId == tenant)
+            .Where(r => true)
             .Where(r => filter.Source is null || r.Source == filter.Source)
             .Where(r => In(filter.DeputyKeys, r.DeputyKey, r.DeputyAltKey))
             .Where(r => In(filter.PrincipalKeys, r.PrincipalKey, r.PrincipalAltKey))
@@ -199,7 +199,7 @@ internal sealed class InMemoryDeputyRelationRepository : IDeputyRelationReposito
 
         foreach (var insert in changes.Inserts)
         {
-            if (next.Any(r => r.TenantId == insert.TenantId && r.Source == insert.Source && r.ExternalId == insert.ExternalId))
+            if (next.Any(r => r.Source == insert.Source && r.ExternalId == insert.ExternalId))
             {
                 return Task.FromResult(false);
             }

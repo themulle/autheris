@@ -47,6 +47,5 @@ public sealed class SelfWideningGuardTests
         written.DetailsJson.ShouldContain("h2");
         written.ActorSid.Value.ShouldBe("oid-alice");
         written.Decision.ShouldBe("ALLOW");
-        written.TenantId.ShouldBe(new TenantId("t"));
     }
 }

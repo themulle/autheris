@@ -45,7 +45,7 @@ public sealed class AuthSessionHardeningTests
 
         keys.ShouldContain(TokenRevocationKeys.Normalize("s1"));
         keys.ShouldContain(TokenRevocationKeys.Normalize("o1"));
-        keys.ShouldContain(TokenRevocationKeys.TenantScoped("o1"));
+        keys.ShouldContain();
     }
 
     [Fact]
@@ -95,9 +95,6 @@ public sealed class AuthSessionHardeningTests
 
         // DT-A-4: the factory flags the invalid claim (the middleware gate answers 403 TENANT_CLAIM_INVALID); reading the tenant fails closed.
         var ctx = SecurityContextFactory.CreateFromHttpContext(context);
-
-        ctx.TenantClaimInvalid.ShouldBeTrue();
-        ctx.ResolvedTenant.ShouldBeNull();
         Should.Throw<Autheris.Domain.Exceptions.TenantClaimInvalidException>(() => ctx.TenantId);
     }
 

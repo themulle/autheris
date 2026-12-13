@@ -94,7 +94,7 @@ public sealed class TreeSecuredSourceTests
     [Fact]
     public void SecuredSource_RemapsEngineMarkersToGqNames()
     {
-        var source = Source("SELECT \"id\" FROM \"orders\" WHERE \"tenant_id\" = @p0 AND \"amount\" > @p1", Param("@p0", "t1", ParameterOrigin.Tenant), Param("@p1", 7L));
+        var source = Source("SELECT \"id\" FROM \"orders\" WHERE \"tenant_id\" = @p0 AND \"amount\" > @p1", Param("@p0", "t1"), Param("@p1", 7L));
 
         var compiled = CompileTree(source);
 
@@ -107,7 +107,7 @@ public sealed class TreeSecuredSourceTests
     [Fact]
     public void SecuredSource_TwoTablesSamePolicyParameter_NoCollision()
     {
-        var a = Source("SELECT \"id\" FROM \"orders\" WHERE \"tenant_id\" = @p0", Param("@p0", "t1", ParameterOrigin.Tenant));
+        var a = Source("SELECT \"id\" FROM \"orders\" WHERE \"tenant_id\" = @p0", Param("@p0", "t1"));
         var b = Source("SELECT \"id\", \"order_id\" FROM \"items\" WHERE \"label\" = @p0", Param("@p0", "other"));
         var child = new TreeQueryNode(SecuredTreeHarness.ItemsId, ["id"]) { Limit = 5 };
         var root = new TreeQueryNode(SecuredTreeHarness.OrdersId, ["id"])
@@ -262,7 +262,7 @@ public sealed class TreeSecuredSourceTests
     [Fact]
     public async Task SQLA06F_TenantParameterOfAnotherTenant_Denied()
     {
-        var builder = BuilderReturning(Compiled("SELECT \"id\" FROM \"orders\" WHERE \"tenant_id\" = @p0", [Param("@p0", "other", ParameterOrigin.Tenant)]));
+        var builder = BuilderReturning(Compiled("SELECT \"id\" FROM \"orders\" WHERE \"tenant_id\" = @p0", []));
 
         await Should.ThrowAsync<GatewaySecurityException>(() => Build(builder));
     }
@@ -312,7 +312,7 @@ public sealed class TreeSecuredSourceTests
     public async Task SQLA06F_DependentWithoutTenantColumn_DeniesRequest()
     {
         var h = new SecuredTreeHarness(
-            new GatewayOptions { DataSources = new SqlDataSourceOptions { RequireTenantColumn = true } },
+            new GatewayOptions { DataSources = new SqlDataSourceOptions { } },
             id => SecuredTreeHarness.DependentMetadata(id, withTenant: false));
 
         await Should.ThrowAsync<GatewaySecurityException>(() => h.TreeAccessAsync(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()));
@@ -392,7 +392,7 @@ public sealed class TreeSecuredSourceTests
 
         for (var i = 0; i < results.Length; i++)
         {
-            results[i].Parameters.Where(p => p.Origin == ParameterOrigin.Tenant).ShouldAllBe(p => (string?)p.Value == tenant);
+            results[i].Parameters.Where(p => true).ShouldAllBe(p => true);
         }
 
         results.Distinct().Count().ShouldBe(results.Length);

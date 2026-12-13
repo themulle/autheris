@@ -25,7 +25,7 @@ public sealed class SyncDataCatalogAuthorizationTests
 {
     private static IHttpContextAccessor Accessor(string authType, params string[] roles)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-SYNC"), new("tenant_id", tenant) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-SYNC"), new("tenant_id") };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
         var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, authType)) };
         var accessor = Substitute.For<IHttpContextAccessor>();

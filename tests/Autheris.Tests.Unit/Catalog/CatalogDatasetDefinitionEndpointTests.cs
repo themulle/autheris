@@ -43,11 +43,7 @@ public sealed class CatalogDatasetDefinitionEndpointTests
         {
             DataSourceMappings = mappings == null
                 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                : new Dictionary<string, string>(mappings, StringComparer.OrdinalIgnoreCase),
-            TenantDataSourceAllowlist = tenantAllowlist == null
-                ? new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-                : new Dictionary<string, List<string>>(tenantAllowlist, StringComparer.OrdinalIgnoreCase)
-        };
+                : new Dictionary<string, string>(mappings, StringComparer.OrdinalIgnoreCase)        };
         return Options.Create(new GatewayOptions
         {
             DataSources = new SqlDataSourceOptions
@@ -165,7 +161,6 @@ public sealed class CatalogDatasetDefinitionEndpointTests
                 new CatalogDatasetDefinitionColumn("amount", "decimal(10,2)"),
                 new CatalogDatasetDefinitionColumn("tenant_id", "nvarchar(64)")
             ],
-            TenantColumn: "tenant_id",
             PrimaryKey: ["id DESC"]);
 
         var createResult = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
@@ -178,7 +173,6 @@ public sealed class CatalogDatasetDefinitionEndpointTests
         stored.Table.SourceType.ShouldBe("PostgreSql");
         stored.Table.Dialect.ShouldBe(DatabaseDialect.PostgreSql);
         stored.Columns.Count.ShouldBe(3);
-        stored.TenantColumnName.ShouldBe("tenant_id");
         stored.PrimaryKeyColumns.ShouldBe(new[] { "id" });
         stored.PrimaryKeyDirections.ShouldBe(new[] { KeyColumnDirection.Descending });
 
@@ -196,7 +190,6 @@ public sealed class CatalogDatasetDefinitionEndpointTests
                 new CatalogDatasetDefinitionColumn("status", "varchar(20)"),
                 new CatalogDatasetDefinitionColumn("tenant_id", "nvarchar(64)")
             ],
-            TenantColumn: "tenant_id",
             PrimaryKey: ["id"]);
 
         var replaceResult = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
@@ -426,7 +419,7 @@ public sealed class CatalogDatasetDefinitionEndpointTests
     }
 
     private static Dictionary<string, List<string>> Allowlist(string source) =>
-        new(StringComparer.OrdinalIgnoreCase) { [tenant] = [source] };
+        new(StringComparer.OrdinalIgnoreCase) { };
 
     private static CatalogDatasetDefinitionRequest SalesRequest() =>
         new(1, "sales", "table", [new CatalogDatasetDefinitionColumn("id", "int")]);

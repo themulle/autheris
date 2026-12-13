@@ -91,7 +91,7 @@ public sealed class Issue143ScopeBlindPathTests
                 return real.ResolveAccess(ci.ArgAt<Sid>(0), ci.ArgAt<IReadOnlySet<Sid>>(1), ci.ArgAt<IReadOnlySet<string>>(2), ci.ArgAt<TableIdentifier>(3),
                     ci.ArgAt<IReadOnlyList<Consent>>(4), ci.ArgAt<DatabaseDialect>(5), ci.ArgAt<IReadOnlySet<Sid>?>(6), ci.ArgAt<IReadOnlySet<string>?>(7));
             });
-        var options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } });
+        var options = Options.Create(new GatewayOptions { });
         var adp = new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
             options,
             recording,
@@ -227,7 +227,7 @@ public sealed class Issue143ScopeBlindPathTests
 
         public ClaimsPrincipal Subscriber(string? scp, DateTimeOffset? expires = null)
         {
-            var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid), new("tenant_id", Tenant) };
+            var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid), new("tenant_id") };
             if (scp != null)
             {
                 claims.Add(new Claim("scp", scp));

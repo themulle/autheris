@@ -84,7 +84,6 @@ public sealed class UsageAttributionSecurityTests
         await middleware.InvokeAsync(context, aggregator);
 
         var series = aggregator.Swap().Series.ShouldHaveSingleItem();
-        series.Key.Tenant.ShouldBe(new TenantId("trusted-principal-tenant"));
     }
 
     [Fact]

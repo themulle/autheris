@@ -235,7 +235,6 @@ public sealed class CatalogObjectNamesTests
 
     private static GatewayOptions Options() => new()
     {
-        Tenancy = TenancyShape.Multi.Options(),
         Catalog = new DataCatalogOptions { SharedTables = [] }
     };
 

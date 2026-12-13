@@ -32,7 +32,7 @@ public sealed partial class ProductAddressEndpointTests
     private static DefaultHttpContext Ctx(string? body = null, AuditContext? audit = null)
     {
         var services = new ServiceCollection().AddLogging().BuildServiceProvider();
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, ProductHarness.Alice.Value), new("tenant_id", tenant.Value!), new(ClaimTypes.Role, "DataProductAdmin") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, ProductHarness.Alice.Value), new("tenant_id"), new(ClaimTypes.Role, "DataProductAdmin") };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         var context = new DefaultHttpContext { User = principal, RequestServices = services, TraceIdentifier = "trace" };
         var security = SecurityPrincipalContext.FromPrincipal(principal) with
@@ -42,7 +42,6 @@ public sealed partial class ProductAddressEndpointTests
             GroupResolutionStatus = GroupResolutionStatus.Complete,
         };
         context.Items[SecurityPrincipalContext.ItemKey] = security;
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = tenant;
         if (audit is not null)
         {
             context.Features.Set(audit);

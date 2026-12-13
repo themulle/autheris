@@ -493,7 +493,7 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
         var discovery = new CatalogDiscoveryService(
             repo,
             new InMemoryAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             visibilityService: null,
             secretProvider: new InMemoryKeyVaultSecretProvider(),
             openApiIngestionService: ingestion,

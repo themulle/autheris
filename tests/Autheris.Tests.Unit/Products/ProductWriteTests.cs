@@ -50,7 +50,7 @@ public sealed class ProductWriteTests
 
     private static ClaimsPrincipal Caller(bool readOnly = false)
     {
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1003"), Autheris.Tests.Unit.TestSupport.DefaultTenantCaller.Claim], "test");
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1003")], "test");
         if (readOnly)
         {
             TokenAccessScope.MarkReadOnly(identity);

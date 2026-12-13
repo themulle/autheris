@@ -65,7 +65,7 @@ public sealed class Issue158ExplainAccessMatchingTests
 
     private static ClaimsPrincipal Caller(string[]? roles = null, string[]? groups = null, string[]? linked = null)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid), new("tenant_id", Tenant) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid), new("tenant_id") };
         claims.AddRange((roles ?? []).Select(r => new Claim(ClaimTypes.Role, r)));
         claims.AddRange((groups ?? []).Select(g => Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim(g)));
         claims.AddRange((linked ?? []).Select(l => new Claim("oid", l)));

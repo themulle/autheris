@@ -20,7 +20,6 @@ public sealed class PersistentSemanticCatalogTests
 
     private static PersistentSemanticCatalog Create(
         FakeSemanticManifestStore store,
-        TenancyShape? mode = TenancyShape.Multi,
         int cacheSeconds = 30,
         TimeProvider? time = null,
         ILogger<PersistentSemanticCatalog>? logger = null) =>
@@ -171,7 +170,7 @@ public sealed class PersistentSemanticCatalogTests
     public async Task SemanticStore_DefaultTenant_TenantsAreIsolated_DefaultTenantIncluded()
     {
         var store = new FakeSemanticManifestStore();
-        var catalog = Create(store, TenancyShape.Single);
+        var catalog = Create(store);
 
         await catalog.RegisterManifestAsync(SemanticCatalogTestKit.Manifest("v1", "m1"));
 
@@ -186,9 +185,8 @@ public sealed class PersistentSemanticCatalogTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData(TenancyShape.Multi)]
     [Trait("Category", "Security")]
-    public async Task SemanticStore_UnsetOrUnknownMode_UnsetTenantIsRejected(TenancyShape? mode)
+    public async Task SemanticStore_UnsetOrUnknownMode_UnsetTenantIsRejected()
     {
         var catalog = Create(new FakeSemanticManifestStore(), mode);
 
@@ -201,7 +199,7 @@ public sealed class PersistentSemanticCatalogTests
     [Trait("Category", "Security")]
     public async Task SemanticStore_NoDefaultTenant_UnsetTenantIsRejected()
     {
-        var options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions() });
+        var options = Options.Create(new GatewayOptions { });
         var catalog = new PersistentSemanticCatalog(new FakeSemanticManifestStore(), Options.Create(new SemanticOptions()), options);
 
         await Should.ThrowAsync<GatewayForbiddenException>(() =>

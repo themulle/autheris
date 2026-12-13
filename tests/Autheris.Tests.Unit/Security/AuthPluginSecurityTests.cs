@@ -356,7 +356,6 @@ public sealed class AuthPluginSecurityTests
         {
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
-            ExistingTenantRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };
@@ -402,7 +401,6 @@ public sealed class AuthPluginSecurityTests
         {
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
-            ExistingTenantRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };
@@ -430,7 +428,6 @@ public sealed class AuthPluginSecurityTests
         {
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
-            ExistingTenantRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };
@@ -467,7 +464,6 @@ public sealed class AuthPluginSecurityTests
         {
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
-            ExistingTenantRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };
@@ -498,7 +494,6 @@ public sealed class AuthPluginSecurityTests
         {
             UserSid = new Sid("user-1"),
             GroupSids = new HashSet<Sid>(),
-            ExistingTenantRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };

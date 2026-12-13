@@ -149,7 +149,7 @@ public sealed class IngestionCallersBatchUpsertTests
     [Fact]
     public async Task DbtSemanticManifestIngestionService_UpsertsAllVirtualTablesInSingleBatch()
     {
-        var single = SemanticCatalogTestKit.Mode(TenancyShape.Single);
+        var single = SemanticCatalogTestKit.Mode();
         var catalog = new InMemorySemanticCatalog(single);
         var repo = new CountingBatchTableMetadataRepository();
         repo.Seed(SemanticManifestValidatorTests.Orders());
@@ -283,7 +283,7 @@ public sealed class IngestionCallersBatchUpsertTests
 
         var options = Options.Create(new GatewayOptions
         {
-            OpenMetadata = new OpenMetadataOptions { Enabled = true, DefaultTenantId = "default-tenant" }
+            OpenMetadata = new OpenMetadataOptions { Enabled = true}
         });
         var service = new OpenMetadataSyncService(
             new FakeOpenMetadataClient(omTables),

@@ -205,7 +205,6 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             ConsentRevocationAuthority.ForVerifiedRevocation(OrdersTable.ToString()));
 
         invalidator.TableCalls.Count.ShouldBe(1);
-        invalidator.TableCalls[0].Tenant.ShouldBe(TenantA);
         invalidator.TableCalls[0].Tables.ShouldBe([OrdersTable]);
     }
 
@@ -276,8 +275,8 @@ public sealed class Issue1097CacheInvalidationSecurityTests
 
     private sealed class RecordingWriteInvalidator : IGovernanceWriteInvalidator
     {
-        public List<(TenantId? Tenant, IReadOnlyList<TableIdentifier> Tables)> TableCalls { get; } = [];
-        public List<(TenantId? Tenant, CatalogVersion? Version)> WideCalls { get; } = [];
+        public List<IReadOnlyList<TableIdentifier>> TableCalls { get; } = [];
+        public List<CatalogVersion?> WideCalls { get; } = [];
 
         public Task InvalidateTablesAsync(
             IEnumerable<TableIdentifier> tables,
@@ -285,7 +284,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             Action<string>? metadataInvalidator = null,
             CancellationToken ct = default)
         {
-            TableCalls.Add((tenant, tables.ToArray()));
+            TableCalls.Add(tables.ToArray());
             return Task.CompletedTask;
         }
 
@@ -297,7 +296,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             bool invalidateAccessProfiles = false,
             CancellationToken ct = default)
         {
-            WideCalls.Add((tenant, catalogVersion));
+            WideCalls.Add(catalogVersion);
             return Task.CompletedTask;
         }
 
@@ -546,8 +545,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
                     var now = DateTimeOffset.UtcNow;
                     object?[] row =
                     [
-                        store.Table.Domain, store.Table.Schema, store.Table.TableName, store.TenantId,
-                        "USER", store.GranteeSid, 0, "CONSENT_REQUEST", null, null, now.AddDays(-1), now.AddDays(30),
+                        store.Table.Domain, store.Table.Schema, store.Table.TableName,                         "USER", store.GranteeSid, 0, "CONSENT_REQUEST", null, null, now.AddDays(-1), now.AddDays(30),
                         store.TableId.ToString("D"), "ALLOW", null, store.Table.Domain
                     ];
                     return new ArrayReader(Enumerable.Range(0, row.Length).Select(i => "c" + i).ToArray(), [row]);

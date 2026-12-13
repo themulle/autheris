@@ -77,7 +77,6 @@ public sealed class McpDatasetCatalogTests
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-USER"),
-                new Claim("tenant_id", Tenant),
                 .. roles.Select(r => new Claim(ClaimTypes.Role, r))
             ],
             "MCP"));
@@ -427,7 +426,7 @@ public sealed class McpDatasetCatalogTests
     [Fact]
     public async Task ListDatasets_AnonymousCaller_SeesNothing()
     {
-        var anonymous = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", Tenant)], "MCP"));
+        var anonymous = new ClaimsPrincipal(new ClaimsIdentity([], "MCP"));
 
         var result = await Catalog().ListDatasetsAsync(anonymous, null, null);
 

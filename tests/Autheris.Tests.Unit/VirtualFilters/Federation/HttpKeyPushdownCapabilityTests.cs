@@ -26,7 +26,6 @@ public sealed class HttpKeyPushdownCapabilityTests
             BatchParamName = param,
             PrimaryKeyField = key,
             Pagination = paging,
-            TenantIdQueryParam = tenantParam,
             CompleteResponse = true
         };
 

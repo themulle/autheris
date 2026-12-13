@@ -122,7 +122,7 @@ public sealed class MetricViewMeasureConsentTests
         var resolver = new ConsentResolutionService();
         var mv = MakeMetricView();
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, UserSid.Value), new Claim("tenant_id", Tenant.Value)], "Test"));
+            [new Claim(ClaimTypes.PrimarySid, UserSid.Value)], "Test"));
 
         var granted = CatalogCallerColumnLevels.Resolve(
             resolver, principal, mv, [MakeConsent(isPatternGrant: false)], isAdmin: false, isGranted: true, bypass: false, logger: null);

@@ -136,13 +136,11 @@ public sealed class Issue1096SecurityRemediationTests
         var defaultB2cRealm = new IdentityRealm(
             "default",
             IdentityRealmKind.Customer,
-            TenantBindingSpecification.Fixed(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim);
         var corpRealm = new IdentityRealm(
             "corp",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim);
         var realms = new StubRealmRegistry(defaultB2cRealm, corpRealm) { DefaultRealm = defaultB2cRealm };
@@ -187,7 +185,6 @@ public sealed class Issue1096SecurityRemediationTests
         var b2cRealm = new IdentityRealm(
             "b2c",
             IdentityRealmKind.Customer,
-            TenantBindingSpecification.Fixed(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim);
         var realms = new StubRealmRegistry(b2cRealm) { DefaultRealm = b2cRealm };
@@ -231,13 +228,11 @@ public sealed class Issue1096SecurityRemediationTests
         var b2cRealm = new IdentityRealm(
             "b2c",
             IdentityRealmKind.Customer,
-            TenantBindingSpecification.Fixed(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim);
         var defaultRealm = new IdentityRealm(
             "default",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim);
         var realms = new StubRealmRegistry(defaultRealm, b2cRealm) { DefaultRealm = defaultRealm };
@@ -648,7 +643,7 @@ public sealed class Issue1096SecurityRemediationTests
         var claims = new List<Claim>
         {
             IdentityClaimIssuers.CreatePrimarySidClaim(sid),
-            new("tenant_id", tenant.Value),
+            new("tenant_id"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(groupStatus),
             GroupResolutionClaims.CreateExpiresAt(Now.AddHours(1))

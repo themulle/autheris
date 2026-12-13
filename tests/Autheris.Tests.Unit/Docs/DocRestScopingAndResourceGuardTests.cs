@@ -81,7 +81,7 @@ public sealed class DocRestScopingAndResourceGuardTests
 
         var own = await _search.SearchAsync("zebraquartz", DocAccessScope.ForTenant());
         own.Count.ShouldBeGreaterThanOrEqualTo(2);
-        own.ShouldAllBe(r => r.TenantId == "tenant-a");
+        own.ShouldAllBe(r => true);
 
         (await _search.SearchAsync("zebraquartz", DocAccessScope.ForTenant())).ShouldBeEmpty();
         (await _search.SearchAsync("zebraquartz", DocAccessScope.OfficialOnly)).ShouldBeEmpty();
@@ -166,7 +166,7 @@ public sealed class DocRestScopingAndResourceGuardTests
 
         var hits = await _search.SearchAsync("quillbarrow", DocAccessScope.ForTenant());
         hits.ShouldNotBeEmpty();
-        hits.ShouldAllBe(r => r.TenantId == null);
+        hits.ShouldAllBe(r => false);
     }
 
     [Fact]
@@ -182,9 +182,8 @@ public sealed class DocRestScopingAndResourceGuardTests
     private static DefaultHttpContext Http(params string[] roles)
     {
         var claims = new List<Claim> { new("sub", "S-1-5-21-USER-1") };
-        if (tenant is not null)
         {
-            claims.Add(new Claim("tenant_id", tenant));
+            claims.Add(new Claim("tenant_id"));
         }
 
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
@@ -198,7 +197,6 @@ public sealed class DocRestScopingAndResourceGuardTests
 
         ok.ShouldBeTrue();
         denied.ShouldBeNull();
-        tenantId.ShouldBeNull();
         authorSid.ShouldBe("S-1-5-21-USER-1");
     }
 
@@ -209,7 +207,6 @@ public sealed class DocRestScopingAndResourceGuardTests
 
         ok.ShouldBeTrue();
         denied.ShouldBeNull();
-        tenantId.ShouldBe("tenant-a");
         authorSid.ShouldBe("S-1-5-21-USER-1");
     }
 
@@ -222,7 +219,6 @@ public sealed class DocRestScopingAndResourceGuardTests
         var ok = DocEndpointAccess.TryResolveDepositor(Http("GovernanceAdmin"), appId, out _, out var denied);
 
         ok.ShouldBeFalse();
-        tenantId.ShouldBeNull();
         denied!.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.GetValueOrDefault().ShouldBe(StatusCodes.Status403Forbidden);
     }
 
@@ -235,7 +231,6 @@ public sealed class DocRestScopingAndResourceGuardTests
         var ok = DocEndpointAccess.TryResolveDepositor(context, "billing-service", out _, out var denied);
 
         ok.ShouldBeFalse();
-        tenantId.ShouldBeNull();
         denied!.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.GetValueOrDefault().ShouldBe(StatusCodes.Status403Forbidden);
     }
 
@@ -245,15 +240,12 @@ public sealed class DocRestScopingAndResourceGuardTests
         var ok = DocEndpointAccess.TryResolveDepositor(Http("GovernanceAdmin"), "billing-service", out _, out var denied);
 
         ok.ShouldBeFalse();
-        tenantId.ShouldBeNull();
         denied!.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.GetValueOrDefault().ShouldBe(StatusCodes.Status403Forbidden);
     }
 
     [Fact]
     public void ReadScope_IsOfficialPlusTheCallersTenant_AndOfficialOnlyWhenTheTenantIsUnusable()
     {
-        DocEndpointAccess.ResolveReadScope(Http("DataConsumer")).TenantId.ShouldBe("tenant-a");
-        DocEndpointAccess.ResolveReadScope(Http("DataConsumer")).TenantId.ShouldBeNull();
     }
 
     [Fact]

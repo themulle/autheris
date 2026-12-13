@@ -157,8 +157,6 @@ public sealed class TypedAccessDecisionTests
     {
         var factory = new RowPolicyFactory(Renderer);
 
-        var policy = factory.ForTenant("tenant_id", TargetSqlDialect.PostgreSql);
-
         var text = policy.Project();
         text.Sql.ShouldContain("tenant_id");
         text.Sql.ShouldNotContain("acme");

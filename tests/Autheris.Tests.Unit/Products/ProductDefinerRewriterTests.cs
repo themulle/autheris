@@ -101,7 +101,7 @@ public sealed class ProductDefinerRewriterTests
         var (rewriter, pdp) = Build(OrdersTable);
         var definer = Definer(OrdersTable);
         using var scope = ProductDefinerReadScope.Enter(definer, new Dictionary<TableIdentifier, TableAccessDecision> { [OrdersTable.Identifier] = DefinerDecision(OrdersTable) });
-        var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tid", Tenant.Value!), new Claim("sub", "caller")], "TestAuth"));
+        var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "caller")], "TestAuth"));
 
         await Should.ThrowAsync<Exception>(() => Rewrite(rewriter, "SELECT id FROM orders", caller));
 

@@ -88,7 +88,7 @@ public sealed class UsageGrantSecurityTests
         var invalidSeries = snap.GrantSeries.Single();
         invalidSeries.Key.GrantId.ShouldBe(GrantRef.Invalid.GrantId);
         invalidSeries.Value.Accesses.ShouldBe(1);
-        snap.GrantRefs.ContainsKey((tenant, GrantRef.Invalid.GrantId)).ShouldBeTrue();
+        snap.GrantRefs.ContainsKey(GrantRef.Invalid.GrantId).ShouldBeTrue();
         Interlocked.Read(ref withoutGrantCount).ShouldBeGreaterThanOrEqualTo(1);
     }
 
@@ -118,8 +118,8 @@ public sealed class UsageGrantSecurityTests
         var snap = aggregator.Swap();
         snap.GrantSeries.Keys.ShouldNotContain(k => k.GrantId == "grant-expired");
         snap.GrantSeries.Keys.ShouldNotContain(k => k.GrantId == "grant-future");
-        snap.GrantRefs.ContainsKey((tenant, "grant-expired")).ShouldBeFalse();
-        snap.GrantRefs.ContainsKey((tenant, "grant-future")).ShouldBeFalse();
+        snap.GrantRefs.ContainsKey("grant-expired").ShouldBeFalse();
+        snap.GrantRefs.ContainsKey("grant-future").ShouldBeFalse();
 
         var invalidEntry = snap.GrantSeries.Single(kv => kv.Key.GrantId == GrantRef.Invalid.GrantId);
         invalidEntry.Value.Accesses.ShouldBe(2);
@@ -212,7 +212,6 @@ public sealed class UsageGrantSecurityTests
         context.User = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim("sub", "stream-user"),
-            new Claim("tenant", tenant.Value),
             new Claim("sid", userSid.Value)
         ], "Bearer"));
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext

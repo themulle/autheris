@@ -55,7 +55,7 @@ public sealed partial class MaskedCatalogTextTests
                 new TableAccessQuery(UserSid, new HashSet<Sid>(), new HashSet<string>(), req.Object, Claims: req.Subject.Principal?.Claims ?? []),
                 CancellationToken.None).GetAwaiter().GetResult());
 
-        var opts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options(), Mcp = new McpOptions { Enabled = true } });
+        var opts = Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } });
         var golden = new GoldenQueryService(opts, NullLogger<GoldenQueryService>.Instance);
         golden.RegisterGoldenQuery(new GoldenQuery("q-ssn", "crm", "customers", "Lookup SSN", "Selects SSN", "SELECT id, ssn FROM crm.dbo.customers", null, [], FixedNow));
         golden.RegisterGoldenQuery(new GoldenQuery("q-safe", "crm", "customers", "List IDs", "Selects ID only", "SELECT id FROM crm.dbo.customers", null, [], FixedNow));

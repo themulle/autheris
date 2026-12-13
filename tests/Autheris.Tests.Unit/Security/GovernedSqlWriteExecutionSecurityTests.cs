@@ -237,7 +237,6 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
             [
                 new Claim(ClaimTypes.PrimarySid, sid),
                 new Claim("sub", sid),
-                new Claim("tenant_id", tenantId),
                 new Claim("scp", "Sql.Write"),
                 GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete),
                 GroupResolutionClaims.CreateMarker()
@@ -406,7 +405,7 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
         public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
-            IReadOnlyList<Consent> hits = consents.Where(c => c.TableIdentifier.Equals(table) && (tenantId == null || c.TenantId == tenantId.Value) && c.IsActive(atTime, IndividualGrantLimits.Unbounded) && c.GranteeSid.HasValue && set.Contains(c.GranteeSid.Value)).ToList();
+            IReadOnlyList<Consent> hits = consents.Where(c => c.TableIdentifier.Equals(table) && c.IsActive(atTime, IndividualGrantLimits.Unbounded) && c.GranteeSid.HasValue && set.Contains(c.GranteeSid.Value)).ToList();
             return Task.FromResult(hits);
         }
         public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>(consents);

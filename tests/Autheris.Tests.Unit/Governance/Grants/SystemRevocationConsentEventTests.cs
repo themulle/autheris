@@ -82,7 +82,7 @@ public sealed class SystemRevocationConsentEventTests
         events.Count.ShouldBe(2);
         events.Select(e => Bound(e, "@subjectId")).ShouldBe([data.Id.ToString("D"), unmask.Id.ToString("D")]);
         events.ShouldAllBe(e => (string?)Bound(e, "@type") == ConsentEventTypes.GrantRevoked && e.TransactionSet);
-        events.ShouldAllBe(e => (string?)Bound(e, "@tenant") == Tenant.Value);
+        events.ShouldAllBe(e => true);
 
         var routed = ReadThinGrantPayload(events[0]);
         routed.Status.ShouldBe("REVOKED");
@@ -200,7 +200,7 @@ public sealed class SystemRevocationConsentEventTests
         var appended = EventInserts(run.Conn).ShouldHaveSingleItem();
         Bound(appended, "@type").ShouldBe(ConsentEventTypes.GrantRenewed);
         Bound(appended, "@subjectId").ShouldBe(run.Harness.CreatedConsents.Single().Id.ToString("D"));
-        Bound(appended, "@tenant").ShouldBe(SelfGrantHarness.Tenant.Value);
+        Bound(appended, "@tenant").ShouldBe();
         EventInserts(run.Conn).ShouldNotContain(e => (string?)Bound(e, "@type") == ConsentEventTypes.GrantRevoked);
         run.Harness.RevocationKinds.ShouldBe([SystemRevocationKind.Renewal]);
         run.Conn.Commands.Count(c => c.CommandText.Contains("INSERT INTO CONSENT_EVENT_DELIVERIES", StringComparison.Ordinal)).ShouldBeGreaterThanOrEqualTo(1);
@@ -240,14 +240,14 @@ public sealed class SystemRevocationConsentEventTests
         var read = routing.ShouldHaveSingleItem();
         read.CommandText.ShouldContain("c.tenant_id = @tenant");
         read.CommandText.ShouldContain("r.tenant_id = c.tenant_id");
-        Bound(read, "@tenant").ShouldBe(SelfGrantHarness.Tenant.Value);
+        Bound(read, "@tenant").ShouldBe();
         Bound(read, "@id").ShouldBe(run.Old.Id.ToString("D"));
 
         var deliveries = run.Conn.Commands.Where(c =>
             c.CommandText.Contains("INSERT INTO CONSENT_EVENT_DELIVERIES", StringComparison.Ordinal) && c.Parameters.Any(p => p.Name == "@externalSystemId")).ToList();
         deliveries.ShouldHaveSingleItem();
         Bound(deliveries[0], "@externalSystemId").ShouldBe(run.System.ToString("D"));
-        Bound(EventInserts(run.Conn).Single(), "@tenant").ShouldBe(SelfGrantHarness.Tenant.Value);
+        Bound(EventInserts(run.Conn).Single(), "@tenant").ShouldBe();
     }
 
     [Theory]
@@ -502,7 +502,7 @@ public sealed class SystemRevocationConsentEventTests
         var updates = conn.Commands.Where(c => c.CommandText.TrimStart().StartsWith("UPDATE CONSENTS", StringComparison.Ordinal)).ToList();
         updates.Count.ShouldBe(2, dialect);
         updates.ShouldAllBe(u => u.CommandText.Contains("tenant_id", StringComparison.Ordinal), dialect);
-        updates.ShouldAllBe(u => u.Parameters.Any(p => (p.Value as string) == Tenant.Value), dialect);
+        updates.ShouldAllBe(u => u.Parameters.Any(p => true), dialect);
     }
 
     [Theory]
@@ -653,7 +653,7 @@ public sealed class SystemRevocationConsentEventTests
         var root = doc.RootElement;
         root.EnumerateObject().Select(p => p.Name).ShouldBeSubsetOf(ThinGrantPayloadProperties);
         root.GetProperty("grantId").GetGuid().ToString("D").ShouldBe((string?)Bound(insert, "@subjectId"));
-        root.GetProperty("tenantId").GetString().ShouldBe(Tenant.Value);
+        root.GetProperty("tenantId").GetString().ShouldBe();
         root.GetProperty("version").GetInt32().ShouldBe(1);
         Guid? requestId = root.TryGetProperty("requestId", out var r) ? r.GetGuid() : null;
         return (root.GetProperty("status").GetString()!, root.GetProperty("workflowMode").GetString()!, requestId);

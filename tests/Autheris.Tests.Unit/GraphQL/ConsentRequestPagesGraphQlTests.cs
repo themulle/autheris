@@ -43,7 +43,6 @@ public sealed class ConsentRequestPagesGraphQlTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim("tenant_id", tenant),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete),
             .. application ? new[] { new Claim("idtyp", "app") } : []
@@ -89,7 +88,7 @@ public sealed class ConsentRequestPagesGraphQlTests
             Queries.Add(query);
             var start = query.Cursor is null ? 0 : int.Parse(query.Cursor, System.Globalization.CultureInfo.InvariantCulture);
             var window = rows
-                .Where(r => r.TenantId == query.TenantId && (query.RequesterSid is null || r.RequesterSid.Value == query.RequesterSid))
+                .Where(r => (query.RequesterSid is null || r.RequesterSid.Value == query.RequesterSid))
                 .Skip(start)
                 .Take(query.Limit + 1)
                 .ToList();
@@ -133,7 +132,7 @@ public sealed class ConsentRequestPagesGraphQlTests
         third.Items.Count.ShouldBe(1);
         third.NextCursor.ShouldBeNull();
         first.Items.Concat(second.Items).Concat(third.Items).Select(i => i.RequesterSid).ShouldAllBe(s => s == "S-USER-1");
-        repo.Queries.ShouldAllBe(q => q.Limit == 2 && q.RequesterSid == "S-USER-1" && q.TenantId == TenantA && q.Status == "PENDING");
+        repo.Queries.ShouldAllBe(q => q.Limit == 2 && q.RequesterSid == "S-USER-1" && q.Status == "PENDING");
     }
 
     [Fact]

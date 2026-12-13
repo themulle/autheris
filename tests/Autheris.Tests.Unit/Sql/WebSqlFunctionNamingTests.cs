@@ -22,7 +22,7 @@ public sealed class WebSqlFunctionNamingTests
 
     private static ClaimsPrincipal User() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AST"), new Claim("tenant_id", Tenant)], "Test")));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AST")], "Test")));
 
     private static Task<TrinoSqlEngine.Ast.Emit.CompiledSql> CompileAsync(string sourceType, string sql) =>
         AstCompilerWebSqlTests.CreateService(sourceType).CompileAsync(sql, User());

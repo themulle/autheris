@@ -33,7 +33,7 @@ public sealed class McpSemanticResourcePaginationTests
     private const string UserSid = "S-1-5-21-MCP-PAGER";
 
     private static ClaimsPrincipal User() =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, UserSid), new Claim("tenant_id", Tenant)], "MCP"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, UserSid)], "MCP"));
 
     private static TableMetadata MakeTable(string domain, string schema, string name, int documentedColumns)
     {

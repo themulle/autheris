@@ -28,7 +28,6 @@ public sealed class ManifestProposalDecisionEndpointTests
     private static ClaimsPrincipal Principal(string sid, params string[] roles) => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim("tenant_id", Tenant),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete),
             .. roles.Select(r => new Claim(ClaimTypes.Role, r))
@@ -46,7 +45,7 @@ public sealed class ManifestProposalDecisionEndpointTests
         context.Request.ContentType = "application/json";
         context.Response.Body = new MemoryStream();
         context.Features.Set(new AuditContext());
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
+        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId();
         context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }
@@ -182,7 +181,6 @@ public sealed class ManifestProposalDecisionEndpointTests
         // SEC-1621-7: another tenant's proposal looks exactly like an unknown id.
         var proposals = Service();
         var id = await SubmitAsync(proposals, Principal("S-1-5-21-IT", "TenantAdmin"));
-        _proposals.All.Single().TenantId.ShouldBe(new TenantId(Tenant));
 
         var foreignPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
         [

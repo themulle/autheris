@@ -45,7 +45,7 @@ public sealed class ExternalDecisionEngineTests
         Roles = new HashSet<string>(roles, StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "ExternalWorkflow",
         Principal = new ClaimsPrincipal(new ClaimsIdentity(
-            new[] { new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", TenantA.Value) }
+            new[] { new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id") }
                 .Concat(roles.Select(r => new Claim(ClaimTypes.Role, r))), "ExternalWorkflow"))
     };
 

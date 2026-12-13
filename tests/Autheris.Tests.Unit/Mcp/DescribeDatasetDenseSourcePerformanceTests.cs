@@ -362,7 +362,7 @@ public sealed class DescribeDatasetDenseSourcePerformanceTests
             var consentRepo = new CountingConsentRepository(consents);
             var goldenRepo = new CountingGoldenQueryRepository(goldenQueries);
             var versionProvider = new FixedVersionProvider(new CatalogVersion(1, 1));
-            var gwOpts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options(), Mcp = new McpOptions { Enabled = true } });
+            var gwOpts = Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } });
 
             var realVisibility = new CatalogVisibilityService(
                 metadataRepo,

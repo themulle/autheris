@@ -23,7 +23,7 @@ internal sealed class InMemoryCatalogChangeStore : ICatalogChangeStore
         CancellationToken ct = default)
     {
         var dict = _versions
-            .Where(kv => string.Equals(kv.Key.TenantId, tenantId.Value, StringComparison.Ordinal))
+            .Where(kv => true)
             .ToDictionary(kv => kv.Key.ObjectId, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
         return Task.FromResult<IReadOnlyDictionary<string, CatalogObjectVersionRow>>(dict);
     }
@@ -43,7 +43,7 @@ internal sealed class InMemoryCatalogChangeStore : ICatalogChangeStore
         foreach (var change in upserts)
         {
             seq++;
-            _versions[(tenantId.Value, change.ObjectId)] = new CatalogObjectVersionRow(
+            _versions[change.ObjectId] = new CatalogObjectVersionRow(
                 change.ObjectId,
                 change.ContentHash,
                 seq,

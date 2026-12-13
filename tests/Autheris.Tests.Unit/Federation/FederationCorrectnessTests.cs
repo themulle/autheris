@@ -55,7 +55,6 @@ public sealed class FederationCorrectnessTests
                 PhysicalDatabaseName = physicalDb,
                 IsActive = true
             },
-            TenantColumnName = tenantColumn,
             Columns = columns.Select(c => new TableColumn { ColumnName = c.Name, DataType = c.Type }).ToList(),
             ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
         };
@@ -370,7 +369,6 @@ public sealed class FederationCorrectnessTests
         var deduped = new CompiledSql(
             "SELECT * FROM t WHERE a = $1 AND b = $1 AND c = $2",
             [
-                new BoundParameter("$1", "1", 0, "tenant-a", SqlParameterType.String, ParameterOrigin.Tenant, "tenant"),
                 new BoundParameter("$2", "2", 1, "active", SqlParameterType.String, ParameterOrigin.QueryLiteral, null)
             ],
             TargetSqlDialect.PostgreSql, SqlStatementClass.Select, ImmutableArray<SecurityPredicateId>.Empty, "test");

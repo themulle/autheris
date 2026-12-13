@@ -144,7 +144,6 @@ public sealed class WebhookDispatcherServiceTests
         row.EventSource.ShouldBe("https://autheris.gateway/events");
         row.MaxAttempts.ShouldBe(4);
         row.State.ShouldBe(WebhookOutboxState.Pending);
-        row.OwnerTenantId.ShouldBeNull();
         row.PayloadJson.ShouldContain("ev-test-100");
     }
 }

@@ -35,9 +35,7 @@ public sealed class WebSqlSourceAndDialectOracleSecurityTests
     private static ClaimsPrincipal Caller() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ORACLE"),
-            new Claim("tenant_id", Tenant.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ORACLE")        ], "TestAuth")));
 
     private static TableMetadata MakeTable(string domain, string table, DataSourceType dsType, string sourceType) => new()
     {

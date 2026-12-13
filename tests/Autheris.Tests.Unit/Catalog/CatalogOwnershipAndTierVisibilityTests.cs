@@ -38,7 +38,7 @@ public sealed class CatalogOwnershipAndTierVisibilityTests
         {
             new("sub", sid),
             new("http://schemas.microsoft.com/ws/2008/06/identity/claims/primarysid", sid),
-            new("tenant_id", tenant)
+            new("tenant_id")
         };
         if (roles != null)
         {

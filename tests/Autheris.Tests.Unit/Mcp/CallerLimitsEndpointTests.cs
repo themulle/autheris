@@ -42,7 +42,7 @@ public sealed class CallerLimitsEndpointTests
     public async Task AuthenticatedCaller_GetsOwnLimits()
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-1"), new Claim("sid", "S-1-5-21-1"), DefaultTenantCaller.Claim], "TestAuth"));
+            [new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-1"), new Claim("sid", "S-1-5-21-1")], "TestAuth"));
         var context = new DefaultHttpContext { User = principal };
         var service = new FakeLimits();
 
@@ -68,7 +68,7 @@ public sealed class CallerLimitsEndpointTests
     public async Task Response_ContainsSqlMaxCostPerStatement()
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-1"), new Claim("sid", "S-1-5-21-1"), DefaultTenantCaller.Claim], "TestAuth"));
+            [new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-1"), new Claim("sid", "S-1-5-21-1")], "TestAuth"));
         var body = new MemoryStream();
         var context = new DefaultHttpContext { User = principal, RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         context.Response.Body = body;

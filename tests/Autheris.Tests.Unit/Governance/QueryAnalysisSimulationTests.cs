@@ -22,9 +22,8 @@ public sealed class QueryAnalysisSimulationTests
     private static ClaimsPrincipal Principal(string sid, params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, sid), new(ClaimTypes.Name, sid), new("sid", sid) };
-        if (tenant != null)
         {
-            claims.Add(new Claim("tenant_id", tenant));
+            claims.Add(new Claim("tenant_id"));
         }
 
         foreach (var role in roles)

@@ -44,29 +44,26 @@ public sealed class StatementPhaseTraceContributorTests
         Columns = columns.Select(c => new TableColumn { ColumnName = c }).ToList()
     };
 
-    private static TenantColumnTraceContributor Tenant(bool require = false) =>
-        new(Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { RequireTenantColumn = require } }));
-
     [Fact]
     public async Task TenantColumn_ExecutableTableWithTenantColumn_Reports()
     {
-        var entry = await Run(Tenant(), Meta(columns: ["id", "tenant_id"]));
+        var entry = await Run(Meta(columns: ["id", "tenant_id"]));
 
         entry.ShouldNotBeNull();
-        entry.Mechanism.ShouldBe(DecisionTraceMechanism.TenantColumn);
+        entry.Mechanism.ShouldBe();
         entry.Summary.ShouldBe(DecisionTraceSummaries.TenantColumn);
     }
 
     [Fact]
     public async Task TenantColumn_NonSqlTable_ReturnsNull() =>
-        (await Run(Tenant(), Meta(DataSourceType.HttpDeclarative, columns: ["id", "tenant_id"]))).ShouldBeNull();
+        (await Run(Meta(DataSourceType.HttpDeclarative, columns: ["id", "tenant_id"]))).ShouldBeNull();
 
     [Fact]
     public async Task TenantColumn_RequiredButMissing_ThrowsUnavailable()
     {
-        await Should.ThrowAsync<SecurityException>(() => Run(Tenant(require: true), Meta(columns: ["id"])));
+        await Should.ThrowAsync<SecurityException>(() => Run(Meta(columns: ["id"])));
 
-        var contributors = TraceFixtures.FullSet().Cast<IDecisionTraceContributor>().Where(c => c.Mechanism != DecisionTraceMechanism.TenantColumn)
+        var contributors = TraceFixtures.FullSet().Cast<IDecisionTraceContributor>().Where(c => false)
             .Append(Tenant(require: true));
         var context = TraceFixtures.Context(DecisionTraceAudience.Administrator, table: Meta(columns: ["id"]));
 
@@ -141,7 +138,7 @@ public sealed class StatementPhaseTraceContributorTests
     {
         IDecisionTraceContributor[] all =
         [
-            Tenant(), new RequiredFilterColumnsTraceContributor(), new FederatedVirtualFilterTraceContributor(), new MinimumGroupSizeTraceContributor()
+new RequiredFilterColumnsTraceContributor(), new FederatedVirtualFilterTraceContributor(), new MinimumGroupSizeTraceContributor()
         ];
 
         foreach (var contributor in all)

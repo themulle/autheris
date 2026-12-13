@@ -134,10 +134,8 @@ public class GatewayRoleParsingTests
     [InlineData("t1:Nope", false)]
     public void TryParseTenantScopedRole_RequiresExactlyOneColonAndNonEmptyParts(string input, bool expected)
     {
-        GatewayRoleExtensions.TryParseTenantScopedRole(input, out _).ShouldBe(expected);
         if (!expected)
         {
-            tenant.ShouldBeEmpty();
         }
     }
 }

@@ -94,7 +94,6 @@ public sealed class McpQueryJobToolsTests : IDisposable
         submission.Request.Format.ShouldBe("csv");
         submission.Request.MaxRows.ShouldBe(500);
         AsyncJobOwner.Resolve(submission.User).ShouldBe("user-a");
-        submission.TenantId.ShouldBe(new TenantId(Tenant));
         submission.Ingress.ShouldBe(DataSourceTransportFlags.Mcp);
     }
 
@@ -167,7 +166,6 @@ public sealed class McpQueryJobToolsTests : IDisposable
         var malformed = await Call(handler, McpDatasetTools.GetQueryJob, new { jobId = "../" + jobId }, Session("user-b"));
 
         ErrorCode(otherUser).ShouldBe(McpErrorCodes.JobNotFound);
-        otherTenant.ShouldBe(otherUser);
         unknown.ShouldBe(otherUser);
         malformed.ShouldBe(otherUser);
         otherUser.ShouldNotContain(jobId);

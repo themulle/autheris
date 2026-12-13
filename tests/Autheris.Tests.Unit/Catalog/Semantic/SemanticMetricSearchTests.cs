@@ -81,7 +81,7 @@ public sealed class SemanticMetricSearchTests
 
     internal static async Task<InMemorySemanticCatalog> CatalogAsync()
     {
-        var catalog = new InMemorySemanticCatalog(Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }));
+        var catalog = new InMemorySemanticCatalog(Options.Create(new GatewayOptions { }));
         await catalog.RegisterManifestAsync(new DbtSemanticManifest([OrdersModel()], OrdersMetrics()));
         await catalog.RegisterManifestAsync(new DbtSemanticManifest([OrdersModel()], OrdersMetrics("b_")));
         return catalog;

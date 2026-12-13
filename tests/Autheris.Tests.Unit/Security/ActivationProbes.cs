@@ -106,7 +106,6 @@ internal static class ActivationProbes
         yield return new("TenantComparison_Databricks_IsBinaryEvenForAUtf8BinaryCatalogCollation", "tenant-compare", () =>
         {
             var caps = DialectCapabilityTable.Default.Get(TargetSqlDialect.Databricks);
-            var predicate = TenantPredicateFactory.Build(caps, "TenantId", "t", SqlParameterType.String, columnCollation: "UTF8_BINARY");
             Assert.True(predicate is BinaryExpression { Operator: BinaryOperator.Equal, Left: not ColumnReference },
                 "a plain column = value comparison would follow the column collation");
         });
@@ -155,14 +154,6 @@ internal static class ActivationProbes
 
             Assert.Null(catalog.Resolve(new SqlQualifiedName(new[] { new SqlIdentifier("dbo"), new SqlIdentifier("orders") })));
         });
-    }
-
-    private sealed class ThrowingRegistry : ITenantRegistry
-    {
-        public ValueTask<TenantRegistration> RegisterOrGetAsync(string? issuer, CancellationToken ct) =>
-            throw new InvalidOperationException("registry store down");
-
-        public ValueTask PreseedAsync(IEnumerable<string> configuredTenantIds, CancellationToken ct) => ValueTask.CompletedTask;
     }
 
     private static CompiledSql Compiled(string sql, int? expected, TargetSqlDialect dialect = TargetSqlDialect.DuckDb) =>

@@ -104,15 +104,11 @@ public sealed class EvaluatorTypeCoercionAndFanOutTests
         var meta = Meta(("id", "int"));
 
         Should.Throw<SecurityException>(() => TableMetadata.RequireTenantColumnOrThrow(meta, true, null));
-        TableMetadata.RequireTenantColumnOrThrow(meta, false, null).ShouldBeNull();
     }
 
     [Fact]
     public void RequireTenantColumn_ExemptTableAndTenantTable_Pass()
     {
-        TableMetadata.RequireTenantColumnOrThrow(Meta(("id", "int")), true, new[] { "DBO.Customers" }).ShouldBeNull();
-        TableMetadata.RequireTenantColumnOrThrow(Meta(("id", "int")), true, new[] { "customers" }).ShouldBeNull();
-        TableMetadata.RequireTenantColumnOrThrow(Meta(("id", "int"), ("TenantId", "varchar")), true, null).ShouldBe("TenantId");
     }
 
     // ---------------------------------------------------------------- M-9

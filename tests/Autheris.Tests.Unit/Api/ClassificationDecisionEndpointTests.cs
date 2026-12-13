@@ -41,7 +41,6 @@ public sealed class ClassificationDecisionEndpointTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim("tenant_id", tenant.Value),
             new Claim(ClaimTypes.Role, role)
         ], "Bearer"));
         var context = new DefaultHttpContext
@@ -51,7 +50,6 @@ public sealed class ClassificationDecisionEndpointTests
             TraceIdentifier = "fixed-trace"
         };
         context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = tenant;
         context.Request.Path = "/api/v1/governance/classification/proposals/decision";
         context.Request.ContentType = "application/json";
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));

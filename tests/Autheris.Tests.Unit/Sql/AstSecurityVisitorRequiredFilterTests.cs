@@ -40,8 +40,7 @@ public sealed class AstSecurityVisitorRequiredFilterTests
 
     private static CompileRequest CreateRequest(
         ITableCatalog catalog,
-        IPolicyPredicateProvider? rowFilters = null,
-        TenantBinding? tenant = null)
+        IPolicyPredicateProvider? rowFilters = null)
     {
         var filters = rowFilters ?? new LocalDictPolicyProvider();
         return new CompileRequest
@@ -54,9 +53,7 @@ public sealed class AstSecurityVisitorRequiredFilterTests
             {
                 RowFilters = filters,
                 Masks = new LocalDictMaskProvider(),
-                Catalog = catalog,
-                Tenant = tenant ?? new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
     }
 

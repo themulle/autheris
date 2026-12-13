@@ -41,7 +41,6 @@ public sealed class SemanticDbt112ManifestEndToEndTests
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-DBT112"),
-            new Claim("tenant_id", TestTenants.Default.Value),
             new Claim(ClaimTypes.Role, "Analyst")
         ], "TestAuth"));
 
@@ -410,7 +409,7 @@ public sealed class SemanticDbt112ManifestEndToEndTests
         }
         """;
 
-        var opts = SemanticCatalogTestKit.Mode(TenancyShape.Single);
+        var opts = SemanticCatalogTestKit.Mode();
         var catalog = new InMemorySemanticCatalog(opts);
         var (repo, _) = await CreateMetadataRepoAsync();
         var ingestion = new DbtSemanticManifestIngestionService(catalog, NullLogger<DbtSemanticManifestIngestionService>.Instance, repo, gatewayOptions: opts);
@@ -454,7 +453,7 @@ public sealed class SemanticDbt112ManifestEndToEndTests
 
     private static async Task<(SemanticMetricQueryService Service, InMemoryGlSqlService SqlService, DbtSemanticManifest Manifest)> ImportAndBuildServiceAsync(string manifestJson)
     {
-        var opts = SemanticCatalogTestKit.Mode(TenancyShape.Single);
+        var opts = SemanticCatalogTestKit.Mode();
         var catalog = new InMemorySemanticCatalog(opts);
         var (repo, tables) = await CreateMetadataRepoAsync();
         var ingestion = new DbtSemanticManifestIngestionService(catalog, NullLogger<DbtSemanticManifestIngestionService>.Instance, repo, gatewayOptions: opts);

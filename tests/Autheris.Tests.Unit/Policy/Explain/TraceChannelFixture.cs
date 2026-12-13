@@ -84,7 +84,7 @@ internal sealed class TraceChannelFixture
     };
 
     internal static ClaimsPrincipal User() =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, Sid), new Claim("tenant_id", Tenant)], "test"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, Sid)], "test"));
 
     internal SecurityPrincipalContext Caller() => SecurityPrincipalContext.FromPrincipal(User());
 
@@ -117,7 +117,7 @@ internal sealed class TraceChannelFixture
             Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), Arg.Any<IReadOnlySet<Sid>?>(), Arg.Any<IReadOnlySet<string>?>()).Returns(Decision);
         return new EffectiveAccessExplanationService(
             Tables, Consents, resolution, Owners,
-            Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } }),
+            Options.Create(new GatewayOptions { }),
             traceBuilder: builder,
             audienceResolver: withResolver ? Resolver : null);
     }

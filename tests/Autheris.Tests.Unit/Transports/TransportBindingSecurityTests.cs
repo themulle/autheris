@@ -34,7 +34,7 @@ public sealed class TransportBindingSecurityTests
     private static readonly Sid Owner = new("user-abc");
 
     private static readonly ClaimsPrincipal User = new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, "user-abc"), new Claim(ClaimTypes.Name, "Alice"), DefaultTenantCaller.Claim], "TestAuth"));
+        [new Claim(ClaimTypes.PrimarySid, "user-abc"), new Claim(ClaimTypes.Name, "Alice")], "TestAuth"));
 
     private sealed class Harness
     {

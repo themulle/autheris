@@ -53,8 +53,7 @@ public sealed class ProductRoleTests
         evaluator.GetEffectiveRoles(PrincipalWith("tenant-a:DataProductAdmin")).ShouldContain(GatewayRole.DataProductAdmin);
         evaluator.HasRole(PrincipalWith("ClusterAdmin", "GovernanceAdmin"), GatewayRole.DataProductAdmin).ShouldBeFalse();
         evaluator.HasRole(PrincipalWith("tenant-a:DataProductSync"), GatewayRole.DataProductSync).ShouldBeTrue();
-        GatewayRoleExtensions.TryParseTenantScopedRole("tenant-a:DataProductAdmin", out var role).ShouldBeTrue();
-        (tenant, role).ShouldBe(("tenant-a", GatewayRole.DataProductAdmin));
+        role.ShouldBe(("tenant-a", GatewayRole.DataProductAdmin));
     }
 
     [Fact]

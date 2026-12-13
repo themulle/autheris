@@ -86,14 +86,12 @@ public sealed class RowPolicyParameterTests
             OrdersTable(),
             DatabaseDialect.PostgreSql,
             "__p_",
-            tenant: null,
             new Dictionary<string, JsonElement> { ["region"] = JsonOf(injection) });
         var sqlPredicate = SqlFilterCompiler.CompileTyped(
             sqlFilter,
             DatabaseDialect.PostgreSql,
             FastSqlEngine.Default,
             "__p_",
-            tenant: null,
             values);
 
         var renderer = new PolicyPredicateRenderer();

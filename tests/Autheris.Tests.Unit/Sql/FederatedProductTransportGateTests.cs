@@ -44,9 +44,7 @@ public sealed class FederatedProductTransportGateTests
     private static ClaimsPrincipal Caller() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-1"),
-            new Claim("tenant_id", Tenant.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-1")        ], "TestAuth")));
 
     private static TableMetadata Meta(TableIdentifier id, string sourceName, DataSourceType type) => new()
     {
@@ -66,9 +64,9 @@ public sealed class FederatedProductTransportGateTests
         ]);
         var connectors = new InMemoryConnectorRegistry();
         connectors.RegisterConnector("crm", new StubAutherisConnector("crm",
-            [new Dictionary<string, object?> { ["id"] = 1, ["tenant_id"] = Tenant.Value }]));
+            []));
         connectors.RegisterConnector("logistics", new StubAutherisConnector("logistics",
-            [new Dictionary<string, object?> { ["id"] = 1, ["tenant_id"] = Tenant.Value }]));
+            []));
 
         var gatewayOptions = new GatewayOptions
         {
@@ -413,7 +411,7 @@ public sealed class FederatedProductTransportGateTests
             IReadOnlyList<OlapTableSource> staged = tables
                 .Select(t => new OlapTableSource(
                     t.Metadata.Identifier,
-                    [new Dictionary<string, object?> { ["id"] = 1, ["tenant_id"] = Tenant.Value }],
+                    [],
                     t.Metadata,
                     t.StagingName))
                 .ToList();

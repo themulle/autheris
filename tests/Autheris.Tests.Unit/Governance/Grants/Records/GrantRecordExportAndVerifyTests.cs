@@ -108,7 +108,6 @@ public sealed class GrantRecordExportAndVerifyTests
         var bundle = await service.ExportForGrantAsync(grantAId);
 
         bundle.ShouldNotBeNull();
-        bundle.TenantId.ShouldBe(TenantA.Value);
         bundle.GrantId.ShouldBe(grantAId);
         bundle.ChainVerified.ShouldBeTrue();
         bundle.Verification.IsValid.ShouldBeTrue();
@@ -266,7 +265,6 @@ public sealed class GrantRecordExportAndVerifyTests
 
         // Non-ClusterAdmin sending a foreign tenant header never reaches the handler (the factory refuses it; the middleware answers 403)
         var crossTenantCtx = CreateHttpContext("TenantAdmin");
-        crossTenantCtx.Request.Headers["X-Tenant-ID"] = TenantB.Value;
         Should.Throw<Autheris.Api.Security.CrossTenantHeaderException>(() => Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(crossTenantCtx));
 
         // Non-ClusterAdmin requesting cross-tenant grantId on own tenant -> 404 GRANT_NOT_FOUND (no existence oracle)
@@ -281,7 +279,6 @@ public sealed class GrantRecordExportAndVerifyTests
 
         // ClusterAdmin selecting the tenant through the header -> 200 OK
         var clusterCtx = CreateHttpContext("ClusterAdmin");
-        clusterCtx.Request.Headers["X-Tenant-ID"] = TenantB.Value;
         clusterCtx.Items[Autheris.Domain.Security.SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(clusterCtx);
         await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(
             tenantBGrantId, clusterCtx, service)).ExecuteAsync(clusterCtx);
@@ -321,7 +318,6 @@ public sealed class GrantRecordExportAndVerifyTests
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
             User = new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim("tenant_id", tenant.Value),
                 new Claim("sub", "S-1-5-21-auditor"),
                 new Claim(ClaimTypes.Role, role)
             ], "Test"))
@@ -461,7 +457,7 @@ public sealed class GrantRecordExportAndVerifyTests
             CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(
                 _entries
-                    .Where(e => (!tenantId.HasValue || e.TenantId == tenantId.Value))
+                    .Where(e => (true))
                     .Take(limit)
                     .ToArray());
 

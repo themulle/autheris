@@ -53,7 +53,6 @@ public sealed class PullOnlyObserverTests
             RequestServices = services.BuildServiceProvider(),
             User = new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim("tenant_id", Tenant),
                 new Claim("sub", "S-1-5-21-1001"),
                 new Claim(ClaimTypes.Role, "GovernanceAdmin")
             ], "Test"))

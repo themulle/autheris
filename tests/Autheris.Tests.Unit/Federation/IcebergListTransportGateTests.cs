@@ -43,7 +43,7 @@ public sealed class IcebergListTransportGateTests
         gate.EnsureCatalogSourceAsync("denied_src", Arg.Any<CancellationToken>())
             .Returns(Task.FromException(denial));
 
-        var options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } });
+        var options = Options.Create(new GatewayOptions { });
         var consents = new InMemoryConsentRepository();
         var service = new IcebergRestCatalogFederationService(
             Substitute.For<IIcebergMetadataReader>(), repo, options, NullLogger<IcebergRestCatalogFederationService>.Instance,

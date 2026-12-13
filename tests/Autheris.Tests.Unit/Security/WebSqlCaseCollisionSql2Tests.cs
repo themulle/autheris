@@ -32,9 +32,7 @@ public sealed class WebSqlCaseCollisionSql2Tests
     private static ClaimsPrincipal CreateUser() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-WEBSQL-USER"),
-                new Claim("tenant_id", Tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-WEBSQL-USER")            ],
             "Test")));
 
     private static TableMetadata CreateTable(string schema, string table, string sourceType) => new()

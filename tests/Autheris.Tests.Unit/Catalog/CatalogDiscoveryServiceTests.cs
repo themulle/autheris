@@ -31,7 +31,7 @@ public sealed class CatalogDiscoveryServiceTests
     {
         // Single-tenant deployment: a GovernanceAdmin without tenant claim is the unrestricted administrator view.
         var consents = Substitute.For<IConsentRepository>();
-        var options = Wp0.Options(Autheris.Tests.Common.TenancyShape.Single);
+        var options = Wp0.Options();
         return new CatalogDiscoveryService(
             _metadataRepository,
             global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(_auditLogRepository),

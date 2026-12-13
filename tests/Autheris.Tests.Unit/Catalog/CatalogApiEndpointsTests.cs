@@ -27,7 +27,7 @@ public sealed class CatalogApiEndpointsTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, user),
-            new("tenant_id", tenant)
+            new("tenant_id")
         };
         if (roles != null)
         {

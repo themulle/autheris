@@ -41,9 +41,7 @@ public sealed class McpResourceColumnFilterMcp1Tests
     private static ClaimsPrincipal User() =>
         new(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER"),
-                new Claim("tenant_id", Tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER")            ],
             "MCP"));
 
     private static SemanticMcpCompiler CreateCompiler(params Consent[] consents)

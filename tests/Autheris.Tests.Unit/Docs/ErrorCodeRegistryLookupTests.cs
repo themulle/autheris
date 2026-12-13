@@ -35,7 +35,6 @@ public sealed class ErrorCodeRegistryLookupTests
         def.ErrorCode.ShouldBe(code);
         def.Symptom.ShouldNotBeNullOrWhiteSpace();
         def.SourceFile.ShouldBe("error-code-registry");
-        def.TenantId.ShouldBeNull();
         ErrorCodeRegistry.Instance.Find(code)!.Channels.HasFlag(channel).ShouldBeTrue();
     }
 

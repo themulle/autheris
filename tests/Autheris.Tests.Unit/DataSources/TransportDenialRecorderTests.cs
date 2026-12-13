@@ -46,7 +46,6 @@ public sealed class TransportDenialRecorderTests
         entry.EventType.ShouldBe(AuditEventTypes.TransportNotAllowed);
         entry.Decision.ShouldBe("DENY");
         entry.ActorSid.ToString().ShouldContain("S-1-5-21-1");
-        entry.TenantId.Value.ShouldBe("tenant-a");
         entry.TraceId.ShouldBe("trace-1");
         entry.TargetTable.ShouldBe("sales");
         using var details = JsonDocument.Parse(entry.DetailsJson);

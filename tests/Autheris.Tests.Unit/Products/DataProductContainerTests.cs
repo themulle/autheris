@@ -45,7 +45,7 @@ public sealed class DataProductContainerTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", TenantA.Value),
+            new("tenant_id"),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -232,7 +232,6 @@ new AccessPolicyUpdate(DefaultContainerVisibility: CatalogVisibilityMode.Open), 
             var sec = Context(AdminSid, "DataProductAdmin");
             var ctx = new DefaultHttpContext { User = sec.Principal! };
             ctx.Items[SecurityPrincipalContext.ItemKey] = sec;
-            ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = TenantA;
             ctx.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(json));
             ctx.Request.ContentType = "application/json";
             return ctx;

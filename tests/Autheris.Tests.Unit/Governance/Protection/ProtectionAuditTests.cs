@@ -31,7 +31,6 @@ public sealed class ProtectionAuditTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new(ClaimTypes.PrimarySid, GovSid.Value),
-            new("tenant_id", TenantA.Value),
             new(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
         return SecurityPrincipalContext.FromPrincipal(principal) with

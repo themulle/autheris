@@ -37,7 +37,7 @@ public sealed class ClassificationLevelMappingTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", TenantA.Value)
+            new("tenant_id")
         };
         foreach (var role in roles)
         {

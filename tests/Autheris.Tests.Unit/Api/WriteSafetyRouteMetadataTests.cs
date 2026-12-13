@@ -22,19 +22,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WriteSafetyRouteMetadataTests
 {
-    private static List<RouteEndpoint> MapAll() =>
-        TenantOverrideTestSupport.MapRoutes(app =>
-        {
-            app.MapGovernanceEndpoints();
-            app.MapGovernanceClassificationEndpoints();
-            app.MapHitLEndpoints();
-            app.MapGovernancePlanEndpoints();
-            app.MapProductEndpoints();
-            app.MapClassificationAdminEndpoints();
-            app.MapConsentWorkflowAdminEndpoints();
-            app.MapUsageEndpoints();
-            return app.MapConsentApiEndpoints();
-        });
 
     [Theory]
     [InlineData("/api/v1/governance/access-profiles/{id}/assignments/{assignmentId:guid}/decision")]
@@ -45,7 +32,6 @@ public sealed class WriteSafetyRouteMetadataTests
     [InlineData("/api/v1/governance/plans/{planId}/apply")]
     public void Decision_routes_carry_idempotency_key_filter(string pattern)
     {
-        var endpoint = TenantOverrideTestSupport.Find(MapAll(), "POST", pattern);
 
         endpoint.Metadata.GetMetadata<IdempotencyKeyMetadata>().ShouldNotBeNull();
         endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>().ShouldNotBeNull("replay still runs after the route policy");
@@ -63,7 +49,6 @@ public sealed class WriteSafetyRouteMetadataTests
     [InlineData("POST", "/api/v1/usage/tariffs/{dataSource}/versions")]
     public void If_match_targets_carry_the_marker(string method, string pattern)
     {
-        var endpoint = TenantOverrideTestSupport.Find(MapAll(), method, pattern);
 
         endpoint.Metadata.GetMetadata<IfMatchMetadata>().ShouldNotBeNull();
     }

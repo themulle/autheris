@@ -19,13 +19,7 @@ public sealed class DataSourceAllowlistGuardTests
         {
             WebSql = new WebSqlOptions
             {
-                DefaultDataSourceName = "default",
-                TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["tenant_a"] = ["hidden"],
-                    ["*"] = ["hidden"]
-                }
-            }
+                DefaultDataSourceName = "default"            }
         };
 
         DataSourceAllowlistGuard.IsAllowed(options, "hidden").ShouldBeFalse();

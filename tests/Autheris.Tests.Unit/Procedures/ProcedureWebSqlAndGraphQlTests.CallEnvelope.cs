@@ -34,7 +34,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         {
             new(ClaimTypes.PrimarySid, sid),
             new("sub", sid),
-            new("tid", TestTenant.Value)
+            new("tid")
         };
         return PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth")));
     }

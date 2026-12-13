@@ -94,7 +94,7 @@ public sealed class UsageGrantAttributionTests
         grantEntry.Value.Accesses.ShouldBe(1);
         grantEntry.Value.Queries.ShouldBe(1);
 
-        snap.GrantRefs.TryGetValue((tenant, grantId), out var storedGrant).ShouldBeTrue();
+        snap.GrantRefs.TryGetValue(grantId, out var storedGrant).ShouldBeTrue();
         storedGrant.GrantId.ShouldBe(grantId);
         storedGrant.ValidFrom.ShouldBe(validFrom);
         storedGrant.ValidUntil.ShouldBe(validUntil);
@@ -204,7 +204,7 @@ public sealed class UsageGrantAttributionTests
         var snap = aggregator.Swap();
         snap.GrantSeries.Keys.ShouldContain(k => k.GrantId == ownerGrantId);
         snap.GrantSeries.Keys.ShouldNotContain(k => k.GrantId.StartsWith("basis:", StringComparison.OrdinalIgnoreCase));
-        snap.GrantRefs.TryGetValue((tenant, ownerGrantId), out var storedRef).ShouldBeTrue();
+        snap.GrantRefs.TryGetValue(ownerGrantId, out var storedRef).ShouldBeTrue();
         storedRef.GrantId.ShouldBe(ownerGrantId);
         storedRef.ValidFrom.ShouldBe(validFrom);
         storedRef.ValidUntil.ShouldBe(validUntil);

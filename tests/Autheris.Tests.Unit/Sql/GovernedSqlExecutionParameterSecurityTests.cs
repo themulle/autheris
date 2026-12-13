@@ -37,7 +37,6 @@ public sealed class GovernedSqlExecutionParameterSecurityTests
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1"),
-                new Claim("tenant_id", Tenant),
                 new Claim(ClaimTypes.Role, "Admin")
             ],
             "Test")));

@@ -57,7 +57,7 @@ internal static class SemanticImportGovernanceHelper
         repository.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(stored);
         repository.UpsertTableMetadataAsync(Arg.Do<TableMetadata>(m => written = m), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult(ci.Arg<TableMetadata>()));
-        var single = SemanticCatalogTestKit.Mode(Autheris.Tests.Common.TenancyShape.Single);
+        var single = SemanticCatalogTestKit.Mode();
         var service = new DbtSemanticManifestIngestionService(new InMemorySemanticCatalog(single),
             NullLogger<DbtSemanticManifestIngestionService>.Instance, repository, gatewayOptions: single);
         await service.ParseAndIngestAsync(Manifest);

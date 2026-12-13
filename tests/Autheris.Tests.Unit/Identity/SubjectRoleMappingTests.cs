@@ -21,12 +21,10 @@ public sealed class SubjectRoleMappingTests
         GatewayRole[]? allowed = null,
         bool allowPrivileged = true,
         string userKeyClaim = "sub",
-        IdentityRealmKind kind = IdentityRealmKind.GenericOidc,
-        TenantBindingSpecification? tenant = null) =>
+        IdentityRealmKind kind = IdentityRealmKind.GenericOidc) =>
         new(
             "workload",
             kind,
-            tenant ?? TenantBindingSpecification.Fixed(),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.None,
             issuers: [Issuer],
@@ -110,7 +108,7 @@ public sealed class SubjectRoleMappingTests
     {
         SubjectRoleMapper.Resolve(Realm(userKeyClaim: "oid"), Token()).ShouldBeEmpty();
         SubjectRoleMapper.Resolve(Realm(kind: IdentityRealmKind.EntraWorkforce), Token()).ShouldBeEmpty();
-        SubjectRoleMapper.Resolve(Realm(tenant: TenantBindingSpecification.Unbound()), Token()).ShouldBeEmpty();
+        SubjectRoleMapper.Resolve(Realm(), Token()).ShouldBeEmpty();
     }
 
     [Fact]

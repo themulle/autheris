@@ -102,9 +102,6 @@ public sealed class Perf254SecurityTests
         var maskingProvider = new ColumnMaskingProvider();
         var baseRule = new MaskingRule { RuleType = "HMAC" };
 
-        var rule1 = MaskingRule.CreateTenantScopedHmacRule(baseRule, "key1");
-        var rule2 = MaskingRule.CreateTenantScopedHmacRule(baseRule, "key1");
-
         var val1 = maskingProvider.MaskValue("ssn", "sensitive-info", rule1)?.ToString();
         var val2 = maskingProvider.MaskValue("ssn", "sensitive-info", rule2)?.ToString();
 

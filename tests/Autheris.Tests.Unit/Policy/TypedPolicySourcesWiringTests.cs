@@ -77,7 +77,7 @@ public sealed class TypedPolicySourcesWiringTests
 
     private static ClaimsPrincipal User() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, UserSid.Value), new Claim("tenant_id", Tenant.Value)], "Bearer")));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, UserSid.Value)], "Bearer")));
 
     private static void AssertTyped(TableAccessDecision decision)
     {

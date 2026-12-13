@@ -57,7 +57,7 @@ public sealed class McpSemanticResourceMaskedTextTests
     };
 
     private static ClaimsPrincipal User() =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER")], "MCP"));
 
     private static TableAccessDecision Decision(TableIdentifier id, bool hideText, RestrictedScopeClearance? clearance = null) =>
         new(id, true, new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
@@ -250,7 +250,6 @@ public sealed class McpSemanticResourceMaskedTextTests
             });
         var gwOpts = Options.Create(new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             Mcp = new McpOptions { Enabled = true }
         });
         var repo = new InMemoryTableMetadataRepository(table);

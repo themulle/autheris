@@ -26,9 +26,8 @@ public sealed class Batch5OD9ScopeTests
     private static ClaimsPrincipal Principal(string role, bool defaultStamped = false)
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "admin"), new(ClaimTypes.Role, role) };
-        if (tenant is not null)
         {
-            claims.Add(new Claim("tenant_id", tenant));
+            claims.Add(new Claim("tenant_id"));
         }
 
         if (defaultStamped)
@@ -82,8 +81,6 @@ public sealed class Batch5OD9ScopeTests
         var transformation = TestIdentityPipeline.Transformation(registry, tenantResolver: resolver);
 
         var principal = await transformation.TransformAsync(Principal("GovernanceAdmin"));
-
-        principal.GetTenantId().Value.ShouldBe("dflt");
         EndpointSecurity.IsGatewayAdmin(principal).ShouldBeFalse();
         EndpointSecurity.IsGovernanceAdminOnly(principal).ShouldBeTrue();
     }

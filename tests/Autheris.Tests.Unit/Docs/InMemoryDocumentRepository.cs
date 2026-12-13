@@ -54,7 +54,6 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                 var updatedAt = raw.UpdatedAt == default ? now : raw.UpdatedAt;
                 var doc = raw with { UpdatedAt = updatedAt, DeletedAt = null };
 
-                if (tenant is not null)
                 {
                     var officialKey = new Key(doc.AppId, doc.Category, doc.DocId);
                     if (_rows.TryGetValue(officialKey, out var official) && !official.IsDeleted)
@@ -77,7 +76,6 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                     nextVersion = existing.Version + 1;
                 }
 
-                if (tenant is not null)
                 {
                     var usage = ComputeUsage();
                     if (usage.DocCount + 1 > quota.MaxDocumentsPerTenant ||
@@ -141,7 +139,6 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                 return Task.FromResult(new DocWriteOutcome(DocWriteStatus.VersionMismatch));
             }
 
-            if (tenant is not null)
             {
                 var usage = ComputeUsage();
                 var deltaBytes = (long)record.ByteCount - existing.ByteCount;
@@ -202,11 +199,10 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
 
     public Task<int> PurgeTenantAsync(CancellationToken ct = default)
     {
-        var normalized = tenantId.Trim();
         Links?.RemoveForTenant();
         lock (_gate)
         {
-            var toRemove = _rows.Keys.Where(k => string.Equals(k.TenantId, normalized, StringComparison.Ordinal)).ToList();
+            var toRemove = _rows.Keys.Where(k => true).ToList();
             foreach (var k in toRemove)
             {
                 _rows.Remove(k);
@@ -267,7 +263,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
 
     private (int DocCount, long TotalBytes) ComputeUsage()
     {
-        var active = _rows.Values.Where(r => !r.IsDeleted && string.Equals(r.TenantId, tenantId, StringComparison.Ordinal)).ToList();
+        var active = _rows.Values.Where(r => !r.IsDeleted).ToList();
         return (active.Count, active.Sum(r => (long)r.ByteCount));
     }
 
@@ -281,7 +277,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
     }
 
     private static string? NormalizeTenant() =>
-        string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.Trim();
+        string.IsNullOrWhiteSpace() ? null : tenantId.Trim();
 
     private readonly record struct Key(string AppId, DocCategory Category, string DocId)
     {
@@ -289,12 +285,11 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
         public string DocKey => DocId.ToLowerInvariant();
 
         public bool Equals(Key other) =>
-            string.Equals(TenantKey, other.TenantKey, StringComparison.Ordinal) &&
             string.Equals(AppKey, other.AppKey, StringComparison.Ordinal) &&
             Category == other.Category &&
             string.Equals(DocKey, other.DocKey, StringComparison.Ordinal);
 
         public override int GetHashCode() =>
-            HashCode.Combine(TenantKey, AppKey, Category, DocKey);
+            HashCode.Combine(AppKey, Category, DocKey);
     }
 }

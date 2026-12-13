@@ -50,9 +50,7 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.Name, sid),
-            new Claim(ClaimTypes.Role, "Analyst"),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth")));
 
     private static TableMetadata BuildTable(
         TableIdentifier id,

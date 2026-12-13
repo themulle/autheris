@@ -37,7 +37,7 @@ public sealed class GovernedSqlExecutorDenyPathParseTests
 
     private static ClaimsPrincipal User() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1553"), new Claim("tenant_id", Tenant)], "Test")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1553")], "Test")));
 
     private static (GovernedSqlExecutionService Service, InMemoryAuditLogRepository Audit) CreateService(ISqlEngine engine)
     {

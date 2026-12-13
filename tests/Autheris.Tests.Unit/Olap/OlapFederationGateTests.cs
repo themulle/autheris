@@ -619,7 +619,7 @@ public sealed partial class OlapFederationGateTests
     [Fact]
     public async Task TenantAtItsConcurrencyCap_IsRefusedWith429()
     {
-        var olap = new DuckDbOlapOptions { Enabled = true, MaxConcurrentQueriesPerTenant = 1, MaxConcurrentQueries = 4, MaxMemory = "256MB", MaxThreads = 1 };
+        var olap = new DuckDbOlapOptions { Enabled = true, MaxConcurrentQueries = 4, MaxMemory = "256MB", MaxThreads = 1 };
         var h = Build([new TableDef("sales", "orders")], null, olap);
         var limiter = new OlapRequestLimiter(Options.Create(new GatewayOptions { DuckDbOlap = olap }));
 
@@ -636,7 +636,7 @@ public sealed partial class OlapFederationGateTests
     [Fact]
     public async Task Lease_IsReleased_AfterDispose()
     {
-        var olap = new DuckDbOlapOptions { MaxConcurrentQueriesPerTenant = 1, MaxConcurrentQueries = 2 };
+        var olap = new DuckDbOlapOptions { MaxConcurrentQueries = 2 };
         var limiter = new OlapRequestLimiter(Options.Create(new GatewayOptions { DuckDbOlap = olap }));
 
         var first = await limiter.TryAcquireAsync(CancellationToken.None);
@@ -656,14 +656,12 @@ public sealed partial class OlapFederationGateTests
             using var lease = await limiter.TryAcquireAsync(CancellationToken.None);
             lease.ShouldNotBeNull();
         }
-
-        limiter.TrackedTenants.ShouldBe(0);
     }
 
     [Fact]
     public async Task RequestWithoutTableNames_AlsoTakesTheLease()
     {
-        var olap = new DuckDbOlapOptions { Enabled = true, MaxConcurrentQueriesPerTenant = 1, MaxConcurrentQueries = 2, MaxMemory = "256MB", MaxThreads = 1 };
+        var olap = new DuckDbOlapOptions { Enabled = true, MaxConcurrentQueries = 2, MaxMemory = "256MB", MaxThreads = 1 };
         var options = Options.Create(new GatewayOptions { DuckDbOlap = olap, WebSql = new WebSqlOptions() });
         var limiter = new OlapRequestLimiter(options);
         var sut = new OlapStagingService(

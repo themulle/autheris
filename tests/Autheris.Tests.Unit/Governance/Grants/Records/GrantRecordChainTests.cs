@@ -312,7 +312,7 @@ public sealed class GrantRecordChainTests
         }
 
         public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GrantRecord>>(Records.Where(r => r.TenantId == tenantId).OrderBy(r => r.Seq).ToList());
+            Task.FromResult<IReadOnlyList<GrantRecord>>(Records.Where(r => true).OrderBy(r => r.Seq).ToList());
     }
 
     private sealed class ThrowingGrantSigner : IGrantRecordSigner

@@ -40,7 +40,6 @@ public sealed class McpDatasetDisplayNameTests
 
     private static GatewayOptions Opts(params TableMetadata[] rows) => new()
     {
-        Tenancy = TenancyShape.Multi.Options(),
         Catalog = new DataCatalogOptions { SharedTables = rows.Select(r => r.Identifier.ToString()).ToArray() }
     };
 

@@ -19,7 +19,6 @@ public sealed class CatalogVisibilityTelemetryTests
     private CatalogGovernanceHostedService Create(string? mode = null)
         => new(_audit, new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = string.Equals(mode, "Single", StringComparison.Ordinal) ? "default-tenant" : null }
         }), NullLogger<CatalogGovernanceHostedService>.Instance);
 
     [Trait("Category", "Security")]
@@ -54,7 +53,7 @@ public sealed class CatalogVisibilityTelemetryTests
         await service.OnOptionsChangedAsync(new GatewayOptions());
         await _audit.DidNotReceiveWithAnyArgs().RecordBestEffortAsync(default!, default);
 
-        await service.OnOptionsChangedAsync(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } });
+        await service.OnOptionsChangedAsync(new GatewayOptions { });
         await _audit.Received(1).RecordBestEffortAsync(Arg.Is<AuditLogEntry>(e =>
             e.DetailsJson.Contains("\"source\":\"configuration\"") && e.DetailsJson.Contains("\"defaultTenant\":\"Configured\"")), Arg.Any<CancellationToken>());
     }

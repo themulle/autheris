@@ -390,7 +390,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
                 "auftraege_im_gebiet",
                 new Dictionary<string, object?> { ["gebiet"] = "Nord", ["limit"] = 25 },
                 PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-                    [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001"), new Claim("tid", TestTenant.Value!)],
+                    [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001")],
                     "Test"))));
         }
 
@@ -585,7 +585,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
     }
 
     private sealed class StubProcedureExecutionService(
-        Func<string, IReadOnlyDictionary<string, object?>?, ClaimsPrincipal, TenantId, Task<GovernedProcedureResult>> handler)
+        Func<string, IReadOnlyDictionary<string, object?>?, ClaimsPrincipal, Task<GovernedProcedureResult>> handler)
         : IProcedureExecutionService
     {
         public int CallCount { get; private set; }
@@ -599,7 +599,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
         {
             CallCount++;
             LastTransport = ProcedureCallScope.Transport;
-            return handler(name, rawInputs, user, tenantId);
+            return handler(name, rawInputs, user);
         }
 
         public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default) =>

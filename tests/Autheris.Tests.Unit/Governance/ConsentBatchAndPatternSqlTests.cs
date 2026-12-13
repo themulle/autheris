@@ -48,7 +48,7 @@ public sealed class ConsentBatchAndPatternSqlTests
         batchQuery.Sql.ShouldContain("LOWER(t.schema_name) IN (");
         batchQuery.Sql.ShouldContain("LOWER(t.source_name) IN (");
         batchQuery.Sql.ShouldContain("c.grantee_sid_norm IN (");
-        batchQuery.Params["@tenantId"].ShouldBe(TenantA.Value);
+        batchQuery.Params["@tenantId"].ShouldBe();
         batchQuery.Params.Values.ShouldContain("orders");
         batchQuery.Params.Values.ShouldContain("invoices");
         batchQuery.Params.Values.ShouldContain("dbo");

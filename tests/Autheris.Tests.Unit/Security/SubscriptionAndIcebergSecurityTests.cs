@@ -100,7 +100,7 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
     }
 
     private static ClaimsPrincipal TokenPrincipal(DateTimeOffset exp) => new(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim("exp", exp.ToUnixTimeSeconds().ToString()), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-G5")], "Bearer"));
+        [new Claim("exp", exp.ToUnixTimeSeconds().ToString()), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-G5")], "Bearer"));
 
     [Fact]
     public async Task A3_Subscription_ExpiredToken_IsRejected()
@@ -359,7 +359,7 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
     }
 
     private static ClaimsPrincipal Analyst() => Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim(ClaimTypes.Name, "analyst@corp.com"), new Claim(ClaimTypes.PrimarySid, "analyst@corp.com")], "Bearer")));
+        [new Claim(ClaimTypes.Name, "analyst@corp.com"), new Claim(ClaimTypes.PrimarySid, "analyst@corp.com")], "Bearer")));
 
     [Fact]
     public async Task Iceberg_InactiveTable_IsNotServed()

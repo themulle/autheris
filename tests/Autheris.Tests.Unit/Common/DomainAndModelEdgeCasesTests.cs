@@ -384,7 +384,6 @@ public class DomainAndModelEdgeCasesTests
     public void MaskingRule_CreateTenantScopedHmacRule_WhenUnscoped_AppendsTenant()
     {
         var rule = new MaskingRule { RuleType = "HMAC_SHA256", HmacKeyId = "master_key" };
-        var scoped = MaskingRule.CreateTenantScopedHmacRule(rule);
 
         scoped.HmacKeyId.ShouldBe("master_key|tenant:tenant_a");
     }
@@ -393,7 +392,6 @@ public class DomainAndModelEdgeCasesTests
     public void MaskingRule_CreateTenantScopedHmacRule_WhenAlreadyScopedToSameTenant_IsIdempotent()
     {
         var rule = new MaskingRule { RuleType = "HMAC_SHA256", HmacKeyId = "master_key|tenant:tenant_a" };
-        var scoped = MaskingRule.CreateTenantScopedHmacRule(rule);
 
         scoped.ShouldBeSameAs(rule);
     }
@@ -420,7 +418,6 @@ public class DomainAndModelEdgeCasesTests
     {
         // F-3: External wildcard '*' is strictly forbidden at domain boundary
         Should.Throw<ArgumentException>(() => new TenantId("*"));
-        TenantId.TryParse("*", out _).ShouldBeFalse();
     }
 
     [Theory]
@@ -430,10 +427,7 @@ public class DomainAndModelEdgeCasesTests
     [InlineData("default-tenant")]
     public void TenantId_ValidInputs_PassValidationAndPreserveValue(string validVal)
     {
-        tenant.Value.ShouldBe(validVal);
-        tenant.ToString().ShouldBe(validVal);
-        TenantId.TryParse(validVal, out var parsed).ShouldBeTrue();
-        parsed.ShouldBe(tenant);
+        parsed.ShouldBe();
     }
 
     #endregion

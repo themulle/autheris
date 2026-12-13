@@ -42,7 +42,7 @@ public sealed class OlapScopeAndCostTests : IDisposable
         AuthenticationScheme = "Bearer"
     };
 
-    private static ClaimsPrincipal User() => new(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim("user_sid", "S-1-5-21-USER")], "Bearer"));
+    private static ClaimsPrincipal User() => new(new ClaimsIdentity([new Claim("user_sid", "S-1-5-21-USER")], "Bearer"));
 
     private OlapStagingService Create(IScopeQueryExecutionGuard? guard = null)
     {

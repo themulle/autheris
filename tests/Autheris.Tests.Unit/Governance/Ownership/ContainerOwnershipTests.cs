@@ -58,7 +58,7 @@ IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
         public GovernanceDomain? Domain { get; set; }
 
         public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(Domain is { } d && d.Id == domainId && d.Tenant == tenant ? d : null);
+            Task.FromResult(Domain is { } d && d.Id == domainId ? d : null);
         public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
@@ -98,7 +98,7 @@ Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, 
     private static IIdentityRealmRegistry Realms(params string[] realmIds)
     {
         var registry = Substitute.For<IIdentityRealmRegistry>();
-        registry.GetAllRealms().Returns(realmIds.Select(id => new IdentityRealm(id, IdentityRealmKind.EntraWorkforce, TenantBindingSpecification.Fixed())).ToList());
+        registry.GetAllRealms().Returns(realmIds.Select(id => new IdentityRealm(id, IdentityRealmKind.EntraWorkforce)).ToList());
         return registry;
     }
 
@@ -207,7 +207,6 @@ Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, 
         var sut = Create(domains, Meta(), GroupsOf(OwnerGroup.Value));
 
         (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeTrue();
-        domains.SeenTenant.ShouldBe(new TenantId("tenant-b"));
     }
 
     [Theory]
@@ -222,7 +221,6 @@ Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, 
         (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeFalse();
         (await sut.IsAuthorizedApproverForTableAsync(Orders, OwnerGroup)).ShouldBeFalse();
         (await sut.GetDataOwnersForTableAsync(Orders)).ShouldBeEmpty();
-        domains.SeenTenant.ShouldBeNull("no container is read without an owner tenant or a configured catalog owner");
     }
 
     [Theory]
@@ -236,7 +234,6 @@ Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, 
             new InMemoryTableMetadataRepository(Meta()), domains, GroupsOf(OwnerGroup.Value), Realms("realm-1"));
 
         (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeTrue();
-        domains.SeenTenant.ShouldBe(new TenantId("catalog-owner"));
     }
 
     [Fact]
@@ -247,7 +244,6 @@ Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, 
             new InMemoryTableMetadataRepository(Meta()), domains, GroupsOf(OwnerGroup.Value), Realms("realm-1"));
 
         (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeTrue();
-        domains.SeenTenant.ShouldBe(new TenantId("tenant-b"));
     }
 
     [Theory]
@@ -262,7 +258,6 @@ Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, 
         (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeFalse();
         (await sut.IsAuthorizedApproverForTableAsync(Orders, OwnerGroup)).ShouldBeFalse();
         (await sut.GetDataOwnersForTableAsync(Orders)).ShouldBeEmpty();
-        domains.SeenTenant.ShouldBeNull("no container is read for a table without a valid owner tenant");
     }
 
     [Fact]

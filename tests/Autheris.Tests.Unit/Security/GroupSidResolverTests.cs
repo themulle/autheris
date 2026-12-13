@@ -25,7 +25,7 @@ public sealed class GroupSidResolverTests
     private const string CloudSid = "S-1-12-1-287454020-2005423462-3434850969-16772829";
 
     private static IdentityRealm Realm(RealmGroupSource source, params string[] chain) => new(
-        "realm-1", IdentityRealmKind.EntraWorkforce, TenantBindingSpecification.Fixed(), source, RealmProvisioningMode.Scim,
+        "realm-1", IdentityRealmKind.EntraWorkforce, source, RealmProvisioningMode.Scim,
         issuers: ["https://issuer.example.org"], resolverChain: chain);
 
     private static ClaimsPrincipal Token(params Claim[] claims) =>
@@ -321,7 +321,7 @@ public sealed class GroupSidResolverTests
     {
         var parameters = typeof(IGroupSidResolver).GetMethod(nameof(IGroupSidResolver.ResolveAsync))!.GetParameters().Select(p => p.ParameterType).ToArray();
 
-        parameters.ShouldBe([typeof(ClaimsPrincipal), typeof(IdentityRealm), typeof(TenantId), typeof(string), typeof(CancellationToken)]);
+        parameters.ShouldBe([typeof(ClaimsPrincipal), typeof(IdentityRealm), typeof(string), typeof(CancellationToken)]);
     }
 
     [Fact]

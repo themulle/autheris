@@ -35,8 +35,8 @@ public sealed class PdpTransportRoutingTests
         var identity = new ClaimsIdentity("TestAuth");
         identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, UserSid.Value));
         identity.AddClaim(new Claim("sub", UserSid.Value));
-        identity.AddClaim(new Claim("tid", Tenant.Value!));
-        identity.AddClaim(new Claim("tenant_id", Tenant.Value!));
+        identity.AddClaim(new Claim("tid"));
+        identity.AddClaim(new Claim("tenant_id"));
         return new ClaimsPrincipal(identity);
     }
 

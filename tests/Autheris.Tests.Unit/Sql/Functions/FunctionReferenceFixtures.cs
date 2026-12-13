@@ -54,7 +54,6 @@ internal static class FunctionReferenceFixtures
 
     public static GatewayOptions Options(params string[] additional) => new()
     {
-        Tenancy = Wp0.Options().Tenancy,
         WebSql = new WebSqlOptions { Enabled = true, AdditionalAllowedFunctions = [.. additional] }
     };
 

@@ -142,12 +142,12 @@ public sealed class CatalogVisibilityBatchSnapshotTests
         new(
             metadata,
             consents,
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             snapshotProvider: snapshotProvider);
 
     private static ClaimsPrincipal CallerPrincipal() =>
         new(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, UserSid.Value), new Claim("tenant_id", TenantA.Value)],
+            [new Claim(ClaimTypes.PrimarySid, UserSid.Value)],
             "MCP"));
 
     private static TableMetadata MakeTable(TableIdentifier id, bool isActive = true) => new()
